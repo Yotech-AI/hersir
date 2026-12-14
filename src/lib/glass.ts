@@ -47,9 +47,9 @@ export function effectsFor(on: boolean, support: GlassSupport, theme: Theme): Ef
 /** Settings → Appearance → Background → Glass: its hint, by the system's side: no blur (Windows 10, Linux other than
  *  Hyprland), reduced transparency, or what it does (design/islands-settings/README.md, word for word). */
 export function glassHint(g: Glass): string {
-  if (g.support === "none") return "Your system doesn't blur windows behind Hersir, so the background stays plain.";
+  if (g.support === "none") return "Your system doesn't blur windows behind Hersir, so the sidebar stays solid.";
   if (g.reduced) return "Plain while your system reduces transparency.";
-  return "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.";
+  return "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.";
 }
 
 const REDUCED = "(prefers-reduced-transparency: reduce)";

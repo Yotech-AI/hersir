@@ -27,31 +27,32 @@ Hersir keeps their scanning density and adds its own meaning for colour.
 **Dark first.** The `dark` theme is the default; `light` swaps the same token names (Settings →
 Appearance, or the t key).
 
-**Islands on a background** (`design/islands/README.md` has the sizes, the states and the contrast). The window is a
-background with islands on it, and what floats goes over both:
+**One flat window** (since HT-38, Figma hersir-slim frames 01, 20 and 21; `design/islands/README.md` has the sizes, the
+states and the contrast). The window is one flat surface, and what floats goes over it:
 
-- **The background** is a gradient straight down, `canvas-from` to `canvas-to`, with `canvas-glow` falling from the top
-  left (full for 45% of the way, gone at 60% of the width and 75% of the height): one cool blue, low in chroma, the
-  window's own light, never `accent`, `live` or `needs`. In dark it is a clear step lighter than the islands; in
-  light a soft grey a step below the white islands. It is opaque for now; the glass (`glass-*`, the gradient partly
-  transparent over the desktop the system blurs) comes later.
-- **The islands**: the sidebar and each page, in `island` (`#1a1b1e` in dark, `#fcfcfd` in light, Figma's hersir-slim since HT-37), with `island-radius` (10)
-  corners, `island-gap` (6) from the window's edges and from each other. **No border and no shadow**: the step in fill
-  from the background alone sets an island apart, and the gaps split the window where 1px borders did. An island shows
-  no sign of the focus; what has the focus shows it.
-- **On the background**: each page's top bar (`size-topbar`, 44, no fill, no border) over its island. Faint text and
-  icons there are `text-2` (`text-3` falls under 3:1 on the glass); buttons have no fill until hovered
-  (`canvas-hover`, translucent), a secondary button keeping its `line-2` border; a chip with coloured text (the
-  Chief's) sits on `island`.
-- **On an island**, what sits on it steps up from it: `bg` is the island (code, terminals and the chat sit right on
-  it); `raised` for cards, panels, the text box and the controls (inputs, selects, checkboxes, `kbd`, segmented
-  controls); `hover` and `selected` fills; `side` for a recess (the board's rails, code blocks). Lines inside an
-  island stay: `line` for hairlines and card borders, `line-2` for controls. Scrollbars have no track: a
-  `size-scroll` (6px) pill in `scroll-thumb`, `scroll-thumb-hover` under the pointer, 2px from the edge.
+- **The window** is `bg` (`#1a1b1e` in dark, `#fcfcfd` in light), flat: no gradient, no glow. Its parts sit edge to
+  edge, with no gap between them or round the window's edge and no round corners. Where two sit side by side, **one 1px
+  `line`** splits them. The `canvas-*` gradient, `island-radius` and `island-gap` (GA-290's islands) are no longer in
+  the window's frame.
+- **The sidebar** is `size-side` (248) wide and the window's full height, in `side`, with a 1px `line` on its right and
+  square corners. With the glass on (Settings → Appearance) it is the see-through part, tinted with `glass-*`; the pages
+  keep their solid `bg`.
+- **The top bar** of each page is `size-topbar` (52) high, on `bg` like the page under it, with no line under it.
+  Faint text and icons there are `text-2`; buttons have no fill until hovered (`canvas-hover`, translucent), a secondary
+  button keeping its `line-2` border; a chip with coloured text (the Chief's) sits on `island` (= `bg`).
+- **Panes side by side** are one surface split by a 1px `line`: the chat and its side panel (the line on the panel's
+  left, which is also its drag handle), a card and its Properties, a doc and its History, Memory's panes, the Editor's
+  files, code and terminal panel, and the Terminal page's panes. No pane shows a sign of the focus; what has the focus
+  shows it.
+- **On the surface**, what sits on it steps up from it: code, terminals and the chat sit right on `bg`; `raised` for
+  cards, panels, the text box and the controls (inputs, selects, checkboxes, `kbd`, segmented controls); `hover` and
+  `selected` fills; `side` for a recess (the board's rails, code blocks). `line` for hairlines and card borders,
+  `line-2` for controls. Scrollbars have no track: a `size-scroll` (6px) pill in `scroll-thumb`, `scroll-thumb-hover`
+  under the pointer, 2px from the edge.
 - **What floats** (menus, popovers, the palette, tooltips, drawers, toasts, a dragged card, the chip's hover card) is
-  `float`: a step lighter than the islands in dark, white in light, solid, with a 1px `line-2` border and
-  `shadow-pop` (`shadow-drawer` for a drawer, `shadow-drag` for a dragged card). `overlay` is its old name. Shadows
-  only on what floats.
+  `float`: a step lighter than `bg` in dark, white in light, solid, with a 1px `line-2` border and `shadow-pop`
+  (`shadow-drawer` for a drawer, `shadow-drag` for a dragged card). `overlay` is its old name. Shadows only on what
+  floats.
 
 **Colour carries meaning, never decoration.**
 - `accent` (blue) is the one interactive colour: primary buttons, links, focus, selection.
@@ -63,8 +64,8 @@ background with islands on it, and what floats goes over both:
 - The terminal's own colours (`term-*`) are what programs print, not Hersir's states: `term-cyan` is a sky blue and
   `term-magenta` a violet, at least 35° of hue (OKLCH) from `live` and `needs`, so a program's cyan never reads as an
   agent at work, nor its magenta as "needs you".
-- The background's gradient (`canvas-*`) is the window's own light, not a state: one cool blue, low in chroma, as the
-  mountains along the bottom were (`band-*`, GA-139; gone from the onboarding too since GA-295).
+- The glass's tint (`glass-*`, behind the see-through sidebar) is the window's own light, not a state: one cool blue,
+  low in chroma, as the mountains along the bottom were (`band-*`, GA-139; gone from the onboarding too since GA-295).
 - `success`, `warning`, `danger` are run and form outcomes. Each badge pairs its colour with a word.
 - Status is shown by glyph shape *and* hue (see StatusIcon), so it reads without colour:
   Backlog dashed circle `st-backlog`, To do open circle `st-todo`, In progress half circle
@@ -125,21 +126,19 @@ gutter; detail pages `space-6`–`space-8`. Rows are `size-row` (40px). Radii by
 chips and small controls, `radius` for buttons, inputs, rows and nav items, `radius-l` for cards
 and panels, `radius-pill` for badges. Never round everything the same.
 
-**Layout.** Three zones: the sidebar island (`size-side`), the main column, and on detail pages a
-properties panel (`size-props`) that can be closed. There is no org rail: Hersir has one
-organisation. The main column is the page's top bar (`size-topbar`, on the background) with breadcrumbs and page
-actions, over the page's island; a page with several panes keeps them in that one island for now, except the Editor
-(below). List pages have their
-view toolbar as their island's header (44 high, padding `0 8`, no line under it; New task on the left; view switch,
-Filters, Sort, Group on the right). A card's page is two islands (`design/islands-pages/README.md`): the card, with
-Card, Changes and Screenshots as island tabs in its header, and Properties beside it as an island of its own with a
-header. Pages with parts (Usage, Settings) show them as tabs, the open one in the address. The
-Editor is islands of its own, `island-gap` apart: the file tree (`size-tree`, rows `size-tree-row`); the code, with
-the open files as island tabs (`size-island-tab`, the open one a pill) in its header (`size-island-head`) and the
-status bar (`size-statusbar`) at its bottom; and the terminal panel. The tree's rows and the status bar grow with the
-text like the sidebar and rows. The Terminal page's tabs are `size-term-tab`; the Editor's terminal panel starts at
-`size-term-panel` of the code column, within `size-term-panel-min` and `size-term-code-min`, and the `size-handle`
-gap above it is its drag handle.
+**Layout.** Three zones, edge to edge on one flat `bg` (HT-38): the sidebar (`size-side`, `side`, a 1px `line` on its
+right), the main column, and on detail pages a properties panel (`size-props`, a 1px `line` on its left) that can be
+closed. There is no org rail: Hersir has one organisation. The main column is the page's top bar (`size-topbar`, 52)
+with breadcrumbs and page actions, over the page. List pages have their view toolbar as the page's header (44 high,
+padding `0 8`, no line under it; New task on the left; view switch, Filters, Sort, Group on the right). A card's page
+(`design/islands-pages/README.md`) is the card, with Card, Changes and Screenshots as tabs in its header, and
+Properties beside it with a header. Pages with parts (Usage, Settings) show them as tabs, the open one in the address.
+The Editor is three panes: the file tree (`size-tree`, rows `size-tree-row`); the code, with the open files as tabs
+(`size-island-tab`, the open one a pill) in its header (`size-island-head`) and the status bar (`size-statusbar`) at
+its bottom; and the terminal panel. The tree's rows and the status bar grow with the text like the sidebar and rows.
+The Terminal page's tabs are `size-term-tab`; the Editor's terminal panel starts at `size-term-panel` of the code
+column, within `size-term-panel-min` and `size-term-code-min`, and the 1px line above it (its grab area `size-handle`
+high) is its drag handle.
 
 **The Chief chat as cockpit** (`design/chief-cockpit/README.md` has the frames in Figma and the screens in words) comes
 next, from the plan "Hersir, trimmed" (HT-1 to HT-34): one chat with the Chief as the place where you see what runs and
@@ -148,9 +147,9 @@ the board and a card, and blocks with buttons in the chat. Its cards build it pa
 
 **Drawers, not dialogs.** Every create and edit form (new task, new project, edit client, add
 agent, agent settings, new doc) slides in from the right in a Drawer at least `size-drawer`
-(1024px) wide, over a `scrim`. The drawer is an island of its own floating over the work islands: `island-gap` in from
-the window's top, right and bottom edges, `island-radius` on every corner, `float` with a `line-2` border all round and
-`shadow-drawer`; the islands under it don't move. Forms inside use sections: a 220px intro column (heading + one
+(1024px) wide, over a `scrim`. The drawer floats over the window: `island-gap` (6) in from
+the window's top, right and bottom edges, `island-radius` (10) on every corner, `float` with a `line-2` border all round
+and `shadow-drawer`; the window under it doesn't move. Forms inside use sections: a 220px intro column (heading + one
 sentence) and a two-column field grid. The footer is sticky with the primary action on the right.
 Centered dialogs are only for confirmations of one sentence.
 

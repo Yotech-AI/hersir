@@ -157,15 +157,16 @@ Three islands right of the sidebar, with the note open:
 
 #### Appearance: the glass switch (frames 7b, 10 and the states sheet `318:1588`)
 
-The Background section is GA-284's proposal, in the place of the mountains' checkbox (the mountains go):
+The Background section is GA-284's proposal, in the place of the mountains' checkbox (the mountains go). The words are
+HT-38's: since the flat window the sidebar is the see-through part (design/islands/README.md → Now: one flat window).
 
-- Section **Background**, its text **Behind the islands: a soft gradient, and glass where your system blurs windows.**
-- Field **Glass**, a checkbox **Show the desktop through the background**, with the hint **Blurred and tinted, on macOS,
-  Windows 11 and Hyprland. Off gives a plain background.**
+- Section **Background**, its text **Glass where your system blurs windows: the desktop shows through the sidebar.**
+- Field **Glass**, a checkbox **Show the desktop through the sidebar**, with the hint **Blurred and tinted, on macOS,
+  Windows 11 and Hyprland. Off keeps the sidebar solid.**
 - **Default: on** where the system blurs windows (macOS, Windows 11, Hyprland); Reset to defaults turns it on again.
   Kept on this computer with the other appearance settings (`glass`, as `band` was), saved at once like them.
 - The system gives no blur: the checkbox is off and disabled, with the hint **Your system doesn't blur windows behind
-  Hersir, so the background stays plain.**
+  Hersir, so the sidebar stays solid.**
 - Reduce transparency is on: the checkbox keeps its value, with the hint **Plain while your system reduces
   transparency.**
 
@@ -243,11 +244,11 @@ with icons) are frames drawn as `.seg`.
 
 **New:** none in the app beyond GA-284's glass switch, which this card draws in Settings → Appearance → Background:
 
-- the section's text **Behind the islands: a soft gradient, and glass where your system blurs windows.**
+- the section's text **Glass where your system blurs windows: the desktop shows through the sidebar.**
 - the field **Glass**
-- the checkbox **Show the desktop through the background**
-- its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.**
-- with no blur from the system **Your system doesn't blur windows behind Hersir, so the background stays plain.**
+- the checkbox **Show the desktop through the sidebar**
+- its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.**
+- with no blur from the system **Your system doesn't blur windows behind Hersir, so the sidebar stays solid.**
 - with reduce transparency on **Plain while your system reduces transparency.**
 
 **Gone:** Settings → Appearance → Background's **A landscape of wireframe mountains along the bottom of the window. It

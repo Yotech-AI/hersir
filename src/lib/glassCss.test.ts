@@ -3,7 +3,9 @@
 // macOSPrivateApi and the tauri feature it needs, and the right to change its effects; the UI asks glass_support which blur the
 // system gives. With html.glass the page is see-through and the body paints the notes' gradient at 92% in dark and 94% in
 // light (86% until HT-37, whose lighter text-2 needed more); without it, the background is GA-290's opaque gradient. The islands and what floats stay opaque, and text on the
-// glass keeps AA over a white and a black desktop (the notes' worst cases). Files are read from disk (Vitest hands .css back
+// glass keeps AA over a white and a black desktop (the notes' worst cases). HT-38 (Figma hersir-slim, the flat window): with
+// the glass on, only the sidebar is see-through (.side has no fill over the body's tint) and the pages, the onboarding and what
+// floats stay solid; with it off everything is solid, .app one flat bg. Files are read from disk (Vitest hands .css back
 // empty); node:fs comes in through a computed specifier, as in islands.test.ts.
 import { describe, expect, it } from "vitest";
 
@@ -103,21 +105,27 @@ describe("the window (src-tauri)", () => {
 describe("the background", () => {
   const gradient = (glow: string, from: string, to: string) =>
     `radial-gradient(ellipse 60% 75% at 0 0, var(--${glow}) 45%, transparent), linear-gradient(180deg, var(--${from}), var(--${to}))`;
-  it("without the glass: GA-290's opaque gradient on .app, over the page's opaque bg", () => {
-    expect(decl("app.css", ".app").get("background")).toBe(gradient("canvas-glow", "canvas-from", "canvas-to"));
+  it("without the glass: everything solid, .app one flat bg (HT-38), the sidebar side, html and body bg", () => {
+    expect(decl("app.css", ".app").get("background")).toBe("var(--bg)");
+    expect(decl("components.css", ".side").get("background")).toBe("var(--side)");
+    expect(decl("app.css", ".main").get("background")).toBe("var(--bg)");
     expect(decl("components.css", "html").get("background")).toBe("var(--bg)");
     expect(decl("components.css", "body").get("background")).toBe("var(--bg)");
     for (const t of ["dark", "light"] as const) {
-      for (const name of ["--bg", "--canvas-from", "--canvas-to", "--canvas-glow"]) expect([t, name, rgba(colour(t, name))[3]]).toEqual([t, name, 1]);
+      for (const name of ["--bg", "--side", "--island"]) expect([t, name, rgba(colour(t, name))[3]]).toEqual([t, name, 1]);
     }
   });
-  it("with the glass (html.glass): the page is see-through and the body paints the notes' gradient as glass; .app paints nothing over it", () => {
+  it("with the glass (html.glass): the window is see-through, the body paints the notes' tint, and only the sidebar lets it through (HT-38)", () => {
     expect(decl("app.css", "html.glass").get("background")).toBe("transparent");
     expect(decl("app.css", "html.glass body").get("background")).toBe(gradient("glass-glow", "glass-from", "glass-to"));
     expect(decl("app.css", "html.glass .app").get("background")).toBe("none");
-    // the notes' gradient, with the glass tokens
-    const notes = /html\.glass \.app \{\s*background:\s*([^;]+);/.exec(islandsMd)?.[1]?.replace(/\s+/g, " ").trim();
+    expect(decl("app.css", "html.glass .side").get("background")).toBe("transparent");
+    // the flat window's notes (Now: one flat window): the body's tint, with the glass tokens, and the sidebar see-through
+    const flat = islandsMd.slice(islandsMd.indexOf("## Now: one flat window"), islandsMd.indexOf("## Round 3"));
+    const notes = /html\.glass body \{\s*background:\s*([^;]+);/.exec(flat)?.[1]?.replace(/\s+/g, " ").trim();
     expect(notes).toBe(gradient("glass-glow", "glass-from", "glass-to"));
+    expect(flat).toContain("With it on, **the sidebar is the see-through part**");
+    expect(flat).toMatch(/html\.glass, html\.glass \.app, html\.glass \.side \{ background: transparent; \}/);
     // no blur in CSS: backdrop-filter can't reach the desktop behind a window
     for (const r of all.filter((x) => x.selector.startsWith("html.glass"))) expect([r.selector, r.decl.has("backdrop-filter")]).toEqual([r.selector, false]);
   });
@@ -130,35 +138,26 @@ describe("the background", () => {
       }
     }
   });
-  it("html.glass touches only html, body, .app and the onboarding's .onb: the islands, menus, popovers, the palette and drawers keep their solid fills", () => {
+  it("html.glass touches only html, body, .app and .side: the pages, the onboarding, menus, popovers, the palette and drawers keep their solid fills", () => {
     const glassRules = all.filter((r) => r.selector.startsWith("html.glass"));
-    expect(glassRules.map((r) => r.selector).sort()).toEqual(["html.glass", "html.glass .app", "html.glass .onb", "html.glass body"]);
-    expect(decl("components.css", ".side").get("background")).toBe("var(--island)");
-    expect(decl("app.css", ".page-island").get("background")).toBe("var(--island)");
+    expect(glassRules.map((r) => r.selector).sort()).toEqual(["html.glass", "html.glass .app", "html.glass .side", "html.glass body"]);
+    // the main column and the page paint solid bg over the tint (HT-38: 'the pages keep their solid fill')
+    expect(decl("app.css", ".main").get("background")).toBe("var(--bg)");
+    expect(decl("app.css", ".page-island").get("background")).toBe("var(--bg)");
     for (const sel of [".pop", ".pal", ".drawer", ".toast", ".ask"]) {
       const fills = all.filter((r) => r.selector === sel).map((r) => r.decl.get("background")).filter(Boolean);
       expect([sel, fills]).toEqual([sel, ["var(--float)"]]);
     }
     for (const t of ["dark", "light"] as const) {
-      for (const name of ["--island", "--float", "--raised", "--bg"]) expect([t, name, rgba(colour(t, name))[3]]).toEqual([t, name, 1]);
+      for (const name of ["--island", "--float", "--raised", "--bg", "--side"]) expect([t, name, rgba(colour(t, name))[3]]).toEqual([t, name, 1]);
     }
   });
-  it("the first start's onboarding shows the glass with the glass on, and keeps its opaque gradient without it; its island is solid in both", () => {
-    // GA-300 item 8 (design/islands-settings/README.md, 9. Onboarding: 'The glass (Islands/Window background) behind it'):
-    // without the glass, .onb paints the window's background, the islands' opaque canvas gradient as .app paints it
-    expect(decl("onboarding.css", ".onb").get("background")).toBe(gradient("canvas-glow", "canvas-from", "canvas-to"));
-    for (const t of ["dark", "light"] as const) {
-      for (const n of ["--canvas-from", "--canvas-to", "--canvas-glow"]) expect([t, n, rgba(colour(t, n))[3]]).toEqual([t, n, 1]);
-    }
-    // with the glass on, .onb paints no background of its own, as .app: the body's glass shows behind the top row and around
-    // the island; the rule changes nothing else, and outweighs .onb's (html.glass .onb is more specific)
-    expect(decl("onboarding.css", "html.glass .onb").get("background")).toBe("none");
-    expect([...decl("onboarding.css", "html.glass .onb").keys()]).toEqual(["background"]);
-    expect(all.filter((r) => r.selector.startsWith("html.glass") && r.selector.includes(".onb")).map((r) => [r.file, r.selector]))
-      .toEqual([["onboarding.css", "html.glass .onb"]]);
-    // the island stays var(--island), solid in both themes, with or without the glass
-    expect(decl("onboarding.css", ".onb-island").get("background")).toBe("var(--island)");
-    for (const t of ["dark", "light"] as const) expect([t, rgba(colour(t, "--island"))[3]]).toEqual([t, 1]);
+  it("the first start's onboarding is solid with the glass on and off (HT-38: flat bg, as every page)", () => {
+    expect(decl("onboarding.css", ".onb").get("background")).toBe("var(--bg)");
+    expect(decl("onboarding.css", ".onb-island").get("background")).toBe("var(--bg)");
+    // no html.glass rule reaches the onboarding, so the body's tint never shows through it
+    expect(all.filter((r) => r.selector.startsWith("html.glass") && r.selector.includes(".onb")).map((r) => [r.file, r.selector])).toEqual([]);
+    for (const t of ["dark", "light"] as const) expect([t, rgba(colour(t, "--bg"))[3]]).toEqual([t, 1]);
   });
 });
 
@@ -180,6 +179,39 @@ describe("text on the glass stays readable over a light and a dark desktop (the 
       }
     }
   });
+  // HT-38: with the glass on, the sidebar is see-through, so its text sits on the glass as the top bar's did. The notes keep
+  // faint text and icons there at text-2 (design/islands/README.md → Contrast: 'text-3 3.51 (3.43 at the bottom), so on the
+  // background faint text and icons are text-2', and light's 4.23 / 4.13 'so text-2 there too'). The sidebar's faint text
+  // (a section's label, a row's standing, the fold tag) is text-3: on the glass it has to keep AA like the rest, and its
+  // icons 3:1.
+  it("text in the see-through sidebar keeps AA (4.5) over a white and a black desktop, its icons 3:1 (HT-38)", () => {
+    const sideVars = all.filter((r) => r.selector === "html.glass .side").flatMap((r) => [...r.decl]).filter(([k]) => k.startsWith("--"));
+    /** A colour value in theme t, with what html.glass .side sets for its custom properties. */
+    const value = (t: Theme, v: string): RGBA => {
+      const name = /^var\((--[\w-]+)\)$/.exec(v)?.[1];
+      if (!name) return rgba(v);
+      const own = sideVars.find(([k]) => k === name)?.[1];
+      return own ? value(t, own) : rgba(colour(t, name));
+    };
+    const faint = all.filter((r) => r.file !== "onboarding.css" && /^(\.side\b|\.nav-(item|label)\b)/.test(r.selector) && r.decl.get("color") === "var(--text-3)");
+    expect(faint.length).toBeGreaterThan(0);
+    const failing: string[] = [];
+    for (const r of faint) {
+      // the colour it has with the glass on: an html.glass rule for it, or its own
+      const glass = all.filter((x) => x.selector.startsWith("html.glass ") && x.selector.endsWith(r.selector)).map((x) => x.decl.get("color")).find(Boolean);
+      const icon = /(\.icon|svg|button)$/.test(r.selector);
+      for (const t of ["dark", "light"] as const) {
+        for (const [dn, desktop] of [["white", WHITE], ["black", BLACK]] as const) {
+          const top = over(rgba(colour(t, "--glass-from")), desktop), bottom = over(rgba(colour(t, "--glass-to")), desktop), glow = over(rgba(colour(t, "--glass-glow")), top);
+          const ink = value(t, glass ?? "var(--text-3)");
+          const least = Math.min(...[top, bottom, glow].map((under) => contrast(ink, under)));
+          if (least < (icon ? 3 : 4.5)) failing.push(`${r.file} ${r.selector}: ${least.toFixed(2)} in ${t} over ${dn}`);
+        }
+      }
+    }
+    expect(failing).toEqual([]);
+  });
+
   it("measures what the notes measure: dark glass over white, light glass over black (HT-37's figures)", () => {
     const dark = on("dark", WHITE);
     expect(dark.text2[0]).toBeCloseTo(4.94, 1);
@@ -206,11 +238,13 @@ describe("text on the glass stays readable over a light and a dark desktop (the 
 });
 
 describe("docs/settings.md", () => {
-  it("describes Background → Glass: on by default on macOS and Windows 11, off on Linux, and when it stays plain", () => {
+  it("describes Background → Glass: the desktop through the sidebar (HT-38), on by default on macOS and Windows 11, off on Linux, and when it stays solid", () => {
     const md = read("docs/settings.md");
     expect(md).toContain("| Appearance | The font, text sizes, theme and density, and the glass behind the panels |");
     const glass = md.slice(md.indexOf("- **Background → Glass:**"), md.indexOf("\n", md.indexOf("- **Background → Glass:**")));
-    for (const s of ["Show the desktop through the background", "On by default on macOS (vibrancy) and Windows 11 (Mica)", "Off by default on Linux",
-      "Hyprland", "reduced transparency"]) expect(glass).toContain(s);
+    for (const s of ["Show the desktop through the sidebar", "The window is one flat surface; with this on, the sidebar is see-through",
+      "The pages, the side panel, menus and drawers stay solid", "On by default on macOS (vibrancy) and Windows 11 (Mica)", "Off by default on Linux",
+      "Hyprland", "reduced transparency, the sidebar stays solid"]) expect(glass).toContain(s);
+    expect(glass).not.toContain("through the background");
   });
 });
