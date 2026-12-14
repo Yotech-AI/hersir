@@ -221,9 +221,9 @@
 #     line in the side panel's Projects tab ("Coordinator idle", Open); a message to the Chief, who hands a request on to KADE:
 #     "Coordinator working on: <the request>" in the Projects tab while it works, and no "KADE Coordinator is working…" in the
 #     main chat (HT-55); its answer comes in by itself and the line is idle again, without a reload; a click on the head opens
-#     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and "KADE
-#     Coordinator is working…" there, and Stop ends its turn; a message there gets its answer in the tab and nothing new in the
-#     main chat.
+#     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
+#     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
+#     there gets its answer in the tab and nothing new in the main chat.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail

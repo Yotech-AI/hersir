@@ -7,7 +7,7 @@
 //   write's), and Open, which shows its conversation in a side panel tab;
 // - its conversation (CoordinatorChat.tsx): the tab "HT Coordinator"; its thread's messages and tool rows; a text box that
 //   writes to HT's Coordinator directly (messageCoordinator); Stop while it works, which stops its turn (stopChat on its
-//   thread), with "HT Coordinator is working…".
+//   thread), with the line the Chief's answer has (HT-61): what it does and for how long ("Running Bash · 8 s · 1 min 3 s in all").
 // The api, useData (reads again on write() and reload()), useLiveRuns, useChat, the clock and the text box are mocked;
 // lib/coordinators.ts, lib/chat.ts and lib/chatSide.ts are the real ones.
 import { act } from "react";
@@ -144,12 +144,13 @@ vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
 vi.mock("../../lib/windowFocus", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useClock: () => NOW }));
 // the Coordinator's thread as useChat holds it
 const chat = vi.hoisted(() => ({ asked: [] as (string | null)[], messages: [] as unknown[], working: false, draft: "", queue: [] as unknown[],
-  set: [] as boolean[], loaded: true }));
+  set: [] as boolean[], loaded: true, step: null as unknown }));
 vi.mock("./useChat", () => ({
   useChat: (id: string | null) => {
     chat.asked.push(id);
     return { messages: chat.messages, draft: chat.draft, working: chat.working, queue: chat.queue, error: null, tool: null,
-      setWorking: (w: boolean) => { chat.set.push(w); }, hasEarlier: false, showEarlier: () => {}, loadingEarlier: false, loaded: chat.loaded };
+      setWorking: (w: boolean) => { chat.set.push(w); }, hasEarlier: false, showEarlier: () => {}, loadingEarlier: false, loaded: chat.loaded,
+      step: chat.step };
   },
 }));
 // the text box: what it was given, and Enter
@@ -372,11 +373,17 @@ describe("HT's Coordinator's conversation beside the chat", () => {
     expect(chat.set).toEqual([]);
   });
 
-  it("while it works: 'HT Coordinator is working…', and Stop stops its turn on its thread", async () => {
+  // HT-61: the line under its answer says what it does and for how long, as the Chief's does
+  it("while it works: what it does and for how long, and Stop stops its turn on its thread", async () => {
     chat.messages = thread();
     chat.working = true;
+    chat.step = { startedAt: NOW - 63_000, step: "tool", stepSince: NOW - 8_000, stepTool: "Bash" };
     await draw(<CoordinatorChatBody projectKey="HT" />);
-    expect(text(one("coord-scroll"))).toContain("HT Coordinator is working…");
+    const line = one("chat-working");
+    expect(line.getAttribute("role")).toBe("status");
+    expect(text(line)).toBe("Running Bash · 8 s · 1 min 3 s in all");
+    expect(text(one("chat-working-total"))).toBe(" · 1 min 3 s in all");
+    expect(text(one("coord-scroll"))).not.toContain("is working…");
     expect(box.props!.placeholder).toBe("Queue a message for when this answer is done…");
     const stop = button("Stop")!;
     expect(stop.getAttribute("title")).toBe("Stop HT Coordinator's answer");
