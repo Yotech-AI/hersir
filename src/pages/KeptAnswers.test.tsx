@@ -234,7 +234,7 @@ async function release() {
 const shown = () => container.textContent;
 const column = (name: string) => container.all().find((n) => n.getAttribute("data-col") === name)?.textContent ?? "";
 const since = (from: number, cmd: string) => h.calls.slice(from).filter((c) => c.cmd === cmd).length;
-const Board = () => <TasksPage initialView="board" onNewTask={() => {}} />;
+const Board = () => <TasksPage initialView="board" />;
 
 // ---- a component that shows what useData gives, render by render ----
 type Seen = { renders: unknown[]; commits: unknown[]; error: string | null; data: unknown };

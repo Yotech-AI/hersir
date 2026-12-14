@@ -52,10 +52,14 @@ describe("a project's tabs", () => {
   it("opens on Overview: the page as it was, and no Time tracking list", () => {
     const html = renderToStaticMarkup(<ProjectPage id="p-kade" />);
     const t = text(html);
-    for (const s of ["|Kade portal|", "|Open tasks|", "|New task|", "|Edit|", "|Goal|", "|Ship the portal.|", "|Docs|", "|Files|", "|Tasks|", "|1 / 4|",
+    for (const s of ["|Kade portal|", "|Ask the Chief for a card|", "|Open tasks|", "|Edit|", "|Goal|", "|Ship the portal.|", "|Docs|", "|Files|", "|Tasks|", "|1 / 4|",
       "|Repository|", "|Budget|"]) expect(t).toContain(s);
     expect(html).toContain('class="file-drop-stand-in"');
     expect(html).not.toContain("time-tab");
+    // HT-14: no New task; Ask the Chief for a card, a quiet line before Open tasks, and no Press N
+    expect(t).not.toMatch(/New task|Press N/);
+    expect(t).toContain("|Ask the Chief for a card|Open tasks|Edit|");
+    expect(html).toContain('<button type="button" class="link">Ask the Chief for a card</button>');
   });
 
   it("on Time tracking shows the project's list instead of the Overview, the same top bar and tabs above it", () => {
@@ -63,7 +67,7 @@ describe("a project's tabs", () => {
     expect(html).toContain('<div class="time-tab">Time of p-kade</div>');
     expect(html).toMatch(/aria-selected="true"><svg[^>]*lucide-timer[^>]*>[\s\S]*?<\/svg>Time tracking<\/button>/);
     expect(text(html)).toContain("|Projects|/|Kade portal|");
-    for (const s of ["|Goal|", "|Repository|", "|Budget|", "|New task|"]) expect(text(html)).not.toContain(s);
+    for (const s of ["|Goal|", "|Repository|", "|Budget|", "|New task|", "|Ask the Chief for a card|"]) expect(text(html)).not.toContain(s);
   });
 
   it("a tab goes to its address: #/project/<id>/time for Time tracking, #/project/<id> for Overview", () => {

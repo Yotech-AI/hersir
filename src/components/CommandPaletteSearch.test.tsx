@@ -110,7 +110,7 @@ function results(over: Partial<SearchResults> = {}): SearchResults {
 // ---- the runtime ----
 type Props = Record<string, unknown> & { children?: ReactNode; className?: string };
 let tree: ReactElement<Props> | null = null;
-const props = { open: true, onClose: vi.fn(), onNewTask: vi.fn() };
+const props = { open: true, onClose: vi.fn() };
 /** The palette's render: the hooks in their slots, then the effects whose deps changed, until none did. */
 function render() {
   for (let pass = 0; pass < 6; pass++) {
@@ -165,7 +165,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.searched = []; h.answer = null; h.went = []; h.tabs = []; h.web = false;
   win.location.hash = "#/board";
-  props.onClose = vi.fn(); props.onNewTask = vi.fn();
+  props.onClose = vi.fn();
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -462,6 +462,24 @@ describe("the arrow keys and Enter", () => {
     (rows()[cardRow]!.props.onClick as () => void)();
     expect(h.went).toEqual([{ page: "task", id: "KADE-41" }]);
     expect(h.tabs).toEqual([]);
+  });
+
+  // HT-14: New task is gone from Go to (it opened the New task drawer); Chat with the Chief is the one action left
+  it("Go to has no New task; Chat with the Chief, the one action left, opens the chat on Enter", async () => {
+    const none = () => Promise.resolve(results({ groups: [], counts: { messages: 0, cards: 0, pullRequests: 0, files: 0 }, messagesSearched: 0 }));
+    await open();
+    h.answer = none;
+    for (const q of ["new task", "new", "task"]) {
+      await type(q);
+      expect(html(), q).not.toContain("New task");
+      expect(groups(), q).not.toContain("Go to");
+    }
+    await type("chat");
+    expect(groups()).toEqual(["Go to"]);
+    expect(rows().map((_, i) => rowHtml(i).replace(/<[^>]+>/g, "|"))).toEqual([expect.stringContaining("|Chat with the Chief|")]);
+    key("Enter");
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(h.went).toEqual([{ page: "chat" }]);
   });
 
   it("Esc closes the search", async () => {

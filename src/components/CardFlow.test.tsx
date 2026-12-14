@@ -1,8 +1,7 @@
-// GA-32: the Testing switch in the New task drawer and in Properties, and how a Deploy card and a deployed run show.
-// Rendered to HTML on the server, so no data loads.
+// GA-32: the Testing switch in Properties, and how a Deploy card and a deployed run show. HT-14: no New task drawer any
+// more (the Chief makes cards), so the switch is only in Properties. Rendered to HTML on the server, so no data loads.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NewTaskDrawer } from "./NewTaskDrawer";
 import { Properties } from "./Properties";
 import { Board } from "./Board";
 import { CATEGORIES, CATEGORY_NAMES, StatusIcon } from "./StatusIcon";
@@ -24,13 +23,6 @@ const task = (o: Partial<Task>): Task => ({
 } as Task);
 
 describe("the Testing switch", () => {
-  it("is in the New task drawer's Task section, on by default, with its hint", () => {
-    const html = renderToStaticMarkup(<NewTaskDrawer onClose={() => {}} />);
-    expect(html).toMatch(/<input id="t-testing" type="checkbox" checked=""\/>Test before Review/);
-    expect(html).toContain("On: the QA Agent tests the card before Review. Turn it off for a small UI fix or a bug fix");
-    expect(html.indexOf("t-testing")).toBeLessThan(html.indexOf("Description"));
-  });
-
   it("shows in Properties as the card has it", () => {
     const on = renderToStaticMarkup(<Properties task={task({ testing: true })} team={team} people={[]} onError={() => {}} onClose={() => {}} />);
     expect(on).toMatch(/Testing<\/span><label[^>]*><input type="checkbox" checked=""\/>Test before Review/);

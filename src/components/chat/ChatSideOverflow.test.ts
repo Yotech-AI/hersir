@@ -195,10 +195,13 @@ describe("the Tasks toolbar folds level by level to the least that fits (fitLeve
     expect("fold" in el.dataset).toBe(false);
   });
 
-  it("level 1 makes Filters, Sort and Group 30px icon buttons (Filters keeps its count); level 2 New task too, and the search and Team box give width", () => {
+  it("level 1 makes Filters, Sort and Group 30px icon buttons (Filters keeps its count); level 2 the search and Team box give width; Ask the Chief for a card (HT-14, where New task was) never folds", () => {
     const icon = decl(appCss, ".island-toolbar[data-fold] .btn.fold");
     expect([icon.get("width"), icon.get("padding"), icon.get("font-size"), icon.get("justify-content")]).toEqual(["calc(30px + var(--ui-box, 0px))", "0", "0", "center"]);
-    expect([...decl(appCss, '.island-toolbar[data-fold="2"] .btn.fold-2')]).toEqual([...icon]);
+    // HT-14: New task (.fold-2) is gone and with it its rule; Ask the Chief for a card keeps its words on one line
+    expect(appCss).not.toContain(".fold-2");
+    const ask = decl(appCss, ".island-toolbar .ask-chief");
+    expect([ask.get("flex"), ask.get("white-space")]).toEqual(["none", "nowrap"]);
     expect(decl(appCss, ".island-toolbar[data-fold] .btn.fold[data-count]").get("width")).toBe("auto");
     expect(decl(appCss, ".island-toolbar[data-fold] .btn.fold[data-count]::after").get("content")).toBe("attr(data-count)");
     expect(decl(appCss, '.island-toolbar[data-fold="2"] .search-input').get("min-width")).toBe("120px");
