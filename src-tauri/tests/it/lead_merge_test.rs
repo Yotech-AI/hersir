@@ -3,6 +3,9 @@
 //! and its worktree is cleaned up, and a notification and the activity say the Team Lead merged it. Each rule that fails
 //! refuses with its reason and merges nothing. A board check may merge; a chat answer after an outside tool may not (HT-18: the next answer may).
 //! Only a person switches a project's Team Lead may merge.
+//! HT-64: when GitHub itself refuses the merge (a conflict, a rule of the branch, the branch behind, or `gh pr merge` failing
+//! with GitHub's answer), the card goes on hold with GitHub's words (`merge_conflict` for a conflict, else `blocked`), and its
+//! project's Coordinator gets it as a held finding. No answer from GitHub, and Hersir's own rules, still change nothing.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -220,6 +223,27 @@ impl T {
         assert!(self.wt.exists(), "its worktree stays");
         assert!(self.shown.lock().unwrap().is_empty(), "no notification");
     }
+    /// HT-64: GitHub refused the merge: the error says `words` and that Hersir put the card on hold `hold` with GitHub's
+    /// words; the card stays in Review, on that hold (of the kind merge_refused) with those words as its reason, with no
+    /// comment, no merge in its activity and no notification.
+    fn held(&self, e: &str, hold: &str, words: &str) {
+        assert!(e.contains(words), "expected {words:?} in: {e}");
+        assert!(e.contains(&format!("Hersir put it on hold ({hold}) with GitHub's words")) && !e.contains("Nothing changed"), "{e}");
+        let t = self.task();
+        assert_eq!((t.state_name.as_str(), t.pr_state.as_deref(), t.hold.as_deref(), t.hold_kind.as_deref()),
+                   ("Review", None, Some(hold), Some(gizai_core::model::HOLD_MERGE_REFUSED)), "the card is held");
+        let reason = t.hold_reason.unwrap_or_default();
+        assert!(reason.starts_with("GitHub") && reason.contains(words), "GitHub's words: {reason}");
+        assert!(self.lead_comments().is_empty(), "no comment: {:?}", self.lead_comments());
+        assert!(!tasks::activity(&self.st.db, &self.task).unwrap().iter().any(|e| e.diff.get("merged").is_some()), "no merge in the activity");
+        assert!(self.wt.exists(), "its worktree stays");
+        assert!(self.shown.lock().unwrap().is_empty(), "no notification");
+    }
+    /// You take the card's hold off.
+    fn release(&self) {
+        tasks::update(&self.st.db, &self.st.you_id, &self.task, TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
+        assert_eq!((self.task().hold, self.task().hold_kind), (None, None));
+    }
 }
 
 // ---- a merge ----
@@ -318,16 +342,20 @@ async fn skipped_and_neutral_checks_count_as_passed() {
 }
 
 #[tokio::test]
-async fn when_github_refuses_the_merge_gizai_changes_nothing_and_says_what_github_said() {
+async fn when_github_refuses_the_merge_the_card_goes_on_hold_blocked_with_githubs_words_and_no_answer_changes_nothing() {
     let t = setup().await;
+    // HT-64: no answer from GitHub (no connection) is no refusal: nothing changes
+    std::fs::write(t.gh.join("merge.err"), "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n").unwrap();
+    let e = t.merge().await.unwrap_err();
+    assert!(e.contains("GitHub didn't merge pull request #7") && e.contains("error connecting to api.github.com") && e.contains("Nothing changed"), "{e}");
+    let t2 = t.task();
+    assert_eq!((t2.state_name.as_str(), t2.pr_state.as_deref(), t2.hold.as_deref()), ("Review", None, None));
+    // GitHub refuses it: on hold blocked, with GitHub's words
     std::fs::write(t.gh.join("merge.err"), "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n").unwrap();
     let e = t.merge().await.unwrap_err();
-    assert!(e.contains("GitHub didn't merge pull request #7") && e.contains("Head branch was modified") && e.contains("Nothing changed"), "{e}");
-    let t2 = t.task();
-    assert_eq!((t2.state_name.as_str(), t2.pr_state.as_deref()), ("Review", None));
-    assert!(t.lead_comments().is_empty());
-    assert!(t.shown.lock().unwrap().is_empty());
-    assert!(t.wt.exists());
+    assert!(e.contains("GitHub didn't merge pull request #7"), "{e}");
+    t.held(&e, "blocked", "Head branch was modified. Review and try the merge again.");
+    assert!(e.contains("so it waits for a person: don't work around this"), "the Chief's words: {e}");
 }
 
 // ---- each rule refuses with its reason and merges nothing ----
@@ -414,21 +442,69 @@ async fn refused_when_qa_recorded_no_commit() {
 #[tokio::test]
 async fn refused_when_github_says_the_pull_request_cannot_be_merged() {
     let t = setup().await;
+    // HT-64: a conflict: on hold merge_conflict with GitHub's words; gh merged nothing
     t.view(|v| { v["mergeable"] = json!("CONFLICTING"); v["mergeStateStatus"] = json!("DIRTY"); });
     let e = t.merge().await.unwrap_err();
-    t.refused(&e, "pull request #7 has merge conflicts with main", "Review");
-    // GitHub hasn't worked it out yet: wait
+    t.held(&e, "merge_conflict", "pull request #7 has merge conflicts with main (GitHub: mergeable CONFLICTING, merge state DIRTY)");
+    assert!(!t.gh_calls().iter().any(|c| c.starts_with("pr merge")), "{:?}", t.gh_calls());
+    // held, it waits for a person: the next merge is refused by Hersir's own rule, and the hold stays as it was
+    let e = t.merge().await.unwrap_err();
+    assert!(e.contains("KADE-1 is on hold (merge_conflict: GitHub refused the merge: pull request #7 has merge conflicts with main")
+            && e.contains("Nothing changed"), "{e}");
+    assert_eq!(t.task().hold.as_deref(), Some("merge_conflict"));
+    t.release();
+    // GitHub hasn't worked it out yet: wait, nothing changes
     t.view(|v| { v["mergeable"] = json!("UNKNOWN"); v["mergeStateStatus"] = json!("UNKNOWN"); });
     let e = t.merge().await.unwrap_err();
     t.refused(&e, "GitHub is still working out whether pull request #7 can be merged", "Review");
-    // a rule of the branch (a required review) blocks it
+    assert_eq!(t.task().hold, None);
+    // a rule of the branch (a required review) blocks it: on hold blocked
     t.view(|v| v["mergeStateStatus"] = json!("BLOCKED"));
     let e = t.merge().await.unwrap_err();
-    t.refused(&e, "GitHub blocks merging pull request #7", "Review");
-    // behind main where the branch must be up to date
+    t.held(&e, "blocked", "GitHub blocks merging pull request #7: a rule of main (like a required review) isn't met (GitHub: merge state BLOCKED)");
+    t.release();
+    // behind main where the branch must be up to date: on hold blocked
     t.view(|v| v["mergeStateStatus"] = json!("BEHIND"));
     let e = t.merge().await.unwrap_err();
-    t.refused(&e, "pull request #7 is behind main", "Review");
+    t.held(&e, "blocked", "pull request #7 is behind main and GitHub wants it up to date first (GitHub: merge state BEHIND)");
+    assert!(!t.gh_calls().iter().any(|c| c.starts_with("pr merge")), "{:?}", t.gh_calls());
+}
+
+#[tokio::test]
+async fn githubs_rate_limit_is_no_refusal_and_changes_nothing() {
+    // HT-64: the shared GitHub account ran out of calls: GitHub didn't look at the merge, so the card isn't put on hold
+    let t = setup().await;
+    std::fs::write(t.gh.join("merge.err"), "GraphQL: API rate limit already exceeded for user ID 1234567. (mergePullRequest)\n").unwrap();
+    let e = t.merge().await.unwrap_err();
+    assert!(e.contains("API rate limit already exceeded") && e.contains("Nothing changed"), "{e}");
+    let t2 = t.task();
+    assert_eq!((t2.state_name.as_str(), t2.pr_state.as_deref(), t2.hold.as_deref()), ("Review", None, None));
+}
+
+#[tokio::test]
+async fn a_conflict_github_refuses_reaches_the_projects_coordinator_in_its_next_check_with_githubs_words() {
+    // HT-64: the hold makes a held finding of the card in Review, new for KADE's Coordinator, and its check's message says
+    // what happened in words
+    let t = setup().await;
+    gizai_lib::coordinator::after_save(&t.st, &t.st.you_id, &t.project);
+    let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator").actor_id;
+    let kade1 = |now: i64| -> Vec<core_board::Finding> {
+        gizai_lib::board::findings(&t.st, now).unwrap().into_iter().filter(|f| f.task == "KADE-1").collect()
+    };
+    let before: Vec<(String, String)> = kade1(gizai_core::ids::now_ms()).into_iter().map(|f| (f.kind, f.code)).collect();
+    assert_eq!(before, [("review".to_string(), "may_merge".to_string())], "in Review and free: only that it may be merged");
+    t.view(|v| { v["mergeable"] = json!("CONFLICTING"); v["mergeStateStatus"] = json!("DIRTY"); });
+    t.merge().await.unwrap_err();
+    let mine = kade1(gizai_core::ids::now_ms());
+    assert_eq!(mine.iter().map(|f| (f.kind.as_str(), f.code.as_str(), f.column.as_str(), f.project_id.as_deref())).collect::<Vec<_>>(),
+               [("held", "merge_conflict", "Review", Some(t.project.as_str()))], "{mine:?}");
+    assert_eq!(mine[0].reason, "On hold (merge_conflict): GitHub refused the merge: pull request #7 has merge conflicts with main \
+                                (GitHub: mergeable CONFLICTING, merge state DIRTY)");
+    let new = core_board::new_findings(&t.st.db, &coordinator, &mine).unwrap();
+    assert_eq!(new, mine, "new for KADE's Coordinator");
+    let prompt = gizai_lib::board::check_prompt(&t.st, &coordinator, &t.project, &mine, &new);
+    assert!(prompt.contains("What happened in the last 24 hours (your first check):\n\n- KADE-1 (Review): On hold (merge_conflict): \
+                             GitHub refused the merge: pull request #7 has merge conflicts with main"), "{prompt}");
 }
 
 #[tokio::test]

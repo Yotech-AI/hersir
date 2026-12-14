@@ -130,7 +130,8 @@ impl H {
         let (_, done) = app_chat::send(&self.st, None, text.into(), None).await.unwrap();
         tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap()
     }
-    /// A board check on what is new: it runs to its end.
+    /// A board check on what is new, `minutes` from now: it runs to its end. HT-64: a check starts two quiet minutes after
+    /// the latest change, so `minutes` is 2 or more.
     async fn check(&self, minutes: i64) -> app_chat::CheckSummary {
         let h = board::tick(&self.st, ids::now_ms() + minutes * 60_000).await.expect("a check started");
         tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap()
@@ -192,7 +193,7 @@ async fn a_board_check_with_two_cards_that_need_you_adds_two_items_under_waiting
     h.will_call(json!([["ask_you", ask("CSV or JSON?", "KADE-1", json!(["CSV", "JSON"]))],
                        ["start_chat", {"title": "May I assign it?", "kind": "approval", "tasks": ["KADE-2"], "body_md": "Nobody is on KADE-2."}]]));
     h.heard.lock().unwrap().clear();
-    let s = h.check(0).await;
+    let s = h.check(2).await;
     assert_eq!((s.status.as_str(), s.project.as_str()), ("succeeded", "KADE"), "{s:?}");
 
     // HT-47: the check is KADE's Coordinator's, in its own thread: what it asks waits there, under Waiting for you with KADE,
