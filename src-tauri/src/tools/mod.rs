@@ -243,7 +243,7 @@ fn chief_brief(st: &AppState) -> Result<Value, String> {
     Ok(Value::String(format!("{}\n\n{instructions}", chief_brief_line(&you))))
 }
 
-/// GA-341: a call from Claude Desktop (`GizaiTools::desktop`). It runs as a call from a Chief's chat turn in a chat that
+/// GA-341: a call from Claude Desktop (`GizaiTools::desktop`). It runs as a call from a Chief's chat turn in an answer that
 /// used no tool from outside Hersir, as the token's actor (you), so its activity and comments show your name. Hersir can't
 /// see what else Claude used in its chat, so the rules about tools from outside Hersir (GA-101, GA-261, GA-319) don't
 /// apply; every other rule does, whoever the actor is: the hold that waits for your OK (`ONLY_THE_USER`), new agent
@@ -462,7 +462,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     // a call wait for the user's Approve (`Cx::outside` is None without a thread), so only a tool that reads runs there,
     // whatever else its token's scope says: a question's (refused before this already, `IN_A_QUESTION`), or any other.
     // GA-341: Claude Desktop's token is the one exception, by its client's name (`GizaiTools::desktop`): its calls run as a
-    // Chief's chat turn's in a chat that used no tool from outside Hersir (`call_desktop`). The calls Hersir makes itself
+    // Chief's chat turn's in an answer that used no tool from outside Hersir (`call_desktop`). The calls Hersir makes itself
     // (`call`, `call_in`, `call_check`, `call_approved`) have no `from`.
     if from.is_some() && thread.is_none() && check.is_none() && desktop != Desktop::Itself && !reads_only(name) {
         return Err(ONLY_READS.replace("{tool}", name));
@@ -579,8 +579,8 @@ pub(crate) struct Cx<'a> {
     from: Option<Stream<'a>>,
     /// A call the user approved (GA-102, `call_approved`): the rules about a tool from outside Gizai don't apply to it.
     pub approved: bool,
-    /// GA-341: a call from Claude Desktop (`call_desktop`, `Desktop::Itself`), as you: the rules of a Chief's chat turn in a
-    /// chat that used no tool from outside Hersir, with no chat to keep a call in or to name a file in. GA-351: or from the
+    /// GA-341: a call from Claude Desktop (`call_desktop`, `Desktop::Itself`), as you: the rules of a Chief's chat turn in an
+    /// answer that used no tool from outside Hersir, with no chat to keep a call in or to name a file in. GA-351: or from the
     /// Chief's turn that answers a message from Claude Desktop (`Desktop::Answering`), in its chat. Either way Claude
     /// Desktop's limits hold (`Desktop::limits`).
     pub desktop: Desktop,
