@@ -32,6 +32,7 @@ import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
+import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAttach } from "../phone/PhoneAttach";
@@ -52,7 +53,10 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   onSend: (text?: string) => void; onStop: () => void; working: boolean; disabled: boolean; busy: boolean; pending: ChatButtons;
   editor: React.MutableRefObject<EditorHandle | null>; picker: ReactNode;
 }) {
-  const [value, setValue] = useState("");
+  // HT-14: Ask the Chief for a card (lib/askChief.ts) opens the chat with `@<project> ` typed, the cursor after it
+  const [asked] = useState(peekTyped);
+  const [value, setValue] = useState(asked ?? "");
+  useEffect(() => { if (asked !== null) clearTyped(); }, [asked]);
   const valueRef = useRef(value);
   valueRef.current = value;
   useImperativeHandle(box, () => ({ text: () => valueRef.current, set: setValue, clear: () => { setValue(""); editor.current?.clear(); } }), [editor]);
@@ -92,7 +96,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   const text = (
     <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
       onPasteNoText={disabled ? undefined : pasteImage}
-      pickerUp handle={editor} ariaLabel="Message the Chief"
+      pickerUp handle={editor} ariaLabel="Message the Chief" autoFocus={asked !== null && !disabled && !phone}
       placeholder={working ? "Queue a message for when this answer is done…" : phone ? `Message the Chief${on}…` : `Ask the Chief${on}. @ names a project`} />
   );
   // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add

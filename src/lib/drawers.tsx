@@ -1,10 +1,10 @@
 // One place opens every create/edit drawer, so any page (or the sidebar, or a key) can ask for one. Each drawer's code
-// loads when it is first opened (GA-190; research docs/research/performance.md F5, P6): five of them hold the Markdown
-// editor, and with it CodeMirror, which so stay out of the files a start loads.
+// loads when it is first opened (GA-190; research docs/research/performance.md F5, P6): four of them hold the Markdown
+// editor, and with it CodeMirror, which so stay out of the files a start loads. HT-14: no New task drawer; the Chief makes
+// cards (its create_task tool).
 import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import type { AgentPreset } from "../components/AgentForm";
 
-const NewTaskDrawer = lazy(() => import("../components/NewTaskDrawer").then((m) => ({ default: m.NewTaskDrawer })));
 const ProjectDrawer = lazy(() => import("../components/ProjectForm").then((m) => ({ default: m.ProjectDrawer })));
 const ClientDrawer = lazy(() => import("../components/ClientForm").then((m) => ({ default: m.ClientDrawer })));
 const PersonDrawer = lazy(() => import("../components/PersonDrawer").then((m) => ({ default: m.PersonDrawer })));
@@ -12,7 +12,6 @@ const AgentDrawer = lazy(() => import("../components/AgentForm").then((m) => ({ 
 const DocDrawer = lazy(() => import("../components/DocDrawer").then((m) => ({ default: m.DocDrawer })));
 
 export type DrawerReq =
-  | { kind: "task"; stateId?: string | null; projectId?: string | null; assigneeId?: string | null }
   | { kind: "project"; id?: string }
   | { kind: "client"; id?: string }
   | { kind: "person" }
@@ -32,7 +31,6 @@ export function DrawerHost({ children, request, setRequest }: { children: ReactN
     <Ctx.Provider value={set}>
       {children}
       <Suspense fallback={null}>
-        {req?.kind === "task" && <NewTaskDrawer onClose={close} stateId={req.stateId} projectId={req.projectId} assigneeId={req.assigneeId} />}
         {req?.kind === "project" && <ProjectDrawer id={req.id} onClose={close} />}
         {req?.kind === "client" && <ClientDrawer id={req.id} onClose={close} />}
         {req?.kind === "person" && <PersonDrawer onClose={close} />}

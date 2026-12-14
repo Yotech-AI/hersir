@@ -224,7 +224,7 @@ async function callsAfterWrite(table: string): Promise<string[]> {
 const Board = () => (
   <>
     <Sidebar route={{ page: "tasks" }} youId={YOU} />
-    <TasksPage initialView="board" onNewTask={() => {}} />
+    <TasksPage initialView="board" />
   </>
 );
 const shown = () => container.textContent;

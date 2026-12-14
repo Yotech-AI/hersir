@@ -1,7 +1,7 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { TriangleAlert, X } from "lucide-react";
 import { appInfo, exitApp, getDoc, getTask, getTeam, listRuns, saveDoc, updateTask, listClients, listProjects, listTasks, selftestReport, tourStill, tourSteps, youId } from "./api";
-import { go, href, inWindow, parseHash, useRoute, type Route } from "./router";
+import { go, href, inWindow, useRoute, type Route } from "./router";
 import type { AppInfo } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import { SidebarToolbar } from "./components/SidebarToolbar";
@@ -43,13 +43,6 @@ const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ de
 const SettingsWindow = lazy(() => import("./components/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 // GA-164: only a new install's first start shows it
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })));
-
-/** New task (the page's button, a column's +, N, the sidebar and Search): on a project's tasks (#/tasks/project/<id>,
- *  GA-372) it picks that project; elsewhere the drawer picks one itself. */
-function newTaskReq(stateId?: string): DrawerReq {
-  const project = parseHash(window.location.hash).project;
-  return { kind: "task", stateId, ...(project ? { projectId: project } : {}) };
-}
 
 /** `onboarding`: the first start's onboarding waits (main.tsx asks before anything is drawn). It shows instead of the app
  *  until it is finished or skipped; without it Gizai opens as it always did. */
@@ -137,7 +130,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
       if (isSettingsKey(e)) { e.preventDefault(); go({ page: "settings", id: "general" }); return; }
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable], .cm-editor") || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "n" && !document.querySelector("[role=dialog]")) { e.preventDefault(); setDrawer(newTaskReq()); }
+      // HT-14: N makes nothing any more; the Chief makes cards (Ask the Chief for a card on a project's tasks)
       if (e.key === "t") toggleTheme(); // dark is the default
       if (e.key === "d") toggleDensity();
     };
@@ -159,7 +152,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         if (i.start_route) window.location.hash = `#/${i.start_route}`;
         // Dev hook for headless screenshots: GIZAI_SELFTEST_MODE=open:<drawer kind> opens that drawer.
         const kind = i.selftest_mode?.startsWith("open:") ? i.selftest_mode.slice(5) : null;
-        if (kind === "task" || kind === "project" || kind === "client" || kind === "person") setDrawer({ kind });
+        if (kind === "project" || kind === "client" || kind === "person") setDrawer({ kind });
         if (kind === "agent-lead") setDrawer({ kind: "agent", preset: { name: "Chief", role: "lead", chat: true } });
         if (i.selftest_mode === "theme:light") document.documentElement.dataset.theme = "light";
         // GIZAI_SELFTEST_MODE=appearance:chat=20,ui=16.5,docs=20,font=inter,theme=light[;<step>…]: Settings → Appearance for
@@ -317,7 +310,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     );
   }
 
-  const newTask = (stateId?: string) => setDrawer(newTaskReq(stateId));
   // Another computer that can't be used now shows its offline page in the page island, never its data; one that went
   // offline while its page was open keeps the page, grayed and taking no clicks, under the band (3.11)
   const shown = ws.shown;
@@ -352,7 +344,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           ) : (
           <Suspense fallback={null}>
             {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} item={page.item} at={page.at} archive={page.page === "chats"} youId={you} />
-              : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} onNewTask={newTask} />
+              : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} />
               : page.page === "task" && page.id ? <TaskPage key={page.id} id={page.id} view={page.view === "changes" || page.view === "screenshots" ? page.view : "card"} run={page.run} youId={you} />
               : page.page === "doc" && page.id ? <DocPage key={page.id} id={page.id} />
               : page.page === "agent" && page.id ? <AgentPage key={page.id} id={page.id} />
@@ -373,7 +365,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         {/* GA-389: the Settings window, over the page; HT-43: also over another computer's offline page, where it shows
             Computers (the chip opens it there) and each other tab says that computer can't be reached */}
         {inWindow(route) && !ws.switching && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
-        <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
+        <CommandPalette open={palette} onClose={() => setPalette(false)} />
         <CloseGuard />
         {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
       </div>

@@ -12,6 +12,7 @@ pub mod chat_stream;
 pub mod checkout;
 pub mod claude;
 pub mod claude_desktop;
+pub mod claude_settings;
 pub mod cli;
 pub mod connection;
 pub mod copies;

@@ -5,7 +5,7 @@
 // --side-tools; Close sidebar and Show sidebar do what the key does, and the focus moves to the other one when it was in
 // what goes. HT-24: it starts closed, on a fresh profile and on one from before; open is kept on this computer
 // (hersir.sidebar.open), the old gizai.sidebar.closed is deleted; the sidebar and the toolbar no longer have New task or
-// Search, which stay N and Ctrl+K. A small hook runtime stands in for React (App runs as a
+// Search; Search stays Ctrl+K. HT-14: New task is gone, and N opens nothing. A small hook runtime stands in for React (App runs as a
 // function, its effects by their deps), as in AppStart.test.tsx; the sidebar, the toolbar, the pages and the api are fakes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -270,7 +270,7 @@ describe("Ctrl+\\ opens and closes the sidebar (GA-291, HT-24)", () => {
   });
 });
 
-describe("Search and New task keep their keys, without a row or a button (HT-24)", () => {
+describe("Search keeps its key, without a row or a button (HT-24); N opens nothing (HT-14)", () => {
   it("Ctrl+K opens Search with the sidebar closed, and with it open", () => {
     start();
     expect(press({ ctrlKey: true, key: "k", code: "KeyK" })).toBe(true);
@@ -299,19 +299,19 @@ describe("Search and New task keep their keys, without a row or a button (HT-24)
     press({ ctrlKey: true, key: "k", code: "KeyK" });
     expect(named("CommandPalette")[0]!.props.open).toBe(false);
   });
-  it("N opens New task with the sidebar closed, and with it open", () => {
+  it("N opens nothing with the sidebar closed, nor with it open (HT-14)", () => {
     start();
     expect(named("DrawerHost")[0]!.props.request).toBeNull();
-    expect(press({ key: "n", code: "KeyN" })).toBe(true);
-    expect(named("DrawerHost")[0]!.props.request).toEqual({ kind: "task", stateId: undefined });
+    expect(press({ key: "n", code: "KeyN" })).toBe(false);
+    expect(named("DrawerHost")[0]!.props.request).toBeNull();
+    expect(named("CommandPalette")[0]!.props.open).toBe(false);
     expect(closed()).toBe(true);
-    (named("DrawerHost")[0]!.props.setRequest as (r: null) => void)(null);
     ctrlBackslash();
-    expect(press({ key: "n", code: "KeyN" })).toBe(true);
-    expect(named("DrawerHost")[0]!.props.request).toEqual({ kind: "task", stateId: undefined });
+    expect(press({ key: "n", code: "KeyN" })).toBe(false);
+    expect(named("DrawerHost")[0]!.props.request).toBeNull();
     expect(closed()).toBe(false);
   });
-  it("App hands neither the sidebar nor the toolbar a New task or Search any more", () => {
+  it("App hands neither the sidebar, the toolbar nor Search a New task, nor the sidebar Search, any more", () => {
     start();
     const tools = named("SidebarToolbar")[0]!.props;
     // HT-13: no youId either, as the toolbar no longer counts what waits for you
@@ -321,6 +321,7 @@ describe("Search and New task keep their keys, without a row or a button (HT-24)
     expect(side).not.toHaveProperty("onSearch");
     expect(side).not.toHaveProperty("onNewTask");
     expect(side).toHaveProperty("youId");
+    expect(named("CommandPalette")[0]!.props).not.toHaveProperty("onNewTask");
   });
 });
 

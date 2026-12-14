@@ -1,6 +1,6 @@
 // The task list (design system: TaskList): rows grouped by column, Paperclip-style. J/K move, Enter opens.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Plus, User } from "lucide-react";
+import { ChevronDown, User } from "lucide-react";
 import type { Task } from "../types";
 import type { Group } from "../lib/taskView";
 import { href, go } from "../router";
@@ -13,8 +13,8 @@ export function shortDate(ms: number, now = Date.now()): string {
   return now - ms < WEEK ? relTime(ms, now) : new Date(ms).toLocaleDateString("en-GB", { month: "short", day: "numeric" });
 }
 
-export function TaskList({ groups, showHeads, live, onAdd, empty }: {
-  groups: Group<Task>[]; showHeads: boolean; live: Map<string, string>; onAdd?: (groupKey: string) => void; empty?: React.ReactNode;
+export function TaskList({ groups, showHeads, live, empty }: {
+  groups: Group<Task>[]; showHeads: boolean; live: Map<string, string>; empty?: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // Done and Cancelled start collapsed, once the groups are known (tasks can arrive after the first render).
@@ -54,8 +54,6 @@ export function TaskList({ groups, showHeads, live, onAdd, empty }: {
               <ChevronDown className="icon sm chev" />
               {g.category ? <StatusIcon category={g.category} /> : g.color ? <span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: g.color }} /> : null}
               <span className="name">{g.label}</span><span className="n">{g.tasks.length}</span>
-              {onAdd && g.category && <span className="add"><button className="btn ghost sm icon-only" aria-label={`New task in ${g.label}`} title={`New task in ${g.label}`}
-                onClick={(e) => { e.stopPropagation(); onAdd(g.key); }}><Plus className="icon" /></button></span>}
             </div>
           )}
           {!(showHeads && collapsed.has(g.key)) && g.tasks.map((t) => (

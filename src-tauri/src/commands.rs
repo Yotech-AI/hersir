@@ -137,13 +137,7 @@ pub async fn list_tasks(st: State<'_, AppState>, filter: TaskFilter) -> R<Vec<Ta
 }
 #[tauri::command]
 pub async fn get_task(st: State<'_, AppState>, id: String) -> R<Task> { off(&st, move |st| tasks::get(&st.db, &id).map_err(e)).await }
-#[tauri::command]
-pub async fn create_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: TaskInput) -> R<String> {
-    let id = off(&st, move |st| tasks::create(&st.db, &st.you_id, input).map_err(e)).await?;
-    changed(&app, "tasks");
-    wake(&st, &id);
-    Ok(id)
-}
+// HT-14: no create_task command: no form makes a card by hand. The Chief's create_task tool (tools/write.rs) makes them.
 #[tauri::command]
 pub async fn update_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, patch: TaskPatch) -> R<()> {
     let task = id.clone();
@@ -867,7 +861,8 @@ pub async fn waiting_done(st: State<'_, AppState>, card_id: String, done: String
     off(&st, move |st| crate::waiting::done(st, &card_id, &done)).await
 }
 /// HT-17 (HT-19): your answer to a question whether a tool may run under Waiting for you (`permission:<run id>:<request
-/// id>`): allow, always or deny (`waiting::answer_permission`).
+/// id>`): allow, always or deny, to the Chief's or a Coordinator's answer or an agent's run on a card
+/// (`waiting::answer_permission`).
 #[tauri::command]
 pub async fn answer_permission(st: State<'_, AppState>, run_id: String, request_id: String, answer: String) -> R<()> {
     off(&st, move |st| crate::waiting::answer_permission(st, &run_id, &request_id, &answer)).await

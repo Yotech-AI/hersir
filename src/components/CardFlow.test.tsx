@@ -1,10 +1,10 @@
-// GA-32: the Testing switch in the New task drawer and in Properties, and how a Deploy card and a deployed run show.
-// Rendered to HTML on the server, so no data loads.
+// GA-32: the Testing switch in Properties, and how a Deploy card and a deployed run show. HT-14: no New task drawer any
+// more (the Chief makes cards), so the switch is only in Properties. Nor a + on a column's or a list group's head. Rendered to HTML on the server, so no data loads.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NewTaskDrawer } from "./NewTaskDrawer";
 import { Properties } from "./Properties";
 import { Board } from "./Board";
+import { TaskList } from "./TaskList";
 import { CATEGORIES, CATEGORY_NAMES, StatusIcon } from "./StatusIcon";
 import { badgeOf } from "../lib/runs";
 import type { Run, Task, Team } from "../types";
@@ -24,13 +24,6 @@ const task = (o: Partial<Task>): Task => ({
 } as Task);
 
 describe("the Testing switch", () => {
-  it("is in the New task drawer's Task section, on by default, with its hint", () => {
-    const html = renderToStaticMarkup(<NewTaskDrawer onClose={() => {}} />);
-    expect(html).toMatch(/<input id="t-testing" type="checkbox" checked=""\/>Test before Review/);
-    expect(html).toContain("On: the QA Agent tests the card before Review. Turn it off for a small UI fix or a bug fix");
-    expect(html.indexOf("t-testing")).toBeLessThan(html.indexOf("Description"));
-  });
-
   it("shows in Properties as the card has it", () => {
     const on = renderToStaticMarkup(<Properties task={task({ testing: true })} team={team} people={[]} onError={() => {}} onClose={() => {}} />);
     expect(on).toMatch(/Testing<\/span><label[^>]*><input type="checkbox" checked=""\/>Test before Review/);
@@ -76,5 +69,25 @@ describe("Deploy", () => {
     const run = { id: "r1", agentId: "a", agentName: "DevOps Agent", trigger: "manual", status: "succeeded", outcome: "deployed",
       createdAt: 0, costUsdMicros: 0, inputTokens: 0, outputTokens: 0, logPath: "" } as Run;
     expect(badgeOf(run)).toEqual({ cls: "ok", text: "Deployed" });
+  });
+});
+
+// HT-14: no form makes a card by hand: a column's head and a list group's head have no + (New task in <column>) any more,
+// also when a caller still hands the old onAdd
+describe("no + on a column's or a list group's head (HT-14)", () => {
+  const plus = /New task|aria-label="New task in|lucide-plus/;
+  it("the board's columns", () => {
+    const html = renderToStaticMarkup(<Board tasks={[task({})]} states={team.states} onMove={() => {}} onOpen={() => {}} {...({ onAdd: () => {} } as object)} />);
+    expect(html).toContain('data-col="Deploy"');
+    expect(html).not.toMatch(plus);
+  });
+
+  it("the list's group heads", () => {
+    const groups = team.states.map((s) => ({ key: s.id, label: s.name, category: s.category, tasks: s.id === "s-deploy" ? [task({})] : [] }));
+    const html = renderToStaticMarkup(<TaskList groups={groups} showHeads live={new Map()} {...({ onAdd: () => {} } as object)} />);
+    expect(html).toContain("Deploy");
+    expect(html).toContain("KADE-1");
+    expect(html).not.toMatch(plus);
+    expect(html).not.toContain('class="add"');
   });
 });

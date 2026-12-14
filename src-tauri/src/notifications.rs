@@ -6,6 +6,8 @@
 //!   calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
 //!
+//! HT-19: an agent's run that asks you before a tool runs (`run_asks`) notifies too, under the switch for cards on hold.
+//!
 //! The Chief merging a card's pull request (`lead_merged`, GA-86) notifies too, under the switch for cards waiting
 //! for you.
 //!
@@ -229,6 +231,25 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
+/// HT-19: what the agents' runs ask you before a tool runs (`runs::open_asks`), each an item keyed by its run and question,
+/// under the switch for cards on hold (its run waits for you as a held card does): "SITE-44: Backend Agent asks to run a
+/// command", with the command. A click opens the chat, where it waits under Waiting for you.
+pub fn run_asks(st: &AppState) -> Vec<Item> {
+    crate::runs::open_asks(st).into_iter().map(|a| {
+        let card = tasks::get(&st.db, &a.task_id).map(|t| t.identifier).unwrap_or_default();
+        let title = a.ask.title(&a.agent_name);
+        Item {
+            key: format!("permission:{}:{}", a.run_id, a.ask.request_id),
+            notice: Notice {
+                kind: Kind::Hold,
+                title: if card.is_empty() { title } else { format!("{card}: {title}") },
+                body: short(&a.ask.what(), BODY_CHARS),
+                route: "#/chat".into(),
+            },
+        }
+    }).collect()
+}
+
 /// A hold without a reason, in words (as on the card's Hold row).
 fn hold_name(hold: &str) -> &'static str {
     match hold {
@@ -262,13 +283,14 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     if crate::runs::is_closing(st) {
         return vec![];
     }
-    let now = match inbox(&st.db, &st.you_id) {
+    let mut now = match inbox(&st.db, &st.you_id) {
         Ok(items) => items,
         Err(e) => {
             eprintln!("hersir: notifications couldn't read what waits for you: {e}");
             return vec![];
         }
     };
+    now.extend(run_asks(st));
     let fresh = {
         let mut seen = st.inbox.seen.lock().unwrap();
         let (fresh, keys) = new_items(seen.as_ref().unwrap_or(&HashSet::new()), now);

@@ -136,14 +136,17 @@ async fn a_run_without_its_result_is_continued_once_in_its_session_then_the_card
     let p = prompt_of(nudged);
     for want in ["Your run ended without your HERSIR_RESULT line, and nothing wakes you up later.", "If you were waiting for something",
                  "check it in the foreground now", "End with your HERSIR_RESULT line.", "## Limits of this run", "## How this run works",
-                 "Ending your message ends the run", "`<check>; sleep 45`", "`sleep`"] {
+                 "Ending your message ends the run"] {
         assert!(p.contains(want), "{want} missing in the nudge's prompt: {p}");
     }
+    // HT-19: a Claude Code run goes by your own settings, not Hersir's default list, so the waiting rule doesn't name
+    // `sleep` in acceptEdits (before HT-19 it did: sleep was in that list)
+    assert!(!p.contains("`<check>; sleep 45`"), "{p}");
     assert!(p.find("## Limits of this run").unwrap() < p.find("## How this run works").unwrap(), "{p}");
     assert!(!p.contains("Release Otus v1.11.0."), "the short nudge prompt, not the task: {p}");
-    // the first run's prompt has the rule too, and sleep is in Gizai's default list
+    // the first run's prompt has the rule too
     let p1 = prompt_of(first);
-    assert!(p1.contains("Release Otus v1.11.0.") && p1.contains("Ending your message ends the run") && p1.contains("`sleep`"), "{p1}");
+    assert!(p1.contains("Release Otus v1.11.0.") && p1.contains("Ending your message ends the run"), "{p1}");
 
     // the second run in a row without a result: held stalled with the reason, in the Inbox
     let t = gizai_core::tasks::get(&st.db, &task).unwrap();

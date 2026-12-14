@@ -211,13 +211,15 @@ fn run_fake(dir: &Path, lines: usize, width: usize) -> String {
     let path = dir.join(format!("claude-log-{lines}x{width}.sh"));
     let script = r#"#!/usr/bin/env bash
 case " $* " in *" --version "*) echo "2.1.0 (Claude Code)"; exit 0 ;; esac
-case " $* " in *" --input-format stream-json "*)
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio)
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r _prompt ;;
+*" --input-format stream-json "*)
   IFS= read -r _request
   cat "FIXTURES/models-init.jsonl"
   cat > /dev/null
   exit 0 ;;
+*) cat > /dev/null ;;
 esac
-cat > /dev/null
 exec perl -e '$| = 1; my ($n, $w) = @ARGV;
   print qq({"type":"system","subtype":"init","session_id":"S1","model":"claude-opus-5-5","tools":["Read"]}\n);
   for (my $i = 1; $i <= $n; $i += 100) {

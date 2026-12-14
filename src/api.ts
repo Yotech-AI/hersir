@@ -99,7 +99,6 @@ export const projectTeamMove = (id: string, teamId: string) => invoke<T.TeamMove
 
 export const listTasks = (filter: T.TaskFilter = {}) => invoke<T.Task[]>("list_tasks", { filter });
 export const getTask = (id: string) => invoke<T.Task>("get_task", { id });
-export const createTask = (input: T.TaskInput) => invoke<string>("create_task", { input });
 export const updateTask = (id: string, patch: T.TaskPatch) => invoke<void>("update_task", { id, patch });
 export const moveTask = (id: string, stateId: string, sortKey: string) => invoke<void>("move_task", { id, stateId, sortKey });
 export const setTaskLabels = (id: string, labelIds: string[]) => invoke<void>("set_task_labels", { id, labelIds });

@@ -134,8 +134,9 @@ fn each_clis_start_says_which_cli_it_is_and_claude_code_carries_its_mcp_config()
         let cli = CliSpec { kind, bin: "cli".into(), env: vec![], args: String::new() };
         assert_eq!(task_exec(&cli, &run).kind, Some(kind), "{kind:?}");
     }
+    // HT-19: a task run on Claude Code has the MCP servers of your own settings, so no run config of Hersir's
     let claude = CliSpec { kind: Kind::ClaudeCode, bin: "claude".into(), env: vec![], args: String::new() };
-    assert_eq!(task_exec(&claude, &run).mcp_config.as_deref(), Some(config.as_path()), "a task run's MCP config");
+    assert_eq!(task_exec(&claude, &run).mcp_config, None, "a task run has no MCP config of its own");
 }
 
 // ---- the MCP config: gone once the init line is in, and in any case at the end (Linux and macOS: fake-claude.sh) ----

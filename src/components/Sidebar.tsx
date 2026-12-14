@@ -5,7 +5,7 @@
 // Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
-// shows the toolbar (SidebarToolbar) instead. New task and Search have no row (N and Ctrl/Cmd K stay). HT-13: no Inbox row;
+// shows the toolbar (SidebarToolbar) instead. Search has no row (Ctrl/Cmd K stays); HT-14: no New task. HT-13: no Inbox row;
 // what waits for you is in the chat (Waiting for you).
 // GA-328, HT-43: on another computer's workspace the sidebar's head says which (HostChip: "On PC", beside Close sidebar;
 // a click opens Settings → Hersir Cloud at Computers); its Terminal and

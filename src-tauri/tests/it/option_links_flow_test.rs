@@ -193,21 +193,17 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
         assert!(!x.contains("dangerously") && !x.contains("bypassPermissions") && x != "-x" && !x.contains("mcp__-x"), "{x} in {argv:?}");
     }
     assert_eq!(argv.iter().filter(|x| *x == "-p").count(), 1, "only Hersir's own -p: {argv:?}");
-    assert_eq!(argv[argv.iter().position(|x| x == "--permission-mode").unwrap() + 1], "acceptEdits", "{argv:?}");
-    // allowed and refused tools only as the values of --allowedTools= and --disallowedTools=, each rule starting with a letter
-    assert!(!argv.iter().any(|x| x == "--allowedTools" || x == "--disallowedTools"), "{argv:?}");
-    let tools: Vec<&String> = argv.iter().filter(|x| x.starts_with("--allowedTools=")).collect();
-    assert_eq!(tools.len(), 1, "{argv:?}");
-    let rules: Vec<&str> = tools[0]["--allowedTools=".len()..].split(',').collect();
-    assert!(rules.iter().all(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())), "{rules:?}");
-    for kept in ["Bash(git status:*)", "Bash(npm test:*)", "FancyNewTool"] {
-        assert!(rules.contains(&kept), "{kept} stays: {rules:?}");
-    }
-    // the server isn't in the run's MCP config, and the run says why
-    let config: Value = serde_json::from_str(&std::fs::read_to_string(out.join("mcp.json")).unwrap_or_else(|_| "{}".into())).unwrap();
-    assert!(config["mcpServers"].get("-x").is_none(), "{config}");
+    // HT-19: the mode is the one you set for the project in Claude Code's settings (else acceptEdits), never the agent's or
+    // one of its allowed commands: one word
+    let mode = &argv[argv.iter().position(|x| x == "--permission-mode").unwrap() + 1];
+    assert!(mode.chars().all(|c| c.is_ascii_alphabetic()) && mode != "bypassPermissions", "{argv:?}");
+    // HT-19: a Claude Code run goes by your own settings: none of the agent's allowed commands, built-in tools or MCP
+    // servers reach it, so no --allowedTools and no MCP config at all (before HT-19 the rules that start with a letter
+    // stayed, and the run said why it left the others out)
+    assert!(!argv.iter().any(|x| x.starts_with("--allowedTools") || x.starts_with("--disallowedTools")), "{argv:?}");
+    assert!(!argv.iter().any(|x| x.contains("FancyNewTool") || x.contains("git status") || x == "--mcp-config"), "{argv:?}");
+    assert!(!out.join("mcp.json").exists(), "no MCP config of Hersir's");
     let notes: Vec<String> = gizai_lib::runs::events_for(&st, &s.run_id).into_iter()
         .filter_map(|e| match e.event { RunEvent::Note { text } => Some(text), _ => None }).collect();
-    assert!(notes.iter().any(|n| n.contains("Left out -x: rename it in Settings → MCP servers (an MCP server's name starts with a letter")), "{notes:?}");
-    assert!(notes.iter().any(|n| n.contains(&format!("{SKIP} isn't a rule: a rule starts with a tool's name, which starts with a letter"))), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.contains("Left out")), "{notes:?}");
 }

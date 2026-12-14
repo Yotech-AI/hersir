@@ -94,8 +94,9 @@ describe("the start (npm run build)", () => {
       "src/router.ts"]) expect(startModules.some((id) => isModule(id, part)), part).toBe(true);
   });
 
-  // GA-190 QA: each drawer loads when first opened, so the Markdown editor and CodeMirror leave the start files.
-  const DRAWERS = ["src/components/NewTaskDrawer.tsx", "src/components/ProjectForm.tsx", "src/components/ClientForm.tsx",
+  // GA-190 QA: each drawer loads when first opened, so the Markdown editor and CodeMirror leave the start files. HT-14: no
+  // New task drawer any more.
+  const DRAWERS = ["src/components/ProjectForm.tsx", "src/components/ClientForm.tsx",
     "src/components/PersonDrawer.tsx", "src/components/AgentForm.tsx", "src/components/DocDrawer.tsx"];
   it.each(DRAWERS)("puts the drawer %s outside the start, loaded only by import()", (drawer) => {
     expect(startModules.filter((id) => isModule(id, drawer))).toEqual([]);

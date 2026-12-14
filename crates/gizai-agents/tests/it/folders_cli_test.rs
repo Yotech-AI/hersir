@@ -47,9 +47,10 @@ fn claude_code_gets_add_dir_for_each_folder_and_deny_rules_for_edit_and_write_in
     assert_eq!(values(&e.args, "--disallowedTools"),
                ["Edit(//srv/shared/**)", "Write(//srv/shared/**)", "Edit(//home/u/My docs/**)", "Write(//home/u/My docs/**)"],
                "// starts an absolute path in a Claude Code rule; the read and change folder gets none");
-    assert_eq!(values(&e.args, "--allowedTools"), ["Bash(npm test:*)"], "the allowed commands stay as they were");
+    // HT-19: a Claude Code run goes by your own settings, so the agent's allowed commands stay off its command line
+    assert!(!e.args.iter().any(|a| a.starts_with("--allowedTools")), "{:?}", e.args);
     assert_eq!(e.args.iter().filter(|a| *a == "--add-dir").count(), 1);
-    assert_eq!(e.stdin, "Do the card", "the prompt still goes in on stdin, not after a variadic option");
+    assert_eq!(e.stdin, gizai_agents::claude::user_message("Do the card"), "the prompt still goes in on stdin, not after a variadic option");
 }
 
 #[test]
@@ -147,7 +148,8 @@ fn claude_code_gets_the_runs_temp_folder_as_its_last_add_dir_without_a_deny_rule
     assert_eq!(values(&e.args, "--add-dir"), ["/srv/shared", "/srv/out", "/home/u/My docs", TEMP]);
     assert_eq!(e.args.iter().filter(|a| *a == "--add-dir").count(), 1);
     assert!(!values(&e.args, "--disallowedTools").iter().any(|r| r.contains("gizai-1000")), "it may change it: {:?}", e.args);
-    assert_eq!(e.stdin, "Do the card", "the prompt still goes in on stdin, not after a variadic option");
+    // HT-19: as Claude Code's stream-json input, since the run asks before a tool its settings don't allow
+    assert_eq!(e.stdin, gizai_agents::claude::user_message("Do the card"), "the prompt still goes in on stdin, not after a variadic option");
     // without folders of its own: the temp folder alone, and no deny rule
     let e = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { folders: vec![], ..with_temp() });
     assert_eq!(values(&e.args, "--add-dir"), [TEMP]);

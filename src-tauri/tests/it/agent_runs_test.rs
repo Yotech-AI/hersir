@@ -189,10 +189,14 @@ async fn every_task_prompt_new_and_continued_ends_with_how_this_run_works() {
         let at = p.find("## How this run works").unwrap_or_else(|| panic!("{which}: no section in {p}"));
         let section = &p[at..];
         assert!(!section[3..].contains("\n## "), "{which}: the section is the prompt's last: {section}");
-        for want in ["Nobody can approve anything during this run", "`git status`", "`git commit`", "`cargo`", "`./vendor/bin/*`",
-                     "`head`", "`tail`", "`wc`", "`sort`", "`uniq`", "`cut`", "`diff`", "`grep`", "`jq`", "`pwd`", "`which`", "`tree`",
-                     &format!("`{temp}`"), "never in `/tmp`", "Make files with the Write tool", "don't try other spellings"] {
+        // HT-19: on Claude Code your settings decide and it asks in the chat: no list of Hersir's (before HT-19 the default
+        // list, with the read-only helpers)
+        for want in [gizai_agents::prompt::CLAUDE_ASKS, &format!("`{temp}`"), "never in `/tmp`", "Make files with the Write tool",
+                     "don't try other spellings"] {
             assert!(section.contains(want), "{which}: {want} missing in {section}");
+        }
+        for not in ["Nobody can approve anything during this run", "`git status`", "`cargo`", "`jq`"] {
+            assert!(!section.contains(not), "{which}: {not} in {section}");
         }
         let lines = section.lines().filter(|l| l.starts_with("- ")).count();
         assert!((4..=12).contains(&lines), "{which}: at most about 12 lines: {lines} in {section}");
@@ -513,14 +517,15 @@ async fn an_answered_continue_also_ends_with_how_this_run_works_with_the_agents_
     let temp = temp_of(&st, &first).display().to_string();
     let p = prompt_of(&answered);
     assert!(p.contains("ended asking for a decision") && p.contains("Use JSON, please"), "the answered prompt: {p}");
+    // HT-19: on Claude Code your settings decide and it asks in the chat, so neither the agent's own list nor Hersir's
+    // default one is in it (before HT-19 it had the agent's own list)
     for (which, p) in [("new", prompt_of(&first)), ("answered", p.clone())] {
         let sec = section(&p);
-        for want in ["Nobody can approve anything", "`make test`", "`git status`", &format!("`{temp}`"), "don't try other spellings"] {
+        for want in [gizai_agents::prompt::CLAUDE_ASKS, &format!("`{temp}`"), "don't try other spellings"] {
             assert!(sec.contains(want), "{which}: {want} missing in {sec}");
         }
-        // the agent's own list, not Gizai's default one
-        for not in ["`cargo`", "`jq`", "`npm`"] {
-            assert!(!sec.contains(not), "{which}: {not} is not in the agent's list: {sec}");
+        for not in ["Nobody can approve anything", "`make test`", "`git status`", "`cargo`", "`jq`", "`npm`"] {
+            assert!(!sec.contains(not), "{which}: {not} in {sec}");
         }
     }
 }

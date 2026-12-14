@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fixtures");
+/// HT-19: a card's run's stream-json prompt line → its text.
+const STREAM_TEXT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-stream-text.cjs");
 
 fn git_repo(dir: &Path, name: &str) -> PathBuf {
     let repo = dir.join(name);
@@ -42,12 +44,16 @@ fn write_script(path: &Path, script: &str) {
 
 /// A fake `claude`: a prompt with FAKE_SAVE:<name> is kept in dir/prompt-<name>; one with FAKE_UNTIL:<name> works until
 /// the file dir/done-<name> is there (at most 60 s), then ends with qa_pass; any other prompt goes to the usual fake
-/// (FAKE_HANG hangs until Stop).
+/// (FAKE_HANG hangs until Stop). HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open
+/// (`--permission-prompt-tool stdio`): the prompt is that line's text, and the usual fake gets the line itself.
 fn gate_fake(dir: &Path) -> String {
     let path = dir.join("gate-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
-case " $* " in *" --input-format stream-json "*) exec '{FAKE}' "$@" ;; esac
-prompt="$(cat)"
+msg=""
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r msg; prompt="$(printf '%s' "$msg" | node '{STREAM_TEXT}')" || exit 1 ;;
+*" --input-format stream-json "*) exec '{FAKE}' "$@" ;;
+*) prompt="$(cat)" ;;
+esac
 if [[ "$prompt" =~ FAKE_SAVE:([a-z0-9]+) ]]; then
   printf '%s' "$prompt" > '{d}/prompt-'"${{BASH_REMATCH[1]}}"
 fi
@@ -57,6 +63,7 @@ if [[ "$prompt" =~ FAKE_UNTIL:([a-z0-9]+) ]]; then
   sed "s/ready_for_testing/qa_pass/g" '{FIXTURES}/run-ok.jsonl'
   exit 0
 fi
+if [ -n "$msg" ]; then exec '{FAKE}' "$@" <<< "$msg"; fi
 printf '%s' "$prompt" | exec '{FAKE}' "$@"
 "#, d = dir.display()));
     path.to_string_lossy().into_owned()
