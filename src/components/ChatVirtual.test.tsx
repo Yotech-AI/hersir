@@ -26,6 +26,8 @@ const CSS: Record<string, { height?: number; maxHeight?: number; pad?: number }>
   "run-stream": { maxHeight: 320, pad: 10 },
   // the line with the day (HT-9): 18px, and 18px under it
   "chat-day": { height: 36 },
+  // HT-60 QA: a Coordinator's conversation in the side panel, 600px tall here
+  "coord-scroll": { height: 600 },
 };
 const layout = { fixed: (_n: FakeNode): number | undefined => undefined };
 const cssOf = (n: FakeNode) => cls(n).map((c) => CSS[c]).find(Boolean) ?? {};
@@ -151,6 +153,18 @@ class FakeNode {
   }
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
+  /** As Element.closest, for a list of tag names, .classes and [attributes] (a :not(…) is left out): HT-60's keys ask
+   *  whether they were pressed in a text box. */
+  closest(sel: string): FakeNode | null {
+    const one = (n: FakeNode, part: string) => {
+      const m = part.trim().replace(/:not\([^)]*\)/g, "");
+      if (m.startsWith(".")) return cls(n).includes(m.slice(1));
+      const attr = /^\[([\w-]+)\]$/.exec(m);
+      return attr ? n.hasAttribute(attr[1]) : n.nodeName === m.toUpperCase();
+    };
+    for (let x: FakeNode | null = this; x && x.nodeType === 1; x = x.parentNode) if (sel.split(",").some((part) => one(x!, part))) return x;
+    return null;
+  }
   scrollIntoView() {}
   focus() { doc.activeElement = this; }
   blur() {}
@@ -177,14 +191,14 @@ vi.stubGlobal("document", doc);
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** An event at `target`, through the listeners on the way as a browser calls them (capture down, then bubble up; a scroll
- *  event doesn't bubble). */
-function fire(target: FakeNode, type: string) {
+ *  event doesn't bubble). `more`: what else the event says (HT-60: a wheel's deltaY, a key). */
+function fire(target: FakeNode, type: string, more: Record<string, unknown> = {}) {
   const path: FakeNode[] = [];
   for (let x: FakeNode | null = target; x; x = x.parentNode) path.push(x);
   let stopped = false;
   const bubbles = type !== "scroll";
   const e = { type, target, bubbles, button: 0, defaultPrevented: false, timeStamp: 0,
-    preventDefault() { e.defaultPrevented = true; }, stopPropagation() { stopped = true; } };
+    preventDefault() { e.defaultPrevented = true; }, stopPropagation() { stopped = true; }, ...more };
   for (const n of [...path].reverse()) for (const l of n.listeners.get(type) ?? []) if (l.capture && !stopped) l.f(e);
   for (const n of bubbles ? path : [target]) for (const l of n.listeners.get(type) ?? []) if (!l.capture && !stopped) l.f(e);
 }
@@ -227,6 +241,8 @@ const h = vi.hoisted(() => ({
   runs: [] as Run[],
   /** GA-420: the real useChat runs (else the store `chat`). */
   real: false,
+  /** HT-60 QA: the text boxes' props, by their label ("Message the Chief", "Message HT Coordinator"). */
+  editors: new Map<string, Record<string, unknown>>(),
 }));
 
 vi.mock("react-markdown", async (orig) => {
@@ -255,7 +271,7 @@ vi.mock("./chat/useChat", async (orig) => {
   return { useChat: (id: string | null) => (h.real ? actual.useChat(id) : R.useSyncExternalStore(subscribe, () => h.chat)), useChatLive: () => [] };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (...a: unknown[]) => { h.calls.push(["openUrl", a]); return Promise.resolve(); } }));
-vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: () => null }));
+vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: (p: Record<string, unknown>) => { h.editors.set(String(p.ariaLabel), p); return null; } }));
 vi.mock("../lib/useDropZone", () => ({ useDropZone: () => false }));
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => h.live }));
 // onWrites: GA-298's chat project (components/chat/useChatProject.ts) listens for written projects
@@ -263,6 +279,7 @@ vi.mock("../lib/useData", () => ({ useData: () => ({ data: h.runs, error: null, 
 
 const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("./chat/ChatThread");
+const { CoordinatorChatBody } = await import("./chat/CoordinatorChat");
 const { RunPanel } = await import("./RunPanel");
 const { RunHistory } = await import("./RunHistory");
 const { showMessageAgain } = await import("../lib/palette");
@@ -292,6 +309,7 @@ beforeEach(() => {
   layout.fixed = () => undefined;
   h.real = false;
   h.runs = [];
+  h.editors.clear();
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -1291,5 +1309,348 @@ describe("a search hit's message (#/chat?at=<id>, HT-28)", () => {
     expect(asked()).toEqual([["c1", {}], ["c1", { before: "m900", limit: 500 }]]);
     expect(numberIn(rows().at(-1)!)).toBe(999);
     expect(marked()).toEqual([]);
+  });
+});
+
+// ---- HT-60 QA: your own scroll up while the answer streams stays where you put it ----
+// Jefsev (14 Dec): "when Chief is responding i cannot scroll up". The answer's next words came between your scroll and its
+// event, so the main chat took your scroll for the text growing and undid it; a Coordinator's conversation undid a scroll
+// of under 80px with the next words. A scroll you make (the wheel, a key, the scroll bar) now stops following at once.
+// Jump to the latest shows while the chat doesn't follow and there is more below; a click on it goes to the end, where the
+// chat follows again, as it does when you scroll back to within 80px of the end yourself, and when you send.
+// Your input counts as yours for 0.5s (useFollow): the clock (Date only) is the test's, so "a while later" is a step of
+// it. The window's listeners stand in here (pointerup ends a drag on the scroll bar), as in the HT-28 test, and so do
+// Element and Node, which the keys' check reads.
+describe("your own scroll up while the answer streams stays where you put it (HT-60)", () => {
+  const was = { add: win.addEventListener, remove: win.removeEventListener };
+  const on = new Map<string, Set<(e: unknown) => void>>();
+  beforeEach(() => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
+    Object.assign(globalThis, { Element: FakeNode, Node: FakeNode });
+    on.clear();
+    Object.assign(win, {
+      addEventListener: (type: string, f: (e: unknown) => void) => { if (!on.has(type)) on.set(type, new Set()); on.get(type)!.add(f); },
+      removeEventListener: (type: string, f: (e: unknown) => void) => { on.get(type)?.delete(f); },
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    delete (globalThis as { Element?: unknown }).Element;
+    delete (globalThis as { Node?: unknown }).Node;
+    Object.assign(win, { addEventListener: was.add, removeEventListener: was.remove });
+  });
+
+  const jumpButtons = () => container.all().filter((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === "Jump to the latest");
+  /** A while goes by: your last wheel, key or touch isn't fresh any more. */
+  const aWhile = (ms = 2_000) => { vi.setSystemTime(Date.now() + ms); };
+  const wheel = (s: FakeNode, deltaY: number) => () => fire(s, "wheel", { deltaY });
+  const key = (at: FakeNode, k: string, more: Record<string, unknown> = {}) => () => fire(at, "keydown", { key: k, ...more });
+  /** What you read: the group at the top of the view, and where it is in the window. A group that comes into the page
+   *  above the view is measured and the scroll makes up for it (GA-190), so scrollTop can change while the view doesn't. */
+  const reading = (s: FakeNode) => { const r = rowAtTop(s); return { r, y: rect(r).top }; };
+  /** What you read is still there, where it was. */
+  const stays = (was: { r: FakeNode; y: number }, why?: string) => {
+    expect(was.r.isConnected, why).toBe(true);
+    expect(rect(was.r).top, why).toBe(was.y);
+  };
+  const letGo = async () => { await act(async () => { for (const f of [...(on.get("pointerup") ?? [])]) f({ type: "pointerup" }); }); await settle(); };
+  /** You scroll the box to `y` with your input (an event the page hears first), and the answer's next words (`draft`) come
+   *  before the scroll's event, as while it streams: the chat draws them, taller, then the scroll event comes. */
+  async function youScroll(s: FakeNode, y: number, input: () => void, draft?: string) {
+    await act(async () => {
+      input();
+      s.scrollTop = y;
+      if (draft !== undefined) { h.chat = { ...h.chat, draft }; h.listeners.forEach((f) => f()); }
+    });
+    await settle();
+  }
+  /** The main chat at its end, while the Chief streams an answer under your question: 200 groups of 120px, then the answer
+   *  as written so far (4 paragraphs). */
+  async function chief(groups = conversation(200)) {
+    layout.fixed = (n) => (cls(n).includes("chat-row") && indexOf(n) < 200 ? 120 : undefined);
+    h.chat = { ...h.chat, messages: groups, working: true, draft: lines(4) };
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const s = scroller();
+    expect(s.scrollTop).toBe(end(s));
+    expect(jumpButtons()).toHaveLength(0);
+    return s;
+  }
+
+  it("a scroll up with the wheel holds while the answer streams, also a while later, and Jump to the latest shows above the text box", async () => {
+    const s = await chief();
+    await youScroll(s, end(s) - 300, wheel(s, -100), lines(6));
+    expect(end(s) - s.scrollTop, "the view stays up where you put it, not at the end").toBeGreaterThanOrEqual(300);
+    const was = reading(s);
+    expect(jumpButtons(), "Jump to the latest shows").toHaveLength(1);
+    await chat({ draft: lines(12) });
+    aWhile();
+    await chat({ draft: lines(20) });
+    await chat({ draft: lines(30) });
+    stays(was);
+    expect(end(s) - s.scrollTop).toBeGreaterThan(300 + 20 * LINE);
+    const b = jumpButtons();
+    expect(b).toHaveLength(1);
+    expect(b[0].getAttribute("title")).toBe("Jump to the latest");
+    expect(cls(b[0])).toContain("jump-latest");
+    expect(byClass(container, "chat-composer")[0].contains(b[0]), "with the text box, not in the conversation").toBe(true);
+    // the answer ends while you read: still where you are
+    const done = message(200, "agent", lines(30), { runId: "r100" });
+    await chat({ messages: [...h.chat.messages as ChatMessage[], done], draft: "", working: false });
+    stays(was, "the answer ended");
+  });
+
+  it("a small scroll up, under 80px, holds too, and Jump to the latest shows", async () => {
+    const s = await chief();
+    const at = end(s) - 40;
+    await youScroll(s, at, wheel(s, -40), lines(5));
+    expect(s.scrollTop).toBe(at);
+    expect(jumpButtons()).toHaveLength(1);
+    aWhile();
+    await chat({ draft: lines(8) });
+    await chat({ draft: lines(11) });
+    expect(s.scrollTop).toBe(at);
+    expect(jumpButtons()).toHaveLength(1);
+  });
+
+  it("a scroll up whose event comes after the chat grew under it (a group measured taller) holds too", async () => {
+    const s = await chief();
+    await act(async () => {
+      wheel(s, -100)();
+      s.scrollTop = end(s) - 300;
+      // your question's group is measured 300px taller before the scroll's event comes: HT-39's "not your scroll"
+      layout.fixed = (n) => (!cls(n).includes("chat-row") ? undefined : indexOf(n) === 199 ? 420 : 120);
+    });
+    await settle();
+    expect(end(s) - s.scrollTop).toBeGreaterThanOrEqual(300);
+    const was = reading(s);
+    expect(jumpButtons()).toHaveLength(1);
+    aWhile();
+    await chat({ draft: lines(9) });
+    stays(was);
+  });
+
+  // HT-60 QA: the Chief mostly looks things up first, so its answer streams inside its own group, under its tool rows and
+  // first block: in the virtualized list, not under it. There, following puts the view at the end before the virtualizer
+  // has measured the grown group, so the virtualizer takes it for a group above the view and keeps an adjustment by its
+  // growth that the end clamped (@tanstack/virtual-core's _clampedAdjustment). When the next words render before your
+  // scroll's event comes (the order that undid your scroll before HT-60), it tries that adjustment again: the view goes
+  // back to the end, and useFollow takes that scroll down, within 0.5s of your wheel, for yours near the end, so the chat
+  // follows again. With your scroll's event first, the virtualizer drops it, and the view holds (the test after this one).
+  it("holds while the answer streams inside its own group (its first block came), when you scroll up inside that long answer", async () => {
+    const block = message(200, "agent", "The first block of this answer.", { runId: "r100" });
+    const s = await chief([...conversation(200), block]);
+    await chat({ draft: lines(60) });
+    expect(s.scrollTop).toBe(end(s));
+    expect(byClass(rows().at(-1)!, "draft"), "the answer streams in the last group").toHaveLength(1);
+    await youScroll(s, end(s) - 300, wheel(s, -100), lines(62));
+    expect(end(s) - s.scrollTop).toBeGreaterThanOrEqual(300);
+    // the answer's own group: where its first block is, as you read in it
+    const answer = rows().at(-1)!;
+    const was = { r: answer, y: rect(answer).top };
+    aWhile();
+    await chat({ draft: lines(70) });
+    await chat({ draft: lines(80) });
+    stays(was);
+    expect(jumpButtons()).toHaveLength(1);
+  });
+
+  it("holds inside the answer's own group when your scroll's event comes before its next words", async () => {
+    const block = message(200, "agent", "The first block of this answer.", { runId: "r100" });
+    const s = await chief([...conversation(200), block]);
+    await chat({ draft: lines(60) });
+    expect(s.scrollTop).toBe(end(s));
+    await youScroll(s, end(s) - 300, wheel(s, -100));
+    expect(end(s) - s.scrollTop).toBeGreaterThanOrEqual(300);
+    const answer = rows().at(-1)!;
+    const was = { r: answer, y: rect(answer).top };
+    await chat({ draft: lines(62) });
+    aWhile();
+    await chat({ draft: lines(70) });
+    stays(was);
+    expect(jumpButtons()).toHaveLength(1);
+  });
+
+  it.each([
+    ["PageUp", "in the conversation", 700, {}],
+    ["Home", "in the conversation", Infinity, {}],
+    ["ArrowUp", "in the conversation", 40, {}],
+    ["Shift+Space", "in the conversation", 700, { shiftKey: true }],
+    ["PageUp", "on the page (the focus on its body)", 700, {}],
+  ] as const)("%s %s holds too while the answer streams, and Jump to the latest shows", async (name, where, by, more) => {
+    const s = await chief();
+    const k = name === "Shift+Space" ? " " : name;
+    const target = where.startsWith("on the page") ? body : rows().at(-1)!;
+    await youScroll(s, by === Infinity ? 0 : end(s) - by, key(target, k, more), lines(6));
+    if (by === Infinity) expect(s.scrollTop).toBe(0);
+    else expect(end(s) - s.scrollTop).toBeGreaterThanOrEqual(by);
+    const was = reading(s);
+    expect(jumpButtons()).toHaveLength(1);
+    aWhile();
+    await chat({ draft: lines(10) });
+    stays(was);
+  });
+
+  it("a key in a text box in the conversation isn't a scroll of yours: at the end, the chat goes on following", async () => {
+    const s = await chief();
+    const box = doc.createElement("textarea");
+    s.appendChild(box);
+    try {
+      await act(async () => { key(box, "ArrowUp")(); key(box, "PageUp")(); key(box, "Home")(); });
+      await chat({ draft: lines(8) });
+      expect(s.scrollTop).toBe(end(s));
+      expect(jumpButtons()).toHaveLength(0);
+    } finally {
+      s.removeChild(box);
+    }
+  });
+
+  it("dragging the scroll bar up holds while the answer streams; dragged back to within 80px of the end, the chat follows again", async () => {
+    const s = await chief();
+    await youScroll(s, end(s) - 500, () => fire(s, "pointerdown"), lines(6));
+    expect(end(s) - s.scrollTop).toBeGreaterThanOrEqual(500);
+    const was = reading(s);
+    await chat({ draft: lines(9) });
+    stays(was, "while you hold the bar");
+    expect(jumpButtons()).toHaveLength(1);
+    await letGo();
+    aWhile();
+    await chat({ draft: lines(14) });
+    stays(was, "once you let go");
+    // you drag it back down, to 20px from the end
+    await youScroll(s, end(s) - 20, () => fire(s, "pointerdown"));
+    await letGo();
+    expect(jumpButtons()).toHaveLength(0);
+    aWhile();
+    await chat({ draft: lines(20) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("Jump to the latest goes to the end, goes away, and the chat follows the answer again at once", async () => {
+    const s = await chief();
+    await youScroll(s, end(s) - 600, wheel(s, -100), lines(6));
+    expect(jumpButtons()).toHaveLength(1);
+    await click(jumpButtons()[0]);
+    expect(s.scrollTop).toBe(end(s));
+    expect(jumpButtons()).toHaveLength(0);
+    await chat({ draft: lines(10) });
+    expect(s.scrollTop).toBe(end(s));
+    await chat({ draft: lines(16) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("scrolled back down with the wheel: 120px from the end it still holds; within 80px it follows again", async () => {
+    const s = await chief();
+    await youScroll(s, end(s) - 400, wheel(s, -100), lines(6));
+    await youScroll(s, end(s) - 120, wheel(s, 100));
+    const was = reading(s);
+    aWhile();
+    await chat({ draft: lines(8) });
+    stays(was, "not near the end yet");
+    expect(jumpButtons()).toHaveLength(1);
+    await youScroll(s, end(s) - 30, wheel(s, 100));
+    expect(jumpButtons()).toHaveLength(0);
+    aWhile(600);
+    await chat({ draft: lines(12) });
+    expect(s.scrollTop).toBe(end(s));
+    await chat({ draft: lines(15) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("a message you send while you are up takes the chat to the end, and it follows again", async () => {
+    h.api.sendChat = () => Promise.resolve("c1");
+    const s = await chief();
+    await youScroll(s, end(s) - 600, wheel(s, -100), lines(6));
+    expect(jumpButtons()).toHaveLength(1);
+    await act(async () => { (h.editors.get("Message the Chief")!.onEnter as (md: string) => void)("And the CSV too?"); });
+    await settle();
+    expect(h.calls.filter(([k]) => k === "sendChat").map(([, a]) => a[1])).toEqual(["And the CSV too?"]);
+    expect(jumpButtons()).toHaveLength(0);
+    // the answer's next words
+    await chat({ draft: lines(9) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("opened at a message (#/chat?at=), the chat shows it, with Jump to the latest, which goes to the end", async () => {
+    realChat();
+    srv.chats.set("c1", conversation(100));
+    await mount(<ChatThread threadId="c1" agent={lead} at="m30" />);
+    const s = scroller();
+    const hit = rows().find((r) => numberIn(r) === 30)!;
+    expect(inView(s), "the message is in sight").toContain(hit);
+    expect(jumpButtons()).toHaveLength(1);
+    await click(jumpButtons()[0]);
+    expect(s.scrollTop).toBe(end(s));
+    expect(jumpButtons()).toHaveLength(0);
+  });
+
+  // ---- the same in a Coordinator's conversation (the side panel's HT Coordinator tab) ----
+  /** HT's Coordinator's conversation at its end, while it streams an answer under your message: 40 groups of 120px. */
+  async function coordinator() {
+    h.runs = [{ projectId: "p-ht", key: "HT", name: "HT Coordinator", threadId: "c-ht", state: "working", working: true, handed: false }] as unknown as Run[];
+    layout.fixed = (n) => (cls(n).includes("chat-row") ? 120 : undefined);
+    h.chat = { ...h.chat, messages: conversation(40), working: true, draft: lines(4), hasEarlier: false, loaded: true };
+    await mount(<CoordinatorChatBody projectKey="HT" />);
+    const s = byClass(container, "coord-scroll")[0];
+    expect(end(s)).toBeGreaterThan(4_000);
+    expect(s.scrollTop).toBe(end(s));
+    expect(jumpButtons()).toHaveLength(0);
+    return s;
+  }
+
+  it("a Coordinator's conversation: a small wheel scroll up holds while it streams, also a while later, and Jump to the latest shows over its text box", async () => {
+    const s = await coordinator();
+    const at = end(s) - 40;
+    await youScroll(s, at, wheel(s, -40), lines(5));
+    expect(s.scrollTop).toBe(at);
+    aWhile();
+    await chat({ draft: lines(9) });
+    await chat({ draft: lines(14) });
+    expect(s.scrollTop).toBe(at);
+    const b = jumpButtons();
+    expect(b).toHaveLength(1);
+    expect(b[0].getAttribute("title")).toBe("Jump to the latest");
+    expect(byClass(container, "coord-composer")[0].contains(b[0])).toBe(true);
+  });
+
+  it("a Coordinator's conversation: PageUp in it holds too", async () => {
+    const s = await coordinator();
+    const at = end(s) - 500;
+    await youScroll(s, at, key(rows().at(-1)!, "PageUp"), lines(6));
+    aWhile();
+    await chat({ draft: lines(10) });
+    expect(s.scrollTop).toBe(at);
+    expect(jumpButtons()).toHaveLength(1);
+  });
+
+  it("a Coordinator's conversation: Jump to the latest goes to the end and it follows again; so does your scroll back within 80px", async () => {
+    const s = await coordinator();
+    await youScroll(s, end(s) - 400, wheel(s, -100), lines(6));
+    await click(jumpButtons()[0]);
+    expect(s.scrollTop).toBe(end(s));
+    expect(jumpButtons()).toHaveLength(0);
+    await chat({ draft: lines(10) });
+    expect(s.scrollTop).toBe(end(s));
+    // up again, then back to 30px from the end
+    await youScroll(s, end(s) - 400, wheel(s, -100), lines(11));
+    expect(jumpButtons()).toHaveLength(1);
+    await youScroll(s, end(s) - 30, wheel(s, 100));
+    expect(jumpButtons()).toHaveLength(0);
+    aWhile(600);
+    await chat({ draft: lines(15) });
+    expect(s.scrollTop).toBe(end(s));
+  });
+
+  it("a Coordinator's conversation: a message you send while you are up takes it to the end", async () => {
+    h.api.messageCoordinator = () => Promise.resolve();
+    const s = await coordinator();
+    await youScroll(s, end(s) - 400, wheel(s, -100), lines(6));
+    expect(jumpButtons()).toHaveLength(1);
+    await act(async () => { (h.editors.get("Message HT Coordinator")!.onEnter as (md: string) => void)("Also the CSV?"); });
+    await settle();
+    expect(h.calls.filter(([k]) => k === "messageCoordinator").map(([, a]) => a)).toEqual([["p-ht", "Also the CSV?"]]);
+    expect(jumpButtons()).toHaveLength(0);
+    await chat({ draft: lines(9) });
+    expect(s.scrollTop).toBe(end(s));
   });
 });
