@@ -1411,8 +1411,14 @@ fn allowed_attachment(cx: &Cx, raw: &str, path: &std::path::Path) -> Result<(), 
         let ready = |m: &gizai_core::chat::ChatMessage| gizai_core::chat::answers(m.meta.as_ref())
             .and_then(|id| gizai_core::chat::item(cx.db(), id).ok())
             .is_some_and(|i| i.ask.answers.iter().any(|a| Some(a.as_str()) == m.body_md.as_deref()));
+        // HT-45: in a Coordinator's own thread the Chief's messages count as the user's there, but a path in them doesn't: only
+        // a file its hand-over carries (hand_to_coordinator's files, each one the user added in the main chat), or a path in a
+        // message the user wrote themselves.
+        let coordinated = gizai_core::coordinator::thread_project(cx.db(), t).ok().flatten().is_some();
+        let theirs = |m: &gizai_core::chat::ChatMessage| !coordinated || m.author_id.as_deref() == Some(cx.st.you_id.as_str())
+            || gizai_core::coordinator::handed_files(m.meta.as_ref()).iter().any(|f| f == raw || *f == real || *f == path);
         // Saved as the user's, a message from Claude Desktop (ask_chief) still isn't one they typed (GA-351).
-        holding.iter().any(|m| !m.from_desktop() && !ready(m))
+        holding.iter().any(|m| !m.from_desktop() && !ready(m) && theirs(m))
     });
     let added = cx.thread.is_some_and(|t| {
         gizai_core::chat::thread_files(cx.db(), t).unwrap_or_default().iter()

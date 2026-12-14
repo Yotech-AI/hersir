@@ -303,10 +303,15 @@ async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_memory_and_ca
     assert!(tools.list().iter().all(|d| d.read_only));
     let got = tools.call("get_task", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(got["task"]["with_team_lead"], false);
-    // a chat or board check token isn't limited this way
-    let chat = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
-                                             answers: None, project: None };
+    // a chat or board check token isn't limited this way. HT-45: only the Chief's chat turn (a token that names its chat) is
+    // offered hand_to_coordinator; one for no chat gets every other tool
+    let chat = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: Some("main".into()), check: None, run: None, question: None,
+                                             client: None, answers: None, project: None };
     assert_eq!(chat.list().len(), all.len());
+    let none = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
+                                             answers: None, project: None };
+    let names: Vec<String> = none.list().into_iter().map(|d| d.name).collect();
+    assert_eq!(names, all.iter().filter(|n| *n != gizai_lib::tools::HAND_TO_COORDINATOR).cloned().collect::<Vec<_>>());
 }
 
 // ---- escalated, and what goes to you ----

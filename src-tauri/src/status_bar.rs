@@ -3,7 +3,8 @@
 //!
 //! - `asks`: something of the project waits for your answer (what the Chief asked about its cards, HT-7);
 //! - `hold`: one of its cards is on hold for you (`tasks::needs_you`);
-//! - `working`: a builder runs on one of its cards; `testing`: only the QA Agent does;
+//! - `working`: a builder runs on one of its cards, or HT-45 its Coordinator answers in its own thread; `testing`: only the
+//!   QA Agent does;
 //! - `review`: cards wait for your review (`tasks::needs_you`, Review or Deploy);
 //! - `idle`: none of these.
 //!
@@ -107,7 +108,8 @@ pub fn build(projects: &[Project], runs: &[RunLine], waits: &HashMap<String, Wai
     let mut out: Vec<ProjectStatus> = projects.iter().filter(|p| p.status != "done" && p.status != "archived").map(|p| {
         let mine: Vec<&RunLine> = runs.iter().filter(|r| r.project_id == p.id).collect();
         let w = waits.get(&p.id).cloned().unwrap_or_default();
-        let cards: HashSet<&str> = mine.iter().map(|r| r.task_id.as_str()).collect();
+        // HT-45: a Coordinator's turn is on no card
+        let cards: HashSet<&str> = mine.iter().map(|r| r.task_id.as_str()).filter(|t| !t.is_empty()).collect();
         let builder = mine.iter().any(|r| r.role != "qa");
         let state = if w.asks > 0 { "asks" } else if w.held > 0 { "hold" } else if builder { "working" }
             else if !mine.is_empty() { "testing" } else if w.review > 0 { "review" } else { "idle" };
@@ -176,10 +178,39 @@ fn run_lines(st: &AppState) -> Result<Vec<RunLine>, String> {
     Ok(out)
 }
 
+/// HT-45: the turns of the projects' Coordinators under way in their own threads (`chat::live_threads`), as a line each: its
+/// project counts as working while one runs (also while it starts), on the CLI and model of its run (else its agent's), with
+/// its agent's effort. On no card (`task_id` empty), so it adds none to the project's cards.
+fn coordinator_lines(st: &AppState) -> Vec<RunLine> {
+    let mut out = vec![];
+    for (thread, run) in crate::chat::live_threads(st) {
+        let Ok(Some(project)) = gizai_core::coordinator::thread_project(&st.db, &thread) else { continue };
+        let agent = gizai_core::coordinator::of(&st.db, &project).ok().flatten();
+        let row: Option<(Option<String>, Option<String>, i64)> = (!run.is_empty()).then(|| st.db.read(|c| Ok(c.query_row(
+            "SELECT adapter, model, COALESCE(started_at, created_at) FROM runs WHERE id = ?1", [&run],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok())).ok().flatten()).flatten();
+        let (adapter, model, since) = match row {
+            Some((a, m, s)) => (a, m, Some(s)),
+            None => (None, None, None),
+        };
+        out.push(RunLine {
+            project_id: project,
+            task_id: String::new(),
+            role: gizai_core::coordinator::ROLE.into(),
+            adapter: adapter.or_else(|| agent.as_ref().and_then(|a| a.adapter.clone())),
+            model: model.or_else(|| agent.as_ref().and_then(|a| a.model.clone())),
+            effort: agent.and_then(|a| a.effort),
+            since_ms: since,
+        });
+    }
+    out
+}
+
 /// The bar as it is now.
 pub fn status_bar(st: &AppState) -> Result<Vec<ProjectStatus>, String> {
     let list = projects::list(&st.db).map_err(|e| e.to_string())?;
-    let runs = run_lines(st)?;
+    let mut runs = run_lines(st)?;
+    runs.extend(coordinator_lines(st));
     let waits = waits(st)?;
     let clis = clis::list(&st.db).map_err(|e| e.to_string())?;
     Ok(build(&list, &runs, &waits, &clis))

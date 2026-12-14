@@ -26,7 +26,7 @@ import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { blockAttr, nextStep, useWaiting, useWaitingItems } from "../../lib/waiting";
+import { answeringItem, blockAttr, fromCoordinator, nextStep, useWaiting, useWaitingItems } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
@@ -239,11 +239,18 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // GA-420: of the whole chat, also before the messages shown (useChat's `held`), and those held since.
   const held = useMemo(() => heldCards(chatHolds(holds ?? null, messages)), [holds, messages]);
   const heldNow = useHeldCards(useMemo(() => held.map((c) => c.id), [held]));
+  // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one)
+  const waitingList = useWaiting(!readOnly && !!threadId);
+  const waits = readOnly || !threadId ? [] : waitingList ?? [];
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
-  const asked = useWaitingItems(!!item);
-  const answering = (item && asked?.find((i) => i.id === item && i.threadId === threadId)) || null;
-  // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7)
-  const target = shownAt ?? answering?.id ?? null;
+  // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
+  // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
+  // taken for this chat's answer starting.
+  const asked = useWaitingItems(!!item || (!readOnly && !!threadId));
+  const answering = answeringItem(item, threadId, asked, readOnly ? null : waitingList);
+  // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
+  // asked in its own thread, so the chat opens at its end, where Waiting for you is
+  const target = shownAt ?? (answering && !answering.coordinator ? answering.id : null);
   // GA-261: the chat used a tool from outside Hersir (the line above the text box says so); of this chat only.
   const outsideTool = thread && thread.id === threadId ? thread.outsideTool ?? null : null;
   const box = useRef<ComposerText>(null);
@@ -261,10 +268,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const pinned = useRef(true);
   const paused = agent.status !== "active";
   const ws = useWorkspace();
-  // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one), and the block up and
-  // down above the text box are at
-  const waitingList = useWaiting(!readOnly && !!threadId);
-  const waits = readOnly || !threadId ? [] : waitingList ?? [];
+  // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, waits.length - 1));
   const toWaiting = (to: number) => {
@@ -340,7 +344,8 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
         setFiles([]);
         setFileNote(null);
       }
-      if (!working) setWorking(true);
+      // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
+      if (!working && !answering?.coordinator) setWorking(true);
       pinned.current = true;
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
@@ -351,11 +356,12 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   };
 
   // HT-12: a ready answer on a block under Waiting for you: it goes as written, as the answer to that item; what is in the
-  // box stays for a next message. Throws when it can't go, so the block says why.
+  // box stays for a next message. Throws when it can't go, so the block says why. HT-45: one to a Coordinator's question
+  // goes to its own thread and starts its turn there, not an answer here.
   const answerItem = async (itemId: string, text: string) => {
     if (!threadId) return;
     await sendChat(threadId, text, null, [], itemId);
-    if (!working) setWorking(true);
+    if (!working && !fromCoordinator(itemId, asked)) setWorking(true);
     pinned.current = true;
   };
 

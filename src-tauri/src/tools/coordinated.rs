@@ -6,9 +6,9 @@
 use super::{Args, Cx, err, resolve, write};
 
 /// The Chief's own tools: the team, clients, projects, people and the board's columns and labels. A Coordinator says in its
-/// answer what it needs instead (`chiefs`).
-pub(crate) const CHIEFS: [&str; 11] = ["create_client", "update_client", "save_contact", "create_project", "create_agent", "update_agent",
-    "set_agent_status", "add_column", "set_column", "save_label", "add_person"];
+/// answer what it needs instead (`chiefs`). HT-45: and handing work to a Coordinator (hand_to_coordinator).
+pub(crate) const CHIEFS: [&str; 12] = ["create_client", "update_client", "save_contact", "create_project", "create_agent", "update_agent",
+    "set_agent_status", "add_column", "set_column", "save_label", "add_person", super::HAND_TO_COORDINATOR];
 
 /// Why a Coordinator can't use the Chief's tool `tool`, word for word as the card has it.
 pub(crate) fn chiefs(tool: &str) -> String {
