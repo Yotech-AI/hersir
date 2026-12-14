@@ -380,6 +380,25 @@ async fn merge_puts_the_card_on_hold_with_githubs_words_when_github_refuses_and_
 }
 
 #[tokio::test]
+async fn merge_changes_nothing_when_github_hit_its_rate_limit_or_gh_said_nothing() {
+    // HT-64 QA: GitHub didn't look at the merge (the shared account's rate limit, or gh failed without words): no hold
+    let t = setup(true).await;
+    for err in ["GraphQL: API rate limit already exceeded for user ID 1234567. (mergePullRequest)\n",
+                "HTTP 403: API rate limit exceeded for user ID 1234567. (https://api.github.com/graphql)\n", ""] {
+        std::fs::write(t.gh.join("merge.err"), err).unwrap();
+        let e = t.merge().await.unwrap_err();
+        let said = if err.is_empty() { "gh failed" } else { err.trim() };
+        assert!(e.starts_with("GitHub didn't merge pull request #7 of KADE-1: ") && e.contains(said), "{err:?}: {e}");
+        assert!(e.ends_with("Nothing changed in Hersir."), "{err:?}: {e}");
+        let card = t.task();
+        assert_eq!((card.state_name.as_str(), card.pr_state.as_deref(), card.hold.as_deref(), card.hold_kind.as_deref()),
+                   ("Review", None, None, None), "{err:?}");
+        assert!(t.comments().is_empty(), "{err:?}");
+        assert!(t.shown.lock().unwrap().is_empty(), "{err:?}");
+    }
+}
+
+#[tokio::test]
 async fn merge_on_a_bitbucket_project_or_one_without_a_link_is_refused_with_the_reason() {
     let t = setup(true).await;
     t.set_link("https://bitbucket.org/acme/shop");

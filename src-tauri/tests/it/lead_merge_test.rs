@@ -482,6 +482,30 @@ async fn githubs_rate_limit_is_no_refusal_and_changes_nothing() {
 }
 
 #[tokio::test]
+async fn gh_failing_without_words_or_on_another_rate_limit_changes_nothing() {
+    // HT-64 QA: the other ways GitHub doesn't look at the merge put no hold on the card either: gh exits with an error and
+    // says nothing, GitHub's secondary rate limit, an HTTP 429
+    let t = setup().await;
+    for err in ["", "HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again.\n",
+                "HTTP 429: Too Many Requests (https://api.github.com/graphql)\n"] {
+        std::fs::write(t.gh.join("merge.err"), err).unwrap();
+        let e = t.merge().await.unwrap_err();
+        let said = if err.is_empty() { "gh failed" } else { err.trim() };
+        assert!(e.starts_with("GitHub didn't merge pull request #7 of KADE-1: ") && e.contains(said), "{err:?}: {e}");
+        assert!(e.contains("Nothing changed in Hersir") && !e.contains("put it on hold"), "{err:?}: {e}");
+        let card = t.task();
+        assert_eq!((card.state_name.as_str(), card.pr_state.as_deref(), card.hold.as_deref(), card.hold_kind.as_deref()),
+                   ("Review", None, None, None), "{err:?}");
+        assert!(t.lead_comments().is_empty(), "no comment: {:?}", t.lead_comments());
+    }
+    // once GitHub answers again, the same card merges: nothing was left in its way
+    std::fs::remove_file(t.gh.join("merge.err")).unwrap();
+    let r = t.merge().await.unwrap();
+    assert_eq!((r["done"].as_str(), r["card"].as_str()), (Some("merged"), Some("moved to Deploy")), "{r}");
+    assert_eq!(t.task().hold, None);
+}
+
+#[tokio::test]
 async fn a_conflict_github_refuses_reaches_the_projects_coordinator_in_its_next_check_with_githubs_words() {
     // HT-64: the hold makes a held finding of the card in Review, new for KADE's Coordinator, and its check's message says
     // what happened in words
