@@ -7,7 +7,8 @@
 //   reads that host's data, never the last host's. A host that can't be reached doesn't wait: its offline page shows at once.
 // - While the window shows a host that can't be reached, every command of the workspace is refused at once with the
 //   host's sentence ("PC is offline.", api.ts), never queued.
-// - Without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no rail.
+// - Without the hosts command (a Hersir without Remote) there is one workspace, this computer's, and no Computers in
+//   Settings (HT-43: they moved there from the rail).
 import { useSyncExternalStore } from "react";
 import { hostSelect, hosts as readHosts, onHostsChanged, setHostRefusal } from "../api";
 import type { Host } from "../types";
@@ -173,8 +174,6 @@ export type Workspace = State & {
   shown: Host | null;
   /** The window shows another computer's workspace. */
   remote: boolean;
-  /** The rail shows: a second host, or one host besides this computer's own projects (C1a hides it). */
-  rail: boolean;
 };
 
 export function useWorkspace(): Workspace {
@@ -185,8 +184,7 @@ export function useWorkspace(): Workspace {
 export function workspaceOf(s: State): Workspace {
   const own = thisOf(s.hosts);
   const shown = shownHost(s) ?? own;
-  const others = s.hosts.filter((h) => h.state !== "this").length;
-  return { ...s, own, shown, remote: !!shown && shown.state !== "this", rail: others >= 2 || (others === 1 && !!own && own.projects.length > 0) };
+  return { ...s, own, shown, remote: !!shown && shown.state !== "this" };
 }
 
 /** Tests: the store as at the window's start. */

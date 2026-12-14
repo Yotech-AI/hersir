@@ -84,6 +84,8 @@ vi.mock("./components/SidebarToolbar", () => ({ SidebarToolbar: function Sidebar
 vi.mock("./components/CommandPalette", () => ({ CommandPalette: function CommandPalette() { return null; } }));
 vi.mock("./components/CloseGuard", () => ({ CloseGuard: function CloseGuard() { return null; } }));
 vi.mock("./pages/TasksPage", () => ({ TasksPage: function TasksPage() { return null; } }));
+// HT-35: the chat is in the start (App imports it, not lazily); the real one brings CodeMirror, which needs a real DOM
+vi.mock("./pages/ChatPage", () => ({ ChatPage: function ChatPage() { return null; } }));
 
 const doc = { activeElement: null, body: { dataset: {} as Record<string, string> }, documentElement: { dataset: {} as Record<string, string> },
   querySelector: () => null };
@@ -119,20 +121,39 @@ function goTo(hash: string) {
   h.route = parseHash(hash) as Record<string, string>;
   render();
 }
+const walk = (n: ReactNode): ReactElement<Props>[] => {
+  if (!n || typeof n !== "object") return [];
+  if (Array.isArray(n)) return n.flatMap(walk);
+  const e = n as ReactElement<Props>;
+  return [e, ...walk(e.props?.children)];
+};
 function all(): ReactElement<Props>[] {
-  const walk = (n: ReactNode): ReactElement<Props>[] => {
-    if (!n || typeof n !== "object") return [];
-    if (Array.isArray(n)) return n.flatMap(walk);
-    const e = n as ReactElement<Props>;
-    return [e, ...walk(e.props?.children)];
-  };
   return walk(tree);
 }
-const named = (name: string) => all().filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
+type Lazy = { $$typeof: symbol; _payload: { _status: number; _result: unknown }; _init: (p: unknown) => { name: string } };
+const isLazy = (t: unknown) => !!t && typeof t === "object" && (t as Lazy).$$typeof === Symbol.for("react.lazy");
+/** A component's name; a lazy page's (HT-35: TasksPage is lazy now) once its code is there (React's lazy status 1, its
+ * module in _result), "page" before: asking doesn't load a page's code. */
+const nameOf = (t: unknown): string => {
+  if (typeof t === "function") return (t as { name: string }).name;
+  const p = isLazy(t) ? (t as Lazy)._payload : null;
+  return p?._status === 1 ? ((p._result as { default: { name: string } }).default.name) : "page";
+};
+/** Lets a lazy page's code arrive, so nameOf knows it. */
+async function resolve(t: unknown) {
+  try { (t as Lazy)._init((t as Lazy)._payload); } catch (thrown) { await thrown; }
+}
+const named = (name: string) => all().filter((e) => (typeof e.type === "function" || isLazy(e.type)) && nameOf(e.type) === name);
 const island = () => all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("page-island"))!;
-/** The route's own page: anything lazy (a page) or the Tasks page under the page island's Suspense. */
-const pageDrawn = () => all().some((e) => e.type && typeof e.type === "object" && "$$typeof" in (e.type as object) && String((e.type as { $$typeof: symbol }).$$typeof).includes("lazy"))
-  || named("TasksPage").length > 0;
+/** The route's own page: anything lazy (a page, the board and the Inbox too) or the chat (in the start, HT-35) under the
+ * page island's Suspense. */
+const pageDrawn = () => {
+  // HT-43: only in the page island; the Settings window (lazy too) may be drawn over another computer's offline page
+  const under = walk(island());
+  return under.some((e) => isLazy(e.type)) || under.some((e) => typeof e.type === "function" && nameOf(e.type) === "ChatPage");
+};
+/** The Settings window over the page (GA-389): the lazy element App hands the route and onClose. */
+const settingsWindow = () => all().filter((e) => isLazy(e.type) && "route" in (e.props ?? {}) && typeof e.props.onClose === "function");
 
 const PROJECTS: Host["projects"] = [
   { id: "p-euqr", key: "EUQR", name: "EU QR", color: null, repoUrl: null },
@@ -144,21 +165,57 @@ const set = (list: Host[], selected: string | null, more: Record<string, unknown
   h.ws = { hosts: list, selected, switching: false, epoch: 1, went: null, error: null, ...more };
 };
 
+// HT-35: the board and the Inbox (TasksPage) are lazy now: their code is there before the tests, so nameOf names them
+set([], null);
+start("#/inbox");
+await resolve(all().find((e) => isLazy(e.type))!.type);
+
 beforeEach(() => { store.clear(); h.started = 0; h.left = 0; set([], null); });
 
 describe("App on another computer's workspace (GA-328)", () => {
-  it("starts the hosts once, and has the rail beside the sidebar", () => {
+  it("starts the hosts once; HT-43: no rail with two or three computers, on any page, on this computer or another", () => {
     set([mac, pc()], "this");
     start("#/tasks");
     expect(h.started).toBe(1);
-    expect(named("HostRail")).toHaveLength(1);
-    const app = all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("app"))!;
-    expect((app.props.className as string).split(" ")).toContain("has-rail");
+    const laptop = pc({ id: "laptop", name: "Laptop", state: "offline", offlineSince: 1 });
+    for (const [list, on] of [[[mac, pc()], "this"], [[mac, pc(), laptop], "this"], [[mac, pc(), laptop], "pc"], [[mac, pc(), laptop], "laptop"]] as [Host[], string][]) {
+      for (const hash of ["", "#/chat", "#/tasks", "#/board", "#/projects", "#/settings", "#/settings/cloud"]) {
+        set(list, on);
+        start(hash);
+        const where = `${list.length} computers, on ${on}, ${hash || "(start)"}`;
+        expect(named("HostRail"), where).toHaveLength(0);
+        const app = all().find((e) => typeof e.props?.className === "string" && (e.props.className as string).split(" ").includes("app"))!;
+        expect((app.props.className as string).split(" "), where).not.toContain("has-rail");
+        expect(all().some((e) => e.props?.["aria-label"] === "Computers" || e.props?.className === "host-rail"), where).toBe(false);
+      }
+    }
+  });
+
+  it("HT-43: the Settings window opens over another computer's offline page too (the chip opens it there), never over a switch", () => {
+    set([mac, pc({ state: "offline", offlineSince: 1 })], "pc");
+    start("#/settings/cloud");
+    expect(named("HostOffline")).toHaveLength(1);
+    expect(settingsWindow()).toHaveLength(1);
+    expect(settingsWindow()[0].props.route).toEqual({ page: "settings", id: "cloud" });
+    expect(pageDrawn()).toBe(false);
+    // on PC, connected: over PC's page; while host_select is on its way: none
+    set([mac, pc()], "pc");
+    start("#/settings/cloud");
+    expect(settingsWindow()).toHaveLength(1);
+    set([mac, pc()], "pc", { switching: true });
+    start("#/settings/cloud");
+    expect(settingsWindow()).toHaveLength(0);
+    // a page that isn't Settings, Usage or Users: none
+    set([mac, pc({ state: "offline", offlineSince: 1 })], "pc");
+    start("#/tasks");
+    expect(settingsWindow()).toHaveLength(0);
   });
 
   it("a host that is offline: its offline page in the page island, the clicked project marked, never the route's page", () => {
     set([mac, pc({ state: "offline", offlineSince: 1 })], "pc");
-    for (const [hash, marked] of [["#/project/p-ga", "p-ga"], ["#/tasks/project/p-euqr", "p-euqr"], ["#/tasks", undefined], ["#/settings", undefined]] as const) {
+    // HT-35: "" is how Hersir starts (the chat), and #/settings shows the Settings window over the chat; HT-43: over the
+    // offline page here (Computers is in it)
+    for (const [hash, marked] of [["#/project/p-ga", "p-ga"], ["#/tasks/project/p-euqr", "p-euqr"], ["#/tasks", undefined], ["#/settings", undefined], ["", undefined]] as const) {
       start(hash);
       const off = named("HostOffline");
       expect(off, hash).toHaveLength(1);
@@ -166,6 +223,7 @@ describe("App on another computer's workspace (GA-328)", () => {
       expect(off[0].props.marked).toBe(marked);
       expect(pageDrawn(), hash).toBe(false);
       expect(named("HostBand")).toHaveLength(0);
+      expect(settingsWindow(), hash).toHaveLength(hash === "#/settings" ? 1 : 0);
     }
   });
 
@@ -180,6 +238,10 @@ describe("App on another computer's workspace (GA-328)", () => {
     start("#/tasks");
     expect(named("HostOffline")).toHaveLength(0);
     expect(pageDrawn()).toBe(true);
+    // HT-35: and a start (an empty address) gets the chat
+    start("");
+    expect(named("HostOffline")).toHaveLength(0);
+    expect(named("ChatPage")).toHaveLength(1);
   });
 
   it("PC went offline while its page was open: the band over it, the page kept, grayed and inert; going on leaves the band", () => {
@@ -247,7 +309,7 @@ describe("GA-374 · you on the computer the window shows", () => {
   const yous = () => {
     const out: Record<string, unknown> = {};
     for (const e of all()) {
-      const name = typeof e.type === "function" ? (e.type as { name: string }).name : "page";
+      const name = nameOf(e.type);
       if (e.props && "youId" in e.props) out[`${name}.youId`] = e.props.youId;
       if (e.props && "inboxFor" in e.props) out[`${name}.inboxFor`] = e.props.inboxFor;
     }

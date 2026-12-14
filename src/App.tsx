@@ -9,7 +9,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { SEARCH_EVENT } from "./lib/palette";
 import { CloseGuard } from "./components/CloseGuard";
 import { UnexpectedEnd } from "./components/UnexpectedEnd";
-import { TasksPage } from "./pages/TasksPage";
+import { ChatPage } from "./pages/ChatPage";
 import { DrawerHost, type DrawerReq } from "./lib/drawers";
 import { appearanceOf, setAppearance, toggleDensity, toggleTheme } from "./lib/appearance";
 import { startTerminals } from "./lib/terminals";
@@ -17,13 +17,15 @@ import { isSidebarKey, useSidebarClosed } from "./lib/sidebar";
 import { watchAway } from "./lib/windowFocus";
 import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hosts";
 import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
-import { HostRail } from "./components/HostRail";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 import { isSettingsKey } from "./lib/settingsWindow";
-// GA-328: Add a computer opens from the rail's + (and the offline page of a removed device)
+// GA-328: Add a computer opens from the offline page of a removed device (HT-43: Settings → Hersir Cloud → Computers has
+// its own)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
-// GA-178: Gizai opens on the board or the Inbox (TasksPage); every other page loads when it is first opened.
+// GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board and
+// the Inbox (TasksPage) too, loads when it is first opened.
+const TasksPage = lazy(() => import("./pages/TasksPage").then((m) => ({ default: m.TasksPage })));
 const Placeholder = lazy(() => import("./pages/Placeholder").then((m) => ({ default: m.Placeholder })));
 const ClientsPage = lazy(() => import("./pages/ClientsPage").then((m) => ({ default: m.ClientsPage })));
 const ClientPage = lazy(() => import("./pages/ClientPage").then((m) => ({ default: m.ClientPage })));
@@ -34,7 +36,6 @@ const TaskPage = lazy(() => import("./pages/TaskPage").then((m) => ({ default: m
 const DocPage = lazy(() => import("./pages/DocPage").then((m) => ({ default: m.DocPage })));
 const TeamPage = lazy(() => import("./pages/TeamPage").then((m) => ({ default: m.TeamPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
-const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })));
 const MemoryPage = lazy(() => import("./pages/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const EditorPage = lazy(() => import("./pages/EditorPage").then((m) => ({ default: m.EditorPage })));
 const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
@@ -55,8 +56,9 @@ function newTaskReq(stateId?: string): DrawerReq {
 export default function App({ onboarding = false }: { onboarding?: boolean }) {
   const route = useRoute();
   // GA-389: the Settings window's addresses (#/settings, #/usage, #/users) open it over the page you were on, which stays as
-  // it was behind it, with its own address kept for when the window closes. Hersir started at one of them shows it over Tasks.
-  const behind = useRef<{ route: Route; hash: string }>(inWindow(route) ? { route: { page: "tasks" }, hash: href({ page: "tasks" }) } : { route, hash: window.location.hash || href(route) });
+  // it was behind it, with its own address kept for when the window closes. Hersir started at one of them shows it over the
+  // chat (HT-35), and closing it shows the chat.
+  const behind = useRef<{ route: Route; hash: string }>(inWindow(route) ? { route: { page: "chat" }, hash: href({ page: "chat" }) } : { route, hash: window.location.hash || href(route) });
   if (!inWindow(route) && behind.current.route !== route) behind.current = { route, hash: window.location.hash || href(route) };
   const page = inWindow(route) ? behind.current.route : route;
   /** Close, Escape or a click on the dimmed app: back to the page under the window, with its address. */
@@ -297,7 +299,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
 
   // The onboarding is finished or skipped: the app opens on `to` (the chat it started, or the board), or on the page it
   // would open anyway. useRoute applies the new hash in a transition; the onboarding goes in that same one, so the page you
-  // had before (the board) doesn't show for a moment first.
+  // had before (the chat) doesn't show for a moment first.
   const leave = (to: Route | null, why?: string) => {
     setNote(why ?? null);
     const done = () => startTransition(() => setSetup(false));
@@ -326,8 +328,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
     <DrawerHost key={`${ws.selected ?? ""}:${ws.epoch}`} request={drawer} setRequest={setDrawer}>
       {/* the window (design/islands): the sidebar and the page as islands on the background's gradient */}
       {/* closed (GA-291), the sidebar island goes and the toolbar sits at the top left, in the top bar's row (app.css) */}
-      <div className={`app${sideClosed ? " side-closed" : ""}${ws.rail ? " has-rail" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
-        <HostRail onAdd={() => setAddComputer(true)} />
+      <div className={`app${sideClosed ? " side-closed" : ""}`} style={sideClosed ? { "--side-tools": `${toolsWidth}px` } as CSSProperties : undefined}>
         {sideClosed
           ? <SidebarToolbar youId={you} onShow={() => sideTo(false)} onWidth={setToolsWidth} />
           : <Sidebar youId={you} dataLabel={info?.data_label} dataDir={info?.data_dir} route={page} onClose={() => sideTo(true)} />}
@@ -370,8 +371,9 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           </Suspense>
           )}
         </div></main>
-        {/* GA-389: the Settings window, over the page (not while the window's workspace can't be used) */}
-        {inWindow(route) && !ws.switching && !cut && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
+        {/* GA-389: the Settings window, over the page; HT-43: also over another computer's offline page, where it shows
+            Computers (the chip opens it there) and each other tab says that computer can't be reached */}
+        {inWindow(route) && !ws.switching && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
         <CommandPalette open={palette} onClose={() => setPalette(false)} onNewTask={() => newTask()} />
         <CloseGuard />
         {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}

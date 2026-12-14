@@ -11,7 +11,7 @@ import type { CommitPatches as DocsCommitPatches, Index as DocsIndex, SourceFile
 
 // GA-328: while the window shows another computer that can't be reached (lib/hosts.ts), its commands are refused at once
 // with that computer's sentence ("PC is offline."), never sent or queued. The window's own commands and the hosts' still
-// run on this computer, and so does this computer's own Hersir Cloud that the rail and the offline page use: Add a
+// run on this computer, and so does this computer's own Hersir Cloud that Computers and the offline page use: Add a
 // computer lists the account's computers (cloud_computers), and Renew opens the account page (cloud_open_account).
 // GA-325's forwarding (forward.rs) must keep the same commands on this computer, never send them to the host.
 let hostRefusal: string | null = null;

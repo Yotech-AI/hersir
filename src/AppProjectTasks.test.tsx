@@ -64,6 +64,8 @@ vi.mock("./components/SidebarToolbar", () => ({ SidebarToolbar: function Sidebar
 vi.mock("./components/CommandPalette", () => ({ CommandPalette: function CommandPalette() { return null; } }));
 vi.mock("./components/CloseGuard", () => ({ CloseGuard: function CloseGuard() { return null; } }));
 vi.mock("./pages/TasksPage", () => ({ TasksPage: function TasksPage() { return null; } }));
+// HT-35: the chat is in the start (App imports it, not lazily); the real one brings CodeMirror, which needs a real DOM
+vi.mock("./pages/ChatPage", () => ({ ChatPage: function ChatPage() { return null; } }));
 
 const doc = {
   activeElement: null,
@@ -119,8 +121,17 @@ function all(): ReactElement<Props>[] {
   };
   return walk(tree);
 }
-const named = (name: string) => all().filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
+type Lazy = { $$typeof: symbol; _payload: { _status: number; _result: unknown }; _init: (p: unknown) => unknown };
+const isLazy = (t: unknown) => !!t && typeof t === "object" && (t as Lazy).$$typeof === Symbol.for("react.lazy");
+/** A component's name; a lazy page's once its code is there (React's lazy status 1, its module in _result). */
+const nameOf = (t: unknown): string => {
+  if (typeof t === "function") return (t as { name: string }).name;
+  const p = isLazy(t) ? (t as Lazy)._payload : null;
+  return p?._status === 1 ? (p._result as { default: { name: string } }).default.name : "";
+};
+const named = (name: string) => all().filter((e) => nameOf(e.type) === name);
 const request = () => named("DrawerHost")[0]!.props.request;
+/** The Tasks page: lazy since HT-35, like every page but the chat. */
 const page = () => named("TasksPage")[0]!;
 /** N on the window, its target the page's body (no text field), App drawn again after. */
 function pressN() {
@@ -136,6 +147,10 @@ const openers: [string, () => void][] = [
   ["the N key", pressN],
   ["Search's New task", () => { (named("CommandPalette")[0]!.props.onNewTask as () => void)(); render(); }],
 ];
+
+// HT-35: the board and the Inbox (TasksPage) are lazy now: their code is there before the tests, so page() finds them
+start("#/tasks");
+await (async (t: Lazy) => { try { t._init(t._payload); } catch (thrown) { await thrown; } })(all().find((e) => isLazy(e.type))!.type as unknown as Lazy);
 
 beforeEach(() => { store.clear(); doc.dialog = false; });
 

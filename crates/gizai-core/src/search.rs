@@ -235,12 +235,12 @@ fn project(c: &Connection, id: &str) -> Result<Project> {
 }
 
 /// How many messages are in the index, in chats that weren't deleted: those in the index (its count reads none of the
-/// messages, so a chat's tool calls cost nothing), less those of deleted chats.
+/// messages, so a chat's tool calls cost nothing), less those of deleted chats and of the Coordinators' own threads (HT-44).
 fn messages_searched(c: &Connection) -> Result<i64> {
     let indexed: i64 = c.query_row("SELECT count(*) FROM chat_search", [], |r| r.get(0))?;
     let in_deleted: i64 = c.query_row(
         "SELECT count(*) FROM chat_threads t JOIN chat_messages m ON m.thread_id = t.id
-          WHERE t.deleted_at IS NOT NULL AND m.role IN ('user', 'agent') AND m.deleted_at IS NULL AND m.body_md IS NOT NULL",
+          WHERE (t.deleted_at IS NOT NULL OR t.coordinator_of IS NOT NULL) AND m.role IN ('user', 'agent') AND m.deleted_at IS NULL AND m.body_md IS NOT NULL",
         [], |r| r.get(0))?;
     Ok((indexed - in_deleted).max(0))
 }
@@ -257,7 +257,9 @@ const IN_PROJECT: &str = "(?3 IS NULL
 fn messages(c: &Connection, q: &Query, project: Option<&Project>, limit: usize) -> Result<(usize, Vec<Hit>)> {
     let fts = q.fts();
     let (pid, key) = (project.map(|p| p.id.as_str()), project.map(|p| p.key.as_str()));
-    let from = "FROM chat_search s JOIN chat_messages m ON m.rowid = s.rowid JOIN chat_threads t ON t.id = m.thread_id AND t.deleted_at IS NULL";
+    // HT-44: never a Coordinator's own thread
+    let from = "FROM chat_search s JOIN chat_messages m ON m.rowid = s.rowid
+                JOIN chat_threads t ON t.id = m.thread_id AND t.deleted_at IS NULL AND t.coordinator_of IS NULL";
     let total: i64 = c.prepare_cached(&format!("SELECT count(*) {from} WHERE chat_search MATCH ?1 AND m.deleted_at IS NULL AND {IN_PROJECT}"))?
         .query_row(rusqlite::params![fts, 0, pid, key], |r| r.get(0))?;
     if limit == 0 || total == 0 {
@@ -356,7 +358,7 @@ fn files(c: &Connection, q: &Query, project: Option<&Project>, limit: usize) -> 
         "SELECT f.id, f.name, f.mime, f.size_bytes, f.created_at, f.owner_type, f.owner_id, th.id, tk.id, tk.identifier
            FROM files f
            LEFT JOIN chat_messages m ON f.owner_type = 'chat_message' AND m.id = f.owner_id AND m.deleted_at IS NULL
-           LEFT JOIN chat_threads th ON th.id = m.thread_id AND th.deleted_at IS NULL
+           LEFT JOIN chat_threads th ON th.id = m.thread_id AND th.deleted_at IS NULL AND th.coordinator_of IS NULL
            LEFT JOIN comments cm ON f.owner_type = 'comment' AND cm.id = f.owner_id AND cm.deleted_at IS NULL
            LEFT JOIN tasks tk ON tk.id = (CASE f.owner_type WHEN 'task' THEN f.owner_id WHEN 'comment' THEN cm.task_id END) AND tk.deleted_at IS NULL
           WHERE f.deleted_at IS NULL AND f.owner_type IN ('chat_message', 'task', 'comment') AND (th.id IS NOT NULL OR tk.id IS NOT NULL)

@@ -7,9 +7,10 @@ import {
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { Plus } from "lucide-react";
 import {
-  addColumnAgent, addTeam, checkTeamExport, getTeam, importTeamTemplate, listTeams, previewTeamTemplate, saveTeamTemplate, setColumn, teamTemplates,
+  addColumnAgent, addTeam, checkTeamExport, getTeam, importTeamTemplate, listProjects, listTeams, previewTeamTemplate, saveTeamTemplate, setColumn,
+  teamTemplates,
 } from "../api";
-import { go } from "../router";
+import { go, href } from "../router";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
 import { afterIdAt, boardOrder } from "../lib/columns";
@@ -31,6 +32,18 @@ function PersonCard({ m }: { m: Member }) {
       <div className="h"><Avatar name={m.name} kind={m.kind} size="lg" role={m.roleKey} />
         <div><b>{m.name}</b><span className="fn">{m.roleKey === "reviewer" ? "Reviewer · merges" : m.roleKey}</span></div></div>
     </div>
+  );
+}
+
+/** HT-44: a project's Coordinator under Coordinators, after the board's agents: its name and the key of its project, a link to its
+ *  page. It works on no column, so it isn't on the organisation chart. */
+function CoordinatorCard({ m, project }: { m: Member; project?: string }) {
+  const paused = m.status !== "active";
+  return (
+    <a className="member" href={href({ page: "agent", id: m.actorId })} data-agent={m.name}>
+      <div className="h"><Avatar name={m.name} kind="agent" size="lg" role={m.roleKey} />
+        <div><b>{m.name}</b><span className="fn">{project ? `Coordinates ${project}` : "Coordinator"}{paused ? " · Paused" : ""}</span></div></div>
+    </a>
   );
 }
 
@@ -136,6 +149,8 @@ export function TeamPage() {
   const [teamId, setTeamId] = useCurrentTeam();
   const { data: teams } = useData(() => listTeams());
   const { data: team, error } = useData(() => getTeam(teamId), [teamId]);
+  // HT-44: the projects, for the key each Coordinator coordinates
+  const { data: projects } = useData(() => listProjects());
   const open = useDrawer();
   const live = useLiveRuns();
   const chatLive = useChatLive();
@@ -164,6 +179,10 @@ export function TeamPage() {
   if (!team) return null;
   const agents = team.members.filter((m) => m.kind === "agent");
   const people = team.members.filter((m) => m.kind !== "agent");
+  // HT-44: each project's Coordinator works on no column: it is listed under Coordinators, not on the organisation chart
+  const coordinators = agents.filter((m) => m.coordinatorOf);
+  const boardMembers = team.members.filter((m) => !m.coordinatorOf);
+  const projectKey = (id?: string | null) => projects?.find((p) => p.id === id)?.key;
 
   const onDragStart = ({ active }: DragStartEvent) => { setDragging((active.data.current as AgentDrag | ColumnDrag) ?? null); setColErr(null); };
   const onDragOver = ({ active, over }: DragOverEvent) => {
@@ -238,10 +257,19 @@ export function TeamPage() {
                 {agents.length === 0 ? "Start with the Chief: the agent you chat with. Click an empty spot to add an agent there."
                   : "Click an agent to open it, an empty spot to add one; drag an agent onto a column below to put it there"}</span></div>
               <div className="panel org-panel">
-                <OrgChart members={team.members} teamId={team.id} branches={team.branches} onError={setErr}
+                <OrgChart members={boardMembers} teamId={team.id} branches={team.branches} onError={setErr}
                   working={(id) => live.some((r) => r.agentId === id) || (chatLive.length > 0 && !!agents.find((a) => a.actorId === id)?.chatEnabled)} />
               </div>
             </section>
+            {coordinators.length > 0 && (
+              <section>
+                <div className="section-head"><h3>Coordinators</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>
+                  Each project has its own: it plans the project's cards and runs its board</span></div>
+                <div className="members">
+                  {coordinators.map((m) => <CoordinatorCard key={m.actorId} m={m} project={projectKey(m.coordinatorOf)} />)}
+                </div>
+              </section>
+            )}
             <section>
               <div className="section-head"><h3>Workflow</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>
                 The columns in board order: who takes their cards, and where cards go next. Drag a column by its grip to move it.</span>

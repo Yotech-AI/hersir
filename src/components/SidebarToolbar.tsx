@@ -10,8 +10,7 @@ import { modKey } from "../lib/keys";
 import { menuTip } from "../lib/sidebar";
 import { useData } from "../lib/useData";
 import { useWaitingItems } from "../lib/waiting";
-import { useWorkspace } from "../lib/hosts";
-import { HostSign } from "./HostOffline";
+import { HostChip } from "./HostChip";
 
 type Props = {
   youId: string;
@@ -27,8 +26,6 @@ export function SidebarToolbar({ youId, onShow, onWidth }: Props) {
   const asked = useWaitingItems();
   const inbox = inboxCount(tasks.data ?? [], threads.data ?? [], youId, asked);
   const tip = menuTip(inbox, modKey());
-  // GA-328: on another computer's workspace its name stays in sight with the sidebar closed too
-  const ws = useWorkspace();
   const ref = useRef<HTMLDivElement>(null);
   // measured before it is drawn, and again when it grows or shrinks (the count, the font arriving)
   useLayoutEffect(() => {
@@ -48,7 +45,8 @@ export function SidebarToolbar({ youId, onShow, onWidth }: Props) {
         <PanelLeft className="icon" />
         {inbox > 0 && <span className="count" aria-hidden="true">{inbox}</span>}
       </button>
-      {ws.remote && ws.shown && <HostSign host={ws.shown} compact />}
+      {/* GA-328, HT-43: on another computer's workspace "On PC" stays in sight with the sidebar closed too */}
+      <HostChip />
     </div>
   );
 }

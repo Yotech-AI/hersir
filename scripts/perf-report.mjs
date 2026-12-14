@@ -17,7 +17,7 @@ const GROUPS = { app: (n) => n === "gizai", web: (n) => n.startsWith("WebKitWebP
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g](name)) ?? "other";
 /** Each scenario's headline numbers, for the summary table: its main time, frames and calls. */
 const HEAD = {
-  start: { time: "launch_to_card_ms", calls: "first_5s_calls", kb: "first_5s_kb" },
+  start: { time: "launch_to_chat_ms", calls: "first_5s_calls", kb: "first_5s_kb" },
   board: { time: "launch_to_board_ms", frame: "scroll_longest_frame_ms", fps: "scroll_fps", calls: "drag_calls", kb: "drag_kb", window: "scroll" },
   chat: { time: "first_screen_ms", frame: "scroll_longest_frame_ms", fps: "scroll_fps", calls: "run_calls", kb: "run_kb" },
   memory: { time: "tree_ms", frame: "graph_longest_frame_ms", fps: "graph_fps", calls: "run_calls", kb: "run_kb" },
@@ -90,7 +90,7 @@ function runOf(dir, clkTck) {
   if (perf && Number.isFinite(launch)) {
     const at = (k) => (typeof numbers[k] === "number" && numbers[k] >= 0 ? round(perf.timeOrigin + numbers[k] - launch) : undefined);
     numbers.launch_to_page_ms = round(perf.timeOrigin - launch);
-    if (perf.scenario === "start") { numbers.launch_to_app_info_ms = at("app_info_ms"); numbers.launch_to_card_ms = at("first_card_ms"); }
+    if (perf.scenario === "start") { numbers.launch_to_app_info_ms = at("app_info_ms"); numbers.launch_to_chat_ms = at("chat_ms"); }
     if (perf.scenario === "board") numbers.launch_to_board_ms = at("columns_drawn_ms");
   }
   Object.assign(numbers, processNumbers(read(join(dir, "samples.txt")) ?? "", clkTck, perf?.windows));
