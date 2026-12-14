@@ -302,7 +302,9 @@ export type RunEvent =
   /** The MCP servers Claude Code's init line names, with their state (connected, failed, needs-auth). */
   | { kind: "mcp_servers"; servers: { name: string; status: string }[] }
   /** A tool call the CLI refused: it needed an approval nobody can give in a headless run. */
-  | { kind: "refused"; tool: string; input: string; reason: string };
+  | { kind: "refused"; tool: string; input: string; reason: string }
+  /** HT-19: the run asks whether a tool may run; the question waits under Waiting for you in the chat (answerPermission). */
+  | { kind: "permission_ask"; request_id: string; tool: string; input: unknown; suggestions: unknown[] };
 export type SeqEvent = { seq: number; event: RunEvent };
 /** How a run ended, from its HERSIR_RESULT line (GIZAI_RESULT before GA-434); `deployed` is the DevOps Agent's. */
 export type RunOutcome = "ready_for_testing" | "qa_pass" | "qa_fail" | "needs_decision" | "deployed" | "no_result" | "error";
@@ -1005,8 +1007,12 @@ export type PullRow = {
 /** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a
  *  Chief item's message id (question, approval), `call:<pending action id>` for a call that waits for Approve, and
  *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review, deploy). `card.id` is the card's identifier ("SITE-44").
- *  `permission` is filled by HT-17 and HT-19. */
+ *  `permission` is filled by HT-17 and HT-19: HT-19's, an agent run's question whether a tool may run, is
+ *  `permission:<run id>:<request id>`, titled "Backend Agent asks to run a command" (with `commands`) or "QA Agent asks to
+ *  use Write" (with `text`), and answered with `answerPermission`. */
 export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";
+/** HT-19: an answer to an agent run's question: Allow, Always allow or Deny. */
+export type PermissionAnswer = "allow" | "always" | "deny";
 export type Waiting = {
   id: string;
   kind: WaitingKind;
