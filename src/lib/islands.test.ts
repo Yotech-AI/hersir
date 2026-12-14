@@ -107,9 +107,11 @@ describe("the tokens (design/islands, round 3)", () => {
     }
   });
 
-  it("have the card's values in dark: island and bg #181a1c, float and overlay #22242a, raised, side and text-3 lifted", () => {
-    const want: Record<string, string> = { island: "#181a1c", bg: "#181a1c", float: "#22242a", overlay: "#22242a", raised: "#1f2125", hover: "#292b30",
-      selected: "#2e3138", line: "#31343b", "line-2": "#3f434a", side: "#141519", "text-3": "#8a8e98", "scroll-thumb": "#414348", "scroll-thumb-hover": "#696c72" };
+  // HT-37 brought round 3's dark island, bg, raised, hover, line, line-2 and side to Figma's hersir-slim; float, overlay,
+  // selected, text-3 and the scroll thumbs keep round 3's
+  it("have the card's values in dark: island and bg #1a1b1e (Figma's, HT-37), float and overlay #22242a, raised, side and text-3 as set", () => {
+    const want: Record<string, string> = { island: "#1a1b1e", bg: "#1a1b1e", float: "#22242a", overlay: "#22242a", raised: "#24262b", hover: "rgba(232, 233, 236, 0.075)",
+      selected: "#2e3138", line: "#2e3036", "line-2": "#40434b", side: "#141518", "text-3": "#8a8e98", "scroll-thumb": "#414348", "scroll-thumb-hover": "#696c72" };
     for (const [name, value] of Object.entries(want)) expect([name, colour("dark", `--${name}`)]).toEqual([name, value]);
     expect(raw("dark", "--bg")).toBe("var(--island)");
     expect(raw("dark", "--overlay")).toBe("var(--float)");
@@ -121,8 +123,9 @@ describe("the tokens (design/islands, round 3)", () => {
     expect(plain.get("--island-gap")).toBe(plain.get("--size-handle"));
   });
 
-  it("in light, white islands on the soft grey: the background a step below them, the glow a soft blue", () => {
-    for (const name of ["island", "bg", "float", "raised"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#ffffff"]);
+  it("in light, near-white islands (#fcfcfd, Figma's since HT-37) on the soft grey: the background a step below them, the glow a soft blue", () => {
+    for (const name of ["island", "bg"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#fcfcfd"]);
+    for (const name of ["float", "raised"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#ffffff"]);
     expect([colour("light", "--canvas-from"), colour("light", "--canvas-to"), colour("light", "--canvas-glow")]).toEqual(["#ebedf1", "#e2ecf1", "#dce9f4"]);
     for (const c of ["--canvas-from", "--canvas-to", "--canvas-glow"]) expect(lum(colour("light", c)), c).toBeLessThan(lum(colour("light", "--island")));
     const glow = colour("light", "--canvas-glow");

@@ -70,6 +70,8 @@ vi.mock("./components/SidebarToolbar", () => ({ SidebarToolbar: function Sidebar
 vi.mock("./components/CommandPalette", () => ({ CommandPalette: function CommandPalette() { return null; } }));
 vi.mock("./components/CloseGuard", () => ({ CloseGuard: function CloseGuard() { return null; } }));
 vi.mock("./pages/TasksPage", () => ({ TasksPage: function TasksPage() { return null; } }));
+// HT-35: the chat is in the start (App imports it, not lazily); the real one brings CodeMirror, which needs a real DOM
+vi.mock("./pages/ChatPage", () => ({ ChatPage: function ChatPage() { return null; } }));
 
 // ---- the window, the document and localStorage, as much as App's key handler and focus move use ----
 type Fake = { closest: (sel: string) => unknown; focus: () => void };

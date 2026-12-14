@@ -5,6 +5,7 @@
 import { Text } from "@codemirror/state";
 import { Change, Chunk, presentableDiff } from "@codemirror/merge";
 import type { CardChanges, DiffHunk, FileChange, FileStatus, Run } from "../types";
+import { count } from "./count";
 
 /** Unchanged lines kept in sight around a change. */
 export const CONTEXT = 3;
@@ -157,8 +158,8 @@ export const STATUS: Record<FileStatus, { letter: string; word: string; cls: str
   typechange: { letter: "T", word: "Changed type", cls: "m" },
 };
 
-/** A count as the view writes it: thousands separated ("18,402"). */
-export const count = (n: number) => n.toLocaleString("en-GB");
+/** A count as the view writes it: thousands separated ("18,402"). It lives in lib/count, which Diffstat imports. */
+export { count };
 
 /** "src/components" and "Sidebar.tsx" from "src/components/Sidebar.tsx" (the folder is "" at the top level). */
 export function splitPath(path: string): { dir: string; name: string } {

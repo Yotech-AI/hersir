@@ -1,6 +1,6 @@
 // The glass behind the islands (GA-292; design/islands/README.md → The glass, and design/islands-settings/README.md →
 // Appearance: the glass switch). The window is see-through (src-tauri/tauri.conf.json: transparent). With the glass on,
-// the page paints the gradient at 92% in dark and 86% in light (glass-from, glass-to, glass-glow) and the system blurs the
+// the page paints the gradient at 92% in dark and 94% in light (glass-from, glass-to, glass-glow) and the system blurs the
 // desktop behind it: vibrancy on macOS, Mica on Windows 11, and on Hyprland the compositor's own blur (when it is on).
 // The islands and what floats stay solid. Otherwise the background is GA-290's opaque gradient and the window's effects
 // are cleared.
