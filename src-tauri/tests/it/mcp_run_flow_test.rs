@@ -302,12 +302,15 @@ async fn a_server_the_init_line_shows_failed_is_named_in_the_run_and_the_agent_f
 
     let s = gizai_lib::runs::run_once(st, &t.task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    // read back from the log, as the Run panel shows a finished run
+    // read back from the log, as the Run panel shows a finished run. HT-19: the run's servers are your own Claude Code
+    // settings', so a note says where Claude Code shows why, never Hersir's Settings.
     let evs = events(st, &s.run_id);
     let said = notes(&evs);
-    assert!(said.contains(&"otus: failed to connect, so this run goes without it. Settings → MCP servers → List tools shows why.".to_string()), "{said:?}");
-    assert!(said.iter().any(|n| n.starts_with("docs: needs sign-in")), "{said:?}");
-    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir")), "{said:?}");
+    assert!(said.contains(&"otus: failed to connect, so this run goes without it. In a terminal, run claude and type /mcp to see why.".to_string()),
+            "{said:?}");
+    assert!(said.contains(&gizai_agents::mcp_run::claude_code_not_connected("docs", "needs-auth").unwrap()), "{said:?}");
+    assert!(!said.iter().any(|n| n.starts_with("wiki") || n.starts_with("gizai") || n.starts_with("hersir") || n.contains("Settings → MCP servers")),
+            "{said:?}");
     assert!(evs.iter().any(|e| matches!(e, RunEvent::McpServers { servers } if servers.len() == 3)), "{evs:?}");
 
     let v = app_mcp::agent_view(st, &t.agent).unwrap();

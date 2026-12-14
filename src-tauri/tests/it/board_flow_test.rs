@@ -381,8 +381,14 @@ fn asking_fake(dir: &Path) -> String {
     // copied and written by a child, so this process never holds a script open for writing (ETXTBSY)
     assert!(std::process::Command::new("cp").arg(RUN_FAKE).arg(d.join("fake-claude.sh")).status().unwrap().success());
     let wrapper = d.join("asks.sh");
-    let script = format!("#!/usr/bin/env bash\np=\"$(cat)\"\nprintf '%s\\n----\\n' \"$p\" >> {prompts}\nprintf '%s' \"$p\" | exec {fake} \"$@\"\n",
-                         prompts = d.join("prompts.txt").display(), fake = d.join("fake-claude.sh").display());
+    // HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio): its
+    // text goes to prompts.txt, and the fake gets the line itself
+    let text = Path::new(RUN_FAKE).parent().unwrap().join("fake-stream-text.cjs");
+    let script = format!("#!/usr/bin/env bash\ncase \" $* \" in *\" --permission-prompt-tool stdio \"*)\n  \
+                          IFS= read -r m; p=\"$(printf '%s' \"$m\" | node '{text}')\" || exit 1\n  \
+                          printf '%s\\n----\\n' \"$p\" >> {prompts}\n  exec {fake} \"$@\" <<< \"$m\" ;;\nesac\n\
+                          p=\"$(cat)\"\nprintf '%s\\n----\\n' \"$p\" >> {prompts}\nprintf '%s' \"$p\" | exec {fake} \"$@\"\n",
+                         text = text.display(), prompts = d.join("prompts.txt").display(), fake = d.join("fake-claude.sh").display());
     assert!(std::process::Command::new("sh").args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod +x \"$2\"", "sh", &script])
         .arg(&wrapper).status().unwrap().success());
     wrapper.to_string_lossy().into_owned()

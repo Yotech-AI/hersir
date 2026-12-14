@@ -716,10 +716,12 @@ fn qa_fake(dir: &Path) -> String {
     let path = dir.join("qa-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
 fx='{fixtures}'
-case " $* " in *" --input-format stream-json "*)
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio)
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r _prompt ;;
+*" --input-format stream-json "*)
   IFS= read -r _r; cat "$fx/models-init.jsonl"; cat > /dev/null; exit 0 ;;
+*) cat > /dev/null ;;
 esac
-cat > /dev/null
 summary="$(cat '{d}/summary')"
 sed -e "s/ready_for_testing/qa_pass/g" -e "s/Exporter added; 12 tests pass\./$summary/g" "$fx/run-ok.jsonl"
 exit 0

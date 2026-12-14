@@ -44,17 +44,23 @@ fn write_script(path: &Path, script: &str) {
 
 /// A fake `claude`: a prompt with FAKE_UNTIL:<name> (a card's description) works until the file dir/done-<name> is
 /// there (at most 60 s), then ends with qa_pass; any other prompt goes to the usual fake (FAKE_HANG hangs until Stop).
+/// HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (`--permission-prompt-tool stdio`): the
+/// marker reads the same in that line, and the usual fake gets the line itself.
 fn gate_fake(dir: &Path) -> String {
     let path = dir.join("gate-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
-case " $* " in *" --input-format stream-json "*) exec '{FAKE}' "$@" ;; esac
-prompt="$(cat)"
+msg=""
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r msg; prompt="$msg" ;;
+*" --input-format stream-json "*) exec '{FAKE}' "$@" ;;
+*) prompt="$(cat)" ;;
+esac
 if [[ "$prompt" =~ FAKE_UNTIL:([a-z0-9]+) ]]; then
   gate='{d}/done-'"${{BASH_REMATCH[1]}}"
   for _ in $(seq 1 1200); do [ -f "$gate" ] && break; sleep 0.05; done
   sed "s/ready_for_testing/qa_pass/g" '{FIXTURES}/run-ok.jsonl'
   exit 0
 fi
+if [ -n "$msg" ]; then exec '{FAKE}' "$@" <<< "$msg"; fi
 printf '%s' "$prompt" | exec '{FAKE}' "$@"
 "#, d = dir.display()));
     path.to_string_lossy().into_owned()

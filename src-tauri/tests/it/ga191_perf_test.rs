@@ -54,11 +54,15 @@ fn streaming_fake(dir: &Path, n: usize, per_second: u32) -> String {
     write_script(&path, &format!(r#"#!/usr/bin/env python3
 import json, sys, time
 fx = '{FIXTURES}'
-if '--input-format' in sys.argv:
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio)
+if '--permission-prompt-tool' in sys.argv:
+    sys.stdin.readline()
+elif '--input-format' in sys.argv:
     sys.stdin.readline()
     sys.stdout.write(open(fx + '/models-init.jsonl').read()); sys.stdout.flush()
     sys.stdin.read(); sys.exit(0)
-sys.stdin.read()
+else:
+    sys.stdin.read()
 print(json.dumps({{"type": "system", "subtype": "init", "session_id": "S1", "model": "claude-opus-5-5", "tools": ["Read"]}}), flush=True)
 start = time.monotonic()
 for i in range({n}):

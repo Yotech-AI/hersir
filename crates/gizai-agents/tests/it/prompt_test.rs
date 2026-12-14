@@ -397,11 +397,12 @@ fn every_task_prompt_on_every_cli_says_how_to_ask_the_user_to_run_a_command() {
     assert!(!RUN_FOR_ME.contains("commands") && !RUN_FOR_ME.contains("sleep"), "{RUN_FOR_ME}");
 }
 
-// GA-236: the Inbox doc says it too, under Run this for me, once and after "Older result lines still work".
+// GA-236: the Inbox doc says it too, under Run this for me, once and after "Older result lines still work". HT-13: that
+// section moved with the Inbox's page into the Chief's doc (What waits for you).
 #[test]
 fn the_inbox_doc_says_a_command_starts_with_its_folder_and_where_its_output_goes() {
-    let doc = include_str!("../../../../docs/features/inbox.md");
-    let section = &doc[doc.find("## Run this for me").unwrap()..doc.find("## Notifications").unwrap()];
+    let doc = include_str!("../../../../docs/features/chief.md");
+    let section = &doc[doc.find("### Run this for me").unwrap()..doc.find("### Notifications").unwrap()];
     let sentence = "An agent starts a command that needs a folder with a `cd` to its full path, and sends output it must read afterwards to a file in \
 its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run starts and when it ends.";
     assert_eq!(section.matches(sentence).count(), 1, "{section}");
