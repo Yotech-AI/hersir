@@ -1,15 +1,16 @@
 // HT-25: the status bar on top of the chat (Figma frame 01 and "Status bar · states"): one chip per project, read with
 // statusBar() and read again on the notices the board uses (lib/tables.ts), so a run that starts or ends changes its chip
-// without a reload. A project that asks comes first, in amber. When the bar doesn't fit, idle projects fold into "+N idle"
-// (then the chips show name and count only, then the last ones fold into "+N more"); with the side panel open the chips
-// show name and count only. HT-26: with `onOpen` (beside a chat with a side panel) a click on a chip opens the side
-// panel's Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone.
+// without a reload. A project that asks comes first, in amber. HT-36: idle projects never get a chip beside busy ones; they
+// always fold into "+N idle" at the end, also when there is room. When the busy chips don't fit beside it, they show name
+// and count only, then the last ones fold into "+N more" (idle ones counted in); with the side panel open the chips show
+// name and count only. HT-26: with `onOpen` (beside a chat with a side panel) a click on a chip opens the side panel's
+// Projects tab with that project opened; on the fold chip or the all-idle chip, the tab alone.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { statusBar } from "../../api";
 import { useData } from "../../lib/useData";
 import { useDrawer } from "../../lib/drawers";
 import { isWebApp } from "../../lib/webApp";
-import { allIdle, chipTitle, cliLetter, compactCount, fit, isRunning, modelText, quietText, type Fit } from "../../lib/statusBar";
+import { allIdle, chipTitle, cliLetter, compactCount, fit, isRunning, modelText, quietText, unmeasured, type Fit } from "../../lib/statusBar";
 import type { ProjectStatus } from "../../types";
 
 /** Each minute, so "10 min" goes on counting. */
@@ -59,7 +60,8 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
   // what the chips say, so the bar measures again when it changes
   const words = list.map((s) => `${s.project.id}|${s.project.name}|${s.state}|${modelText(s)}|${quietText(s, now)}|${s.cliKind ?? ""}`).join("\n");
   // A layout holds positions in the list it was measured for, so it is kept with that list's words: a newer list (a
-  // project gone, the order changed) never reads an older list's positions. Until it measures again, every chip shows.
+  // project gone, the order changed) never reads an older list's positions. Until it measures again, every busy chip
+  // shows, with the idle ones in "+N idle".
   const key = `${compact}\n${words}`;
   const [layout, setLayout] = useState<{ key: string; fit: Fit } | null>(null);
 
@@ -106,7 +108,7 @@ export function StatusBar({ compact = false, onOpen }: { compact?: boolean; onOp
     );
   }
   const measured = layout && layout.key === key ? layout.fit : null;
-  const shown: Fit = measured && measured.shown.every((i) => i < list.length) ? measured : { shown: list.map((_, i) => i), compact, fold: null };
+  const shown: Fit = measured && measured.shown.every((i) => i < list.length) ? measured : unmeasured(list, compact);
   const folded = shown.fold ? list.slice(shown.shown.length) : [];
   return (
     <div className="sb-room" ref={room}>
