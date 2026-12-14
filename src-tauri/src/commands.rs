@@ -847,6 +847,12 @@ pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text:
 pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>> {
     off(&st, |st| gizai_core::chat::waiting_items(&st.db).map_err(e)).await
 }
+/// HT-12: everything that waits for you, the oldest first: the blocks under Waiting for you at the end of the main chat
+/// (`waiting.rs`).
+#[tauri::command]
+pub async fn waiting(st: State<'_, AppState>) -> R<Vec<crate::waiting::Waiting>> {
+    crate::waiting::waiting(&st).await
+}
 /// HT-25: the status bar on top of the chat: one chip per project, asks first (`status_bar.rs`).
 #[tauri::command]
 pub async fn status_bar(st: State<'_, AppState>) -> R<Vec<crate::status_bar::ProjectStatus>> {

@@ -571,6 +571,9 @@ export const sendChat = (threadId: string | null, text: string, cli?: string | n
   invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
 /** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
 export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
+ *  on hold, to review or to deploy. The blocks under Waiting for you at the end of the main chat. */
+export const waiting = () => invoke<T.Waiting[]>("waiting");
 /** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
 export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may

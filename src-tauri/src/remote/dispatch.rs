@@ -339,6 +339,7 @@ remote_commands! {
     read get_chat_thread = commands::get_chat_thread [st] (thread_id: String);
     read main_chat = commands::main_chat [st] ();
     read waiting_items = commands::waiting_items [st] ();
+    read waiting = commands::waiting [st] ();
     read status_bar = commands::status_bar [st] ();
     read work_between = commands::work_between [st] (since: i64, until: i64);
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
