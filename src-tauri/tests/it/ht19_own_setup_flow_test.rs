@@ -165,8 +165,11 @@ async fn a_runs_question_waits_in_the_chat_with_agent_and_card_and_allow_lets_it
     assert!(gizai_lib::runs::answer(&st, "no-such-run", "fake-ask-1", "allow").unwrap_err().contains("has ended"));
     assert_eq!(gizai_lib::runs::open_asks(&st).len(), 1);
 
-    // Allow: the question leaves the list and the run goes on
-    gizai_lib::runs::answer(&st, &run_id, "fake-ask-1", "allow").unwrap();
+    // Allow, as the chat's button sends it (`answer_permission`, which HT-17 shares: a run's question isn't one of the
+    // Chief's, so it goes to the run): the question leaves the list and the run goes on
+    assert!(!gizai_lib::asks::has(&st, &run_id), "not an answer of the Chief's or a Coordinator's");
+    assert!(gizai_lib::waiting::answer_permission(&st, &run_id, "fake-ask-1", "maybe").unwrap_err().contains("isn't an answer"));
+    gizai_lib::waiting::answer_permission(&st, &run_id, "fake-ask-1", "allow").unwrap();
     // the Run panel notes the answer where it came
     let notes: Vec<String> = gizai_lib::runs::events_for(&st, &run_id).into_iter().filter_map(|e| match e.event {
         gizai_agents::stream::RunEvent::Note { text } => Some(text), _ => None }).collect();

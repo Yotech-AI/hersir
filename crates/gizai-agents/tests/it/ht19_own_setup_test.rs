@@ -111,6 +111,39 @@ fn codex_runs_are_unchanged() {
     assert!(!e.answers, "a Codex run can't ask");
 }
 
+/// HT-19 meets HT-17 (#432): a card's run (`own_setup`) keeps its permission mode and loads user, project and local
+/// settings; a turn of the Chief's or a Coordinator's (`cli_setup`) passes no mode and no setting sources, and wins when
+/// both are on; neither drops `--strict-mcp-config` under `--restricted`, and with neither the command line is as before.
+#[test]
+fn own_setup_and_the_chiefs_cli_setup_each_give_their_own_command_line_and_restricted_wins_over_both() {
+    use gizai_agents::claude::ClaudeArgs;
+    let base = ClaudeArgs { bin: "/bin/claude".into(), session_id: "S".into(), permission_mode: "auto".into(),
+                            mcp_config: Some("/data/m.json".into()), ..Default::default() };
+    let flags = |a: &ClaudeArgs| {
+        let v = a.argv();
+        let after = |f: &str| v.iter().position(|x| x == f).map(|i| v[i + 1].clone());
+        (after("--permission-mode"), after("--setting-sources"), v.contains(&"--strict-mcp-config".to_string()),
+         v.contains(&"--restricted".to_string()), after("--mcp-config"))
+    };
+    let mode = Some("auto".to_string());
+    let config = Some("/data/m.json".to_string());
+    // neither: as before
+    assert_eq!(flags(&base), (mode.clone(), Some("user".into()), true, false, config.clone()));
+    // a card's run: its mode, your own and the project's settings, your MCP servers beside the config
+    let run = ClaudeArgs { own_setup: true, ..base.clone() };
+    assert_eq!(flags(&run), (mode.clone(), Some("user,project,local".into()), false, false, config.clone()));
+    // a turn of the Chief's or a Coordinator's: no mode and no setting sources, so Claude Code goes by your own
+    let chief = ClaudeArgs { cli_setup: true, ..base.clone() };
+    assert_eq!(flags(&chief), (None, None, false, false, config.clone()));
+    // both on: the Chief's own setup wins
+    assert_eq!(flags(&ClaudeArgs { own_setup: true, ..chief.clone() }), (None, None, false, false, config.clone()));
+    // restricted wins over each and both: no settings files, only the config's servers
+    for (own_setup, cli_setup) in [(true, false), (false, true), (true, true)] {
+        let r = ClaudeArgs { restricted: true, own_setup, cli_setup, ..base.clone() };
+        assert_eq!(flags(&r), (mode.clone(), None, true, true, config.clone()), "own_setup {own_setup}, cli_setup {cli_setup}");
+    }
+}
+
 // ---- the permission mode you set ----
 
 /// A scratch layout: `<tmp>/home` is home, `<tmp>/user` your user settings folder, and the linked folder is
