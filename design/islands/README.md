@@ -217,7 +217,7 @@ and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not is
 | `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. Since HT-38 only a drawer's room from the window's edges. |
 | `size-island-head` | `40px` | | An island's header. |
 | `size-island-tab` | `28px` | | A tab in an island's header. |
-| `size-topbar` | `52px` (44 in the islands, 52 again since HT-38) | | The top bar, on `bg` like the page, with no line under it. |
+| `size-topbar` | `52px` (44 in the islands, 52 since HT-38) | | The top bar, on the background like the page, with no line under it. |
 | `size-tool` | `28px` | | A button of the closed sidebar's toolbar, and Close sidebar. |
 | `size-scroll` | `6px` | | A scrollbar's thumb. |
 
@@ -318,11 +318,11 @@ html.glass .app {
 
 It takes the place of the mountains' checkbox (the mountains go, round 1), in the same section:
 
-- Section **Background**, its text: **Behind the islands: a soft gradient, and glass where your system blurs windows.**
-- Field **Glass**, a checkbox: **Show the desktop through the background**
-- Its hint: **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.**
+- Section **Background**, its text: **Glass where your system blurs windows: the desktop shows through the sidebar.**
+- Field **Glass**, a checkbox: **Show the desktop through the sidebar**
+- Its hint: **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.**
 - When the system gives no blur, the checkbox is off and disabled, with the hint: **Your system doesn't blur windows
-  behind Hersir, so the background stays plain.**
+  behind Hersir, so the sidebar stays solid.**
 - While reduce transparency is on, the checkbox keeps its value, with the hint: **Plain while your system reduces
   transparency.**
 - **Default: on** where the system blurs (macOS, Windows 11, Hyprland); there is nothing to turn on elsewhere. Kept on
@@ -445,7 +445,7 @@ The islands' layout, before HT-38. Today the window is flat: see [Now: one flat 
   the frames draw only what is inside it.
 - **The sidebar island** (`size-side`, 248) runs the window's full height on the left. Inside it is today's sidebar:
   side-main (padding `6px 10px 14px`, scrolling) and side-foot (Company, its 1px `line` top border).
-- **The top bar sits on the background** (all pages): `size-topbar` 44 high, no fill, no border, padding
+- **The top bar sits on the background** (all pages): `size-topbar` 44 high (52 since HT-38), no fill, no border, padding
   `0 4px 0 12px`, over the islands of the main column (right of the sidebar island). Crumbs on the left, the page's
   actions on the right, as today, drawn as in [On the background](#on-the-background). It belongs to all of a page's
   islands (the Chat has three), so it isn't one island's header; and with the sidebar closed the toolbar shares its row.
@@ -566,10 +566,10 @@ New in this design:
   **Working on GA-12** (the card's id), **None**, **Not found**, **Click to open**
 - The statuses, as the app names them today: Planned, Active, Paused, Done, Archived (a project); Lead, Active,
   Inactive (a client); the column names (a card); the hold names of `HOLD_NAMES` in `Properties.tsx`.
-- Settings → Appearance → Background (proposed, round 3): the section's text **Behind the islands: a soft gradient, and
-  glass where your system blurs windows.**; the field **Glass**; the checkbox **Show the desktop through the background**;
-  its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.**; with no blur from
-  the system **Your system doesn't blur windows behind Hersir, so the background stays plain.**; with reduce
+- Settings → Appearance → Background (round 3, in the words of HT-38): the section's text **Glass where your system
+  blurs windows: the desktop shows through the sidebar.**; the field **Glass**; the checkbox **Show the desktop through
+  the sidebar**; its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.**; with no blur from
+  the system **Your system doesn't blur windows behind Hersir, so the sidebar stays solid.**; with reduce
   transparency on **Plain while your system reduces transparency.**
 
 Gone: the chip's browser tooltip **Open task** (and Open project, Open client, …); Settings → Appearance → Background's
