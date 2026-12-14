@@ -211,7 +211,8 @@ export function ColumnEditor({ team, order, error, onError, overId, adding, onAd
 }) {
   const byId = new Map(team.states.map((s) => [s.id, s]));
   const states = order.map((id) => byId.get(id)).filter((s): s is WorkflowState => !!s);
-  const agents = team.members.filter((m) => m.kind === "agent" && m.status !== "archived").sort((a, b) => a.name.localeCompare(b.name));
+  // HT-44: a project's Coordinator works on no column
+  const agents = team.members.filter((m) => m.kind === "agent" && m.status !== "archived" && !m.coordinatorOf).sort((a, b) => a.name.localeCompare(b.name));
   // Why each bin is off (a card an agent works on, the last Backlog or Done column), asked again after every change.
   const [removals, setRemovals] = useState<Record<string, ColumnRemoval>>({});
   const live = useLiveRuns().map((r) => r.runId).join(",");
