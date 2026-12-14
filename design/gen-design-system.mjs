@@ -277,8 +277,8 @@ C.BoardCard = {
   group: "Data display", height: 330,
   readme: `Kanban cards and columns for the board view.
 
-- Column head: glyph, name in \`t-group\` capitals, count, "+"; an optional one-line note on who works the column. Columns are \`size-board-col\` wide; Backlog, Done and Cancelled collapse to 44px rails that still accept drops.
-- Card: ID and priority, the title (\`fs\`, 500), then label pills and the assignee avatar. While an agent works the card shows a teal working strip with a pulse.
+- Column (HT-42, Figma hersir-slim frame 23): a lane of \`side\` (strip), \`size-board-col\` (192) wide, radius 10, padding 8, 8 apart. Its head, 28 high in sentence case: the kind's dot, the name (13, semibold), the count in \`text-3\` and an Auto tag; who works the column is the name's tooltip. Backlog, Done and Cancelled collapse to 40px rails that still accept drops.
+- Card: \`raised\`, a 1px \`line\`, radius 8, padding 10, 6 apart. The ID in mono \`text-3\` and the agent's two letters (FE, BE, QA) on the right; the title (\`fs\`, 400); one quiet line in \`text-3\` with what applies: "after GA-52", label chips (Must have in \`needs\`), a running card's CLI, model and minutes, the pull request ("#212 QA passed", "merged · #207").
 - At most 50 cards render per column, then "Show N more".`,
   preview: `<div class="board" style="background:var(--bg);padding-top:10px">
 <div class="col rail"><div class="col-head">${st("backlog", "Backlog")} <span class="name">Backlog</span> <span class="n">4</span></div></div>

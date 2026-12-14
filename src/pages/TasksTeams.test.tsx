@@ -26,6 +26,8 @@ vi.mock("../api", async (orig) => {
   const as = (key: string) => { const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: () => as("projects"), listUsers: () => as("users"), listTasks: () => as("tasks"),
     listChatThreads: () => as("threads"), waitingItems: () => as("items"), listTeams: () => as("teams"),
+    // HT-42: the status bar in the board's top bar reads its own: none here
+    statusBar: () => as("status"),
     // HT-31: the Chief's text box under the board asks for the Chief (chatAgent().then(…)): "lead", none unless a test sets it
     chatAgent: () => ({ then: () => as("lead") }),
     // no team asked: the first team, as the backend answers
@@ -140,17 +142,29 @@ describe("what the Chief asks you (HT-7, HT-13)", () => {
 
 // HT-31 QA: the Chief's text box (components/BoardAsk.tsx, BoardAsk.test.tsx) is under the board and the list, with the
 // project the page shows (null for all projects), which the chat's Board tab opens on. The board's columns
-// end above it (.board-wrap.with-ask).
+// end above it: since HT-42 the lanes fill the board's room (.board-wrap, flex 1) and their cards scroll inside
+// (.col-body), so the old .with-ask height is gone.
 describe("the Chief's text box (HT-31)", () => {
   const chief = { a: { name: "Chief", status: "active" } };
   beforeEach(() => { ask.props = []; });
-  it("is under the board, with the placeholder's words in its editor, and the columns end above it", () => {
+  it("is under the board, with the placeholder's words in its editor, and the columns end above it", async () => {
     const html = render({ teams, lead: chief });
     expect(html).toContain('class="board-ask"');
     expect(html).toContain('aria-label="Link a project or a card"');
     expect(html).toContain('aria-label="Send"');
-    expect(html).toContain('class="board-wrap with-ask"');
+    expect(html).toContain('class="board-wrap"');
+    expect(html).not.toContain("with-ask");
     expect(html.indexOf('class="board-ask"')).toBeGreaterThan(html.indexOf('data-card="GA-1"'));
+    // the board takes the room the text box leaves, and a lane's cards scroll inside it (no height of the window's)
+    const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const css = (fs.readFileSync(new URL("../styles/app.css", import.meta.url), "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toContain("with-ask");
+    expect(css).toMatch(/\n\.board-wrap \{[^}]*flex: 1;[^}]*min-height: 0;/);
+    expect(css).toMatch(/\n\.board-ask \{ flex: none;/);
+    const body = /\n\.col-body \{([^}]*)\}/.exec(css)![1]!;
+    expect(body).toMatch(/flex: 1;/);
+    expect(body).toMatch(/overflow-y: auto;/);
+    expect(body).not.toMatch(/max-height|100vh/);
     expect(ask.props.at(-1)).toEqual({ projectId: null });
   });
   it("is under the list too", () => {

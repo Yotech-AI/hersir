@@ -7,6 +7,9 @@
 // GA-306 (the Tasks page's board): Deploy and Done have Move all (to Deploy's next column) and Archive all in their head,
 // and a checkbox on each card to move or archive a selection at once, one column at a time.
 // GA-343: readOnly, no card can be dragged. GA-349: the board in Claude Desktop's chat (src/widget) drags, with move_task.
+// HT-42 (Figma hersir-slim, frame 23 Board): each column is a lane with a head in sentence case (its kind's dot, the name,
+// the count and Auto); a card has its id and the agent's two letters, the title, and one quiet line with what applies:
+// the cards it builds on ("after …"), its labels, its run (the CLI, the model and its minutes), its pull request.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   DndContext, MeasuringStrategy, PointerSensor, closestCenter, getFirstCollision, pointerWithin, useDroppable, useSensor, useSensors,
@@ -18,15 +21,17 @@ import type { Member, Task, WorkflowState } from "../types";
 import { dropKey, groupByColumn } from "../lib/board";
 import { boardNote } from "../lib/columns";
 import { hostName } from "../lib/provider";
-import { pullBadge, pullLabel } from "../lib/pulls";
-import { PriorityIcon, StatusIcon } from "./StatusIcon";
+import { pullBadge } from "../lib/pulls";
+import { PriorityIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
 import { byHandTip } from "../lib/hand";
-import { Archive, ChevronsRight, Hourglass, Keyboard, MessagesSquare, X } from "lucide-react";
+import { Archive, ChevronsRight, MessagesSquare, X } from "lucide-react";
 import { Popover } from "./Popover";
 import { askArchiveAll, askMoveAll } from "../lib/bulk";
 import { BoardShotSign } from "./screenshots/ShotSign";
-import { waitsBadge, waitsTip } from "../lib/buildsOn";
+import { waitsLine, waitsTip } from "../lib/buildsOn";
+import { agentBadge, dotKind, isMustHave, pullRef, runWords, type CardRun } from "../lib/boardCard";
+import { takesAgents } from "../lib/columns";
 
 const CAP = 50;
 const RAIL_CATEGORIES = new Set(["backlog", "done", "cancelled"]);
@@ -39,22 +44,32 @@ type Selection = { col: string; ids: ReadonlySet<string>; last: string | null };
 /** A checkbox's change is done in its click (which has Shift); React wants an onChange too. */
 const noop = () => {};
 
-const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked }: {
+const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; working?: string;
   /** GA-306, cards in Deploy and Done: the checkbox, which ticks the card (with Shift, the cards since the last one ticked). */
   onPick?: (id: string, range: boolean) => void;
   /** Ticked: the accent border and background. */
   picked?: boolean;
-  /** GA-228: the "Waits for" badge's tooltip, naming the cards it builds on that aren't merged yet (a string, so the card
-   *  draws again only when it changes). */
+  /** GA-228: the tooltip of "after …", naming the cards it builds on that aren't merged yet (a string, so the card draws
+   *  again only when it changes). */
   waitsFor?: string;
   /** In Review, its newest round's screenshots (GA-185): the sign after the pull request's. */
   shots?: number;
   /** Cards in a Done column: the Archive button, shown on hover and focus. */
   onArchive?: (task: Task) => void;
+  /** HT-42: the two letters of the agent on it (FE, BE, QA) on the top line's right, and whose they are. */
+  badge?: string | null; badgeTip?: string;
+  /** HT-42, a running card: its CLI's letter and "Opus 5.5 · 10 min" (strings, so the card draws again only when they change). */
+  runCli?: string | null; runText?: string;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
-  const waits = waitsBadge(task);
+  const after = waitsLine(task);
+  const pr = pullRef(task.prUrl);
+  const prTip = task.prUrl ? `Pull request: ${pullBadge(task.prState).text.toLowerCase()} on ${hostName(task.prUrl)}` : undefined;
+  const cat = task.stateCategory;
+  const merged = task.prState === "merged";
+  // HT-42: one quiet line with what applies: the cards it builds on, its labels, its run, its pull request, By hand
+  const quiet = !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review");
   return (
     <div ref={setNodeRef} className={"card" + (picked ? " picked" : "") + (isDragging ? " dragging" : "")} data-card={task.identifier}
       style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
@@ -71,8 +86,6 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
             onClick={(e) => { e.stopPropagation(); onPick(task.id, e.shiftKey); }} />
         )}
         <span className="id">{task.identifier}</span>
-        {task.prUrl && <span className={`badge ${pullBadge(task.prState).cls}`} title={`Pull request: ${pullBadge(task.prState).text.toLowerCase()} on ${hostName(task.prUrl)}`}>{pullLabel(task.prUrl)}</span>}
-        {!!shots && task.stateCategory === "review" && <BoardShotSign taskId={task.id} count={shots} />}
         {task.hold && (task.withLead ? <span className="badge live" title="Its question is with the Chief">Chief</span>
           : <span className="badge needs">On hold</span>)}{task.priority > 0 && <PriorityIcon priority={task.priority} />}
         {onArchive && (
@@ -80,15 +93,19 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
           <button className="btn ghost sm icon-only card-archive" aria-label={`Archive ${task.identifier}`} title="Archive"
             onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onArchive(task); }}><Archive className="icon" /></button>
-        )}</div>
+        )}
+        {badge && <span className="agent-badge" title={badgeTip}>{badge}</span>}</div>
       <div className="title">{task.title}</div>
-      {working && <div className="working"><span className="pulse" aria-hidden />{working} is working</div>}
-      {(task.labels.length > 0 || task.assigneeName || task.byHand || waits) && (
-        <div className="meta">
-          {waits && <span className="badge waits" title={waitsFor}><Hourglass className="icon sm" />{waits}</span>}
-          {task.labels.map((l) => <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>)}
-          {task.byHand && <span className="badge by-hand" title={byHandTip(task)}><Keyboard className="icon sm" />By hand</span>}
-          {task.assigneeName && <Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />}
+      {quiet && (
+        <div className="quiet">
+          {after && <span className="waits" title={waitsFor}>{after}</span>}
+          {task.labels.map((l) => <span key={l.id} className={"label-chip" + (isMustHave(l.name) ? " must" : "")}>{l.name}</span>)}
+          {working && <span className="run" title={`${working} is working`}>{runCli && <span className="cli">{runCli}</span>}{runText || "working"}</span>}
+          {pr && (cat === "done" || cat === "deploy") && merged ? <span className="pr" title={prTip}>merged · {pr}</span>
+            : pr ? <span className="pr" title={prTip}>{pr}</span> : null}
+          {cat === "review" && task.testing && pr && <span className="passed">QA passed</span>}
+          {!!shots && cat === "review" && <BoardShotSign taskId={task.id} count={shots} />}
+          {task.byHand && <span className="by-hand" title={byHandTip(task)}>By hand</span>}
         </div>
       )}
     </div>
@@ -119,6 +136,11 @@ const CompactCard = memo(function CompactCard({ task, onOpen, marked, working }:
   );
 });
 
+/** HT-42: a column head's dot, by the column's kind (lib/boardCard.ts dotKind; the colours in components.css). */
+function ColDot({ category }: { category: string }) {
+  return <span className={`col-dot ${dotKind(category)}`} aria-hidden />;
+}
+
 /** GA-306: Move all (Deploy, to `target`) or Archive all (Done) in a column's head: it asks first, with the number of cards. */
 function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?: WorkflowState; cards: Task[]; onGo: () => void }) {
   const ids = cards.map((t) => t.identifier);
@@ -142,8 +164,10 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
 }
 
 function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
-  target, onMoveMany, onArchiveMany, picked, onPick, onClear }: {
+  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
+  /** HT-42: the running cards' runs (task id → its CLI, model and start) and the time their minutes count to. */
+  runs?: Map<string, CardRun>; now?: number;
   /** A card's title by its identifier, for the "Waits for" tooltips (GA-228). */
   titleOf: (identifier: string) => string | undefined;
   onToggleRail: (id: string) => void; onOpen: (id: string, e?: OpenEvent) => void; onArchive?: (task: Task) => void;
@@ -166,7 +190,7 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
   if (rail) {
     return (
       <div ref={setNodeRef} className="col rail" data-col={state.name} onClick={() => onToggleRail(state.id)} title={`Show ${state.name}`}>
-        <div className="col-head"><StatusIcon category={state.category} /> <span className="name">{state.name}</span> <span className="n">{ids.length}</span></div>
+        <div className="col-head"><ColDot category={state.category} /><span className="name">{state.name}</span><span className="n">{ids.length}</span></div>
       </div>
     );
   }
@@ -177,8 +201,10 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
   return (
     <div className={"col" + (sel ? " selecting" : "")} data-col={state.name}>
       <div className="col-head">
-        <StatusIcon category={state.category} title={state.name} /><span className="name">{state.name}</span>
+        {/* HT-42: the dot for its kind, the name in sentence case, the count, and Auto as a small tag; the note is the name's tooltip */}
+        <ColDot category={state.category} /><span className="name" title={note ?? undefined}>{state.name}</span>
         <span className="n">{sel ? `${sel.size} selected` : <>{ids.length}{state.wipLimit ? ` / ${state.wipLimit}` : ""}</>}</span>
+        {!compact && state.auto && takesAgents(state.category) && <span className="auto-tag" title={note ?? undefined}>Auto</span>}
         <span className="add">
           {sel ? (<>
             {/* a selection: its action, on exactly the ticked cards (the toast has Undo), and Clear selection */}
@@ -193,15 +219,20 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
           </>)}
         </span>
       </div>
-      {note && <div className="col-note">{note}</div>}
       <SortableContext id={state.id} items={visible} strategy={verticalListSortingStrategy}>
         <div ref={setNodeRef} className="col-body">
           {visible.map((id) => {
             const t = byId.get(id);
             const waits = t?.waitsFor?.length ? waitsTip(t.waitsFor, titleOf) : undefined;
             if (t && compact) return <CompactCard key={id} task={t} onOpen={onOpen} marked={!!marked?.has(t.identifier)} working={working.get(id)} />;
-            return t ? <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
-              onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} /> : null;
+            if (!t) return null;
+            const run = runs?.get(id);
+            // without a model of its own the run has its agent's
+            const words = run ? runWords({ ...run, model: run.model || members?.find((m) => m.actorId === run.agentId)?.model }, now ?? Date.now()) : null;
+            const badgeOf = agentBadge(t, members, run?.agentId ?? undefined);
+            const who = (run?.agentId && members?.find((m) => m.actorId === run.agentId)?.name) || working.get(id) || t.assigneeName || undefined;
+            return <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
+              onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} />;
           })}
           {ids.length > shown && (
             <button className="show-more" onClick={() => setShown((s) => s + CAP)}>Show {Math.min(CAP, ids.length - shown)} more of {ids.length - shown}</button>
@@ -214,8 +245,12 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
 }
 
 export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
-  readOnly }: {
+  readOnly, runs, now }: {
   tasks: Task[]; states: WorkflowState[];
+  /** HT-42: task id → its live run's CLI, model, start and agent: a running card's quiet line and badge. */
+  runs?: Map<string, CardRun>;
+  /** The time a run's minutes count to (ticks on the page), else now at each draw. */
+  now?: number;
   /** GA-343 (the board view in Claude Desktop's chat): no card can be dragged. */
   readOnly?: boolean;
   /** task id → the newest round's screenshots of a card in Review (GA-185); the other columns show none. */
@@ -379,7 +414,7 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
         {states.map((s) => (
           <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
-            picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} />
+            picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} />
         ))}
       </div>
     </DndContext>
