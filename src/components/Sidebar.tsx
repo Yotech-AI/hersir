@@ -18,6 +18,9 @@
 // HT-41 (Figma hersir-slim frame 20): the head 52 high; rows 30 high, a 16px icon in text-2 and the name in text, the shown
 // page's row in hover; "working" beside Chat and "3 working" beside Agents in accent (no pulse); the foot is Usage, Memory
 // (HT-67), Users and Settings under a line, in place of your name's menu (Team is the first row under Agents).
+// HT-79: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
+// rest (lib/sidebar's projectRows), with HT-74's dot at the row's right end (orange or green); the project's own colour dot
+// stays on the left.
 import {
   Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
   MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
@@ -39,7 +42,7 @@ import { useLiveRuns } from "../lib/useLiveRuns";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
 import { settingsKeyLabel } from "../lib/youMenu";
-import { agentRows, liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
+import { agentRows, liveTotal, projectRows, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
 import { useCoordinators } from "../lib/coordinators";
 import { forgetFolder, useOpenedFolders } from "../lib/editor";
 import { askGit, askMain, foldedBehind, onTold, rowTip, rowWord } from "../lib/behind";
@@ -100,9 +103,11 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
 
       <div className="nav-section">
         <div className="nav-label">Projects<button aria-label="New project" title="New project" onClick={() => open({ kind: "project" })}><Plus className="icon sm" /></button></div>
-        {(projects.data ?? []).filter((p) => p.status === "active").slice(0, 12).map((p) => (
+        {/* HT-79: a project whose Coordinator waits for you or works comes first, with a dot of its state at the right end */}
+        {projectRows(projects.data ?? [], coordinators).map(({ project: p, dot }) => (
           <a key={p.id} className={`nav-item${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}>
             <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+            {dot && <span className="meta"><span className={`work-dot ${dot.kind}`} role="img" aria-label={dot.label} title={dot.label} /></span>}
           </a>
         ))}
       </div>
