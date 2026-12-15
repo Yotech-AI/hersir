@@ -961,12 +961,14 @@ export interface ClaudeDesktopConnection {
   status: ClaudeDesktopStatus;  // after connecting
 }
 /** HT-29: a card's pull request, as a row under a Chief answer that links the card (`pullRequestsFor`). What only GitHub
- *  knows (the base, lines, files, checks) is null for a Bitbucket pull request and when gh couldn't say; `base` is then the
- *  project's main branch. `checks`: its checks together; `qa`: QA's latest verdict on the card. */
+ *  or Bitbucket knows (lines, files, checks, conflicts) is null when it wasn't asked or couldn't say; `base` is the
+ *  project's main branch when GitHub didn't say it, and on Bitbucket. `checks`: its checks together (Bitbucket's statuses);
+ *  `qa`: QA's latest verdict on the card. HT-83: `provider` says where it is; `conflicts` is true when it has conflicts
+ *  with its base, false when it has none, and null when that isn't known or it is merged or closed. */
 export type PullRow = {
-  taskId: string; identifier: string; title: string; url: string; number?: number | null; branch: string; base: string;
-  state: PullState; checks?: "running" | "failed" | "passed" | null; qa?: "passed" | "failed" | null;
-  additions?: number | null; deletions?: number | null; files?: number | null;
+  taskId: string; identifier: string; title: string; url: string; number?: number | null; provider: "github" | "bitbucket";
+  branch: string; base: string; state: PullState; checks?: "running" | "failed" | "passed" | null; conflicts: boolean | null;
+  qa?: "passed" | "failed" | null; additions?: number | null; deletions?: number | null; files?: number | null;
 };
 
 /** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a

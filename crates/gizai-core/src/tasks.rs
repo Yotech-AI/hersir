@@ -136,19 +136,37 @@ pub fn archived(db: &Db, project_id: Option<&str>) -> Result<Vec<Task>> {
     })
 }
 
-/// The Inbox: open cards on hold (an agent or a gate needs a person), except a card whose question is with the Chief
-/// (GA-70: it answers or asks you first), and cards waiting for `you` in Review or Deploy (merged, not deployed yet).
-/// Same rule as the UI's `needsYou`.
+/// HT-83: whether a card in Review waits for `you`: it is assigned to you, to no one or to an agent (the Chief or a
+/// Coordinator that made it reviews it, `workflow::reviewer`). A card in Review assigned to another person stays theirs.
+const REVIEW_IS_YOURS: &str = "(t.assignee_actor_id IS NULL OR t.assignee_actor_id = ?1
+      OR EXISTS (SELECT 1 FROM actors ra WHERE ra.id = t.assignee_actor_id AND ra.kind = 'agent'))";
+
+/// What waits for you (the Inbox): open cards on hold (an agent or a gate needs a person), except a card whose question
+/// is with the Chief (GA-70: it answers or asks you first); HT-83: cards in Review assigned to `you`, to no one or to an
+/// agent (another person's stay theirs); and cards in Deploy (merged, not deployed yet) assigned to `you` only.
+/// `waits_for_you` says the same of one card in Review or Deploy.
 /// The database picks them (GA-191): the other open cards aren't read.
 pub fn needs_you(db: &Db, you_id: &str) -> Result<Vec<Task>> {
     db.read(|c| {
         let mut st = c.prepare(&format!(
             "{} WHERE t.deleted_at IS NULL AND t.state_category NOT IN ('done','cancelled')
-               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0) OR (s.category IN ('review','deploy') AND t.assignee_actor_id = ?1))
+               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0)
+                    OR (s.category = 'review' AND {REVIEW_IS_YOURS})
+                    OR (s.category = 'deploy' AND t.assignee_actor_id = ?1))
              ORDER BY s.sort_key, t.sort_key", select(false, true)))?;
         let tasks: Vec<Task> = st.query_map([you_id], row)?.collect::<rusqlite::Result<_>>()?;
         with_labels(c, tasks)
     })
+}
+
+/// HT-83: whether `t`, in Review or Deploy, waits there for `you` (as `needs_you` picks it): in Review when it is assigned to
+/// you, to no one or to an agent; in Deploy only when it is assigned to you. A card in another column doesn't.
+pub fn waits_for_you(t: &Task, you_id: &str) -> bool {
+    match t.state_category.as_str() {
+        "review" => t.assignee_id.is_none() || t.assignee_id.as_deref() == Some(you_id) || t.assignee_kind.as_deref() == Some("agent"),
+        "deploy" => t.assignee_id.as_deref() == Some(you_id),
+        _ => false,
+    }
 }
 
 pub fn get(db: &Db, id: &str) -> Result<Task> {
