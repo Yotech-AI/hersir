@@ -949,7 +949,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-hint { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
 .composer-hint::before { content: ""; flex: none; width: 0; height: 20px; }
 .composer-hint > span { display: block; flex: 1 1 80px; min-width: 0; height: 20px; overflow: hidden; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-.composer-hint .kbd { vertical-align: top; margin-top: 1px; }
+.composer-hint .kbd { vertical-align: top; margin-top: 1px; line-height: 16px; }
 /* HT-65: the pill with the CLI's letter, the model and effort, a caret; a box only on hover or while open. HT-97: under
    the box, as small as the @ hint: 12px words in the hint's colour, a smaller letter and caret, 24px high; on hover or
    while open the hover box and the text colour. Its words give way before the name before it (a project's, or
