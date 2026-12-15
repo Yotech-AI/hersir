@@ -361,6 +361,35 @@ fn the_opencode_initialize_fixture_replays_through_the_wire() {
     assert!(acp::replay("", acp::ANY).is_err());
 }
 
+/// Every recording of an ACP turn in tests/fixtures (`scripts/record-cli.mjs`) replays through the wire, with no token or home
+/// folder in it.
+#[test]
+fn every_acp_recording_in_the_fixtures_replays_through_the_wire() {
+    let dir = Path::new(FIXTURE).parent().unwrap();
+    let mut n = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.extension().and_then(|x| x.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let Some(header) = text.lines().next().and_then(|l| serde_json::from_str::<Value>(l).ok()) else { continue };
+        if header.get("recording").and_then(Value::as_str) != Some("acp") {
+            continue;
+        }
+        n += 1;
+        let replayed = acp::replay(&text, acp::ANY).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(replayed.sent[0]["method"], "initialize", "{}", path.display());
+        if header["only"].is_null() {
+            assert!(replayed.events.iter().any(|e| matches!(e, ChatEvent::Result { .. })), "{}: a whole turn ends: {:?}", path.display(), replayed.events);
+        }
+        for bad in dirs_home() {
+            assert!(!text.contains(&bad), "{}: has the home folder", path.display());
+        }
+    }
+    assert!(n >= 1, "at least OpenCode's initialize");
+}
+
 fn dirs_home() -> Vec<String> {
     ["HOME", "USERPROFILE"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 3).collect()
 }
