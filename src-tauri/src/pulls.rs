@@ -1250,7 +1250,7 @@ fn after_batch_merge(st: &AppState, via: &Via, card: &PrCard, done: Result<(u64,
             let _ = pulls::note_cleanup(&st.db, &card.task_id, &format!("merged pull request #{number} into the batch's feature branch {feature}"));
             match via.pulls_for_branch(card) {
                 Ok(prs) => {
-                    if let Err(e) = check_blocking(st, via, card, &prs) {
+                    if let Err(e) = check_blocking(st, via, card, &prs, Instant::now()) {
                         log_once(st, &card.task_id, &format!("cleaning up after {}'s merge into {feature} failed: {e}", card.identifier));
                     }
                 }
