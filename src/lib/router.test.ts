@@ -196,42 +196,36 @@ describe("Memory page (GA-68)", () => {
     expect(parseHash("#/memory/")).toEqual({ page: "memory" });
     expect(parseHash("#/memory/n1")).toEqual({ page: "memory", id: "n1" });
   });
-  it("#/memory/shared is the shared folders, with or without a note", () => {
-    expect(parseHash("#/memory/shared")).toEqual({ page: "memory", scope: "shared" });
-    expect(parseHash("#/memory/shared/n1")).toEqual({ page: "memory", scope: "shared", id: "n1" });
+  // HT-91: Memory is the Chief's (HT-90), so the old addresses of the shared folders and of one agent's folder open #/memory
+  it("#/memory/shared opens #/memory, with or without a note after it", () => {
+    expect(parseHash("#/memory/shared")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/shared/")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/shared/n1")).toEqual({ page: "memory" });
   });
-  it("#/memory/agent/<agent id> is one agent's folder, with or without a note", () => {
-    expect(parseHash("#/memory/agent/a1")).toEqual({ page: "memory", scope: "a1" });
-    expect(parseHash("#/memory/agent/a1/n1")).toEqual({ page: "memory", scope: "a1", id: "n1" });
+  it("#/memory/agent/<agent id> opens #/memory, with or without a note after it", () => {
+    expect(parseHash("#/memory/agent/a1")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/agent/a1/n1")).toEqual({ page: "memory" });
   });
   it("#/memory/agent without an agent's id is every note", () => {
     expect(parseHash("#/memory/agent")).toEqual({ page: "memory" });
     expect(parseHash("#/memory/agent/")).toEqual({ page: "memory" });
   });
-  it("decodes percent-encoded ids", () => {
+  it("decodes percent-encoded ids, and the old addresses open #/memory whatever follows them", () => {
     expect(parseHash("#/memory/n%201")).toEqual({ page: "memory", id: "n 1" });
-    expect(parseHash("#/memory/shared/n%2F1")).toEqual({ page: "memory", scope: "shared", id: "n/1" });
-    expect(parseHash("#/memory/agent/a%2F1/n%201")).toEqual({ page: "memory", scope: "a/1", id: "n 1" });
+    expect(parseHash("#/memory/shared/n%2F1")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/agent/a%2F1/n%201")).toEqual({ page: "memory" });
   });
-  it("writes each shape as its hash", () => {
+  it("writes each shape as its hash, with no folder in it", () => {
     expect(href({ page: "memory" })).toBe("#/memory");
     expect(href({ page: "memory", id: "n1" })).toBe("#/memory/n1");
-    expect(href({ page: "memory", scope: "shared" })).toBe("#/memory/shared");
-    expect(href({ page: "memory", scope: "shared", id: "n1" })).toBe("#/memory/shared/n1");
-    expect(href({ page: "memory", scope: "a1" })).toBe("#/memory/agent/a1");
-    expect(href({ page: "memory", scope: "a1", id: "n1" })).toBe("#/memory/agent/a1/n1");
+    expect(href({ page: "memory", id: "n/1 é" })).toBe("#/memory/n%2F1%20%C3%A9");
   });
   it("round-trips every shape through href, also ids that need encoding", () => {
     const routes: Route[] = [
       { page: "memory" },
       { page: "memory", id: "0192-abc" },
-      { page: "memory", scope: "shared" },
-      { page: "memory", scope: "shared", id: "0192-abc" },
-      { page: "memory", scope: "0192-agent" },
-      { page: "memory", scope: "0192-agent", id: "0192-abc" },
       { page: "memory", id: "n 1/x%y" },
-      { page: "memory", scope: "shared", id: "n/1 é" },
-      { page: "memory", scope: "a/1 #x", id: "n?1&2" },
+      { page: "memory", id: "n?1&2" },
     ];
     for (const r of routes) expect(parseHash(href(r)), JSON.stringify(r)).toEqual(r);
   });
@@ -243,28 +237,27 @@ describe("Memory page (GA-68)", () => {
 });
 
 describe("Memory graph (GA-69)", () => {
-  it("#/memory/graph, #/memory/shared/graph and #/memory/agent/<id>/graph are the graph of those notes", () => {
+  it("#/memory/graph is the graph of the notes", () => {
     expect(parseHash("#/memory/graph")).toEqual({ page: "memory", view: "graph" });
-    expect(parseHash("#/memory/shared/graph")).toEqual({ page: "memory", scope: "shared", view: "graph" });
-    expect(parseHash("#/memory/agent/a1/graph")).toEqual({ page: "memory", scope: "a1", view: "graph" });
+    expect(parseHash("#/memory/graph/")).toEqual({ page: "memory", view: "graph" });
   });
-  it("writes the graph's hash for each scope, without the note open last", () => {
+  // HT-91: the old graph addresses open #/memory, as their notes' addresses do
+  it("#/memory/shared/graph and #/memory/agent/<id>/graph open #/memory", () => {
+    expect(parseHash("#/memory/shared/graph")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/agent/a1/graph")).toEqual({ page: "memory" });
+    expect(parseHash("#/memory/agent/graph")).toEqual({ page: "memory" });
+  });
+  it("writes the graph's hash without the note open last", () => {
     expect(href({ page: "memory", view: "graph" })).toBe("#/memory/graph");
-    expect(href({ page: "memory", scope: "shared", view: "graph" })).toBe("#/memory/shared/graph");
-    expect(href({ page: "memory", scope: "a1", view: "graph" })).toBe("#/memory/agent/a1/graph");
-    expect(href({ page: "memory", scope: "a1", id: "n1", view: "graph" })).toBe("#/memory/agent/a1/graph");
+    expect(href({ page: "memory", id: "n1", view: "graph" })).toBe("#/memory/graph");
   });
-  it("round-trips the graph routes, and leaves a note's route a note's", () => {
+  it("round-trips the graph route, and leaves a note's route a note's", () => {
     const routes: Route[] = [
       { page: "memory", view: "graph" },
-      { page: "memory", scope: "shared", view: "graph" },
-      { page: "memory", scope: "0192-agent", view: "graph" },
-      { page: "memory", scope: "a/1 #x", view: "graph" },
       { page: "memory", id: "0192-graph" },
-      { page: "memory", scope: "shared", id: "graphs" },
+      { page: "memory", id: "graphs" },
     ];
     for (const r of routes) expect(parseHash(href(r)), JSON.stringify(r)).toEqual(r);
-    expect(parseHash("#/memory/agent/graph")).toEqual({ page: "memory", scope: "graph" });
   });
 });
 

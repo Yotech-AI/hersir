@@ -26,15 +26,20 @@ Notes live in `Chief/`, on the Memory page (sidebar → Memory).
 
 ## The Memory page
 
-- A folder tree, with new notes, new folders, renaming and moving by drag.
-- Search by words, `"phrases"`, `path:` and `tag:`.
+**Memory**, in the sidebar's foot, says how many characters the Chief's notes use, like 3,114, and opens the Memory page.
+
+- A bar above the folder tree says how full Memory is: 3,114 of 10,000 characters.
+- The tree has `Chief/`, with `Chief/Archive/` in it. You make folders in `Chief/`, rename notes and move them by drag, also into the archive and out of it again.
+- **New note** makes a note in `Chief/` or a folder in it: you give it a title and write the rest.
+- A note in `Chief/Archive/` opens read only: Edit and New note are off there. Move it out of the archive to change it.
+- Search by words, `"phrases"`, `path:` and `tag:`. It finds archived notes too.
 - Read and Edit, with `[[wikilinks]]`, backlinks, an outline, properties, tags and history.
 - **Notes | Graph** shows how notes link to each other and to cards, projects, clients and agents.
 
 ## Safety and switches
 
 - A note with an obvious secret, like a private key or an API token, is refused.
-- **Settings → Runs → Use memory** (on by default): off, the Chief's chat gets no notes. Agents have no switch of their own any more (HT-49).
+- **Settings → Runs → Use memory** (on by default): the Chief's chat gets its notes from Memory. Off, it gets none; the memory tools still work.
 
 ## Read more
 

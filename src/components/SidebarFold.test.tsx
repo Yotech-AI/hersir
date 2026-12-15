@@ -42,7 +42,9 @@ vi.mock("../api", async (orig) => {
   const as = (key: string) => () => { const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"), listUsers: as("users"),
     // HT-52: what each project's Coordinator does now (lib/coordinators' useCoordinators)
-    coordinators: as("coordinators") };
+    coordinators: as("coordinators"),
+    // HT-91: how many characters the Chief's notes use, at the foot's Memory row
+    memorySize: as("size") };
 });
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key: string }) => ({ data: state.data[fetch().key] ?? null, error: null, reload: () => {}, setData: () => {} }),
@@ -644,6 +646,37 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
     const foot = page.slice(page.indexOf('<div class="side-foot">'));
     expect(foot).toMatch(/^<div class="side-foot"><div class="data-tag" title="\/tmp\/qa"><svg[^>]*lucide-flask-conical[^>]*>.*?<\/svg>Test data: qa<\/div><div class="side-foot-rows"><a class="nav-item" href="#\/usage">.*<\/a><\/div><\/div><\/aside>$/);
     expect([...foot.matchAll(/<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1])).toEqual(["Usage", "Memory", "Users", "Settings"]);
+  });
+  // HT-91: the Memory row says how many characters the Chief's notes use (memory_size), like 3,114, at its right end, with
+  // the limit in its tooltip; while that isn't known yet the row is as it was
+  it.each([[3114, "3,114"], [0, "0"], [12345, "12,345"]])("shows the characters Memory uses at the Memory row's end: %d (HT-91)", (chars, shown) => {
+    state.data.size = { chars, limit: 10000 };
+    const page = render();
+    expect(footRows(page)).toEqual([
+      { href: "#/usage", on: false, current: false, icon: "lucide-chart-column", text: "Usage", title: null },
+      { href: "#/memory", on: false, current: false, icon: "lucide-brain", text: `Memory ${shown}`, title: `Memory: ${shown} of 10,000 characters` },
+      { href: "#/users", on: false, current: false, icon: "lucide-users", text: "Users", title: null },
+      { href: "#/settings", on: false, current: false, icon: "lucide-settings", text: "Settings", title: "Settings (Ctrl ,)" },
+    ]);
+    expect(page).toContain(`<span>Memory</span><span class="meta"><span class="side-count">${shown}</span></span></a>`);
+    expect(page.match(/side-count/g)).toHaveLength(1);
+  });
+  it("keeps the count on a Memory page, where the row is marked (HT-91)", () => {
+    state.data.size = { chars: 3114, limit: 10000 };
+    expect(footRows(render({ page: "memory", id: "n1" }))[1]).toMatchObject({ href: "#/memory", on: true, text: "Memory 3,114" });
+  });
+  it("shows no count and no tooltip on Memory while its size isn't known (HT-91)", () => {
+    state.data.size = null;
+    expect(footRows(render())[1]).toEqual({ href: "#/memory", on: false, current: false, icon: "lucide-brain", text: "Memory", title: null });
+    expect(render()).not.toContain("side-count");
+  });
+  it("draws the count quietly, in neither the working teal nor the needs-you gold (HT-91)", async () => {
+    // node:fs as the CSS tests load it (lib/sidebarClosedCss.test.ts): the app's tsconfig has no Node types
+    const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const css: string = fs.readFileSync(new URL("../styles/components.css", import.meta.url), "utf8");
+    const rule = /\.side-count \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("color: var(--text-3)");
+    expect(rule).not.toMatch(/--live|--needs|--accent/);
   });
   it("shows neither your name nor your email any more, and no menu", () => {
     state.data.users = [{ ...JEFFREY, id: "u2", name: "Someone Else" }, JEFFREY];

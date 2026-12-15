@@ -9,7 +9,7 @@ export type Page = (typeof PAGES)[number];
 // The Editor (GA-113): #/editor is the Editor with no folder open, #/editor/<folder> a folder (an EditorFolder id, its
 // path, encoded as one part).
 // The Terminal page (GA-135): #/terminal starts a new terminal, #/terminal/<id> is one open terminal.
-/** `scope`: on the Memory page only, which notes it shows (`memoryScope`); `view` "graph": its graph (GA-69).
+/** On the Memory page, `view` "graph" is its graph (GA-69).
  *  On a task, `view` "changes" is its Changes tab, and `run` one run's changes there (GA-112); "screenshots" its
  *  Screenshots tab, and `run` one run's set there (GA-185). On a project, `view` "time" is its Time tracking tab (GA-331),
  *  "overview" its Overview (HT-80); without one, the project's first tab (its Coordinator's, or Overview without one).
@@ -17,7 +17,7 @@ export type Page = (typeof PAGES)[number];
  *  On the chat, `item` is what the Chief asked that it opens at (HT-7): #/chat?item=<id>, what a notification links to.
  *  HT-28: `at`, a message the chat opens at, marked (a search hit): #/chat?at=<message id> in the chat you write in,
  *  #/chat/<chat id>?at=<message id> in an earlier chat. */
-export type Route = { page: Page; id?: string; scope?: string; view?: "graph" | "changes" | "screenshots" | "time" | "overview"; run?: string; docs?: string; project?: string;
+export type Route = { page: Page; id?: string; view?: "graph" | "changes" | "screenshots" | "time" | "overview"; run?: string; docs?: string; project?: string;
   item?: string; at?: string };
 // One project's tasks (GA-372): #/tasks/project/<project id>, and so on the board; #/tasks and #/board are every
 // project's. The project is in the address only, never kept on the device, so Tasks in the sidebar
@@ -40,19 +40,15 @@ export type UsageTab = (typeof USAGE_TABS)[number];
 export const WINDOW_PAGES = ["settings", "usage", "users"] as const;
 export const inWindow = (r: Route) => (WINDOW_PAGES as readonly string[]).includes(r.page);
 
-// The Memory page (GA-68): #/memory is everything (the Team Lead's view), #/memory/shared the shared folders (no Team
-// Lead yet) and #/memory/agent/<agent id> one agent's own folder. A note's id after any of them opens that note there:
-// #/memory/<note>, #/memory/shared/<note>, #/memory/agent/<agent id>/<note>. The scope is "shared" or the agent's id.
-// GA-69: "graph" in the note's place shows the graph of those notes: #/memory/graph, #/memory/shared/graph,
-// #/memory/agent/<agent id>/graph (a note's id is never "graph"). HT-90: Memory is the Chief's, so the page shows every
-// note whatever the scope; the old routes still open.
+// The Memory page (GA-68): #/memory is every note, and a note's id after it opens that note: #/memory/<note>. GA-69:
+// #/memory/graph is the graph of the notes (a note's id is never "graph"). HT-91: Memory is the Chief's (HT-90), so the
+// old addresses of the shared folders and of one agent's folder, #/memory/shared and #/memory/agent/<agent id>, and their
+// note and graph forms after them (#/memory/shared/<note>, #/memory/agent/<agent id>/graph, …), open #/memory.
+const OLD_MEMORY_SCOPES = ["shared", "agent"];
 function memoryRoute(rest: string[]): Route {
-  const [a, b, c] = rest.map((p) => decodeURIComponent(p));
-  const at = (scope: string | undefined, id: string | undefined): Route =>
-    id === "graph" ? { page: "memory", ...(scope ? { scope } : {}), view: "graph" } : { page: "memory", ...(scope ? { scope } : {}), ...(id ? { id } : {}) };
-  if (a === "shared") return at("shared", b);
-  if (a === "agent") return !b ? { page: "memory" } : at(b, c);
-  return at(undefined, a);
+  const a = rest[0] === undefined ? undefined : decoded(rest[0]);
+  if (!a || OLD_MEMORY_SCOPES.includes(a)) return { page: "memory" };
+  return a === "graph" ? { page: "memory", view: "graph" } : { page: "memory", id: a };
 }
 
 // HT-7: #/chat?item=<id> is the chat with the Chief at what it asked there. Only the chat's address has a "?" of Hersir's.
@@ -106,10 +102,7 @@ export function parseHash(hash: string): Route {
 }
 
 export function href(r: Route): string {
-  if (r.page === "memory") {
-    const scope = r.scope === "shared" ? "/shared" : r.scope ? `/agent/${encodeURIComponent(r.scope)}` : "";
-    return `#/memory${scope}${r.view === "graph" ? "/graph" : r.id ? "/" + encodeURIComponent(r.id) : ""}`;
-  }
+  if (r.page === "memory") return `#/memory${r.view === "graph" ? "/graph" : r.id ? "/" + encodeURIComponent(r.id) : ""}`;
   if (r.page === "task" && r.id && r.view === "changes") {
     return `#/task/${encodeURIComponent(r.id)}/changes${r.run ? "/run/" + encodeURIComponent(r.run) : ""}`;
   }

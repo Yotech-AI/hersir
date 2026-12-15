@@ -478,17 +478,19 @@ describe("what it finds", () => {
   it("finds the groups, the items, every section title and every field label, and a field by its one-line description after them", async () => {
     await open("#/settings/general");
     await type("runs");
-    // the item Runs, the section Runs and the label Runs at once by name; Use memory by its description. HT-32: Runs is its
-    // own item now, and a place doesn't say Runs twice
+    // the item Runs, the section Runs and the label Runs at once by name. HT-32: Runs is its own item now, and a place doesn't
+    // say Runs twice. HT-91: Use memory's description is about the Chief's chat now, with no "runs" in it
     expect(shown()).toEqual([
       ["Runs", "Settings"],
       ["Runs", "Settings › Runs"],
       ["Runs at once", "Settings › Runs"],
       ["Memory for agent runs", "Settings › Runs"],
-      ["Use memory", "Settings › Runs"],
     ]);
+    // Use memory by its description: "The Chief's chat gets its notes from Memory."
     await type("notes");
-    expect(shown()).toEqual([["Use memory", "Settings › Runs"]]); // "get their notes"
+    expect(shown()).toEqual([["Use memory", "Settings › Runs"]]);
+    await type("chief's chat");
+    expect(shown()).toEqual([["Use memory", "Settings › Runs"]]);
     // Data folder by its label, then the section Data by its title and text ("lives in this folder")
     await type("data folder");
     expect(shown()).toEqual([["Data folder", "Settings › General › Data"], ["Data", "Settings › General"]]);
@@ -508,8 +510,9 @@ describe("what it finds", () => {
       await type(q);
       expect(shown()).toEqual(want);
     }
+    // HT-91: Use memory's description no longer says "runs"
     await type("memory run");
-    expect(shown().map(([n]) => n)).toEqual(["Memory for agent runs", "Memory per run", "Use memory"]);
+    expect(shown().map(([n]) => n)).toEqual(["Memory for agent runs", "Memory per run"]);
     await type("memory per");
     expect(shown().map(([n]) => n)).toEqual(["Memory per run"]);
     await type("memory zzz");
