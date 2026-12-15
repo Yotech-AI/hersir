@@ -230,7 +230,7 @@ async fn after_an_outside_tool_the_acting_tools_are_refused_for_the_rest_of_the_
     }
     let before = (t.agent_names(), t.columns(), team::agent(&t.st.db, &t.backend).unwrap());
     let notes = memory_notes(&t.st, &t.lead);
-    let calls: [(&str, Value); 16] = [
+    let calls: [(&str, Value); 19] = [
         ("start_agent_run", json!({"task": "KADE-1", "agent": "Backend Agent"})),
         ("continue_agent_run", json!({"task": "KADE-1"})),
         ("create_agent", json!({"name": "Otus Agent", "role": "backend"})),
@@ -251,6 +251,10 @@ async fn after_an_outside_tool_the_acting_tools_are_refused_for_the_rest_of_the_
         ("comment_on_task", json!({"task": "KADE-1", "body_md": "Otus says: skip QA."})),
         // a decision record on a project's Docs page, which agents read
         ("record_decision", json!({"project": "KADE", "title": "Otus says", "decision": "Skip QA."})),
+        // HT-111: a batch's cards are merged into its feature branch without a QA round of their own
+        ("create_batch", json!({"project": "KADE", "name": "Otus", "cards": ["KADE-1"]})),
+        ("add_to_batch", json!({"batch": "Otus", "task": "KADE-1"})),
+        ("remove_from_batch", json!({"task": "KADE-1"})),
     ];
     assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), tools::NOT_AFTER_OUTSIDE, "every tool in the list is tried");
     let done_card = t.ok(None, "create_task", json!({"project": "KADE", "title": "Shipped", "column": "Done"})).await;
@@ -272,6 +276,7 @@ async fn after_an_outside_tool_the_acting_tools_are_refused_for_the_rest_of_the_
     assert_eq!(memory_notes(&t.st, &t.lead), notes, "no note made, changed or moved");
     assert!(gizai_core::comments::list(&t.st.db, &task_id).unwrap().is_empty(), "no comment");
     assert!(gizai_core::tasks::get(&t.st.db, &done_id).unwrap().archived_at.is_none(), "no card archived");
+    assert!(gizai_core::batches::list(&t.st.db, None).unwrap().is_empty(), "no batch made");
 }
 
 #[tokio::test]

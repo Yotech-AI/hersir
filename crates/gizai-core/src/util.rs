@@ -33,3 +33,12 @@ pub fn thousands(n: usize) -> String {
     }
     out
 }
+
+/// "GA-1", "GA-1 and GA-2", "GA-1, GA-2 and GA-3" (HT-111: a batch's cards in a sentence).
+pub fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}

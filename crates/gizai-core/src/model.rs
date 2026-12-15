@@ -276,6 +276,9 @@ pub struct Task {
     /// waits for them: the queue passes it over and a start by hand is refused. Empty: it waits for none.
     #[serde(default)]
     pub waits_for: Vec<String>,
+    /// HT-111: the batch it is in, or whose QA card it is (`batches`); None for a card in no batch.
+    #[serde(default)]
+    pub batch_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

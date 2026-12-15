@@ -1,6 +1,8 @@
 pub mod ask_lead;
 pub mod asks;
 pub mod backups;
+// HT-111: feature batches
+pub mod batches;
 pub mod bitbucket;
 pub mod board;
 // HT-73: a quiet main chat shows what moved on the boards, at a beat of the Chief's heartbeat.
@@ -995,6 +997,7 @@ pub fn run(background: bool) {
             commands::list_projects, commands::get_project, commands::save_project, commands::project_team_move,
             commands::list_tasks, commands::get_task, commands::update_task, commands::move_task,
             commands::set_task_labels, commands::get_builds_on, commands::add_builds_on, commands::remove_builds_on,
+            batches::list_batches, batches::create_batch, batches::add_to_batch, batches::remove_from_batch,
             commands::task_activity, commands::list_comments, commands::add_comment,
             commands::list_archived_tasks, commands::archive_task, commands::restore_task,
             commands::move_tasks, commands::archive_tasks, commands::restore_tasks,

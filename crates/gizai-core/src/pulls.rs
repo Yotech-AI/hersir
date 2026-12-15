@@ -33,14 +33,20 @@ pub struct PrCard {
     pub repo: String,
     /// Its link, https://github.com/owner/name or https://bitbucket.org/workspace/repository.
     pub repo_url: String,
-    /// The branch pull requests go into.
+    /// The branch pull requests go into: the project's main branch; HT-111: for a batch's card, the batch's feature branch.
     pub default_branch: String,
+    /// HT-111: for a batch's card (not its QA card), the batch's feature branch, where its pull request goes; None otherwise.
+    pub batch: Option<String>,
 }
 
 impl PrCard {
     /// Whether the PR check looks at this card: an open card (not Done or Cancelled) in Review, or one with a pull
     /// request that isn't merged yet.
     pub fn followed(&self) -> bool {
+        // HT-111: a batch's card merged into the feature branch waits for the batch: nothing more to follow
+        if self.batch.is_some() && self.pr_state.as_deref() == Some("merged") {
+            return false;
+        }
         !matches!(self.category.as_str(), "done" | "cancelled")
             && (self.category == "review" || (self.pr_url.is_some() && self.pr_state.as_deref() != Some("merged")))
     }
@@ -64,9 +70,15 @@ pub fn card(db: &Db, task_id: &str) -> Result<PrCard> {
     };
     let branch = t.branch.clone().filter(|b| !b.trim().is_empty())
         .ok_or_else(|| Error::Invalid(format!("{} has no branch yet: an agent makes one when it first works on the card", t.identifier)))?;
+    // HT-111: a batch's card's pull request goes into the batch's feature branch; the batch's QA card's (its branch is the
+    // feature branch) into main, as any card's
+    let batch = match crate::batches::of_task(db, &t.id)? {
+        Some((b, crate::batches::Role::Card)) => Some(b.branch),
+        _ => None,
+    };
     Ok(PrCard {
         task_id: t.id, identifier: t.identifier, title: t.title, category: t.state_category, branch, pr_url: t.pr_url, pr_state: t.pr_state,
-        repo_path, provider: link.provider, repo, repo_url: link.url, default_branch: p.default_branch,
+        repo_path, provider: link.provider, repo, repo_url: link.url, default_branch: batch.clone().unwrap_or(p.default_branch), batch,
     })
 }
 
@@ -119,6 +131,9 @@ pub fn record(db: &Db, actor: Option<&str>, task_id: &str, url: &str, state: &st
 /// in Deploy, Done or Cancelled stays. On an Auto column its agents pick it up (the caller pulls the queue); on a
 /// Manual one nothing starts. The activity says Gizai did it; `by` is the person it did it for (the card's
 /// `updated_by`). Returns the column it moved to.
+/// HT-111: a batch's card (its pull request went into the batch's feature branch) stays where it is, merged into the feature
+/// branch (`batches::mark_merged`): it moves on with the batch. A batch's QA card (its pull request went from the feature
+/// branch into main) takes every card of the batch with it (`batches::moved_with_batch`).
 pub fn merged(db: &Db, by: &str, task_id: &str, url: &str) -> Result<Option<String>> {
     db.write(None, |w| {
         let c = w.conn();
@@ -134,9 +149,16 @@ pub fn merged(db: &Db, by: &str, task_id: &str, url: &str) -> Result<Option<Stri
                       WHERE id=?1 AND hold IS NOT NULL AND hold_kind=?2", rusqlite::params![task_id, crate::model::HOLD_MERGE_REFUSED])? > 0 {
             w.update("tasks", task_id, json!({"hold": null, "released": "merged"}))?;
         }
-        let Some((to_id, name)) = crate::workflow::merge_target(c, task_id)? else { return Ok(None) };
-        tasks::move_in(w, by, task_id, &to_id, None)?;
-        Ok(Some(name))
+        if crate::batches::is_card_in(c, task_id)? {
+            crate::batches::merged_in(w, task_id)?;
+            return Ok(None);
+        }
+        let target = crate::workflow::merge_target(c, task_id)?;
+        if let Some((to_id, _)) = &target {
+            tasks::move_in(w, by, task_id, to_id, None)?;
+        }
+        crate::batches::moved_with_batch(w, by, task_id)?;
+        Ok(target.map(|(_, name)| name))
     })
 }
 
@@ -144,6 +166,21 @@ pub fn merged(db: &Db, by: &str, task_id: &str, url: &str) -> Result<Option<Stri
 /// sentence).
 pub fn note_cleanup(db: &Db, task_id: &str, sentence: &str) -> Result<()> {
     db.write(None, |w| w.update("tasks", task_id, json!({"cleanup": sentence})))
+}
+
+/// HT-110: Hersir's pull request check saw the checks on the card's open pull request `url` (number `number`) end, as `end`
+/// says: its activity says so, as Hersir ("saw CI on pull request #459 pass"), and the change makes the card's findings new
+/// once (`board::stamp`), so its project's Coordinator hears it in one check (`board::pull_events` reads it back).
+pub fn note_checks(db: &Db, task_id: &str, url: &str, number: u64, end: &crate::board::CiEnd) -> Result<()> {
+    let checks = if end.checks.is_empty() { String::new() } else { format!(": {}", end.checks.join(", ")) };
+    let said = match end.result.as_str() {
+        "passed" => format!("saw CI on pull request #{number} pass"),
+        "cancelled" => format!("saw CI on pull request #{number} end with a cancelled check{checks}"),
+        _ => format!("saw CI on pull request #{number} fail{checks}"),
+    };
+    let mut diff = json!({"pullRequest": url, "cleanup": said});
+    diff[crate::board::CI_ENDED] = serde_json::to_value(end)?;
+    db.write(None, |w| w.update("tasks", task_id, diff.clone()))
 }
 
 /// Notes in the card's activity that `actor` (the Chief's merge_pull_request, GA-86) merged its pull request `url`,

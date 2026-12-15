@@ -110,6 +110,13 @@ export const setTaskLabels = (id: string, labelIds: string[]) => invoke<void>("s
 export const getBuildsOn = (id: string) => invoke<T.BuildsOn>("get_builds_on", { id });
 export const addBuildsOn = (id: string, on: string) => invoke<void>("add_builds_on", { id, on });
 export const removeBuildsOn = (id: string, on: string) => invoke<void>("remove_builds_on", { id, on });
+/** HT-111: a project's batches (or every project's), the newest first. Make one of 2 to 20 cards (identifiers or ids, in
+ *  order): Hersir pushes its feature branch to GitHub first. Add a card at a batch's end, or take one out. A refusal says why. */
+export const listBatches = (projectId: string | null = null) => invoke<T.Batch[]>("list_batches", { projectId });
+export const createBatch = (projectId: string, name: string, cardIds: string[]) =>
+  invoke<T.Batch>("create_batch", { projectId, name, cardIds });
+export const addToBatch = (batchId: string, cardId: string) => invoke<T.Batch>("add_to_batch", { batchId, cardId });
+export const removeFromBatch = (cardId: string) => invoke<void>("remove_from_batch", { cardId });
 /** The archived cards (the bin) of one project, or of all: the most recently archived first. */
 export const listArchivedTasks = (projectId: string | null = null) => invoke<T.Task[]>("list_archived_tasks", { projectId });
 /** Archives a card in Done; fails with a plain message for another column or while an agent works on it. */

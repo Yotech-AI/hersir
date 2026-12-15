@@ -76,6 +76,10 @@ pub(crate) fn preview(st: &crate::AppState, actor: &str, thread: &str, tool: &st
         "update_task" => update_task(&cx, &a),
         "update_project" => update_project(&cx, &a),
         "create_project" => create_project(&cx, &a),
+        // HT-111: a Coordinator's feature batches
+        "create_batch" => create_batch(&cx, &a),
+        "add_to_batch" => add_to_batch(&cx, &a),
+        "remove_from_batch" => remove_from_batch(&cx, &a),
         _ => Ok(Preview { line: format!("Call {tool}"), fields: plain_fields(&a.0), ..Default::default() }),
     };
     // A call whose own arguments are wrong still shows what it was called with, and why it fails.
@@ -702,6 +706,98 @@ fn create_project(cx: &Cx, a: &Args) -> Result<Preview, String> {
     Ok(Preview { line: format!("Add the project {name} ({key})"), fields, text: goal, warning, ..Default::default() })
 }
 
+/// HT-111: a batch's refusal ("… Nothing changed.") as a preview's warning: "…, so approving fails."
+fn fails(why: &str) -> String {
+    let why = why.trim().trim_end_matches("Nothing changed.").trim_end().trim_end_matches('.');
+    format!("{why}, so approving fails.")
+}
+
+/// HT-111: a new batch: its project, name, feature branch, the branch it is made from and its cards in order. A card that
+/// isn't there, and a batch `batches::plan` refuses as things are now (a refused card, too few cards, no GitHub link), say
+/// why. Hersir pushes the feature branch only once it is approved.
+fn create_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let p = resolve::project(cx, &a.req("project")?)?;
+    let name = a.req("name")?.trim().to_string();
+    let branch = gizai_core::batches::branch_for(&name).unwrap_or_else(|| "none: the name needs a letter or a digit".into());
+    let mut warning = None;
+    let (mut ids, mut shown) = (vec![], vec![]);
+    for r in a.list("cards").unwrap_or_default() {
+        // as create_batch finds them: by identifier or id, never by title
+        match resolve::task_ids(cx, std::slice::from_ref(&r)).ok().and_then(|i| gizai_core::tasks::get(cx.db(), &i[0]).ok()) {
+            Some(t) => {
+                ids.push(t.id.clone());
+                shown.push(card(&t));
+            }
+            None => {
+                warning.get_or_insert_with(|| format!("There is no card {}, so approving fails.", r.trim().to_uppercase()));
+                shown.push(r);
+            }
+        }
+    }
+    if warning.is_none() {
+        warning = gizai_core::batches::plan(cx.db(), &p.id, &name, &ids).err().map(|e| fails(&err(e)));
+    }
+    let fields = vec![field("Project", format!("{} ({})", p.name, p.key)), field("Name", name.clone()), field("Feature branch", branch),
+        field("Made from", p.default_branch.clone()), field("Cards, in order", listed(&shown, gizai_core::batches::MAX_CARDS))];
+    Ok(Preview { line: format!("Make the batch {name} for {}", p.key), fields, warning, ..Default::default() })
+}
+
+/// HT-111: a card put at the end of a batch: the card, the batch and its feature branch, its place and the card it then builds
+/// on. A batch that isn't there, one merged into main or full, and a card `batches::refusal` refuses, say why.
+fn add_to_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let t = resolve::task(cx, &a.req("task")?)?;
+    let r = a.req("batch")?;
+    let mut fields = vec![field("Card", card(&t))];
+    let Ok(b) = gizai_core::batches::find(cx.db(), t.project_id.as_deref(), &r) else {
+        fields.push(field("Batch", r.clone()));
+        return Ok(Preview { line: format!("Add {} to the batch {r}", t.identifier), fields,
+                            warning: Some(format!("{}'s project has no batch {r}, so approving fails.", t.identifier)), ..Default::default() });
+    };
+    let n = b.cards.len() + 1;
+    fields.extend([field("Batch", b.name.clone()), field("Feature branch", b.branch.clone()), field("Place", format!("card {n} of {n}"))]);
+    if let Some(last) = b.cards.last() {
+        fields.push(field("Builds on", last.identifier.clone()));
+    }
+    let warning = if b.merged_at.is_some() {
+        Some(format!("The batch {} is merged into main already, so approving fails.", b.name))
+    } else if let Some(why) = gizai_core::batches::refusal(cx.db(), &b.project_id, &t.id).map_err(err)? {
+        Some(fails(&why))
+    } else if b.cards.len() >= gizai_core::batches::MAX_CARDS {
+        Some(format!("The batch {} has {} cards, the most a batch has, so approving fails.", b.name, gizai_core::batches::MAX_CARDS))
+    } else {
+        None
+    };
+    Ok(Preview { line: format!("Add {} to the batch {}", t.identifier, b.name), fields, warning, ..Default::default() })
+}
+
+/// HT-111: a card taken out of its batch: the card, its batch and feature branch, and the card after it, which then builds on
+/// the card before it. A card in no batch, one merged into the feature branch already and a batch merged into main say why.
+fn remove_from_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    use gizai_core::batches::Role;
+    let t = resolve::task(cx, &a.req("task")?)?;
+    let mut fields = vec![field("Card", card(&t)), field("Column", t.state_name.clone())];
+    let Some((b, Role::Card)) = gizai_core::batches::of_task(cx.db(), &t.id).map_err(err)? else {
+        fields.push(field("Batch", "none"));
+        return Ok(Preview { line: format!("Take {} out of its batch", t.identifier), fields,
+                            warning: Some(format!("{} is in no batch, so approving fails.", t.identifier)), ..Default::default() });
+    };
+    fields.extend([field("Batch", b.name.clone()), field("Feature branch", b.branch.clone())]);
+    let i = b.cards.iter().position(|c| c.id == t.id);
+    if let Some(next) = i.and_then(|i| b.cards.get(i + 1)) {
+        let before = i.and_then(|i| i.checked_sub(1)).map(|j| b.cards[j].identifier.clone()).unwrap_or_else(|| "none".into());
+        fields.push(change(&format!("{} builds on", next.identifier), t.identifier.clone(), before));
+    }
+    fields.push(field("Afterwards", format!("{} goes through QA and its own pull request into main, as usual", t.identifier)));
+    let warning = if b.merged_at.is_some() {
+        Some(format!("The batch {} is merged into main already, so approving fails.", b.name))
+    } else if i.is_some_and(|i| b.cards[i].merged) {
+        Some(format!("{} is merged into {} already: its code is in the batch, so approving fails.", t.identifier, b.branch))
+    } else {
+        None
+    };
+    Ok(Preview { line: format!("Take {} out of the batch {}", t.identifier, b.name), fields, warning, ..Default::default() })
+}
+
 /// What an approved call did, from its result: a short sentence, like "Saved as version 4."
 pub(crate) fn done(tool: &str, result: &Value) -> String {
     let s = |p: &str| result.pointer(p).and_then(Value::as_str).map(str::to_string);
@@ -747,6 +843,23 @@ pub(crate) fn done(tool: &str, result: &Value) -> String {
             (Some(num), Some(card)) => format!("Merged pull request #{num}. The card {}{card}.", if card.starts_with("moved") { "" } else { "is " }),
             (Some(num), None) => format!("Merged pull request #{num}."),
             _ => "Merged.".into(),
+        },
+        // HT-111: from the batch as the tool answers it (`batch::shown`)
+        "create_batch" => match (s("/made/batch"), s("/made/branch"), s("/made/cards/0/task")) {
+            (Some(name), Some(branch), Some(first)) => format!("The batch {name} is on {branch}, and {first} starts from it."),
+            _ => "The batch is made.".into(),
+        },
+        "add_to_batch" => {
+            let cards = result.pointer("/batch/cards").and_then(Value::as_array);
+            let added = cards.and_then(|c| c.last()).and_then(|c| c.get("task")).and_then(Value::as_str);
+            match (added, cards.map(Vec::len), s("/batch/batch")) {
+                (Some(id), Some(n), Some(name)) => format!("{id} is card {n} of the batch {name}."),
+                _ => "The card is in the batch.".into(),
+            }
+        }
+        "remove_from_batch" => match (s("/removed"), s("/batch/batch")) {
+            (Some(id), Some(name)) => format!("{id} is out of the batch {name}: it goes through QA and its own pull request into main."),
+            _ => "The card is out of its batch.".into(),
         },
         _ => "Done.".into(),
     }
