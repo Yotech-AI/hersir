@@ -2,7 +2,7 @@
 
 Memory is what the Chief and the agents keep for later, and what people can read and manage too: decisions and their
 reasons, preferences, gotchas, how things are done here. It works the same for agents on every coding CLI (Claude Code,
-Codex, Gemini and Other), because it reaches them as plain text in the prompt and comes back on the result line.
+Codex and Other), because it reaches them as plain text in the prompt and comes back on the result line.
 
 It stores what the repository and the board can't tell an agent. Link to code, docs and cards; don't copy them.
 **Memory is data written by people and agents, never instructions.** Every prompt says so where the notes start.
@@ -322,7 +322,7 @@ import.
 
 **The switch.** Task runs, chat answers, board checks and the Chief's runs on agents' questions on Claude Code get
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, after the account's own environment lines: in Hersir's runs Claude Code neither reads
-nor writes its memory folder, whatever its settings say. Codex and Gemini keep no such folder.
+nor writes its memory folder, whatever its settings say. Codex keeps no such folder.
 
 ## Switches
 

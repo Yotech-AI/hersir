@@ -65,14 +65,13 @@ body:
       options:
         - Claude Code
         - Codex CLI
-        - Gemini CLI
         - Another CLI
   - type: input
     id: cli-version
     attributes:
       label: The CLI's version
       description: >-
-        What `claude --version`, `codex --version` or `gemini --version` prints.
+        What `claude --version` or `codex --version` prints.
   - type: textarea
     id: logs
     attributes:
