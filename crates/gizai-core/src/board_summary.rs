@@ -192,7 +192,7 @@ pub fn changed_since(db: &Db, since: i64) -> Result<bool> {
 /// one taken off `{"hold": ""}` (a person's patch) or `{"hold": null, "released": …}`.
 fn task_changes(c: &Connection, since: i64) -> Result<TaskChanges> {
     let mut out = TaskChanges::default();
-    let mut st = c.prepare("SELECT hlc, table_name, row_id, op, diff_json FROM changes ORDER BY seq DESC")?;
+    let mut st = c.prepare("SELECT hlc, row_id, diff_json FROM changes WHERE table_name = 'tasks' AND op = 'update' ORDER BY seq DESC")?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let hlc: String = r.get(0)?;
@@ -200,13 +200,9 @@ fn task_changes(c: &Connection, since: i64) -> Result<TaskChanges> {
         if at <= since {
             break;
         }
-        let (table, op): (String, String) = (r.get(1)?, r.get(3)?);
-        if table != "tasks" || op != "update" {
-            continue;
-        }
-        let Some(diff) = r.get::<_, Option<String>>(4)?.and_then(|d| serde_json::from_str::<Value>(&d).ok()) else { continue };
+        let Some(diff) = r.get::<_, Option<String>>(2)?.and_then(|d| serde_json::from_str::<Value>(&d).ok()) else { continue };
         if diff.get("column").is_some_and(|c| !c.is_null()) {
-            out.moved.insert(r.get(2)?);
+            out.moved.insert(r.get(1)?);
         }
         if diff.get("hold").is_some_and(Value::is_string) || diff.get("released").is_some() {
             out.holds = true;
