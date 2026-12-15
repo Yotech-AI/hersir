@@ -1238,14 +1238,18 @@ const DAY = 86_400_000;
 const textOf = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
 const textsOf = (sel: string, root: ParentNode = document) => [...root.querySelectorAll(sel)].map((e) => textOf(e));
 const cellsOf = (tr: Element) => [...tr.querySelectorAll("td")].map((td) => textOf(td));
+/** A sidebar row's name, without what it shows at its right end (HT-91: the foot's Memory row has the characters the
+ *  Chief's notes use there, like "3,114"). */
+const rowLabel = (a: Element) => textOf(a.querySelector(":scope > span:not(.meta)"));
 
 /** GA-389: a page's group in the Settings window's sidebar (Usage, Users, Settings), and one of its items' links. */
 const windowGroup = (page: string) => [...document.querySelectorAll(".sw-side .sw-group")].find((g) => textOf(g.querySelector(".sw-group-row")) === page) ?? null;
 const windowItemLink = (page: string, item: string) => [...(windowGroup(page)?.querySelectorAll<HTMLAnchorElement>(".sw-item") ?? [])].find((a) => textOf(a) === item) ?? null;
 
 /** GA-391, HT-41: chooses `item` among the rows at the sidebar's foot (Usage, Users and Settings since HT-41, Figma frame
- *  20; they replace the menu of your name). Says which rows the foot lists and whether it had `item`. A Settings window open
- *  already goes first (back to the page under it), so what opens after is the row's doing. */
+ *  20; they replace the menu of your name; Memory after Usage since HT-67). Says which rows the foot lists, by their names
+ *  (HT-91: without Memory's count), and whether it had `item`. A Settings window open already goes first (back to the page
+ *  under it), so what opens after is the row's doing. */
 async function viaSideFoot(item: string) {
   if (q(".sw-scrim")) {
     window.location.hash = "#/tasks";
@@ -1254,8 +1258,8 @@ async function viaSideFoot(item: string) {
   const foot = await waitFor(() => q(".side .side-foot-rows"), 4000);
   if (!foot) return { items: [] as string[], chose: false, error: "no rows at the sidebar's foot" };
   const rows = [...foot.querySelectorAll<HTMLAnchorElement>("a.nav-item")];
-  const items = rows.map((a) => textOf(a));
-  const row = rows.find((a) => textOf(a) === item);
+  const items = rows.map(rowLabel);
+  const row = rows.find((a) => rowLabel(a) === item);
   row?.click();
   return { items, chose: !!row, error: row ? null : `no ${item} at the sidebar's foot` };
 }
@@ -2396,9 +2400,41 @@ async function appearanceKeptProbe() {
 }
 
 // ---------- GA-68: the Memory page ----------
-/** The sidebar's foot rows (HT-41, HT-67): "<text>:<href>", with ":on" while marked. */
+/** The sidebar's foot rows (HT-41, HT-67): "<name>:<href>", with ":on" while marked. HT-91: the name without Memory's
+ *  count, which memCount reads. */
 const footRows = () => [...document.querySelectorAll(".side .side-foot-rows .nav-item")]
-  .map((e) => `${textOf(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
+  .map((e) => `${rowLabel(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
+/** HT-91: the foot's Memory row: the characters the Chief's notes use, at its right end ("3,114"), and its tooltip. */
+const memCount = () => {
+  const row = q('.side .side-foot-rows a.nav-item[href="#/memory"]');
+  return { count: textOf(row?.querySelector(":scope > .meta")), title: row?.getAttribute("title") ?? null };
+};
+/** HT-91: the bar above the tree, how full Memory is: its words ("3,114 of 10,000 characters"), its meter, its fill (the
+ *  share of the limit, in --accent) and whether it sits between Notes' header and the search box, above the tree. */
+const memBar = () => {
+  const bar = q<HTMLElement>(".mem-files .mem-size");
+  if (!bar) return null;
+  const meter = bar.querySelector<HTMLElement>('[role="meter"]'), fill = meter?.querySelector<HTMLElement>(":scope > span") ?? null;
+  const head = q(".mem-files .mem-files-head"), search = q(".mem-files .mem-search"), tree = q(".mem-files .mem-tree");
+  const below = (a: Element | null, b: Element | null) => !!a && !!b && a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1;
+  return {
+    text: textOf(bar.querySelector(":scope > span:not(.mem-size-bar)")),
+    meter: meter ? [meter.getAttribute("aria-label"), meter.getAttribute("aria-valuenow"), meter.getAttribute("aria-valuemax"), meter.getAttribute("aria-valuetext")].join("|") : "none",
+    share: fill && meter ? Math.round((fill.getBoundingClientRect().width / Math.max(1, meter.getBoundingClientRect().width)) * 1000) / 1000 : -1,
+    fill: fill ? getComputedStyle(fill).backgroundColor : "none",
+    placed: below(head, bar) && below(bar, search) && (!tree || below(bar, tree)),
+  };
+};
+/** HT-91: what memBar should read for `s`, the bar's colour being --accent as this theme computes it. */
+const memBarWants = (s: MemorySize) => ({
+  text: sizeWords(s), meter: `Memory used|${Math.min(s.chars, s.limit)}|${s.limit}|${sizeWords(s)}`,
+  share: Math.round(Math.min(1, s.chars / s.limit) * 1000) / 1000, fill: tokenColour("--accent"), placed: true,
+});
+/** HT-91: memBar matches memBarWants (the fill's share within a pixel or so of the bar's width). */
+const memBarOk = (b: ReturnType<typeof memBar>, s: MemorySize) => {
+  const w = memBarWants(s);
+  return !!b && b.text === w.text && b.meter === w.meter && Math.abs(b.share - w.share) <= 0.02 && b.fill === w.fill && b.placed;
+};
 /** The Memory page's Folder (HT-67) in its top bar: gone since HT-90, as Memory is the Chief's. */
 const memFolder = () => q<HTMLSelectElement>('.topbar select[aria-label="Folder"]');
 /** The tree's top folders, by name. */
@@ -2408,12 +2444,13 @@ const sizeWords = (s: MemorySize) => `${s.chars.toLocaleString("en-US")} of ${s.
 /** The buttons a tree row offers (New note, New folder, Rename), by their names. */
 const rowActs = (row: Element | null) => [...(row?.querySelectorAll(".mem-acts button") ?? [])].map((b) => b.getAttribute("aria-label"));
 
-/** GA-68 on the demo data (no Chief, no notes), on the old route memory/shared, which since HT-90 shows every note as
- *  #/memory does: Memory is the Chief's. HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users,
- *  Settings, Memory marked. HT-90: no Folder in the top bar; the page says what Memory is (the Chief's, at most 10,000
+/** GA-68 on the demo data (no Chief, no notes), on the old route memory/shared, which opens #/memory (HT-91): Memory is
+ *  the Chief's. HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked.
+ *  HT-91: Memory's row there says 0, its tooltip "Memory: 0 of 10,000 characters", and the bar above the tree "0 of
+ *  10,000 characters", empty. HT-90: no Folder in the top bar; the page says what Memory is (the Chief's, at most 10,000
  *  characters, Chief/Archive/ read only), its tree has only Chief, and New note's Folder only Chief, its hint saying how
- *  full Memory is (0 of 10,000 characters now). From the board the foot's Memory opens #/memory, every note, in the window
- *  itself (no Settings window), marked there. */
+ *  full Memory is (0 of 10,000 characters now); HT-91: with no Type and no template to pick. From the board the foot's
+ *  Memory opens #/memory, every note, in the window itself (no Settings window), marked there. */
 export async function memoryEmptyProbe() {
   await waitFor(() => (footRows().length === 4 && q(".mem-empty") ? true : null), 6000);
   const nav = footRows();
@@ -2427,14 +2464,22 @@ export async function memoryEmptyProbe() {
   const top = memTop();
   const topOk = JSON.stringify(top) === JSON.stringify(["Chief"]);
   const crumbs = textOf(q(".topbar .crumbs"));
-  // New note: its Folder lists only Chief, and its hint says how full Memory is
+  // HT-91: how full Memory is, in the foot's Memory row and in the bar above the tree: nothing yet
+  const size = await memorySize();
+  await waitFor(() => (memCount().count === "0" && memBar() ? true : null), 4000);
+  const count = memCount(), bar = memBar();
+  const sizeOk = size.chars === 0 && size.limit === 10000 && count.count === "0" && count.title === "Memory: 0 of 10,000 characters"
+    && memBarOk(bar, size) && bar?.text === "0 of 10,000 characters";
+  // New note: its Folder lists only Chief, and its hint says how full Memory is; HT-91: no Type, no template
   buttonByText(empty ?? document, "New note")?.click();
   const folderBox = await waitFor(() => q<HTMLSelectElement>("#mem-folder"), 3000);
   const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
   await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
-  const newNote = { folders: [...(folderBox?.options ?? [])].map((o) => o.value), value: folderBox?.value ?? null, hint: hintOf() };
+  const newNote = { folders: [...(folderBox?.options ?? [])].map((o) => o.value), value: folderBox?.value ?? null, hint: hintOf(),
+    type: !!q("#mem-type"), template: !!q(".mem-template"), fields: [...document.querySelectorAll(".drawer .fields label")].map((l) => textOf(l)) };
   const newNoteOk = JSON.stringify(newNote.folders) === JSON.stringify(["Chief"]) && newNote.value === "Chief"
-    && newNote.hint === "Notes go in Chief/, at most 10,000 characters in all (0 of 10,000 characters now); Chief/Archive/ is read only.";
+    && newNote.hint === "Notes go in Chief/, at most 10,000 characters in all (0 of 10,000 characters now); Chief/Archive/ is read only."
+    && !newNote.type && !newNote.template && JSON.stringify(newNote.fields) === JSON.stringify(["Title", "Folder"]);
   buttonByText(q(".drawer") ?? document, "Cancel")?.click();
   const drawerClosed = !!(await waitFor(() => (q("#mem-folder") ? null : true), 3000));
   // From another page: the foot's Memory opens every note in this window, and is marked there (not on the board)
@@ -2445,9 +2490,10 @@ export async function memoryEmptyProbe() {
   const noWindow = !q(".sw");
   const allCrumbs = textOf(q(".topbar .crumbs"));
   const allTop = memTop();
-  return { ok: navOk && noFolder && emptyOk && topOk && crumbs === "Memory/All notes" && newNoteOk && drawerClosed && onBoard && opened && noWindow
+  return { ok: navOk && noFolder && emptyOk && topOk && crumbs === "Memory/All notes" && sizeOk && newNoteOk && drawerClosed && onBoard && opened && noWindow
       && allCrumbs === "Memory/All notes" && JSON.stringify(allTop) === JSON.stringify(["Chief"]),
-    nav_ok: navOk, nav, no_folder: noFolder, empty_ok: emptyOk, empty: emptyText.slice(0, 160), top_ok: topOk, top, crumbs, new_note_ok: newNoteOk, new_note: newNote,
+    nav_ok: navOk, nav, no_folder: noFolder, empty_ok: emptyOk, empty: emptyText.slice(0, 160), top_ok: topOk, top, crumbs,
+    size_ok: sizeOk, size, count, bar, bar_wants: memBarWants(size), new_note_ok: newNoteOk, new_note: newNote,
     drawer_closed: drawerClosed, on_board: onBoard, opened, no_window: noWindow, all_crumbs: allCrumbs, all_top: allTop, hash: location.hash };
 }
 
@@ -2484,8 +2530,9 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
 
 /** GA-68, against prep_memory's notes, starting on Chief/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67: the
  *  sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
- *  Settings, Memory marked. HT-90: Memory is the Chief's, so the top bar has no Folder and the tree one top folder, Chief,
- *  with its archive, Chief/Archive, in it. The note reads with its links: Deploy steps and an alias to its #Rollback
+ *  Settings, Memory marked. HT-91: Memory's row there has the characters the Chief's notes use, like 1,423, as memory_size
+ *  answers, and the bar above the tree "1,423 of 10,000 characters", filled that far in the accent colour. HT-90: Memory
+ *  is the Chief's, so the top bar has no Folder and the tree one top folder, Chief, with its archive, Chief/Archive, in it. The note reads with its links: Deploy steps and an alias to its #Rollback
  *  heading, Backup plan dashed (no such note), Release checklist embedded, KADE-1 a card chip; the panel has its outgoing
  *  links (Backup plan with Make it), outline, properties and tags. Resting on a link previews the note, which closes when
  *  the mouse leaves the link and stays when it moves into the preview (until it leaves that too); clicking it opens Deploy
@@ -2493,12 +2540,16 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
  *  link. Search finds by tag: and by words with path:, marked; a tag in the panel filters the tree; Ctrl+K finds a note. In
  *  the tree a rename (the embed that names the note follows), and a drag of Flaky tests into the archive and out of it
  *  again; an archived note has no Rename, the archive and its folders no New note or New folder. The missing link makes
- *  the note from the New note drawer (its Folder only Chief, its hint how full Memory is), after which the link finds it;
- *  in the new note's editor [[ lists notes, [[Note# their headings, and Ctrl+click opens a link. KADE-1 opens the card.
- *  The foot's Memory opens Recently changed with every note, which says how full Memory is (as memory_size answers), and
- *  by agents only the Chief's Notes, written in a run on KADE-1. Search finds archived notes too (path:"Chief/Archive" only
- *  those), and an archived note reads with its link to Use SQLite. The old routes #/memory/agent/<id> and #/memory/shared
- *  show every note too. The Memory page's prefs are put back at the end. */
+ *  the note from the New note drawer (Title and Folder only, HT-91: no Type or template; its Folder only Chief, its hint
+ *  how full Memory is), a note of type note, after which the link finds it; in the new note's editor [[ lists notes,
+ *  [[Note# their headings, and Ctrl+click opens a link. KADE-1 opens the card. The foot's Memory opens Recently changed
+ *  with every note, and by agents only the Chief's Notes, written in a run on KADE-1; the foot's count and the bar have
+ *  followed the new note (as memory_size answers now). Search finds archived notes too (path:"Chief/Archive" only those),
+ *  and an archived note reads with its link to Use SQLite. HT-91: it opens read only, though Edit was chosen last: Read,
+ *  Edit off, no Save, "Read only · version N", its title and properties not to change, a double-click doesn't edit, and
+ *  both New note buttons are off; back in Chief/ they are on again. The old addresses #/memory/agent/<id> and
+ *  #/memory/shared, and their note and graph forms, open #/memory's notes (Recently changed), from a note's page. The
+ *  Memory page's prefs are put back at the end. */
 export async function memoryProbe(noteId: string, agentId: string) {
   // GA-69: MODE=memory:graph-a|graph-b|graph-c|graph-d <agent id> <note id> runs the graph's probe on prep_graph's notes instead.
   if (agentId.startsWith("graph-")) return memoryGraphProbe(agentId);
@@ -2514,6 +2565,13 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
       && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
       && !memFolder() && JSON.stringify(out.top) === JSON.stringify(["Chief"]);
+    // HT-91: how full Memory is, in the foot's Memory row (its tooltip with the limit) and in the bar above the tree
+    const firstSize = await memorySize();
+    const countWords = (sz: MemorySize) => sz.chars.toLocaleString("en-US");
+    await waitFor(() => (memCount().count === countWords(firstSize) && memBarOk(memBar(), firstSize) ? true : null), 5000);
+    out.size = { answer: firstSize, count: memCount(), bar: memBar(), wants: memBarWants(firstSize) };
+    const sizeOk = firstSize.limit === 10000 && firstSize.chars > 0 && firstSize.chars < 10000 && memCount().count === countWords(firstSize)
+      && memCount().title === `Memory: ${sizeWords(firstSize)}` && memBarOk(memBar(), firstSize);
     // the list's last sections: Agents, then Docs right under it
     const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
     out.last_sections = navLabels;
@@ -2684,10 +2742,11 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const sizeBefore = await memorySize();
     const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
     await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
-    out.new_note = { title: drawer?.value ?? null, folder: folderBox?.value ?? null, type: q<HTMLSelectElement>("#mem-type")?.value ?? null,
-      folders: [...(folderBox?.options ?? [])].map((o) => o.value), hint: hintOf() };
-    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Chief", type: "note", folders: ["Chief"],
-      hint: `Notes go in Chief/, at most 10,000 characters in all (${sizeWords(sizeBefore)} now); Chief/Archive/ is read only.` });
+    // HT-91: Title and Folder only: no Type and no template to pick, the note is of type note
+    out.new_note = { title: drawer?.value ?? null, folder: folderBox?.value ?? null, type: !!q("#mem-type"), template: !!q(".mem-template"),
+      fields: [...document.querySelectorAll(".drawer .fields label")].map((l) => textOf(l)), folders: [...(folderBox?.options ?? [])].map((o) => o.value), hint: hintOf() };
+    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Chief", type: false, template: false, fields: ["Title", "Folder"],
+      folders: ["Chief"], hint: `Notes go in Chief/, at most 10,000 characters in all (${sizeWords(sizeBefore)} now); Chief/Archive/ is read only.` });
     const make = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => textOf(b) === "Make the note");
     make?.click();
     const made = await waitFor(() => { const c = q(".mem-note .doc-editor .cm-content"); return noteTitle() === "Backup plan" && c ? c : null; }, 5000);
@@ -2736,15 +2795,16 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const card = !!(await waitFor(() => (location.hash.startsWith("#/task/") ? true : null), 4000));
     out.card_hash = location.hash;
 
-    // HT-67: from the card, the foot's Memory opens every note: Recently changed lists each note once and (HT-90) says how full
-    // Memory is, as memory_size answers; by agents only the Chief's Notes, written in a run on KADE-1.
+    // HT-67: from the card, the foot's Memory opens every note: Recently changed lists each note once; by agents only the
+    // Chief's Notes, written in a run on KADE-1. HT-91: the bar says how full Memory is, not Recently changed; the foot's
+    // count and the bar have followed Backup plan, as memory_size answers now.
     q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
     const every = await memoryNotes(true);
     const size = await memorySize();
-    const sizeLine = `Who wrote each note last, and when: review what the Chief adds here. Memory holds ${sizeWords(size)}.`;
+    const recentLine = "Who wrote each note last, and when: review what the Chief adds here.";
     const sizeShown = () => textOf(q(".mem-recent > p.faint"));
     const recentShown = !!(await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === Math.min(every.length, 30)
-      && sizeShown() === sizeLine ? true : null), 5000));
+      && sizeShown() === recentLine && memCount().count === countWords(size) && memBarOk(memBar(), size) ? true : null), 5000));
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
     await sleep(200);
@@ -2752,10 +2812,10 @@ export async function memoryProbe(noteId: string, agentId: string) {
     buttonByText(q(".mem-recent") ?? document, "Everyone")?.click();
     // what memory_size counts: the notes in Chief/ outside its archive
     const live = every.filter((n) => n.path.startsWith("Chief/") && !n.path.startsWith("Chief/Archive/"));
-    out.recent = { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), size: sizeShown(), size_answer: size,
-      live_chars: live.reduce((s, n) => s + [...n.bodyMd].length, 0), notes: every.map((n) => n.path).sort(), everyone, agents: byAgents };
+    out.recent = { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), line: sizeShown(), size_answer: size,
+      count: memCount(), bar: memBar(), live_chars: live.reduce((s, n) => s + [...n.bodyMd].length, 0), notes: every.map((n) => n.path).sort(), everyone, agents: byAgents };
     const recentOk = recentShown && everyone === every.length && footRows()[1] === "Memory:#/memory:on" && textOf(q(".topbar .crumbs")) === "Memory/Chief"
-      && !memFolder() && JSON.stringify(memTop()) === JSON.stringify(["Chief"]) && size.limit === 10000 && size.chars > 0 && size.chars < 10000
+      && !memFolder() && JSON.stringify(memTop()) === JSON.stringify(["Chief"]) && size.limit === 10000 && size.chars > firstSize.chars && size.chars < 10000
       && byAgents.length === 1 && byAgents[0]!.startsWith("NotesChiefChief in a run on KADE-1");
 
     // Search finds archived notes too: both Notes say "learned", the Chief's and the Backend Agent's from before HT-90, now in
@@ -2774,7 +2834,9 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const searchOk = JSON.stringify(sorted(learned.hits)) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes", "Chief/Notes"]) && learned.count === "2 notes"
       && JSON.stringify(inArchive.hits) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes"]) && inArchive.count === "1 note";
     // An archived note opens from search and reads with its link to Use SQLite, which found its note in Chief/ when it moved.
+    // HT-91: Edit was the view chosen last, and the archived note opens in Read all the same.
     await searchFor('path:"Chief/Archive/Lessons"', () => hitPaths().length === 1);
+    localStorage.setItem("gizai.memory.mode", "edit");
     q<HTMLButtonElement>(".mem-hit")?.click();
     const oldOpened = !!(await waitFor(() => (noteTitle() === "Old lesson" && wikiLink("Use SQLite") ? true : null), 5000));
     const oldLink = wikiLink("Use SQLite");
@@ -2785,28 +2847,72 @@ export async function memoryProbe(noteId: string, agentId: string) {
       crumbs: textOf(q(".topbar .crumbs")) };
     const archivedOk = oldOpened && oldOn && oldLink?.title === "Chief/Use SQLite" && !oldLink.classList.contains("missing");
 
-    // The old routes show every note too: an agent's (#/memory/agent/<id>) and the shared notes' (#/memory/shared).
+    // HT-91: the archived note is read only: Read pressed, Edit off and why, no Save, "Read only · version N" in the note
+    // bar, the title read only, the properties as text (nothing to change or add); a double-click leaves it in Read; both
+    // New note buttons (the top bar's and Notes' header's) are off and say why. Back on Use SQLite, in Chief/, Edit (still
+    // the choice) and both New note buttons are on.
+    const viewBtn = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".mem-note-bar .seg button")].find((b) => textOf(b) === name) ?? null;
+    const offWhy = (b: HTMLButtonElement | null | undefined) => (b ? `${b.disabled ? "off" : "on"}|${b.title}` : "none");
+    const newNoteBtns = () => ({ top: offWhy(buttonByText(q(".topbar .actions") ?? document, "New note")), files: offWhy(q<HTMLButtonElement>('.mem-files-head button[aria-label="New note"]')) });
+    const readOnly = () => ({
+      read: viewBtn("Read")?.getAttribute("aria-pressed") ?? null, edit: offWhy(viewBtn("Edit")), save: !!buttonByText(q(".mem-note-bar") ?? document, "Save"),
+      editor: !!q(".mem-note .doc-editor"), status: textOf(q(".mem-note-bar [role=status]")).split(" · ").slice(0, 2).join(" · "),
+      title: q<HTMLInputElement>('input[aria-label="Note title"]')?.readOnly ?? null,
+      props: [...(memSection("Properties")?.querySelectorAll(".mem-prop.read") ?? [])].map((p) => `${textOf(p.querySelector(".mem-prop-key"))}=${textOf(p.querySelector(".ellipsis"))}`),
+      prop_fields: memSection("Properties")?.querySelectorAll("input, select, .mem-prop.add").length ?? -1, new_note: newNoteBtns(),
+    });
+    const ARCHIVE_WHY = "Chief/Archive/ is read only";
+    const roWant = { read: "true", edit: `off|${ARCHIVE_WHY}: move the note out of it to edit it`, save: false, editor: false, title: true, props: ["type=lesson"],
+      prop_fields: 0, new_note: { top: `off|${ARCHIVE_WHY}`, files: `off|${ARCHIVE_WHY}` } };
+    const roWanted = (r: ReturnType<typeof readOnly>) => {
+      const { status, ...rest } = r;
+      return JSON.stringify(rest) === JSON.stringify(roWant) && /^Read only · version \d+$/.test(status);
+    };
+    await waitFor(() => (roWanted(readOnly()) ? true : null), 3000);
+    const roFirst = readOnly();
+    q(".mem-note .note-view p")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+    await sleep(300);
+    const roAfterDbl = readOnly();
+    location.hash = `#/memory/${encodeURIComponent(noteId)}`;
+    await waitFor(() => (noteTitle() === "Use SQLite" && viewBtn("Edit") && !viewBtn("Edit")!.disabled ? true : null), 5000);
+    const backInChief = { edit: offWhy(viewBtn("Edit")), pressed: viewBtn("Edit")?.getAttribute("aria-pressed") ?? null, save: !!buttonByText(q(".mem-note-bar") ?? document, "Save"),
+      new_note: newNoteBtns() };
+    viewBtn("Read")?.click();
+    await waitFor(() => (viewBtn("Read")?.getAttribute("aria-pressed") === "true" ? true : null), 3000);
+    out.read_only_note = { first: roFirst, after_double_click: roAfterDbl, back_in_chief: backInChief };
+    const archivedReadOnlyOk = roWanted(roFirst) && roWanted(roAfterDbl) && JSON.stringify(backInChief) === JSON.stringify({ edit: "on|Edit the note's Markdown", pressed: "true", save: true,
+      new_note: { top: "on|", files: "on|New note" } });
+
+    // HT-91: the old addresses open #/memory, the notes with Recently changed, each from Use SQLite's page: an agent's
+    // (#/memory/agent/<id>) and the shared notes' (#/memory/shared), and their note and graph forms after them.
     const oldRoute = async (hash: string) => {
+      location.hash = `#/memory/${encodeURIComponent(noteId)}`;
+      await waitFor(() => (noteTitle() === "Use SQLite" ? true : null), 5000);
       location.hash = hash;
       await waitFor(() => (location.hash === hash && !q(".mem-note-bar") && textsOf(".mem-change").length === everyone ? true : null), 5000);
-      return { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), changes: textsOf(".mem-change").length };
+      await frames(3);
+      return { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), changes: textsOf(".mem-change").length,
+        note: !!q(".mem-note-bar"), graph: !!globalCanvas(), view: textOf(q('.mem-views button[aria-pressed="true"]')) };
     };
-    const agentRoute = await oldRoute(`#/memory/agent/${encodeURIComponent(agentId)}`);
-    const sharedRoute = await oldRoute("#/memory/shared");
-    out.old_routes = { agent: agentRoute, shared: sharedRoute };
-    const routeOk = (r: Awaited<ReturnType<typeof oldRoute>>) => r.crumbs === "Memory/Chief" && JSON.stringify(r.top) === JSON.stringify(["Chief"]) && !r.folder && r.changes === everyone;
-    const oldRoutesOk = routeOk(agentRoute) && routeOk(sharedRoute);
+    const agent = encodeURIComponent(agentId), id = encodeURIComponent(noteId);
+    const oldRoutes = [`#/memory/agent/${agent}`, "#/memory/shared", `#/memory/shared/${id}`, `#/memory/agent/${agent}/${id}`, `#/memory/agent/${agent}/graph`, "#/memory/shared/graph"];
+    const routes: Awaited<ReturnType<typeof oldRoute>>[] = [];
+    for (const hash of oldRoutes) routes.push(await oldRoute(hash));
+    out.old_routes = routes;
+    const routeOk = (r: Awaited<ReturnType<typeof oldRoute>>) => r.crumbs === "Memory/Chief" && JSON.stringify(r.top) === JSON.stringify(["Chief"]) && !r.folder
+      && r.changes === everyone && !r.note && !r.graph && r.view === "Notes";
+    const oldRoutesOk = routes.length === oldRoutes.length && routes.every(routeOk);
 
-    const ok = navOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
+    const ok = navOk && sizeOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
       && !!offer && opened && deployOn && backlinksOk && linkedNow && byTag && byWord && narrowed && filtered && unfiltered && palOpened && openKept && renamed
       && archived && unarchived && readOnlyOk && embedFollowed && drawerOk && madeOk && editorOk && ctrlClicked && nowFound && card && recentOk && searchOk
-      && archivedOk && oldRoutesOk && previewStays && previewLeft && islands.ok;
-    return { ok, islands_ok: islands.ok, nav_ok: navOk, agents_first: agentsFirst, links_ok: linksOk, missing_dashed: missingDashed, embed_ok: embedOk, chip_ok: chipOk,
+      && archivedOk && archivedReadOnlyOk && oldRoutesOk && previewStays && previewLeft && islands.ok;
+    return { ok, islands_ok: islands.ok, nav_ok: navOk, size_ok: sizeOk, agents_first: agentsFirst, links_ok: linksOk, missing_dashed: missingDashed, embed_ok: embedOk, chip_ok: chipOk,
       selected_ok: selectedOk, outgoing_ok: outgoingOk, panel_ok: panelOk, previewed: !!preview, preview_gone: previewGone, offer: !!offer, opened,
       deploy_on: deployOn, crumbs, backlinks_ok: backlinksOk, linked_now: linkedNow, by_tag: byTag, by_word: byWord, narrowed, filtered, unfiltered,
       pal_opened: palOpened, open_kept: openKept, renamed, archived, unarchived, read_only_ok: readOnlyOk, embed_followed: embedFollowed, drawer_ok: drawerOk,
       made_ok: madeOk, editor_ok: editorOk, ctrl_clicked: ctrlClicked, now_found: nowFound, card, recent_ok: recentOk, search_ok: searchOk,
-      archived_ok: archivedOk, old_routes_ok: oldRoutesOk, ...out };
+      archived_ok: archivedOk, archived_read_only_ok: archivedReadOnlyOk, old_routes_ok: oldRoutesOk, ...out };
   } finally {
     for (const [k, v] of Object.entries(prefs)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
   }
@@ -2816,7 +2922,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
  *  one surface, with no gap between them and as high as each other: Notes (260), the note (the rest) and About this note
  *  (300), each on bg with square corners, the note and About this note with one 1px line on their left, Notes with none;
  *  the page itself on bg too. Notes' header is the scope's name
- *  (t-body-strong, text) with New note and New folder, above the search box; the note bar is the note island's header (40,
+ *  (t-body-strong, text) with New note and New folder, above the bar with how full Memory is (HT-91) and the search box; the note bar is the note island's header (40,
  *  no line), at its top; About this note has no header: Outline, Properties, Tags, History, Backlinks and Outgoing links,
  *  in that order; the open note's row is selected with its icon in text; the panel toggle shows pressed in the top bar. */
 function memoryIslands() {
@@ -2844,14 +2950,16 @@ function memoryIslands() {
   check(out.notes.w === nw && out.about.w === aw, `Notes ${nw} and About this note ${aw} wide in a ${window.innerWidth}px window (${out.notes.w}, ${out.about.w})`);
   check(out.gaps.every((g) => g === 0) && [f, n, a].every((r) => Math.round(r.top) === Math.round(f.top) && Math.round(r.bottom) === Math.round(f.bottom)), `side by side, with no gap, as high as each other (${out.gaps})`);
   check(out.page_bg === island, `the page is solid bg under them (${out.page_bg})`);
-  // Notes' header: the scope's name with New note and New folder, above the search box
+  // Notes' header: the scope's name with New note and New folder, above the search box; HT-91: how full Memory is, the
+  // bar, between them
   const head = files.firstElementChild as HTMLElement | null;
   const title = head?.querySelector<HTMLElement>(".island-title");
   const acts = [...(head?.querySelectorAll(".acts button") ?? [])].map((b) => b.getAttribute("aria-label"));
   check(head?.classList.contains("island-head") && Math.round(head.getBoundingClientRect().height) === 40 && textOf(title) === "Chief"
     && getComputedStyle(title!).color === getComputedStyle(document.body).color && getComputedStyle(title!).textTransform === "none"
-    && JSON.stringify(acts) === JSON.stringify(["New note", "New folder"]) && head.nextElementSibling?.classList.contains("mem-search"),
-    `Notes' header: Chief with New note and New folder, above the search (${head?.className}, ${textOf(title)}, ${acts})`);
+    && JSON.stringify(acts) === JSON.stringify(["New note", "New folder"]) && head.nextElementSibling?.classList.contains("mem-size")
+    && head.nextElementSibling.nextElementSibling?.classList.contains("mem-search"),
+    `Notes' header: Chief with New note and New folder, then the bar, above the search (${head?.className}, ${textOf(title)}, ${acts}, ${head?.nextElementSibling?.className})`);
   // the note bar: the note island's header, at its top, 40 high, no line under it
   const bar = note.firstElementChild as HTMLElement | null;
   check(bar?.classList.contains("mem-note-bar") && Math.round(bar.getBoundingClientRect().height) === 40 && Math.round(bar.getBoundingClientRect().top) === Math.round(n.top)
@@ -2980,8 +3088,9 @@ const accessibleName = (el: Element) => el.getAttribute("aria-label") || textOf(
  *  the settings panel's Filters, Groups (a colour per top folder: since HT-90 one, Chief), Display and Forces each do what
  *  they say and are kept when the page opens again; Animate grows the graph in the order the notes were made; Restore puts
  *  the defaults back. c: the local graph beside Note 0 lists its connections, follows depth, incoming and outgoing, and
- *  follows the note that is opened; an agent's old page shows every note (HT-90), and the Filters keep the agent's old
- *  folder in Chief/Archive/ with what its notes name; reduced motion gives a layout that doesn't move. d: a click on a dim
+ *  follows the note that is opened; an agent's old graph (#/memory/agent/<id>/graph) opens #/memory's notes, no graph
+ *  (HT-91); #/memory/graph shows every note (HT-90), and the Filters keep the agent's old folder in Chief/Archive/ with
+ *  what its notes name; reduced motion gives a layout that doesn't move. d: a click on a dim
  *  dot offers New note with its name, next to the note that links it (in Chief when that note is archived); on a card, an
  *  agent or a tag dot opens the card, the agent, or the tree filtered by the tag. The graph's prefs are put back at the
  *  end. */
@@ -3411,17 +3520,24 @@ async function graphPartC(agentId: string, hubId: string) {
   await frames(2);
   const closedOk = !q(".mem-local") && localStorage.getItem("gizai.memory.local") === "off";
 
-  // HT-90: Memory is the Chief's, so an agent's old page (#/memory/agent/<id>/graph) shows every note, the archived ones
-  // too, as #/memory/graph does.
-  graphStage = "agent page";
+  // HT-91: Memory is the Chief's (HT-90), so an agent's old graph (#/memory/agent/<id>/graph) opens #/memory: the notes
+  // with Recently changed, no graph. #/memory/graph shows every note, the archived ones too.
+  graphStage = "old address";
   const every = await memoryNotes(true);
   const agentHash = `#/memory/agent/${agentId}/graph`;
   location.hash = agentHash;
-  await waitFor(() => (location.hash === agentHash && gdots(globalCanvas()).filter((d) => d.kind === "note").length === every.length ? true : null), 6000);
+  const oldOpened = !!(await waitFor(() => (location.hash === agentHash && !globalCanvas() && q(".mem-tree") && q(".mem-recent") && !q(".mem-note-bar") ? true : null), 6000));
   await frames(3);
-  const agentNotes = gdots(globalCanvas()).filter((d) => d.kind === "note").length;
-  out.agent_page = { notes: agentNotes, every: every.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")) };
-  const agentOk = agentNotes === every.length && agentNotes >= 500 && textOf(q(".graph-count")).startsWith(`${every.length} notes`)
+  out.old_address = { opened: oldOpened, graph: !!globalCanvas(), tree: !!q(".mem-tree"), recent: !!q(".mem-recent"), crumbs: textOf(q(".topbar .crumbs")),
+    view: textOf(q('.mem-views button[aria-pressed="true"]')) };
+  const oldAddressOk = oldOpened && !globalCanvas() && textOf(q(".topbar .crumbs")) === "Memory/Chief" && textOf(q('.mem-views button[aria-pressed="true"]')) === "Notes";
+  graphStage = "every note";
+  location.hash = "#/memory/graph";
+  await waitFor(() => (location.hash === "#/memory/graph" && gdots(globalCanvas()).filter((d) => d.kind === "note").length === every.length ? true : null), 6000);
+  await frames(3);
+  const graphNotes = gdots(globalCanvas()).filter((d) => d.kind === "note").length;
+  out.graph = { notes: graphNotes, every: every.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")) };
+  const everyOk = graphNotes === every.length && graphNotes >= 500 && textOf(q(".graph-count")).startsWith(`${every.length} notes`)
     && textOf(q(".topbar .crumbs")) === "Memory/Chief/Graph";
 
   // The Filters on top of the page, on the Backend Agent's folder from before HT-90, now in the archive: a path: query keeps
@@ -3523,8 +3639,8 @@ async function graphPartC(agentId: string, hubId: string) {
   }
   const reducedOk = still && quick >= 0 && quick < 3000;
 
-  const ok = localOk && reachable && depthOk && followOk && closedOk && agentOk && archiveFiltersOk && reducedOk;
-  return { ok, part: "c", local_ok: localOk, reachable, depth_ok: depthOk, follow_ok: followOk, closed_ok: closedOk, agent_ok: agentOk,
+  const ok = localOk && reachable && depthOk && followOk && closedOk && oldAddressOk && everyOk && archiveFiltersOk && reducedOk;
+  return { ok, part: "c", local_ok: localOk, reachable, depth_ok: depthOk, follow_ok: followOk, closed_ok: closedOk, old_address_ok: oldAddressOk, every_ok: everyOk,
     archive_filters_ok: archiveFiltersOk, reduced_ok: reducedOk, ...out };
 }
 
