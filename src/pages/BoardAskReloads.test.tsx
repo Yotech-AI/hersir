@@ -194,6 +194,8 @@ function answer() {
     get_team: () => TEAM,
     list_teams: () => [{ id: TEAM.id, name: TEAM.name }],
     list_tasks: () => tasks.map((t) => ({ ...t })),
+    // HT-112: the board's batches: none
+    list_batches: () => [],
     list_projects: () => [{ id: "p1", number: "1", key: "GA", name: "Gizai", status: "active", defaultBranch: "main", openTasks: 3, doneTasks: 1,
       updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
       screenshots: { on: false, sizes: [], bothThemes: false, fullPage: false }, previewCommand: null, previewStartSecs: 120 }],
@@ -323,10 +325,10 @@ describe("with a Chief, writes the box's line doesn't show read none of chat_cli
     });
   }
 
-  it("a card's write costs what it costs without a Chief: list_tasks and status_bar (WriteReloads.test.tsx), the box nothing", async () => {
+  it("a card's write costs what it costs without a Chief: list_tasks, status_bar and list_batches (WriteReloads.test.tsx), the box nothing", async () => {
     await mount(<Board />);
     tasks = tasks.map((t) => (t.id === "t1" ? { ...t, title: "Card 1 renamed" } : t));
-    expect(sorted(await callsAfterWrite("tasks"))).toEqual(["list_tasks", "status_bar"]);
+    expect(sorted(await callsAfterWrite("tasks"))).toEqual(["list_batches", "list_tasks", "status_bar"]);
     expect(container.textContent).toContain("Card 1 renamed");
   });
 

@@ -28,6 +28,8 @@ vi.mock("../api", async (orig) => {
     listChatThreads: () => as("threads"), waitingItems: () => as("items"), listTeams: () => as("teams"),
     // HT-42: the status bar in the board's top bar reads its own: none here
     statusBar: () => as("status"),
+    // HT-112: the board's batches (listBatches(null).catch(…)): none unless a test sets them
+    listBatches: () => as("batches"),
     // HT-31: the Chief's text box under the board asks for the Chief (chatAgent().then(…)): "lead", none unless a test sets it
     chatAgent: () => ({ then: () => as("lead") }),
     // no team asked: the first team, as the backend answers
