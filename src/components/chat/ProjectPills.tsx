@@ -4,9 +4,10 @@
 // the project's default". A pick holds for this message only (the Composer keeps it until it is sent, and forgets it once
 // the project is no longer named): the pill is then in the accent colour and ends with "this request".
 import { chatClis, listProjects, runsOnDefaults } from "../../api";
+import { useEffect, useState } from "react";
 import { useData } from "../../lib/useData";
-import { agentClis, BACK_TO_DEFAULT, BACK_TO_DEFAULT_TITLE, projectLine, sameLine, type Picks } from "../../lib/projectPicks";
-import type { RunsOn } from "../../types";
+import { agentClis, BACK_TO_DEFAULT, BACK_TO_DEFAULT_TITLE, projectLine, projectPillTitle, sameLine, type Picks } from "../../lib/projectPicks";
+import type { ChatCli, RunsOn } from "../../types";
 import { RunsOnPill } from "./RunsOnPill";
 
 export function ProjectPills({ keys, picks, onPick }: {
@@ -18,9 +19,16 @@ export function ProjectPills({ keys, picks, onPick }: {
 }) {
   const projects = useData(() => listProjects(), [], { counts: false });
   const defaults = useData(() => runsOnDefaults(), [], { counts: false });
-  const clis = useData(() => chatClis(), [], { counts: false });
+  // the coding CLIs, asked once while the pills show (HT-96): they don't change with a write, and asking can start the
+  // login shell
+  const [clis, setClis] = useState<ChatCli[]>([]);
+  useEffect(() => {
+    let alive = true;
+    chatClis().then((c) => alive && setClis(c)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
   if (!projects.data) return null;
-  const offered = agentClis(clis.data ?? []);
+  const offered = agentClis(clis);
   const shown = keys.flatMap((key) => {
     const p = projects.data!.find((x) => x.key.toUpperCase() === key && x.status !== "archived");
     return p ? [{ key, p }] : [];
@@ -33,7 +41,7 @@ export function ProjectPills({ keys, picks, onPick }: {
         const pick = picks[key];
         const changed = !!pick && !sameLine(pick, base);
         return (
-          <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} side="left" changed={changed}
+          <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} side="left" changed={changed} title={projectPillTitle(p.name)}
             onPick={async (r) => onPick(key, sameLine(r, base) ? null : r)}
             byDefault={{ line: base, on: !changed, label: BACK_TO_DEFAULT, title: BACK_TO_DEFAULT_TITLE, pick: async () => onPick(key, null) }} />
         );

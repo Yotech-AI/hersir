@@ -14,6 +14,9 @@ export type Picks = Readonly<Record<string, RunsOn>>;
 export const BACK_TO_DEFAULT = "Back to the project's default";
 /** Its title. */
 export const BACK_TO_DEFAULT_TITLE = "Its own line of Settings → Defaults → Per project, else the agents' line";
+/** A project's pill's title: what it shows, and that a pick holds only for the cards this request makes in that project. */
+export const projectPillTitle = (name: string): string =>
+  `What ${name}'s agents run on. A pick holds only for the cards this request makes in ${name}`;
 /** What a changed pill ends with. */
 export const THIS_REQUEST = "this request";
 /** What the line under the answer ends with, after the pick. */

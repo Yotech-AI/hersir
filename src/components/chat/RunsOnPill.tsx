@@ -37,6 +37,8 @@ type Props = {
   changed?: boolean;
   /** HT-23: the edge of the pill the popover opens on; "right" when absent. */
   side?: "left" | "right";
+  /** HT-23: the pill's own title (a project's pill: the pick is for this request's cards); else pillTitle's. */
+  title?: string;
 };
 
 /** HT-71: the first choice. HT-23: `label` its words (else "Default · <line>"), `title` its tooltip. */
@@ -45,7 +47,7 @@ type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?:
 /** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
 const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
 
-export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, side = "right" }: Props) {
+export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, side = "right", title: ownTitle }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
@@ -65,8 +67,8 @@ export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, 
   }, [open]);
   const cli = cliOf(cliId, clis);
   const text = line ? pillText(line, models) : "mixed";
-  const title = !line && counts && counts.length > 1 ? countsTitle(counts, models, clis)
-    : !who && name ? `What ${name} answers on. A change applies from the next message` : pillTitle(who);
+  const title = ownTitle ?? (!line && counts && counts.length > 1 ? countsTitle(counts, models, clis)
+    : !who && name ? `What ${name} answers on. A change applies from the next message` : pillTitle(who));
   const close = () => { setOpen(false); button.current?.focus(); };
   const pick = async (r: RunsOn) => {
     setPicked(r);
