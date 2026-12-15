@@ -65,13 +65,18 @@ struct TaskRow {
     fail_count: i64,
     /// The Testing switch: off, the card skips Testing columns.
     testing: bool,
+    /// HT-111: one of a batch's cards (not its QA card): it skips Testing, as the batch's QA card tests it.
+    in_batch: bool,
+    /// HT-111: a batch's QA card.
+    batch_qa: bool,
 }
 
 fn task_row(c: &Connection, task_id: &str) -> Result<TaskRow> {
     c.query_row(
         "SELECT s.team_id, t.state_id, s.name, s.category, s.auto, s.next_state_id, t.pinned_actor_id, t.implementer_actor_id,
                 CASE WHEN x.kind = 'agent' THEN x.id END, CASE WHEN x.kind = 'person' THEN x.id END,
-                t.owner_person_id, t.created_by, t.bounce_count, t.fail_count, t.testing
+                t.owner_person_id, t.created_by, t.bounce_count, t.fail_count, t.testing,
+                EXISTS (SELECT 1 FROM batch_cards bc WHERE bc.task_id = t.id), EXISTS (SELECT 1 FROM batches b WHERE b.qa_task_id = t.id)
          FROM tasks t JOIN workflow_states s ON s.id = t.state_id
          LEFT JOIN actors x ON x.id = t.assignee_actor_id AND x.deleted_at IS NULL
          WHERE t.id=?1 AND t.deleted_at IS NULL",
@@ -79,7 +84,8 @@ fn task_row(c: &Connection, task_id: &str) -> Result<TaskRow> {
         |r| Ok(TaskRow { team_id: r.get(0)?, state_id: r.get(1)?, column: r.get(2)?, category: r.get(3)?, auto: r.get::<_, i64>(4)? != 0,
                          next: r.get(5)?, pinned: r.get(6)?, implementer: r.get(7)?, agent_assignee: r.get(8)?,
                          person_assignee: r.get(9)?, owner_person: r.get(10)?, created_by: r.get(11)?, bounce_count: r.get(12)?,
-                         fail_count: r.get(13)?, testing: r.get::<_, i64>(14)? != 0 }),
+                         fail_count: r.get(13)?, testing: r.get::<_, i64>(14)? != 0, in_batch: r.get::<_, i64>(15)? != 0,
+                         batch_qa: r.get::<_, i64>(16)? != 0 }),
     ).optional()?.ok_or_else(|| Error::NotFound(format!("task {task_id}")))
 }
 
@@ -188,7 +194,7 @@ pub fn waiting_for(db: &Db, agent_id: &str) -> Result<Vec<String>> {
              LEFT JOIN actors x ON x.id = t.assignee_actor_id AND x.deleted_at IS NULL
              WHERE t.deleted_at IS NULL AND t.hold IS NULL AND s.deleted_at IS NULL AND s.auto = 1
                AND s.category NOT IN ('backlog','review','done','cancelled')
-               AND NOT (s.category = 'testing' AND t.testing = 0)
+               AND NOT (s.category = 'testing' AND (t.testing = 0 OR EXISTS (SELECT 1 FROM batch_cards bq WHERE bq.task_id = t.id)))
                AND NOT {waits}
                AND (p.id IS NULL OR p.status NOT IN ('archived','done','paused'))
                AND (t.claimed_by_run_id IS NULL OR t.lease_expires_at IS NULL OR t.lease_expires_at < ?2
@@ -301,7 +307,7 @@ pub(crate) struct Route {
 pub(crate) fn route(c: &Connection, task_id: &str) -> Result<Route> {
     let t = task_row(c, task_id)?;
     let base = Route { agents: vec![], person: t.person_assignee.clone(), column: t.column.clone(), auto: t.auto,
-                       testing_off: t.category == "testing" && !t.testing };
+                       testing_off: t.category == "testing" && (!t.testing || t.in_batch) };
     if let Some(a) = t.pinned.clone().or(t.agent_assignee.clone()) {
         return Ok(Route { agents: vec![a], ..base });
     }
@@ -387,7 +393,8 @@ fn onward(c: &Connection, t: &TaskRow) -> Result<Option<(String, String, String)
         let Some((name, category, after)): Option<(String, String, Option<String>)> = c.query_row(
             "SELECT name, category, next_state_id FROM workflow_states WHERE id=?1 AND deleted_at IS NULL", [&id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()? else { return Ok(None) };
-        if category == "testing" && !t.testing {
+        // HT-111: a batch's card skips Testing too: the batch's QA card tests it
+        if category == "testing" && (!t.testing || t.in_batch) {
             next = after;
             continue;
         }
@@ -520,7 +527,12 @@ pub fn apply_outcome_with(db: &Db, run_id: &str, outcome: Option<&Outcome>, run_
             if sid != t.state_id {
                 tasks::move_in(w, &agent, &task_id, &sid, None)?;
             }
-            if category == "review" {
+            // HT-111: a batch's card waits in Review for Hersir's merge into the feature branch, not for the person who reviews
+            if category == "review" && t.in_batch {
+                if t.agent_assignee.is_some() || t.person_assignee.is_some() {
+                    set_fields(w, &task_id, "assignee_actor_id=NULL", &[], serde_json::json!({"assigneeId": null}))?;
+                }
+            } else if category == "review" {
                 let you = reviewer(c, &t)?;
                 set_fields(w, &task_id, "assignee_actor_id=?2", &[&you], serde_json::json!({"assigneeId": you}))?;
             } else if sid != t.state_id && t.agent_assignee.is_some() {
@@ -543,6 +555,9 @@ pub fn apply_outcome_with(db: &Db, run_id: &str, outcome: Option<&Outcome>, run_
                 "ready_for_testing" | "qa_pass" if moved_by_hand || t.category == "deploy" => {}
                 // A DevOps run (merge conflicts, a release, …) never goes to QA: the card waits in Review for its person.
                 "ready_for_testing" if role == "devops" => go(first_review()?, false, &mut g)?,
+                // HT-111: a batch's card skips Testing, wherever it is: it waits in Review while Hersir merges its pull request
+                // into the batch's feature branch (the app's `pulls::merge_into_batch`).
+                "ready_for_testing" if t.in_batch => go(first_review()?, true, &mut g)?,
                 // A builder on a card in Testing: QA tests it there.
                 "ready_for_testing" if t.category == "testing" && t.testing => {
                     go(None, true, &mut g)?;
@@ -569,8 +584,9 @@ pub fn apply_outcome_with(db: &Db, run_id: &str, outcome: Option<&Outcome>, run_
                     g.hold = Some("needs_decision".into());
                 }
                 "qa_fail" => {
-                    // A card a person moved to Backlog, Done or Cancelled stays, and so does a Deploy card (merged).
-                    if !moved_by_hand && t.category != "deploy" {
+                    // A card a person moved to Backlog, Done or Cancelled stays, and so does a Deploy card (merged). HT-111: so does a
+                    // batch's QA card: the cards QA named go back to their builders (`batches::qa_failed`), and it waits for them.
+                    if !moved_by_hand && t.category != "deploy" && !t.batch_qa {
                         let back = came_from(c, &task_id, &t)?;
                         if let Some((sid, name, _)) = back {
                             if sid != t.state_id {

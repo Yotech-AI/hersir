@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 32;
+pub const SCHEMA_VERSION: i64 = 33;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -134,6 +134,8 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0030_search.sql")),
         M::up(include_str!("../migrations/0031_coordinators.sql")),
         M::up_with_hook(include_str!("../migrations/0032_runs_on.sql"), crate::runs_on::upgrade),
+        // HT-111: feature batches
+        M::up(include_str!("../migrations/0033_batches.sql")),
     ])
 }
 

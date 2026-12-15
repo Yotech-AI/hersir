@@ -130,7 +130,8 @@ pub struct Finding {
     /// Why, as a code. held: the hold. waiting: no_agents, testing_off, agents_paused, paused, budget, pull_paused,
     /// stopped_run, free_slot, runs_full, memory, busy (this computer is busy, GA-369), test_runs_full (its project's
     /// Test runs at once, GA-212) or
-    /// builds_on_blocked (a card it builds on is on hold or cancelled, GA-228). stopped:
+    /// builds_on_blocked (a card it builds on is on hold or cancelled, GA-228) or batch_qa_failed (HT-111: QA failed a batch's
+    /// QA card, and the cards it named went back to their builders). stopped:
     /// limit, failed, no_result, stopped (by a person) or quit. review: may_merge (the Chief may merge it, GA-86).
     pub code: String,
     pub task_id: String,
@@ -341,6 +342,25 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
             // GA-111: a card pinned to a person is theirs to do by hand: no agent waits for it, and a run on it that ended
             // part-way is theirs to pick up too.
             if card.by_hand {
+                continue;
+            }
+
+            // HT-111: a batch whose QA failed: the cards QA named went back to their builders, and the batch's QA card waits for
+            // them in Testing (it builds on every card of the batch, which isn't a finding of its own). A finding for its
+            // Coordinator until QA runs on it again. The batch's other cards that wait for their turn are no finding: they build
+            // on the card before them (`builds_on`).
+            if card.category == "testing" && let Some((r, agent_id)) = &last && r.outcome.as_deref() == Some("qa_fail")
+                && let Some((batch_id, name)) = crate::batches::qa_of_in(c, &card.id)? {
+                let b = crate::batches::get_in(c, &batch_id)?;
+                let back: Vec<String> = b.cards.iter().filter(|x| !x.merged).map(|x| x.identifier.clone()).collect();
+                let reason = if back.is_empty() {
+                    format!("QA failed the batch {name}; its cards are all merged into {} again, so its QA runs again", b.branch)
+                } else {
+                    format!("QA failed the batch {name}: {} went back to {}, and its QA runs again once {} merged into {}",
+                            crate::util::and_list(&back), if back.len() == 1 { "its builder" } else { "their builders" },
+                            if back.len() == 1 { "it is" } else { "they are" }, b.branch)
+                };
+                out.push(base("waiting", "batch_qa_failed", r.ended_at.unwrap_or(changed_at), Some((agent_id.clone(), r.agent.clone())), reason));
                 continue;
             }
 

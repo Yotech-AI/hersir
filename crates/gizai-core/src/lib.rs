@@ -12,6 +12,8 @@ pub mod projects;
 pub mod project_scan;
 pub mod tasks;
 pub mod builds_on;
+// HT-111: feature batches: related cards merge into one feature branch, with one QA round and one pull request to main.
+pub mod batches;
 pub mod comments;
 pub mod sortkey;
 pub mod team;

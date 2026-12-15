@@ -84,7 +84,7 @@ fn messages_of(c: &Connection) -> Vec<String> {
 
 #[test]
 fn a_schema_27_database_gets_the_items_columns_after_a_backup_and_no_message_it_had_is_an_item() {
-    assert_eq!(db::SCHEMA_VERSION, 32, "0028 is HT-7's, and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 after it");
+    assert_eq!(db::SCHEMA_VERSION, 33, "0028 is HT-7's, and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (main, old) = {
@@ -107,7 +107,7 @@ fn a_schema_27_database_gets_the_items_columns_after_a_backup_and_no_message_it_
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 32);
+        assert_eq!(version(c), 33);
         assert_eq!(messages_of(c), before, "every message as it was");
         let cols: Vec<(String, String, i64, Option<String>)> = c.prepare("SELECT name, type, \"notnull\", dflt_value FROM pragma_table_info('chat_messages')
              WHERE name IN ('kind','task_ids_json','answered_at','dismissed_at','answers_json') ORDER BY cid")?
@@ -129,7 +129,7 @@ fn a_schema_27_database_gets_the_items_columns_after_a_backup_and_no_message_it_
     assert_eq!(c.execute("UPDATE chat_messages SET kind = 'approval' WHERE rowid = 3", []).unwrap(), 1);
     // the backup is the schema 27 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v32-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v33-"), "{snaps:?}");
     let backup = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&backup), messages_of(&backup)), (27, before));
 }

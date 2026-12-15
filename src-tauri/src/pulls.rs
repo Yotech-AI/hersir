@@ -810,7 +810,13 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest], 
         };
         if seen || tip_in {
             out.moved_to = pulls::merged(&st.db, &st.you_id, &card.task_id, &pr.url).map_err(|e| e.to_string())?;
-            merged_line(st, card, pr);
+            // HT-111: a batch's card merged into the batch's feature branch, not main: no line in the chat, and the batch's QA
+            // card once every card is in (also after a person merged it on GitHub)
+            if card.batch.is_none() {
+                merged_line(st, card, pr);
+            } else {
+                crate::batches::qa_card_after(st, &card.task_id);
+            }
             // the card's range, so its Changes still show the whole card once its worktree and branch are gone (GA-106)
             crate::changes::save_at_merge(st, card, pr, tip.as_deref().filter(|_| tip_in));
             let sentence = clean_up(st, card, tip.as_deref(), tip_in);
@@ -825,6 +831,20 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest], 
         }
     }
     out.changed = pulls::record(&st.db, None, &card.task_id, &pr.url, state, false).map_err(|e| e.to_string())?;
+    // HT-111: a batch's card in Review whose open pull request into the feature branch wasn't merged yet (nothing answered when
+    // its builder was done): Hersir tries its merge again, unless an agent works on it or a hold waits for a person.
+    if card.batch.is_some() && card.category == "review" && state == "open" && !is_live(st, &card.task_id)
+        && !gizai_core::batches::is_merged(&st.db, &card.task_id).unwrap_or(true)
+        && tasks::get(&st.db, &card.task_id).is_ok_and(|t| t.hold.is_none())
+        && let Ok(task) = tasks::get(&st.db, &card.task_id)
+    {
+        let (title, body) = (format!("{}: {}", task.identifier, task.title), body(None, &task));
+        let done = merge_into_batch_blocking(via, card, &title, &body, &push_over_of(st, via));
+        if let IntoBatch::Merged { .. } | IntoBatch::Held(_) = after_batch_merge(st, via, card, done) {
+            out.changed = true;
+            return Ok(out);
+        }
+    }
     let conflicts = conflicts(st, via, card, pr);
     if conflict_hold(st, card, pr, conflicts)? {
         out.changed = true;
@@ -1098,6 +1118,161 @@ fn clean_up(st: &AppState, card: &PrCard, tip: Option<&str>, tip_in: bool) -> St
         0 => String::new(),
         1 => format!("{} after the merge", said[0]),
         n => format!("{} and {} after the merge", said[..n - 1].join(", "), said[n - 1]),
+    }
+}
+
+// ---- HT-111: a batch's card goes into the batch's feature branch ----
+
+/// HT-111: how many times in a row Hersir tries to merge a batch's card into its feature branch, and how long it waits before
+/// the next try (times the try): GitHub may still be working out whether a new pull request can merge.
+const BATCH_TRIES: u32 = 3;
+const BATCH_WAIT: Duration = Duration::from_secs(5);
+
+/// HT-111: what became of a batch card's merge into the batch's feature branch.
+#[derive(Debug, Clone, PartialEq)]
+pub enum IntoBatch {
+    /// Merged there: pull request #number, its link.
+    Merged { number: u64, url: String },
+    /// GitHub refused it, or it can't be done as it is: the card went on hold with why (`tasks::hold_refused_merge`).
+    Held(String),
+    /// Nothing answered (gh missing or not logged in, no connection, …): the PR check tries again (`check_blocking`).
+    NotNow(String),
+    /// Nothing to do: the card is in no batch, it isn't in Review, an agent works on it, or it is on hold.
+    Nothing,
+}
+
+/// HT-111: a batch card's builder is done (its `ready_for_testing` moved it to Review, `workflow::apply_outcome`): Hersir pushes
+/// its branch, opens its pull request into the batch's feature branch (or keeps the open one there) and merges it with a merge
+/// commit, without QA and without waiting for CI (`merge_into_batch_blocking`). Then the card is merged into the feature branch
+/// (`batches::mark_merged`) and cleaned up as after any merge (`check_blocking`: its worktree goes), and the batch's next card
+/// may start. GitHub's refusal puts the card on hold with its words, of the kind a refused merge has, so it is a finding for
+/// its project's Coordinator; when nothing answered, the PR check tries again. Waits while Open pull request or the PR check has
+/// the card. Call it once the run has ended.
+pub async fn merge_into_batch(st: &AppState, task_id: &str) -> IntoBatch {
+    let card = match pulls::card(&st.db, task_id) {
+        Ok(card) => card,
+        Err(e) => {
+            // no branch, no GitHub link: it can't go into the feature branch as it is
+            let in_batch = gizai_core::batches::of_task(&st.db, task_id).ok().flatten().is_some_and(|(_, r)| r == gizai_core::batches::Role::Card);
+            if !in_batch {
+                return IntoBatch::Nothing;
+            }
+            let why = format!("Hersir couldn't merge it into the batch's feature branch: {e}");
+            let _ = tasks::hold_refused_merge(&st.db, task_id, "blocked", &why);
+            (st.notify)(Note::RowsChanged("tasks"));
+            return IntoBatch::Held(why);
+        }
+    };
+    if card.batch.is_none() || card.category != "review" || is_live(st, task_id) {
+        return IntoBatch::Nothing;
+    }
+    let via = match via(st, &card).await {
+        Ok(via) => via,
+        Err(why) => {
+            log_once(st, task_id, &format!("merging {} into its batch's feature branch waits: {why}", card.identifier));
+            return IntoBatch::NotNow(why);
+        }
+    };
+    let Some(_busy) = Busy::wait(st, task_id, WAIT_FOR_BUSY).await else {
+        return IntoBatch::NotNow("Open pull request or the pull request check was busy with it".into());
+    };
+    // the card as it is now: it may have moved on, or an agent started on it, while Hersir waited
+    let Some(card) = pulls::card(&st.db, task_id).ok().filter(|c| c.category == "review" && !is_live(st, task_id)) else { return IntoBatch::Nothing };
+    let Ok(task) = tasks::get(&st.db, task_id) else { return IntoBatch::Nothing };
+    if task.hold.is_some() {
+        return IntoBatch::Nothing;
+    }
+    let (title, body) = (format!("{}: {}", task.identifier, task.title), body(None, &task));
+    let over = push_over_of(st, &via);
+    let st2 = st.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let done = merge_into_batch_blocking(&via, &card, &title, &body, &over);
+        after_batch_merge(&st2, &via, &card, done)
+    }).await;
+    (st.notify)(Note::RowsChanged("tasks"));
+    done.unwrap_or_else(|e| IntoBatch::NotNow(e.to_string()))
+}
+
+/// HT-111: the merge itself (blocking): pushes the card's branch and opens its pull request into the feature branch or keeps
+/// the open one (`open_blocking`), checks that it goes into the feature branch, then merges it with a merge commit while its
+/// latest commit is the one read (`github::merge_pull`), up to `BATCH_TRIES` times. Ok: its number and link. Err: the hold
+/// GitHub's refusal puts on (`github::merge_refusal`; None when nothing answered) and why.
+fn merge_into_batch_blocking(via: &Via, card: &PrCard, title: &str, body: &str, over: &PushOver) -> Result<(u64, String), (Option<&'static str>, String)> {
+    let Via::GitHub(gh) = via else { return Err((Some("blocked"), "Hersir merges a batch's cards on GitHub only".into())) };
+    let feature = card.batch.clone().unwrap_or_default();
+    let repo = Path::new(&card.repo_path);
+    let (info, _) = open_blocking(via, card, title, body, over, false).map_err(|e| (github::merge_refusal(&e), e))?;
+    let n = info.number.ok_or_else(|| (Some("blocked"), format!("Hersir can't tell the number of pull request {}", info.url)))?;
+    let mut last = String::new();
+    for attempt in 0..BATCH_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(BATCH_WAIT * attempt);
+        }
+        let d = match github::pull_details(gh, repo, &card.repo, n) {
+            Ok(d) => d,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        if d.base_ref_name != feature {
+            return Err((Some("blocked"), format!("pull request #{n} goes into {}, not the batch's feature branch {feature}: close it, and \
+                                                  Hersir opens one into {feature}", d.base_ref_name)));
+        }
+        match d.state.as_str() {
+            "MERGED" => return Ok((n, d.url)),
+            "OPEN" => {}
+            other => return Err((Some("blocked"), format!("pull request #{n} is {}", other.to_lowercase()))),
+        }
+        if d.mergeable == "CONFLICTING" || d.merge_state_status == "DIRTY" {
+            return Err((Some("merge_conflict"), format!("pull request #{n} has merge conflicts with {feature}")));
+        }
+        match github::merge_pull(gh, repo, &card.repo, n, &d.head_ref_oid) {
+            Ok(_) => return Ok((n, d.url)),
+            Err(e) => last = e,
+        }
+    }
+    Err((github::merge_refusal(&last), format!("GitHub didn't merge pull request #{n}: {last}")))
+}
+
+/// HT-111: after `merge_into_batch_blocking` (blocking): merged, the card is merged into the feature branch, its activity says so,
+/// and the PR check's own steps for a merge follow (`check_blocking`: the card records the merge, and its worktree goes); refused,
+/// the card goes on hold with GitHub's words and what its Coordinator does about it; nothing answered, the log says so once.
+fn after_batch_merge(st: &AppState, via: &Via, card: &PrCard, done: Result<(u64, String), (Option<&'static str>, String)>) -> IntoBatch {
+    let feature = card.batch.clone().unwrap_or_default();
+    match done {
+        Ok((number, url)) => {
+            forget_error(st, &card.task_id);
+            if let Err(e) = gizai_core::batches::mark_merged(&st.db, &card.task_id) {
+                eprintln!("hersir: noting that {} is merged into {feature} failed: {e}", card.identifier);
+            }
+            crate::batches::qa_card_after(st, &card.task_id);
+            let _ = pulls::note_cleanup(&st.db, &card.task_id, &format!("merged pull request #{number} into the batch's feature branch {feature}"));
+            match via.pulls_for_branch(card) {
+                Ok(prs) => {
+                    if let Err(e) = check_blocking(st, via, card, &prs) {
+                        log_once(st, &card.task_id, &format!("cleaning up after {}'s merge into {feature} failed: {e}", card.identifier));
+                    }
+                }
+                Err(e) => log_once(st, &card.task_id, &format!("cleaning up after {}'s merge into {feature} waits: {e}", card.identifier)),
+            }
+            IntoBatch::Merged { number, url }
+        }
+        Err((Some(hold), why)) => {
+            let why = one_line(&why);
+            let reason = format!("Hersir couldn't merge {} into the batch's feature branch {feature}: {why}. It goes back to its builder (In \
+                                  progress, assigned to the agent that built it, the hold taken off) to merge {feature} into its branch and \
+                                  resolve it; Hersir merges it again when its builder is done.", card.identifier);
+            if let Err(e) = tasks::hold_refused_merge(&st.db, &card.task_id, hold, &reason) {
+                eprintln!("hersir: {} couldn't go on hold after its merge into {feature} was refused: {e}", card.identifier);
+            }
+            IntoBatch::Held(reason)
+        }
+        Err((None, why)) => {
+            let why = one_line(&why);
+            log_once(st, &card.task_id, &format!("merging {} into {feature} waits: {why}", card.identifier));
+            IntoBatch::NotNow(why)
+        }
     }
 }
 

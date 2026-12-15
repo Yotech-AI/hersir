@@ -53,6 +53,8 @@ const VERBS: Record<string, [done: string, base: string]> = {
   memory_list: ["Listed notes", "list notes"], memory_search: ["Searched notes for", "search notes for"], memory_read: ["Read note", "read note"],
   memory_write: ["Saved note", "save note"], memory_append: ["Added to note", "add to note"], memory_move: ["Moved note", "move note"],
   record_decision: ["Recorded the decision", "record the decision"],
+  create_batch: ["Made the batch", "make the batch"], add_to_batch: ["Added to a batch", "add to a batch"],
+  remove_from_batch: ["Took out of its batch", "take out of its batch"],
   hand_to_coordinator: ["Handed work to the Coordinator of", "hand work to the Coordinator of"],
 };
 /** Claude Code's own (read-only) tools in chat. */
