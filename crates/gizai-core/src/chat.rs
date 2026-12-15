@@ -947,7 +947,7 @@ pub fn user_messages_holding(db: &Db, thread_id: &str, needles: &[&str]) -> Resu
 }
 
 /// HT-11: whether the chat has a message of yours or of the Chief's with text before the message `before` (its id; None: at
-/// all), deleted ones left out: one look, not a read of the chat.
+/// all), deleted ones left out: one look, not a read of the chat. HT-73: a summary of the boards isn't one.
 pub fn has_conversation(db: &Db, thread_id: &str, before: Option<&str>) -> Result<bool> {
     db.read(|c| {
         let at: i64 = match before {
@@ -955,8 +955,9 @@ pub fn has_conversation(db: &Db, thread_id: &str, before: Option<&str>) -> Resul
                 .unwrap_or(i64::MAX),
             None => i64::MAX,
         };
-        Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role IN ('user', 'agent') AND rowid < ?2)",
-                       rusqlite::params![thread_id, at], |r| r.get(0))?)
+        Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE thread_id=?1 AND deleted_at IS NULL AND role IN ('user', 'agent') AND rowid < ?2
+                                       AND json_extract(meta_json, '$.kind') IS NOT ?3)",
+                       rusqlite::params![thread_id, at, crate::board_summary::KIND], |r| r.get(0))?)
     })
 }
 

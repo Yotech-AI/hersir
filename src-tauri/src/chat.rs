@@ -1468,7 +1468,9 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     let own: Vec<ChatMessage> = chat::messages_by_id(&st.db, thread_id, &new.ids).unwrap_or_default();
     let recent = chat::recent(&st.db, thread_id, TURN_READ).unwrap_or_default();
     let read_all = recent.len() < TURN_READ;
-    let earlier: Vec<ChatMessage> = recent.into_iter().filter(|m| !new.ids.contains(&m.id)).filter(|m| m.role != "system" || heard(m)).collect();
+    // HT-73: a summary of the boards Hersir posted by itself is only for you: no session hears it, nor does a hand-over
+    let earlier: Vec<ChatMessage> = recent.into_iter().filter(|m| !new.ids.contains(&m.id)).filter(|m| m.role != "system" || heard(m))
+        .filter(|m| !gizai_core::board_summary::is_summary(m.meta.as_ref())).collect();
     // GA-351: an answer to a message from Claude Desktop (ask_chief), also one that goes with messages you typed, has Claude
     // Desktop's limits (`tools::Desktop::Answering`): its token says so. As the messages were saved or sent (`new.desktop`),
     // so a chat that can't be read now doesn't lose the mark. Your next message alone gets the normal rules again.
@@ -2874,6 +2876,15 @@ pub const HEARTBEAT_QUIET: &str = "Nothing to do.";
 /// HT-72: whether a turn of the Chief's heartbeat is running.
 pub fn heartbeat_running(st: &AppState) -> bool {
     st.chat.checks.lock().unwrap().contains_key(HEARTBEAT)
+}
+
+/// HT-73: a summary of the boards (`board_summary::post`) in the main chat `main`: a message of the Chief `chief_id`'s with no
+/// run, its text and its meta (`gizai_core::board_summary`). Open chats show it at once. Returns it as saved.
+pub(crate) fn post_summary(st: &AppState, main: &str, chief_id: &str, text: String, meta: serde_json::Value) -> Option<ChatMessage> {
+    let m = save(st, NewMessage { thread_id: main.into(), role: "agent".into(), author_id: Some(chief_id.into()), body_md: Some(text), meta: Some(meta),
+                                  ..Default::default() })?;
+    (st.notify)(Note::RowsChanged("chat_threads"));
+    Some(m)
 }
 
 /// HT-72: what a turn of the Chief's heartbeat did.

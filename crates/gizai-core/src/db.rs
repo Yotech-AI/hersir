@@ -182,7 +182,7 @@ unsafe extern "C" {
 
 /// How far local time is ahead of UTC at `ms`, in seconds (summer time included); 0 when the C library can't say.
 #[cfg(unix)]
-fn local_offset_secs(ms: i64) -> i64 {
+pub(crate) fn local_offset_secs(ms: i64) -> i64 {
     let t = ms.div_euclid(1000) as libc::time_t;
     // SAFETY: tzset only updates the C library's time zone; localtime_r writes nothing but `tm`, which is ours.
     unsafe {
@@ -195,7 +195,7 @@ fn local_offset_secs(ms: i64) -> i64 {
 /// How far local time is ahead of UTC at `ms`, in seconds (summer time included), by Windows' own time zone setting
 /// (TZ isn't read there): the instant turned into local time and back into a count. 0 when Windows can't say.
 #[cfg(windows)]
-fn local_offset_secs(ms: i64) -> i64 {
+pub(crate) fn local_offset_secs(ms: i64) -> i64 {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
     // a FILETIME counts 100 ns since 1601-01-01 UTC, 11644473600 s before 1970

@@ -3,6 +3,8 @@ pub mod asks;
 pub mod backups;
 pub mod bitbucket;
 pub mod board;
+// HT-73: a quiet main chat shows what moved on the boards, at a beat of the Chief's heartbeat.
+pub mod board_summary;
 pub mod changes;
 pub mod chat;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
