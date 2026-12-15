@@ -170,7 +170,8 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
         let state = if done.unwrap_or(false) { "escalated" } else { "dropped" };
         Settled { state: state.into(), run_id, reason: Some(reason), continued: None }
     };
-    // The reasons follow "Chief escalated to you: " on the card; the comments are the Chief's own.
+    // The reasons follow "Chief escalated to you: " (or "HT Coordinator escalated to you: ", HT-56) on the card; the comments are
+    // the Chief's or the Coordinator's own.
     let (q, lead) = match (questions::question(&st.db, asked), team::agent(&st.db, lead_id)) {
         (Ok(q), Ok(lead)) => (q, lead),
         (Err(e), _) | (_, Err(e)) => {

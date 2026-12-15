@@ -15,10 +15,14 @@ const COLS: &str = "r.id, r.agent_actor_id, a.name, r.task_id, r.role_key, r.tri
                     COALESCE((SELECT f.refused_json FROM run_refusals f WHERE f.run_id = r.id), '[]'), r.nudged,
                     json_extract(r.outcome_json, '$.run_for_me'), r.memory_json, json_extract(r.outcome_json, '$.lead'),
                     (SELECT l.cost_usd_micros FROM runs l WHERE l.id = json_extract(r.outcome_json, '$.lead.run')),
-                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0), r.model";
+                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0), r.model,
+                    (SELECT x.name FROM agent_configs g JOIN actors x ON x.id = g.actor_id
+                      WHERE g.actor_id = json_extract(r.outcome_json, '$.lead.lead') AND g.coordinator_of IS NOT NULL)";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
     let nudged = r.get::<_, i64>(25)? != 0;
+    // HT-56: the Coordinator that took its question, by name (None: the Chief did, or nobody)
+    let coordinator: Option<String> = r.get(33)?;
     Ok(Run {
         id: r.get(0)?, agent_id: r.get(1)?, agent_name: r.get(2)?, task_id: r.get(3)?, role_key: r.get(4)?, trigger: reported_trigger(r.get(5)?, nudged),
         status: r.get(6)?, outcome: r.get(7)?, summary_md: r.get(8)?, created_at: r.get(9)?, started_at: r.get(10)?,
@@ -29,7 +33,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         nudged,
         run_for_me: commands_of(r.get(26)?),
         memory: r.get::<_, Option<String>>(27)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
-        lead: crate::questions::lead_of(r.get(28)?, r.get(29)?),
+        lead: crate::questions::lead_of(r.get(28)?, r.get(29)?).map(|l| crate::questions::LeadAnswer { coordinator, ..l }),
         question_task_id: r.get(30)?,
         cache_read_tokens: r.get(31)?,
         model: r.get(32)?,

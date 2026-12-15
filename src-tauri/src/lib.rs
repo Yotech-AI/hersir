@@ -981,7 +981,7 @@ pub fn run(background: bool) {
             commands::ask_lead_enabled, commands::set_ask_lead_enabled,
             commands::add_files, commands::list_files, commands::remove_file, commands::open_file,
             commands::add_team, commands::add_agent, commands::update_agent, commands::set_agent_status, commands::check_agent_folders,
-            commands::runs_on_defaults, commands::set_runs_on_defaults, commands::set_project_runs_on, commands::resolve_runs_on,
+            commands::runs_on_defaults, commands::set_runs_on_defaults, commands::thread_runs_on, commands::set_chief_runs_on, commands::set_project_runs_on, commands::resolve_runs_on,
             commands::rename_state, commands::add_state, commands::set_column, commands::add_column_agent, commands::remove_column_agent,
             commands::column_removal, commands::remove_state, commands::list_labels, commands::save_label, commands::remove_label,
             commands::add_branch, commands::remove_branch, commands::role_template,

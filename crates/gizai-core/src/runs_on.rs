@@ -320,6 +320,63 @@ pub fn chief(db: &Db) -> Result<Resolved> {
     })
 }
 
+/// HT-65: what the next answer in the chat `thread_id` runs on: the chat's own Runs on (`chat_threads.cli`, while that CLI
+/// is still in Settings → Coding CLIs) with its agent's model and effort, else its agent's own line, else its default line
+/// (the chief line for the Chief's chats, the coordinators line for a Coordinator's). The same line its turn starts on
+/// (`chat::runs_on` with the agent as `effective` sees it).
+pub fn thread(db: &Db, thread_id: &str) -> Result<RunsOn> {
+    db.read(|c| {
+        let (own, project): (Option<String>, Option<String>) = c.query_row(
+            "SELECT cli, coordinator_of FROM chat_threads WHERE id=?1 AND deleted_at IS NULL", [thread_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?.ok_or_else(|| Error::NotFound(format!("chat {thread_id}")))?;
+        let agent = match project.as_deref() {
+            Some(p) => crate::coordinator::member_in(c, p)?,
+            None => crate::team::chat_agent_in(c)?,
+        };
+        let line = match agent {
+            Some(m) => agent_line_in(c, &m, None)?.line(),
+            None => {
+                let d = defaults_in(c)?;
+                if project.is_some() { d.coordinators } else { d.chief }
+            }
+        };
+        let own = own.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
+        match own {
+            Some(id) if clis::kind_in(c, &id)?.is_some() => Ok(RunsOn { cli: id, ..line }.tidy()),
+            _ => Ok(line.tidy()),
+        }
+    })
+}
+
+/// HT-65: the pill under the chat's text box. In one write, as `actor`: the chief line becomes `line`, the Chief goes on
+/// Default, and the main chat's own Runs on is cleared, so the Chief's next answer runs on `line`. Refuses, changing
+/// nothing, a CLI that isn't in Settings → Coding CLIs, one that can't run the chat (`clis::chat_problem`'s words) and an
+/// effort that CLI doesn't take. Returns the line as saved.
+pub fn set_chief(db: &Db, actor: &str, line: RunsOn) -> Result<RunsOn> {
+    db.write(Some(actor), |w| {
+        let c = w.conn();
+        let line = clean_in(c, line, "The Chief", true)?;
+        let mut d = defaults_in(c)?;
+        d.chief = line.clone();
+        settings::set_in(w, KEY, &d)?;
+        w.update("settings", KEY, serde_json::to_value(&d)?)?;
+        if let Some(m) = crate::team::chat_agent_in(w.conn())?
+            && !m.runs_on_default
+        {
+            w.conn().execute("UPDATE agent_configs SET runs_on_default=1, updated_at=?2, version=version+1 WHERE actor_id=?1",
+                             rusqlite::params![m.actor_id, ids::now_ms()])?;
+            w.update("agent_configs", &m.actor_id, serde_json::json!({"runs_on_default": true}))?;
+        }
+        if let Some(main) = crate::chat::main_thread_in(w.conn())? {
+            let n = w.conn().execute("UPDATE chat_threads SET cli=NULL WHERE id=?1 AND cli IS NOT NULL", [&main])?;
+            if n > 0 {
+                w.update("chat_threads", &main, serde_json::json!({"cli": null}))?;
+            }
+        }
+        Ok(line)
+    })
+}
+
 /// "Answer on another account" after a usage limit: the Chief's line moves to the CLI `cli`, its model and effort stay
 /// (the chat is on Claude Code, whose accounts take the same ones). The Chief on Default (or no Chief): the chief line; on
 /// its own line: its own Runs on. Refuses a CLI that isn't a Claude Code one in Settings → Coding CLIs. Returns the

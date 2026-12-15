@@ -4,11 +4,12 @@
 // like Claude's: files you add at the top, then the text across the box (two lines of room when empty, from the text's line
 // height, so about 112 high at the chat's 16px), and at the box's foot a row with + on the left and Send on the right; Stop
 // and Queue take Send's place while the Team Lead answers. The chat's box has a class of its own (composer-tall), so the
-// shared rules stay the board's and a Coordinator's. Under the box a quiet row (28 high, 6 under it, 12, --text-3): the
-// Enter, Shift Enter and @ tips on the left, Runs on on the right. Runs on is as wide as the picked CLI's name (a hidden copy
-// of it sizes the select), and a click in the box around the text, or on the tips under it, puts the cursor in it. Rendered
-// to HTML on the server; Composer and RunsOn are taken from the elements ChatThread returns when called as a function with
-// plain stand-ins for React's hooks, then rendered with the props each case needs.
+// shared rules stay the board's and a Coordinator's. HT-65 (like T3 Code): the pill with the Chief's model and effort
+// (RunsOnPill, the picker) sits in the box's row left of Send, where Runs on under the box was; under the box a quiet row
+// (28 high, 6 under it, 12, --text-3) has only the @ hint, no Enter or Shift Enter tips. A click in the box around the text,
+// or on the hint under it, puts the cursor in it. Rendered to HTML on the server; Composer and the picker are taken from the
+// elements ChatThread returns when called as a function with plain stand-ins for React's hooks, then rendered with the
+// props each case needs.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
@@ -77,7 +78,8 @@ function call<P>(component: (p: P) => unknown, props: P): El[] {
 type Props = Record<string, unknown>;
 const composerEl = call(ChatThread, { threadId: "c1", agent: lead() }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
 const Composer = composerEl.type as (p: Props) => ReactElement;
-const RunsOn = (composerEl.props.picker as El).type as (p: Props) => ReactElement;
+const picker = composerEl.props.picker as El;
+const Pill = picker.type as (p: Props) => ReactElement;
 const composer = (over: Props = {}) => renderToStaticMarkup(<Composer {...composerEl.props} picker={<span className="picker-here" />} {...over} />);
 /** The composer with `typed` in its text box (GA-190: the text is its own state, so it is called with the stand-ins). */
 function composerTyped(typed: string, over: Props = {}) {
@@ -87,7 +89,8 @@ function composerTyped(typed: string, over: Props = {}) {
   try { el = Composer({ ...composerEl.props, picker: <span className="picker-here" />, ...over }); } finally { fake.on = false; fake.typed = null; }
   return renderToStaticMarkup(el);
 }
-const runsOn = (over: Props) => renderToStaticMarkup(<RunsOn value="claude_code" clis={CLIS} disabled={false} onChange={() => {}} {...over} />);
+const OPUS_HIGH = { cli: "claude_code", model: "claude-opus-5-5", effort: "high" };
+const pill = (over: Props) => renderToStaticMarkup(<Pill who="" value={OPUS_HIGH} clis={CLIS} onPick={() => Promise.resolve()} {...over} />);
 
 /** Where `needle` first is in `html`, after `from`; -1 when it isn't there. */
 const at = (html: string, needle: string, from = 0) => html.indexOf(needle, from);
@@ -137,10 +140,10 @@ describe("the chat's composer is one tall box, with the text across it and a row
     // the chat's box has a class of its own: the shared one-row box (the board's, a Coordinator's) isn't in it
     expect(page).not.toContain('<div class="composer-box"');
     expect(page).not.toContain('<div class="composer-input">');
-    // no tips, Runs on or other row inside the box
+    // no hint or other row inside the box, and no Runs on anywhere (HT-65: the pill took its place)
     expect(page.slice(box, boxEnd)).not.toContain("composer-hint");
-    expect(page.slice(box, boxEnd)).not.toContain('aria-label="Runs on"');
     expect(page.slice(box, boxEnd)).not.toContain("composer-foot");
+    expect(page).not.toContain('aria-label="Runs on"');
   });
 
   it("has the placeholder 'Ask the Chief. @ names a project' (HT-9's words)", () => {
@@ -148,18 +151,29 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(placeholder).toBe("Ask the Chief. @ names a project");
   });
 
-  it("puts the tips and Runs on once, in a quiet row right under the box: the tips on the left, Runs on on the right", () => {
+  it("puts only the @ hint in a quiet row right under the box: no Enter or Shift Enter tips, no Runs on (HT-65)", () => {
     expect(page.match(/class="composer-hint"/g)).toHaveLength(1);
     expect(page.match(/class="composer-foot"/g)).toHaveLength(1);
-    expect(page.match(/aria-label="Runs on"/g)).toHaveLength(1);
     expect(page).not.toContain("composer-row");
     // the row is the box's next sibling: nothing between the box's end and it
     expect(page.slice(boxEnd)).toMatch(/^<div class="composer-foot">/);
-    const foot = boxEnd;
-    expect(at(page, 'class="composer-hint"', foot)).toBeLessThan(at(page, 'class="runs-on"', foot));
-    for (const n of ['class="composer-hint"', 'class="runs-on"']) expect(inside(page, foot, at(page, n, foot))).toBe(true);
-    const hint = page.slice(tagOf(page, 'class="composer-hint"'));
-    expect(text(hint.slice(0, at(hint, 'class="runs-on"')))).toMatch(/^Enter sends Shift Enter new line @ links a task, project, client or agent/);
+    const foot = page.slice(boxEnd, closeOf(page, boxEnd));
+    expect(foot).toBe('<div class="composer-foot"><div class="composer-hint"><span><span class="kbd">@</span> links a task, project, client or agent</span></div></div>');
+    expect(text(foot)).toBe("@ links a task, project, client or agent");
+    expect(foot).not.toContain("Enter");
+    expect(foot).not.toContain("runs-on");
+  });
+
+  it("puts the pill with the Chief's line in the box's row, after + and before Send, once (HT-65)", () => {
+    const inputEnd = closeOf(page, input);
+    expect(page.match(/class="runs-on-pill"/g)).toHaveLength(1);
+    const p = at(page, '<div class="runs-on-pill"', input);
+    expect(p).toBeGreaterThan(at(page, 'aria-label="Add files or link an item"', input));
+    expect(p).toBeLessThan(at(page, 'aria-label="Send"', input));
+    expect(at(page, 'aria-label="Send"', input)).toBeLessThan(inputEnd);
+    expect(page.slice(p)).toMatch(/^<div class="runs-on-pill"><button type="button" class="btn ghost runs-on-pill-btn" title="What the Chief answers on\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
+    // the lead here names no line: the built-in Claude Code on its own model and effort
+    expect(text(page.slice(p, closeOf(page, p)))).toBe("C Default");
   });
 
   it("shows files you added as removable chips at the top of the box, above the text and its row", () => {
@@ -174,22 +188,27 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(html).toContain('aria-label="Remove invoice 2026.pdf"');
   });
 
-  it("puts Runs on (the picker it is given) after the tips, under the box, and Send in the box before them", () => {
+  it("puts the picker it is given in the box's row between + and Send, not under the box (HT-65)", () => {
     const html = composer();
+    const row = at(html, '<div class="composer-input composer-actions"');
     const foot = at(html, '<div class="composer-foot"');
-    expect(at(html, 'class="picker-here"')).toBeGreaterThan(at(html, 'class="composer-hint"'));
-    expect(at(html, 'class="picker-here"')).toBeGreaterThan(foot);
+    expect(at(html, 'class="picker-here"')).toBeGreaterThan(at(html, 'aria-label="Add files or link an item"', row));
+    expect(at(html, 'class="picker-here"')).toBeLessThan(at(html, 'aria-label="Send"'));
+    expect(at(html, 'class="picker-here"')).toBeLessThan(closeOf(html, row));
     expect(at(html, 'aria-label="Send"')).toBeLessThan(foot);
+    expect(html.slice(foot)).not.toContain("picker-here");
   });
 
-  it("while the Team Lead answers: Enter queues, Stop and Queue take Send's place in the box's row, only Stop without text", () => {
+  it("while the Team Lead answers: Stop and Queue take Send's place in the box's row, right of the picker, only Stop without text", () => {
     const typed = composerTyped("and one more thing", { working: true });
-    expect(text(typed.slice(tagOf(typed, 'class="composer-hint"')))).toMatch(/^Enter queues Shift Enter new line/);
+    // HT-65: the row under the box keeps only the @ hint, also while it answers
+    expect(text(typed.slice(tagOf(typed, 'class="composer-hint"')))).toBe("@ links a task, project, client or agent");
     const row = at(typed, '<div class="composer-input composer-actions"');
     const rowEnd = closeOf(typed, row);
     expect(at(typed, "composer-editor")).toBeLessThan(row);
     const stop = at(typed, 'class="btn stop-btn"');
     expect(stop).toBeGreaterThan(at(typed, 'aria-label="Add files or link an item"', row));
+    expect(stop).toBeGreaterThan(at(typed, 'class="picker-here"', row));
     expect(stop).toBeLessThan(rowEnd);
     const queue = at(typed, 'aria-label="Queue"');
     expect(queue).toBeGreaterThan(stop);
@@ -213,36 +232,26 @@ describe("the chat's composer is one tall box, with the text across it and a row
   });
 });
 
-describe("Runs on in the row under the composer (GA-83, HT-40)", () => {
-  it("is as wide as the picked CLI: a hidden copy of its name sizes the select", () => {
-    const html = runsOn({ value: "cc2" });
-    expect(html).toContain('<span class="runs-on-pick"><span class="runs-on-size" aria-hidden="true">Claude Code 2</span><select class="select" aria-label="Runs on"');
-    expect(runsOn({ value: "claude_code" })).toContain('<span class="runs-on-size" aria-hidden="true">Claude Code</span>');
+describe("the pill in the box's row, where Runs on was (HT-65)", () => {
+  it("is RunsOnPill for the Chief (who \"\"), with the chat's line and the CLIs from Settings", () => {
+    expect(picker.props.who).toBe("");
+    expect(picker.props.value).toEqual({ cli: "claude_code", model: null, effort: null });
+    expect(picker.props.clis).toEqual([]);
+    expect(typeof picker.props.onPick).toBe("function");
   });
 
-  it("still lists every CLI from Settings, the ones that can't run the chat disabled with why, and no extra entry", () => {
-    const html = runsOn({ value: "cc2" });
-    const options = [...html.matchAll(/<option ([^>]*)>([^<]*)<\/option>/g)].map((m) => ({ attrs: m[1] ?? "", name: m[2] ?? "" }));
-    expect(options.map((o) => o.name)).toEqual(["Claude Code", "Claude Code 2", "Codex (the chat runs on Claude Code only)"]);
-    expect(options.map((o) => o.attrs.includes('disabled=""'))).toEqual([false, false, true]);
-    expect(options[1]?.attrs).toContain('selected=""');
+  it("before the first message shows the Chief's own line, the agent's Runs on, model and effort", () => {
+    const own = { ...lead(), adapter: "cc2", model: "claude-sonnet-5-5", effort: "medium" } as Member;
+    const el = call(ChatThread, { threadId: null, agent: own }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
+    expect((el.props.picker as El).props.value).toEqual({ cli: "cc2", model: "claude-sonnet-5-5", effort: "medium" });
   });
 
-  it("says Loading… before the CLIs are known, and shows an unknown CLI's id, both in the picker and its hidden copy", () => {
-    const loading = runsOn({ clis: null });
-    expect(loading).toContain('<span class="runs-on-size" aria-hidden="true">Loading…</span>');
-    expect(loading).toMatch(/<select class="select" aria-label="Runs on" disabled="">/);
-    expect(loading.match(/<option[^>]*>Loading…<\/option>/g)).toHaveLength(1);
-    const unknown = runsOn({ value: "gemini", clis: [] });
-    expect(unknown).toContain('<span class="runs-on-size" aria-hidden="true">gemini</span>');
-    expect(unknown.match(/<option[^>]*>gemini<\/option>/g)).toHaveLength(1);
-  });
-
-  it("is greyed out while an answer runs, saying when it can change", () => {
-    const html = runsOn({ disabled: true });
-    expect(html).toContain('title="Runs on can change when this answer is done; a change applies from the next message"');
-    expect(html).toMatch(/<select class="select" aria-label="Runs on" disabled="">/);
-    expect(runsOn({})).toContain('title="The coding CLI this chat&#x27;s answers run on"');
+  it("shows the CLI's letter, then the model and effort in words, and a caret: 'C Opus 5.5 · High'", () => {
+    const html = pill({});
+    expect(text(html)).toBe("C Opus 5.5 · High");
+    expect(html).toContain('<span class="sb-cli" aria-hidden="true">C</span><span class="runs-on-pill-text">Opus 5.5 · High</span>');
+    expect(html).toContain("lucide-chevron-down");
+    expect(html).toContain('aria-label="Claude Code, Opus 5.5 · High"');
   });
 });
 
@@ -417,19 +426,24 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(hint.get("min-width")).toBe("0");
   });
 
-  it("give the hidden copy the select's font and its padding plus the 1px border, so the select is as wide as the name", () => {
-    const size = rule(".runs-on-size");
-    const select = rule(".runs-on .select");
-    expect(size.get("visibility")).toBe("hidden");
-    expect(size.get("font-size")).toBe(select.get("font-size"));
-    expect(size.get("font-weight")).toBe(select.get("font-weight"));
-    expect(rule(".input, .select, .textarea").get("border")).toMatch(/^1px solid/);
-    expect(px(size.get("padding") ?? "")).toEqual(px(select.get("padding") ?? "").map((p, i) => (i % 2 ? p + 1 : p)));
-    expect(select.get("position")).toBe("absolute");
-    expect(select.get("width")).toBe("100%");
+  it("have no rules left for Runs on's select and its hidden copy (HT-65)", () => {
+    expect(componentsCss).not.toMatch(/\n\.runs-on \{/);
+    expect(componentsCss).not.toMatch(/\.runs-on-(pick|size)\b/);
+    expect(componentsCss).not.toMatch(/\.runs-on \.select/);
   });
 
-  it("make the row under the box quiet: 28 high, 6 under the box, 12 in --text-3, the tips left and Runs on right", () => {
+  it("make the pill quiet: --text-2 at 13, round, 32 high, a box only on hover or while open, the caret in --text-3 (HT-65)", () => {
+    const btn = rule(".composer-input .btn.runs-on-pill-btn");
+    expect(btn.get("color")).toBe("var(--text-2)");
+    expect(btn.get("font-size")).toBe("13px");
+    expect(btn.get("height")).toBe("32px");
+    expect(btn.get("border-radius")).toBe("var(--radius-pill)");
+    expect(btn.has("background")).toBe(false);
+    expect(rule(".composer-input .btn.runs-on-pill-btn:hover, .composer-input .btn.runs-on-pill-btn.on").get("background")).toBe("var(--hover)");
+    expect(rule(".runs-on-pill-btn > .icon").get("color")).toBe("var(--text-3)");
+  });
+
+  it("make the row under the box quiet: 28 high, 6 under the box, 12 in --text-3", () => {
     const foot = rule(".composer-foot");
     expect(foot.get("height")).toBe("28px");
     expect(foot.get("margin-top")).toBe("6px");
@@ -439,13 +453,18 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(foot.get("justify-content")).toBe("space-between");
     expect(rule(".composer-hint").get("font-size")).toBe("12px");
     expect(rule(".composer-hint").get("color")).toBe("var(--text-3)");
-    expect(rule(".runs-on").get("font-size")).toBe("12px");
+    expect(rule(".composer-hint").get("flex")).toBe("1");
   });
 
-  it("keep Runs on 28px high and from squeezing the tips' row", () => {
-    expect(rule(".runs-on-size").get("height")).toBe("28px");
-    expect(rule(".runs-on").get("flex")).toBe("none");
-    expect(rule(".composer-hint").get("flex")).toBe("1");
+  it("let the pill shrink before Send does: its words cut with an ellipsis, the letter and caret kept (HT-65)", () => {
+    expect(rule(".runs-on-pill").get("min-width")).toBe("0");
+    expect(rule(".runs-on-pill").get("flex")).toBe("0 1 auto");
+    const words = rule(".runs-on-pill-btn .runs-on-pill-text");
+    expect(words.get("overflow")).toBe("hidden");
+    expect(words.get("text-overflow")).toBe("ellipsis");
+    expect(words.get("white-space")).toBe("nowrap");
+    expect(rule(".runs-on-pill-btn > .sb-cli").get("flex")).toBe("none");
+    expect(rule(".runs-on-pill-btn > .icon").get("flex")).toBe("none");
   });
 });
 

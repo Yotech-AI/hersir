@@ -152,7 +152,10 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_what_the_chief_asks_with
     t.hold(&long, "blocked", Some(&"word ".repeat(60)));
     let review = t.card("Review me", "review", Some(t.st.you_id.clone()));
     let deploy = t.card("Deploy me", "deploy", Some(t.st.you_id.clone()));
-    t.card("Someone else's review", "review", Some(backend.clone()));
+    // HT-83: an agent's card in Review waits for you; another person's doesn't
+    let agents_review = t.card("An agent's review", "review", Some(backend.clone()));
+    let anna = gizai_core::users::create(&t.st.db, &t.st.you_id, "Anna", None).unwrap();
+    t.card("Someone else's review", "review", Some(anna));
     let done = t.card("Done but held", "done", None);
     t.hold(&done, "blocked", Some("old"));
     t.card("Plain", "ready", None);
@@ -187,8 +190,11 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_what_the_chief_asks_with
     assert_eq!((a.notice.kind, a.notice.title.as_str(), a.notice.body.clone()),
                (Kind::LeadAsks, "The Chief asks: Merge the release branch", format!("Approval for {}", t.ident(&review))));
 
+    let r = get(&format!("waiting:{agents_review}:"));
+    assert_eq!(r.notice.title, format!("{} waits for your review", t.ident(&agents_review)), "HT-83: an agent's card in Review");
+
     // nothing else: not someone else's review, not a closed card's hold, not a plain card
-    assert_eq!(items.len(), 7, "{:?}", keys(&items));
+    assert_eq!(items.len(), 8, "{:?}", keys(&items));
     assert!(!items.iter().any(|i| i.notice.body == "Someone else's review"), "{items:?}");
     assert!(!items.iter().any(|i| i.key.contains(&done)), "a Done card's hold isn't in the Inbox");
 }
@@ -230,8 +236,13 @@ fn at_start_the_inbox_counts_as_seen_and_each_new_item_notifies_once() {
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} is merged and waits for deploy", t.ident(&mine))]);
     t.move_to(&mine, "review");
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} waits for your review", t.ident(&mine))], "back in Review: again");
-    // someone else's card in Review is not yours to review
-    let theirs = t.card("Their page", "in_progress", Some(t.agent("Backend Agent", "backend")));
+    // HT-83: an agent's card in Review waits for you too (a card the Chief or a Coordinator made gets that agent) ...
+    let agents = t.card("Agent's page", "in_progress", Some(t.agent("Backend Agent", "backend")));
+    t.move_to(&agents, "review");
+    assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} waits for your review", t.ident(&agents))]);
+    // ... but another person's card in Review is theirs to review
+    let anna = gizai_core::users::create(&t.st.db, &t.st.you_id, "Anna", None).unwrap();
+    let theirs = t.card("Their page", "in_progress", Some(anna));
     t.move_to(&theirs, "review");
     assert!(notifications::look(&t.st).is_empty());
 

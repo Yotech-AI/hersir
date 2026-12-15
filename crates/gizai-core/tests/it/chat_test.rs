@@ -56,14 +56,17 @@ fn needs_you_lists_held_cards_and_review_cards_assigned_to_you() {
     let held = mk("Held", "ready", None);
     tasks::update(&db, &s.you_id, &held, TaskPatch { hold: Some("needs_decision".into()), hold_reason: Some("Which API?".into()), ..Default::default() }).unwrap();
     mk("Mine to review", "review", Some(s.you_id.clone()));
+    // HT-83: an agent's card in Review waits for you too; another person's stays theirs
     let other = agent(&db, &s, "Backend Agent", "backend", None);
-    mk("Someone else's review", "review", Some(other));
+    mk("An agent's review", "review", Some(other));
+    let anna = gizai_core::users::create(&db, &s.you_id, "Anna", None).unwrap();
+    mk("Someone else's review", "review", Some(anna));
     let done_held = mk("Done but held", "done", None);
     tasks::update(&db, &s.you_id, &done_held, TaskPatch { hold: Some("blocked".into()), ..Default::default() }).unwrap();
     mk("Plain", "ready", None);
     let mut titles: Vec<String> = tasks::needs_you(&db, &s.you_id).unwrap().into_iter().map(|t| t.title).collect();
     titles.sort();
-    assert_eq!(titles, ["Held", "Mine to review"]);
+    assert_eq!(titles, ["An agent's review", "Held", "Mine to review"]);
 }
 
 #[test]

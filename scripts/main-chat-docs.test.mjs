@@ -71,7 +71,9 @@ describe("one chat with the Chief in the docs", () => {
       "check for example, as a message of the Chief's labelled Question or Approval. It waits for you until you answer or dismiss it.");
     expect(chief).toContain("up to three ready answers from the Chief: a click sends one as written.");
     expect(chief).toContain("A question that waited in a chat of its own, from before this, is moved to your one chat when Hersir starts.");
-    expect(chief).toContain("asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you");
+    // HT-56: a board check is its project's Coordinator's, and posts in your chat with the Chief only when it did something or asks
+    expect(chief).toContain("asks you what it can't decide, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). " +
+      "A check posts in your chat with the Chief only when it did something or something waits for you.");
     expect(chief).not.toContain("the question's own chat is there to read");
     // HT-13: the Inbox's page went; its list is What waits for you in chief.md, where the blocks are under Waiting for you
     expect(chief).toContain("1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)).");
