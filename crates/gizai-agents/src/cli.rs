@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::claude::ClaudeArgs;
 use crate::process::Exec;
 use crate::stream::{self, RunEvent, cut, summarize};
 
@@ -169,134 +168,13 @@ pub fn task_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
     exec
 }
 
+/// HT-100: each kind's own command line (`kinds::Row::task`).
 fn cli_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
-    match cli.kind {
-        // HT-19: a Claude Code run goes on your CLI's own setup: your settings and the project's (`ClaudeArgs::own_setup`),
-        // with the MCP servers, hooks, skills, slash commands and allowed tools they bring. Hersir adds no tool rules of its
-        // own, only the deny rules that keep the agent's read folders read only, and no MCP config. What your settings
-        // don't allow asks (`permission_prompt`): the question waits in the chat for your answer. The permission mode is
-        // the one you set for the project (`claude_settings::permission_mode`), else acceptEdits, so a file edit never
-        // asks. Claude Code's own memory stays off (A7): what agents need goes in the repository's AGENTS.md (HT-89).
-        Kind::ClaudeCode => ClaudeArgs {
-            bin: cli.bin.clone(), prompt: run.prompt.clone(), session_id: run.session_id.clone(), resume: run.resume,
-            permission_mode: if run.permission_mode.is_empty() { crate::claude_settings::NO_MODE.into() } else { run.permission_mode.clone() },
-            model: run.model.clone(), max_budget_usd: run.max_budget_usd,
-            disable_auto_memory: true, effort: run.effort.clone(), env: cli.env.clone(),
-            add_dirs: run.folders.iter().map(|f| f.path.clone()).chain(run.temp_dir.clone()).collect(),
-            disallowed_tools: claude_read_only(&run.folders),
-            own_setup: true, permission_prompt: true,
-            ..Default::default()
-        }.exec(),
-        Kind::Codex => Exec { bin: cli.bin.clone(), args: codex_args(run), env: cli.env.clone(), stdin: run.prompt.clone(), kind: Some(cli.kind), ..Exec::default() },
-        Kind::Other => {
-            let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());
-            Exec { bin: cli.bin.clone(), args, env: cli.env.clone(), stdin: if on_stdin { run.prompt.clone() } else { String::new() }, kind: Some(cli.kind),
-                   ..Exec::default() }
-        }
-    }
+    (crate::kinds::row(cli.kind).task)(cli, run)
 }
 
-/// A TOML string for `codex -c key=value`.
-fn toml_str(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// `codex exec --json … -` (a new session) or `codex exec resume --json … <session> -`; the prompt comes on stdin.
-/// HT-21: the three things Hersir still sets for a Codex run, as a Codex run can't ask anyone: approval_policy "never",
-/// web search as the agent's Web switch was saved, and the sandbox. The sandbox is set with `-c`, which both forms take:
-/// always "workspace-write", which may write the worktree and what a commit writes in the repository's git folder
-/// (`TaskRun::writable_dirs`; not its config or hooks, GA-263) and use the network (for fetches and pushes). An agent's
-/// read-only or danger-full-access saved before HT-21 is no longer read.
-fn codex_args(run: &TaskRun) -> Vec<String> {
-    let mut a: Vec<String> = vec!["exec".into()];
-    if run.resume {
-        a.push("resume".into());
-    }
-    a.push("--json".into());
-    if let Some(m) = &run.model {
-        a.extend(["-m".into(), m.clone()]);
-    }
-    if let Some(e) = &run.effort {
-        a.extend(["-c".into(), format!("model_reasoning_effort={}", toml_str(e))]);
-    }
-    a.extend(["-c".into(), r#"approval_policy="never""#.into()]);
-    // Web search only when the agent has it on: Codex 0.154 takes "live", "indexed", "cached" or "disabled".
-    a.extend(["-c".into(), if run.web.search { r#"web_search="live""# } else { r#"web_search="disabled""# }.into()]);
-    a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);
-    a.extend(["-c".into(), "sandbox_workspace_write.network_access=true".into()]);
-    // What a commit writes in the repository's git folder (`objects`, `refs`, `logs`, the worktree's own `worktrees/<name>`),
-    // the agent's read and change folders and the run's temp folder. Never the git folder itself: an agent could put a hook
-    // or a program setting in its config or hooks, which your own git in your checkout would run, outside any sandbox. Codex
-    // 0.163.0 keeps `worktrees/<name>` read-only under a writable git folder (it protects the folder the worktree's .git
-    // points at), but not when it is a writable root itself.
-    let roots: Vec<String> = run.writable_dirs.iter().chain(run.folders.iter().filter(|f| f.change).map(|f| &f.path))
-        .chain(&run.temp_dir).map(|d| toml_str(d)).collect();
-    if !roots.is_empty() {
-        a.extend(["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", roots.join(","))]);
-    }
-    // The git settings of the agent's own push, also in the policy's `set`: a policy that leaves out names with KEY in
-    // them (ignore_default_excludes = false) would keep GIT_CONFIG_COUNT without GIT_CONFIG_KEY_0, and then every git
-    // command fails.
-    for (name, value) in crate::connection::git_env(&run.git_config) {
-        a.extend(["-c".into(), format!("shell_environment_policy.set.{name}={}", toml_str(&value))]);
-    }
-    if run.resume {
-        a.push(run.session_id.clone());
-    }
-    a.push("-".into());
-    a
-}
-
-/// Splits arguments the way a shell would for plain words and '…' or "…" quotes (no variables, no globs).
-pub fn split_args(s: &str) -> Vec<String> {
-    let mut out = vec![];
-    let mut cur = String::new();
-    let mut quote: Option<char> = None;
-    let mut started = false;
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some('"'), '\\') => { if let Some(n) = chars.next() { cur.push(n); } }
-            (Some(_), c) => cur.push(c),
-            (None, '\'' | '"') => { quote = Some(c); started = true; }
-            (None, '\\') => { if let Some(n) = chars.next() { cur.push(n); started = true; } }
-            (None, c) if c.is_whitespace() => {
-                if started || !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-                started = false;
-            }
-            (None, c) => cur.push(c),
-        }
-    }
-    if started || !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// An Other CLI's arguments, and whether the prompt goes in on stdin (when no argument takes `{prompt}`).
-pub fn other_args(template: &str, prompt: &str, model: Option<&str>) -> (Vec<String>, bool) {
-    let mut out: Vec<String> = vec![];
-    let mut on_stdin = true;
-    for t in split_args(template) {
-        if t.contains("{model}") {
-            match model {
-                Some(m) => out.push(t.replace("{model}", m)),
-                // No model: leave out this argument, and the option before it when that takes it as its value
-                // (`-m {model}`). An option that holds it itself (`--model={model}`) goes alone.
-                None => if !t.starts_with('-') && out.last().is_some_and(|p| p.starts_with('-') && !p.contains('=')) { out.pop(); },
-            }
-            continue;
-        }
-        if t.contains("{prompt}") {
-            on_stdin = false;
-        }
-        out.push(t.replace("{prompt}", prompt));
-    }
-    (out, on_stdin)
-}
+/// HT-100: an Other CLI's arguments are its kind's own (`kinds::other`).
+pub use crate::kinds::other::{other_args, split_args};
 
 // ---- reading the output ----
 
@@ -394,6 +272,42 @@ impl Parser {
     }
 }
 
+/// HT-100: a card's run reads its CLI through its parser, as its wire (`process::spawn_exec`): Claude Code's questions are
+/// answered and your messages written as Claude Code's wire does (`wires::claude`); Codex and Other take neither, and none
+/// writes anything as it starts or to stop.
+impl crate::wire::Wire<RunEvent> for Parser {
+    fn open(&mut self) -> Vec<String> {
+        vec![]
+    }
+
+    fn line(&mut self, line: &str) -> crate::wire::Out<RunEvent> {
+        let events = Parser::line(self, line);
+        if let Parser::Claude(c) = self {
+            c.questions.asked(&events);
+        }
+        crate::wire::Out::events(events)
+    }
+
+    fn answer(&mut self, request_id: &str, answer: crate::process::Answer) -> Option<String> {
+        match self {
+            Parser::Claude(c) => c.questions.answer(request_id, answer),
+            Parser::Codex(_) | Parser::Text(_) => None,
+        }
+    }
+
+    fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
+        matches!(self, Parser::Claude(_)).then(|| crate::claude::user_line(uuid, text))
+    }
+
+    fn stop(&mut self) -> Vec<String> {
+        vec![]
+    }
+
+    fn finish(&mut self) -> Vec<RunEvent> {
+        Parser::finish(self)
+    }
+}
+
 /// Claude Code's stream-json (`stream::parse_line`), and each refused tool call as it happens: a `system` line with
 /// subtype `permission_denied` names the call by its id and says why, and the call's own `tool_use` block said what it
 /// asked for. The result line's `permission_denials` then adds only the calls not shown yet, so a run stopped before
@@ -404,6 +318,8 @@ pub struct Claude {
     asked: HashMap<String, (String, String)>,
     /// The refused calls already shown, by id.
     refused: HashSet<String>,
+    /// HT-100: its questions that wait for their answer (`Wire::answer`).
+    questions: crate::wires::claude::Questions,
 }
 
 impl Claude {
