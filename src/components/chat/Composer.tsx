@@ -1,12 +1,12 @@
 // The chat's text box, one component for the Chief chat (ChatThread) and a Coordinator's conversation (CoordinatorChat,
 // HT-71), so both have the same box: HT-53's taller box, + for files or a link, HT-58's no scroll bar, HT-63's sending
-// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. HT-97: the pills sit under the box, on the right of the
-// row with the @ hint, so in the box stay only + and Stop and Send. What only one chat has comes in by props: the Chief
-// chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text (`takesAsked`), the words (`words`). What only a chat thread has (Stop, the queue's place) is behind props too, so a
-// box with no thread on screen (HT-78: the board's, under the board and the list) can use it: without `onStop` there is no
-// Stop. The board's box loads this module with import(): it holds the Markdown editor, which stays out of the start.
-// HT-23: with `picks`, a pill per project named with @ (ProjectPills), first of the pills: a pick there goes with the
-// message only.
+// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. HT-97: the pills sit under the box, on the right of
+// the row with the @ hint, so in the box stay only + and Stop and Send. What only one chat has comes in by props: the
+// Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text (`takesAsked`), the words (`words`).
+// What only a chat thread has (Stop, the queue's place) is behind props too, so a box with no thread on screen (HT-78:
+// the board's, under the board and the list) can use it: without `onStop` there is no Stop. The board's box loads this
+// module with import(): it holds the Markdown editor, which stays out of the start. HT-23: with `picks`, a pill per
+// project named with @ (ProjectPills), first of the pills: a pick there goes with the message only.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
@@ -70,8 +70,8 @@ export { useFileCheck } from "../../lib/fileCheck";
 /** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Send once there
  *  is text, while it answers) on the right. Under the box (HT-97) a row with the @ hint on the left and the pills on the
  *  right: the projects' (HT-23, with `picks`), `coordinators` (HT-59: the Coordinators' pill, the Chief chat only) and
- *  `picker` (HT-65: the box's own pill with the model and effort). The text being typed and the
- *  files added are the composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
+ *  `picker` (HT-65: the box's own pill with the model and effort). The text being typed and the files added are the
+ *  composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
  *  reaches them through `box`. `onCheck`: checks files to add and answers the paths to add (on another computer's
  *  workspace, uploaded there). `onNote`: a sentence for the warning banner (an image that couldn't be pasted, files of a
  *  kept draft that are gone). `onStop` and `pending`: Stop while it answers (none without them). `takesAsked`: the Chief

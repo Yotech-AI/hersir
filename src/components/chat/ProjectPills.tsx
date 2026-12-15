@@ -1,8 +1,9 @@
-// HT-23 (Figma frames 16 to 19): a pill per project named with @ in the chat's text box, first of the pills under the box
-// (HT-97, before the Coordinators' and the box's own): HT-65's RunsOnPill with the project's name as who ("website · C
-// Opus 5.5 · High"), showing what its agents run on (the project's own line, else the agents' line of Settings →
-// Defaults). Its popover is HT-65's, with a first choice "Back to the project's default". A pick holds for this message only (the Composer keeps it until it is sent, and forgets it once
-// the project is no longer named): the pill is then in the accent colour and ends with "this request".
+// HT-23 (Figma frames 16 to 19): a pill per project named with @ in the chat's text box, first of the pills under the
+// box (HT-97, before the Coordinators' and the box's own): HT-65's RunsOnPill with the project's name as who ("website
+// · C Opus 5.5 · High"), showing what its agents run on (the project's own line, else the agents' line of Settings →
+// Defaults). Its popover is HT-65's, with a first choice "Back to the project's default". A pick holds for this message
+// only (the Composer keeps it until it is sent, and forgets it once the project is no longer named): the pill is then
+// in the accent colour and ends with "this request".
 import { chatClis, listProjects, runsOnDefaults } from "../../api";
 import { useEffect, useState } from "react";
 import { useData } from "../../lib/useData";

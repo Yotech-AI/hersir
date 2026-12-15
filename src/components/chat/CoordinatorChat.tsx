@@ -9,8 +9,8 @@
 //   bottom row, the @ hint under it, no scroll bar, its own draft by its thread's id (HT-85: the side panel's tab and the
 //   project's Coordinator tab show the same thread, so they share it), and the pill with what this Coordinator runs on
 //   (setCoordinatorRunsOn; its first choice, Default, puts it back on the coordinators line), under the box on the right
-//   (HT-97). While it works, your
-//   message goes into its answer, as in the Chief chat (HT-63); what it can't take waits in the queue (ChatQueue).
+//   (HT-97). While it works, your message goes into its answer, as in the Chief chat (HT-63); what it can't take waits in
+//   the queue (ChatQueue).
 // - Stop, while it works: it stops its turn (stopChat on its thread).
 // - HT-71: the Chief chat's view: a line with the day starts each day, it follows what comes in (HT-60: your scroll up stops
 //   it, and Jump to the latest shows), and it has one scroll bar, the conversation's. Waiting for you, its pill, the bar
