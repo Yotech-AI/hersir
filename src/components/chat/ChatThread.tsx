@@ -188,19 +188,21 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     seen.current = s.scrollHeight;
     follow.sync();
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length]);
-  // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view puts it at the top,
-  // with the room the column has above its first message, and stops following the end.
+  // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view
+  // puts it at the top, with the room the column has above its first message, and stops following the end.
   // (the resize watcher below keeps the first render's function: what it reads is in refs)
   function keepInView() {
     const s = scroller.current, id = keptAt.current;
     if (!s || !id || typeof s.getBoundingClientRect !== "function") return;
     const at = groupsNow.current.findIndex((g) => g.items.some((m) => m.id === id));
     if (at < 0) return;
+    const v = s.getBoundingClientRect();
+    if (v.height <= 0) return; // not laid out (hidden, or a test's DOM)
     const row = s.querySelector<HTMLElement>(`.chat-row[data-index="${at}"]`);
     follow.unpin();
     if (!row) { virtNow.current?.scrollToIndex(at, { align: "start" }); return; }
-    const r = row.getBoundingClientRect(), v = s.getBoundingClientRect();
-    if (v.height <= 0) return; // not laid out (hidden, or a test's DOM)
+    const r = row.getBoundingClientRect();
+    // its top in view: at the end the chat still follows it
     if (r.top >= v.top && r.top < v.bottom - 40) { if (s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR) follow.pin(); return; }
     s.scrollTop = Math.max(0, s.scrollTop + r.top - v.top - 24);
   }
