@@ -7,7 +7,9 @@
 //! the chat's queue and go together when the answer is done. What the Chief asks you (its ask_you tool, in an answer or a
 //! board check) lands in the main chat too, where it waits for you (HT-7). HT-47: a project's board check and its look at an
 //! agent's question run in that project's Coordinator's own thread (`start_check`, `question_once`), as runs nobody watches
-//! (`watch`). Usable without Tauri (tests): the UI hears everything through `AppState::notify`.
+//! (`watch`). HT-72: so does a turn of the Chief's heartbeat, in no chat (`start_heartbeat`), whose answer comes into the main chat
+//! only when it handed something on or has something for you. Usable without Tauri (tests): the UI hears everything through
+//! `AppState::notify`.
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1532,7 +1534,9 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         None => {
             // HT-7: a hand-over has them in the conversation; the session this resumes doesn't. HT-45: nor what the Coordinators
             // answered in the main chat meanwhile.
-            let asked = [asked_meanwhile(st, &earlier, &own), coordinators_meanwhile(&earlier)].into_iter().filter(|s| !s.is_empty())
+            // HT-72: nor what its heartbeat said there.
+            let asked = [asked_meanwhile(st, &earlier, &own), coordinators_meanwhile(&earlier), heartbeat_meanwhile(&earlier)].into_iter()
+                .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>().join("\n\n");
             with_line(if asked.is_empty() { new.text.clone() } else { format!("{asked}\n\n{}", new.text) }, !resumable)
         }
@@ -1691,6 +1695,21 @@ fn coordinators_meanwhile(earlier: &[ChatMessage]) -> String {
         return String::new();
     }
     format!("[Hersir: since the user's last message here, the Coordinators you handed work to answered in this chat:\n{}]", lines.join("\n"))
+}
+
+/// HT-72: what the Chief's heartbeat said in the main chat since your last message before this turn (`post_heartbeat`), a line
+/// each: the session this turn resumes doesn't know of it, as its turns are sessions of their own. `earlier`: the chat before this
+/// turn's messages, in order. In square brackets like Hersir's other lines; empty with none.
+fn heartbeat_meanwhile(earlier: &[ChatMessage]) -> String {
+    let since = earlier.iter().rposition(|m| m.role == "user").map_or(0, |i| i + 1);
+    let lines: Vec<String> = earlier[since..].iter()
+        .filter(|m| m.role == "agent" && m.meta.as_ref().and_then(|x| x.get("kind")).and_then(serde_json::Value::as_str) == Some(HEARTBEAT_KIND))
+        .map(|m| format!("- {}", cut(m.body_md.as_deref().unwrap_or_default().trim(), ASKED_QUOTE)))
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("[Hersir: since the user's last message here, your heartbeat said in this chat:\n{}]", lines.join("\n"))
 }
 
 /// HT-45: the folders a Coordinator's turn reads its messages' files in (`own`, with their files `files`): the folder of each

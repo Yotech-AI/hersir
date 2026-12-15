@@ -2,7 +2,8 @@
 //! request goes to the Coordinator's own thread as a message from the Chief (`coordinator::send_from_main`), where it starts a
 //! turn or waits in the queue, and the call returns at once. The Coordinator's answer comes into the main chat by itself when
 //! that turn ends, with the blocks its turn made (`chat::hand_back`). Only the Chief's chat turns are offered it
-//! (`GizaiTools::list`); a Coordinator, a board check, a question's run and Claude Desktop are refused it (`refused`).
+//! (`GizaiTools::list`), and HT-72 the turns of the Chief's heartbeat (`super::heartbeat`); a Coordinator, a Coordinator's board
+//! check, a question's run and Claude Desktop are refused it (`refused`).
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};

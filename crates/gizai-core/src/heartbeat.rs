@@ -224,10 +224,14 @@ fn stands_still(f: &Finding) -> bool {
 }
 
 /// A finding that is never stuck: it waits for you (a card in Review, a Manual column, a question for a person, commands for you
-/// to run) or for the cards it builds on. A card waiting for your OK, a question escalated to you and a card with a run working
-/// on it aren't findings at all (`board::check`).
+/// to run, something the Chief or a Coordinator asked you about it that still waits, `ITEM_WAITS`) or for the cards it builds on.
+/// A card waiting for your OK, a question escalated to you and a card with a run working on it aren't findings at all
+/// (`board::check`).
 fn never_stuck(c: &Connection, f: &Finding) -> Result<bool> {
     if f.kind == "review" || !f.run_for_me.is_empty() || f.code == "builds_on_blocked" || (f.kind == "held" && f.code == "needs_decision") {
+        return Ok(true);
+    }
+    if c.prepare_cached(ITEM_WAITS)?.query_row([&f.task_id], |_| Ok(())).optional()?.is_some() {
         return Ok(true);
     }
     let category: Option<String> = c.query_row(
@@ -237,6 +241,11 @@ fn never_stuck(c: &Connection, f: &Finding) -> Result<bool> {
     }
     Ok(!crate::workflow::route(c, &f.task_id)?.auto)
 }
+
+/// Something asked of you about the card `?1` that still waits for you (an item of `chat::add_item`, in the main chat or a
+/// Coordinator's thread): it is yours to answer.
+const ITEM_WAITS: &str = "SELECT 1 FROM chat_messages m WHERE m.kind IS NOT NULL AND m.answered_at IS NULL AND m.dismissed_at IS NULL
+    AND m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM json_each(m.task_ids_json) j WHERE j.value = ?1) LIMIT 1";
 
 /// One project for the heartbeat's look: its key, its Coordinator and its findings now (`board::check`).
 #[derive(Debug, Clone)]
