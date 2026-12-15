@@ -885,7 +885,10 @@ export type SearchMatch = { snippet: string; ranges: [number, number][] } & (
 export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli?: string; cliName?: string; limit?: string; resets?: string | null; messageIds?: string[];
   action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string;
   /** HT-45: a Coordinator's message in the main chat (kind "coordinator"): its project's key and its own thread. */
-  project?: string; thread?: string };
+  project?: string; thread?: string;
+  /** HT-73: a summary of the boards (kind "board_summary", lib/boardSummary.ts): since when it tells, its projects with their
+   *  rows, and the keys of the projects it left out. */
+  since?: number; projects?: unknown[]; more?: string[] };
 /** `seq`: the last change to the text being written that `draft` holds. */
 export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number };
 /** A message sent while the Team Lead answers; `held`: it waits for Send now instead of going when the answer is done. */
