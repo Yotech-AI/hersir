@@ -209,6 +209,17 @@ fn the_whole_batch_flow_from_its_first_card_to_deploy_with_one_qa_round() {
         assert_eq!(w.category(c), "review", "it moves on only with the batch");
     }
 
+    // the merged cards wait in Review for the batch: no finding, and they wait for no one, also once the PR check saw their
+    // pull requests into the feature branch merged
+    let f = w.findings();
+    assert!(!f.iter().any(|f| cards.contains(&f.task_id)), "{f:?}");
+    for (i, c) in cards.iter().enumerate() {
+        pulls::record(&w.db, None, c, &format!("https://github.com/acme/kade/pull/{}", i + 1), "merged", false).unwrap();
+    }
+    assert!(tasks::needs_you(&w.db, &w.you).unwrap().iter().all(|t| !cards.contains(&t.id)), "nothing waits for you");
+    let f = w.findings();
+    assert!(!f.iter().any(|f| cards.contains(&f.task_id)), "{f:?}");
+
     // the QA card: once, in Testing, on the feature branch, with every card's acceptance criteria
     let qa = batches::make_qa_card(&w.db, &id, &w.you, Some(&w.you)).unwrap().expect("a QA card");
     assert!(batches::make_qa_card(&w.db, &id, &w.you, Some(&w.you)).unwrap().is_none(), "only one");
