@@ -833,6 +833,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    layout left it 10px taller than its text until something else moved: the empty box opened taller at one open than at
    another, the text higher than the middle of + and Send (Jefsev's odd space, HT-53). */
 .composer-tall .composer-editor .cm-scroller { overflow-x: hidden; }
+/* HT-58: the chat's text box (the Chief's and a Coordinator's) shows no scroll bar. It still scrolls once the text passes
+   its height, with the wheel, the touchpad and the arrow keys, and CodeMirror keeps the cursor in view. Other editors (a
+   card's description, comments, the board's box) keep theirs. scrollbar-width for Firefox and newer WebKit, the
+   ::-webkit-scrollbar rule for WebKitGTK and macOS's WebKit. */
+.composer-tall .composer-editor .cm-scroller, .coord-composer .composer-editor .cm-scroller { scrollbar-width: none; }
+.composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
 /* The quiet row under the box: the tips on the left, Runs on on the right, 28px high and 6px under the box. */
