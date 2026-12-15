@@ -377,6 +377,8 @@ remote_commands! {
     // HT-22: Settings → Defaults and what a card's next run runs on (as they are; changing them is the host's)
     read runs_on_defaults = commands::runs_on_defaults [st] ();
     read resolve_runs_on = commands::resolve_runs_on [st] (card_id: String);
+    // HT-65: what a chat's next answer runs on (the pill under its text box; changing it is the host's)
+    read thread_runs_on = commands::thread_runs_on [st] (thread_id: String);
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
     // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
@@ -427,6 +429,8 @@ pub const HOST_ONLY: &[&str] = &[
     "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
     // HT-22: Settings → Defaults, and a project's own line there
     "set_runs_on_defaults", "set_project_runs_on",
+    // HT-65: the pill under the chat's text box (as Settings → Defaults)
+    "set_chief_runs_on",
     "detect_claude", "detect_gh", "check_team_export",
     "save_team_template", "team_templates", "preview_team_template", "import_team_template",
     // Claude Desktop on the host (GA-338)

@@ -222,6 +222,11 @@ export const setRunsOnDefaults = (d: T.RunsOnDefaults) => invoke<T.RunsOnDefault
 export const setProjectRunsOn = (projectId: string, r: T.RunsOn | null) => invoke<T.RunsOn | null>("set_project_runs_on", { projectId, runsOn: r });
 /** HT-22: what the next run on the card runs on, and where that comes from. */
 export const resolveRunsOn = (cardId: string) => invoke<T.ResolvedRunsOn>("resolve_runs_on", { cardId });
+/** HT-65: what the next answer in that chat runs on: its own Runs on, else its agent's own line, else its default line. */
+export const threadRunsOn = (threadId: string): Promise<T.RunsOn> => invoke<T.RunsOn>("thread_runs_on", { threadId });
+/** HT-65: the pill under the chat's text box: the chief line becomes `r`, the Chief goes on Default, the main chat's own
+ *  Runs on is cleared. Refused, changing nothing, for a CLI that can't run the chat or an effort it doesn't take. */
+export const setChiefRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_chief_runs_on", { runsOn: r });
 
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");
