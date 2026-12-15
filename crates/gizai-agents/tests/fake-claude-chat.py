@@ -12,7 +12,7 @@ The prompt (stdin) decides what happens:
   FAKE_LOST_SESSION + --resume    exits 1 before init, like Claude Code when the session file is gone
   FAKE_CHAT_WAIT                  after init, writes fake-waiting and waits for a fake-go file (both next to the MCP config)
   FAKE_IGNORE_STOP (with WAIT)    ignores SIGINT and, once fake-go is there, finishes a short answer normally
-  FAKE_CHAT_SLOW                  after init, takes 3 s before it answers (the UI test queues a message meanwhile)
+  FAKE_CHAT_SLOW                  after init, takes 3 s before it answers (the UI test sends a message meanwhile)
   FAKE_CHAT_FAIL                  after init (and the wait), ends with an error result and exits 1
   FAKE_CHAT_LIMIT                 after init (and the wait), Claude Code's usage-limit answer (fixtures/chat-limit.jsonl)
                                   and exit 1, unless FAKE_HAS_USAGE=1 is in the environment (another account)

@@ -384,7 +384,9 @@ describe("HT's Coordinator's conversation beside the chat", () => {
     expect(text(line)).toBe("Running Bash · 8 s · 1 min 3 s in all");
     expect(text(one("chat-working-total"))).toBe(" · 1 min 3 s in all");
     expect(text(one("coord-scroll"))).not.toContain("is working…");
-    expect(box.props!.placeholder).toBe("Queue a message for when this answer is done…");
+    // HT-63: a message sent now goes into its answer under way
+    expect(box.props!.placeholder).toBe("Message HT Coordinator. It reads it at its next step");
+    expect(button("Stop")).toBeTruthy();
     const stop = button("Stop")!;
     expect(stop.getAttribute("title")).toBe("Stop HT Coordinator's answer");
     await click(stop);

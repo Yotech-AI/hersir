@@ -10,6 +10,9 @@
 //! - After a stopped or failed answer, one it didn't read leaves the chat (a removed event) and waits in the queue for
 //!   Send now, with its id; Send now sends it.
 //! - A message that waits in the queue (Claude Desktop's) still goes by itself when the answer is done.
+//! - HT-7: an answer to what the Chief asked you goes into the answer with the line that says what it answers, and the question
+//!   waits no more; one a stopped answer didn't read waits in the queue still answering it, and taken out, the question waits
+//!   again.
 //! - A Coordinator's conversation: your message goes into its answer, one it didn't read goes as its next answer, and what
 //!   the Chief hands on there still waits in its queue and goes after the answer.
 use std::path::PathBuf;
@@ -22,6 +25,8 @@ use gizai_core::{projects, team};
 use gizai_lib::runs::Note;
 use gizai_lib::{AppState, chat as app_chat, mcp};
 use serde_json::Value;
+
+use crate::main_chat;
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
 
@@ -339,6 +344,50 @@ async fn a_message_that_waits_in_the_queue_still_goes_by_itself_when_the_answer_
     assert_eq!(calls.len(), 2, "it went by itself");
     assert!(calls[1]["prompt"].as_str().unwrap().ends_with("from Claude Desktop"), "{}", calls[1]["prompt"]);
     assert!(t.queue(&thread).is_empty());
+}
+
+// ---- HT-7: an answer to what the Chief asked you ----
+
+#[tokio::test]
+async fn an_answer_to_what_the_chief_asked_goes_into_the_answer_with_its_line_and_the_question_waits_no_more() {
+    let t = setup().await;
+    let item = main_chat::asks(&t.st, &t.chief, "CSV or JSON?", "question", &[], "The agent asks CSV or JSON.");
+    let (thread, done) = t.answering("FAKE_CHAT_WAIT FAKE_TAKE_LINES 1 Good morning").await;
+    assert_eq!(app_chat::main_chat(&t.st).unwrap().id, thread, "asked in the chat it answers in");
+    let sent = app_chat::send_answer(&t.st, Some(thread.clone()), "CSV".into(), None, vec![], Some(item.clone()), None).await.unwrap();
+    assert_eq!(sent.done.await.unwrap().status, "sent");
+    assert!(chat::waiting_items(&t.st.db).unwrap().is_empty(), "it has its answer");
+    assert!(app_chat::send_answer(&t.st, Some(thread.clone()), "JSON".into(), None, vec![], Some(item.clone()), None).await.is_err(),
+            "answered already");
+    t.go();
+    assert_eq!(finished(done).await.status, "succeeded");
+    // the CLI read it with the line that says what it answers, as a queued answer's turn has it
+    let said = t.said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0]["uuid"].as_str(), Some(sent.message_id.as_str()));
+    let text = said[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("[Hersir: this message answers what you asked ") && text.contains("\"CSV or JSON?\"") && text.ends_with("]\n\nCSV"),
+            "{text}");
+    assert_eq!(t.calls().len(), 1, "no answer of its own");
+    t.idle(&thread).await;
+    assert!(chat::waiting_items(&t.st.db).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_a_stopped_answer_didnt_read_waits_in_the_queue_still_answering_and_taken_out_the_question_waits_again() {
+    let t = setup().await;
+    let item = main_chat::asks(&t.st, &t.chief, "CSV or JSON?", "question", &[], "The agent asks CSV or JSON.");
+    let (thread, done) = t.answering("FAKE_CHAT_WAIT Good morning").await;
+    let sent = app_chat::send_answer(&t.st, Some(thread.clone()), "CSV".into(), None, vec![], Some(item.clone()), None).await.unwrap();
+    assert_eq!(sent.done.await.unwrap().status, "sent");
+    app_chat::stop(&t.st, &thread);
+    assert_eq!(finished(done).await.status, "cancelled");
+    let q = chat::queue(&t.st.db, &thread).unwrap();
+    assert_eq!(q.iter().map(|x| (x.id.as_str(), x.body_md.as_str(), x.held, chat::answers(x.meta.as_ref()))).collect::<Vec<_>>(),
+               [(sent.message_id.as_str(), "CSV", true, Some(item.as_str()))]);
+    assert!(chat::waiting_items(&t.st.db).unwrap().is_empty(), "it still has its answer while that waits");
+    app_chat::remove_queued(&t.st, &sent.message_id).unwrap();
+    assert_eq!(chat::waiting_items(&t.st.db).unwrap().iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [item.as_str()], "it waits again");
 }
 
 // ---- a Coordinator's conversation ----

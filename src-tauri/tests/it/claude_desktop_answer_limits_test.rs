@@ -520,9 +520,13 @@ async fn your_message_and_one_from_claude_desktop_that_go_together_have_claude_d
     settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
     let yours = app_chat::send_message(&s.st, Some(thread.clone()), ask_message(), None, vec![], None).await.unwrap();
     let (_, q) = c.ask_chief(json!({"message": "And tell me how KADE-1 is doing.", "thread": thread})).await;
+    // HT-63: yours went into the answer under way (this fake doesn't read it, so it goes as the next answer); Claude Desktop's
+    // waits in the queue
+    assert_eq!(yours.done.await.unwrap().status, "sent");
+    assert!(chat::messages(&s.st.db, &thread).unwrap().iter().any(|m| m.id == yours.message_id && m.meta.is_none()));
     let queue = chat::queue(&s.st.db, &thread).unwrap();
     assert_eq!(queue.iter().map(|x| (x.id.clone(), x.meta.clone())).collect::<Vec<_>>(),
-               [(yours.message_id.clone(), None), (q.clone(), Some(json!({"from": "claude-desktop"})))]);
+               [(q.clone(), Some(json!({"from": "claude-desktop"})))]);
     s.go();
     s.idle(&thread).await;
     assert_eq!(s.last_result(&thread, "start_chat"), (true, START_CHAT.to_string()), "Claude Desktop's limits, also for what you asked");

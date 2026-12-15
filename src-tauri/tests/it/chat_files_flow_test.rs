@@ -174,7 +174,8 @@ async fn a_folder_or_a_missing_file_stops_the_send_and_says_which() {
 }
 
 #[tokio::test]
-async fn a_message_queued_during_an_answer_keeps_its_files_and_the_next_turn_names_them() {
+async fn a_message_sent_during_an_answer_keeps_its_files_and_the_next_turn_names_them_when_the_answer_didnt_read_it() {
+    // HT-63: it goes into the answer under way at once, with its files; this fake doesn't read it, so it goes as the next answer
     let t = setup().await;
     let (thread, done) = app_chat::send_with_files(&t.st, None, "FAKE_CHAT_WAIT first".into(), None, vec![], None).await.unwrap();
     let waiting = t.st.data_dir.join("chat/fake-waiting");
@@ -185,9 +186,11 @@ async fn a_message_queued_during_an_answer_keeps_its_files_and_the_next_turn_nam
     assert!(waiting.exists(), "the fake never started waiting");
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "FAKE_READ_FILES meanwhile".into(), None, vec![t.file("late.txt", "late")], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
-    let q = chat::queue(&t.st.db, &thread).unwrap();
-    assert_eq!((q[0].body_md.as_str(), names(&q[0].files)), ("FAKE_READ_FILES meanwhile", vec!["late.txt"]));
+    assert_eq!(h.await.unwrap().status, "sent");
+    let shown = chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").collect::<Vec<_>>();
+    assert_eq!(shown.len(), 2, "it shows in the chat at once");
+    assert_eq!((shown[1].body_md.as_deref(), names(&shown[1].files)), (Some("FAKE_READ_FILES meanwhile"), vec!["late.txt"]));
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
 
     std::fs::write(t.st.data_dir.join("chat/fake-go"), "").unwrap();
     let s = tokio::time::timeout(std::time::Duration::from_secs(30), done).await.expect("both answers done").unwrap();
@@ -312,9 +315,10 @@ async fn a_pasted_image_alone_is_sent_and_the_chief_gets_a_png_of_the_same_size(
 }
 
 #[tokio::test]
-async fn a_pasted_image_goes_with_a_message_queued_while_the_chief_answers_also_with_no_text() {
+async fn a_pasted_image_goes_with_a_message_sent_while_the_chief_answers_also_with_no_text() {
     // GA-304 QA: while the Chief answers, a message with a pasted image (one with text, one of only the image) is queued
-    // with it, and the next turn names it.
+    // with it, and the next turn names it. HT-63: it goes into that answer at once, with its image; this fake doesn't read
+    // it, so the next answer names it.
     let t = setup().await;
     let (thread, done) = app_chat::send_with_files(&t.st, None, "FAKE_CHAT_WAIT first".into(), None, vec![], None).await.unwrap();
     let waiting = t.st.data_dir.join("chat/fake-waiting");
@@ -328,15 +332,16 @@ async fn a_pasted_image_goes_with_a_message_queued_while_the_chief_answers_also_
     let (a_name, b_name) = (a.file_name().unwrap().to_string_lossy().into_owned(), b.file_name().unwrap().to_string_lossy().into_owned());
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "see this".into(), None, vec![a.display().to_string()], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
+    assert_eq!(h.await.unwrap().status, "sent");
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "".into(), None, vec![b.display().to_string()], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
-    let q = chat::queue(&t.st.db, &thread).unwrap();
-    assert_eq!(q.len(), 2, "{q:?}");
-    assert_eq!((q[0].body_md.as_str(), names(&q[0].files)), ("see this", vec![a_name.as_str()]));
-    assert_eq!((q[1].body_md.as_str(), names(&q[1].files)), ("", vec![b_name.as_str()]));
-    // the queued message holds its own copy: the pasted folders can go
+    assert_eq!(h.await.unwrap().status, "sent");
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
+    let shown: Vec<_> = chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").skip(1).collect();
+    assert_eq!(shown.len(), 2, "both show in the chat at once: {shown:?}");
+    assert_eq!((shown[0].body_md.as_deref(), names(&shown[0].files)), (Some("see this"), vec![a_name.as_str()]));
+    assert_eq!((shown[1].body_md.as_deref().unwrap_or_default(), names(&shown[1].files)), ("", vec![b_name.as_str()]));
+    // the sent message holds its own copy: the pasted folders can go
     std::fs::remove_dir_all(a.parent().unwrap()).unwrap();
     std::fs::remove_dir_all(b.parent().unwrap()).unwrap();
 

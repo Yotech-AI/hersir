@@ -219,14 +219,20 @@ async fn your_message_from_its_conversation_goes_to_its_thread_works_unhanded_an
     // and nothing new in the main chat
     assert_eq!(t.main_msgs().len(), before);
 
-    // a second one while a turn runs waits in its queue and goes after it, also only in its thread
+    // a second one while a turn runs goes into that answer at once (HT-63), also only in its thread; this fake doesn't read
+    // it, so it goes as the next answer there
     t.fresh_wait();
     send_yours(&t.st, &t.ht, "FAKE_CHAT_WAIT first").await.unwrap();
     t.waits().await;
     send_yours(&t.st, &t.ht, "And a second").await.unwrap();
-    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), vec!["And a second"]);
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
+    let last_user = || chat::messages(&t.st.db, &thread).unwrap().into_iter().rfind(|m| m.role == "user").and_then(|m| m.body_md);
+    assert_eq!(last_user().as_deref(), Some("And a second"), "it shows in its thread at once");
     t.go();
     t.idle().await;
+    let msgs = chat::messages(&t.st.db, &thread).unwrap();
+    let second = msgs.iter().position(|m| m.body_md.as_deref() == Some("And a second")).unwrap();
+    assert!(msgs[second..].iter().any(|m| m.role == "agent"), "answered there: {:?}", msgs.iter().map(|m| (&m.role, &m.body_md)).collect::<Vec<_>>());
     assert_eq!(t.main_msgs().len(), before);
     // an empty message is refused
     assert!(send_yours(&t.st, &t.ht, "   ").await.is_err());
