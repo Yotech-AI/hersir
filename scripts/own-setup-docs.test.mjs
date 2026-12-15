@@ -24,7 +24,7 @@ const SECTION = `## Your own Claude Code setup
 The Chief's answers run on your own Claude Code setup, as when you type \`claude\`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (\`mcp__hersir\`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy and its own folders, a board check and the Chief's look at an agent's question the copies and the Chief's folders, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy, a board check and the Chief's look at an agent's question the copies, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
@@ -74,8 +74,9 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
 describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
   it("has its own section near the top, after the line that says so", () => {
     const doc = read(DOC);
-    // HT-20: no tools to switch on in Hersir any more. HT-21: no commands per role either: your CLI's settings decide
-    expect(doc).toContain("Each agent gets the folders you give it. What it may run is up to your CLI's own settings: Hersir has no tool rules " +
+    // HT-20: no tools to switch on in Hersir any more. HT-21: no commands per role either: your CLI's settings decide. HT-49:
+    // nor folders of Hersir's own
+    expect(doc).toContain("What an agent may run, and the folders it may use besides its worktree, are up to your CLI's own settings: Hersir has no tool rules " +
       "of its own (HT-21). Its tools and MCP servers are your CLI's own: " +
       "Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup." +
       "\n\n## Claude Code runs on your own setup\n\n");

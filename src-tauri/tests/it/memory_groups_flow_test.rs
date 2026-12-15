@@ -1,6 +1,7 @@
-//! GA-96 QA end to end: agents that share one memory folder. The Team Lead's get_agent, create_agent and update_agent
-//! with shares_memory_with by agent name; and task runs on the fake Claude Code: a Backend Agent 2 run sharing the Backend
-//! Agent's folder gets its notes and saves what it learned there with its name, and the Backend Agent's next run gets it.
+//! GA-96 QA end to end: agents that share one memory folder. The Team Lead's get_agent shows the folder an agent's notes
+//! are in; HT-49: create_agent and update_agent refuse shares_memory_with, and sharing saved before stays as it is. And
+//! task runs on the fake Claude Code: a Backend Agent 2 run sharing the Backend Agent's folder gets its notes and saves
+//! what it learned there with its name, and the Backend Agent's next run gets it.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 #[path = "../support/data_lock.rs"]
@@ -54,111 +55,95 @@ impl T {
     }
 }
 
+/// An agent that shares `owner`'s memory folder, as saved before HT-49 (the agent form and the tools no longer set it).
+fn saved_sharing(t: &T, name: &str, owner: &str) -> String {
+    let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
+    team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: name.into(), role_key: "backend".into(),
+        shares_memory_with: Some(t.id(owner)), ..Default::default() }).unwrap()
+}
+
 #[tokio::test]
-async fn get_agent_shows_the_setting_and_create_agent_and_update_agent_set_it_by_name_refusing_an_unknown_name_or_the_team_lead() {
+async fn get_agent_shows_the_memory_folder_and_create_agent_and_update_agent_refuse_shares_memory_with_leaving_saved_sharing_as_it_is() {
     let t = lead_setup();
-    // the tools say so
+    let gone = "Hersir's agents have no shares_memory_with any more.";
+    // HT-49: the tools no longer offer it
     for d in tools::catalog().iter().filter(|d| d.name == "create_agent" || d.name == "update_agent") {
-        let p = &d.input_schema["properties"]["shares_memory_with"];
-        assert_eq!(p["type"], "string", "{}: {p}", d.name);
-        assert!(p["description"].as_str().unwrap().contains("by name"), "{}: {p}", d.name);
+        assert!(d.input_schema["properties"].get("shares_memory_with").is_none(), "{}: {}", d.name, d.input_schema);
     }
     t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
     let be = t.agent("Backend Agent").await;
-    assert_eq!((be["shares_memory_with"].clone(), be["memory_folder"].clone(), be["shared_by"].clone(), be["use_memory"].clone()),
-               (Value::Null, json!("Agents/Backend Agent/"), json!([]), json!(true)), "{be}");
-
-    // create_agent: by name
-    t.ok("create_agent", json!({"name": "Backend Agent 2", "role": "backend", "shares_memory_with": "Backend Agent"})).await;
-    assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
-    let be2 = t.agent("Backend Agent 2").await;
-    assert_eq!((be2["shares_memory_with"].clone(), be2["memory_folder"].clone()), (json!("Backend Agent"), json!("Agents/Backend Agent/")), "{be2}");
-    assert_eq!(t.agent("Backend Agent").await["shared_by"], json!(["Backend Agent 2"]));
-    assert!(memory::find(&t.st.db, "Agents/Backend Agent 2/Notes").unwrap().is_none(), "made in the group: no folder of its own");
-    // an agent that shares stands for its owner
-    t.ok("create_agent", json!({"name": "Backend Agent 3", "role": "backend", "shares_memory_with": "Backend Agent 2"})).await;
-    assert_eq!(t.shares("Backend Agent 3"), Some(t.id("Backend Agent")));
-    assert_eq!(t.agent("Backend Agent 3").await["shares_memory_with"], json!("Backend Agent"));
-    // an unknown name, or the Team Lead, is refused and no agent is added
-    let e = t.call("create_agent", json!({"name": "Ghost Agent", "role": "backend", "shares_memory_with": "Nobody"})).await.unwrap_err();
-    assert!(e.contains("Nobody"), "{e}");
-    let e = t.call("create_agent", json!({"name": "Lead's twin", "role": "backend", "shares_memory_with": "Team Lead"})).await.unwrap_err();
-    assert!(e.contains("Team Lead"), "{e}");
-    let names: Vec<String> = team::all_agents(&t.st.db).unwrap().into_iter().map(|(_, m)| m.name).collect();
-    assert!(!names.iter().any(|n| n == "Ghost Agent" || n == "Lead's twin"), "{names:?}");
-
-    // update_agent: an unknown name or the Team Lead changes nothing, not even the other fields given
-    let e = t.call("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account", "shares_memory_with": "Nobody"})).await.unwrap_err();
-    assert!(e.contains("Nobody"), "{e}");
-    let e = t.call("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account", "shares_memory_with": "Team Lead"})).await.unwrap_err();
-    assert!(e.contains("Team Lead"), "{e}");
-    let m = team::agent(&t.st.db, &t.id("Backend Agent 2")).unwrap();
-    assert_eq!((m.title.as_deref().unwrap_or(""), m.shares_memory_with), ("", Some(t.id("Backend Agent"))));
-    // the Team Lead itself shares nothing
-    assert!(t.call("update_agent", json!({"agent": "Team Lead", "shares_memory_with": "Backend Agent"})).await.is_err());
-    let lead = t.agent("Team Lead").await;
-    assert_eq!((lead["shares_memory_with"].clone(), lead["memory_folder"].clone()), (Value::Null, json!("Chief/")), "{lead}");
-    // a field left out keeps it
-    t.ok("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account"})).await;
-    assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
-    // "none": its own folder, with a fresh Notes
-    t.ok("update_agent", json!({"agent": "Backend Agent 2", "shares_memory_with": "none"})).await;
-    assert_eq!(t.shares("Backend Agent 2"), None);
-    let be2 = t.agent("Backend Agent 2").await;
-    assert_eq!((be2["shares_memory_with"].clone(), be2["memory_folder"].clone()), (Value::Null, json!("Agents/Backend Agent 2/")), "{be2}");
-    assert!(memory::find(&t.st.db, "Agents/Backend Agent 2/Notes").unwrap().is_some());
-    assert_eq!(t.agent("Backend Agent").await["shared_by"], json!(["Backend Agent 3"]));
-    // and back, by name
-    t.ok("update_agent", json!({"agent": "Backend Agent 2", "shares_memory_with": "Backend Agent"})).await;
-    assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
-    assert!(memory::find(&t.st.db, "Agents/Backend Agent 2/Notes").unwrap().is_none(), "its template-only Notes went into the owner's");
-}
-
-/// GA-99, where GA-93 meets GA-96: get_agent shows Slash commands and skills and Shares memory with side by side;
-/// update_agent sets shares_memory_with and keeps the switch, and still refuses slash_commands, alone or next to
-/// shares_memory_with, changing neither. The agent form's two saves, the agent (with Shares memory with) and its Tools
-/// (with the switch), each keep the other's field.
-#[tokio::test]
-async fn slash_commands_and_shares_memory_with_side_by_side_in_get_agent_update_agent_and_the_agent_forms_saves() {
-    let t = lead_setup();
-    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
-    t.ok("create_agent", json!({"name": "Backend Agent 2", "role": "backend"})).await;
-    let (be, be2) = (t.id("Backend Agent"), t.id("Backend Agent 2"));
-    let both = |v: &Value| (v["slash_commands"].clone(), v["shares_memory_with"].clone());
-    let slash = || core_tools::agent_cli_tools(&t.st.db, &be2).unwrap().slash_commands;
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), Value::Null));
-
-    // you switch it on in its form → Tools
-    gizai_lib::cli_tools::save(&t.st, &be2, CliTools { slash_commands: true, ..Default::default() }).unwrap();
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), Value::Null));
-
-    // update_agent sets Shares memory with by name, and the switch stays on
-    t.ok("update_agent", json!({"agent": "Backend Agent 2", "shares_memory_with": "Backend Agent"})).await;
-    let v = t.agent("Backend Agent 2").await;
-    assert_eq!((both(&v), v["memory_folder"].clone()), ((json!(true), json!("Backend Agent")), json!("Agents/Backend Agent/")), "{v}");
-    assert!(slash());
-
-    // slash_commands is still refused, alone or next to shares_memory_with, and neither changes
-    for args in [json!({"agent": "Backend Agent 2", "slash_commands": false}),
-                 json!({"agent": "Backend Agent 2", "shares_memory_with": "none", "slash_commands": false})] {
-        let e = t.call("update_agent", args.clone()).await.unwrap_err();
-        // HT-20: it names no agent form section any more (Tools is gone)
-        assert!(e.contains("can't be switched from chat") && e.ends_with("Nothing changed.") && !e.contains("agent form"), "{args}: {e}");
-        assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Backend Agent")), "{args}");
+    assert_eq!(be["memory_folder"], json!("Agents/Backend Agent/"), "{be}");
+    for k in ["shares_memory_with", "shared_by", "use_memory"] {
+        assert!(be.get(k).is_none(), "{k}: {be}");
     }
 
-    // the agent form: saving the agent with Shares memory with on its own folder keeps the switch on ...
-    let form = |with: &str| {
-        let m = team::agent(&t.st.db, &be2).unwrap();
-        AgentInput { name: m.name, role_key: m.role_key, adapter: m.adapter.unwrap_or_default(), shares_memory_with: Some(with.into()), ..Default::default() }
-    };
-    team::update_agent(&t.st.db, &t.st.you_id, &be2, form("")).unwrap();
-    assert_eq!((t.shares("Backend Agent 2"), slash()), (None, true));
-    // ... and back in the group, saving its Tools with the switch off keeps Shares memory with
-    team::update_agent(&t.st.db, &t.st.you_id, &be2, form(be.as_str())).unwrap();
+    // create_agent: refused, and no agent is added
+    for owner in ["Backend Agent", "none", "Team Lead"] {
+        let e = t.call("create_agent", json!({"name": "Backend Agent 2", "role": "backend", "shares_memory_with": owner})).await.unwrap_err();
+        assert_eq!(e, gone);
+    }
+    assert!(!team::all_agents(&t.st.db).unwrap().into_iter().any(|(_, m)| m.name == "Backend Agent 2"));
+
+    // sharing saved before stays: its notes are the owner's folder
+    saved_sharing(&t, "Backend Agent 2", "Backend Agent");
+    assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
+    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!("Agents/Backend Agent/"));
+    // update_agent: refused, and nothing changes, not even the other fields given
+    for owner in ["none", "Backend Agent", "Nobody", "Team Lead"] {
+        let e = t.call("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account", "shares_memory_with": owner})).await.unwrap_err();
+        assert_eq!(e, gone);
+        let m = team::agent(&t.st.db, &t.id("Backend Agent 2")).unwrap();
+        assert_eq!((m.title.as_deref().unwrap_or(""), m.shares_memory_with), ("", Some(t.id("Backend Agent"))), "{owner}");
+    }
+    // the Chief keeps its own notes
+    assert_eq!(t.call("update_agent", json!({"agent": "Team Lead", "shares_memory_with": "Backend Agent"})).await.unwrap_err(), gone);
+    assert_eq!(t.agent("Team Lead").await["memory_folder"], json!("Chief/"));
+    // a change to another field keeps it
+    t.ok("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account"})).await;
+    assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
+    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!("Agents/Backend Agent/"));
+    // and a new agent gets its own folder
+    t.ok("create_agent", json!({"name": "Backend Agent 3", "role": "backend"})).await;
+    assert_eq!(t.shares("Backend Agent 3"), None);
+    assert_eq!(t.agent("Backend Agent 3").await["memory_folder"], json!("Agents/Backend Agent 3/"));
+}
+
+/// GA-99, where GA-93 meets GA-96: get_agent shows Slash commands and skills; update_agent still refuses slash_commands,
+/// and HT-49 shares_memory_with too, changing neither. The agent form's two saves, the agent (since HT-49 without Shares
+/// memory with: null) and its Tools (with the switch), each keep the other's field and the sharing as saved.
+#[tokio::test]
+async fn slash_commands_and_saved_sharing_side_by_side_in_get_agent_update_agent_and_the_agent_forms_saves() {
+    let t = lead_setup();
+    t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
+    let be2 = saved_sharing(&t, "Backend Agent 2", "Backend Agent");
+    let be = t.id("Backend Agent");
+    let both = |v: &Value| (v["slash_commands"].clone(), v["memory_folder"].clone());
+    let slash = || core_tools::agent_cli_tools(&t.st.db, &be2).unwrap().slash_commands;
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Agents/Backend Agent/")));
+
+    // you switch it on in its form → Tools (saved as it was)
+    gizai_lib::cli_tools::save(&t.st, &be2, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Agents/Backend Agent/")));
+
+    // slash_commands and shares_memory_with are refused, alone or together, and neither changes
+    for args in [json!({"agent": "Backend Agent 2", "slash_commands": false}),
+                 json!({"agent": "Backend Agent 2", "shares_memory_with": "none"}),
+                 json!({"agent": "Backend Agent 2", "shares_memory_with": "none", "slash_commands": false})] {
+        let e = t.call("update_agent", args.clone()).await.unwrap_err();
+        assert!(e.contains("can't be switched from chat") || e == "Hersir's agents have no shares_memory_with any more.", "{args}: {e}");
+        assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Agents/Backend Agent/")), "{args}");
+        assert_eq!(t.shares("Backend Agent 2"), Some(be.clone()));
+    }
+
+    // the agent form's save (what `inputFrom` sends since HT-49: no shared folder, null) keeps the switch and the sharing ...
+    let m = team::agent(&t.st.db, &be2).unwrap();
+    team::update_agent(&t.st.db, &t.st.you_id, &be2, AgentInput { name: m.name, role_key: m.role_key, adapter: m.adapter.unwrap_or_default(),
+        model: Some("sonnet".into()), shares_memory_with: None, ..Default::default() }).unwrap();
+    assert_eq!((t.shares("Backend Agent 2"), slash()), (Some(be.clone()), true));
+    // ... and saving its Tools with the switch off keeps the sharing
     gizai_lib::cli_tools::save(&t.st, &be2, CliTools::default()).unwrap();
     assert_eq!((t.shares("Backend Agent 2"), slash()), (Some(be.clone()), false));
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Backend Agent")));
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Agents/Backend Agent/")));
 }
 
 // ---- Task runs ----

@@ -270,7 +270,7 @@ fn waits(extra: AgentInput) -> Waits {
 }
 
 #[tokio::test]
-async fn no_nudge_when_the_agent_is_paused_agents_are_paused_or_its_budget_is_used() {
+async fn no_nudge_when_the_agent_is_paused_or_agents_are_paused_and_a_used_up_budget_no_longer_stops_it() {
     // the agent is paused while its run is live
     let w = waits(AgentInput::default());
     let task = w.task.clone();
@@ -290,14 +290,15 @@ async fn no_nudge_when_the_agent_is_paused_agents_are_paused_or_its_budget_is_us
     let run = assert_no_nudge(&w.st, &task, "agents paused").await;
     assert_left_as_it_was(&w.st, &task, &run, "agents paused");
 
-    // the run used the rest of the agent's monthly budget ($0.12 of $0.10)
+    // HT-49: the run used the rest of the agent's monthly budget as saved ($0.12 of $0.10): that no longer counts, so the
+    // nudge goes as for any agent
     let w = waits(AgentInput { budget_usd_micros: Some(100_000), ..Default::default() });
     touch(&w.gate);
     let task = w.task.clone();
     gizai_lib::runs::run_once(&w.st, &task, None, None).await.unwrap();
-    let run = assert_no_nudge(&w.st, &task, "over budget").await;
-    assert_eq!(run.cost_usd_micros, 120_000);
-    assert_left_as_it_was(&w.st, &task, &run, "over budget");
+    let runs = wait_for_runs(&w.st, &task, 2).await;
+    assert_eq!(runs[0].cost_usd_micros, 120_000);
+    assert_eq!(runs.iter().map(|r| r.trigger.as_str()).collect::<Vec<_>>(), ["manual", "result_nudge"], "a budget it used up: the nudge still goes");
 }
 
 #[tokio::test]
