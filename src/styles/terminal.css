@@ -440,10 +440,9 @@
 .coord-composer { flex: none; padding: 8px 12px 12px; }
 /* HT-71: the box is the Chief chat's (Composer, .composer-tall): its text grows to 200px and then scrolls, with no scroll
    bar and the cursor in view. No cap of its own here: a lower one (160px) hid the last lines and the cursor under it. */
-/* HT-71: the side panel cuts off what passes its edges: there a Coordinator's pill opens its popover above the whole text box,
-   on its right edge and at most as wide as the panel. */
-.chat-side .coord-composer .runs-on-pill { position: static; }
-.chat-side .coord-composer .pop.runs-on-pop { right: 12px; width: min(540px, calc(100% - 24px)); }
+/* HT-71: the side panel cuts off what passes its edges. HT-97: a Coordinator's pill there is under its text box, and its
+   popover opens from that row on its right edge, at most as wide as the row (components.css, .composer-foot
+   .pop.runs-on-pop), as in every text box. */
 .pj-branch { margin: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .pj-branch code { font-family: var(--font-mono); font-size: 12px; }
 .pj-steps { display: flex; flex-direction: column; gap: 3px; max-height: 320px; overflow-y: auto; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

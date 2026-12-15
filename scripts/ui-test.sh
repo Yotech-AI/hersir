@@ -16,8 +16,8 @@
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
 #  6. chat: set up the Chief from the Chat page (HT-49: its form has only the basics), send a message; the fake Claude Code
 #     calls Hersir's create_task through the real hersir-mcp shim and socket, which the Chief may no longer call (HT-46: a
-#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill left of
-#     Send: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
+#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill under
+#     the text box: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
 #     Medium on Claude Code 2 saves the Chief's line there; while a slow answer is written, Enter queues a message, which
 #     shows as queued and goes by itself when the answer is done, on Claude Code 2.
 #     GA-41: + opens upward with Add files and Link an item, which opens the @ picker above the text box; Enter links a

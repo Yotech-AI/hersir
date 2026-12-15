@@ -24,7 +24,8 @@ describe("the docs on the Coordinators' pill (HT-59)", () => {
     expect(section).toContain(`\n${COORDINATORS}\n`);
     const lines = section.split("\n");
     const at = lines.indexOf(COORDINATORS);
-    expect(lines[at - 1]).toMatch(/^- \*\*Model and effort:\*\* the pill left of Send/);
+    // HT-97: the Chief's pill is under the text box, on the right
+    expect(lines[at - 1]).toMatch(/^- \*\*Model and effort:\*\* the pill under the text box, on the right, /);
   });
 
   it("its link reaches its section", () => {
