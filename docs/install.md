@@ -251,6 +251,18 @@ A Hersir from Homebrew never updates itself: `brew update && brew upgrade hersir
 
 A Hersir from Scoop doesn't either: quit it, then `scoop update; scoop update hersir` updates it ([Windows: Scoop](#windows-scoop)).
 
+### What left Hersir, and where to find it now
+
+After 0.24.0, Hersir keeps its board, its workflow and its agents, and everything around them got smaller: one chat with the Chief, where you see what runs and answer what waits, and your own CLI's settings for what your CLI already settles. What went, and where to find it now:
+
+| What left | Where to find it now |
+|---|---|
+| The Inbox | **Waiting for you**, at the end of your chat with the Chief: the same questions, approvals, commands to run, held cards and cards to review, each with its buttons ([What waits for you](features/chief.md#what-waits-for-you)). |
+| New task (its form, its button and the N key) | Ask the Chief: the project's Coordinator makes the cards. **Ask the Chief for a card**, on a project's tasks or its page, opens the chat with the project named ([Clients, projects and cards](features/board.md#clients-projects-and-cards)). |
+| The list of chats, and New chat | One chat with the Chief, which goes on where you left it. Your other chats stay as earlier chats, to read: **Search** (Ctrl+K, Cmd+K on macOS) finds what was written in them ([The chat](features/chief.md#the-chat)). |
+| MCP servers in Settings, and an agent's tools, allowed commands, permission mode and folders | Your CLI: add MCP servers the way it adds them, like `claude mcp add`, and set what agents may run in its settings, like `~/.claude/settings.json`. Every run loads them, and what they don't allow asks you in the chat ([Tools per agent](features/tools.md)). |
+| The terminal app of 0.23.0 and 0.24.0 | Gone: the update removes it, and `hersir` in a terminal opens the window. Its chats are earlier chats, to read. The terminals in Hersir's window stay ([The Editor and Terminal](features/editor-and-terminal.md)). |
+
 ## Your data
 
 Hersir keeps your data in one folder on your computer: the database, logs, worktrees and backups. It is `~/.local/share/hersir` on Linux (`$XDG_DATA_HOME/hersir` when that is set), `~/Library/Application Support/Hersir` on macOS and `%APPDATA%\Hersir` on Windows. `HERSIR_DATA_DIR` points it elsewhere. One Hersir runs per data folder.

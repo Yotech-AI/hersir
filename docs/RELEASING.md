@@ -228,6 +228,8 @@ Hersir 0.11.0 installs with one line on Linux, macOS and Windows, and is now ope
 2. **Jeffrey edits them, or leaves them as they are, and starts the DevOps Agent.** Starting it is his OK to release, as always.
 3. **The DevOps Agent** copies the notes from the card into `<notes.md>` (step 3), outside the repository's files, adds the format's Update line and All changes heading when they're missing, and publishes. When the card has no "What's new", it writes one from the merged pull requests and stops with `needs_decision`, so no notes go out unread.
 
+**A release that takes something away** says where to find it now, in a section after What's new. The first release after 0.24.0 takes the Inbox, New task, the list of chats, Hersir's own MCP servers and tool rules, and the terminal app away (the plan "Hersir, trimmed"): its notes get the section **What left Hersir, and where to find it now**, with the table in [docs/install.md](install.md#what-left-hersir-and-where-to-find-it-now).
+
 ## Never
 
 - **Never move or delete a released tag, and never reuse a version.** An installed Hersir may have fetched it already. A mistake gets fixed with the next patch version.

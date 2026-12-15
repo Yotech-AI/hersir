@@ -136,4 +136,4 @@ Hersir keeps running when you close its window (Super+W on Omarchy, or the X but
 - Starting Hersir again also brings the window back.
 - Settings → Quit quits too, and says how many runs and chat answers it stops.
 
-The sidebar starts closed. The menu button at the top left of every page opens it; Close sidebar at the sidebar's top right closes it. Ctrl+\ (Cmd+\ on macOS) opens and closes it from any page. In a terminal Ctrl+\ stays the shell's. The sidebar stays closed or open after a restart, kept on this computer. Search is Ctrl+K (Cmd+K on macOS) and New task is N, from any page.
+The sidebar starts closed. The menu button at the top left of every page opens it; Close sidebar at the sidebar's top right closes it. Ctrl+\ (Cmd+\ on macOS) opens and closes it from any page. In a terminal Ctrl+\ stays the shell's. The sidebar stays closed or open after a restart, kept on this computer. Search is Ctrl+K (Cmd+K on macOS), from any page.
