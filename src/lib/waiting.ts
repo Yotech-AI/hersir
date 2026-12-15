@@ -70,7 +70,7 @@ export function useWaitingRead(on = true): { list: Waiting[] | null; read: Waiti
   return useMemo(() => ({ list: error ? [] : data, read: error ? null : data }), [data, error]);
 }
 
-const CARD_KINDS: readonly string[] = ["run_for_me", "hold", "review", "deploy"];
+const CARD_KINDS: readonly string[] = ["run_for_me", "hold", "review"];
 
 /** The card id of a card's entry (its id is `<kind>:<card id>`); null for the others. */
 export function cardIdOf(w: Pick<Waiting, "id" | "kind">): string | null {
@@ -106,7 +106,7 @@ export const waitingStep = (at: number, n: number): string => `${Math.min(n, Mat
 /** The step after `at` (by `by`, 1 or -1), within the `n` blocks. */
 export const nextStep = (at: number, by: number, n: number): number => (n <= 0 ? 0 : Math.min(n - 1, Math.max(0, at + by)));
 
-/** A card to review or deploy: "API-41 · QA passed · 38 min" (QA's verdict when it has one, how long it has waited). */
+/** A card to review: "API-41 · QA passed · 38 min" (QA's verdict when it has one, how long it has waited). */
 export function reviewLine(w: Pick<Waiting, "card" | "pullRequest" | "since">, now = Date.now()): string {
   const qa = w.pullRequest?.qa === "passed" ? "QA passed" : w.pullRequest?.qa === "failed" ? "QA failed" : null;
   return [w.card?.id, qa, waitedFor(w.since, now)].filter(Boolean).join(" · ");
@@ -148,8 +148,8 @@ export const blockAttr = "data-waiting";
 // ---------- HT-62: Hide for later ----------
 // A block hidden for later leaves the end of the chat and still counts in the pill. Kept on this computer in localStorage
 // (hersir.waiting.hidden) as the item's id with its `since`, so a new item with the same id (the same card on hold again)
-// shows. A card to review or deploy is matched by its id alone: its `since` is the card's last change, which a comment or a
-// label moves while it still waits; it leaves the list once the card leaves Review or Deploy. An entry is dropped once its
+// shows. A card to review is matched by its id alone: its `since` is the card's last change, which a comment or a
+// label moves while it still waits; it leaves the list once the card leaves Review (or its pull request is merged or closed). An entry is dropped once its
 // item no longer waits, and only after a read that succeeded. An entry hidden on another computer's workspace carries that
 // computer (`host`), and is shown and dropped only there. localStorage is read inside try/catch: the tests run in Node.
 
@@ -169,10 +169,10 @@ export function hiddenOf(kept: string | null): HiddenWait[] {
   } catch { return []; }
 }
 
-/** A card to review or deploy: its `since` moves with every change to the card, so its id alone says it is the same. */
-const byIdAlone = (id: string): boolean => id.startsWith("review:") || id.startsWith("deploy:");
+/** A card to review: its `since` moves with every change to the card, so its id alone says it is the same. */
+const byIdAlone = (id: string): boolean => id.startsWith("review:");
 
-/** Whether the hidden entry `h` is the item `w`: the same id and, but for a card to review or deploy, the same `since`. */
+/** Whether the hidden entry `h` is the item `w`: the same id and, but for a card to review, the same `since`. */
 const same = (h: HiddenWait, w: Pick<Waiting, "id" | "since">): boolean => h.id === w.id && (h.since === w.since || byIdAlone(w.id));
 
 /** Whether `w` is hidden in `hidden`. */

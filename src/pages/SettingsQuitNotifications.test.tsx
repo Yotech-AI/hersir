@@ -78,7 +78,7 @@ const run = (n: number): LiveRun => ({ runId: `r${n}`, taskId: `t${n}`, agentId:
 const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`, draft: "", seq: 0, startedAt: 0, step: "thinking", stepSince: 0 });
 const LABELS = [
   "A card goes on hold",
-  "A card waits for your review or deploy",
+  "A card waits for your review", // HT-93: a card in Deploy no longer notifies
   "The Chief asks you something in the chat",
   "The Chief answers in a chat while the Hersir window is hidden or in the background",
 ];

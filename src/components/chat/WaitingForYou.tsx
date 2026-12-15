@@ -9,7 +9,7 @@
 //   and Done, continue, which continues the run as on the card's Run panel;
 // - hold: why, Open card and Clear hold, as on the card's Properties;
 // - review: the pull request, Open card, Send back (a comment, then the card goes back to In progress, as beside the chat)
-//   and Merge (HT-26's mergeCard); deploy: Open card.
+//   and Merge (HT-26's mergeCard). HT-93: a card in Deploy has no block (deploying is your own step, on the board).
 // A block that is dealt with leaves on the next read of waiting(); for a card a note line stays in the chat (waitingDone:
 // "You merged API-41"). Above the text box the pill (`WaitingPill`): "3 waiting for you", "1 of 3", up and down.
 // HT-62: Hide for later in each block's head takes it away from the end of the chat; it still waits, and the pill still
@@ -198,7 +198,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
       ) : null;
       break;
     case "review":
-    case "deploy":
       body = (
         <>
           <p className="wf-line">{reviewLine(w)}</p>
@@ -218,7 +217,7 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
               onClick={() => act("back", () => sendBack(card, back.trim()).then(() => did("sent_back")))}>Send back</BusyButton>
           </div>
         </div>
-      ) : w.kind === "review" && card ? (
+      ) : card ? (
         <>
           <button type="button" className="btn sm" title="Back to In progress with your comment" disabled={!!pending.busy} onClick={() => { setErr(null); setBack(""); }}>
             <Undo2 className="icon" />Send back</button>

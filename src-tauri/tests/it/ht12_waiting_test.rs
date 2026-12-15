@@ -138,7 +138,8 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
     let review = b.card(&docs, "New install guide", Some("review"), true);
     let deploy = b.card(&docs, "Release notes", Some("deploy"), true);
 
-    // the oldest first: review 1, question 2, hold 3, call 4, run_for_me 5, approval 6, deploy 7, the item about no card 8
+    // the oldest first: review 1, question 2, hold 3, call 4, run_for_me 5, approval 6, the item about no card 8; HT-93: the card
+    // in Deploy (7) has no entry, though it is yours
     b.at("UPDATE tasks SET updated_at=?2 WHERE id=?1", &review, 1_000);
     b.at("UPDATE chat_messages SET created_at=?2 WHERE id=?1", &question, 2_000);
     b.at("UPDATE tasks SET hold_at=?2 WHERE id=?1", &bank, 3_000);
@@ -152,7 +153,8 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
     let kinds: Vec<(&str, &str)> = got.iter().map(|w| (w.kind.as_str(), w.title.as_str())).collect();
     assert_eq!(kinds, [("review", "docs is ready for your review"), ("question", "website asks"), ("hold", "billing has a card on hold"),
         ("approval", "The Chief waits for your OK"), ("run_for_me", "shop-api asks you to run a command"), ("approval", "shop-api asks for your OK"),
-        ("deploy", "docs is ready to deploy"), ("question", "The Chief asks")], "every kind, the oldest first");
+        ("question", "The Chief asks")], "every kind, the oldest first");
+    assert!(got.iter().all(|w| w.kind != "deploy" && !w.title.contains("ready to deploy") && !w.id.contains(&deploy)), "HT-93: no Deploy block");
     assert!(got.iter().all(|w| w.kind != "permission"), "permission is HT-17's and HT-19's");
 
     let v = serde_json::to_value(&got).unwrap();
@@ -181,23 +183,20 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
         "title": "shop-api asks for your OK", "text": "Can I add a column to orders?", "since": 6_000, "links": links(&[(&b.identifier(&orders), "Orders endpoint")]),
         "recommended": null}),
         "an approval without ready answers has none");
-    assert_eq!(v[6], json!({"id": format!("deploy:{deploy}"), "kind": "deploy", "project": named(&docs, "docs"),
-        "card": {"id": b.identifier(&deploy), "title": "Release notes"}, "title": "docs is ready to deploy", "since": 7_000,
-        "links": links(&[(&b.identifier(&deploy), "Release notes")])}));
-    assert_eq!(v[7], json!({"id": nothing, "kind": "question", "title": "The Chief asks", "text": "Should agents run at night?",
+    assert_eq!(v[6], json!({"id": nothing, "kind": "question", "title": "The Chief asks", "text": "Should agents run at night?",
         "answers": ["Yes", "No", "Only QA"], "since": 8_000, "links": [], "recommended": null}), "about no card: no project or card, at most three ready answers");
 
     // a card in Review that is another person's (HT-83), or one that is done, doesn't wait for you
     b.annas(&docs, "Someone else's", "review");
     b.card(&docs, "Shipped", Some("done"), true);
-    assert_eq!(list(&b.st).await.len(), 8);
+    assert_eq!(list(&b.st).await.len(), 7);
 
     // dealt with, each leaves: an answer, ×, Approve or Discard, Clear hold, a move on
     chat::dismiss_item(&b.st.db, &b.st.you_id, &question).unwrap();
     tasks::update(&b.st.db, &b.st.you_id, &bank, TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
     tasks::move_to(&b.st.db, &b.st.you_id, &review, &b.columns["done"], "z9").unwrap();
     let left: Vec<String> = list(&b.st).await.into_iter().map(|w| w.id).collect();
-    assert_eq!(left, [format!("call:{call}"), format!("run_for_me:{libpq}"), approval.clone(), format!("deploy:{deploy}"), nothing.clone()]);
+    assert_eq!(left, [format!("call:{call}"), format!("run_for_me:{libpq}"), approval.clone(), nothing.clone()]);
 }
 
 #[tokio::test]
@@ -216,18 +215,18 @@ async fn the_status_bar_counts_the_entries_of_waiting_per_project() {
     b.card(&api, "Payouts", Some("deploy"), true);
 
     let entries = waiting::entries(&b.st, true).unwrap();
-    assert_eq!(entries.len(), 5, "the item, the call, the hold, the review and the deploy");
+    assert_eq!(entries.len(), 4, "the item, the call, the hold and the review; HT-93: not the card in Deploy");
     let per = waiting::per_project(&entries);
     let (w, a) = (&per[&web], &per[&api]);
     assert_eq!((w.asks, w.held, w.review), (1, 0, 0));
-    assert_eq!((a.asks, a.held, a.review), (0, 1, 2), "a card to deploy counts with those to review");
+    assert_eq!((a.asks, a.held, a.review), (0, 1, 1), "HT-93: a card in Deploy doesn't count with those to review");
     assert!(!per.contains_key(&blog));
-    assert_eq!(waiting::entries(&b.st, false).unwrap().len(), 4, "without the calls, which are of no project");
+    assert_eq!(waiting::entries(&b.st, false).unwrap().len(), 3, "without the calls, which are of no project");
 
     let bar = status_bar(&b.st).unwrap();
     let chip = |id: &str| bar.iter().find(|s| s.project.id == id).unwrap();
     assert_eq!((chip(&web).state.as_str(), chip(&web).waiting), ("asks", 1));
-    assert_eq!((chip(&api).state.as_str(), chip(&api).waiting), ("hold", 3), "the item of two projects isn't counted here too");
+    assert_eq!((chip(&api).state.as_str(), chip(&api).waiting), ("hold", 2), "the item of two projects isn't counted here too, nor (HT-93) the card in Deploy");
     assert_eq!((chip(&blog).state.as_str(), chip(&blog).waiting), ("idle", 0));
     // the bar's total is the list's, less the call of no project
     assert_eq!(bar.iter().map(|s| s.waiting).sum::<i64>() as usize + 1, waiting::waiting(&b.st).await.unwrap().len());

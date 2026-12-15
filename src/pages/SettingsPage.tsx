@@ -57,7 +57,7 @@ function runsLimitOf(text: string): RunsLimit | null {
 /** Settings → Notifications: a switch per kind, in this order. */
 const NOTIFY: [keyof NotificationSwitches, string][] = [
   ["hold", "A card goes on hold"],
-  ["waiting", "A card waits for your review or deploy"],
+  ["waiting", "A card waits for your review"],
   ["leadAsks", "The Chief asks you something in the chat"],
   ["leadAnswered", "The Chief answers in a chat while the Hersir window is hidden or in the background"],
 ];

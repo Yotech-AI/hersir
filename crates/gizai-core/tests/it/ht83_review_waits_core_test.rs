@@ -1,6 +1,6 @@
 //! HT-83 QA: every card in Review waits for you, whoever made it (`tasks::needs_you`, `tasks::waits_for_you`).
 //! - A card in Review counts as yours when it is assigned to you, to no one or to an agent; another person's stays theirs.
-//! - Deploy doesn't change: only a card assigned to you counts.
+//! - HT-93 changed Deploy on purpose: no card waits there, also one assigned to you (ht93_deploy_and_merged_core_test.rs).
 //! - A card the HT Coordinator made reaches Review through QA's pass assigned to that Coordinator (`workflow::reviewer`
 //!   doesn't change) and waits for you.
 //! - `waits_for_you` says the same of each card as `needs_you` picks.
@@ -60,7 +60,7 @@ fn a_card_in_review_is_yours_when_it_is_assigned_to_you_to_no_one_or_to_an_agent
     w.card(&coordinator, "Review: the Coordinator", "review", Some(&coordinator));
     w.card(&w.you, "Review: a builder", "review", Some(&backend));
     w.card(&w.you, "Review: Anna", "review", Some(&anna));
-    // Deploy doesn't change: only yours
+    // HT-93: Deploy waits for no one, yours included
     w.card(&w.you, "Deploy: yours", "deploy", Some(&w.you));
     w.card(&w.you, "Deploy: no one", "deploy", None);
     w.card(&coordinator, "Deploy: the Coordinator", "deploy", Some(&coordinator));
@@ -70,7 +70,7 @@ fn a_card_in_review_is_yours_when_it_is_assigned_to_you_to_no_one_or_to_an_agent
     w.card(&coordinator, "Testing: the Coordinator", "testing", Some(&coordinator));
     w.card(&w.you, "Done: no one", "done", None);
 
-    assert_eq!(w.waiting(), ["Deploy: yours", "Review: a builder", "Review: no one", "Review: the Coordinator", "Review: yours"]);
+    assert_eq!(w.waiting(), ["Review: a builder", "Review: no one", "Review: the Coordinator", "Review: yours"]);
 
     // waits_for_you says the same of each card
     for t in tasks::list(&w.db, &TaskFilter::default()).unwrap() {
@@ -78,10 +78,10 @@ fn a_card_in_review_is_yours_when_it_is_assigned_to_you_to_no_one_or_to_an_agent
         assert_eq!(tasks::waits_for_you(&t, &w.you), picked, "{}", t.title);
     }
 
-    // Anna's are hers: they wait for her, in Review and in Deploy
+    // Anna's are hers: they wait for her in Review (HT-93: not in Deploy)
     let mut hers: Vec<String> = tasks::needs_you(&w.db, &anna).unwrap().into_iter().map(|t| t.title).collect();
     hers.sort();
-    assert_eq!(hers, ["Deploy: Anna", "Review: Anna", "Review: a builder", "Review: no one", "Review: the Coordinator"],
+    assert_eq!(hers, ["Review: Anna", "Review: a builder", "Review: no one", "Review: the Coordinator"],
                "for Anna, your card in Review is another person's");
 }
 

@@ -13,7 +13,8 @@
 //! - `tokens_today`: the tokens (input with cache, and output) of the runs on its cards that started today (UTC, as the
 //!   Usage page's Today); `sent_back_today`: the cards QA sent back today (a run that ended qa_fail); `waiting`: what of
 //!   it waits for the user, as `tasks::needs_you` picks it (its cards on hold for them; HT-83: every card in Review
-//!   unless another person reviews it; in Deploy only theirs), and what the Chief asked them about its cards.
+//!   unless another person reviews it, HT-93: while its pull request isn't merged or closed, and none in Deploy), and what
+//!   the Chief asked them about its cards.
 use std::collections::{HashMap, HashSet};
 
 use gizai_core::model::{Task, TaskFilter};

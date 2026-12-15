@@ -5,7 +5,8 @@
 //! - `hold`: one of its cards is on hold for you (`tasks::needs_you`);
 //! - `working`: a builder runs on one of its cards, or HT-45 its Coordinator answers in its own thread; `testing`: only the
 //!   QA Agent does;
-//! - `review`: cards wait for your review (`tasks::needs_you`: in Review unless another person has it, in Deploy when yours);
+//! - `review`: cards wait for your review (`tasks::needs_you`: in Review unless another person has it, while its pull
+//!   request isn't merged or closed; HT-93: never in Deploy);
 //! - `idle`: none of these.
 //!
 //! In that order: asks, hold, working and testing (the longest running first), review, idle. The CLI and model are those
@@ -76,7 +77,7 @@ pub struct Waits {
     pub asks: i64,
     /// Its cards on hold for you.
     pub held: i64,
-    /// Its cards in Review or Deploy waiting for you.
+    /// Its cards in Review waiting for your review.
     pub review: i64,
 }
 

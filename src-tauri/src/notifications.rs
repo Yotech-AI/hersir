@@ -1,7 +1,8 @@
 //! Desktop notifications (Settings → Notifications): Gizai tells you when something needs you, also while its window
 //! is hidden. Four kinds, each with its own switch, all on by default:
-//! - a card goes on hold, a card lands in Review assigned to you, to no one or to an agent (HT-83: another person's stays
-//!   theirs), and a card lands in Deploy assigned to you: the cards in the Inbox (`tasks::needs_you`);
+//! - a card goes on hold, and a card lands in Review assigned to you, to no one or to an agent (HT-83: another person's stays
+//!   theirs): the cards in the Inbox (`tasks::needs_you`). HT-93: a card in Deploy doesn't notify ("is merged and waits for
+//!   deploy" is gone): deploying is your own later step, on the board;
 //! - the Chief asks you something in the main chat, a question or an approval (HT-7, `chat::waiting_items`), and a chat gets
 //!   calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
@@ -9,7 +10,7 @@
 //! HT-19: an agent's run that asks you before a tool runs (`run_asks`) notifies too, under the switch for cards on hold.
 //!
 //! The Chief merging a card's pull request (`lead_merged`, GA-86) notifies too, under the switch for cards waiting
-//! for you.
+//! for your review.
 //!
 //! The Inbox is looked at again when tasks or chats change (`poke`; a burst of changes is one look, at most one every
 //! few seconds), and each item that is new since the last look notifies (`new_items`). At start, what is in the Inbox
@@ -49,13 +50,13 @@ const BODY_CHARS: usize = 160;
 pub enum Kind {
     /// An open card went on hold.
     Hold,
-    /// A card landed in Review or Deploy, assigned to you.
+    /// A card landed in Review and waits for your review (HT-83, HT-93).
     Waiting,
     /// The Chief asks you something: a question or an approval.
     LeadAsks,
     /// An answer in a chat ended while Gizai's window was out of sight.
     LeadAnswered,
-    /// The Chief merged a card's pull request (GA-86). Under the Waiting switch: the card waits for deploy now.
+    /// The Chief merged a card's pull request (GA-86). Under the Waiting switch: the card no longer waits for your review.
     LeadMerged,
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
@@ -149,9 +150,6 @@ impl Desktop {
 pub struct Watch {
     /// The keys of the items in the Inbox at the last look; None before the first look.
     seen: Mutex<Option<HashSet<String>>>,
-    /// Items a notification of their own already told (the Chief's merge, `lead_merged`): a look doesn't notify them
-    /// again.
-    told: Mutex<HashSet<String>>,
     poke: tokio::sync::Notify,
     /// GA-399: per chat, what waited for your OK when its last answer ended (`waiting_for_ok`'s keys): the phone is told
     /// only of what is new since.
@@ -176,7 +174,7 @@ pub fn new_items(seen: &HashSet<String>, now: Vec<Item>) -> (Vec<Item>, HashSet<
 const ASKED: &str = "item:";
 
 /// What is in the Inbox now, as items: a card on hold (keyed by when its hold was set, so a new hold is a new item),
-/// a card waiting for you in Review or Deploy (keyed by the column's kind, so the merge that moves it to Deploy is new),
+/// a card waiting for your review in Review (keyed by the column's kind; HT-93: a card in Deploy is no item),
 /// what the Chief asked you that waits for you (HT-7: keyed by its message), and a chat with calls of the Chief's that wait
 /// for your approval (GA-102: keyed by the chat, so it notifies again only after its calls were all approved or discarded and
 /// new ones came).
@@ -194,15 +192,11 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
                 notice: Notice { kind: Kind::Hold, title: format!("{} is on hold: {why}", t.identifier), body: t.title.clone(), route: route.clone() },
             });
         }
-        // HT-83: in Review assigned to you, to no one or to an agent; in Deploy assigned to you
+        // HT-83: in Review assigned to you, to no one or to an agent; HT-93: while its pull request isn't merged or closed
         if !tasks::waits_for_you(&t, you_id) {
             continue;
         }
-        let title = match t.state_category.as_str() {
-            "review" => format!("{} waits for your review", t.identifier),
-            "deploy" => format!("{} is merged and waits for deploy", t.identifier),
-            _ => continue,
-        };
+        let title = format!("{} waits for your review", t.identifier);
         items.push(Item {
             key: format!("waiting:{}:{}", t.id, t.state_category),
             notice: Notice { kind: Kind::Waiting, title, body: t.title, route },
@@ -302,10 +296,6 @@ pub fn look(st: &AppState) -> Vec<Notice> {
             return vec![];
         }
         fresh
-    };
-    let fresh: Vec<Item> = {
-        let mut told = st.inbox.told.lock().unwrap();
-        fresh.into_iter().filter(|i| !told.remove(&i.key)).collect()
     };
     if fresh.is_empty() {
         return vec![];
@@ -455,10 +445,8 @@ fn held_cards(messages: &[chat::ChatMessage]) -> Vec<(String, Option<i64>)> {
 
 /// The Chief merged `task`'s pull request `number` (merge_pull_request, GA-86): "The Chief merged GA-12's pull
 /// request #34", with the card's title, when the Waiting switch is on, also while Gizai's window shows, so you see every
-/// merge. Called before the PR check moves the card to Deploy: the Inbox's own "GA-12 is merged and waits for deploy"
-/// then doesn't notify as well. Nothing while Gizai quits. Returns what it sent.
+/// merge. Nothing while Gizai quits. Returns what it sent.
 pub fn lead_merged(st: &AppState, task: &gizai_core::model::Task, number: u64) -> Option<Notice> {
-    st.inbox.told.lock().unwrap().insert(format!("waiting:{}:deploy", task.id));
     if crate::runs::is_closing(st) || !switches(&st.db).waiting {
         return None;
     }

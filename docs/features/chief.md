@@ -71,17 +71,17 @@ A Coordinator works only on its own project: what the team or another project ne
 
 ## What waits for you
 
-Everything that needs you waits at the end of your chat with the Chief, under **Waiting for you**, the oldest first: the Chief's questions, calls that wait for your OK, commands to run, held cards and cards to review or deploy. Each is a block with its buttons, and a pill above the text box says how many wait ("3 waiting for you"), with up and down to go through them.
+Everything that needs you waits at the end of your chat with the Chief, under **Waiting for you**, the oldest first: the Chief's questions, calls that wait for your OK, commands to run, held cards and cards to review. Each is a block with its buttons, and a pill above the text box says how many wait ("3 waiting for you"), with up and down to go through them.
 
 1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)). And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).
 2. **Run this for me:** a card whose agent asks you to run commands for it, with the commands, Copy, Open in terminal and Done, continue.
-3. **Cards that need you:** a card on hold, with why and Clear hold; a card waiting for your review, with its pull request, Send back and Merge; a card waiting for your deploy. A card in Review waits for you unless another person reviews it, so a card the Chief or a Coordinator made waits for you too.
+3. **Cards that need you:** a card on hold, with why and Clear hold; a card waiting for your review, with its pull request, Send back and Merge. A card in Review waits for you unless another person reviews it, so a card the Chief or a Coordinator made waits for you too. It waits while its pull request is open, or when it has none: once Hersir's pull request check sees it merged or closed, the card no longer waits, also while it is still in Review. A card in Deploy doesn't wait here: you deploy from the board.
 
 Under its text each block has one row. On the left are the cards it is about, each as a chip with its open pull request: a click on a chip opens the card beside the chat, Ctrl+click (Cmd+click on macOS) its page, and **Pull request #316** opens it on GitHub or Bitbucket. Hersir fills these in from the cards themselves, whoever asks. On the right are its buttons, the main one last. A question or an approval in the chat has the same links under it.
 
 A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41". A merge by the Chief or a Coordinator leaves a line too, such as "HT Coordinator merged HT-61 · #459", and so does one made on GitHub or Bitbucket: "HT-61 was merged on GitHub · #459".
 
-**Hide for later** in a block's head takes it away from the end of the chat. It still waits, and the pill still counts it. While one or more are hidden, the pill has **Show 2 hidden**, which shows them again in their place and goes to the first of them; up and down go through the blocks that show. A hidden block stays hidden after a restart, until you show it again or it no longer waits; a card to review or deploy stays hidden until it leaves Review or Deploy. Something new that waits always shows, also about the same card. The notification of a question from the Chief, or from an agent before a tool runs, opens the chat at it and shows it again; a card's notification opens the card.
+**Hide for later** in a block's head takes it away from the end of the chat. It still waits, and the pill still counts it. While one or more are hidden, the pill has **Show 2 hidden**, which shows them again in their place and goes to the first of them; up and down go through the blocks that show. A hidden block stays hidden after a restart, until you show it again or it no longer waits; a card to review stays hidden until it leaves Review or its pull request is merged or closed. Something new that waits always shows, also about the same card. The notification of a question from the Chief, or from an agent before a tool runs, opens the chat at it and shows it again; a card's notification opens the card.
 
 ### Why a card is on hold
 
@@ -115,7 +115,7 @@ The commands still show when Hersir's push after that run failed.
 Hersir sends a desktop notification when:
 
 - a card goes on hold;
-- a card waits for your review or deploy;
+- a card waits for your review;
 - the Chief asks you something in your chat with it (a question or an approval), or waits for your OK on a call it couldn't make after a tool from outside Hersir;
 - the Chief answered while the Hersir window was hidden or in the background.
 

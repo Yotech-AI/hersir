@@ -469,7 +469,7 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   previewPortFrom: number;            // 47100                           (SB2)
   previewPortTo: number;              // 47999; 1024–65535, at least 10 × maxConcurrentRuns ports (SB2)
 };
-/** The kinds of desktop notification: a card on hold, a card waiting for your review or deploy, the Chief asking you something
+/** The kinds of desktop notification: a card on hold, a card waiting for your review, the Chief asking you something
  *  in the chat (`ChatItem`), and the Chief's answer in a chat while Hersir is out of sight. All on by default. */
 export type NotificationSwitches = { hold: boolean; waiting: boolean; leadAsks: boolean; leadAnswered: boolean };
 /** A file with an uncommitted change, from git status: `path` is a renamed file's new path, an untracked folder ends in /. */
@@ -984,11 +984,11 @@ export type PullRow = {
 
 /** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a
  *  Chief item's message id (question, approval), `call:<pending action id>` for a call that waits for Approve, and
- *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review, deploy). `card.id` is the card's identifier ("SITE-44").
+ *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review; HT-93: none for Deploy). `card.id` is the card's identifier ("SITE-44").
  *  `permission` is filled by HT-17 and HT-19: HT-19's, an agent run's question whether a tool may run, is
  *  `permission:<run id>:<request id>`, titled "Backend Agent asks to run a command" (with `commands`) or "QA Agent asks to
  *  use Write" (with `text`), and answered with `answerPermission`. */
-export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";
+export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review";
 /** HT-19: an answer to an agent run's question: Allow, Always allow or Deny. */
 export type PermissionAnswer = "allow" | "always" | "deny";
 export type Waiting = {
@@ -1004,7 +1004,7 @@ export type Waiting = {
   pullRequest?: PullRequest;
   screenshots?: number;
   since: number;
-  /** HT-70: every card it is about (a held, run-for-me, review, deploy or permission card; the cards a question or an
+  /** HT-70: every card it is about (a held, run-for-me, review or permission card; the cards a question or an
    *  approval names), each with its open pull request, or null. Empty when it is about no card. */
   links: { card: CardRef; pullRequest: PullRequest | null }[];
 };

@@ -191,7 +191,7 @@ In a project you switch on, the Chief may merge a card's pull request once QA pa
 
 **The merge.** `gh pr view <number> --json …` reads the pull request, then `gh pr merge <number> --repo <owner/name> --merge --match-head-commit <sha>`: a merge commit, as the team merges, and GitHub merges only while the latest commit is still the one QA passed. Never `--admin`, `--auto`, squash or rebase, and no branch is deleted.
 
-**After a merge.** The card gets the Chief's comment (the pull request, its head commit, the QA run and the checks that passed), its activity says the Chief merged it, and a desktop notification says so too (under Settings → Notifications → "A card waits for your review or deploy"). Then Hersir's pull request check runs at once: it moves the card to Deploy, as when you merge, and cleans up its worktree.
+**After a merge.** The card gets the Chief's comment (the pull request, its head commit, the QA run and the checks that passed), its activity says the Chief merged it, and a desktop notification says so too (under Settings → Notifications → "A card waits for your review"). Then Hersir's pull request check runs at once: it moves the card to Deploy, as when you merge, and cleans up its worktree.
 
 **In a board check.** A card in Review that QA passed, in a project that lets the Chief merge, is a finding (`review`, `may_merge`), so the check starts for it; the Chief merges what the tool allows and says so in the check's summary, and never works around a refusal. When the merge has to wait (checks still running, GitHub still working out whether it can be merged), the next check offers the card again, for up to three hours after QA passed it. Failed checks, conflicts and blocked merges go to you in the chat.
 

@@ -1,5 +1,5 @@
 //! HT-70 QA: what waits for you links to its cards and their pull requests (`waiting::waiting`'s `links`).
-//! - Every kind on Hersir's own data: a hold, run_for_me, review and deploy entry links its card; a question or an approval
+//! - Every kind on Hersir's own data: a hold, run_for_me and review entry links its card (HT-93: a card in Deploy has none); a question or an approval
 //!   the cards it names, in its order (the Chief's and a Coordinator's); a question about no card and a call that waits
 //!   for Approve have none. `card` and `pullRequest` stay as they were. As JSON word for word: `{card, pullRequest}`.
 //! - A card with an open pull request carries it on its link (GitHub's with the lines gh says, Bitbucket's with its link
@@ -132,7 +132,7 @@ async fn every_kind_links_its_cards_word_for_word_and_a_card_without_a_pull_requ
     let deploy = b.card(&docs, "Release notes", Some("deploy"), true);
 
     let got = list(&b.st).await;
-    assert_eq!(got.len(), 8, "{:?}", got.iter().map(|w| &w.id).collect::<Vec<_>>());
+    assert_eq!(got.len(), 7, "HT-93: not the card in Deploy: {:?}", got.iter().map(|w| &w.id).collect::<Vec<_>>());
     let links = |id: &str| entry(&got, id)["links"].clone();
     assert_eq!(links(&question), json!([bare("SITE-2", "The header shows no logo"), bare("SITE-1", "Tidy the footer links")]),
         "a question about two cards: both, in its order, each without a pull request");
@@ -142,7 +142,7 @@ async fn every_kind_links_its_cards_word_for_word_and_a_card_without_a_pull_requ
     assert_eq!(links(&format!("hold:{bank}")), json!([bare("BILL-1", "Pay out")]), "a hold: its card");
     assert_eq!(links(&format!("run_for_me:{libpq}")), json!([bare(&b.identifier(&libpq), "Postgres driver")]), "run for me: its card");
     assert_eq!(links(&format!("review:{review}")), json!([bare(&b.identifier(&review), "New install guide")]), "a review: its card");
-    assert_eq!(links(&format!("deploy:{deploy}")), json!([bare(&b.identifier(&deploy), "Release notes")]), "a deploy: its card");
+    assert!(!got.iter().any(|w| w.id == format!("deploy:{deploy}") || w.kind == "deploy"), "HT-93: a card in Deploy has no entry");
 
     // `card` stays as it was: an item's first card, a card entry's own card
     assert_eq!(entry(&got, &question)["card"], json!({"id": "SITE-2", "title": "The header shows no logo"}));

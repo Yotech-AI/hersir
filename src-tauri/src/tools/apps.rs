@@ -250,7 +250,7 @@ fn board(cx: &Cx, project: Option<&Project>) -> Result<Shown, String> {
 }
 
 /// One card on the board, with what a card on the board shows. `running`: an agent works on it now; `needs_you`: it waits
-/// for you (on hold, or waiting for you in Review or Deploy).
+/// for you (on hold, or waiting for your review in Review: HT-93, not in Deploy).
 fn board_card(t: &Task, running: bool, needs_you: bool) -> Value {
     json!({
         "identifier": t.identifier, "title": cut_at(&t.title, tasks::TITLE_MAX), "project": t.project_name, "assignee": t.assignee_name,
