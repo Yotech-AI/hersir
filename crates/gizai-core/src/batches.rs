@@ -454,6 +454,11 @@ pub fn mark_merged(db: &Db, task_id: &str) -> Result<bool> {
     db.write(None, |w| merged_in(w, task_id))
 }
 
+/// Whether the card `task_id` of a batch is merged into the batch's feature branch now.
+pub fn is_merged(db: &Db, task_id: &str) -> Result<bool> {
+    db.read(|c| Ok(c.query_row("SELECT count(*) FROM batch_cards WHERE task_id = ?1 AND merged_at IS NOT NULL", [task_id], |r| r.get::<_, i64>(0))? > 0))
+}
+
 /// Serializes `make_qa_card`, beside the write's own lock: its checks and its card are one write anyway.
 static MAKING_QA: Mutex<()> = Mutex::new(());
 
