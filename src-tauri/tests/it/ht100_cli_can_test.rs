@@ -87,6 +87,38 @@ fn chat_clis_answer_what_each_kind_can_do_and_why_one_cant_run_the_chat() {
     assert_eq!(keys(&serde_json::to_value(by("Claude Code")).unwrap()["can"]).len(), 9);
 }
 
+/// The card's refusals that asked for a Claude Code CLI now ask the kind's abilities (`clis::chat_problem`): the Chief's
+/// heartbeat and a look at an agent's question, for an agent on Codex or on an Other CLI.
+#[test]
+fn the_heartbeat_and_a_look_at_a_question_refuse_a_cli_whose_kind_cant_run_the_chat() {
+    let tmp = tempfile::tempdir().unwrap();
+    let st = gizai_lib::test_state(tmp.path());
+    let saved = gizai_lib::clis::save(&st, with_four(&st)).unwrap();
+    let id = |name: &str| saved.iter().find(|s| s.cli.name == name).unwrap().cli.id.clone();
+    let task = gizai_lib::test_task(&st, "", "backend");
+    let agent = gizai_core::tasks::get(&st.db, &task).unwrap().assignee_id.unwrap();
+    let on = |cli: &str| {
+        let name = gizai_core::team::agent(&st.db, &agent).unwrap().name;
+        gizai_core::team::update_agent(&st.db, &st.you_id, &agent, gizai_core::model::AgentInput { name, role_key: "backend".into(),
+            adapter: cli.into(), ..Default::default() }).unwrap();
+        gizai_core::team::agent(&st.db, &agent).unwrap()
+    };
+    for name in ["Codex", "Aider"] {
+        let m = on(&id(name));
+        let e = gizai_lib::chat::question_ready(&st, &m).unwrap_err();
+        assert_eq!(e, format!("{} runs on {name}: looking at a question needs a CLI that runs the chat, and {NO_CHAT}", m.name));
+        let e = match gizai_lib::chat::start_heartbeat(&st, m.clone(), "Look at the board.".into(), vec![], vec![]) {
+            Ok(_) => panic!("a heartbeat started on {name}"),
+            Err(e) => e,
+        };
+        assert_eq!(e, format!("{} runs on {name}: its heartbeat needs a CLI that runs the chat, and {NO_CHAT}", m.name));
+    }
+    // a Claude Code account's kind can: what stops it here is its program, which isn't there
+    let m = on(&id("Claude Work"));
+    let e = gizai_lib::chat::question_ready(&st, &m).unwrap_err();
+    assert!(!e.contains(NO_CHAT) && !e.contains("needs a CLI that runs the chat"), "{e}");
+}
+
 #[test]
 fn gizai_core_and_the_kinds_table_agree_on_which_kinds_run_the_chat() {
     for row in &kinds::ROWS {
