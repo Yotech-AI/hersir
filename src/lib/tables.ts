@@ -43,6 +43,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   memory_notes: ["docs", "actors", "runs", "chat_messages"],
   memory_recent: ["docs", "actors", "runs", "tasks"],
   agent_notes: ["docs", "actors", "team", "teams", "tasks", "runs", "chat_messages"],
+  // HT-91: how full Memory is (the sidebar's Memory row, the Memory page's bar); the Chief's notes change with its answers
+  memory_size: ["docs", "runs", "chat_messages"],
   list_chat_threads: CHATS,
   get_chat_thread: CHATS,
   main_chat: CHATS,

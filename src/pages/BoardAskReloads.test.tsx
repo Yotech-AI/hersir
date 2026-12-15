@@ -204,6 +204,8 @@ function answer() {
     claude_models: () => [],
     set_chief_runs_on: () => null,
     list_users: () => [{ id: YOU, name: "You", kind: "human" }],
+    // HT-91: the sidebar foot's Memory row
+    memory_size: () => ({ chars: 3114, limit: 10000 }),
     list_chat_threads: () => [],
     live_runs: () => [],
     status_bar: () => [],
@@ -328,10 +330,11 @@ describe("with a Chief, writes the box's line doesn't show read none of chat_cli
     expect(container.textContent).toContain("Card 1 renamed");
   });
 
-  it("a contact's or a doc's write: no backend call at all, as without a Chief", async () => {
+  // HT-91: a doc's write reads the sidebar foot's Memory count (memory_size), with a Chief or without (WriteReloads.test.tsx)
+  it("a contact's write: no backend call at all; a doc's write only the foot's Memory count, as without a Chief", async () => {
     await mount(<Board />);
     expect(await callsAfterWrite("contacts")).toEqual([]);
-    expect(await callsAfterWrite("docs")).toEqual([]);
+    expect(await callsAfterWrite("docs")).toEqual(["memory_size"]);
   });
 
   it("many writes in a row still leave one chat_clis and one main_chat from the board's opening", async () => {

@@ -62,9 +62,9 @@ The agent form keeps only the basics (HT-49):
 
 - A board agent's form has Name, Role, Runs on, Model, Effort, Cards at once and Instructions.
 - The Chief's form and a Coordinator's have Runs on, Model, Effort and Instructions. The Chief's also has its one switch for tools from outside Hersir ([Auto](chief.md#auto)).
-- What an agent may run, its MCP servers and extra folders come from your CLI's own settings. Memory follows Settings → Runs → Use memory, for every agent.
+- What an agent may run, its MCP servers and extra folders come from your CLI's own settings. Agents get no Memory notes: what they need is in the repository's AGENTS.md ([Memory](memory.md)).
 - The Chief is the agent with the role lead. Coordinators watch their boards, and the Chief's heartbeat, are in Settings → Runs ([The board check](chief.md#the-board-check)).
-- What was saved before stays: a memory folder two agents shared is still shared, and a new agent gets its own. A saved monthly budget and saved folders are no longer used.
+- What was saved before stays: a saved monthly budget and saved folders are no longer used.
 
 A start that can't work (Claude Code missing or not logged in, a wrong model, no repository) holds the card "blocked" without counting as a failed run. That agent takes no new cards until you start or edit it, or Hersir restarts.
 

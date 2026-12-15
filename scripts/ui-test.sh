@@ -74,22 +74,27 @@
 #     closed and N opens nothing (HT-14); Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
 # 12. memory (GA-68), against prep_memory's notes, in Chief/ with two older ones in Chief/Archive/ (HT-90: Memory is the
-#     Chief's): HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked. The
-#     top bar has no Folder and the tree one top folder, Chief, with the archive in it. Chief/Use SQLite reads with its
-#     wikilinks (one to a heading, by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a
-#     card chip; the panel has its outgoing links, outline, properties and tags. Resting on a link previews the note (or
-#     offers to make it), which closes when the mouse leaves the link and stays while it moves into the preview; clicking
-#     it opens Deploy steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with
-#     path:, marked; a tag filters the tree; Ctrl+K finds a note. In the tree a rename, and a drag into Chief/Archive and out
-#     of it again; an archived note has no Rename, the archive no New note. The missing link makes the note from a template
-#     (New note's Folder only Chief, its hint how full Memory is), and then finds it; in its editor [[ lists notes and
-#     [[Note# their headings, and Ctrl+click on a link opens its note; KADE-1 opens the card. Recently changed lists every
-#     note, says how full Memory is (as memory_size answers) and that the Chief wrote its Notes in a run on KADE-1; search
-#     finds archived notes (path:"Chief/Archive" only those) and an archived note reads with its link; the old routes
-#     #/memory/agent/<id> and #/memory/shared show every note too. Then on the demo data (no Chief, no notes), on the old
-#     route memory/shared: no Folder, the page says what Memory is (the Chief's, at most 10,000 characters), the tree has
-#     only Chief, New note's Folder only Chief with 0 of 10,000 characters, and from the board the foot's Memory opens
-#     #/memory in the window, no Settings window.
+#     Chief's): HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked.
+#     HT-91: Memory's row there shows the characters the Chief's notes use (as memory_size answers, the limit in its
+#     tooltip), and a bar above the tree says "<n> of 10,000 characters", filled that far in the accent colour. The top bar
+#     has no Folder and the tree one top folder, Chief, with the archive in it. Chief/Use SQLite reads with its wikilinks
+#     (one to a heading, by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a card chip;
+#     the panel has its outgoing links, outline, properties and tags. Resting on a link previews the note (or offers to
+#     make it), which closes when the mouse leaves the link and stays while it moves into the preview; clicking it opens
+#     Deploy steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with path:,
+#     marked; a tag filters the tree; Ctrl+K finds a note. In the tree a rename, and a drag into Chief/Archive and out of it
+#     again; an archived note has no Rename, the archive no New note. The missing link makes the note (New note has only
+#     Title and Folder, no Type or template; its Folder only Chief, its hint how full Memory is), a note of type note, and
+#     then finds it; in its editor [[ lists notes and [[Note# their headings, and Ctrl+click on a link opens its note;
+#     KADE-1 opens the card. Recently changed lists every note and that the Chief wrote its Notes in a run on KADE-1; the
+#     foot's count and the bar have grown with the new note. Search finds archived notes (path:"Chief/Archive" only those)
+#     and an archived note reads with its link; it opens read only though Edit was chosen last (Edit off, no Save, "Read
+#     only · version N", its title and properties not to change, both New note buttons off), and back in Chief/ they are on.
+#     The old addresses #/memory/agent/<id> and #/memory/shared, and their note and graph forms, open #/memory's notes.
+#     Then on the demo data (no Chief, no notes), on the old route memory/shared: no Folder, the foot's Memory says 0 and
+#     the bar "0 of 10,000 characters", the page says what Memory is (the Chief's, at most 10,000 characters), the tree
+#     has only Chief, New note has no Type and its Folder only Chief with 0 of 10,000 characters, and from the board the
+#     foot's Memory opens #/memory in the window, no Settings window.
 # 13. memory graph (GA-69), against prep_graph's 500 notes (HT-90: the Chief's in Chief/, the rest in Chief/Archive/), in
 #     four starts on the same data: (a) #/memory/graph loads and
 #     settles quickly, a dot's size follows its links, missing notes are dim dots; pointing at a dot lights it and its lines
@@ -97,10 +102,10 @@
 #     the wheel zooms around the pointer, labels fade in, panning, the zoom buttons and keys, the arrow keys' connections
 #     list, and no teal or magenta pixel in dark or light; (b) the settings panel's Filters, Groups (one, Chief), Display and
 #     Forces, kept when the page opens again, Animate and Restore; (c) the local graph (depth, incoming, outgoing, its
-#     connections, following the open note), an agent's old page shows every note and the Filters keep its old folder in
-#     Chief/Archive/ with what its notes name, and reduced motion gives a still layout; (d) a click on a dim dot offers New
-#     note with its name (in Chief when the note linking it is archived), on a card, agent or tag dot opens the card, the
-#     agent or the tree filtered by the tag.
+#     connections, following the open note), an agent's old graph address opens #/memory's notes, no graph (HT-91), and on
+#     #/memory/graph every note shows and the Filters keep its old folder in Chief/Archive/ with what its notes name, and
+#     reduced motion gives a still layout; (d) a click on a dim dot offers New note with its name (in Chief when the note
+#     linking it is archived), on a card, agent or tag dot opens the card, the agent or the tree filtered by the tag.
 # 14. changes (GA-112), against prep_changes' repository and cards, in two starts: (a) a card in its worktree: Changes +/−
 #     in the tab, the list (9 files, 2 not committed, "Since main"), a click in the list puts its file at the top; the
 #     1,500-line src/big.ts shows git's 40 one-line changes and the list's +40 −40, removed lines their old numbers, folds
@@ -312,7 +317,7 @@ DATA=$PWD/.devdata/uitest ROUTE=settings/appearance MODE=appearance-set TIMEOUT=
 DATA=$PWD/.devdata/uitest ROUTE=settings/appearance MODE=appearance-kept scripts/smoke-cage.sh || fail=1
 fresh
 MEM=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_memory -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
-DATA=$PWD/.devdata/uitest ROUTE="memory/${MEM% *}" MODE="memory:${MEM#* }" scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE="memory/${MEM% *}" MODE="memory:${MEM#* }" TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 fresh
 DATA=$PWD/.devdata/uitest ROUTE=memory/shared MODE=memory-empty scripts/smoke-cage.sh || fail=1
 fresh

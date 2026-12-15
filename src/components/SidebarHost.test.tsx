@@ -36,6 +36,8 @@ vi.mock("../api", async (orig) => {
   return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"),
     // HT-52: the Coordinators' states, which Agents reads (lib/coordinators' useCoordinators); none here
     coordinators: as("coordinators"),
+    // HT-91: how full Memory is, at the foot's Memory row; not known here
+    memorySize: as("size"),
     remoteDisconnectAll: () => { state.calls.push("remoteDisconnectAll"); return Promise.resolve(); } };
 });
 vi.mock("../lib/useData", () => ({

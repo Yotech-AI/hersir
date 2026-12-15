@@ -1,4 +1,4 @@
-// GA-19 QA: Settings → Runs → Use memory, the app-wide switch. Rendered to HTML on the server with its state handed in
+// GA-19 QA: Settings → Runs → Use memory, the app-wide switch (HT-91: for the Chief's chat). Rendered to HTML on the server with its state handed in
 // (React's useState takes the next value of `queue`); a flip is tried on the element tree with the api mocked.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -42,22 +42,29 @@ function checkbox(on: boolean | null): { checked: boolean; disabled: boolean; on
 beforeEach(() => { queue.length = 0; sets.length = 0; said.length = 0; api.setMemoryEnabled.mockReset(); });
 
 describe("Settings → Runs → Use memory", () => {
+  // HT-91: Memory is the Chief's (HT-90), so the hint is about the Chief's chat, not every agent's runs
   it("is on, with what it gives, when memory is on", () => {
     const html = render(true);
     expect(html).toContain('<input type="checkbox" checked=""/>Use memory');
-    // GA-393: one line. HT-49: agents have no switch of their own any more
-    expect(html).toContain("On for every agent: runs and the Chief&#x27;s chat get their notes.");
+    expect(html).toContain('<span class="hint">The Chief&#x27;s chat gets its notes from Memory.</span>');
     expect(html).not.toContain("An agent&#x27;s form can turn it off.");
   });
   it("says what off means when it is off", () => {
     const html = render(false);
     expect(html).toContain('<input type="checkbox"/>Use memory');
-    expect(html).toContain("Off for every agent: no notes in runs and chat, and nothing learned is kept.");
+    expect(html).toContain('<span class="hint">Off: the Chief&#x27;s chat gets no notes.</span>');
   });
-  // GA-393: the line for off no longer names the Chief's memory tools; neither names the Team Lead
-  it("names the Chief, not the Team Lead (GA-254)", () => {
-    expect(render(true)).toContain("the Chief&#x27;s chat get their notes.");
-    for (const on of [true, false]) expect(render(on)).not.toContain("Team Lead");
+  it("says what it does while it loads, as on is the default", () => {
+    expect(render(null)).toContain('<span class="hint">The Chief&#x27;s chat gets its notes from Memory.</span>');
+  });
+  // GA-393: one line each. HT-91: neither names every agent, runs or what is learned any more; neither names the Team Lead
+  it("names the Chief, not the Team Lead (GA-254), nor every agent (HT-91)", () => {
+    for (const on of [true, false]) {
+      const hint = render(on).match(/<span class="hint">(.*?)<\/span>/)?.[1] ?? "";
+      expect(hint.toLowerCase(), String(on)).toContain("the chief&#x27;s chat");
+      expect(hint.replace(/&#x27;/g, "'").length, String(on)).toBeLessThanOrEqual(80);
+      expect(hint, String(on)).not.toMatch(/Team Lead|every agent|runs|learned/);
+    }
   });
   it("can't be switched before it has loaded", () => {
     expect(checkbox(null).disabled).toBe(true);
