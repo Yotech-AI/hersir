@@ -3,9 +3,11 @@
 //! sign in and whether Hersir can see that you did, where its models come from, how it names Hersir's tools, and how a turn of
 //! the chat starts on it. Each kind's part is a module of its own; a new kind is a module and a row here.
 //!
-//! The rows are the kinds as they are today: Claude Code, Codex (`codex exec`, card runs only) and Other (plain text, card runs
-//! only). gizai-core keeps which kinds run the chat as well (`gizai_core::clis::chat_problem`), as it doesn't depend on this
+//! The rows are the kinds as they are today: Claude Code, Codex (`codex exec`, card runs only), Other (plain text, card runs
+//! only) and HT-101's Other that speaks ACP (`acp`: the chat, the board checks and cards, on ACP's wire). gizai-core keeps
+//! which kinds run the chat as well (`gizai_core::clis::chat_problem`), as it doesn't depend on this
 //! crate: the two say the same.
+pub mod acp;
 pub mod claude_code;
 pub mod codex;
 pub mod other;
@@ -47,7 +49,7 @@ pub type ChatStart = fn(&CliSpec, Option<Typed>, &Turn, &ChatRun) -> Result<(Exe
 /// One kind of coding CLI.
 pub struct Row {
     pub kind: Kind,
-    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other.
+    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp.
     pub key: &'static str,
     /// What it can do as Hersir drives it; the screens read it (`CliStatus::can`, `ChatCli::can`).
     pub can: Abilities,
@@ -70,7 +72,7 @@ pub struct Row {
 }
 
 /// Every kind, in the order Settings lists them.
-pub static ROWS: [Row; 3] = [claude_code::ROW, codex::ROW, other::ROW];
+pub static ROWS: [Row; 4] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW];
 
 /// The row of `kind`.
 pub fn row(kind: Kind) -> &'static Row {
@@ -78,6 +80,7 @@ pub fn row(kind: Kind) -> &'static Row {
         Kind::ClaudeCode => &ROWS[0],
         Kind::Codex => &ROWS[1],
         Kind::Other => &ROWS[2],
+        Kind::Acp => &ROWS[3],
     }
 }
 
