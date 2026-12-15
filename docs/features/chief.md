@@ -48,7 +48,7 @@ Each project has its own Coordinator, which runs that project's board. The Chief
 - it moves cards, comments on them, archives and restores them ([below](#archiving-cards-in-done)), and keeps the project's docs and decisions;
 - it starts and continues the agents' runs, answers an agent's question when it is a fact it can check, and merges a pull request that QA passed, in a project where you allow it ([The Chief may merge](testing.md#the-chief-may-merge));
 - it reads the files you added, and attaches one to a card or the project;
-- it keeps the project's notes in [memory](memory.md), under `Projects/`.
+- it records a decision and its reasons on the project's Docs page (`record_decision`), and plans a card when the repository's AGENTS.md needs a line; it has no [memory](memory.md) of its own.
 
 A Coordinator works only on its own project: what the team or another project needs goes back to the Chief, in its answer. What it asks you waits under [Waiting for you](#what-waits-for-you), with its project. Its answer comes into your chat by itself, with the cards it made under it.
 
@@ -245,13 +245,13 @@ Settings → Runs has the board watch (HT-49):
 An agent that ends its run asking for a decision (`needs_decision`) asks its project's Coordinator before you. Settings → Runs → Ask the Chief first switches this; it is on by default. A card whose project has no Coordinator asks the Chief, and a card of an archived project asks you.
 
 - The card stays on hold but doesn't wait for you yet: "With HT Coordinator" on the card, and the badge Coordinator on the board and in the list ("With the Chief" and Chief when the Chief has it).
-- A short run of the Coordinator, in its own conversation, reads the question, and looks in memory, the card, the project's docs and its copy of the project's code.
-- When that settles a fact, it answers with a comment on the card. The agent's session continues with that answer as its Continue note, and the answer is kept in memory, linked to the card.
+- A short run of the Coordinator, in its own conversation, reads the question, and looks at the card, the project's docs and its copy of the project's code.
+- When that settles a fact, it answers with a comment on the card. The agent's session continues with that answer as its Continue note. The answer stays on the card and isn't kept in memory: a lasting rule in it goes to the repository's AGENTS.md through a card, or to a decision record.
 - Or it asks you: a comment "Needs `<you>`: why, the options, my advice", and the card waits for you in the chat with "HT Coordinator escalated to you: why" ("Chief escalated to you: why" when the Chief asked).
 
 Money, scope, deadlines, client messages, security, deleting and anything it can't find always come to you. So does any error, timeout or run without an answer. At most one try per question and two per card, and the question right after the Coordinator's answer comes to you.
 
-Run this for me requests and failed pushes skip the Coordinator. When you answer a question it escalated, the Coordinator keeps your answer in memory as the agent starts again. The Runs tab shows who answered and what its look cost, on its budget: "HT Coordinator's look".
+Run this for me requests and failed pushes skip the Coordinator. When you answer a question it escalated, your answer stays on the card. The Runs tab shows who answered and what its look cost, on its budget: "HT Coordinator's look".
 
 More: [docs/memory.md](../memory.md#agents-ask-the-chief-first-ga-70).
 
