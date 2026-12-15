@@ -2,7 +2,8 @@
 //! request goes to the Coordinator's own thread as a message from the Chief (`coordinator::send_from_main`), where it starts a
 //! turn or waits in the queue, and the call returns at once. The Coordinator's answer comes into the main chat by itself when
 //! that turn ends, with the blocks its turn made (`chat::hand_back`). Only the Chief's chat turns are offered it
-//! (`GizaiTools::list`); a Coordinator, a board check, a question's run and Claude Desktop are refused it (`refused`).
+//! (`GizaiTools::list`), and HT-72 the turns of the Chief's heartbeat (`super::heartbeat`); a Coordinator, a Coordinator's board
+//! check, a question's run and Claude Desktop are refused it (`refused`).
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -37,10 +38,18 @@ pub fn handed_line(key: &str) -> String {
 pub const NOT_HERE: &str = "hand_to_coordinator works only in the Chief's chat in Hersir: there the Coordinator's answer comes in by itself.";
 
 /// Whether the call `cx` may hand work on: one from the Chief's chat turn in the main chat (or one Hersir makes itself, which
-/// names no chat: the main chat then). Else why not (`NOT_HERE`).
+/// names no chat: the main chat then). HT-72: also one from a turn of the Chief's heartbeat (`super::heartbeat`): the
+/// Coordinator's answer comes into the main chat. Else why not (`NOT_HERE`).
 fn main_chat_of(cx: &Cx) -> Result<Option<String>, String> {
-    if cx.check.is_some() || cx.desktop == super::Desktop::Itself {
+    if cx.desktop == super::Desktop::Itself {
         return Err(NOT_HERE.into());
+    }
+    if cx.check.is_some() {
+        // A Coordinator's board check is refused before this (`coordinated::CHIEFS`)
+        if cx.thread.is_some() || !super::heartbeat(cx.st, cx.check, None) {
+            return Err(NOT_HERE.into());
+        }
+        return gizai_core::chat::main_thread_id(cx.db()).map_err(|e| e.to_string());
     }
     let main = gizai_core::chat::main_thread_id(cx.db()).map_err(|e| e.to_string())?;
     match cx.thread {
