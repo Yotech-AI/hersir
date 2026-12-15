@@ -1359,10 +1359,18 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     }
     // With a link (GitHub, Bitbucket or another git URL), a card starts from the main branch just fetched from it, and
     // a card that already has a branch hears how far that main has moved on.
-    let start = {
-        let (p, dir) = (project.clone(), PathBuf::from(&repo));
-        tokio::task::spawn_blocking(move || crate::git::start_point(&p, &dir, Some(crate::git::START_FETCH_LIMIT)))
-            .await.map_err(|e| StartError::Other(e.to_string()))?.map_err(|e| StartError::Card(e.to_string()))?
+    // HT-111: a card of a batch, and the batch's QA card, start from the batch's feature branch just fetched
+    // (`batches::project_for`); the QA card also gets the project's main branch just fetched, which it merges in.
+    let in_batch = crate::batches::project_for(st, task_id, &project);
+    let batch_qa = in_batch.default_branch != project.default_branch
+        && gizai_core::batches::of_task(&st.db, task_id).ok().flatten().is_some_and(|(_, r)| r == gizai_core::batches::Role::Qa);
+    let (start, main) = {
+        let (p, main_p, dir) = (in_batch.clone(), project.clone(), PathBuf::from(&repo));
+        tokio::task::spawn_blocking(move || -> Result<(String, Option<String>), gizai_agents::AgentError> {
+            let start = crate::git::start_point(&p, &dir, Some(crate::git::START_FETCH_LIMIT))?;
+            let main = if batch_qa { Some(crate::git::start_point(&main_p, &dir, Some(crate::git::START_FETCH_LIMIT))?) } else { None };
+            Ok((start, main))
+        }).await.map_err(|e| StartError::Other(e.to_string()))?.map_err(|e| StartError::Card(e.to_string()))?
     };
     if project.repo_url.is_some() {
         crate::code::fetched(st, &project.key);
@@ -1558,12 +1566,15 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     }
     // Docs: a builder's run in a project whose Docs page keeps a changelog is asked for the card's line
     let changelog = project.dev_docs && !project.docs_off.iter().any(|s| s == "changelog") && !["lead", "coordinator", "qa", "devops"].contains(&role.as_str());
-    let base_prompt = prompt::with_rules(&prompt::with_changelog(&prompt::with_screenshots(&match &resume {
+    // HT-111: a card of a batch, and the batch's QA card, hear how the batch works at the end of "How this run works"
+    let batch = crate::batches::run_lines(st, task_id, &crate::batches::shown_ref(&start),
+                                          &crate::batches::shown_ref(main.as_deref().unwrap_or(&project.default_branch)));
+    let base_prompt = prompt::with_batch(&prompt::with_rules(&prompt::with_changelog(&prompt::with_screenshots(&match &resume {
         Some(Resume { nudge: true, .. }) => prompt::nudge_prompt(Some(limits)),
         Some(Resume { answer: Some(a), .. }) => prompt::answered_prompt_with(a, note.as_ref(), Some(limits)),
         Some(r) => prompt::continue_prompt_with(&r.reason, note.as_ref(), Some(limits)),
         None => prompt::build_from(&ctx, &instructions, fetched_from(&project)),
-    }, shots.as_ref().map(|s| &s.section)), changelog), &rules);
+    }, shots.as_ref().map(|s| &s.section)), changelog), &rules), batch.as_ref());
     // A worktree's commits go to the repository's git folder, outside the worktree. GA-263: Codex's sandbox may write only
     // the parts of it that a commit writes (`worktree::commit_dirs`), never its config or hooks. With rerere on in your
     // git config, every commit would make the git folder's rr-cache, which the sandbox refuses: there the run's own git
@@ -2024,6 +2035,10 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     // Only a run that finished has a verdict for the gates (HT-19: or one that timed out on your answer), and only then do its
     // commands to run count.
     let (gated, asks) = if status == "succeeded" || asked { (verdict.as_ref(), run_for_me.as_slice()) } else { (None, &[][..]) };
+    // HT-111: what a batch does after this run: a builder's done answer on one of its cards, or QA's fail on its QA card; only
+    // after a run whose verdict the gates applied (pushed, started, not stopped)
+    let batch_step: Option<(String, String, Vec<String>)> = (unpushed.is_none() && !unstarted && !cancelled).then_some(()).and(gated)
+        .filter(|v| matches!(v.outcome.as_str(), "ready_for_testing" | "qa_fail")).map(|v| (v.outcome.clone(), v.summary.clone(), v.issues.clone()));
     if let Some(reason) = &unpushed {
         // The push failed, or the run changed its git folder (GA-322): the card stays where it is, on hold with the
         // reason, whatever the run's answer (its summary is still posted), so it shows in the Inbox. Nothing retries: the
@@ -2071,6 +2086,14 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         }
     }
     st.runs.live.lock().unwrap().remove(run_id);
+    // HT-111: QA's fail on a batch's QA card sends the cards it names back to their builders before the agents take their next
+    // cards, so the QA card, which builds on them, doesn't start again meanwhile
+    let batch_role = batch_step.as_ref().and_then(|_| gizai_core::batches::of_task(&st.db, task_id).ok().flatten()).map(|(_, r)| r);
+    if let (Some((outcome, summary, issues)), Some(gizai_core::batches::Role::Qa)) = (&batch_step, batch_role)
+        && outcome == "qa_fail"
+    {
+        crate::batches::after_qa_fail(st, &agent, run_id, task_id, issues, summary);
+    }
     (st.notify)(Note::RowsChanged("tasks"));
     (st.notify)(Note::RowsChanged("comments"));
     (st.notify)(Note::RunsChanged);
@@ -2089,7 +2112,12 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     // In Review, now that the run has ended: after QA's pass Hersir opens the card's pull request itself, or gives the
     // branch's open one QA's new summary (GA-368), so agents need no GitHub login; the run's end waits for it. After any
     // other run a pull request the agent opened shows on the card at once, not at the next PR check.
-    if moved && tasks::get(&st.db, task_id).is_ok_and(|t| t.state_category == "review") {
+    if let (Some((outcome, _, _)), Some(role)) = (&batch_step, batch_role) {
+        // HT-111: a batch's card goes into the batch's feature branch, without QA (QA's fail on its QA card was handled above)
+        if outcome == "ready_for_testing" && role == gizai_core::batches::Role::Card {
+            crate::batches::after_builder(st, task_id).await;
+        }
+    } else if moved && tasks::get(&st.db, task_id).is_ok_and(|t| t.state_category == "review") {
         match &qa_passed {
             Some(summary) => {
                 crate::pulls::open_after_qa(st, task_id, summary).await;
@@ -2134,7 +2162,8 @@ async fn push_after_run(st: &AppState, run_id: &str, dir: &Path) -> Option<After
     let run = core_runs::get(&st.db, run_id).ok()?;
     let branch = run.branch.filter(|b| !b.trim().is_empty())?;
     let task = tasks::get(&st.db, run.task_id.as_deref()?).ok()?;
-    let project = projects::get(&st.db, task.project_id.as_deref()?).ok()?;
+    // HT-111: a batch's card started from the batch's feature branch, which the remote has
+    let project = crate::batches::project_for(st, &task.id, &projects::get(&st.db, task.project_id.as_deref()?).ok()?);
     let repo = PathBuf::from(project.repo_path.clone().filter(|p| !p.trim().is_empty())?);
     let link = gizai_core::repo_url::normalize(project.repo_url.as_deref()?).ok().flatten()?;
     let (st2, dir) = (st.clone(), dir.to_path_buf());

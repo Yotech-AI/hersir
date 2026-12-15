@@ -264,6 +264,11 @@ remote_commands! {
     read get_builds_on = commands::get_builds_on [st] (id: String);
     write add_builds_on = commands::add_builds_on [app st] (id: String, on: String) @ Task(id);
     write remove_builds_on = commands::remove_builds_on [app st] (id: String, on: String) @ Task(id);
+    // HT-111: feature batches (as they are: the feature branch and the merges into it are the host's, with its gh)
+    read list_batches = batches::list_batches [st] (project_id: Option<String>);
+    write create_batch = batches::create_batch [st] (project_id: String, name: String, card_ids: Vec<String>) @ Project(project_id);
+    write add_to_batch = batches::add_to_batch [app st] (batch_id: String, card_id: String) @ Task(card_id);
+    write remove_from_batch = batches::remove_from_batch [app st] (card_id: String) @ Task(card_id);
     read list_archived_tasks = commands::list_archived_tasks [st] (project_id: Option<String>);
     write archive_task = commands::archive_task [app st] (id: String) @ Task(id);
     write restore_task = commands::restore_task [app st] (id: String) @ Task(id);

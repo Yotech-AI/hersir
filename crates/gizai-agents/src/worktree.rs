@@ -1063,6 +1063,24 @@ pub fn push_branch_over(repo: &Path, to: &str, branch: &str, over: &PushOver) ->
         .map_err(|e| AgentError::Git(format!("Couldn't push {branch} to {to}: {}", e.problem(over))))
 }
 
+/// HT-111: makes the branch `branch` at `to` (a remote's name, or a URL) at the commit `rev` of this repository: a batch's
+/// feature branch, from the project's main branch as just fetched. Refused when `to` has that branch already (asked first, the
+/// way the push goes: `ls_remote`). Never forces and never asks for anything; gives up after two minutes.
+pub fn push_new_branch(repo: &Path, to: &str, rev: &str, branch: &str, over: &PushOver) -> Result<(), AgentError> {
+    if let Some(why) = option_refusal(to) {
+        return Err(AgentError::Git(format!("Couldn't push {branch}: {why}")));
+    }
+    let head = format!("refs/heads/{branch}");
+    if ls_remote(repo, to, std::slice::from_ref(&head), over, PUSH_LIMIT)?.iter().any(|(r, _)| *r == head) {
+        return Err(AgentError::Git(format!("{branch} is on {to} already")));
+    }
+    let sha = rev_parse(repo, &format!("{rev}^{{commit}}")).map_err(|_| AgentError::Git(format!("Couldn't push {branch}: {rev} isn't in {}", repo.display())))?;
+    let spec = format!("{sha}:{head}");
+    quiet(repo, &push_config(repo, to, over), &["push", "--quiet", "--end-of-options", to, &spec], PUSH_LIMIT)
+        .map(|_| ())
+        .map_err(|e| AgentError::Git(format!("Couldn't push {branch} to {to}: {}", e.problem(over))))
+}
+
 /// What `push_new_commits` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pushed {

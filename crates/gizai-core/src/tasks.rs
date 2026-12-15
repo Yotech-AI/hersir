@@ -15,7 +15,8 @@ const COLS: &str = "t.id, t.identifier, t.project_id, p.name, p.color, t.title, 
       WHERE r.task_id = t.id AND r.deleted_at IS NULL ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END,
     {with_lead},
     EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'), t.screenshots, {waits_for}, t.hold_kind,
-    {with_coordinator}
+    {with_coordinator},
+    coalesce((SELECT bc.batch_id FROM batch_cards bc WHERE bc.task_id = t.id), (SELECT b.id FROM batches b WHERE b.qa_task_id = t.id))
   FROM tasks t JOIN workflow_states s ON s.id = t.state_id
   LEFT JOIN projects p ON p.id = t.project_id
   LEFT JOIN actors a ON a.id = t.assignee_actor_id";
@@ -66,6 +67,7 @@ fn row(r: &Row) -> rusqlite::Result<Task> {
         by_hand: r.get::<_, i64>(31)? != 0,
         screenshots: r.get::<_, Option<i64>>(32)?.map(|on| on != 0),
         waits_for: waits_for(r.get(33)?),
+        batch_id: r.get(36)?,
     })
 }
 
@@ -423,7 +425,14 @@ pub fn create_with(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>
 pub fn create_picked(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>, builds_on: &[String],
                      runs_on: Option<crate::runs_on::RunsOn>) -> Result<String> {
     let title = check_title(&input.title)?;
-    db.write(Some(actor), |w| {
+    db.write(Some(actor), |w| create_in(w, actor, &title, &input, hold, builds_on, runs_on))
+}
+
+/// `create_picked` in an open write (HT-111: the batch's QA card is made in the same write as its branch and its batch's
+/// link to it, so no run starts on it before), with `title` checked (`check_title`).
+pub(crate) fn create_in(w: &Writer, actor: &str, title: &str, input: &TaskInput, hold: Option<NewHold>, builds_on: &[String],
+                        runs_on: Option<crate::runs_on::RunsOn>) -> Result<String> {
+    {
         let c = w.conn();
         let (key, client, team) = team_of_project(c, &input.project_id)?;
         let state_id = match &input.state_id {
@@ -468,7 +477,7 @@ pub fn create_picked(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHol
             crate::runs_on::stamp_in(w, &id, &identifier, line)?;
         }
         Ok(id)
-    })
+    }
 }
 
 pub fn update(db: &Db, actor: &str, id: &str, patch: TaskPatch) -> Result<()> {

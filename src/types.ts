@@ -118,6 +118,20 @@ export type Task = {
   /** Builds on (GA-228): the cards it builds on that aren't merged yet, by number. It waits for them: no agent takes it,
    *  and Run is refused, until they are in Deploy or Done. Empty: it waits for none. */
   waitsFor?: string[];
+  /** HT-111: the batch it is in, or whose QA card it is; null for a card in no batch. */
+  batchId?: string | null;
+};
+/** HT-111: a card of a batch, in the batch's order (`pos` from 1). `merged`: its pull request is merged into the batch's
+ *  feature branch. */
+export type BatchCard = {
+  id: string; identifier: string; title: string; column: string; category: string; pos: number; merged: boolean;
+  hold?: string | null;
+};
+/** HT-111: a batch of related cards: its feature branch (hersir/batch-<name>), its cards in order, and the QA card Hersir
+ *  makes once every card is merged into the feature branch. `mergedAt`: when its pull request into main was merged. */
+export type Batch = {
+  id: string; projectId: string; name: string; branch: string; qaTaskId?: string | null; qaTask?: string | null;
+  mergedAt?: number | null; createdAt: number; cards: BatchCard[];
 };
 /** A card a card builds on, or one that builds on it (GA-228). `merged`: in a Deploy or Done column (archived ones too). */
 export type BuildsOnCard = {

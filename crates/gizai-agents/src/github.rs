@@ -123,6 +123,12 @@ impl PullDetails {
         }
     }
 
+    /// HT-110: whether every check on it has ended: none is still queued or running (`checks` says Failed as soon as one
+    /// failed, while others may still run). False without checks.
+    pub fn checks_ended(&self) -> bool {
+        !self.status_check_rollup.is_empty() && self.status_check_rollup.iter().all(|c| c.standing() != CheckState::Running)
+    }
+
     /// HT-83: whether it has conflicts with its base: true when `mergeable` is CONFLICTING or `mergeStateStatus` is DIRTY,
     /// false when GitHub says MERGEABLE; None while GitHub is still working it out (UNKNOWN), when gh didn't say, or once
     /// it is merged or closed.
@@ -190,6 +196,11 @@ impl CheckItem {
             "" => name.clone(),
             w => format!("{w} / {name}"),
         }
+    }
+
+    /// HT-110: a check run that ended cancelled, like a job no runner picked up (`standing` counts it as failed).
+    pub fn cancelled(&self) -> bool {
+        self.kind != "StatusContext" && self.status == "COMPLETED" && self.conclusion == "CANCELLED"
     }
 
     pub fn standing(&self) -> CheckState {

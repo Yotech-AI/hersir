@@ -62,6 +62,15 @@ fn touches(cx: &Cx, name: &str, a: &Args) -> Result<Vec<Touch>, String> {
         "create_task" | "update_project" | "create_doc" | "record_decision" | "update_checkout" => project("project")?,
         "update_task" | "move_task" | "comment_on_task" | "continue_agent_run" | "start_agent_run" | "stop_agent_run" | "merge_pull_request" =>
             task("task")?,
+        // HT-111: a batch is one project's: the project and every card it names; add_to_batch finds the batch in the card's project
+        "add_to_batch" | "remove_from_batch" => task("task")?,
+        "create_batch" => {
+            let mut out = project("project")?;
+            for r in a.list("cards").unwrap_or_default() {
+                out.push(of_task(&resolve::task(cx, &r)?));
+            }
+            out
+        }
         "archive_tasks" => {
             let targets = write::archive_targets(cx, a)?;
             let mut out: Vec<Touch> = targets.cards.iter().map(of_task).collect();

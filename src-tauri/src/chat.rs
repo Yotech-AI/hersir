@@ -2814,17 +2814,24 @@ fn check_system_prompt(st: &AppState, agent: &Member, project: &gizai_core::mode
          Ask {you} (ask_you, with your recommendation) only when QA says a conflict needs a product choice. \
          A card in Review held blocked: GitHub refused its merge for another reason, in the words of the hold's reason. It needs {you}: ask them \
          (ask_you) with your recommendation, unless you already did, and leave that hold to them. \
+         Not so for a card of a batch held merge_conflict or blocked in Review (the hold's reason names the batch's feature branch): Hersir \
+         couldn't merge it into that branch. Send it back to its builder at once, without asking {you}: assign it to the agent that built it \
+         (update_task), take the hold off (update_task with clear_hold) and move it to In progress (move_task); Hersir merges it again when \
+         its builder is done. \
          A held card with run_for_me waits for {you} to run those commands: Hersir shows them with Done, continue, so leave it and don't ask about it.\n\
          - waiting: an agent with a free slot: start it on the card (start_agent_run). No agent is on its column: assign the agent the card \
          clearly calls for (update_task), otherwise ask. A paused agent, a used budget, a paused pull or a full \"Runs at once\": ask. \
          builds_on_blocked (a card it builds on is on hold or cancelled): don't start it, it starts by itself once that card is merged. A held \
-         card it waits for is a finding of its own; for a cancelled one, ask {you} whether to take it off the card's builds_on (update_task).\n\
+         card it waits for is a finding of its own; for a cancelled one, ask {you} whether to take it off the card's builds_on (update_task). \
+         batch_qa_failed (QA failed a batch's QA card): Hersir already sent the cards it names back to their builders. See that each is in In \
+         progress with its builder on it, and start the builder (start_agent_run) when it has a free slot. Leave the QA card in Testing: QA \
+         runs again once those cards are merged into the batch's feature branch.\n\
          - stopped: a run that hit the time or tool-call limit gets one Continue (continue_agent_run), not another when that run was already a \
          Continue (trigger nudge). A run a person stopped: leave it. A failed run: a passing problem (rate limit, network) gets one more \
          start_agent_run; otherwise ask. A run that stopped because Hersir quit: continue_agent_run.\n\
          - review (a card in Review that QA passed, in a project that lets the Chief merge): merge its pull request with merge_pull_request and say \
          so in your summary. When it refuses, never work around it (no other tool merges or moves the card): say in your summary what waits and \
-         why. Checks still running wait for a later check, which offers the card again. Failed checks or a merge GitHub blocks need {you}: \
+         why. While its checks run Hersir doesn't offer it: it offers it again, once, when they have ended. Failed checks or a merge GitHub blocks need {you}: \
          ask them (ask_you). A conflict puts the card on hold merge_conflict: send it back to QA as that hold's rule says.\n\n\
          Never change an agent's settings, a budget or Settings, never move a card to Review, Deploy or Done (a merge moves a card on by \
          itself), never archive or restore cards, and never start more runs than the free slots allow: ask {you} instead. To ask, use ask_you: \

@@ -101,6 +101,7 @@ mod ht100_cli_can_test;
 mod ht101_acp_flow_test;
 mod ht113_team_rules_flow_test;
 mod lead_files_test;
+mod ht111_batch_flow_test;
 mod lead_merge_test;
 mod limits_flow_test;
 mod login_path_other_systems_test;
