@@ -439,3 +439,66 @@ async fn chat_item_gives_one_ask_waiting_or_not_with_answer_closed_and_recommend
     // an unknown id is refused
     assert!(t.device("chat_item", json!({"id": "nope"})).await.is_err());
 }
+
+// ---- the instructions, at the start ----
+
+/// The card's lines about asks, now and before, word for word.
+const COORDINATOR_NOW: &str = "- End every answer with a few lines for the user: what you did, with card identifiers. The cards, pull requests and your \
+                               asks show beside it as blocks, so don't repeat their details.\n- Ask what you need from the user with ask_you: one ask \
+                               per decision, with a few ready answers and your recommendation marked (recommended). Don't write questions, or lists \
+                               of what waits for the user, in your text. When an ask of yours no longer matters, close it with close_ask and say why.\n";
+const COORDINATOR_BEFORE: &str = "- End every answer with a few lines for the user: what you did, with card identifiers, and what waits for them. The cards \
+                                  and pull requests show beside it as blocks, so don't repeat their details.\n";
+const CHIEF_NOW: &str = "- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your recommendation \
+                         marked (recommended), not as a question in your text. When an ask of yours no longer matters, close it with close_ask and say \
+                         why. Releases and deploys stay the user's.\n";
+const CHIEF_BEFORE: &str = "- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n";
+
+fn instructions(st: &AppState, agent: &str) -> Option<String> {
+    team::agent(&st.db, agent).unwrap().instructions_md
+}
+
+fn save(st: &AppState, agent: &str, text: &str) {
+    st.db.write(Some(&st.you_id), |w| {
+        w.conn().execute("UPDATE agent_configs SET instructions_md=?2 WHERE actor_id=?1", rusqlite::params![agent, text])?;
+        Ok(())
+    }).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and_an_edited_text_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let lead = gizai_core::seed::role_template("lead");
+    let coord = gizai_core::seed::role_template("coordinator");
+    assert!(lead.contains(CHIEF_NOW) && coord.contains(COORDINATOR_NOW), "the templates have the card's lines");
+    let (old_lead, old_coord) = (lead.replacen(CHIEF_NOW, CHIEF_BEFORE, 1), coord.replacen(COORDINATOR_NOW, COORDINATOR_BEFORE, 1));
+    let edited = old_coord.replace("Read the project's code", "Read all of the project's code");
+    // a Hersir from before HT-81: its Chief, HT's Coordinator and GA's, with the old texts; the step hasn't run on it
+    let (chief, ht, ga) = {
+        let st = gizai_lib::test_state(dir.path());
+        let team_id = team::list(&st.db).unwrap()[0].id.clone();
+        let chief = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Chief".into(), role_key: "lead".into(),
+            chat_enabled: Some(true), ..Default::default() }).unwrap();
+        let mk = |name: &str, key: &str| {
+            let p = gizai_core::projects::create(&st.db, &st.you_id, ProjectInput { name: name.into(), key: key.into(), ..Default::default() }).unwrap();
+            coordinator::ensure(&st.db, &st.you_id, &p).unwrap();
+            coordinator::of(&st.db, &p).unwrap().unwrap().actor_id
+        };
+        let (ht, ga) = (mk("Hersir trimmed", "HT"), mk("Gizai", "GA"));
+        save(&st, &chief, &old_lead);
+        save(&st, &ht, &old_coord);
+        save(&st, &ga, &edited);
+        st.db.write(None, |w| { w.conn().execute("DELETE FROM settings WHERE key = 'asks_in_instructions'", [])?; Ok(()) }).unwrap();
+        (chief, ht, ga)
+    };
+    // the update starts
+    let st = gizai_lib::test_state(dir.path());
+    assert_eq!(instructions(&st, &chief), Some(lead.clone()));
+    assert_eq!(instructions(&st, &ht), Some(coord.clone()));
+    assert_eq!(instructions(&st, &ga), Some(edited.clone()), "an edited text stays");
+    // once: the old text saved again stays at the next start
+    save(&st, &chief, &old_lead);
+    drop(st);
+    let st = gizai_lib::test_state(dir.path());
+    assert_eq!(instructions(&st, &chief), Some(old_lead));
+}
