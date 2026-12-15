@@ -7,12 +7,22 @@ use super::{Args, Cx, err, ymd};
 
 /// The caller as memory sees it. The agent with Chat on is the Chief, whatever its role says.
 pub(super) fn who(cx: &Cx) -> Result<Who, String> {
-    let who = Who::of(cx.db(), cx.actor).map_err(err)?;
-    let chat = gizai_core::team::chat_agent(cx.db()).ok().flatten().is_some_and(|a| a.actor_id == cx.actor);
+    who_in(cx.db(), cx.actor)
+}
+
+fn who_in(db: &gizai_core::db::Db, actor: &str) -> Result<Who, String> {
+    let who = Who::of(db, actor).map_err(err)?;
+    let chat = gizai_core::team::chat_agent(db).ok().flatten().is_some_and(|a| a.actor_id == actor);
     Ok(match who {
         Who::Agent(id) | Who::Shares(id, _) if chat => Who::Lead(id),
         other => other,
     })
+}
+
+/// HT-89: whether `actor` is who Memory is for: the Chief (the lead, or the agent with Chat on) or a person. Any other agent, a
+/// project's Coordinator too, isn't.
+pub(super) fn chiefs(st: &crate::AppState, actor: &str) -> bool {
+    matches!(who_in(&st.db, actor), Ok(Who::Lead(_) | Who::Person(_)))
 }
 
 fn link(n: &Note) -> Value {
