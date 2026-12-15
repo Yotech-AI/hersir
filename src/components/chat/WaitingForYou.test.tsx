@@ -11,12 +11,19 @@
 //   as a link; WaitingLinks.test.tsx clicks them), on the right its actions in one order, the main one last as the
 //   primary. The chips take the place of Open card.
 // - The pill: "3 waiting for you · 1 of 3", up and down within the list.
+// - HT-84 QA: the cards to review are one block, "Ready for review" with "3 cards", where the oldest of them would be: a row
+//   per card, the oldest first, in the look of HT-29's pull request row (the title opens the card beside the chat, Ctrl+click
+//   its page; #459 with GitHub's or Bitbucket's icon opens the pull request; the identifier, "branch → base", its checks or
+//   QA's verdict, Conflicts, the lines, files and screenshots), Send back and Merge on the right (Open on Bitbucket in
+//   Merge's place on Bitbucket; Merge off, with why, on conflicts or failed checks), "No pull request" with Open card and
+//   Send back for a card without one, 5 rows then "and N more", and Hide for later hiding each of its cards. Its rows have
+//   no links row of chips (WaitingHide.test.tsx has the pill and hiding in the real chat).
 // Rendered to HTML on the server; the clicks are the handlers of the elements a block returns (a block is called as a
 // function with useState a stand-in, usePending runs the call at once).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { EditorFolder, PullRequest, Waiting, WaitingLink } from "../../types";
+import type { EditorFolder, PullRequest, PullRow, Waiting, WaitingLink } from "../../types";
 
 const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][], fail: {} as Record<string, string>,
@@ -24,6 +31,8 @@ const h = vi.hoisted(() => ({
   direct: false, slots: [] as unknown[], at: 0,
   beside: null as null | ((id: string) => void), went: [] as unknown[], terminals: [] as unknown[][], folders: null as EditorFolder[] | null,
   copied: [] as string[],
+  // HT-84: what a row opened: a pull request in the browser, a card beside the chat or its page
+  opened: [] as string[],
 }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
@@ -67,6 +76,10 @@ vi.mock("../../router", async (orig) => ({ ...(await orig<object>()), go: (r: un
 vi.mock("../../lib/chatTerminal", async (orig) => ({ ...(await orig<object>()),
   openChatTerminal: (...a: unknown[]) => { h.terminals.push(a); return Promise.resolve(null); } }));
 vi.mock("./OpenInTerminal", async (orig) => ({ ...(await orig<object>()), useEditorFolders: () => h.folders }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => { h.opened.push(`url ${url}`); return Promise.resolve(); } }));
+vi.mock("../../lib/chatSide", async (orig) => ({ ...(await orig<object>()), openCardTab: (id: string) => { h.opened.push(`beside ${id}`); } }));
+vi.mock("../../lib/openItem", async (orig) => ({ ...(await orig<object>()),
+  openItem: (kind: string, id: string) => { h.opened.push(`page ${kind} ${id}`); return Promise.resolve(); } }));
 
 const { WaitingForYou, WaitingPill } = await import("./WaitingForYou");
 const { BusyButton } = await import("../BusyButton");
@@ -103,7 +116,7 @@ const sent: [string, string][] = [];
 const onAnswer = async (item: string, text: string) => { sent.push([item, text]); };
 
 beforeEach(() => {
-  Object.assign(h, { calls: [], fail: {}, direct: false, slots: [], at: 0, beside: null, went: [], terminals: [], folders: null, copied: [] });
+  Object.assign(h, { calls: [], fail: {}, direct: false, slots: [], at: 0, beside: null, went: [], terminals: [], folders: null, copied: [], opened: [] });
   busy.runs = []; busy.acts = []; sent.length = 0;
   vi.stubGlobal("navigator", { clipboard: { writeText: (t: string) => { h.copied.push(t); return Promise.resolve(); } } });
 });
@@ -123,6 +136,20 @@ const one = (w: Waiting) => blocksOf(html([w]))[0]!;
 /** HT-70: the chips of a block's links row, and its pull request links, by their text. */
 const chipsOf = (s: string) => [...s.matchAll(/<a class="item-chip kind-task"[^>]*>([\s\S]*?)<\/a>/g)].map(([, inner]) => textOf(inner!));
 const pullsOf = (s: string) => [...s.matchAll(/<a class="wf-pull-link"[^>]*>([\s\S]*?)<\/a>/g)].map(([, inner]) => textOf(inner!));
+/** HT-84: the rows of the block Ready for review, each one's HTML, in order. */
+const rowsOf = (s: string) => s.split('<li class="pr-row wf-review-row').slice(1).map((r) => r.slice(0, r.indexOf("</li>")));
+/** HT-84: the facts under a row's title, by their text: the identifier, "branch → base", its standing, Conflicts, lines... */
+const factsOf = (row: string) => {
+  const sub = row.slice(row.indexOf('<div class="pr-sub">') + '<div class="pr-sub">'.length);
+  const out: string[] = [];
+  let depth = 0, from = 0;
+  for (const m of sub.matchAll(/<(\/?)(span|div)[^>]*>/g)) {
+    if (m[1] && m[2] === "div" && depth === 0) break;
+    if (!m[1] && m[2] === "span") { if (depth === 0) from = m.index!; depth++; }
+    if (m[1] && m[2] === "span") { depth--; if (depth === 0) out.push(textOf(sub.slice(from, m.index! + m[0].length))); }
+  }
+  return out;
+};
 
 describe("each kind renders from a fixture, with its buttons", () => {
   it("question: its project asks, the question in full, the quiet line, its cards as chips, the ready answers and Answer as the primary", () => {
@@ -191,31 +218,33 @@ describe("each kind renders from a fixture, with its buttons", () => {
     expect(primaryOf(b)).toEqual(["Clear hold"]);
   });
 
-  it("review: the id, QA and how long, the pull request's line, its card's chip with its pull request, Send back and Merge as the primary", () => {
+  // HT-84: a card to review is a row of the block Ready for review (more in "HT-84: the cards to review as one block")
+  it("review: a row of Ready for review: its title, #212 with GitHub's icon, the id, QA, lines, files and screenshots, Send back and Merge as the primary", () => {
     const b = one(W.review!);
-    expect(b).toContain("<b>shop-api is ready for your review</b>");
-    expect(b).toContain('<p class="wf-line">API-41 · QA passed · 38 min</p>');
-    // HT-70: the card's title is on its chip now, not in a bold line of its own
-    expect(b).not.toContain("wf-card-title");
-    expect(chipsOf(b)).toEqual(["API-41 · Refunds through the payment provider"]);
-    expect(pullsOf(b)).toEqual(["Pull request #212"]);
-    expect(b).toContain('<p class="wf-line wf-pull">#212 · +182 −40 · 6 files</p>');
-    expect(textOf(b)).toContain("4 screenshots");
-    expect(buttonsOf(b)).toEqual(["Send back", "Merge"]);
+    expect(b).toContain('<b>Ready for review<span class="wf-head-count">1 card</span></b>');
+    const row = rowsOf(b)[0]!;
+    expect(row).toContain('<button type="button" class="pr-title" title="Open API-41 beside the chat">Refunds through the payment provider</button>');
+    expect(row).toMatch(/<a class="pr-num" href="https:\/\/github.com\/acme\/shop\/pull\/212" title="Open pull request #212 on GitHub"><svg[^>]*lucide-github[^>]*>[\s\S]*?<\/svg>#212<\/a>/);
+    expect(factsOf(row)).toEqual(["API-41", "QA passed", "+182−40", "6 files", "4 screenshots"]);
+    // HT-84: no links row of chips: the title and #212 are the links
+    expect(chipsOf(b)).toEqual([]);
+    expect(b).not.toContain("wf-foot");
+    expect(buttonsOf(row)).toEqual(["Refunds through the payment provider", "Send back", "Merge"]);
     expect(primaryOf(b)).toEqual(["Merge"]);
-    // without a pull request GitHub could say, or QA's verdict: the lines it has
-    const bare = one({ ...W.review!, pullRequest: undefined, screenshots: undefined, links: [link("API-41", "Refunds through the payment provider")] });
-    expect(bare).toContain('<p class="wf-line">API-41 · 38 min</p>');
-    expect(bare).not.toContain("wf-pull");
-    expect(chipsOf(bare)).toEqual(["API-41 · Refunds through the payment provider"]);
+    // without a pull request: No pull request, Open card and Send back, and no screenshots it hasn't
+    const bare = rowsOf(one({ ...W.review!, pullRequest: undefined, screenshots: undefined, links: [link("API-41", "Refunds through the payment provider")] }))[0]!;
+    expect(factsOf(bare)).toEqual(["API-41", "No pull request"]);
+    expect(bare).not.toContain("pr-num");
     expect(bare).not.toContain("screenshot");
+    expect(buttonsOf(bare)).toEqual(["Refunds through the payment provider", "Open card", "Send back"]);
   });
 
   it("all of them in one section, in the list's order, each with its place; the one up and down are at is marked", () => {
     const s = html(ALL, 2);
     expect(s.startsWith('<section class="waiting-for-you" aria-label="Waiting for you"><h3 class="wf-title">Waiting for you</h3>')).toBe(true);
     const bs = blocksOf(s);
-    expect(bs.map((b) => /<b>([^<]*)<\/b>/.exec(b)![1])).toEqual(ALL.map((w) => w.title));
+    // HT-84: the card to review is in the block Ready for review
+    expect(bs.map((b) => /<b>([^<]*)(<span[^>]*>[^<]*<\/span>)?<\/b>/.exec(b)![1])).toEqual(ALL.map((w) => (w.kind === "review" ? "Ready for review" : w.title)));
     expect(bs.map((b) => /data-waiting="(\d+)"/.exec(b)![1])).toEqual(ALL.map((_, i) => String(i)));
     expect(bs.map((b) => b.startsWith(' current"'))).toEqual(ALL.map((_, i) => i === 2));
     expect(bs[2]).toContain('aria-current="true"');
@@ -236,6 +265,13 @@ describe("HT-70: each block has its links on the left and its actions on the rig
   it("every kind: the row after the text, the links first, then the actions; the main action last and the only primary", () => {
     for (const [kind, w] of Object.entries(W)) {
       const b = one(w);
+      // HT-84: a card to review is a row of its own block, its links in the row and its actions on the right, Merge last
+      if (kind === "review") {
+        expect(b).not.toContain('class="wf-foot"');
+        expect(buttonsOf(rowsOf(b)[0]!).at(-1)).toBe(MAIN.review);
+        expect(primaryOf(b)).toEqual([MAIN.review]);
+        continue;
+      }
       const [foot, links, actions] = ['class="wf-foot"', 'class="wf-links"', 'class="wf-buttons"'].map((c) => b.indexOf(c));
       expect(foot, kind).toBeGreaterThan(-1);
       if (w.links.length) expect(links, kind).toBeGreaterThan(foot);
@@ -253,8 +289,10 @@ describe("HT-70: each block has its links on the left and its actions on the rig
   it("each card is a chip with its title, and its open pull request a link with its provider's icon; a card without one only its chip", () => {
     for (const w of ALL) {
       const b = one(w);
-      expect(chipsOf(b)).toEqual(w.links.map((l) => w8.cardChip(l.card)));
-      expect(pullsOf(b)).toEqual(w.links.filter((l) => l.pullRequest).map((l) => `Pull request #${l.pullRequest!.number}`));
+      // HT-84: a card to review has no chips: its row's title and #number are its links
+      const links = w.kind === "review" ? [] : w.links;
+      expect(chipsOf(b)).toEqual(links.map((l) => w8.cardChip(l.card)));
+      expect(pullsOf(b)).toEqual(links.filter((l) => l.pullRequest).map((l) => `Pull request #${l.pullRequest!.number}`));
     }
     const q = one(W.question!);
     // SITE-44 with GitHub's #316, then SITE-45 alone
@@ -278,11 +316,13 @@ describe("HT-70: each block has its links on the left and its actions on the rig
     expect(s).not.toContain("Open the card beside the chat");
   });
 
-  it("Merge says where it merges: GitHub, or Bitbucket for a Bitbucket pull request", () => {
-    const title = (w: Waiting) => (find(draw(w), "Merge").props.title as string);
-    expect(title(W.review!)).toBe("Merges its pull request on GitHub; the card moves on");
+  // HT-84: Hersir merges on GitHub only: a Bitbucket row has Open on Bitbucket in Merge's place
+  it("Merge says it merges on GitHub; a Bitbucket pull request has Open on Bitbucket in Merge's place", () => {
+    expect(find(drawRow(W.review!), "Merge").props.title).toBe("Merges its pull request on GitHub; the card moves on");
     const bb = PR(9, "bitbucket", { added: 1, files: 1 });
-    expect(title({ ...W.review!, pullRequest: bb, links: [link("API-41", "Refunds", bb)] })).toBe("Merges its pull request on Bitbucket; the card moves on");
+    const row = drawRow({ ...W.review!, pullRequest: bb, links: [link("API-41", "Refunds", bb)] });
+    expect(() => find(row, "Merge")).toThrow(/no button Merge/);
+    expect(find(row, "Open on Bitbucket").props.title).toBe("Hersir merges on GitHub only: merge it on Bitbucket");
   });
 
   it("the words of a chip and a pull request's link (lib/waiting)", () => {
@@ -315,6 +355,24 @@ function draw(w: Waiting): ReactNode {
   h.direct = true; h.at = 0;
   try { return (block.type as (p: object) => ReactNode)(block.props); } finally { h.direct = false; }
 }
+/** HT-84: the block of the cards to review in `list`, as it draws now (its useState from slot 0; effects don't run, so its rows
+ *  are as waiting() gave them until a test hands a row what pullRequestsFor read). */
+function drawBlock(list: Waiting[], onHide?: (w: Waiting) => void): ReactNode {
+  const block = elements(WaitingForYou({ list, step: 0, onAnswer, onHide }) as ReactNode).find((e) => typeof e.type === "function" && "items" in e.props)!;
+  h.direct = true; h.at = 0;
+  try { return (block.type as (p: object) => ReactNode)(block.props); } finally { h.direct = false; }
+}
+/** HT-84: the rows of a block as it draws, as elements. */
+const rowEls = (block: ReactNode) => elements(block).filter((e) => typeof e.type === "function" && "w" in e.props && "read" in e.props);
+/** HT-84: row `i` of the block of `list` as it draws now, `read` what pullRequestsFor gave for it (each row its own useState). */
+function drawRow(w: Waiting | Waiting[], read?: PullRow, i = 0): ReactNode {
+  const list = Array.isArray(w) ? w : [w];
+  const row = rowEls(drawBlock(list))[i]!;
+  h.direct = true; h.at = 50 + 10 * i;
+  try { return (row.type as (p: object) => ReactNode)({ ...row.props, ...(read ? { read } : {}) }); } finally { h.direct = false; }
+}
+/** HT-84: a row as HTML. */
+const rowHtml = (tree: ReactNode) => renderToStaticMarkup(<ul>{tree}</ul>).replace(/<!-- -->/g, "");
 /** A component element in a tree, called as a function (OpenTerminal, Commands). */
 function inner(tree: ReactNode, type: string): ReactNode {
   const el = elements(tree).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === type);
@@ -392,25 +450,30 @@ describe("the buttons call what Hersir has today", () => {
     expect(linksOf(draw(W.hold!))).toEqual(W.hold!.links);
   });
 
-  it("Merge merges by HT-26's mergeCard, then the note line; one that fails says why and writes none", async () => {
-    await click(draw(W.review!), "Merge");
+  // HT-84: Merge and Send back are each row's own
+  it("Merge merges by HT-26's mergeCard, then the note line; one that fails says why under its row and writes none", async () => {
+    await click(drawRow(W.review!), "Merge");
     expect(called()).toEqual([["mergeCard", "t7"], ["waitingDone", "t7", "merged"]]);
     h.calls = []; h.slots = [];
     h.fail.mergeCard = "The checks failed on #212.";
-    await click(draw(W.review!), "Merge");
+    await click(drawRow(W.review!), "Merge");
     expect(called()).toEqual([["mergeCard", "t7"]]);
-    expect(renderToStaticMarkup(<>{draw(W.review!)}</>)).toContain('role="alert">The checks failed on #212.</p>');
+    const row = rowHtml(drawRow(W.review!));
+    expect(row).toContain('<p class="wf-error wf-row-error" role="alert">The checks failed on #212.</p>');
+    // under the row: in its own <li>, after its buttons
+    expect(row.indexOf("wf-row-error")).toBeGreaterThan(row.indexOf('class="pr-end wf-buttons"'));
+    expect(row.indexOf("wf-row-error")).toBeLessThan(row.indexOf("</li>"));
   });
 
   it("Send back asks what should change, then comments and moves the card to the end of In progress, then the note line", async () => {
-    await click(draw(W.review!), "Send back");
+    await click(drawRow(W.review!), "Send back");
     expect(called()).toEqual([]);
-    let form = draw(W.review!);
+    let form = drawRow(W.review!);
     const box = elements(form).find((e) => e.type === "textarea")!;
-    expect(box.props["aria-label"]).toBe("What should change");
+    expect(box.props["aria-label"]).toBe("What should change in API-41");
     expect(buttons(form).map((b) => `${flat(b.props.children).trim()}${b.props.disabled ? " (off)" : ""}`)).toEqual(["Cancel", "Send back (off)"]);
     (box.props.onChange as (e: unknown) => void)({ target: { value: "  Round refunds to the cent.  " } });
-    form = draw(W.review!);
+    form = drawRow(W.review!);
     await click(form, "Send back");
     const moved = called().find(([k]) => k === "moveTask")!;
     expect(called().map(([k]) => k)).toEqual(["getTask", "getProject", "getTeam", "addComment", "listTasks", "moveTask", "waitingDone"]);
@@ -419,20 +482,23 @@ describe("the buttons call what Hersir has today", () => {
     expect(String(moved[3]) > "a5").toBe(true);
     expect(called().at(-1)).toEqual(["waitingDone", "t7", "sent_back"]);
     // Cancel puts the buttons back
-    (find(draw(W.review!), "Cancel").props.onClick as () => void)();
-    expect(buttons(draw(W.review!)).map((b) => flat(b.props.children).trim())).toEqual(["Send back", "Merge"]);
+    (find(drawRow(W.review!), "Cancel").props.onClick as () => void)();
+    expect(buttons(drawRow(W.review!)).map((b) => flat(b.props.children).trim())).toEqual(["Send back", "Merge"]);
   });
 
-  it("while Send back asks what should change, the links stay and the comment takes the place of the actions", async () => {
-    await click(draw(W.review!), "Send back");
-    const s = renderToStaticMarkup(<>{draw(W.review!)}</>).replace(/<!-- -->/g, "");
-    expect(chipsOf(s)).toEqual(["API-41 · Refunds through the payment provider"]);
-    // the row has the links only; Cancel and Send back are the comment's own, under it
-    const foot = s.indexOf('class="wf-foot"');
-    expect(foot).toBeGreaterThan(-1);
-    expect(foot).toBeLessThan(s.indexOf("<textarea"));
-    expect(s.slice(foot, s.indexOf("<textarea"))).not.toContain("wf-buttons");
+  it("while Send back asks what should change, the row's title and facts stay and the comment takes the place of its actions, under it", async () => {
+    await click(drawRow(W.review!), "Send back");
+    const s = rowHtml(drawRow(W.review!));
+    expect(s).toContain('class="pr-title"');
+    expect(s).toContain('class="pr-num"');
+    // the row's buttons are gone; Cancel and Send back are the comment's own, under the row's facts
+    expect(s).not.toContain('class="pr-end wf-buttons"');
+    expect(s.indexOf('<div class="wf-back wf-row-back">')).toBeGreaterThan(s.indexOf('class="pr-sub"'));
     expect(buttonsOf(s.slice(s.indexOf("<textarea")))).toEqual(["Cancel", "Send back (off)"]);
+    // Escape closes it too
+    const box = elements(drawRow(W.review!)).find((e) => e.type === "textarea")!;
+    (box.props.onKeyDown as (e: unknown) => void)({ key: "Escape" });
+    expect(rowHtml(drawRow(W.review!))).not.toContain("<textarea");
   });
 
   it("a Chief item no note line", async () => {
@@ -590,5 +656,186 @@ describe("HT-19: an agent run's question", () => {
     for (const id of ["permission:q1", "permission::q1", "permission:r1:", "permission:", "call:r1:q1"]) expect(w8.permissionOf({ id, kind: "permission" })).toBeNull();
     expect(w8.permissionOf({ id: "permission:r1:q1", kind: "approval" })).toBeNull();
     expect(ALL.map((x) => w8.permissionOf(x))).toEqual(ALL.map(() => null));
+  });
+});
+
+// HT-84 QA: the cards to review as one block, "Ready for review", with a row per card (Figma's pull request row of HT-29)
+describe("HT-84: the cards to review as one block", () => {
+  /** Card n to review (t<n>, API-<n>), waiting since n, as waiting() gives it: without a pull request unless `o` has one. */
+  const rev = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `review:t${n}`, kind: "review", project: { id: "p2", name: "shop-api" },
+    card: { id: `API-${n}`, title: `Card ${n}` }, title: "shop-api is ready for your review", since: n, links: [link(`API-${n}`, `Card ${n}`)], ...o });
+  /** Card n's pull request as pullRequestsFor reads it: open on GitHub, its checks and QA passed, no conflicts. */
+  const pull = (n: number, o: Partial<PullRow> = {}): PullRow => ({ taskId: `t${n}`, identifier: `API-${n}`, title: `Its pull request ${n}`,
+    url: `https://github.com/acme/shop/pull/${400 + n}`, number: 400 + n, provider: "github", branch: `hersir/api-${n}`, base: "main", state: "open",
+    checks: "passed", conflicts: false, qa: "passed", additions: 10, deletions: 2, files: 3, ...o });
+  const headOf = (s: string) => /<b>Ready for review<span class="wf-head-count">([^<]*)<\/span><\/b>/.exec(s)?.[1] ?? null;
+  const labelsOf = (s: string) => [...s.matchAll(/<li class="pr-row wf-review-row[^"]*" aria-label="([^"]*)"/g)].map(([, l]) => l);
+
+  it("3 cards to review are one block where the oldest of them would be: Ready for review, 3 cards, a row per card, the oldest first", () => {
+    const list = [{ ...W.hold!, since: 1 }, rev(2), { ...W.question!, since: 3 }, rev(4), rev(5)];
+    const s = html(list);
+    const bs = blocksOf(s);
+    expect(bs).toHaveLength(3);
+    expect(bs.map((b) => /aria-label="([^"]*)"/.exec(b)![1])).toEqual(["billing has a card on hold", "Ready for review", "website asks"]);
+    expect(bs.map((b) => /data-waiting="(\d+)"/.exec(b)![1])).toEqual(["0", "1", "2"]);
+    expect(headOf(bs[1]!)).toBe("3 cards");
+    expect(labelsOf(bs[1]!)).toEqual(["API-2 Card 2", "API-4 Card 4", "API-5 Card 5"]);
+    expect(rowsOf(s).map((r) => /class="pr-title"[^>]*>([^<]*)</.exec(r)![1])).toEqual(["Card 2", "Card 4", "Card 5"]);
+    // the other blocks have no rows; one card: "1 card"
+    expect(rowsOf(bs[0]! + bs[2]!)).toEqual([]);
+    expect(headOf(html([rev(7)]))).toBe("1 card");
+    expect([w8.cardCount(1), w8.cardCount(3), w8.READY_FOR_REVIEW]).toEqual(["1 card", "3 cards", "Ready for review"]);
+  });
+
+  it("a GitHub row: the card's title, #number with GitHub's icon, the identifier, branch → base, its standing, lines and files; Merge the primary", () => {
+    const row = rowHtml(drawRow(rev(4, { screenshots: 2 }), pull(4)));
+    // the card's own title, not the pull request's
+    expect(row).toContain('<button type="button" class="pr-title" title="Open API-4 beside the chat">Card 4</button>');
+    expect(row).toMatch(/<a class="pr-num" href="https:\/\/github.com\/acme\/shop\/pull\/404" title="Open pull request #404 on GitHub"><svg[^>]*lucide-github[^>]*>[\s\S]*?<\/svg>#404<\/a>/);
+    expect(factsOf(row)).toEqual(["API-4", "hersir/api-4 → main", "QA passed", "+10−2", "3 files", "2 screenshots"]);
+    expect(buttonsOf(row)).toEqual(["Card 4", "Send back", "Merge"]);
+    expect(row).toContain('<button class="btn sm primary" title="Merges its pull request on GitHub; the card moves on">');
+    // its checks while they run, or once they failed; QA's verdict
+    expect(factsOf(rowHtml(drawRow(rev(4), pull(4, { checks: "running" }))))).toContain("Checks running");
+    expect(factsOf(rowHtml(drawRow(rev(4), pull(4, { checks: null, qa: "failed" }))))).toContain("QA failed");
+  });
+
+  it("a Bitbucket row: #number with Bitbucket's icon, and Open on Bitbucket in Merge's place, which opens the pull request", async () => {
+    const bb = pull(4, { provider: "bitbucket", url: "https://bitbucket.org/acme/billing/pull-requests/9", number: 9 });
+    const row = rowHtml(drawRow(rev(4), bb));
+    const num = /<a class="pr-num"[\s\S]*?<\/a>/.exec(row)![0];
+    expect(num).toContain('href="https://bitbucket.org/acme/billing/pull-requests/9" title="Open pull request #9 on Bitbucket"');
+    expect(num).toContain("<svg");
+    expect(num).not.toContain("lucide-github");
+    expect(buttonsOf(row)).toEqual(["Card 4", "Send back", "Open on Bitbucket"]);
+    expect(primaryOf(row)).toEqual(["Open on Bitbucket"]);
+    await click(drawRow(rev(4), bb), "Open on Bitbucket");
+    expect(h.opened).toEqual(["url https://bitbucket.org/acme/billing/pull-requests/9"]);
+    expect(called()).toEqual([]);
+  });
+
+  it("conflicts: Conflicts in the failed colour, and Merge off with why in its title; failed checks turn it off too", () => {
+    const row = rowHtml(drawRow(rev(4), pull(4, { conflicts: true })));
+    expect(row).toMatch(/<span class="pr-standing failed pr-conflicts"><svg[^>]*lucide-circle-x[^>]*>[\s\S]*?<\/svg>Conflicts<\/span>/);
+    expect(factsOf(row)).toEqual(["API-4", "hersir/api-4 → main", "QA passed", "Conflicts", "+10−2", "3 files"]);
+    const why = "It has conflicts with its base: send it back, or fix them first";
+    expect(buttonsOf(row)).toEqual(["Card 4", "Send back", "Merge (off)"]);
+    expect(row).toContain(`<span class="wf-merge" title="${why}"><button class="btn sm primary" title="${why}" disabled="">`);
+    // failed checks
+    const failed = rowHtml(drawRow(rev(4), pull(4, { checks: "failed" })));
+    expect(factsOf(failed)).toContain("Checks failed");
+    expect(buttonsOf(failed).at(-1)).toBe("Merge (off)");
+    expect(failed).toContain('title="Its checks failed: send it back, or fix them first" disabled=""');
+    // no Conflicts mark while it isn't known, nor when there are none
+    for (const conflicts of [null, false]) expect(rowHtml(drawRow(rev(4), pull(4, { conflicts })))).not.toContain("Conflicts");
+    // Send back stays on
+    expect(buttonsOf(row)).toContain("Send back");
+  });
+
+  it("a card without a pull request: its title and identifier, No pull request, Open card and Send back", async () => {
+    const row = rowHtml(drawRow(rev(4), pull(4, { number: null, url: "", branch: "", base: "", checks: null, qa: null, additions: null, deletions: null, files: null })));
+    expect(row).toContain(">Card 4</button>");
+    expect(row).not.toContain("pr-num");
+    expect(factsOf(row)).toEqual(["API-4", "No pull request"]);
+    expect(buttonsOf(row)).toEqual(["Card 4", "Open card", "Send back"]);
+    expect(row).not.toContain("Merge");
+    // nor one in what waiting() gave
+    const bare = rowHtml(drawRow(rev(4)));
+    expect(factsOf(bare)).toEqual(["API-4", "No pull request"]);
+    expect(buttonsOf(bare)).toEqual(["Card 4", "Open card", "Send back"]);
+    await click(drawRow(rev(4)), "Open card");
+    expect(h.opened).toEqual(["beside API-4"]);
+  });
+
+  it("the title opens the card beside the chat, Ctrl+click its page; #number opens the pull request in the browser", () => {
+    const main = elements(drawRow(rev(4), pull(4))).find((e) => typeof e.type === "function" && "onOpen" in e.props)!;
+    const tree = (main.type as (p: object) => ReactNode)(main.props);
+    const title = elements(tree).find((e) => e.props.className === "pr-title")!;
+    const num = elements(tree).find((e) => e.props.className === "pr-num")!;
+    const ev = (o: object = {}) => ({ ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() {}, ...o });
+    (title.props.onClick as (e: unknown) => void)(ev());
+    (title.props.onClick as (e: unknown) => void)(ev({ ctrlKey: true }));
+    (num.props.onClick as (e: unknown) => void)(ev());
+    expect(h.opened).toEqual(["beside API-4", "page task API-4", "url https://github.com/acme/shop/pull/404"]);
+  });
+
+  it("Send back opens the comment field under that row only; the other rows keep their buttons", async () => {
+    // card t7: the one the api's In progress column leaves out (the others stay)
+    const list = [rev(2), rev(7)];
+    await click(drawRow(list, undefined, 1), "Send back");
+    expect(rowHtml(drawRow(list, undefined, 1))).toContain('<textarea class="input" aria-label="What should change in API-7"');
+    expect(rowHtml(drawRow(list, undefined, 0))).not.toContain("<textarea");
+    expect(buttons(drawRow(list, undefined, 0)).map((b) => flat(b.props.children).trim())).toEqual(["Open card", "Send back"]);
+    // sending it moves that card only
+    (elements(drawRow(list, undefined, 1)).find((e) => e.type === "textarea")!.props.onChange as (e: unknown) => void)({ target: { value: "Not yet" } });
+    await click(drawRow(list, undefined, 1), "Send back");
+    expect(called().find(([k]) => k === "addComment")).toEqual(["addComment", "t7", "Not yet"]);
+    expect(called().at(-1)).toEqual(["waitingDone", "t7", "sent_back"]);
+  });
+
+  it("Merge per row merges that card", async () => {
+    const list = [rev(2, { pullRequest: PR(402, "github") }), rev(4, { pullRequest: PR(404, "github") })];
+    await click(drawRow(list, undefined, 1), "Merge");
+    expect(called()).toEqual([["mergeCard", "t4"], ["waitingDone", "t4", "merged"]]);
+  });
+
+  it("6 rows: the first 5, then and 1 more, which shows them all", async () => {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => rev(n));
+    const s = html(six);
+    expect(headOf(s)).toBe("6 cards");
+    expect(labelsOf(s)).toEqual([1, 2, 3, 4, 5].map((n) => `API-${n} Card ${n}`));
+    expect(s).toContain('<button type="button" class="btn ghost sm pr-more">and 1 more</button>');
+    expect(rowEls(drawBlock(six))).toHaveLength(5);
+    await click(drawBlock(six), "and 1 more");
+    expect(rowEls(drawBlock(six)).map((e) => (e.props.w as Waiting).id)).toEqual(six.map((w) => w.id));
+    expect(() => find(drawBlock(six), "and 1 more")).toThrow(/no button and 1 more/);
+    // 5 rows: no more
+    expect(html(six.slice(0, 5))).not.toContain("pr-more");
+  });
+
+  it("Hide for later in the block's head hides each of its cards", async () => {
+    const hid: string[] = [];
+    const list = [{ ...W.hold!, since: 1 }, rev(2), rev(4), rev(5)];
+    const s = html(list);
+    expect(buttonsOf(blocksOf(s)[1]!.split('<ul class="wf-review-rows"')[0]!)).toEqual([]);
+    const block = drawBlock(list, (w) => hid.push(w.id));
+    await click(block, "Hide for later");
+    expect(hid).toEqual(["review:t2", "review:t4", "review:t5"]);
+  });
+});
+
+describe("HT-84: what lib/waiting reads for the block", () => {
+  const rev = (n: number): Waiting => ({ id: `review:t${n}`, kind: "review", title: `Review ${n}`, since: n, links: [] });
+  const hold = (n: number): Waiting => ({ id: `hold:t${n}`, kind: "hold", title: `Hold ${n}`, since: n, links: [] });
+
+  it("waitBlocks: each entry a block, the cards to review one block where the oldest of them is; blockOf finds an entry's block", () => {
+    const blocks = w8.waitBlocks([hold(1), rev(2), hold(3), rev(4)]);
+    expect(blocks.map((b) => [b.id, b.reviews, b.items.map((w) => w.id)])).toEqual([
+      ["hold:t1", false, ["hold:t1"]], [w8.REVIEWS_BLOCK, true, ["review:t2", "review:t4"]], ["hold:t3", false, ["hold:t3"]]]);
+    expect(["hold:t1", "review:t4", "review:t2", "hold:t3", "m9"].map((id) => w8.blockOf(blocks, id))).toEqual([0, 1, 1, 2, -1]);
+    expect(w8.waitBlocks([])).toEqual([]);
+    expect(w8.waitBlocks([hold(1)]).map((b) => b.reviews)).toEqual([false]);
+  });
+
+  it("shownOf: the cards to review all show while any of them isn't hidden, and none while all are", () => {
+    const list = [hold(1), rev(2), rev(4)];
+    const ids = (ws: Waiting[]) => ws.map((w) => w.id);
+    expect(ids(w8.shownOf(list, []))).toEqual(["hold:t1", "review:t2", "review:t4"]);
+    expect(ids(w8.shownOf(list, [{ id: "review:t2", since: 2 }, { id: "review:t4", since: 4 }]))).toEqual(["hold:t1"]);
+    // a card that reached Review since shows the block again, with all its cards
+    expect(ids(w8.shownOf([...list, rev(6)], [{ id: "review:t2", since: 2 }, { id: "review:t4", since: 4 }]))).toEqual(["hold:t1", "review:t2", "review:t4", "review:t6"]);
+    // the other blocks as before
+    expect(ids(w8.shownOf(list, [{ id: "hold:t1", since: 1 }]))).toEqual(["review:t2", "review:t4"]);
+  });
+
+  it("mergeOff: why Merge is off (conflicts, failed checks of an open pull request), else null", () => {
+    expect(w8.mergeOff({ conflicts: true, checks: "passed", state: "open" })).toBe("It has conflicts with its base: send it back, or fix them first");
+    expect(w8.mergeOff({ conflicts: false, checks: "failed", state: "open" })).toBe("Its checks failed: send it back, or fix them first");
+    expect(w8.mergeOff({ conflicts: null, checks: "failed", state: "draft" })).toBe("Its checks failed: send it back, or fix them first");
+    expect(w8.mergeOff({ conflicts: true, checks: "failed", state: "open" })).toBe("It has conflicts with its base: send it back, or fix them first");
+    for (const r of [{ conflicts: false, checks: "passed", state: "open" }, { conflicts: null, checks: "running", state: "open" }, { conflicts: null, checks: null, state: "open" }]) {
+      expect(w8.mergeOff(r), JSON.stringify(r)).toBeNull();
+    }
+    expect([w8.NO_PULL_REQUEST, w8.OPEN_ON_BITBUCKET]).toEqual(["No pull request", "Open on Bitbucket"]);
   });
 });

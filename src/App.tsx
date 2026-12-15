@@ -184,7 +184,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             await exitApp(0);
             return;
           }
-          const { appearanceProbe, boardSummaryProbe, changesProbe, chatArchiveProbe, chatDraftProbe, chatProbe, closeSaveProbe, coordinatorsProbe, docProbe, dragProbe, editorProbe, memoryEmptyProbe, memoryProbe, pasteProbe, runProbe, screenshotsProbe, teamProbe, terminalProbe, usageProbe, waitingHideProbe } = await import("./selftest");
+          const { appearanceProbe, boardSummaryProbe, changesProbe, chatArchiveProbe, chatDraftProbe, chatProbe, closeSaveProbe, coordinatorsProbe, docProbe, dragProbe, editorProbe, memoryEmptyProbe, memoryProbe, pasteProbe, reviewBlockProbe, runProbe, screenshotsProbe, teamProbe, terminalProbe, usageProbe, waitingHideProbe } = await import("./selftest");
           // GA-122: GIZAI_SELFTEST_MODE=close-save:<step> on route doc/<id> or memory/<id> (scripts/close-save-test.sh): the
           // probe types in the editor and reports; the script quits Gizai from outside, so the page doesn't.
           if (i.selftest_mode?.startsWith("close-save:")) {
@@ -268,6 +268,13 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             boardSummary = await boardSummaryProbe();
             if (!boardSummary.ok) errors.push(`board summary probe: ${JSON.stringify(boardSummary)}`);
           }
+          // HT-84: GIZAI_SELFTEST_MODE=review-block on route chat (prep_review_block's data): the cards to review
+          // as one block, with a still of it in dark and in light (GZ_SHOTS in scripts/smoke-cage.sh)
+          let reviewBlock: Awaited<ReturnType<typeof reviewBlockProbe>> | undefined;
+          if (i.start_route === "chat" && i.selftest_mode === "review-block") {
+            reviewBlock = await reviewBlockProbe();
+            if (!reviewBlock.ok) errors.push(`review block: ${JSON.stringify(reviewBlock)}`);
+          }
           // HT-62: GIZAI_SELFTEST_MODE=waiting-hide-a, then waiting-hide-b after a restart, on route chat (prep_chats' data)
           let waitingHide: Awaited<ReturnType<typeof waitingHideProbe>> | undefined;
           if (i.start_route === "chat" && (i.selftest_mode === "waiting-hide-a" || i.selftest_mode === "waiting-hide-b")) {
@@ -308,7 +315,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             paste = await pasteProbe();
             if (!paste.ok) errors.push(`paste probe: ${JSON.stringify(paste)}`);
           }
-          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
+          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, review_block: reviewBlock, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
           await exitApp(0);
         }
       })

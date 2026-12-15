@@ -7,16 +7,19 @@
 // conversation beside the chat. The Chief's own answers have none.
 // HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
 // HT-73: a summary of the boards Hersir posted by itself is a group of its own: the Chief's line and a block per project.
+// HT-84: the line of a pull request the PR check found merged (HT-83, meta.kind "merged": "HT Coordinator merged HT-61 ·
+// #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
 import { memo, useMemo, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
-import { LinkedText, MarkdownView } from "../MarkdownView";
+import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
 import { askLabel } from "../../lib/chatLabels";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
-import { foldCardsMade } from "../../lib/chatBlocks";
+import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
@@ -119,7 +122,8 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
       // them keeps "The Team Lead couldn't" and "Gizai's"
       || /^The (Chief|Team Lead) couldn't/.test(m.bodyMd ?? "") || /^(Hersir|Gizai)'s tools didn't/.test(m.bodyMd ?? "");
     const actions = noteActions?.(m);
-    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{m.bodyMd}</span></div>;
+    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd;
+    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{text}</span></div>;
     return actions ? <>{note}<div className="chat-note-actions">{actions}</div></> : note;
   }
   if (g.side === "user") {
@@ -132,6 +136,23 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
   if (g.summary) return <SummaryGroup g={g} live={live} />;
   return <AgentGroup g={g} live={live} after={after} youId={youId} />;
 });
+
+/** HT-84: the merged line's text: its identifier as a card chip (a click opens the card beside the chat, Ctrl+click or
+ *  Cmd+click its page) and its #459 as a link that opens the pull request in the browser. */
+function MergedText({ m }: { m: ChatMessage }) {
+  const meta = m.meta!;
+  const parts = mergedParts(m.bodyMd ?? "", meta.identifier, meta.number);
+  const host = meta.provider === "bitbucket" ? "Bitbucket" : "GitHub";
+  return (
+    <>
+      {parts.map((p, i) => p.kind === "card" ? <ItemChip key={i} kind="task" itemKey={p.text}>{p.text}</ItemChip>
+        : p.kind === "pull" && meta.url ? (
+          <a key={i} className="note-pull" href={meta.url} title={`Open pull request ${p.text} on ${host}`}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(meta.url!).catch(() => {}); }}>{p.text}</a>
+        ) : <span key={i}>{p.text}</span>)}
+    </>
+  );
+}
 
 /** HT-73: a summary of the boards Hersir posted by itself in a quiet chat: the Chief's line ("What moved on the boards since
  *  14:05.") and under it a block per project (BoardSummaryBlock.tsx), as the boards were then. No buttons or foot of an answer:

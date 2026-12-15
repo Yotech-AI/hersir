@@ -7858,3 +7858,101 @@ export async function boardSummaryProbe() {
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }
+
+/** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
+ *  their pull requests from its fake gh: one block at the end of the main chat, "Ready for review" with "2 cards", a row
+ *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
+ *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
+ *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS
+ *  (review-block-dark.png, review-block-light.png). */
+export async function reviewBlockProbe() {
+  const out: Record<string, unknown> = {};
+  const block = () => q<HTMLElement>(".chat-main .waiting-for-you .wf-reviews");
+  const rowEls = () => [...(block()?.querySelectorAll<HTMLElement>(".wf-review-row") ?? [])];
+  const rowOf = (id: string) => rowEls().find((r) => textOf(r.querySelector(".pr-sub .id")) === id) ?? null;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
+  // the rows are read from gh: wait until SHOP-2's conflicts show
+  if (!(await waitFor(() => (rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null), 20000))) {
+    out.rows_seen = rowEls().map((r) => textOf(r));
+    return fail("the main chat shows no block of 2 cards to review with SHOP-2's conflicts");
+  }
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  // 1. one block, its head
+  const blocks = document.querySelectorAll(".chat-main .waiting-for-you .wf-reviews").length;
+  const head = block()?.querySelector(".wf-head b");
+  const label = block()?.getAttribute("aria-label") ?? null, count = textOf(head?.querySelector(".wf-head-count"));
+  out.head = { blocks, label, text: textOf(head), count };
+  const headOk = blocks === 1 && label === "Ready for review" && textOf(head).startsWith("Ready for review") && count === "2 cards";
+
+  // 2. the rows: title, #number with GitHub's icon, identifier, branch → base, QA passed, lines and files
+  const read = (r: HTMLElement | null) => ({
+    title: textOf(r?.querySelector(".pr-title")), num: textOf(r?.querySelector(".pr-num")), icon: !!r?.querySelector(".pr-num svg"),
+    numTitle: r?.querySelector(".pr-num")?.getAttribute("title") ?? null, branch: textOf(r?.querySelector(".pr-branch")),
+    standing: [...(r?.querySelectorAll(".pr-standing") ?? [])].map((e) => textOf(e)), files: textOf(r?.querySelector(".pr-files")),
+    diffstat: textOf(r?.querySelector(".diffstat")), buttons: [...(r?.querySelectorAll(".pr-end button") ?? [])].map((b) => textOf(b)) });
+  const one = read(rowOf("SHOP-1")), two = read(rowOf("SHOP-2"));
+  out.rows = { order: rowEls().map((r) => textOf(r.querySelector(".pr-sub .id"))), one, two };
+  // both reached Review in the same second or so: which one is older isn't pinned here (the vitest tests pin the order)
+  const rowsOk = same([...(out.rows as { order: string[] }).order].sort(), ["SHOP-1", "SHOP-2"])
+    && one.title === "Checkout: pay with iDEAL" && one.num === "#88" && one.icon && one.numTitle === "Open pull request #88 on GitHub"
+    && one.branch === "hersir/shop-1-ideal → main" && same(one.standing, ["QA passed"]) && one.files === "9 files" && /214/.test(one.diffstat) && /37/.test(one.diffstat)
+    && two.title === "Order mails in Dutch and English" && two.num === "#91" && two.icon && two.branch === "hersir/shop-2-order-mails → main"
+    && same(two.standing, ["QA passed", "Conflicts"]) && two.files === "4 files"
+    && same(one.buttons, ["Send back", "Merge"]) && same(two.buttons, ["Send back", "Merge"]);
+
+  // 3. Merge: on for SHOP-1, off for SHOP-2 with why
+  const merge = (r: HTMLElement | null) => [...(r?.querySelectorAll<HTMLButtonElement>(".pr-end button") ?? [])].find((b) => textOf(b) === "Merge") ?? null;
+  const m1 = merge(rowOf("SHOP-1")), m2 = merge(rowOf("SHOP-2"));
+  out.merge = { one: { disabled: m1?.disabled ?? null, primary: !!m1?.classList.contains("primary") },
+    two: { disabled: m2?.disabled ?? null, title: m2?.getAttribute("title") ?? null, wrap: m2?.closest(".wf-merge")?.getAttribute("title") ?? null } };
+  const why = "It has conflicts with its base: send it back, or fix them first";
+  const mergeOk = m1?.disabled === false && !!m1?.classList.contains("primary") && m2?.disabled === true
+    && m2.getAttribute("title") === why && m2.closest(".wf-merge")?.getAttribute("title") === why;
+
+  // 4. the pill counts each card and steps to the block once
+  const pill = { count: textOf(q(".waiting-pill .wf-count")), step: textOf(q(".waiting-pill .wf-step")),
+    next: q<HTMLButtonElement>('.waiting-pill button[aria-label="Next"]')?.disabled ?? null };
+  out.pill = pill;
+  const pillOk = pill.count === "2 waiting for you" && pill.step === "1 of 1" && pill.next === true;
+
+  // 5. dark and light: the block's colours follow the theme, Conflicts in --danger; a still of each
+  const scroller = q<HTMLElement>(".chat-main .chat-scroll");
+  const resolved = (name: string) => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  };
+  const colours = () => {
+    const b = block()!, conflicts = rowOf("SHOP-2")?.querySelector(".pr-conflicts");
+    return { theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color,
+      title: getComputedStyle(rowOf("SHOP-1")!.querySelector(".pr-title")!).color, conflicts: conflicts ? getComputedStyle(conflicts).color : null,
+      danger: resolved("--danger") };
+  };
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light") => {
+    setAppearance({ theme }, false);
+    block()?.scrollIntoView({ block: "start" });
+    await nextFrame(); await nextFrame(); await sleep(500);
+    const c = colours();
+    const top = Math.round(block()?.getBoundingClientRect().top ?? -1), view = scroller?.getBoundingClientRect();
+    try { await tourStill(`review-block-${theme}`); stills[theme] = "taken"; } catch (e) { stills[theme] = String(e); }
+    return { ...c, top, shown: !!view && top >= Math.round(view.top) - 1 };
+  };
+  const dark = await still("dark");
+  const light = await still("light");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame();
+  out.themes = { dark, light, stills };
+  const themeOk = (t: typeof dark, name: string) => t.theme === name && t.shown && !!t.conflicts && t.conflicts === t.danger && t.text !== t.background;
+  const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.title !== light.title;
+
+  const checks = { head: headOk, rows: rowsOk, merge: mergeOk, pill: pillOk, themes: themesOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}

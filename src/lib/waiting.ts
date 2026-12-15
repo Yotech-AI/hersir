@@ -221,3 +221,58 @@ export function useHiddenWaits(waits: readonly Waiting[] | null, host: string | 
   const hidden = useMemo(() => all.filter(here), [all, here]);
   return useMemo(() => ({ hidden, hide, show }), [hidden, hide, show]);
 }
+
+// ---------- HT-84: the cards to review as one block ----------
+// Every `review` entry (a card in Review, HT-83) shows in one block, "Ready for review", where the oldest of them would be,
+// with a row per card, the oldest first. Up and down step to the block once; the pill still counts each card. Hide for
+// later on the block hides each of its cards; a card that reaches Review later shows the block again, with all its cards.
+
+/** A block under Waiting for you: one entry, or the cards to review (`reviews`, the oldest first). `id`: the entry's id,
+ *  or REVIEWS_BLOCK. */
+export type WaitBlock = { id: string; items: Waiting[]; reviews: boolean };
+
+/** The id of the block of the cards to review. */
+export const REVIEWS_BLOCK = "reviews";
+
+/** The blocks of `list` (the oldest first): each entry on its own, but the `review` entries together in one block, where
+ *  the oldest of them is. */
+export function waitBlocks(list: readonly Waiting[]): WaitBlock[] {
+  const out: WaitBlock[] = [];
+  let reviews: WaitBlock | null = null;
+  for (const w of list) {
+    if (w.kind !== "review") { out.push({ id: w.id, items: [w], reviews: false }); continue; }
+    if (reviews) { reviews.items.push(w); continue; }
+    reviews = { id: REVIEWS_BLOCK, items: [w], reviews: true };
+    out.push(reviews);
+  }
+  return out;
+}
+
+/** The place of the block that holds the entry `itemId` in `blocks`, or -1. */
+export const blockOf = (blocks: readonly WaitBlock[], itemId: string): number => blocks.findIndex((b) => b.items.some((w) => w.id === itemId));
+
+/** Of `waits`, the ones that show: those not hidden for later, and the cards to review all together, as one block, while
+ *  any of them isn't hidden (a card that reached Review since shows the block again, with all its cards). */
+export function shownOf(waits: readonly Waiting[], hidden: readonly HiddenWait[]): Waiting[] {
+  const reviewShows = waits.some((w) => w.kind === "review" && !isHidden(w, hidden));
+  return waits.filter((w) => (w.kind === "review" ? reviewShows : !isHidden(w, hidden)));
+}
+
+/** The head of the block of the cards to review. */
+export const READY_FOR_REVIEW = "Ready for review";
+
+/** Quieter beside it: "3 cards", "1 card". */
+export const cardCount = (n: number): string => `${n} ${n === 1 ? "card" : "cards"}`;
+
+/** A card to review without a pull request says so in its row. */
+export const NO_PULL_REQUEST = "No pull request";
+
+/** Why Merge is off for a row, for its title: conflicts with the base, or failed checks; null when it may merge. */
+export function mergeOff(r: { conflicts?: boolean | null; checks?: string | null; state?: string }): string | null {
+  if (r.conflicts === true) return "It has conflicts with its base: send it back, or fix them first";
+  if (r.checks === "failed" && (r.state === undefined || r.state === "open" || r.state === "draft")) return "Its checks failed: send it back, or fix them first";
+  return null;
+}
+
+/** Bitbucket's row has this in Merge's place: Hersir merges on GitHub only. */
+export const OPEN_ON_BITBUCKET = "Open on Bitbucket";

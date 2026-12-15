@@ -14,12 +14,13 @@
 // opened from its notification (#/chat?item=permission:<run>:<question>) goes to its block, shown again when hidden.
 // HT-93: a card in Deploy no longer waits (waiting() has no deploy kind): a hidden review that moves to Deploy is dropped, and
 // so is a card to deploy hidden before the update.
+// HT-84: the cards to review are one block, "Ready for review" (its aria-label), with a row per card.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatItem, Member, Waiting } from "../../types";
+import type { ChatItem, Member, PullRow, Waiting } from "../../types";
 
 // ---- a stand-in DOM, as much of it as React DOM and the chat use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -153,11 +154,18 @@ const h = vi.hoisted(() => ({
   calls: [] as string[],
   /** The nodes scrolled into view, in order. */
   scrolled: [] as unknown[],
+  /** HT-84: what pullRequestsFor answers for the card ids it is asked; null: it never answers. */
+  pulls: null as null | ((ids: string[]) => PullRow[]),
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(real)) out[k] = typeof v !== "function" ? v : () => { h.calls.push(k); return new Promise(() => {}); };
+  for (const [k, v] of Object.entries(real)) out[k] = typeof v !== "function" ? v : (...a: unknown[]) => {
+    h.calls.push(k);
+    // HT-84: the rows of the cards to review answer when a test gives them; nothing else answers
+    if (k === "pullRequestsFor" && h.pulls) return Promise.resolve(h.pulls(a[0] as string[]));
+    return new Promise(() => {});
+  };
   return out;
 });
 vi.mock("./useChat", () => ({
@@ -262,9 +270,9 @@ const lastScrolled = () => {
 beforeEach(() => {
   kept.clear();
   queued.clear();
-  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [] });
+  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [], pulls: null });
 });
-afterEach(async () => { await unmount(); });
+afterEach(async () => { await unmount(); vi.useRealTimers(); });
 
 describe("Hide for later in a block's head", () => {
   it("is a quiet button with the eye-off icon, its title and label, on every block, before × on the Chief's own items", async () => {
@@ -470,7 +478,7 @@ describe("a card to review (QA round 2)", () => {
   it("hidden, it stays hidden while a comment, a label or an edit moves its time, and still counts", async () => {
     h.list = [hold(1), review(2)];
     await mount();
-    await click(hideOf("BILL-2 is ready for review"));
+    await click(hideOf("Ready for review"));
     expect(shown()).toEqual(["BILL-1 is on hold"]);
     // a comment on the card: the same item, with the card's new time
     await waits([hold(1), review(2, 40)]);
@@ -490,19 +498,19 @@ describe("a card to review (QA round 2)", () => {
   it("once it leaves Review it is dropped, and back in Review later it shows, as something new", async () => {
     h.list = [hold(1), review(2)];
     await mount();
-    await click(hideOf("BILL-2 is ready for review"));
+    await click(hideOf("Ready for review"));
     // sent back (or merged): it no longer waits
     await waits([hold(1)]);
     expect(kept.has("hersir.waiting.hidden")).toBe(false);
     expect(inPill("wf-show")).toBeUndefined();
     await waits([hold(1), review(2, 90)]);
-    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready for review"]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
   });
 
   it("HT-93: from Review to Deploy it leaves the list: no block shows, the pill doesn't count it, the hidden review is dropped", async () => {
     h.list = [hold(1), review(2)];
     await mount();
-    await click(hideOf("BILL-2 is ready for review"));
+    await click(hideOf("Ready for review"));
     expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
     // merged: the PR check moved it to Deploy, and the next read of waiting() no longer has it
     await waits([hold(1)]);
@@ -526,7 +534,7 @@ describe("a card to review (QA round 2)", () => {
     await mount();
     await click(hideOf("BILL-1 is on hold"));
     await waits([hold(1, { since: 70 }), review(2)]);
-    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready for review"]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
   });
 });
 
@@ -606,5 +614,163 @@ describe("an agent run's question opened from its notification (#/chat?item=perm
     await frames();
     expect(lastScrolled()).toEqual({ title: "Backend Agent asks to run a command 3", at: "2" });
     expect(current()).toEqual(["Backend Agent asks to run a command 3"]);
+  });
+});
+
+// HT-84 QA: the cards to review as one block in the real chat: the pill counts each card and up and down step to the block
+// once; Hide for later on it hides its cards, and a card that reaches Review later shows it again, with that card; the rows
+// follow their cards and what pullRequestsFor reads (asked again every minute while a row's checks run).
+describe("HT-84: the cards to review as one block, in the chat", () => {
+  const rowsIn = (title = "Ready for review") => block(title)?.all().filter((n) => n.nodeName === "LI" && cls(n).includes("wf-review-row"))
+    .map((n) => n.getAttribute("aria-label")) ?? [];
+  const headCount = () => block("Ready for review")?.all().find((n) => cls(n).includes("wf-head-count"))?.textContent ?? null;
+  const row = (label: string) => block("Ready for review")?.all().find((n) => n.nodeName === "LI" && n.getAttribute("aria-label") === label);
+  const buttonIn = (r: FakeNode | undefined, text: string) => r?.all().find((n) => n.nodeName === "BUTTON" && n.textContent === text);
+  const asked = () => h.calls.filter((k) => k === "pullRequestsFor").length;
+  /** Card n's pull request as pullRequestsFor reads it. */
+  const pr = (n: number, o: Partial<PullRow> = {}): PullRow => ({ taskId: `t${n}`, identifier: `BILL-${n}`, title: `PR ${n}`, url: `https://github.com/acme/billing/pull/${n}`,
+    number: n, provider: "github", branch: `b${n}`, base: "main", state: "open", checks: "passed", conflicts: false, qa: "passed", additions: 1, deletions: 1, files: 1, ...o });
+  const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+  it("3 cards in Review: one block, Ready for review with 3 cards and a row each; the pill counts 3 and steps to the block once", async () => {
+    h.list = [hold(1), review(2), review(3), review(4)];
+    await mount();
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
+    expect(headCount()).toBe("3 cards");
+    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3", "BILL-4 Card 4"]);
+    expect(inPill("wf-count")?.textContent).toBe("4 waiting for you");
+    expect(inPill("wf-step")?.textContent).toBe("1 of 2");
+    await click(pillButton("Next"));
+    expect(inPill("wf-step")?.textContent).toBe("2 of 2");
+    expect(pillButton("Next")?.hasAttribute("disabled")).toBe(true);
+    expect(current()).toEqual(["Ready for review"]);
+    expect(lastScrolled()).toEqual({ title: "Ready for review", at: "1" });
+    // only cards to review: one block, the pill says 3 and 1 of 1
+    await waits([review(2), review(3), review(4)]);
+    expect(shown()).toEqual(["Ready for review"]);
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    expect(inPill("wf-step")?.textContent).toBe("1 of 1");
+  });
+
+  it("Hide for later hides the block and its cards; a card that reaches Review later shows it again, with that card", async () => {
+    h.list = [hold(1), review(2), review(3), review(4)];
+    await mount();
+    await click(hideOf("Ready for review"));
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(inPill("wf-count")?.textContent).toBe("4 waiting for you");
+    expect(inPill("wf-show")?.textContent).toBe("Show 3 hidden");
+    expect(inPill("wf-step")?.textContent).toBe("1 of 1");
+    expect(keptHidden()).toEqual([{ id: "review:t2", since: 2 }, { id: "review:t3", since: 3 }, { id: "review:t4", since: 4 }]);
+    // still hidden after a restart
+    await unmount();
+    await mount();
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    // BILL-5 reaches Review
+    await waits([hold(1), review(2), review(3), review(4), review(5)]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
+    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3", "BILL-4 Card 4", "BILL-5 Card 5"]);
+    expect(headCount()).toBe("4 cards");
+    expect(inPill("wf-count")?.textContent).toBe("5 waiting for you");
+    expect(inPill("wf-show")).toBeUndefined();
+  });
+
+  it("Show 3 hidden shows the block again, current, and keeps nothing hidden", async () => {
+    h.list = [hold(1), review(2), review(3), review(4)];
+    await mount();
+    await click(hideOf("Ready for review"));
+    h.scrolled = [];
+    await click(inPill("wf-show"));
+    await frames();
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
+    expect(rowsIn()).toHaveLength(3);
+    expect(current()).toEqual(["Ready for review"]);
+    expect(lastScrolled()).toEqual({ title: "Ready for review", at: "1" });
+    expect(kept.has("hersir.waiting.hidden")).toBe(false);
+  });
+
+  it("a card's address (#/chat?item=review:<card>) goes to the block, shown again when hidden", async () => {
+    h.list = [hold(1), review(2), review(3)];
+    await mount();
+    await click(hideOf("Ready for review"));
+    await unmount();
+    h.scrolled = [];
+    await mount("review:t3");
+    await frames();
+    expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
+    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3"]);
+    expect(lastScrolled()).toEqual({ title: "Ready for review", at: "1" });
+    expect(current()).toEqual(["Ready for review"]);
+  });
+
+  it("a card that leaves Review leaves the block, and the block goes with its last row", async () => {
+    h.list = [hold(1), review(2), review(3)];
+    await mount();
+    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3"]);
+    // merged, or sent back: the next read of waiting() no longer has it
+    await waits([hold(1), review(3)]);
+    expect(rowsIn()).toEqual(["BILL-3 Card 3"]);
+    expect(headCount()).toBe("1 card");
+    expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
+    await waits([hold(1)]);
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(block("Ready for review")).toBeUndefined();
+    expect(inPill("wf-count")?.textContent).toBe("1 waiting for you");
+  });
+
+  it("the rows show what pullRequestsFor reads: Conflicts turn Merge off with why, a Bitbucket row has Open on Bitbucket", async () => {
+    h.pulls = (ids) => ids.map((id) => {
+      const n = Number(id.slice(1));
+      return n === 2 ? pr(2, { conflicts: true }) : n === 3 ? pr(3, { provider: "bitbucket", url: "https://bitbucket.org/acme/billing/pull-requests/3" }) : pr(n);
+    });
+    h.list = [review(2), review(3), review(4)];
+    await mount();
+    await flush();
+    expect(h.calls).toContain("pullRequestsFor");
+    const two = row("BILL-2 Card 2");
+    expect(two?.all().some((n) => cls(n).includes("pr-conflicts") && n.textContent === "Conflicts")).toBe(true);
+    const merge = buttonIn(two, "Merge");
+    expect(merge?.hasAttribute("disabled")).toBe(true);
+    expect(merge?.getAttribute("title")).toBe("It has conflicts with its base: send it back, or fix them first");
+    expect(buttonIn(row("BILL-3 Card 3"), "Merge")).toBeUndefined();
+    expect(buttonIn(row("BILL-3 Card 3"), "Open on Bitbucket")).toBeDefined();
+    expect(buttonIn(row("BILL-4 Card 4"), "Merge")?.hasAttribute("disabled")).toBe(false);
+    // its branch from the read: "b4 → main"
+    expect(row("BILL-4 Card 4")?.all().find((n) => cls(n).includes("pr-branch"))?.textContent).toBe("b4 → main");
+  });
+
+  it("while a row's checks run, the rows are asked again every minute; once none run, no more", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let running = true;
+    h.pulls = (ids) => ids.map((id) => pr(Number(id.slice(1)), { checks: id === "t3" && running ? "running" : "passed" }));
+    h.list = [review(2), review(3)];
+    await mount();
+    await flush();
+    const first = asked();
+    expect(first).toBeGreaterThan(0);
+    expect(row("BILL-3 Card 3")?.all().some((n) => cls(n).includes("pr-standing") && n.textContent === "Checks running")).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await flush();
+    expect(asked()).toBe(first + 1);
+    // the checks are done
+    running = false;
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await flush();
+    expect(asked()).toBe(first + 2);
+    expect(row("BILL-3 Card 3")?.all().some((n) => n.textContent === "Checks running")).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(180_000); });
+    await flush();
+    expect(asked()).toBe(first + 2);
+  });
+
+  it("with no checks running, a minute asks nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    h.pulls = (ids) => ids.map((id) => pr(Number(id.slice(1))));
+    h.list = [review(2)];
+    await mount();
+    await flush();
+    const first = asked();
+    await act(async () => { vi.advanceTimersByTime(120_000); });
+    await flush();
+    expect(asked()).toBe(first);
   });
 });
