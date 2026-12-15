@@ -9,6 +9,9 @@
 //   the item no longer waits it is dropped, and something new with the same id (the same card again) shows.
 // - An address naming a hidden item (its notification, #/chat?item=<id>) shows that one again and goes to its block, once
 //   per address: hidden again, it stays hidden.
+// QA round 2 (the fix round): a card to review or deploy stays hidden while a comment or an edit moves its time; a failed
+// read of the list drops nothing; a block hidden on another computer's workspace is that workspace's; an agent run's question
+// opened from its notification (#/chat?item=permission:<run>:<question>) goes to its block, shown again when hidden.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
@@ -137,6 +140,10 @@ const cls = (n: FakeNode) => (n.getAttribute("class") ?? "").split(" ");
 const h = vi.hoisted(() => ({
   /** What waits (waiting()): null until it is known. */
   list: null as Waiting[] | null,
+  /** The last read of waiting() failed (refused, or a computer that doesn't answer): the list shows nothing, and isn't read. */
+  failed: false,
+  /** The workspace shown is another computer's (its id and name); null: this computer's. */
+  remote: null as null | { id: string; name: string },
   /** What the Chief asked (waitingItems). */
   asked: [] as ChatItem[],
   subs: new Set<() => void>(),
@@ -162,7 +169,20 @@ vi.mock("../../lib/waiting", async (orig) => {
   const subscribe = (f: () => void) => { h.subs.add(f); return () => { h.subs.delete(f); }; };
   return { ...real,
     useWaiting: (on = true) => { const list = R.useSyncExternalStore(subscribe, () => h.list); return on ? list : null; },
+    // HT-62: the thread reads the list as last read, null after a failed read (and then shows nothing)
+    useWaitingRead: (on = true) => {
+      const list = R.useSyncExternalStore(subscribe, () => h.list);
+      const failed = R.useSyncExternalStore(subscribe, () => h.failed);
+      return R.useMemo(() => (!on ? { list: null, read: null } : failed ? { list: [], read: null } : { list, read: list }), [on, list, failed]);
+    },
     useWaitingItems: () => h.asked };
+});
+vi.mock("../../lib/hosts", async (orig) => {
+  const real = await orig<typeof import("../../lib/hosts")>();
+  return { ...real, useWorkspace: () => {
+    const w = real.useWorkspace();
+    return h.remote ? { ...w, remote: true, shown: { ...h.remote, state: "online" } as unknown as typeof w.shown } : w;
+  } };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => null }));
@@ -178,6 +198,15 @@ const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", h
 /** Card n on hold, waiting since n. */
 const hold = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `hold:t${n}`, kind: "hold", project: { id: "p1", name: "billing" },
   card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is on hold`, text: `Why ${n}`, since: n, ...o });
+/** Card n to review, its time moved by its last change (a comment, a label, an edit). */
+const review = (n: number, since = n): Waiting => ({ id: `review:t${n}`, kind: "review", project: { id: "p1", name: "billing" },
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready for review`, since });
+/** Card n to deploy. */
+const deploy = (n: number, since = n): Waiting => ({ id: `deploy:t${n}`, kind: "deploy", project: { id: "p1", name: "billing" },
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready to deploy`, since });
+/** An agent run's question before a tool runs (HT-19). */
+const runAsk = (n: number): Waiting => ({ id: `permission:r${n}:fake-ask-1`, kind: "permission", project: { id: "p1", name: "billing" },
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n });
 /** What the Chief asks you in this chat (message m<n>). */
 const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title: `The Chief asks ${n}`, text: `Which one ${n}?`, since: n });
 
@@ -199,6 +228,10 @@ async function unmount() {
 /** What waits changes, as the next read of waiting() says. */
 async function waits(list: Waiting[] | null) {
   await act(async () => { h.list = list; h.subs.forEach((f) => f()); });
+}
+/** The next read of waiting() fails, or (false) works again. */
+async function fails(on = true) {
+  await act(async () => { h.failed = on; h.subs.forEach((f) => f()); });
 }
 /** The animation frames due run, as the browser draws. */
 async function frames() {
@@ -228,7 +261,7 @@ const lastScrolled = () => {
 beforeEach(() => {
   kept.clear();
   queued.clear();
-  Object.assign(h, { list: [hold(1), hold(2), hold(3)], asked: [], calls: [], scrolled: [] });
+  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [] });
 });
 afterEach(async () => { await unmount(); });
 
@@ -429,5 +462,140 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
     await frames();
     expect(shown()).toEqual(["The Chief asks 2"]);
     expect(keptHidden()).toEqual([{ id: "hold:t1", since: 1 }]);
+  });
+});
+
+describe("a card to review or deploy (QA round 2)", () => {
+  it("hidden, it stays hidden while a comment, a label or an edit moves its time, and still counts", async () => {
+    h.list = [hold(1), review(2)];
+    await mount();
+    await click(hideOf("BILL-2 is ready for review"));
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    // a comment on the card: the same item, with the card's new time
+    await waits([hold(1), review(2, 40)]);
+    await waits([hold(1), review(2, 41)]);
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+    expect(keptHidden()).toEqual([{ id: "review:t2", since: 2 }]);
+    // and after a restart, with its time moved again
+    await unmount();
+    h.list = [hold(1), review(2, 42)];
+    await mount();
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+  });
+
+  it("once it leaves Review it is dropped, and back in Review later it shows, as something new", async () => {
+    h.list = [hold(1), review(2)];
+    await mount();
+    await click(hideOf("BILL-2 is ready for review"));
+    // sent back (or merged): it no longer waits
+    await waits([hold(1)]);
+    expect(kept.has("hersir.waiting.hidden")).toBe(false);
+    expect(inPill("wf-show")).toBeUndefined();
+    await waits([hold(1), review(2, 90)]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready for review"]);
+  });
+
+  it("from Review to Deploy it is a new item: its block shows, and the hidden review is dropped", async () => {
+    h.list = [hold(1), review(2)];
+    await mount();
+    await click(hideOf("BILL-2 is ready for review"));
+    await waits([hold(1), deploy(2, 60)]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready to deploy"]);
+    expect(kept.has("hersir.waiting.hidden")).toBe(false);
+    // hidden in Deploy, it stays hidden after a comment there too
+    await click(hideOf("BILL-2 is ready to deploy"));
+    await waits([hold(1), deploy(2, 61)]);
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(keptHidden()).toEqual([{ id: "deploy:t2", since: 60 }]);
+  });
+
+  it("a card on hold is still matched by its time: on hold again later, it shows", async () => {
+    h.list = [hold(1), review(2)];
+    await mount();
+    await click(hideOf("BILL-1 is on hold"));
+    await waits([hold(1, { since: 70 }), review(2)]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready for review"]);
+  });
+});
+
+describe("a failed read of what waits (QA round 2)", () => {
+  it("drops nothing hidden: once it reads again, the same blocks are still hidden", async () => {
+    await mount();
+    await click(hideOf("BILL-2 is on hold"));
+    await fails();
+    expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2 }]);
+    await fails(false);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+  });
+
+  it("drops nothing hidden after a restart that starts with a failed read", async () => {
+    await mount();
+    await click(hideOf("BILL-2 is on hold"));
+    await unmount();
+    h.failed = true;
+    await mount();
+    expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2 }]);
+    await fails(false);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
+  });
+});
+
+describe("another computer's workspace (QA round 2)", () => {
+  it("a block hidden there carries that computer, and this computer's workspace neither shows nor drops it", async () => {
+    h.remote = { id: "host-b", name: "Studio" };
+    await mount();
+    await click(hideOf("BILL-2 is on hold"));
+    expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2, host: "host-b" }]);
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
+    await unmount();
+    // this computer's workspace: other items wait here, and its own hidden block is apart
+    h.remote = null;
+    h.list = [hold(7), hold(8)];
+    await mount();
+    expect(shown()).toEqual(["BILL-7 is on hold", "BILL-8 is on hold"]);
+    expect(inPill("wf-show")).toBeUndefined();
+    await click(hideOf("BILL-8 is on hold"));
+    expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2, host: "host-b" }, { id: "hold:t8", since: 8 }]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+    await click(inPill("wf-show"));
+    expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2, host: "host-b" }]);
+    await unmount();
+    // back on the other computer's workspace, its block is still hidden there
+    h.remote = { id: "host-b", name: "Studio" };
+    h.list = [hold(1), hold(2), hold(3)];
+    await mount();
+    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+  });
+});
+
+describe("an agent run's question opened from its notification (#/chat?item=permission:<run>:<question>, QA round 2)", () => {
+  it("hidden, it shows again, current and scrolled to; the other hidden ones stay hidden", async () => {
+    h.list = [hold(1), runAsk(2), hold(3)];
+    await mount();
+    await click(hideOf("Backend Agent asks to run a command 2"));
+    await click(hideOf("BILL-3 is on hold"));
+    await unmount();
+    h.scrolled = [];
+    await mount("permission:r2:fake-ask-1");
+    await frames();
+    expect(shown()).toEqual(["BILL-1 is on hold", "Backend Agent asks to run a command 2"]);
+    expect(keptHidden()).toEqual([{ id: "hold:t3", since: 3 }]);
+    expect(lastScrolled()).toEqual({ title: "Backend Agent asks to run a command 2", at: "1" });
+    expect(current()).toEqual(["Backend Agent asks to run a command 2"]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+  });
+
+  it("not hidden, the chat goes to its block", async () => {
+    h.list = [hold(1), hold(2), runAsk(3)];
+    h.scrolled = [];
+    await mount("permission:r3:fake-ask-1");
+    await frames();
+    expect(lastScrolled()).toEqual({ title: "Backend Agent asks to run a command 3", at: "2" });
+    expect(current()).toEqual(["Backend Agent asks to run a command 3"]);
   });
 });
