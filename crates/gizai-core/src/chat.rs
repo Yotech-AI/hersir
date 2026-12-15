@@ -831,10 +831,11 @@ fn answer_of(c: &rusqlite::Connection, thread_id: &str, id: &str) -> Result<Opti
     Ok(body.map(|b| first_line(b.as_deref().unwrap_or_default(), ANSWER_MAX)))
 }
 
-/// HT-81: the first line of `text` with words in it, trimmed, at most `max` characters: a longer one is cut and ends in "…".
+/// HT-81: the first line of `text` with words in it, trimmed, at most `max` characters: a line of `max` characters stays
+/// whole, a longer one is cut to `max` and ends in "…".
 fn first_line(text: &str, max: usize) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
-    shorten_keep_lines(line, max)
+    if line.chars().count() <= max { line.to_string() } else { shorten_keep_lines(line, max) }
 }
 
 /// HT-81: why `close_item` refuses: the ask is another's.
