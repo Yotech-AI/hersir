@@ -7309,18 +7309,22 @@ async function scrollUpWhileStreamingProbe(root: string, scroll: string, compose
  * line reads "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board" without a reload, and the main chat shows no
  * "KADE Coordinator is working…" line at any time (HT-55); its answer comes into the main chat by itself, with its head and
  * no tool rows, and the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages
- * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and
- * "KADE Coordinator is working…" in its own conversation, and the main chat no working line; Stop ends its turn. (6) A message
- * written there gets its answer in the tab, and nothing new in the main chat. HT-60: (7) in the main chat and (8) in KADE
- * Coordinator's tab, a scroll up while a long answer streams holds, and Jump to the latest brings the end back
- * (scrollUpWhileStreamingProbe). */
+ * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and,
+ * in its own conversation, the line under its answer with what it does and for how long (HT-61: "Writing · 2 s"), and the main
+ * chat no working line; Stop ends its turn. (6) A message written there gets its answer in the tab, and nothing new in the
+ * main chat. HT-60: (7) in the main chat and (8) in KADE Coordinator's tab, a scroll up while a long answer streams holds, and
+ * Jump to the latest brings the end back (scrollUpWhileStreamingProbe). */
 export async function coordinatorsProbe() {
   const out: Record<string, unknown> = {};
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
   const coordGroups = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.coordinator")];
   const toolRowsInCoordGroups = () => coordGroups().reduce((n, g) => n + g.querySelectorAll(".tool-card").length, 0);
-  // a working line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers)
-  const ownWords = (e: Element) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim();
+  // a working line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers); since HT-61
+  // in a span of their own (StepWords: "Thinking · 12 s")
+  const ownWords = (e: Element) => (e.querySelector(".chat-working-words")?.textContent
+    ?? [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("")).trim();
+  // HT-61: the line under an answer says what it does and for how long
+  const stepLine = /^(Starting Claude Code|Thinking|Writing|Running .+|Compacting the conversation|Waiting for your OK below|The API is busy, trying again) · \d+ (s|min)\b/;
   // HT-55: a Coordinator's working line in the main chat, by its class or its words ("The Chief is answering" isn't one)
   const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working, .chat-main .chat-working")].map(ownWords)
     .filter((l) => l.includes("Coordinator"));
@@ -7391,7 +7395,7 @@ export async function coordinatorsProbe() {
   enter(ownBox1);
   const stopShown = !!(await waitFor(() => (stopBtn() && textOf(stopBtn()) === "Stop" ? true : null), 10000));
   const ownLines = () => [...document.querySelectorAll(".coord-chat .chat-working")].map(ownWords);
-  const ownLine = !!(await waitFor(() => (ownLines().includes("KADE Coordinator is working…") ? true : null), 5000));
+  const ownLine = !!(await waitFor(() => (ownLines().some((l) => stepLine.test(l)) ? true : null), 5000));
   const noMainLine = !mainSaysWorking();
   out.stop = { stop_shown: stopShown, own_line: ownLine, own_lines: ownLines(), no_main_line: noMainLine };
   stopBtn()?.click();

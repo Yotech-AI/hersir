@@ -78,6 +78,12 @@ impl GizaiTools {
         self.thread.is_some() && self.check.is_none() && self.question.is_none() && self.project.is_none() && !self.desktop()
     }
 
+    /// HT-72: a token of a turn of the Chief's heartbeat (`heartbeat`): it is offered the Chief's own tools with hand_to_coordinator,
+    /// without what a board check may never do (`list`).
+    fn chiefs_heartbeat(&self) -> bool {
+        self.thread.is_none() && self.question.is_none() && !self.desktop() && heartbeat(&self.st, self.check.as_deref(), self.project.as_deref())
+    }
+
     /// GA-345: what the view's tools (`apps::reply`) get for Claude Desktop's token: you, in no chat or board check.
     fn desktop_cx(&self) -> Cx<'_> {
         Cx { st: &self.st, actor: &self.actor, thread: None, check: None, from: None, approved: false, desktop: Desktop::Itself }
@@ -111,11 +117,14 @@ impl gizai_mcp::Tools for GizaiTools {
             return desktop_catalog();
         }
         // A run on a question only reads: it isn't offered the rest. HT-45: only the Chief's own chat turns are offered
-        // hand_to_coordinator. HT-46: and they are offered only the Chief's own tools (`CHIEF_TOOLS`).
-        let chief = self.chiefs_turn();
+        // hand_to_coordinator. HT-46: and they are offered only the Chief's own tools (`CHIEF_TOOLS`). HT-72: so is the Chief's
+        // heartbeat, without what a board check may never do (`NOT_IN_A_CHECK`).
+        let heartbeat = self.chiefs_heartbeat();
+        let chief = self.chiefs_turn() || heartbeat;
         catalog().into_iter().filter(|t| t.read_only || self.question.is_none())
             .filter(|t| t.name != HAND_TO_COORDINATOR || chief)
-            .filter(|t| !chief || CHIEF_TOOLS.contains(&t.name.as_str())).collect()
+            .filter(|t| !chief || CHIEF_TOOLS.contains(&t.name.as_str()))
+            .filter(|t| !heartbeat || !NOT_IN_A_CHECK.contains(&t.name.as_str())).collect()
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         self.call_with_meta(name, args, &Value::Null).await
@@ -348,6 +357,13 @@ pub(crate) async fn call_approved(st: &AppState, actor: &str, thread: &str, name
 const NOT_IN_A_CHECK: [&str; 8] = ["attach_file", "create_agent", "update_agent", "set_agent_status", "add_column", "set_column",
     "archive_tasks", "restore_tasks"];
 
+/// HT-72: whether a call with the board check `check` (and no project of a Coordinator's) comes from a turn of the Chief's heartbeat
+/// (`gizai_core::heartbeat::is_heartbeat_run`): then it has the Chief's own tools (`CHIEF_TOOLS`) with hand_to_coordinator, and a
+/// check's rules. A Coordinator's board check names its project, and a token for a check that is no such run keeps what it had.
+pub(crate) fn heartbeat(st: &AppState, check: Option<&str>, project: Option<&str>) -> bool {
+    project.is_none() && check.is_some_and(|run| gizai_core::heartbeat::is_heartbeat_run(&st.db, run).unwrap_or(false))
+}
+
 /// What a chat answer (the Chief's or a Coordinator's) may no longer do once it used a tool from outside Hersir (an MCP server,
 /// the web, the browser) (`chat::answer_outside`; HT-18: for the rest of that answer, not of the chat: the next answer starts
 /// clean, A4): such a call isn't run but kept for the user to approve with one click or discard, under Waiting for you
@@ -444,8 +460,11 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     };
     // HT-46: a call from the Chief's own chat turn (an answer's, in a chat that is no Coordinator's) of one of Hersir's tools that
     // isn't the Chief's any more: refused at once, before a call could be kept for the user's Approve, and nothing changes. A
-    // call the user approved, and one Hersir makes itself, have no answer behind them; an unknown tool is answered below.
-    if from.is_some() && thread.is_some() && project.is_none() && check.is_none() && !approved && desktop != Desktop::Itself
+    // call the user approved, and one Hersir makes itself, have no answer behind them; an unknown tool is answered below. HT-72:
+    // the same from a turn of the Chief's heartbeat.
+    let chiefs_turn = thread.is_some() && project.is_none() && check.is_none();
+    let chiefs_heartbeat = thread.is_none() && heartbeat(st, check, project.as_deref());
+    if from.is_some() && (chiefs_turn || chiefs_heartbeat) && !approved && desktop != Desktop::Itself
         && !chief_may(name) && catalog().iter().any(|t| t.name == name) {
         return Err(coordinators(name));
     }

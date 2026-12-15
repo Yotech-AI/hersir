@@ -47,6 +47,7 @@ mod ht26_work_between_test;
 mod ht27_search_test;
 mod ht47_coordinator_core_test;
 mod ht64_board_watch_core_test;
+mod ht72_heartbeat_core_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;

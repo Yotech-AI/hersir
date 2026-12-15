@@ -386,7 +386,7 @@ describe("the list of chats found", () => {
   });
 
   it("shows a chat the Team Lead is answering in now as working", () => {
-    live = [{ threadId: "c1", runId: "r", draft: "", seq: 0 }];
+    live = [{ threadId: "c1", runId: "r", draft: "", seq: 0, startedAt: 0, step: "thinking", stepSince: 0 }];
     const html = archive({ query: "", hits: [{ thread: chat(1) }, { thread: chat(2) }] });
     const rows = html.split('class="archive-row"').slice(1);
     expect(rows[0]).toContain('class="pulse"');
