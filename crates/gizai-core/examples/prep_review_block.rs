@@ -25,7 +25,10 @@ exit 1
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let (dir, fake) = (std::path::Path::new(&a[1]), &a[2]);
+    // the paths saved below (gh's, Shop's repository) are absolute: Hersir runs gh in the repository's folder, where a path
+    // relative to the folder scripts/ui-test.sh runs in finds nothing
+    let dir = &std::env::current_dir().unwrap().join(&a[1]);
+    let fake = &a[2];
     let db = Db::open(&dir.join("gizai.db")).unwrap();
     let s = ensure_seed(&db, "Jeffrey").unwrap();
     let you = s.you_id.clone();
