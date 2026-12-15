@@ -27,6 +27,7 @@ import {
   blockAttr, callIdOf, cardIdOf, isChiefItem, permissionOf, pullLine, reviewLine, runForMeNote, waitingCount, waitingStep,
 } from "../../lib/waiting";
 import { shotCount } from "../../lib/screenshots";
+import { forShell, useUserShell } from "../../lib/shell";
 import type { EditorFolder, PermissionAnswer, Waiting } from "../../types";
 import { BusyButton } from "../BusyButton";
 import { MarkdownView } from "../MarkdownView";
@@ -48,23 +49,29 @@ async function sendBack(cardId: string, comment: string): Promise<void> {
   await moveTask(cardId, back.id, keyBetween(others.map((t) => t.sortKey).sort().pop() ?? null, null));
 }
 
-/** The commands of Run this for me, each in a monospace box with Copy. */
-function Commands({ commands }: { commands: string[] }) {
+/** The commands of Run this for me (or a permission's), each in a monospace box with Copy. `forYou`: commands you run
+ *  yourself, wrapped in `bash -c` when your shell isn't bash, zsh or sh (HT-57), with a quiet line under them. */
+function Commands({ commands: asked, forYou }: { commands: string[]; forYou?: boolean }) {
+  const shell = useUserShell();
+  const { commands, note } = forYou ? forShell(asked, shell) : { commands: asked, note: null };
   const [copied, setCopied] = useState<number | null>(null);
   const copy = (i: number) => navigator.clipboard.writeText(commands[i]!).then(() => {
     setCopied(i);
     setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
   }, () => {});
   return (
-    <ul className="wf-commands">
-      {commands.map((c, i) => (
-        <li key={i}>
-          <code className="mono">{c}</code>
-          <button type="button" className="btn ghost sm" aria-label={`Copy ${c}`} title="Copy" onClick={() => copy(i)}>
-            {copied === i ? <><Check className="icon" />Copied</> : <><Copy className="icon" />Copy</>}</button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="wf-commands">
+        {commands.map((c, i) => (
+          <li key={i}>
+            <code className="mono">{c}</code>
+            <button type="button" className="btn ghost sm" aria-label={`Copy ${c}`} title="Copy" onClick={() => copy(i)}>
+              {copied === i ? <><Check className="icon" />Copied</> : <><Copy className="icon" />Copy</>}</button>
+          </li>
+        ))}
+      </ul>
+      {note && <p className="wf-quiet wf-wrapped">{note}</p>}
+    </>
   );
 }
 
@@ -166,7 +173,7 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
       body = (
         <>
           {w.text && <p className="wf-text">{w.text}</p>}
-          <Commands commands={w.commands ?? []} />
+          <Commands commands={w.commands ?? []} forYou />
           <p className="wf-quiet">{runForMeNote(w.commands ?? [])}</p>
         </>
       );

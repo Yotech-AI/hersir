@@ -30,7 +30,7 @@ Appearance, or the t key).
 **One flat window** (since HT-38, Figma hersir-slim frames 01, 20 and 21; `design/islands/README.md` has the sizes, the
 states and the contrast). The window is one flat surface, and what floats goes over it:
 
-- **The window** is `bg` (`#1a1b1e` in dark, `#fcfcfd` in light), flat: no gradient, no glow. Its parts sit edge to
+- **The window** is `bg` (`#141518` in dark since HT-68, `#fcfcfd` in light), flat: no gradient, no glow. Its parts sit edge to
   edge, with no gap between them or round the window's edge and no round corners. Where two sit side by side, **one 1px
   `line`** splits them. The `canvas-*` gradient, `island-radius` and `island-gap` (GA-290's islands) are no longer in
   the window's frame.

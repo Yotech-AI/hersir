@@ -77,6 +77,7 @@ mod ht45_hand_to_coordinator_test;
 mod ht48_coordinators_on_screen_test;
 mod ht46_lean_chief_test;
 mod ht47_coordinator_checks_test;
+mod ht64_board_watch_test;
 mod lead_files_test;
 mod lead_merge_test;
 mod limits_flow_test;

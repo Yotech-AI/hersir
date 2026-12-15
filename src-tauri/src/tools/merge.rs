@@ -8,6 +8,11 @@
 //!
 //! HT-26: Merge on a card in Review beside the chat (`merge_card`) does the same with every rule but the Chief may merge
 //! switch, because you press it: the comment and the activity are yours, and no notification says the Chief merged it.
+//!
+//! HT-64: when GitHub itself refuses the merge (a conflict; a rule of the branch, the branch behind; or `gh pr merge` failing
+//! with GitHub's answer), the card goes on hold with GitHub's words: `merge_conflict` for a conflict, else `blocked`. A card
+//! already on hold keeps its hold. That makes it a held finding, so the project's Coordinator gets it in its next board
+//! check. Hersir's own rules that refuse a merge (not in Review, QA hasn't passed it, …) still change nothing.
 use std::path::{Path, PathBuf};
 
 use gizai_agents::github::{self, CheckState, PullDetails};
@@ -22,18 +27,26 @@ use crate::board::when;
 /// GitHub still working out whether it can be merged): each check after a wait costs a model run, so not for ever.
 const OFFER_AGAIN_FOR_MS: i64 = 3 * 60 * 60_000;
 
-/// Why a merge was refused, and whether it is a wait (it may work in a few minutes, with nothing changed by anyone).
+/// Why a merge was refused, and whether it is a wait (it may work in a few minutes, with nothing changed by anyone). HT-64:
+/// `forge` is the hold when GitHub itself refuses it (`merge_conflict` for a conflict, else `blocked`): the card goes on
+/// hold with GitHub's words. A refusal by Hersir's own rules has none and changes nothing.
 struct Refused {
     why: String,
     wait: bool,
+    forge: Option<&'static str>,
 }
 
 fn no(why: String) -> Refused {
-    Refused { why, wait: false }
+    Refused { why, wait: false, forge: None }
 }
 
 fn wait(why: String) -> Refused {
-    Refused { why, wait: true }
+    Refused { why, wait: true, forge: None }
+}
+
+/// HT-64: GitHub refuses the merge: the card goes on hold `hold` (`merge_conflict` or `blocked`).
+fn by_github(hold: &'static str, why: String) -> Refused {
+    Refused { why, wait: false, forge: Some(hold) }
 }
 
 /// What the merge works with once the card's own rules hold.
@@ -86,6 +99,10 @@ async fn merge(cx: &Cx<'_>, t: Task, by_you: bool) -> Result<Value, String> {
     let (gh2, repo, dir, number, head) = (gh.clone(), ready.repo.clone(), ready.repo_path.clone(), pr.number, pr.head_ref_oid.clone());
     let merged = tokio::task::spawn_blocking(move || github::merge_pull(&gh2, &dir, &repo, number, &head)).await.map_err(|e| e.to_string())?;
     if let Err(e) = merged {
+        // HT-64: GitHub refused it (not just no answer): the card goes on hold with GitHub's words
+        if let Some(hold) = github::merge_refusal(&e) {
+            return Err(refuse(cx, &ready, by_github(hold, format!("GitHub didn't merge pull request #{number}: {e}")), by_you));
+        }
         if by_you {
             return Err(format!("GitHub didn't merge pull request #{number} of {}: {e}. Nothing changed in Hersir.", ready.task.identifier));
         }
@@ -181,7 +198,8 @@ fn pull_rules(r: &Ready, pr: &PullDetails, you: &str) -> Result<(), Refused> {
                                pass the new commit first", sha7(&r.qa_head), sha7(&pr.head_ref_oid))));
     }
     if pr.mergeable == "CONFLICTING" || pr.merge_state_status == "DIRTY" {
-        return Err(no(format!("pull request #{n} has merge conflicts with {}", pr.base_ref_name)));
+        return Err(by_github("merge_conflict", format!("pull request #{n} has merge conflicts with {} (GitHub: mergeable {}, merge state {})",
+                                                       pr.base_ref_name, pr.mergeable, pr.merge_state_status)));
     }
     if pr.mergeable != "MERGEABLE" || pr.merge_state_status == "UNKNOWN" {
         return Err(wait(format!("GitHub is still working out whether pull request #{n} can be merged: try again in a minute")));
@@ -204,17 +222,27 @@ fn pull_rules(r: &Ready, pr: &PullDetails, you: &str) -> Result<(), Refused> {
                                 if running.len() == 1 { "it has" } else { "they have" })));
     }
     match pr.merge_state_status.as_str() {
-        "BEHIND" => Err(no(format!("pull request #{n} is behind {} and GitHub wants it up to date first", pr.base_ref_name))),
-        "BLOCKED" => Err(no(format!("GitHub blocks merging pull request #{n}: a rule of {} (like a required review) isn't met", pr.base_ref_name))),
+        "BEHIND" => Err(by_github("blocked", format!("pull request #{n} is behind {} and GitHub wants it up to date first (GitHub: merge state BEHIND)",
+                                                     pr.base_ref_name))),
+        "BLOCKED" => Err(by_github("blocked", format!("GitHub blocks merging pull request #{n}: a rule of {} (like a required review) isn't met \
+                                                       (GitHub: merge state BLOCKED)", pr.base_ref_name))),
         "UNSTABLE" => Err(wait(format!("GitHub doesn't count every check on pull request #{n} as passed yet: try again in a minute"))),
         _ => Ok(()),
     }
 }
 
 /// The refusal as the tool's error. In a board check, a wait leaves the card's finding unseen, so the next check offers
-/// it again (for a few hours after QA passed it).
+/// it again (for a few hours after QA passed it). HT-64: GitHub's own refusal puts the card on hold with GitHub's words
+/// (`hold_refused`), which makes it a held finding for its project's Coordinator.
 fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     let id = &r.task.identifier;
+    if let Some(hold) = why.forge.and_then(|h| hold_refused(cx, &r.task, h, &why.why)) {
+        if by_you {
+            return format!("{id} isn't merged: {}. Hersir put it on hold ({hold}) with GitHub's words.", why.why);
+        }
+        return format!("{id} isn't merged: {}. Hersir put it on hold ({hold}) with GitHub's words, so it waits for a person: don't work \
+                        around this (no other tool merges or moves it); say what waits and why.", why.why);
+    }
     if by_you {
         return format!("{id} isn't merged: {}. Nothing changed.", why.why);
     }
@@ -228,6 +256,23 @@ fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     };
     format!("{id} isn't merged: {}. Nothing changed: don't work around this (no other tool merges or moves it); say what waits and why.{again}",
             why.why)
+}
+
+/// HT-64: GitHub refused to merge the card's pull request: it goes on hold `hold` with GitHub's words `why`
+/// (`tasks::hold_refused_merge`), unless it is on hold already. Returns the hold when it put it on.
+fn hold_refused(cx: &Cx, t: &Task, hold: &'static str, why: &str) -> Option<&'static str> {
+    let words = if why.starts_with("GitHub") { why.to_string() } else { format!("GitHub refused the merge: {why}") };
+    match tasks::hold_refused_merge(cx.db(), &t.id, hold, &words) {
+        Ok(true) => {
+            cx.changed("tasks");
+            Some(hold)
+        }
+        Ok(false) => None,
+        Err(e) => {
+            eprintln!("hersir: {} couldn't go on hold after GitHub refused its merge: {e}", t.identifier);
+            None
+        }
+    }
 }
 
 /// After GitHub merged it: the Chief's comment and activity entry, the desktop notification, then Gizai's PR check,

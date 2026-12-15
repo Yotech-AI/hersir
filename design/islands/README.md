@@ -15,7 +15,7 @@ Since HT-38 the window follows Figma's **hersir-slim** (file key `uStrIKa2bSfsop
 history and for what still holds (the colours as HT-37 left them, the glass, what floats, the headers and tabs, the
 scrollbars, the hover card). Where they differ, this section holds.
 
-- **The window** is one flat surface in `bg` (`#1a1b1e` in dark, `#fcfcfd` in light): no gradient, no glow
+- **The window** is one flat surface in `bg` (`#141518` in dark since HT-68, `#fcfcfd` in light): no gradient, no glow
   (`canvas-from`, `canvas-to` and `canvas-glow` are no longer painted). There is **no island gap and no island radius**
   in the window's frame: the sidebar, each page and the side panel fill their room edge to edge, from the window's
   edges in. `island-gap` and `island-radius` stay as tokens for a drawer, which still floats 6px in from the edges with
@@ -187,33 +187,33 @@ Round 1 (still true): the old pink and amber are gone (`status/needs` `#f2a53a` 
 ## The tokens
 
 For `design/tokens.json` and `src/styles/tokens.css` when this is built. The colours are in **GizAi colour**, the sizes in
-**GizAi size**. Every token the islands add or change. Since HT-37 the colours are Figma's (hersir-slim, file key
+**GizAi size**. Every token the islands add or change. Since HT-68 the dark column holds the darker dark mode (see Contrast → Since HT-68); light is as it was. Since HT-37 the colours are Figma's (hersir-slim, file key
 `uStrIKa2bSfsop3c9hX3dG`): `island`, `raised`, `hover`, `line`, `line-2` and `side` took its values, `text-3` kept its
 own (Figma's is under 4.5:1), and the rest of this table kept round 3's. HT-37 also added `sunk` (`#202226` / `#f3f4f6`)
 and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not islands' tokens.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `island` | `#1a1b1e` | `#fcfcfd` | Every island's fill. No border, no shadow. |
+| `island` | `#141518` | `#fcfcfd` | Every island's fill. No border, no shadow. |
 | `bg` | `var(--island)` (was `#0f1013`) | `var(--island)` | What was bg sits on the island: code (`code.ts`), terminals (`term-bg`, `term-cursor-text`), the main column, what is cut out of a glyph or an avatar. |
-| `canvas-from` | `#26282e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
-| `canvas-to` | `#222b31` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
-| `canvas-glow` | `#2b3946` | `#dce9f4` | The glow from the top left, fading to transparent: Hersir's cool blue, low in chroma. |
-| `glass-from` | `rgba(38, 40, 46, 0.92)` | `rgba(235, 237, 241, 0.94)` | `canvas-from` as glass. |
-| `glass-to` | `rgba(34, 43, 49, 0.92)` | `rgba(226, 236, 241, 0.94)` | `canvas-to` as glass. |
-| `glass-glow` | `rgba(43, 57, 70, 0.92)` | `rgba(220, 233, 244, 0.94)` | `canvas-glow` as glass. |
+| `canvas-from` | `#0b0c0e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
+| `canvas-to` | `#0a0e11` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
+| `canvas-glow` | `#111820` | `#dce9f4` | The glow from the top left, fading to transparent: Hersir's cool blue, low in chroma. |
+| `glass-from` | `rgba(11, 12, 14, 0.92)` | `rgba(235, 237, 241, 0.94)` | `canvas-from` as glass. |
+| `glass-to` | `rgba(10, 14, 17, 0.92)` | `rgba(226, 236, 241, 0.94)` | `canvas-to` as glass. |
+| `glass-glow` | `rgba(17, 24, 32, 0.92)` | `rgba(220, 233, 244, 0.94)` | `canvas-glow` as glass. |
 | `canvas-hover` | `rgba(255, 255, 255, 0.07)` | `rgba(20, 22, 27, 0.07)` | Hover fill of a button on the background (the closed sidebar's toolbar, the top bars' buttons). |
-| `float` | `#22242a` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
-| `raised` | `#24262b` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
-| `hover` | `rgba(232, 233, 236, 0.075)` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. In dark see-through (`#292a2d` on the island). |
-| `selected` | `#2e3138` | `#e6e9f0` | A selected row or tab. |
-| `line` | `#2e3036` | `#e5e7eb` | Lines inside an island; a card's border. |
-| `line-2` | `#40434b` | `#d2d6dd` | The border of inputs, buttons and what floats. |
-| `side` | `#141518` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
+| `float` | `#1c1e22` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
+| `raised` | `#1f2125` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
+| `hover` | `rgba(232, 233, 236, 0.075)` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. In dark see-through (`#242528` on the island). |
+| `selected` | `#292c32` | `#e6e9f0` | A selected row or tab. |
+| `line` | `#282a2f` | `#e5e7eb` | Lines inside an island; a card's border. |
+| `line-2` | `#3c3f46` | `#d2d6dd` | The border of inputs, buttons and what floats. |
+| `side` | `#0f1012` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
 | `text-3` | `#8a8e98` | `#636772` | Faint text. |
-| `diff-fold` | `#202228` | `#f1f3f8` | A diff's folded lines. |
+| `diff-fold` | `#1a1c21` | `#f1f3f8` | A diff's folded lines. |
 | `term-selection` | `#374260` | `#dae1f9` | A terminal's selection. |
-| `scroll-thumb` | `#414348` | `#caced3` | A scrollbar's thumb at rest. |
+| `scroll-thumb` | `#3c3e43` | `#caced3` | A scrollbar's thumb at rest. |
 | `scroll-thumb-hover` | `#696c72` | `#9b9fa5` | The thumb under the pointer and while dragged. |
 | `island-radius` | `10px` (= `radius-l`) | | An island's corners. Since HT-38 only a drawer's: the window has no islands. |
 | `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. Since HT-38 only a drawer's room from the window's edges. |
@@ -228,6 +228,8 @@ and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not is
 colour, not text-3).
 
 ### Contrast (WCAG 2)
+
+**Since HT-68 (a darker dark mode).** Dark went between an all-black theme and GitHub's and JetBrains' dark: the deepest surface is `canvas-from` `#0b0c0e` (the web app and the glass), then `side` `#0f1012` (the sidebar, the board's rails, code blocks), the island `#141518`, `sunk` `#191a1e`, `float` `#1c1e22`, `raised` `#1f2125` (cards, the text box), `bubble` `#24262b` and `selected` `#292c32`. On the island: text 15.04, text-2 7.83, text-3 5.57, accent 7.98, live 9.78, needs 8.29, success 9.26, warning 12.11, danger 7.57. text-3 on side 5.80, sunk 5.30, float 5.09, raised 4.92, bubble 4.62, a hovered row 4.68; text-2 on selected 6.00 (text-3 stays off selected). `accent`, `live`, `needs`, `success`, `warning` and `danger` are 5.7:1 or more on each of these, `focus` 7.65 or more, and `st-cancelled` went from `#6c707a` to `#71757f` so the cancelled glyph keeps 3:1 on a selected row (3.03). `line` and `line-2` keep about the steps from the island they had (1.27 and 1.73, were 1.31 and 1.74): they are hairlines, and inputs keep their `raised` fill. Light is unchanged. The figures below are from before HT-68.
 
 **Since HT-37 (Figma's colours).** On the island `#1a1b1e` (dark): text 14.19, text-2 7.39, text-3 5.25, accent 7.52,
 live 9.23, needs 7.82, danger 7.14. text-3 on raised 4.62, on float 4.73, on sunk 4.86, on side 5.57; on a hovered or

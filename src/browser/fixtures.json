@@ -1465,7 +1465,8 @@
       "screenshotMaxMb": 10,
       "screenshotsKeepDays": 30,
       "screenshotsKeepSets": 3,
-      "screenshotsPerRun": 12
+      "screenshotsPerRun": 12,
+      "watchBoards": true
     },
     "get_task": {
       "$answers": {
