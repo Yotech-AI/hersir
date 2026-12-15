@@ -344,3 +344,42 @@ async fn the_card_stays_a_review_entry_under_waiting_for_you_and_its_hold_sends_
     assert_eq!(got[0]["kind"], "hold", "{got}");
     assert!(inbox(&f.st).contains(&"HT-1 is on hold: GitHub blocks merging pull request #463".to_string()), "{:?}", inbox(&f.st));
 }
+
+// ---- criterion 2: the rule's steps, as the Coordinator's board check makes them ----
+
+#[tokio::test]
+async fn the_coordinators_board_check_may_send_the_card_back_to_qa_as_its_rule_says_and_the_hold_stays_off() {
+    let f = setup();
+    let team_id = team::list(&f.st.db).unwrap()[0].id.clone();
+    let qa = team::add_agent(&f.st.db, &f.st.you_id, &team_id, AgentInput { name: "QA Agent".into(), role_key: "qa".into(), ..Default::default() }).unwrap();
+    f.gh_says("CONFLICTING", "DIRTY", &f.tip);
+    f.check().await;
+    assert_eq!(f.hold(), f.conflict_hold());
+
+    // its board check, which saw the finding
+    let all = gizai_lib::board::findings(&f.st, gizai_core::ids::now_ms()).unwrap();
+    let mine: Vec<_> = all.into_iter().filter(|x| x.task_id == f.card).collect();
+    assert_eq!(mine.iter().map(|x| (x.kind.as_str(), x.code.as_str(), x.column.as_str())).collect::<Vec<_>>(), [("held", "merge_conflict", "Review")]);
+    let run = gizai_core::board::create_run(&f.st.db, &f.coordinator, "S", "/tmp", "/tmp/c.jsonl", &gizai_core::board::seen_of(&mine)).unwrap();
+    let call = |name: &'static str, args: Value| { let (st, who, run) = (f.st.clone(), f.coordinator.clone(), run.clone());
+        async move { gizai_lib::tools::call_check(&st, &who, &run, name, args).await } };
+    call("update_task", json!({"task": "HT-1", "assignee": "QA Agent"})).await.unwrap();
+    call("update_task", json!({"task": "HT-1", "clear_hold": true})).await.unwrap();
+    // a look of the PR check between its steps doesn't put the hold back
+    f.check().await;
+    assert_eq!(f.hold(), (None, None, None));
+    call("move_task", json!({"task": "HT-1", "column": "Testing"})).await.unwrap();
+    let words = "Sent back to QA: pull request #463 conflicts with main. QA merges the main branch in, fixes the conflicts, runs the tests of the part they touch and pushes.";
+    call("comment_on_task", json!({"task": "HT-1", "body_md": words})).await.unwrap();
+
+    let t = f.task();
+    assert_eq!((t.state_name.as_str(), t.assignee_id.as_deref(), t.hold.as_deref()), ("Testing", Some(qa.as_str()), None));
+    let said: Vec<String> = gizai_core::comments::list(&f.st.db, &f.card).unwrap().into_iter().map(|c| c.body_md).collect();
+    assert!(said.iter().any(|b| b == words), "{said:?}");
+    // in Testing the PR check puts no hold on, though it still conflicts
+    f.check().await;
+    assert_eq!(f.hold(), (None, None, None));
+    // never to Review: that stays the merge's and QA's
+    let e = call("move_task", json!({"task": "HT-1", "column": "Review"})).await.unwrap_err();
+    assert!(e.contains("A board check never moves a card to Review"), "{e}");
+}
