@@ -226,6 +226,14 @@
 #     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
 #     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
 #     there gets its answer in the tab and nothing new in the main chat.
+# 28. the summary of the boards (HT-73), against prep_board_summary's main chat, quiet for 40 minutes, and the summary a beat
+#     posted there: the Chief's line "What moved on the boards since HH:MM." and a block per project, Kade portal (7 rows)
+#     before Groene Fiets webshop (3); each head with the colour dot, the name and the counts ("2 running · 1 waits for you ·
+#     1 on hold · 3 finished"); numbered rows with the id, the title, the agent's badge on a running card only and a chip (the
+#     column, "Waits for you" in --needs, "On hold"); the first 6, then Show all 7 and Show fewer; the time and Open on the
+#     board in each foot. In dark and in light the block's colours follow the theme, and a still of the screen in each goes to
+#     .devdata/uitest-shots (board-summary-dark.png, board-summary-light.png). A row opens its card beside the chat, and Open
+#     on the board the Board tab.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -406,4 +414,11 @@ fresh
 # HT-60: then in both conversations a scroll up while a long answer streams (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM) holds
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=180 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-73: the summary of the boards in the quiet main chat, with prep_board_summary's Chief and summary; stills in dark and light
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_board_summary -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
+rm -rf .devdata/uitest-shots && mkdir -p .devdata/uitest-shots
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=board-summary GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/board-summary-dark.png ] || { echo "UI FAIL: no still of the summary of the boards in dark"; fail=1; }
+[ -s .devdata/uitest-shots/board-summary-light.png ] || { echo "UI FAIL: no still of the summary of the boards in light"; fail=1; }
 exit $fail
