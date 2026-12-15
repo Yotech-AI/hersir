@@ -69,7 +69,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 
 ## The Chief needs Claude Code
 
-The Chief's chat runs on Claude Code. Runs on, under the chat's text box, moves a chat to another Claude Code account: see [The chat](chief.md#the-chat).
+The Chief's chat runs on Claude Code. The pill left of Send in the chat's text box picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat).
 
 ## What each CLI gets
 
