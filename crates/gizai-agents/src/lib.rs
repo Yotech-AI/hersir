@@ -4,6 +4,7 @@
 //! login), prompts and process control,
 //! Gizai's own updates (the release check, a release's signature, downloading or building and installing a release), terminals (your shell in a
 //! pseudo-terminal), the PDF copies LibreOffice makes for the Chief, and Hersir's server in Claude Desktop's settings. Never imports Tauri.
+pub mod agents_md;
 pub mod behind;
 pub mod bitbucket;
 pub mod browser;

@@ -1524,10 +1524,12 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         String::new()
     };
+    // HT-88: the worktree's AGENTS.md as it is now (a continued run's too): "How this run works" names it with its size.
+    let agents_md = { let dir = wt.path.clone(); tokio::task::spawn_blocking(move || gizai_agents::agents_md::read(&dir).map(|a| a.own)).await.ok().flatten() };
     // "How this run works" ends every task prompt, new and continued.
     let rules = prompt::RunRules {
         kind: spec.kind, mode: permission_mode.clone(),
-        folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(),
+        folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(), agents_md,
     };
     // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex and Gemini
     // runs never had them. HT-20: Hersir keeps no list of MCP servers any more.

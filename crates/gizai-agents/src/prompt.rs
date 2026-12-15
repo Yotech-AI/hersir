@@ -335,8 +335,8 @@ something, check it in the foreground now and finish the task. End with your HER
     p.trim_end().to_string() + "\n"
 }
 
-/// How a headless task run works, told at the end of every task prompt, new and continued (`with_rules`): nobody can
-/// approve anything, the commands the agent may run, its CLI's shell rules, the run's temp folder, how to wait, that
+/// How a headless task run works, told at the end of every task prompt, new and continued (`with_rules`): the worktree's
+/// AGENTS.md and its size when it has one (HT-88), nobody can approve anything, the commands the agent may run, its CLI's shell rules, the run's temp folder, how to wait, that
 /// Gizai pushes the branch when the run ends (`PUSHED_BY_GIZAI`), and how to ask the user to run a command it may not
 /// run (`RUN_FOR_ME`).
 /// Only what holds for its CLI and permission mode goes in. Claude Code's shell rules were checked against Claude Code
@@ -355,6 +355,9 @@ pub struct RunRules {
     /// The run's temp folder, short and outside the worktree (`worktree::prepare_run_temp`), or `<worktree>/.gizai-tmp`
     /// when that one can't be used; None when Gizai couldn't make either.
     pub temp_dir: Option<String>,
+    /// HT-88: how many characters of its own text the AGENTS.md at the root of the run's worktree has (`agents_md::read`);
+    /// None when it has none. With one, the section starts with `agents_md::run_line`, on every CLI.
+    pub agents_md: Option<usize>,
 }
 
 /// `prompt` (a new run's, a continued run's or an answered one's) with "How this run works" at its end.
@@ -419,7 +422,8 @@ pub fn rules_section(r: &RunRules) -> String {
     let mode = r.mode.trim();
     let temp = r.temp_dir.as_deref();
     let refused = "Nobody can approve anything during this run: a command or tool that needs approval is refused.".to_string();
-    let mut lines: Vec<String> = vec![];
+    // HT-88: the repository's AGENTS.md first, with its size, whether the CLI loads it itself or not
+    let mut lines: Vec<String> = r.agents_md.map(crate::agents_md::run_line).into_iter().collect();
     match r.kind {
         // HT-19: a Claude Code run goes on your CLI's own setup (`cli::task_exec`): your settings and the project's decide
         // what it may run, and what they don't allow asks you in Hersir's chat, where the run waits for your answer.
