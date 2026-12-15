@@ -66,7 +66,7 @@ const run = (agentId: string, agentName: string, start: number, end: number | nu
 const backendCard = () => ({
   runs: [
     run("a-qa", "QA Agent", T + 40 * MIN, T + 50 * MIN, { outcome: "qa_pass" }),
-    run("a-be", "Backend Agent", T + MIN, T + 30 * MIN, { outcome: "done" }),
+    run("a-be", "Backend Agent", T + MIN, T + 30 * MIN, { outcome: "ready_for_testing" }),
   ],
   activity: [
     { at: T - MIN, table: "tasks", op: "insert", diff: { title: "Orders endpoint" } } as ChangeEntry,
