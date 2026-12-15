@@ -15,9 +15,9 @@
 // HT-85: what you type in the box, and the files you add, stay there until you send them: also on another page and after a
 // restart (the box's draft, lib/drafts.ts).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pencil, Square, X } from "lucide-react";
+import { Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { answerChatOn, chatClis, editQueuedChat, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
+import { answerChatOn, chatClis, sendChat, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { go, href } from "../../router";
 import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
@@ -28,10 +28,10 @@ import { useData } from "../../lib/useData";
 import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
 import { usePending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
-import type { ChatCli, ChatMessage, ChatThread as Thread, Member, QueuedMessage, RunsOn } from "../../types";
+import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
-import { MessageGroup, UserBubble } from "./ChatMessage";
+import { MessageGroup } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { RunsOnPill } from "./RunsOnPill";
 import { useHeldCards } from "./useHeldCards";
@@ -49,36 +49,8 @@ import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
 import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
+import { ChatQueue } from "./ChatQueue";
 import mark from "../../assets/hersir-mark.svg?raw";
-
-/** A message queued while the Chief answers: it goes when the answer is done, or waits for Send now. `readOnly`: in an earlier
- *  chat it can only be removed. */
-function Queued({ q, waiting, readOnly, onError }: { q: QueuedMessage; waiting: boolean; readOnly: boolean; onError: (e: string) => void }) {
-  const [edit, setEdit] = useState<string | null>(null);
-  // With files, the text may be empty.
-  const empty = (text: string) => !text.trim() && !q.files?.length;
-  const save = () => {
-    if (edit === null || empty(edit)) return;
-    editQueuedChat(q.id, edit).then(() => setEdit(null)).catch((e) => onError(String(e)));
-  };
-  return (
-    <div className="chat-msg user queued">
-      {edit === null ? <UserBubble text={q.bodyMd} files={q.files} meta={q.meta} /> : (
-        <div className="bubble editing">
-          <textarea className="input" aria-label="Edit the queued message" value={edit} autoFocus rows={Math.min(8, edit.split("\n").length + 1)}
-            onChange={(e) => setEdit(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save(); } if (e.key === "Escape") setEdit(null); }} />
-          <div className="q-edit"><button className="btn sm" onClick={() => setEdit(null)}>Cancel</button><button className="btn sm primary" onClick={save} disabled={empty(edit)}>Save</button></div>
-        </div>
-      )}
-      <div className="q-meta">
-        <span>{waiting ? "Waiting: the answer before it didn't finish" : "Queued: goes when this answer is done"}</span>
-        {edit === null && !readOnly && <button className="btn ghost sm icon-only" aria-label="Edit" title="Edit" onClick={() => setEdit(q.bodyMd)}><Pencil className="icon sm" /></button>}
-        <button className="btn ghost sm icon-only" aria-label="Remove" title="Remove" onClick={() => removeQueuedChat(q.id).catch((e) => onError(String(e)))}><X className="icon sm" /></button>
-      </div>
-    </div>
-  );
-}
 
 /** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
  *  messages. */
@@ -293,17 +265,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
 
   // In an earlier chat only Claude Desktop's messages can still go: it writes in a chat of its own.
   const canSend = !readOnly || waiting.every((q) => fromClaudeDesktop(q.meta));
-  const queueBits = queue.length > 0 && threadId ? (
-    <div className="chat-queue" aria-label="Queued messages">
-      {queue.map((q) => <Queued key={q.id} q={q} waiting={!working || q.held} readOnly={readOnly} onError={setSendError} />)}
-      {waiting.length > 0 && (
-        <div className="q-actions">
-          {canSend && <BusyButton className="btn sm primary" pending={pending} name="send" busyLabel="Sending…" onClick={() => pending.act("send", () => sendChatQueue(threadId), fail)}
-            title={working ? "They go when this answer is done" : "They go together, in the order written"}>Send now</BusyButton>}
-          <button className="btn sm" disabled={!!pending.busy} onClick={() => Promise.all(waiting.map((q) => removeQueuedChat(q.id))).catch((e) => setSendError(String(e)))}>Remove</button>
-        </div>
-      )}
-    </div>
+  const queueBits = threadId ? (
+    <ChatQueue queue={queue} threadId={threadId} working={working} readOnly={readOnly} canSend={canSend} pending={pending} onError={setSendError} />
   ) : null;
 
   // Under a usage-limit note that is the chat's last word: answer on another Claude Code entry instead. The same function

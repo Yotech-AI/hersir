@@ -4,7 +4,9 @@
 // then Show more) and Reasoning on the right (the efforts that CLI takes for the model), the current ones ticked. A pick
 // saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside closes. HT-59 puts the same pill beside
 // it for the Coordinators (`who` "Coordinators", before the line: "Coordinators · C Opus 5.5 · Max"; `value` null when
-// theirs differ: "Coordinators · mixed", and its title says how many run on which, from `counts`).
+// theirs differ: "Coordinators · mixed", and its title says how many run on which, from `counts`). HT-71: a Coordinator's
+// own pill, under its text box, has a first choice above the rest: "Default · Opus 5.5 · Max" (`byDefault`, the
+// coordinators line), which puts that Coordinator back on Default.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
@@ -20,12 +22,20 @@ type Props = {
   who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>;
   /** HT-59: how many run on each line, for the title while `value` is null ("mixed"). */
   counts?: { line: RunsOn; n: number }[];
+  /** HT-71: whose line it is, when `who` doesn't show it: a Coordinator's own pill ("HT Coordinator"), for its title and
+   *  `data-who`. */
+  name?: string;
+  /** HT-71: the first choice, "Default · <line>": `line` the default line, `on` whether it runs on Default now, `pick` puts
+   *  it back on Default. */
+  byDefault?: ByDefault;
 };
+
+type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void> };
 
 /** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
 const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
 
-export function RunsOnPill({ who, value, clis, onPick, counts }: Props) {
+export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
@@ -45,7 +55,8 @@ export function RunsOnPill({ who, value, clis, onPick, counts }: Props) {
   }, [open]);
   const cli = cliOf(cliId, clis);
   const text = line ? pillText(line, models) : "mixed";
-  const title = !line && counts && counts.length > 1 ? countsTitle(counts, models, clis) : pillTitle(who);
+  const title = !line && counts && counts.length > 1 ? countsTitle(counts, models, clis)
+    : !who && name ? `What ${name} answers on. A change applies from the next message` : pillTitle(who);
   const close = () => { setOpen(false); button.current?.focus(); };
   const pick = async (r: RunsOn) => {
     setPicked(r);
@@ -56,8 +67,20 @@ export function RunsOnPill({ who, value, clis, onPick, counts }: Props) {
       throw e;
     }
   };
+  const back = byDefault && {
+    ...byDefault,
+    pick: async () => {
+      setPicked(byDefault.line);
+      try {
+        await byDefault.pick();
+      } catch (e) {
+        setPicked(null);
+        throw e;
+      }
+    },
+  };
   return (
-    <div className="runs-on-pill" data-who={who || "chief"} ref={wrap}>
+    <div className="runs-on-pill" data-who={who || name || "chief"} ref={wrap}>
       <button ref={button} type="button" className={`btn ghost runs-on-pill-btn${open ? " on" : ""}`} title={title}
         aria-haspopup="dialog" aria-expanded={open} aria-label={`${who ? `${who}: ` : ""}${line ? `${cli?.name ?? KIND_LABEL[kind]}, ${text}` : text}`}
         onClick={() => setOpen((o) => !o)}>
@@ -66,7 +89,7 @@ export function RunsOnPill({ who, value, clis, onPick, counts }: Props) {
         <span className="runs-on-pill-text">{text}</span>
         <ChevronDown className="icon sm" aria-hidden />
       </button>
-      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} />}
+      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} byDefault={back || undefined} />}
     </div>
   );
 }
@@ -83,8 +106,8 @@ function stepIn(el: HTMLElement, by: number): boolean {
   return true;
 }
 
-function RunsOnPopover({ value, clis, onPick, onClose }: {
-  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void;
+function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
+  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void; byDefault?: ByDefault;
 }) {
   const usable = clis.filter((c) => !c.problem);
   const [rail, setRail] = useState(() => value?.cli || usable[0]?.id || CLAUDE_CODE);
@@ -108,6 +131,8 @@ function RunsOnPopover({ value, clis, onPick, onClose }: {
     setError(null);
     onPick(r).then(() => then?.()).catch((e) => setError(String(e)));
   };
+  // HT-71: the default line in words, by its own CLI's models when that is the one shown
+  const defaultModels = useModels(byDefault?.line.cli || CLAUDE_CODE, !!byDefault && kindOf(byDefault.line.cli || CLAUDE_CODE, clis) === "claude_code");
   const pickOne = (m: ModelOption) => {
     const id = m.value === "default" ? null : m.value;
     save(pickModel(value, rail, id, effortsFor(kind, id, models)));
@@ -133,6 +158,15 @@ function RunsOnPopover({ value, clis, onPick, onClose }: {
   };
   return (
     <div className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
+      {byDefault && (
+        <div className="rop-default">
+          <button type="button" className="rop-opt" aria-pressed={byDefault.on} title="The coordinators line of Settings → Defaults"
+            onClick={() => { setError(null); byDefault.pick().then(onClose).catch((e) => setError(String(e))); }}>
+            <span className="rop-name">Default · {pillText(byDefault.line, defaultModels)}</span>
+            {byDefault.on && <Check className="icon sm check" aria-hidden />}
+          </button>
+        </div>
+      )}
       <div className="rop-rail" role="group" aria-label="Coding CLIs" data-nav="rail">
         {clis.map((c) => (
           <button key={c.id} type="button" data-nav-item className={`rop-cli${c.id === rail ? " on" : ""}`} disabled={!!c.problem}
