@@ -265,7 +265,7 @@ fn card_folders(db: &Db, dir: &std::path::Path) {
 }
 
 /// Housekeeping (README → Your data): the chat tools' dead tokens, and the run and chat logs in `dir` older than 30 days,
-/// go; then old screenshots, as Settings → Agents and runs → Screenshots says, and the blobs no row uses any more
+/// go; then old screenshots, as Settings → Runs → Screenshots says, and the blobs no row uses any more
 /// (GA-182); and files from other devices after 24 hours (GA-374, also every hour: `remote::sweep_now_and_then`). When
 /// Gizai starts (`open_state`) and once a day while it runs.
 pub fn housekeeping(db: &Db, dir: &std::path::Path) {

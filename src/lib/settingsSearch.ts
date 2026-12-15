@@ -56,7 +56,7 @@ export function searchEntries(query: string, entries: readonly SearchEntry[], ma
   return [...byName, ...byText].slice(0, max);
 }
 
-/** How a result shows its place: "Settings › Agents and runs › Runs". */
+/** How a result shows its place: "Settings › Runs › Screenshots". */
 export const placeText = (e: Pick<SearchEntry, "place">) => e.place.join(" › ");
 
 // ---- what the window draws

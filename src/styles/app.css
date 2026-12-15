@@ -1073,7 +1073,7 @@ span.mem-tag { cursor: default; }
 .shot-size .input { flex: none; }
 .shot-size .shot-name { width: 200px; }
 .shot-size .shot-px { width: 96px; }
-/* Settings → Agents and runs → Screenshots → Preview ports: from and to. */
+/* Settings → Runs → Screenshots → Preview ports: from and to. */
 .shot-ports > .input { flex: 0 0 120px; }
 /* The card's Properties → Screenshots: Screenshots before Review as the Testing row has it, then under it what it
    follows and the way back to the project's switch. */
