@@ -15,7 +15,7 @@ With only Codex installed, Hersir adds it under Settings → Coding CLIs and run
 **Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
 
 - **The Chief:** answers you and hands out the work. Its line is a Claude Code account.
-- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too. The second pill in the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
 - **Agents:** the agents that work the cards on the board.
 - **Per project:** a project can have its own line. Default follows the agents' line.
 

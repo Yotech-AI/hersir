@@ -36,6 +36,9 @@ describe("the docs on the pill (HT-65)", () => {
       expect(md).not.toMatch(/only the hint for @/);
       expect(md).not.toMatch(/\*\*Runs on\*\*, under the text box/);
       expect(md).not.toMatch(/Runs on, under the chat's text box/);
+      // HT-33's lines, merged in after HT-97: no pill in the box's own row any more
+      expect(md).not.toMatch(/the pills and Send/);
+      expect(md).not.toMatch(/pill in the chat's text box/);
     }
   });
 
