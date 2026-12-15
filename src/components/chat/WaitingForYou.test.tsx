@@ -18,6 +18,10 @@
 //   Merge's place on Bitbucket; Merge off, with why, on conflicts or failed checks), "No pull request" with Open card and
 //   Send back for a card without one, 5 rows then "and N more", and Hide for later hiding each of its cards. Its rows have
 //   no links row of chips (WaitingHide.test.tsx has the pill and hiding in the real chat).
+// - HT-82 QA (changed on purpose): what the Chief or a Coordinator asks (question, approval) is its ask block (AskBlock), as in
+//   the chat: its head with who asks and its cards, its text, its ready answers as numbered rows and Type your own answer; no
+//   Answer button, no "or type your own answer below". A ready answer goes as the answer to its item through the block's
+//   AskContext; its clicks, keys and folds are in AskBlock.test.tsx, and in the real chat in ChatVirtual.test.tsx.
 // Rendered to HTML on the server; the clicks are the handlers of the elements a block returns (a block is called as a
 // function with useState a stand-in, usePending runs the call at once).
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +49,9 @@ vi.mock("react", async (orig) => {
   // HT-57: Commands asks your shell in an effect (useUserShell); called as a function, effects don't run
   const useEffect = ((effect: Parameters<typeof R.useEffect>[0], deps?: Parameters<typeof R.useEffect>[1]) =>
     (h.direct ? undefined : R.useEffect(effect, deps))) as typeof R.useEffect;
-  return { ...R, useState, useEffect, default: { ...R, useState, useEffect } };
+  // HT-82: an ask's block under Waiting for you (WaitingAsk) keeps its AskContext with useMemo
+  const useMemo = ((f: () => unknown, deps: Parameters<typeof R.useMemo>[1]) => (h.direct ? f() : R.useMemo(f, deps))) as typeof R.useMemo;
+  return { ...R, useState, useEffect, useMemo, default: { ...R, useState, useEffect, useMemo } };
 });
 // the api: every call kept in order; what Send back reads answers as a card of shop-api's team
 vi.mock("../../api", async (orig) => {
@@ -124,7 +130,7 @@ beforeEach(() => {
 // ---- the HTML ----
 const html = (list: Waiting[], step = 0) => renderToStaticMarkup(<WaitingForYou list={list} step={step} onAnswer={onAnswer} />).replace(/<!-- -->/g, "");
 /** Each block's HTML, in order. */
-const blocksOf = (s: string) => s.split('<section class="waiting-block').slice(1);
+const blocksOf = (s: string) => s.split(/<section class="(?:waiting-block|ask-block)/).slice(1);
 const textOf = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
 /** The buttons of a block: their text, or their aria-label when they have none; "(off)" after one that is disabled. */
 const buttonsOf = (s: string) => [...s.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attrs, inner]) => {
@@ -152,24 +158,43 @@ const factsOf = (row: string) => {
 };
 
 describe("each kind renders from a fixture, with its buttons", () => {
-  it("question: its project asks, the question in full, the quiet line, its cards as chips, the ready answers and Answer as the primary", () => {
-    const b = one(W.question!);
-    expect(b).toContain("<b>website asks</b>");
+  // HT-82 changed these two on purpose: an ask is its ask block (AskBlock), the same as in the chat. Until its ask is read
+  // (chatItem) its head says who asks and Question or Approval.
+  it("question: its ask block: who asks, Question, its cards as chips, the question in full, the ready answers as numbered rows, Type your own answer", () => {
+    const b = one({ ...W.question!, recommended: 2 });
+    // the first block, where up and down are: its place and marked current
+    expect(b.slice(0, b.indexOf(">") + 1)).toBe(' current" aria-label="Question" aria-current="true" data-waiting="0">');
+    expect(b).toContain('<b class="ask-title">The Chief asks</b><span class="ask-who">Question</span>');
+    expect(b).toContain("lucide-circle-question-mark");
     expect(textOf(b)).toContain("The footer links to three pages that are gone. Delete them, or keep them?");
+    expect(b).toContain('<div class="ask-text"><div class="prose"><p>The footer links to three pages that are gone. Delete them, or keep them?</p></div></div>');
     expect(chipsOf(b)).toEqual(["SITE-44 · Tidy the footer links", "SITE-45 · Footer copy"]);
     expect(pullsOf(b)).toEqual(["Pull request #316"]);
-    expect(buttonsOf(b)).toEqual(["Dismiss website asks", "Delete the pages", "Keep them, take the links out", "Answer"]);
-    expect(primaryOf(b)).toEqual(["Answer"]);
-    // HT-70: the quiet line moved from the buttons to under the text
-    expect(b).toContain('<p class="wf-quiet">or type your own answer below</p>');
-    expect(b.indexOf("or type your own answer below")).toBeLessThan(b.indexOf('class="wf-foot"'));
+    expect(buttonsOf(b)).toEqual(["Dismiss The Chief asks", "1Delete the pages", "2Keep them, take the links outRecommended", "Type your own answer"]);
+    expect([...b.matchAll(/<span class="ask-n" aria-hidden="true">(\d)<\/span>/g)].map(([, n]) => n)).toEqual(["1", "2"]);
+    expect(b.match(/ask-pick/g)).toHaveLength(1);
+    // no Answer, no quiet line and no primary: the rows are the answers
+    expect(primaryOf(b)).toEqual([]);
+    expect(b).not.toContain("or type your own answer below");
+    expect(b).not.toContain("wf-foot");
+    // its cards in its head, then its text, then the rows
+    expect(b.indexOf('class="wf-links"')).toBeLessThan(b.indexOf('class="ask-text"'));
+    expect(b.indexOf('class="ask-text"')).toBeLessThan(b.indexOf('class="ask-rows"'));
   });
 
-  it("approval the Chief asks: Answer and ×, no ready answers when it has none", () => {
+  it("approval the Chief asks: its block with the shield, Type your own answer and ×, no rows when it has no ready answers", () => {
     const b = one(W.approval!);
-    expect(b).toContain("<b>shop-api asks for your OK</b>");
+    expect(b).toContain('<b class="ask-title">The Chief asks</b><span class="ask-who">Approval</span>');
+    expect(b).toContain("lucide-shield-check");
     expect(chipsOf(b)).toEqual(["API-40 · Orders endpoint"]);
-    expect(buttonsOf(b)).toEqual(["Dismiss shop-api asks for your OK", "Answer"]);
+    expect(buttonsOf(b)).toEqual(["Dismiss The Chief asks", "Type your own answer"]);
+    expect(b).not.toContain('class="ask-n" aria-hidden="true">1<');
+  });
+
+  it("a Coordinator's question says that Coordinator asks", () => {
+    const b = one({ ...W.question!, project: { id: "p9", name: "Hersir trimmed" }, title: "HT's Coordinator asks" });
+    expect(b).toContain('<b class="ask-title">HT Coordinator asks</b><span class="ask-who">Question</span>');
+    expect(buttonsOf(b)[0]).toBe("Dismiss HT Coordinator asks");
   });
 
   it("a call that waits for Approve: its preview line, Discard and Approve as the primary; no × and no Answer", () => {
@@ -244,7 +269,9 @@ describe("each kind renders from a fixture, with its buttons", () => {
     expect(s.startsWith('<section class="waiting-for-you" aria-label="Waiting for you"><h3 class="wf-title">Waiting for you</h3>')).toBe(true);
     const bs = blocksOf(s);
     // HT-84: the card to review is in the block Ready for review
-    expect(bs.map((b) => /<b>([^<]*)(<span[^>]*>[^<]*<\/span>)?<\/b>/.exec(b)![1])).toEqual(ALL.map((w) => (w.kind === "review" ? "Ready for review" : w.title)));
+    // HT-82: an ask's block says who asks until its ask is read
+    expect(bs.map((b) => /<b(?: class="ask-title")?>([^<]*)(<span[^>]*>[^<]*<\/span>)?<\/b>/.exec(b)![1]))
+      .toEqual(ALL.map((w) => (w.kind === "review" ? "Ready for review" : w.id === "m1" || w.id === "m2" ? "The Chief asks" : w.title)));
     expect(bs.map((b) => /data-waiting="(\d+)"/.exec(b)![1])).toEqual(ALL.map((_, i) => String(i)));
     expect(bs.map((b) => b.startsWith(' current"'))).toEqual(ALL.map((_, i) => i === 2));
     expect(bs[2]).toContain('aria-current="true"');
@@ -259,13 +286,21 @@ describe("each kind renders from a fixture, with its buttons", () => {
 
 // HT-70 QA: one row under each block's text: its links on the left, its actions on the right in one order, the main one last
 describe("HT-70: each block has its links on the left and its actions on the right, the main one last", () => {
-  const MAIN: Record<string, string | null> = { question: "Answer", approval: "Answer", call: "Approve", permission: "Allow (off)", run_for_me: "Done, continue",
+  // HT-82: an ask's block has no row of links and actions: its links are in its head, its rows under its text (above)
+  const MAIN: Record<string, string | null> = { question: "Type your own answer", approval: "Type your own answer", call: "Approve", permission: "Allow (off)", run_for_me: "Done, continue",
     hold: "Clear hold", review: "Merge" };
 
   it("every kind: the row after the text, the links first, then the actions; the main action last and the only primary", () => {
     for (const [kind, w] of Object.entries(W)) {
       const b = one(w);
       // HT-84: a card to review is a row of its own block, its links in the row and its actions on the right, Merge last
+      if (kind === "question" || kind === "approval") {
+        expect(b).not.toContain('class="wf-foot"');
+        expect(b.indexOf('class="wf-links"'), kind).toBeLessThan(b.indexOf('class="ask-rows"'));
+        expect(buttonsOf(b).at(-1), kind).toBe(MAIN[kind]);
+        expect(primaryOf(b), kind).toEqual([]);
+        continue;
+      }
       if (kind === "review") {
         expect(b).not.toContain('class="wf-foot"');
         expect(buttonsOf(rowsOf(b)[0]!).at(-1)).toBe(MAIN.review);
@@ -397,13 +432,25 @@ const called = () => h.calls.map(([k, a]) => [k, ...a]);
 const linksOf = (tree: ReactNode) => elements(tree).find((e) => "links" in e.props)?.props.links;
 
 describe("the buttons call what Hersir has today", () => {
-  it("a ready answer goes as the answer to its item; Answer opens the chat at it; × dismisses it", async () => {
-    await click(draw(W.question!), "Keep them, take the links out");
+  // HT-82 changed this on purpose: the ask's block (AskBlock) has the rows, Type your own answer and ×; here, what Waiting
+  // for you hands it. Its clicks: AskBlock.test.tsx, and the chat around it ChatVirtual.test.tsx.
+  it("an ask is its ask block, handed its id, who asks, its answers, its pick, its links and its place; a ready answer goes as the answer to its item", async () => {
+    const hide: Waiting[] = [];
+    const el = elements(WaitingForYou({ list: [W.call!, { ...W.question!, recommended: 2 }], step: 1, onAnswer, onHide: (w) => hide.push(w) }) as ReactNode)
+      .find((e) => typeof e.type === "function" && "w" in e.props && (e.props.w as Waiting).id === "m1")!;
+    h.direct = true; h.at = 0;
+    let tree: El;
+    try { tree = (el.type as (p: object) => El)(el.props); } finally { h.direct = false; }
+    const block = tree.props.children as El;
+    expect(block.props).toMatchObject({ id: "m1", who: "The Chief asks", text: W.question!.text, links: W.question!.links, at: 1, current: true,
+      seed: { kind: "question", answers: ["Delete the pages", "Keep them, take the links out"], recommended: 2, waiting: true } });
+    // a ready answer: as the answer to the item, through the block's AskContext
+    await (tree.props.value as { onAnswer: (id: string, t: string) => Promise<void> }).onAnswer("m1", "Keep them, take the links out");
     expect(sent).toEqual([["m1", "Keep them, take the links out"]]);
-    await click(draw(W.question!), "Answer");
-    expect(h.went).toEqual([{ page: "chat", item: "m1" }]);
-    await click(draw(W.question!), "Dismiss website asks");
-    expect(called()).toEqual([["dismissItem", "m1"]]);
+    // Hide for later hides this entry
+    (block.props.onHide as () => void)();
+    expect(hide.map((w) => w.id)).toEqual(["m1"]);
+    expect(called()).toEqual([]);
   });
 
   it("Approve and Discard decide the call, by its pending action's id", async () => {
@@ -501,9 +548,11 @@ describe("the buttons call what Hersir has today", () => {
     expect(rowHtml(drawRow(W.review!))).not.toContain("<textarea");
   });
 
-  it("a Chief item no note line", async () => {
-    await click(draw(W.approval!), "Dismiss shop-api asks for your OK");
-    expect(called()).toEqual([["dismissItem", "m2"]]);
+  // HT-82: × on an ask's block dismisses it and writes no note line (AskBlock.test.tsx clicks it); the approval's block is one
+  it("a Chief item no note line: an approval is its ask block too", () => {
+    const el = elements(WaitingForYou({ list: [W.approval!], step: 0, onAnswer }) as ReactNode).find((e) => typeof e.type === "function" && "w" in e.props)!;
+    expect((el.type as { name: string }).name).toBe("WaitingAsk");
+    expect(called()).toEqual([]);
   });
 });
 
@@ -676,7 +725,8 @@ describe("HT-84: the cards to review as one block", () => {
     const s = html(list);
     const bs = blocksOf(s);
     expect(bs).toHaveLength(3);
-    expect(bs.map((b) => /aria-label="([^"]*)"/.exec(b)![1])).toEqual(["billing has a card on hold", "Ready for review", "website asks"]);
+    // HT-82: the question is its ask block, labelled by its ask (Question until it is read)
+    expect(bs.map((b) => /aria-label="([^"]*)"/.exec(b)![1])).toEqual(["billing has a card on hold", "Ready for review", "Question"]);
     expect(bs.map((b) => /data-waiting="(\d+)"/.exec(b)![1])).toEqual(["0", "1", "2"]);
     expect(headOf(bs[1]!)).toBe("3 cards");
     expect(labelsOf(bs[1]!)).toEqual(["API-2 Card 2", "API-4 Card 4", "API-5 Card 5"]);

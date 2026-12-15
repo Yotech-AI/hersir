@@ -1,0 +1,166 @@
+// HT-82: one block for every ask of the Chief's or a Coordinator's (a question or an approval), wherever it shows: a Chief's
+// ask in the main chat (in the place of HT-7's line above its message, with the message's text inside), a Coordinator's asks
+// under its answer in the main chat (HT-81: its ask_you calls, read with chatItem), the asks under Waiting for you, and the
+// asks in a Coordinator's own conversation (through MessageGroup).
+// - It stands out from the text around it: a 3px accent line on its left, the accent's soft background, and an icon (a
+//   question mark, or a shield with a check for an approval).
+// - Its head: the title, "Question" or "Approval" and who asks ("The Chief asks", "HT Coordinator asks"), the cards as chips
+//   that open them (with their open pull requests, HT-70), and × (Dismiss) at the right. Under Waiting for you also Hide for
+//   later (HT-62).
+// - Its text keeps the room an answer's text has in the chat between paragraphs, lists and bold labels.
+// - Its ready answers as numbered rows, the full width of the block: the number in a small square, the answer's words, and
+//   "Recommended" on the asker's pick. A click sends that answer; with the focus on a row, the keys 1 to 3 send the answer
+//   with that number. While it sends, that row says "Sending…" and the other rows wait. A last row, "Type your own answer":
+//   your next message answers it (#/chat?item=<id>), with the cursor in the text box.
+// - Once it no longer waits it folds to one line ("You answered: …", "You dismissed it", "Closed by HT Coordinator: …"); a
+//   click on the line opens it again, to read. It reads its state again when the chat changes (chatItem), so an ask
+//   answered elsewhere, or closed by its asker, folds by itself.
+import { createContext, memo, useContext, useState, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronRight, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
+import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
+import { go } from "../../router";
+import { askLabel } from "../../lib/chatLabels";
+import { askState, FOCUS_BOX_EVENT, foldLine, isPick, TYPE_OWN } from "../../lib/asks";
+import { blockAttr } from "../../lib/waiting";
+import { useData } from "../../lib/useData";
+import { usePending } from "../../lib/usePending";
+import type { ChatAsk, ChatItem, WaitingLink } from "../../types";
+import { MarkdownView } from "../MarkdownView";
+import { AskLinks, WaitingLinks } from "./WaitingLinks";
+
+/** What the chat around a block gives it: `onAnswer` sends a ready answer as the answer to the ask (the main chat's, which
+ *  follows the answer); without it the block sends it in the chat with the Chief itself. `place`: the place of an ask under
+ *  the chat's last answer among the blocks the pill above the text box steps through, and whether the pill is at it. */
+export type AskPlaces = {
+  onAnswer?: (itemId: string, text: string) => Promise<void>;
+  place?: (itemId: string) => { at: number; current: boolean } | undefined;
+};
+export const AskContext = createContext<AskPlaces>({});
+
+/** A ready answer, sent in the chat with the Chief as the answer to the ask `id` (a Coordinator's goes on to its own thread). */
+const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
+
+/** What a block knows of its ask before chatItem answers: what the message, the call or the entry of Waiting for you said. */
+export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed">>
+  & { kind: ChatAsk["kind"] };
+
+type Read = Partial<ChatItem>;
+
+export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at, current, onHide }: {
+  /** The ask's id (its message's). */
+  id: string;
+  /** "The Chief asks", "HT Coordinator asks". */
+  who: string;
+  seed: AskSeed;
+  /** Its text (Markdown); without it, the ask's own (chatItem). */
+  text?: string;
+  /** Under Waiting for you: its cards with their pull requests as waiting() gave them; without, read from its cards. */
+  links?: readonly WaitingLink[];
+  /** Under Waiting for you: its place (blockAttr) and whether the pill is at it. */
+  at?: number;
+  current?: boolean;
+  onHide?: () => void;
+}) {
+  const ctx = useContext(AskContext);
+  const placed = at === undefined ? ctx.place?.(id) : { at, current: !!current };
+  // its state as it is now; until it is read (or from a Hersir older than HT-81), what the block was given
+  const { data } = useData<Read | null>(() => chatItem(id).catch(() => null), [id]);
+  const a: Read & AskSeed = { ...seed, ...(data ?? {}) };
+  const state = data ? { waiting: !!data.waiting, answeredAt: data.answeredAt, dismissedAt: data.dismissedAt, closed: data.closed, answer: data.answer }
+    : { waiting: seed.waiting !== false, answeredAt: seed.answeredAt, dismissedAt: seed.dismissedAt, closed: seed.closed };
+  const waits = askState(state) === "waits";
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // a row spins from its click until the ask no longer waits (or the send failed, or 30 s after it returned)
+  const pending = usePending<string>((_, v) => v !== undefined && !waits, id);
+  const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
+  const answers = a.answers ?? [];
+  const body = text ?? a.bodyMd ?? "";
+
+  const send = (n: number) => {
+    const answer = answers[n];
+    if (answer === undefined || !waits || pending.busy) return;
+    setErr(null);
+    pending.act(`row:${n}`, () => (ctx.onAnswer ?? sendAnswer)(id, answer).then(() => true), fail);
+  };
+  const own = () => {
+    go({ page: "chat", item: id });
+    window.dispatchEvent(new CustomEvent(FOCUS_BOX_EVENT, { detail: id }));
+  };
+  const dismiss = () => { setErr(null); pending.act("dismiss", () => dismissItem(id).then(() => true), fail); };
+  // with the focus on a row, 1 to 3 send the answer with that number
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key)) return;
+    const n = Number(e.key) - 1;
+    if (n >= answers.length) return;
+    e.preventDefault();
+    send(n);
+  };
+
+  const Icon = a.kind === "approval" ? ShieldCheck : CircleHelp;
+  const label = askLabel(a);
+  const attr = placed ? { [blockAttr]: placed.at } : {};
+  const title = a.title?.trim();
+  const cards = links ? <WaitingLinks links={links} /> : <AskLinks ask={{ taskIds: a.taskIds ?? [], tasks: a.tasks ?? [] }} />;
+
+  if (!waits && !open) {
+    return (
+      <section className="ask-block folded" aria-label={title || label} {...attr}>
+        <button type="button" className="ask-fold" aria-expanded={false} title="Show what was asked" onClick={() => setOpen(true)}>
+          <Icon className="icon sm" aria-hidden /><span className="ask-fold-line">{foldLine(state)}</span><ChevronRight className="icon sm" aria-hidden />
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`ask-block${placed?.current ? " current" : ""}${waits ? "" : " read"}`} aria-label={title || label} aria-current={placed?.current || undefined} {...attr}>
+      {!waits && (
+        <button type="button" className="ask-fold" aria-expanded title="Fold it again" onClick={() => setOpen(false)}>
+          <Icon className="icon sm" aria-hidden /><span className="ask-fold-line">{foldLine(state)}</span><ChevronDown className="icon sm" aria-hidden />
+        </button>
+      )}
+      <div className="ask-head">
+        <span className="ask-icon" aria-hidden><Icon className="icon" /></span>
+        <div className="ask-what">
+          <b className="ask-title">{title || who}</b>
+          <span className="ask-who">{title ? `${label} · ${who}` : label}</span>
+          {cards}
+        </div>
+        {waits && onHide && (
+          <button type="button" className="btn ghost sm" title="Hide for later" aria-label="Hide for later" onClick={onHide}>
+            <EyeOff className="icon sm" />Hide for later</button>
+        )}
+        {waits && (
+          <button type="button" className="btn ghost sm icon-only" aria-label={`Dismiss ${title || who}`} title="Dismiss: it no longer waits for you"
+            disabled={pending.busy !== null} aria-busy={pending.busy === "dismiss" || undefined} onClick={dismiss}>
+            {pending.busy === "dismiss" ? <LoaderCircle className="icon sm spin" /> : <X className="icon sm" />}</button>
+        )}
+      </div>
+      {body.trim() && <div className="ask-text"><MarkdownView md={body} /></div>}
+      {(answers.length > 0 || waits) && (
+        <div className="ask-rows" role="group" aria-label="Answers" onKeyDown={keys}>
+          {answers.map((ans, n) => {
+            const busy = pending.busy === `row:${n}`;
+            return (
+              <button key={n} type="button" className={`ask-row${busy ? " sending" : ""}`} disabled={!waits || (pending.busy !== null && !busy)}
+                aria-busy={busy || undefined} aria-keyshortcuts={n < 9 ? String(n + 1) : undefined} title={waits ? "Sends this answer" : undefined}
+                onClick={() => send(n)}>
+                <span className="ask-n" aria-hidden>{n + 1}</span>
+                <span className="ask-words">{busy ? "Sending…" : ans}</span>
+                {isPick(a.recommended, n) && <span className="badge outline ask-pick">Recommended</span>}
+              </button>
+            );
+          })}
+          {waits && (
+            <button type="button" className="ask-row ask-own" disabled={pending.busy !== null} title="Your next message answers this" onClick={own}>
+              <span className="ask-n" aria-hidden><PenLine className="icon sm" /></span>
+              <span className="ask-words">{TYPE_OWN}</span>
+            </button>
+          )}
+        </div>
+      )}
+      {err && <p className="wf-error" role="alert">{err}</p>}
+    </section>
+  );
+});

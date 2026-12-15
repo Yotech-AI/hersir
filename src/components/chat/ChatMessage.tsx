@@ -7,6 +7,8 @@
 // conversation beside the chat. The Chief's own answers have none.
 // HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
 // HT-73: a summary of the boards Hersir posted by itself is a group of its own: the Chief's line and a block per project.
+// HT-82: what the Chief or a Coordinator asks shows as its block (AskBlock.tsx): a Chief's ask in the place of HT-7's line above
+// its message, with the text inside it; under a Coordinator's answer the asks of its ask_you calls (HT-81).
 // HT-84: the line of a pull request the PR check found merged (HT-83, meta.kind "merged": "HT Coordinator merged HT-61 ·
 // #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
 import { memo, useMemo, useState } from "react";
@@ -17,14 +19,14 @@ import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
-import { askLabel } from "../../lib/chatLabels";
+import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
-import { AskLinks } from "./WaitingLinks";
+import { AskBlock } from "./AskBlock";
 import { ProgressBlock } from "./ProgressBlock";
 import { BoardSummaryBlocks } from "./BoardSummaryBlock";
 import { summaryOf } from "../../lib/boardSummary";
@@ -96,15 +98,13 @@ export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
   );
 });
 
-/** The Chief's text. HT-7: with what it asks you, when it does (`item`), on a line above it: a question or an approval, in a few
- *  words, and the cards it is about. HT-70: under it the same links as its block under Waiting for you: each card it names as
- *  a chip, with its open pull request. */
-function AgentText({ md, item }: { md: string; item?: ChatAsk | null }) {
+/** The Chief's text. HT-7: with what it asks you, when it does (`item`). HT-82: then the text is inside the ask's block
+ *  (AskBlock: its head with the cards it is about, the text, the ready answers as numbered rows); `id` is the message's, the
+ *  ask's id, and `who` says who asks ("The Chief asks", or in a Coordinator's own conversation "HT Coordinator asks"). */
+function AgentText({ md, item, id, who }: { md: string; item?: ChatAsk | null; id?: string; who?: string }) {
   return (
     <div className="chat-msg agent">
-      {item && <div className="msg-ask"><span className="badge outline">{askLabel(item)}</span><b>{item.title}</b>{item.tasks.map((t) => <span key={t} className="id">{t}</span>)}</div>}
-      <MarkdownView md={md} />
-      {item && <AskLinks ask={item} />}
+      {item && id ? <AskBlock id={id} who={who ?? CHIEF_ASKS} seed={item} text={md} /> : <MarkdownView md={md} />}
     </div>
   );
 }
@@ -182,7 +182,8 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
       <div className="chat-body">
         {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
         {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
-          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} /> : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} />)}
+          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
+          : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
         {live}
         {linked.length > 0 && <PullRows cards={linked} />}
         <AnswerRow items={g.items} you={youId} />
@@ -227,8 +228,11 @@ const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] })
 });
 
 /** HT-30: a show_progress call that ended well shows as the project's progress block, with the numbers it returned then;
- *  any other call (and one still running or refused) as its tool card. */
-const ToolOrBlock = memo(function ToolOrBlock({ m }: { m: ChatMessage }) {
+ *  any other call (and one still running or refused) as its tool card. HT-82: under a Coordinator's answer in the main chat
+ *  (`coordinator`, its project's key), an ask_you call that ended well (HT-81) shows as the block of the ask it made. */
+const ToolOrBlock = memo(function ToolOrBlock({ m, coordinator }: { m: ChatMessage; coordinator?: string }) {
   const p = useMemo(() => progressOf(m), [m]);
+  const asked = useMemo(() => (coordinator ? askedCall(m) : null), [m, coordinator]);
+  if (asked) return <AskBlock id={asked.id} who={asksWho(coordinator)} seed={asked} />;
   return p ? <ProgressBlock p={p} /> : <ToolCard m={m} />;
 });

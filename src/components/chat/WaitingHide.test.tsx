@@ -15,6 +15,8 @@
 // HT-93: a card in Deploy no longer waits (waiting() has no deploy kind): a hidden review that moves to Deploy is dropped, and
 // so is a card to deploy hidden before the update.
 // HT-84: the cards to review are one block, "Ready for review" (its aria-label), with a row per card.
+// HT-82: what the Chief asks is its ask block (section.ask-block, its head .ask-head), labelled by its ask, which chatItem
+// reads: here it answers as the ask that waits, titled as its entry.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
@@ -198,7 +200,12 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => null }));
 vi.mock("../../lib/useDropZone", () => ({ useDropZone: () => false }));
 vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
-vi.mock("../../lib/useData", () => ({ useData: () => ({ data: [], error: null, reload: () => {}, setData: () => {} }), onWrites: () => () => {} }));
+// HT-82: an ask's block reads its ask (chatItem, by its id): it answers as the ask that waits, titled as its entry of the list
+vi.mock("../../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => {
+  const w = /chatItem/.test(String(fetch)) ? h.list?.find((x) => x.id === deps[0]) : undefined;
+  const data = !/chatItem/.test(String(fetch)) ? [] : w ? { id: w.id, kind: w.kind, title: w.title, bodyMd: w.text, answers: w.answers ?? [], waiting: true } : null;
+  return { data, error: null, reload: () => {}, setData: () => {} };
+}, onWrites: () => () => {} }));
 
 const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("./ChatThread");
@@ -252,7 +259,8 @@ const click = async (n: FakeNode | undefined) => {
 };
 
 // what shows
-const blocks = () => container.all().filter((n) => n.nodeName === "SECTION" && cls(n).includes("waiting-block"));
+// HT-82: what the Chief asks is its ask block (AskBlock), titled by its ask
+const blocks = () => container.all().filter((n) => n.nodeName === "SECTION" && (cls(n).includes("waiting-block") || cls(n).includes("ask-block")));
 const shown = () => blocks().map((b) => b.getAttribute("aria-label"));
 const section = () => container.all().find((n) => n.nodeName === "SECTION" && cls(n).includes("waiting-for-you"));
 const pill = () => container.all().find((n) => cls(n).includes("waiting-pill"));
@@ -286,7 +294,8 @@ describe("Hide for later in a block's head", () => {
       expect(cls(b)).toEqual(expect.arrayContaining(["btn", "ghost", "sm"]));
       expect(b.all().some((n) => n.nodeName === "svg" && cls(n).includes("lucide-eye-off"))).toBe(true);
     }
-    const head = block("The Chief asks 2")!.all().find((n) => cls(n).includes("wf-head"))!;
+    // HT-82: an ask's head is its block's (ask-head)
+    const head = block("The Chief asks 2")!.all().find((n) => cls(n).includes("ask-head"))!;
     const buttons = head.childNodes.filter((n) => n.nodeName === "BUTTON").map((n) => n.getAttribute("aria-label"));
     expect(buttons).toEqual(["Hide for later", "Dismiss The Chief asks 2"]);
     // a card's block has no ×

@@ -76,11 +76,37 @@ describe("one chat with the Chief in the docs", () => {
       "A check posts in your chat with the Chief only when it did something or something waits for you.");
     expect(chief).not.toContain("the question's own chat is there to read");
     // HT-13: the Inbox's page went; its list is What waits for you in chief.md, where the blocks are under Waiting for you
-    expect(chief).toContain("1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)).");
+    // HT-82 changed this line on purpose: an ask under Waiting for you is the same block as in the chat, with numbered rows
+    expect(chief).toContain("1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, as the same block as in the " +
+      "chat, with its ready answers as numbered rows, Type your own answer and × to dismiss it ([The chat](#the-chat)).");
     expect(chief).toContain("Its notification, and its block under [Waiting for you](#what-waits-for-you), open the chat at it.");
     const tools = read("docs/agent-tools.md");
     expect(tools).toContain("`start_chat` is the tool's other name: both work, and the list of tools has only `ask_you`.");
     for (const name of ["waitingItems()", "dismissItem(id)", "#/chat?item=<id>", "answersItem"]) expect(tools).toContain(name);
+  });
+
+  // HT-82 QA: an ask is a block in the chat where it was asked (a Coordinator's under its answer), with numbered rows and the
+  // asker's pick marked; it folds once answered, dismissed or closed by its asker; Waiting for you leaves out the last answer's.
+  it("what the Chief or a Coordinator asks is a block with numbered rows, Recommended on the pick, and folds once done (HT-82)", () => {
+    const chief = read("docs/features/chief.md");
+    expect(chief).toContain("It shows as a block in the chat where it was asked, with an accent line on its left; a Coordinator's asks show as blocks " +
+      "under its answer. Its head says Question or Approval, who asks, the title and the cards. Its ready answers are numbered rows, 1, 2 and 3, and " +
+      "the asker's pick says **Recommended**: a click on a row, or its number while a row has the focus, sends that answer, and **Type your own " +
+      "answer** makes your next message the answer.");
+    expect(chief).toContain('Once it no longer waits, the block folds to one line: "You answered: …", "You dismissed it", or "Closed by HT ' +
+      'Coordinator: …" with why, as the Chief or a Coordinator closes its own ask once it no longer matters. A click on the line opens it again, to read.');
+    expect(chief).toContain("What a Coordinator asks shows the same way. The asks under the chat's last answer, right above, don't show here again: " +
+      "the pill still counts them, and up and down go to them.");
+    // the window's own words
+    const asks = read("src/lib/asks.ts");
+    expect(asks).toContain('export const TYPE_OWN = "Type your own answer";');
+    expect(asks).toContain('case "answered": return a.answer ? `You answered: ${a.answer}` : "You answered it";');
+    expect(asks).toContain('case "dismissed": return "You dismissed it";');
+    expect(asks).toContain('case "closed": return `Closed by ${a.closed!.by}: ${a.closed!.reason}`;');
+    expect(read("src/components/chat/AskBlock.tsx")).toContain('<span className="badge outline ask-pick">Recommended</span>');
+    // the words that went: Answer and "or type your own answer below"
+    expect(chief).not.toContain("with its ready answers, Answer and ×");
+    expect(read("src/components/chat/WaitingForYou.tsx")).not.toContain("or type your own answer below");
   });
 
   it("the docs on Claude Desktop say it writes in that chat, what it can read there, and what an earlier one says (HT-8)", () => {

@@ -40,8 +40,10 @@
 #     chats and no New chat; the link Earlier chats above its first message opens #/chats (Chat / Earlier chats, the search
 #     focused, the 35 others); a word from the oldest chat's Chief message finds only that chat, marked; "0%" matches
 #     literally; no match says so; the hit opens the chat to read ("An earlier chat. Read only.", no text box), and Back to
-#     the chat goes back; #/inbox opens the chat (HT-13), and Answer on the question under Waiting for you opens the chat
-#     at it, the text box saying the next message answers it.
+#     the chat goes back; #/inbox opens the chat (HT-13). HT-82: the question is its block in the chat (its title, "Question ·
+#     The Chief asks", its text, Type your own answer and ×); Waiting for you leaves it out as the block under the chat's
+#     last answer (only Ready for review) and the pill still counts 2; Type your own answer opens the chat at it, the text box
+#     saying the next message answers it and the message in view, and so does its address opened from another page.
 # 11. appearance (GA-42), against prep_chats' data: #/settings/appearance opens Settings on the Appearance tab with Font, the
 #     three text sizes, Theme, Density and Reset to defaults (off); at the defaults nothing is on <html> and the sizes are the
 #     design system's; each font choice shows in its own font and every font loads from the app. Clicks pick the largest sizes:
@@ -232,9 +234,10 @@
 #     same conversation; a message there gets its answer there; only the conversation scrolls, its text box at the page's
 #     foot, at most 760 wide; Overview is #/project/<id>/overview, Time tracking #/project/<id>/time, and Back and Forward go
 #     between the three tabs.
-# 28. Hide for later (HT-62), against prep_chats' Chief and its question "Which database?" under Waiting for you, in two
+# 28. Hide for later (HT-62), against prep_chats' data: the question "Which database?" and GFW-2 to review wait; HT-82: the
+#     question is its block in the chat, so the block to hide is Ready for review under Waiting for you. In two
 #     starts on the same WebKit storage: (a) Hide for later in its block's head takes the block away from the end of the
-#     chat, the pill still says "1 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a
+#     chat, the pill still says "2 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a
 #     restart the block is still hidden, with the same pill; Show 1 hidden brings it back in view, marked current, the
 #     button goes, and hersir.waiting.hidden is empty again.
 # 29. the summary of the boards (HT-73), against prep_board_summary's main chat, quiet for 40 minutes, and the summary a beat
