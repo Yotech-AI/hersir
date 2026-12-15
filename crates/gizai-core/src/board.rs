@@ -19,8 +19,10 @@
 //! HT-110: CI running is never a reason to wake. A card in Review the Coordinator may merge isn't offered while the checks on its
 //! pull request run (`Context::ci`, from the app's pull request check); when they end, the check notes it on the card
 //! (`pulls::note_checks`), so its finding is new once, and says how they ended. A merge that had to wait no longer offers the card
-//! again. A project with open findings whose Coordinator had no check for `SAFETY_CHECK_MS` gets one quiet check (`safety_due`),
-//! once per quiet spell, and a check's message lists the pull request events since the last one (`pull_events`).
+//! again. A project with open findings, or with a QA-passed card whose CI has run that long (`long_ci`), whose Coordinator had no
+//! check for `SAFETY_CHECK_MS` gets one quiet check (`safety_due`), once per quiet spell. A check's message lists the pull request
+//! events since the last one (`pull_events`). What goes on by itself wakes no one (a run that moves a card on, a QA fail that sends
+//! it back to its builder, a hold taken off, a column move): the next check's message lists it (`card_changes`).
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -78,6 +80,9 @@ pub struct Ci {
     pub running: bool,
     /// How they ended, once they did.
     pub ended: Option<CiEnd>,
+    /// Since when its checks run (Unix ms), as the pull request check first saw them run (a job that waits for a runner counts):
+    /// after `SAFETY_CHECK_MS` its project gets a safety check (`long_ci`). None while they don't run, or only settle.
+    pub running_since: Option<i64>,
 }
 
 /// HT-110: how the checks on a pull request ended.
@@ -492,6 +497,49 @@ pub fn may_merge_key(task_id: &str) -> String {
 /// can merge it and its checks are green, merge_pull_request asks GitHub itself. HT-110: not while the checks on its pull
 /// request run (`Context::ci`); once they ended, its reason says how. Without a known check state it is offered as before.
 fn may_merge(c: &Connection, cx: &Context) -> Result<Vec<Finding>> {
+    let mut out = vec![];
+    for MergeCard { id, identifier, title, column, project, qa_ended: ended, qa_agent_id: agent_id, qa_agent: agent } in merge_cards(c)? {
+        // HT-110: CI running is no reason to wake its Coordinator: the card waits until its checks have ended
+        let ci = cx.ci.get(&id);
+        if ci.is_some_and(|ci| ci.running) {
+            continue;
+        }
+        let reason = match ci.and_then(|ci| ci.ended.as_ref().map(|e| (e, e.words(ci.number)))) {
+            Some((end, words)) if end.result == "passed" =>
+                format!("QA passed it, {words}, and its project lets you merge: merge_pull_request merges its pull request"),
+            Some((_, words)) => format!("QA passed it, but {words}: merge_pull_request merges it only once every check on it passed"),
+            None => "QA passed it and its project lets you merge: merge_pull_request merges its pull request once every check on it succeeded".into(),
+        };
+        let (stamp, changed_at) = stamp(c, &id, cx.lead_id.as_deref())?;
+        out.push(Finding {
+            kind: "review".into(), code: "may_merge".into(), task_id: id.clone(), task: identifier, title, column, since: ended.unwrap_or(changed_at),
+            agent_id: Some(agent_id), agent: Some(agent),
+            reason,
+            hold: None, hold_reason: None, answer: None, last_run: last_run(c, &id)?.map(|(r, _)| r), stamp, run_for_me: vec![],
+            project_id: Some(project), changed_at,
+        });
+    }
+    Ok(out)
+}
+
+/// A card in Review the Chief may merge (`may_merge`), before what Hersir knows of the checks on its pull request.
+struct MergeCard {
+    id: String,
+    identifier: String,
+    title: String,
+    column: String,
+    project: String,
+    /// When QA passed it (its run's end).
+    qa_ended: Option<i64>,
+    /// The QA agent that passed it: its id and name.
+    qa_agent_id: String,
+    qa_agent: String,
+}
+
+/// The cards `may_merge` offers when the checks on their pull requests don't hold them back (`Context::ci`): in Review, Testing
+/// on, not on hold, no run at work, the latest QA verdict `qa_pass`, in an open project on GitHub whose Chief may merge switch is
+/// on, and no release under way in it.
+fn merge_cards(c: &Connection) -> Result<Vec<MergeCard>> {
     let mut st = c.prepare(
         "SELECT t.id, t.identifier, t.title, s.name, p.id FROM tasks t JOIN workflow_states s ON s.id = t.state_id
          JOIN projects p ON p.id = t.project_id
@@ -513,29 +561,11 @@ fn may_merge(c: &Connection, cx: &Context) -> Result<Vec<Finding>> {
             "SELECT r.outcome, r.ended_at, r.agent_actor_id, a.name FROM runs r JOIN actors a ON a.id = r.agent_actor_id
              WHERE r.task_id=?1 AND r.deleted_at IS NULL AND r.outcome IN ('qa_pass','qa_fail') ORDER BY r.created_at DESC, r.id DESC LIMIT 1",
             [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
-        let Some((outcome, ended, agent_id, agent)) = qa else { continue };
+        let Some((outcome, qa_ended, qa_agent_id, qa_agent)) = qa else { continue };
         if outcome != "qa_pass" {
             continue;
         }
-        // HT-110: CI running is no reason to wake its Coordinator: the card waits until its checks have ended
-        let ci = cx.ci.get(&id);
-        if ci.is_some_and(|ci| ci.running) {
-            continue;
-        }
-        let reason = match ci.and_then(|ci| ci.ended.as_ref().map(|e| (e, e.words(ci.number)))) {
-            Some((end, words)) if end.result == "passed" =>
-                format!("QA passed it, {words}, and its project lets you merge: merge_pull_request merges its pull request"),
-            Some((_, words)) => format!("QA passed it, but {words}: merge_pull_request merges it only once every check on it passed"),
-            None => "QA passed it and its project lets you merge: merge_pull_request merges its pull request once every check on it succeeded".into(),
-        };
-        let (stamp, changed_at) = stamp(c, &id, cx.lead_id.as_deref())?;
-        out.push(Finding {
-            kind: "review".into(), code: "may_merge".into(), task_id: id.clone(), task: identifier, title, column, since: ended.unwrap_or(changed_at),
-            agent_id: Some(agent_id), agent: Some(agent),
-            reason,
-            hold: None, hold_reason: None, answer: None, last_run: last_run(c, &id)?.map(|(r, _)| r), stamp, run_for_me: vec![],
-            project_id: Some(project), changed_at,
-        });
+        out.push(MergeCard { id, identifier, title, column, project, qa_ended, qa_agent_id, qa_agent });
     }
     Ok(out)
 }
@@ -825,6 +855,59 @@ pub fn safety_due(last: Option<(i64, bool)>, now: i64) -> bool {
     matches!(last, Some((at, false)) if now - at + BEAT_SLACK_MS >= SAFETY_CHECK_MS)
 }
 
+/// HT-110: `safety_due` for a project with a card whose CI has run that long (`long_ci`): also before its Coordinator's first
+/// check, as such a card is no finding.
+pub fn safety_due_for_ci(last: Option<(i64, bool)>, now: i64) -> bool {
+    last.is_none() || safety_due(last, now)
+}
+
+/// HT-110: a card in Review that QA passed, which its Coordinator may merge, whose pull request's checks have run for
+/// `SAFETY_CHECK_MS` or longer (`long_ci`). A job that waits for a runner counts as running until GitHub cancels it, after 24
+/// hours at most. CI running is no finding, but such a card gets its project a safety check.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LongCi {
+    pub task_id: String,
+    /// The card's identifier, like HT-12.
+    pub task: String,
+    pub title: String,
+    pub column: String,
+    pub project_id: String,
+    /// Its pull request's number.
+    pub number: u64,
+    /// Since when its checks run (Unix ms).
+    pub since: i64,
+}
+
+impl LongCi {
+    /// The card in words, at `now`: "HT-12 (Review): QA passed it, but CI on pull request #459 has run for 2 h 10 min and
+    /// hasn't ended (a job may still wait for a runner)".
+    pub fn line(&self, now: i64) -> String {
+        format!("{} ({}): QA passed it, but CI on pull request #{} has run for {} and hasn't ended (a job may still wait for a runner)",
+                self.task, self.column, self.number, crate::heartbeat::duration(now - self.since))
+    }
+}
+
+/// HT-110: the cards the board check would offer for a merge (`may_merge`) whose pull request's checks have run for
+/// `SAFETY_CHECK_MS` or longer at `cx.now`, as the pull request check saw them (`Context::ci`, `Ci::running_since`), in the
+/// board's order.
+pub fn long_ci(db: &Db, cx: &Context) -> Result<Vec<LongCi>> {
+    let long = |ci: &Ci| ci.running.then_some(ci.running_since).flatten()
+        .filter(|since| cx.now - since + BEAT_SLACK_MS >= SAFETY_CHECK_MS);
+    if !cx.ci.values().any(|ci| long(ci).is_some()) {
+        return Ok(vec![]);
+    }
+    db.read(|c| {
+        let mut out = vec![];
+        for card in merge_cards(c)? {
+            let Some(ci) = cx.ci.get(&card.id) else { continue };
+            let Some(since) = long(ci) else { continue };
+            out.push(LongCi { task_id: card.id, task: card.identifier, title: card.title, column: card.column, project_id: card.project,
+                              number: ci.number, since });
+        }
+        Ok(out)
+    })
+}
+
 /// HT-110: the agent's latest board check, whatever became of it (a failed one counts, so a safety check doesn't start again
 /// every minute): when it started, and whether it was a safety check (`SAFETY_SEEN`). None before its first.
 pub fn last_check(db: &Db, agent_id: &str) -> Result<Option<(i64, bool)>> {
@@ -900,6 +983,111 @@ pub fn pull_events(db: &Db, project_id: &str, since: i64) -> Result<Vec<PullEven
                                                    [&task_id, project_id], |r| r.get(0)).optional()?;
             if let Some(task) = card {
                 out.push(PullEvent { task_id, task, kind: kind.into(), at, what });
+            }
+        }
+        out.reverse();
+        Ok(out)
+    })
+}
+
+/// HT-110: a change to a project's card that wakes no one, because it goes on by itself, for the next check's message
+/// (`card_changes`): the card changed column (a run moved it on, QA failed it and sent it back to its builder, a person moved
+/// it), or its hold came off. A move into Review, Deploy or Done is a card that reached it (`reached`), a merge too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardChange {
+    pub task_id: String,
+    /// The card's identifier, like HT-12.
+    pub task: String,
+    /// moved, qa_failed or hold_off
+    pub kind: String,
+    /// When (Unix ms).
+    pub at: i64,
+    /// What happened, after the card's identifier: "moved from In progress to Testing after Backend Agent's run", "failed QA:
+    /// back in In progress", "came off hold: its pull request can merge again".
+    pub what: String,
+}
+
+impl CardChange {
+    /// The change in one line: "HT-12 failed QA: back in In progress".
+    pub fn line(&self) -> String {
+        format!("{} {}", self.task, self.what)
+    }
+}
+
+/// HT-110: the changes to the project `project_id`'s cards after `since` (Unix ms) that wake no one (`CardChange`), the earliest
+/// first, one per card and kind: its latest move, when it is still in that column and that isn't Review, Deploy or Done, and the
+/// latest time its hold came off, when it has none now. The Chief's (`lead`) and the Coordinators' own changes are left out: they
+/// know what they did. Read from the cards' changes, newest first until the first that is older: a move is `{"column": [from,
+/// to]}` (`tasks::move_in`), a hold taken off `{"hold": ""}` (a patch) or `{"hold": null, "released": why}`.
+pub fn card_changes(db: &Db, project_id: &str, since: i64, lead: Option<&str>) -> Result<Vec<CardChange>> {
+    db.read(|c| {
+        let mut st = c.prepare(
+            "SELECT ch.hlc, ch.row_id, ch.diff_json, ch.actor_id,
+                    ch.actor_id IS NOT NULL AND (ch.actor_id IS ?1 OR ch.actor_id IN (SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL))
+             FROM changes ch WHERE ch.table_name = 'tasks' AND ch.op = 'update' ORDER BY ch.seq DESC")?;
+        let mut rows = st.query([lead])?;
+        let (mut moved, mut released) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let hlc: String = r.get(0)?;
+            let at: i64 = hlc.split('-').next().and_then(|t| t.parse().ok()).unwrap_or(0);
+            if at <= since {
+                break;
+            }
+            let Some(diff) = r.get::<_, Option<String>>(2)?.and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok()) else { continue };
+            let task_id: String = r.get(1)?;
+            let actor: Option<String> = r.get(3)?;
+            let own = r.get::<_, i64>(4)? != 0;
+            let column = diff.get("column").and_then(|c| c.as_array()).filter(|c| c.len() == 2)
+                .map(|c| (c[0].as_str().unwrap_or_default().to_string(), c[1].as_str().unwrap_or_default().to_string()));
+            let off = diff.get("hold").and_then(|h| h.as_str()) == Some("") || diff.get("released").is_some();
+            // the newest of each kind per card; an own change hides the older ones too
+            let column = column.filter(|_| moved.insert(task_id.clone())).filter(|_| !own);
+            let off = off && released.insert(task_id.clone()) && !own;
+            if column.is_none() && !off {
+                continue;
+            }
+            let card: Option<(String, String, String, bool)> = c.query_row(
+                "SELECT t.identifier, s.name, s.category, t.hold IS NOT NULL FROM tasks t JOIN workflow_states s ON s.id = t.state_id
+                 WHERE t.id = ?1 AND t.project_id = ?2 AND t.deleted_at IS NULL",
+                [&task_id, project_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+            let Some((task, now_in, category, held)) = card else { continue };
+            let by: Option<(String, String)> = match &actor {
+                Some(a) => c.query_row("SELECT kind, name FROM actors WHERE id = ?1", [a], |r| Ok((r.get(0)?, r.get(1)?))).optional()?,
+                None => None,
+            };
+            if let Some((from, to)) = column
+                && to == now_in && !matches!(category.as_str(), "review" | "deploy" | "done") {
+                let (kind, what) = match &by {
+                    Some((kind, name)) if kind == "agent" => {
+                        // the move of a run's verdict (`workflow::apply_outcome`): QA's fail sends the card back
+                        let qa_fail: bool = c.query_row(
+                            "SELECT COALESCE((SELECT outcome = 'qa_fail' FROM runs WHERE task_id = ?1 AND agent_actor_id = ?2 AND deleted_at IS NULL
+                                              ORDER BY created_at DESC, id DESC LIMIT 1), 0)",
+                            rusqlite::params![task_id, actor], |r| r.get(0))?;
+                        if qa_fail {
+                            ("qa_failed", format!("failed QA: back in {to}"))
+                        } else {
+                            ("moved", format!("moved from {from} to {to} after {name}'s run"))
+                        }
+                    }
+                    Some((_, name)) => ("moved", format!("moved from {from} to {to} by {name}")),
+                    None => ("moved", format!("moved from {from} to {to}")),
+                };
+                out.push(CardChange { task_id: task_id.clone(), task: task.clone(), kind: kind.into(), at, what });
+            }
+            // in Deploy or Done its hold is nobody's business: a merge says itself (`reached`)
+            if off && !held && !matches!(category.as_str(), "deploy" | "done") {
+                let why = match diff.get("released").and_then(|w| w.as_str()) {
+                    Some("can merge") => "its pull request can merge again".to_string(),
+                    Some(why) => why.to_string(),
+                    None => match &by {
+                        Some((_, name)) => format!("taken off by {name}"),
+                        None => "taken off".to_string(),
+                    },
+                };
+                out.push(CardChange { task_id, task, kind: "hold_off".into(), at, what: format!("came off hold: {why}") });
             }
         }
         out.reverse();

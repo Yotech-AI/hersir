@@ -6,12 +6,13 @@
 //! of changes goes in one check. Settings → Runs → watch the boards (`runs::watch_boards`) off: no checks at all. The Chief's
 //! own chat turns run no check, and the Coordinators' checks don't wait for the Chief's interval (`board_check_minutes`).
 //! HT-110: CI running is never a reason to wake: a card in Review waits while the checks on its pull request run
-//! (`pulls::ci_states`), and its finding is new once when they end. A project with open findings whose Coordinator had no check
-//! for `core_board::SAFETY_CHECK_MS` gets one quiet safety check per quiet spell (`safety_prompt`). A check's message starts with what changed
-//! since the last one, pull request events included, and says the rest is unchanged.
+//! (`pulls::ci_states`), and its finding is new once when they end. A project with open findings, or with a QA-passed card whose CI
+//! has run that long (`core_board::long_ci`), whose Coordinator had no check for `core_board::SAFETY_CHECK_MS` gets one quiet safety
+//! check per quiet spell (`safety_prompt`). A check's message starts with what changed since the last one, pull request events and
+//! the changes that woke no one (`core_board::card_changes`) included, and says the rest is unchanged.
 use std::collections::HashSet;
 
-use gizai_core::board::{self as core_board, Context, Finding, PullEvent, Reached};
+use gizai_core::board::{self as core_board, CardChange, Context, Finding, LongCi, PullEvent, Reached};
 use gizai_core::model::Project;
 use gizai_core::{coordinator, ids, projects, settings, team};
 use serde_json::{Value, json};
@@ -96,19 +97,22 @@ pub fn check_json(st: &AppState) -> Result<Value, String> {
 /// The check run's message of the Coordinator `agent_id` of the project `project_id`. HT-64: it starts with what happened since
 /// that Coordinator's last check, one line per card in words (`happened`): its new findings, and the cards that reached Review,
 /// Deploy or Done (`core_board::reached`). HT-110: and what happened to the cards' pull requests (`core_board::pull_events`: CI
-/// ended, with how; one closed without a merge), then that the rest is unchanged. Then the new findings in full, how many it saw
-/// before, and the free slots.
+/// ended, with how; one closed without a merge), and the changes that woke no one (`core_board::card_changes`: a column move, a
+/// QA fail, a hold taken off), then that the rest is unchanged. Then the new findings in full, how many it saw before, and the
+/// free slots.
 pub fn check_prompt(st: &AppState, agent_id: &str, project_id: &str, all: &[Finding], new: &[Finding]) -> String {
     let now = ids::now_ms();
     let last = core_board::last_check_at(&st.db, agent_id).ok().flatten();
     let since = last.unwrap_or(now - FIRST_LOOK_BACK_MS);
     let reached = core_board::reached(&st.db, project_id, since).unwrap_or_default();
     let events = core_board::pull_events(&st.db, project_id, since).unwrap_or_default();
+    let lead = team::chat_agent(&st.db).ok().flatten().map(|m| m.actor_id);
+    let changes = core_board::card_changes(&st.db, project_id, since, lead.as_deref()).unwrap_or_default();
     let heading = match last {
         Some(at) => format!("What happened since your last check ({}):", when(at)),
         None => "What happened in the last 24 hours (your first check):".to_string(),
     };
-    let lines: Vec<String> = happened_with(new, &reached, &events).into_iter().map(|l| format!("- {l}")).collect();
+    let lines: Vec<String> = happened_with(new, &reached, &events, &changes).into_iter().map(|l| format!("- {l}")).collect();
     let rest = if last.is_some() {
         "Everything else on the board is as it was at your last check: you don't need to read the whole board again.\n\n"
     } else {
@@ -126,23 +130,41 @@ pub fn check_prompt(st: &AppState, agent_id: &str, project_id: &str, all: &[Find
 }
 
 /// HT-110: the message of a safety check (`check_project`): nothing changed on the project's board since its Coordinator's last
-/// check, `last` (Unix ms), but its findings `all` are still open. It says so, and that saying nothing is fine; then the findings
-/// and the free slots.
-pub fn safety_prompt(st: &AppState, all: &[Finding], last: Option<i64>) -> String {
+/// check, `last` (Unix ms), but its findings `all` are still open, or CI on a card QA passed has run for long (`long`). It says so,
+/// and that saying nothing is fine; then the findings, the cards whose CI still runs, and the free slots.
+pub fn safety_prompt(st: &AppState, all: &[Finding], long: &[LongCi], last: Option<i64>) -> String {
     let now = ids::now_ms();
     let quiet = match last {
         Some(at) => format!("since your last check ({}), {} ago", when(at), gizai_core::heartbeat::duration(now - at)),
         None => "and you have had no check yet".to_string(),
     };
-    let open: Vec<Value> = all.iter().map(finding_json).collect();
+    let still = match (all.len(), long.len()) {
+        (n, 0) => format!("{n} finding(s) are still open"),
+        (0, c) => format!("CI on {c} card(s) QA passed has run for {} or longer", gizai_core::heartbeat::duration(core_board::SAFETY_CHECK_MS)),
+        (n, c) => format!("{n} finding(s) are still open, and CI on {c} card(s) QA passed has run for {} or longer",
+                          gizai_core::heartbeat::duration(core_board::SAFETY_CHECK_MS)),
+    };
+    let open = if all.is_empty() {
+        String::new()
+    } else {
+        let open: Vec<Value> = all.iter().map(finding_json).collect();
+        format!("The open findings:\n\n```json\n{}\n```\n\n", serde_json::to_string_pretty(&open).unwrap_or_default())
+    };
+    let ci = if long.is_empty() {
+        String::new()
+    } else {
+        // GitHub cancels a job no runner picked up after 24 hours at most: that end wakes the Coordinator like any other
+        let lines: Vec<String> = long.iter().map(|c| format!("- {}", c.line(now))).collect();
+        format!("Cards whose CI still runs (when it ends, passed, failed or cancelled, Hersir offers the card to you again):\n\n{}\n\n",
+                lines.join("\n"))
+    };
     format!(
-        "Safety check, {now}. Nothing changed on the board {quiet}, but {n} finding(s) are still open. This is only a safety check: \
+        "Safety check, {now}. Nothing changed on the board {quiet}, but {still}. This is only a safety check: \
          look whether one of them is stuck and needs you to act by your rules. When nothing needs doing, say so in one short sentence \
          and do nothing else: saying nothing is fine.\n\n\
-         The open findings:\n\n```json\n{open}\n```\n\n\
+         {open}{ci}\
          The free slots now (never start more runs than these allow):\n\n```json\n{slots}\n```",
-        now = when(now), n = all.len(), open = serde_json::to_string_pretty(&open).unwrap_or_default(),
-        slots = serde_json::to_string_pretty(&slots_json(st)).unwrap_or_default(),
+        now = when(now), slots = serde_json::to_string_pretty(&slots_json(st)).unwrap_or_default(),
     )
 }
 
@@ -150,13 +172,16 @@ pub fn safety_prompt(st: &AppState, all: &[Finding], last: Option<i64>) -> Strin
 /// hold (merge_conflict): …"), then each card that reached Review, Deploy or Done and has no new finding ("HT-55 passed QA:
 /// waits for your review", "HT-54 merged"). At most `HAPPENED_LINES`, then how many more.
 pub fn happened(new: &[Finding], reached: &[Reached]) -> Vec<String> {
-    happened_with(new, reached, &[])
+    happened_with(new, reached, &[], &[])
 }
 
 /// HT-110: `happened`, with what happened to the cards' pull requests (`events`, the earliest first) after the new findings: "HT-12:
 /// CI on pull request #459 failed: CI / macos-15", "HT-14: pull request #461 was closed without a merge". An event a new finding
-/// already says (a card offered for a merge says how its CI ended) isn't said twice.
-pub fn happened_with(new: &[Finding], reached: &[Reached], events: &[PullEvent]) -> Vec<String> {
+/// already says (a card offered for a merge says how its CI ended) isn't said twice. Then, with the cards that reached Review,
+/// Deploy or Done, the earliest first, the changes that woke no one (`changes`): "HT-12 failed QA: back in In progress", "HT-13
+/// moved from In progress to Testing after Backend Agent's run", "HT-14 came off hold: taken off by Jeffrey"; a card with a new
+/// finding is said by that finding.
+pub fn happened_with(new: &[Finding], reached: &[Reached], events: &[PullEvent], changes: &[CardChange]) -> Vec<String> {
     let mut lines: Vec<String> = new.iter().map(|f| format!("{} ({}): {}", f.task, f.column, f.reason)).collect();
     for e in events {
         let said = new.iter().any(|f| f.task_id == e.task_id && f.reason.contains(&e.what));
@@ -165,7 +190,12 @@ pub fn happened_with(new: &[Finding], reached: &[Reached], events: &[PullEvent])
             lines.push(line);
         }
     }
-    lines.extend(reached.iter().filter(|r| !new.iter().any(|f| f.task_id == r.task_id)).map(Reached::line));
+    let unsaid = |task_id: &str| !new.iter().any(|f| f.task_id == task_id);
+    let mut moves: Vec<(i64, String)> = reached.iter().filter(|r| unsaid(&r.task_id)).map(|r| (r.at, r.line())).collect();
+    moves.extend(changes.iter().filter(|c| unsaid(&c.task_id)).map(|c| (c.at, c.line())));
+    // stable: reached first when at the same moment
+    moves.sort_by_key(|(at, _)| *at);
+    lines.extend(moves.into_iter().map(|(_, line)| line));
     if lines.len() > HAPPENED_LINES {
         let more = lines.len() - HAPPENED_LINES;
         lines.truncate(HAPPENED_LINES);
@@ -192,11 +222,23 @@ pub fn check_request(project_key: &str, new: &[Finding]) -> String {
 }
 
 /// HT-110: the line a safety check shows in its Coordinator's thread, as Hersir's request there: "Safety check of HT, 2026-12-15
-/// 16:05 UTC: nothing new for 2 h, 3 findings still open."
-pub fn safety_request(project_key: &str, open: usize, quiet_ms: i64) -> String {
-    let findings = if open == 1 { "finding" } else { "findings" };
-    format!("Safety check of {project_key}, {}: nothing new for {}, {open} {findings} still open.", when(ids::now_ms()),
-            gizai_core::heartbeat::duration(quiet_ms))
+/// 16:05 UTC: nothing new for 2 h, 3 findings still open." With cards QA passed whose CI has run long (`long`): "…, CI still runs
+/// on HT-12 after 2 h." Without a check before (`quiet_ms` None): "no check yet".
+pub fn safety_request(project_key: &str, open: usize, long: &[LongCi], quiet_ms: Option<i64>) -> String {
+    let mut parts = vec![match quiet_ms {
+        Some(ms) => format!("nothing new for {}", gizai_core::heartbeat::duration(ms)),
+        None => "no check yet".to_string(),
+    }];
+    if open > 0 || long.is_empty() {
+        parts.push(format!("{open} {} still open", if open == 1 { "finding" } else { "findings" }));
+    }
+    if !long.is_empty() {
+        let cards: Vec<&str> = long.iter().take(REQUEST_CARDS).map(|c| c.task.as_str()).collect();
+        let more = long.len().saturating_sub(REQUEST_CARDS);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        parts.push(format!("CI still runs on {}{more} after {}", cards.join(", "), gizai_core::heartbeat::duration(core_board::SAFETY_CHECK_MS)));
+    }
+    format!("Safety check of {project_key}, {}: {}.", when(ids::now_ms()), parts.join(", "))
 }
 
 /// HT-47: the most cards a board check's request names (`check_request`).
@@ -243,23 +285,32 @@ fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary
         st.chat.bursts.lock().unwrap().clear();
         return vec![];
     }
-    let all = match findings(st, now) {
+    let cx = context(st, now);
+    let all = match core_board::check(&st.db, &cx) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("hersir: the board check failed: {e}");
             return vec![];
         }
     };
+    // HT-110: QA-passed cards whose CI has run for long: no finding, but their project's safety check counts them
+    let long = core_board::long_ci(&st.db, &cx).unwrap_or_else(|e| {
+        eprintln!("hersir: the board check couldn't read how long CI has run: {e}");
+        vec![]
+    });
     let mut started = vec![];
     let mut with_findings = HashSet::new();
     // In the projects' order; a card in no project has no Coordinator to check it.
     for project in projects::list(&st.db).unwrap_or_default() {
         let mine: Vec<Finding> = all.iter().filter(|f| f.project_id.as_deref() == Some(project.id.as_str())).cloned().collect();
-        if mine.is_empty() {
+        let long: Vec<LongCi> = long.iter().filter(|c| c.project_id == project.id).cloned().collect();
+        if mine.is_empty() && long.is_empty() {
             continue;
         }
-        with_findings.insert(project.id.clone());
-        match check_project(st, &project, &mine, now) {
+        if !mine.is_empty() {
+            with_findings.insert(project.id.clone());
+        }
+        match check_project(st, &project, &mine, &long, now) {
             Ok(Some(h)) => started.push(h),
             Ok(None) => {}
             Err(e) => eprintln!("hersir: {}'s board check couldn't start: {e}", project.key),
@@ -277,9 +328,10 @@ fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary
 /// a row (until it is changed or resumed), or its check from before, or a turn in its thread, still runs. Its findings stay new
 /// then, so a later beat offers them again; what came while its check ran starts a burst of its own once that check ended. A
 /// project without a Coordinator gets one first. HT-110: with nothing new, a safety check once the Coordinator's last check is
-/// `core_board::SAFETY_CHECK_MS` old and wasn't one itself (`core_board::safety_due`): its message says so (`safety_prompt`), and
-/// its run keeps `core_board::SAFETY_SEEN` among what it saw.
-fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
+/// `core_board::SAFETY_CHECK_MS` old and wasn't one itself (`core_board::safety_due`), for its open findings or for its cards QA
+/// passed whose CI has run that long (`long`, also before its first check): its message says so (`safety_prompt`), and its run
+/// keeps `core_board::SAFETY_SEEN` among what it saw.
+fn check_project(st: &AppState, project: &Project, mine: &[Finding], long: &[LongCi], now: i64)
     -> Result<Option<tokio::task::JoinHandle<CheckSummary>>, String> {
     if chat::checking_project(st, &project.id) {
         return Ok(None);
@@ -294,7 +346,8 @@ fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
     let new = core_board::new_findings(&st.db, &agent.actor_id, mine).map_err(|e| e.to_string())?;
     // HT-110: nothing new: a safety check when the Coordinator had none for a while, else nothing
     let last = if new.is_empty() { core_board::last_check(&st.db, &agent.actor_id).map_err(|e| e.to_string())? } else { None };
-    let safety = new.is_empty() && core_board::safety_due(last, now);
+    let safety = new.is_empty()
+        && ((!mine.is_empty() && core_board::safety_due(last, now)) || (!long.is_empty() && core_board::safety_due_for_ci(last, now)));
     let last = last.map(|(at, _)| at);
     let due = {
         let mut bursts = st.chat.bursts.lock().unwrap();
@@ -316,7 +369,7 @@ fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
         return Ok(None);
     }
     let (prompt, request) = if safety {
-        (safety_prompt(st, mine, last), safety_request(&project.key, mine.len(), last.map_or(0, |at| now - at)))
+        (safety_prompt(st, mine, long, last), safety_request(&project.key, mine.len(), long, last.map(|at| now - at)))
     } else {
         (check_prompt(st, &agent.actor_id, &project.id, mine, &new), check_request(&project.key, &new))
     };

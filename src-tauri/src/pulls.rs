@@ -168,8 +168,9 @@ struct CiSeen {
 /// HT-110: how a pull request's checks stand.
 #[derive(Debug, Clone, PartialEq)]
 enum Stand {
-    /// One of them still runs (or waits for a runner).
-    Running,
+    /// One of them still runs (or waits for a runner), since the PR check first saw them run: after
+    /// `board::SAFETY_CHECK_MS` its project gets a safety check (`board::long_ci`).
+    Running(Instant),
     /// Since when it has had no check yet, or every check passed but GitHub doesn't count them yet (it is still working out
     /// whether the pull request can merge, or says UNSTABLE): its card waits for `SETTLE_AT_MOST` at the most, so a repository
     /// without CI is offered as before.
@@ -869,7 +870,7 @@ fn follow_ci(st: &AppState, gh: &Path, card: &PrCard, number: u64, url: &str, no
     let prev = st.pulls.ci.lock().unwrap().get(&card.task_id).filter(|p| p.url == url).cloned();
     let stand = stand_of(&d, prev.as_ref().map(|p| &p.stand), now);
     // while they run, the end to come is new
-    let mut noted = prev.as_ref().and_then(|p| p.noted.clone()).filter(|_| stand != Stand::Running);
+    let mut noted = prev.as_ref().and_then(|p| p.noted.clone()).filter(|_| !matches!(stand, Stand::Running(_)));
     let mut changed = false;
     if let Stand::Ended { head, end } = &stand {
         let ended = (head.clone(), end.clone());
@@ -909,8 +910,9 @@ pub(crate) fn merge_waited(st: &AppState, task_id: &str, url: &str, number: u64)
     }
 }
 
-/// HT-110: how the checks on pull request `d` stand at `now`, after `prev` (the last look's): still running; settling (no check
-/// yet, or every check passed but GitHub doesn't count them yet: since the last look's settling, else since now); or ended, with
+/// HT-110: how the checks on pull request `d` stand at `now`, after `prev` (the last look's): still running (since the last look's
+/// running, else since now); settling (no check yet, or every check passed but GitHub doesn't count them yet: since the last
+/// look's settling, else since now); or ended, with
 /// how (`ci_end`). Failed checks end it, whatever GitHub says of a merge.
 fn stand_of(d: &PullDetails, prev: Option<&Stand>, now: Instant) -> Stand {
     let checks = &d.status_check_rollup;
@@ -918,7 +920,10 @@ fn stand_of(d: &PullDetails, prev: Option<&Stand>, now: Instant) -> Stand {
     let failed = checks.iter().any(|c| c.standing() == CheckState::Failed);
     let not_counted = d.mergeable == "UNKNOWN" || matches!(d.merge_state_status.as_str(), "UNKNOWN" | "UNSTABLE");
     if running {
-        Stand::Running
+        match prev {
+            Some(Stand::Running(since)) => Stand::Running(*since),
+            _ => Stand::Running(now),
+        }
     } else if checks.is_empty() || (!failed && not_counted) {
         match prev {
             Some(Stand::Settling(since)) => Stand::Settling(*since),
@@ -945,8 +950,8 @@ fn ci_end(d: &PullDetails) -> CiEnd {
 }
 
 /// HT-110: the cards whose pull request's checks the PR check follows, as the board check takes them (`board::Context::ci`): per
-/// task id, whether they still run (or settle, for `SETTLE_AT_MOST`) and how they ended. A look older than `CI_FRESH_FOR` is left
-/// out, so its card is offered as before.
+/// task id, whether they still run (or settle, for `SETTLE_AT_MOST`), since when they run, and how they ended. A look older than
+/// `CI_FRESH_FOR` is left out, so its card is offered as before.
 pub fn ci_states(st: &AppState) -> HashMap<String, Ci> {
     ci_states_at(st, Instant::now())
 }
@@ -956,14 +961,21 @@ pub fn ci_states_at(st: &AppState, now: Instant) -> HashMap<String, Ci> {
     st.pulls.ci.lock().unwrap().iter()
         .filter(|(_, s)| now.saturating_duration_since(s.at) < CI_FRESH_FOR)
         .map(|(id, s)| {
-            let (running, ended) = match &s.stand {
-                Stand::Running => (true, None),
-                Stand::Settling(since) => (now.saturating_duration_since(*since) < SETTLE_AT_MOST, None),
-                Stand::Ended { end, .. } => (false, Some(end.clone())),
+            let (running, ended, running_since) = match &s.stand {
+                Stand::Running(since) => (true, None, Some(unix_ms(*since))),
+                Stand::Settling(since) => (now.saturating_duration_since(*since) < SETTLE_AT_MOST, None, None),
+                Stand::Ended { end, .. } => (false, Some(end.clone()), None),
             };
-            (id.clone(), Ci { number: s.number, running, ended })
+            (id.clone(), Ci { number: s.number, running, ended, running_since })
         })
         .collect()
+}
+
+/// HT-110: the moment `at` in Unix ms, by the wall clock now (a moment the PR check was given may lie ahead, as in a test).
+fn unix_ms(at: Instant) -> i64 {
+    let now = Instant::now();
+    let ms = |d: Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
+    if at >= now { gizai_core::ids::now_ms().saturating_add(ms(at - now)) } else { gizai_core::ids::now_ms().saturating_sub(ms(now - at)) }
 }
 
 /// HT-110: in a round that doesn't ask GitHub about the repository of `cards` (nothing moved there), the cards among them whose
@@ -972,7 +984,7 @@ async fn follow_running(st: &AppState, gh: &Path, cards: &[PrCard], now: Instant
     for card in cards {
         let running = st.pulls.ci.lock().unwrap().get(&card.task_id)
             .filter(|s| card.category == "review" && card.pr_url.as_deref() == Some(s.url.as_str()))
-            .filter(|s| matches!(s.stand, Stand::Running | Stand::Settling(_)))
+            .filter(|s| matches!(s.stand, Stand::Running(_) | Stand::Settling(_)))
             .map(|s| (s.url.clone(), s.number));
         let Some((url, number)) = running else { continue };
         let Some(_busy) = Busy::take(st, &card.task_id) else { continue };
