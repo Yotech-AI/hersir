@@ -8,6 +8,9 @@
 //   - Send back makes the foot the comment box with "Send back": your comment is posted, then the card moves to the bottom
 //     of In progress (moveTask, as dragging it there does); when the move fails the box stays and says the comment is posted;
 // - a card not in Review has neither Send back nor Merge.
+// HT-23 QA: a card made from a request on another model has its own pick (resolveRunsOn from "card"): Ran on ends with
+// "this card only" and says the pick's effort, and before its first run the card shows Runs on with its pick. A line from
+// the agent, the project or the default changes nothing of the above.
 // React renders the real ChatCardBody into the stand-in DOM of ChatCard.test.tsx; the api and useData (reads again on
 // write()) are mocked, MarkdownEditor is a stand-in that keeps its props, so a test can type and post.
 import { act } from "react";
@@ -99,6 +102,8 @@ const MIN = 60_000;
 const api = vi.hoisted(() => ({
   task: null as Task | null, comments: [] as Comment[], runs: [] as Run[], tasks: [] as Task[], live: [] as LiveRun[], calls: [] as unknown[][],
   merge: null as null | (() => Promise<Record<string, unknown>>), move: null as null | (() => Promise<void>),
+  /** HT-23: what resolveRunsOn answers for the card; null: it never answers (the cases before HT-23) */
+  line: null as null | Record<string, unknown>,
 }));
 const editor = vi.hoisted(() => ({ props: null as null | { onSave: (md: string) => void; onChange: (md: string) => void; placeholder?: string } }));
 vi.mock("../../api", async (orig) => {
@@ -114,6 +119,7 @@ vi.mock("../../api", async (orig) => {
   out.onRunsChanged = async () => () => {};
   out.cardChanges = async () => null;
   out.suggestAgent = async () => "a-dev";
+  out.resolveRunsOn = () => (api.line ? Promise.resolve({ ...api.line }) : new Promise(() => {}));
   out.listClis = async () => [
     { id: "claude_code", name: "Claude Code", kind: "claude_code" }, { id: "claude-2", name: "Claude 2", kind: "claude_code" }, { id: "codex", name: "Codex", kind: "codex" },
   ];
@@ -202,7 +208,7 @@ const write = async () => { await act(async () => { for (const f of [...reads.re
 const click = async (n: FakeNode | undefined) => { expect(n, "the element to click").toBeTruthy(); act(() => { fire(n!, "click"); }); await settle(); };
 
 beforeEach(() => {
-  api.calls = []; api.live = []; api.comments = []; api.merge = null; api.move = null; editor.props = null;
+  api.calls = []; api.live = []; api.comments = []; api.merge = null; api.move = null; editor.props = null; api.line = null;
   api.tasks = [card({ id: "t1", identifier: "DU-1", stateId: "s-prog", sortKey: "a5" }), card({ id: "t2", identifier: "DU-2", stateId: "s-prog", sortKey: "a7" }),
     card({ id: "t3", identifier: "DU-3", stateId: "s-test", sortKey: "z" })];
   container = doc.createElement("div");
@@ -253,6 +259,38 @@ describe("Ran on and Time", () => {
     expect(field("Time")).toBe("12 min · 0 tokens");
     await draw(card(), []);
     expect([field("Ran on"), field("Time")]).toEqual([null, null]);
+  });
+});
+
+describe("HT-23: a card made from a request on another model", () => {
+  const pick = (o: Record<string, unknown> = {}) => ({ cli: "claude-2", model: "claude-opus-5-5", effort: "max", from: "card", ...o });
+
+  it("before its first run: Runs on with its pick, ending with 'this card only'; no Ran on or Time", async () => {
+    api.line = pick({ effort: "high" });
+    await draw(card({ stateId: "s-todo", stateName: "To do", stateCategory: "ready" }), []);
+    expect(field("Runs on")).toBe("CClaude 2 · Opus 5.5 · High, this card only");
+    expect([field("Ran on"), field("Time")]).toEqual([null, null]);
+    api.line = pick({ cli: "codex", model: "gpt-5.5-codex", effort: "minimal" });
+    await draw(card({ stateId: "s-todo", stateName: "To do", stateCategory: "ready" }), []);
+    expect(field("Runs on")).toBe("XCodex · gpt-5.5-codex · Minimal, this card only");
+  });
+
+  it("after a run: Ran on with the run's CLI and model and the pick's effort, ending with 'this card only', QA's run too", async () => {
+    api.line = pick();
+    await draw(card(), RUNS);
+    expect(field("Ran on")).toBe("CClaude 2 · Opus 5.5 · Max, this card only");
+    expect(field("Runs on")).toBeNull();
+    expect(field("Time")).toBe("38 min · 212k tokens");
+  });
+
+  it("a line from the agent, the project or the default: no 'this card only', and no row before a run", async () => {
+    for (const from of ["agent", "project", "default"]) {
+      api.line = pick({ from });
+      await draw(card(), RUNS);
+      expect(field("Ran on"), from).toBe("CClaude 2 · Opus 5.5 · Extra high");
+      await draw(card(), []);
+      expect([field("Ran on"), field("Runs on")], from).toEqual([null, null]);
+    }
   });
 });
 
