@@ -31,6 +31,8 @@ pub mod workflow;
 pub mod questions;
 pub mod pending;
 pub mod board;
+// HT-72: the Chief's heartbeat: what is stuck across the boards, found in code.
+pub mod heartbeat;
 // GA-344: the cards that changed after a change counter, for a view of the board that asks again and again.
 pub mod feed;
 // GA-435: every card, project, client, agent, person and doc, as the Chief's Claude Code lists them after @.
