@@ -779,9 +779,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-step { color: var(--text-3); }
 .waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
 
-/* The composer (HT-40, Figma frame 01): one box, 760 wide in the chat, 54 high for one line. In it one row: + (36 square, no
-   line), the text, and Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that
-   row. A click in the box around the text puts the cursor in the text. The board's text box (BoardAsk) is the same box. */
+/* The composer (HT-40, Figma frame 01): one box, 54 high for one line. In it one row: + (36 square, no line), the text, and
+   Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that row. A click in the box
+   around the text puts the cursor in the text. The board's text box (BoardAsk) and a Coordinator's are this box; the chat's
+   (760 wide) is taller, with the text above the row (.composer-tall, HT-53, below). */
 .composer-box { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }
 .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer-box.disabled { cursor: default; }
@@ -803,6 +804,21 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-input .btn.composer-send .icon { width: 18px; height: 18px; }
 .composer-input .stop-btn { flex: none; height: 36px; padding: 0 14px; border-radius: var(--radius-pill); }
 .composer-box .stop-btn { border-color: var(--live); color: var(--live); background: transparent; }
+/* HT-53: the chat's own box, taller while empty like Claude's. Files added at the top, then the text across the box with two
+   lines of room when empty (2 x 1.5em, so it follows the chat text size: the box is 112 high at 16px), the placeholder on
+   the first line at the top left; at the box's foot a row with + on the left and Send (Stop and Queue) on the right. The
+   text grows line by line once it needs more room, to 200px, then it scrolls; the row stays at the foot. The padding is
+   the text's own (CodeMirror's), so a press there puts the cursor in it too. The board's and a Coordinator's box keep the
+   one row above. */
+.composer-box.composer-tall { gap: 4px; }
+.composer-tall > .composer-editor { flex: none; }
+.composer-tall .composer-editor .cm-content { min-height: calc(3em + 6px); padding: 6px 6px 0; }
+/* The text wraps, so it never scrolls sideways. In WebKit (the app on Linux) a sideways scrollbar in the editor's first
+   layout left it 10px taller than its text until something else moved: the empty box opened taller at one open than at
+   another, the text higher than the middle of + and Send (Jefsev's odd space, HT-53). */
+.composer-tall .composer-editor .cm-scroller { overflow-x: hidden; }
+.composer-tall > .composer-actions { align-items: center; }
+.composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
 /* The quiet row under the box: the tips on the left, Runs on on the right, 28px high and 6px under the box. */
 .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }

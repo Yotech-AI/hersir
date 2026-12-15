@@ -1,8 +1,9 @@
 // The conversation in one thread, the live answer, the messages queued meanwhile, and the composer. A line with the day starts
 // each day (HT-9). An earlier chat is there to read: it says so above the conversation, and has no composer. The composer is
-// one box with one row (HT-40): + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
-// pasted into the text), a Markdown editor without a toolbar (@ links an item), and Send, or Stop and Queue while the Chief
-// answers. Under the box a quiet row with the tips and Runs on (the coding CLI the chat's answers run on).
+// one box, taller while empty like Claude's (HT-53): a Markdown editor without a toolbar (@ links an item) across its width,
+// and under the text a row with + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
+// pasted into the text) on the left and Send, or Stop and Queue while the Chief answers, on the right. Under the box a quiet
+// row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
 // HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
@@ -47,8 +48,8 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The box: + on the left, the text, and Send (Stop, and Queue once there is text, while the Team Lead answers) on the
- *  right; files added sit above that row. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
+/** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Queue once there is
+ *  text, while the Team Lead answers) on the right. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
@@ -121,13 +122,16 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       </>
     );
   }
-  // HT-40 (Figma frame 01): the box is one row, + on the left, the text, and Send on the right (Stop and Queue in its place
-  // while the Chief answers); files you add sit above that row in the box. The tips and Runs on are a quiet row under it.
+  // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
+  // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
+  // right (Stop and Queue in Send's place while the Chief answers). The tips and Runs on are a quiet row under the box.
+  // The board's and a Coordinator's box keep HT-40's one row: this box has a class of its own (.composer-tall).
   return (
     <>
-      <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+      <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
         {chips}
-        <div className="composer-input">
+        {text}
+        <div className="composer-input composer-actions">
           <Popover up label="Add to this message" disabled={disabled} button={(open) => (
             <button type="button" className={`btn ghost icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
               aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
@@ -141,7 +145,6 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
               </>
             )}
           </Popover>
-          {text}
           {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title="Stop the answer">Stop</BusyButton>}
           {(!working || ready) && (
