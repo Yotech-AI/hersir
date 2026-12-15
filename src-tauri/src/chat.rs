@@ -1701,7 +1701,15 @@ struct Told {
     /// HT-88: a Coordinator's: the fingerprint of its project's AGENTS.md (`gizai_agents::agents_md::fingerprint`), empty when
     /// there is none. None for the Chief, which has no repository.
     agents_md: Option<String>,
+    /// HT-113: the fingerprint of the team rules under their heading (`team_rules_block`), empty when there are none.
+    team_rules: String,
 }
+
+/// HT-113: the line before the team rules in a turn's message when they changed since the session last had them.
+pub const TEAM_RULES_CHANGED: &str = "[Hersir: the team rules changed since you last had them; these are they now, in place of what you had:]";
+
+/// HT-113: what a session that had team rules hears once when they are empty now.
+pub const TEAM_RULES_GONE: &str = "[Hersir: the team rules are empty now.]";
 
 /// HT-89: what a Coordinator's session that still had Memory (HT-44 to HT-88) hears once in its next turn: it has none now.
 pub const COORDINATOR_MEMORY_GONE: &str = "[Hersir: Memory is the Chief's now, so you have none: what the agents need goes in the repository's \
@@ -1719,8 +1727,9 @@ fn fingerprint(text: &str) -> String {
 /// HT-11: the lines at the head of a turn's message that tell the session what it would otherwise miss: the date, on a new
 /// day or in a new session (`fresh`), and the Chief's Memory block (`memory`) when it changed since the session last had it,
 /// or in a new session. HT-88: and a Coordinator's project's AGENTS.md (`agents`) in the same way, under its heading
-/// (`agents_md::coordinator_part`); nothing when the project has none. Empty when nothing changed.
-fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, agents: Option<&AgentsMd>, fresh: bool) -> String {
+/// (`agents_md::coordinator_part`); nothing when the project has none. HT-113: and the team rules (`rules`, under their
+/// heading, `team_rules_block`) in the same way, before AGENTS.md. Empty when nothing changed.
+fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, rules: &str, agents: Option<&AgentsMd>, fresh: bool) -> String {
     let mut out = vec![];
     if fresh || state.told_day.as_deref() != Some(told.day.as_str()) {
         out.push(format!("[Hersir: today is {}.]", told.day));
@@ -1732,6 +1741,15 @@ fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, agents: Opt
         } else if !fresh && state.told_memory.as_deref().is_some_and(|m| !m.is_empty()) {
             // HT-89: a Coordinator (it has `agents_md`) whose session still had Memory hears once why it has none now
             out.push(if told.agents_md.is_some() { COORDINATOR_MEMORY_GONE } else { "[Hersir: your Memory is empty now, or turned off.]" }.to_string());
+        }
+    }
+    // HT-113: the team rules, only when they changed since the session last had them, or in a new session
+    if fresh || state.told_team_rules.as_deref() != Some(told.team_rules.as_str()) {
+        let had = !fresh && state.told_team_rules.as_deref().is_some_and(|t| !t.is_empty());
+        if !rules.is_empty() {
+            out.push(if had { format!("{TEAM_RULES_CHANGED}\n\n{rules}") } else { rules.to_string() });
+        } else if had {
+            out.push(TEAM_RULES_GONE.to_string());
         }
     }
     if let Some(told_md) = told.agents_md.as_deref()
@@ -1827,10 +1845,13 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     };
     // HT-88: a Coordinator's project's AGENTS.md, from its copy as that refresh left it: in the message as Memory comes
     let agents = plan.project.as_ref().and_then(|p| coordinator_agents_md(st, p));
+    // HT-113: the team rules, as they are at the turn's start: in the message as Memory comes
+    let rules = team_rules_block(st, plan.project.as_ref());
     let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory),
-                      agents_md: plan.project.as_ref().map(|_| agents.as_ref().map(agents_md::fingerprint).unwrap_or_default()) };
+                      agents_md: plan.project.as_ref().map(|_| agents.as_ref().map(agents_md::fingerprint).unwrap_or_default()),
+                      team_rules: fingerprint(&rules) };
     let with_line = |p: String, fresh: bool| {
-        let tell = told_lines(&state, &told, &memory, agents.as_ref(), fresh);
+        let tell = told_lines(&state, &told, &memory, &rules, agents.as_ref(), fresh);
         [code.line.as_str(), decided.line.as_str(), tell.as_str(), p.as_str()].iter().filter(|s| !s.is_empty()).copied()
             .collect::<Vec<_>>().join("\n\n")
     };
@@ -2667,7 +2688,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         };
         let state = chat::SessionState { at: Some(ids::now_ms()), context_tokens: context, window: Some(window.unwrap_or_else(|| context_window(&model_seen))),
                                          told_day: Some(told.day.clone()), told_memory: Some(told.memory.clone()),
-                                         told_agents_md: told.agents_md.clone() };
+                                         told_agents_md: told.agents_md.clone(), told_team_rules: Some(told.team_rules.clone()) };
         let _ = chat::record_session_state(&st.db, &thread.id, &state);
     }
     // Claude Code says so when the account hit its usage limit: in its result, else on stderr.
@@ -2730,11 +2751,30 @@ fn coordinator_agents_md(st: &AppState, project: &gizai_core::model::Project) ->
 
 /// HT-88: the message of a Coordinator's run in a session of its own (a board check, a look at a question): its project's
 /// AGENTS.md under its heading (`agents_md::coordinator_part`), then `prompt`; `prompt` alone when the project has none.
+/// HT-113: its team's rules under their heading first (`team_rules_block`), when it has them.
 fn with_agents_md(st: &AppState, project: &gizai_core::model::Project, prompt: &str) -> String {
-    match coordinator_agents_md(st, project) {
-        Some(md) => format!("{}\n\n{prompt}", agents_md::coordinator_part(&md)),
-        None => prompt.to_string(),
-    }
+    let md = coordinator_agents_md(st, project).map(|md| agents_md::coordinator_part(&md)).unwrap_or_default();
+    [team_rules_block(st, Some(project)).as_str(), md.as_str(), prompt].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("\n\n")
+}
+
+/// HT-113: the team rules a turn, board check or look at a question gets, under their heading (`gizai_core::team_rules`): a
+/// Coordinator (`project`) its project's team's, the Chief (None) every team's. Empty when there are none.
+pub(crate) fn team_rules_block(st: &AppState, project: Option<&gizai_core::model::Project>) -> String {
+    let r = match project {
+        Some(p) => gizai_core::team_rules::for_project(&st.db, &p.id),
+        None => gizai_core::team_rules::for_chief(&st.db),
+    };
+    r.unwrap_or_else(|e| {
+        eprintln!("hersir: reading the team rules failed: {e}");
+        String::new()
+    })
+}
+
+/// HT-113: `prompt` with the Chief's team rules first (`team_rules_block`), for a run of the Chief's in a session of its own
+/// (its heartbeat, its look at a question); `prompt` alone when no team has any.
+fn with_chiefs_rules(st: &AppState, prompt: &str) -> String {
+    let rules = team_rules_block(st, None);
+    if rules.is_empty() { prompt.to_string() } else { format!("{rules}\n\n{prompt}") }
 }
 
 /// HT-47: the rules for a project's board check by its Coordinator (instead of its chat prompt): the Chief's rules for a check
@@ -3335,7 +3375,9 @@ async fn heartbeat_once(st: &AppState, chief: &Member, bin: &crate::clis::Launch
     };
     // Only Hersir's server, `hersir`; your CLI's own setup (HT-17), with what it asks denied at once. A heartbeat's session is
     // never resumed, and isn't the main chat's. No copy of the code and no folder: the heartbeat reads no code.
-    let setup = own_setup(st, chief, prompt, &heartbeat_system_prompt(st, chief), &cwd, vec![], shim, &token);
+    // HT-113: the message starts with the team rules, as each turn is a session of its own
+    let message = with_chiefs_rules(st, prompt);
+    let setup = own_setup(st, chief, &message, &heartbeat_system_prompt(st, chief), &cwd, vec![], shim, &token);
     let started = match start(st, bin, &setup, &session, &config_path) {
         Ok(s) => s,
         Err(e) => {
@@ -3612,10 +3654,11 @@ async fn question_process(st: &AppState, agent: &Member, project: Option<&gizai_
         Some(p) => own_copy(st, p).map(|d| d.display().to_string()).into_iter().collect(),
         None => crate::code::dirs(st).iter().map(|d| d.display().to_string()).collect(),
     };
-    // HT-88: a Coordinator's message starts with its project's AGENTS.md, as each look is a session of its own; the Chief's doesn't
+    // HT-88: a Coordinator's message starts with its project's AGENTS.md, as each look is a session of its own; the Chief's doesn't.
+    // HT-113: both start with the team rules
     let message = match project {
         Some(p) => with_agents_md(st, p, prompt),
-        None => prompt.to_string(),
+        None => with_chiefs_rules(st, prompt),
     };
     // HT-17: on your CLI's own setup, as a chat answer (`own_setup`); nobody watches it, so what your CLI asks is denied at once.
     // Its session is never resumed.

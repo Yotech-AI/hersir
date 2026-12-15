@@ -16,6 +16,8 @@ pub mod comments;
 pub mod sortkey;
 pub mod team;
 pub mod coordinator;
+// HT-113: one short text per team that every Coordinator and the Chief get
+pub mod team_rules;
 pub mod devdocs;
 pub mod docs;
 pub mod memory;
