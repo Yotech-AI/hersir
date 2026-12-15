@@ -294,7 +294,9 @@ describe("the page area", () => {
     ["#/client/k1", "ClientPage", { id: "k1" }],
     ["#/terminal/s1", "TerminalPage", { id: "s1" }],
     ["#/projects", "ProjectsPage", {}],
-    ["#/project/p1", "ProjectPage", { id: "p1" }],
+    ["#/project/p1", "ProjectPage", { id: "p1", view: undefined }],
+    ["#/project/p1/overview", "ProjectPage", { id: "p1", view: "overview" }],
+    ["#/project/p1/time", "ProjectPage", { id: "p1", view: "time" }],
   ])("opens %s as a lazy %s with its props", async (hash, name, props) => {
     const { page } = pageArea(await start({}, hash));
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);

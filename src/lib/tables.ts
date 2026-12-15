@@ -32,6 +32,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   resolve_runs_on: ["tasks", "actors", "projects", "settings", "workflow_states"],
   // HT-65: a chat's own Runs on, its agent's line, Settings → Defaults (and Settings → Coding CLIs)
   thread_runs_on: ["chat_threads", "actors", "settings"],
+  // HT-59: each Coordinator's line and its conversation's own Runs on
+  coordinators_runs_on: ["chat_threads", "actors", "settings"],
   list_projects: ["projects", "clients", "tasks", "runs"],
   get_project: ["projects", "clients", "tasks", "runs"],
   list_users: ["actors", "tasks"],

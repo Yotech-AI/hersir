@@ -340,11 +340,108 @@ pub fn thread(db: &Db, thread_id: &str) -> Result<RunsOn> {
                 if project.is_some() { d.coordinators } else { d.chief }
             }
         };
-        let own = own.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
-        match own {
-            Some(id) if clis::kind_in(c, &id)?.is_some() => Ok(RunsOn { cli: id, ..line }.tidy()),
-            _ => Ok(line.tidy()),
+        with_own_cli_in(c, own, line)
+    })
+}
+
+/// `line` on a chat's own Runs on `own` (`chat_threads.cli`), while that CLI is still in Settings → Coding CLIs: its CLI
+/// with the line's model and effort.
+fn with_own_cli_in(c: &Connection, own: Option<String>, line: RunsOn) -> Result<RunsOn> {
+    let own = own.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
+    match own {
+        Some(id) if clis::kind_in(c, &id)?.is_some() => Ok(RunsOn { cli: id, ..line }.tidy()),
+        _ => Ok(line.tidy()),
+    }
+}
+
+/// HT-59: how many Coordinators' next turns run on a line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineCount {
+    pub line: RunsOn,
+    pub n: usize,
+}
+
+/// HT-59: what the Coordinators' next turns run on, for their pill under the chat's text box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordinatorsLine {
+    /// The line every Coordinator's next turn runs on; None when they differ. With no Coordinator: the coordinators line.
+    pub line: Option<RunsOn>,
+    /// How many run on each line, the line most run on first (the first Coordinator's line first when two tie).
+    pub counts: Vec<LineCount>,
+}
+
+/// HT-59: what each Coordinator's next turn runs on, as `thread` gives it for its conversation: its conversation's own
+/// Runs on with its line's model and effort, else its own line, else the coordinators line. Counts every Coordinator that
+/// isn't deleted, archived projects' too (a pick puts them all on Default).
+pub fn coordinators(db: &Db) -> Result<CoordinatorsLine> {
+    db.read(|c| {
+        let members: Vec<Member> = {
+            let mut st = c.prepare(&format!(
+                "{} WHERE a.kind='agent' AND g.coordinator_of IS NOT NULL AND m.deleted_at IS NULL AND a.deleted_at IS NULL
+                  ORDER BY g.created_at, a.rowid", crate::team::MEMBER_SELECT))?;
+            st.query_map([], crate::team::member_row)?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut counts: Vec<LineCount> = vec![];
+        let mut seen = std::collections::HashSet::new();
+        for m in members {
+            // one agent may be in more than one team: count it once
+            if !seen.insert(m.actor_id.clone()) {
+                continue;
+            }
+            let Some(project) = m.coordinator_of.clone() else { continue };
+            let own: Option<String> = c.query_row(
+                "SELECT cli FROM chat_threads WHERE coordinator_of=?1 AND deleted_at IS NULL", [&project], |r| r.get(0))
+                .optional()?.flatten();
+            let line = with_own_cli_in(c, own, agent_line_in(c, &m, None)?.line())?;
+            match counts.iter_mut().find(|x| x.line == line) {
+                Some(x) => x.n += 1,
+                None => counts.push(LineCount { line, n: 1 }),
+            }
         }
+        // stable: a tie keeps the first Coordinator's line first
+        counts.sort_by_key(|x| std::cmp::Reverse(x.n));
+        let line = match counts.as_slice() {
+            [] => Some(defaults_in(c)?.coordinators),
+            [one] => Some(one.line.clone()),
+            _ => None,
+        };
+        Ok(CoordinatorsLine { line, counts })
+    })
+}
+
+/// HT-59: the Coordinators' pill under the chat's text box. In one write, as `actor`: the coordinators line becomes `line`,
+/// every Coordinator goes on Default, and each Coordinator's conversation's own Runs on is cleared, so every Coordinator's
+/// next turn runs on `line` (one answering now finishes on the line it started on). Refuses what `set_chief` refuses, and
+/// changes nothing then. Returns the line as saved.
+pub fn set_coordinators(db: &Db, actor: &str, line: RunsOn) -> Result<RunsOn> {
+    db.write(Some(actor), |w| {
+        let c = w.conn();
+        let line = clean_in(c, line, "Coordinators", true)?;
+        let mut d = defaults_in(c)?;
+        d.coordinators = line.clone();
+        settings::set_in(w, KEY, &d)?;
+        w.update("settings", KEY, serde_json::to_value(&d)?)?;
+        let own: Vec<String> = {
+            let mut st = w.conn().prepare("SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL AND runs_on_default=0")?;
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let now = ids::now_ms();
+        for id in own {
+            w.conn().execute("UPDATE agent_configs SET runs_on_default=1, updated_at=?2, version=version+1 WHERE actor_id=?1",
+                             rusqlite::params![id, now])?;
+            w.update("agent_configs", &id, serde_json::json!({"runs_on_default": true}))?;
+        }
+        let threads: Vec<String> = {
+            let mut st = w.conn().prepare("SELECT id FROM chat_threads WHERE coordinator_of IS NOT NULL AND cli IS NOT NULL")?;
+            st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for id in threads {
+            w.conn().execute("UPDATE chat_threads SET cli=NULL WHERE id=?1", [&id])?;
+            w.update("chat_threads", &id, serde_json::json!({"cli": null}))?;
+        }
+        Ok(line)
     })
 }
 
