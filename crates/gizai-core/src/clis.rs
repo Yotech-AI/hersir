@@ -226,10 +226,25 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
     Ok(out)
 }
 
-/// Why a CLI can't run the Chief's chat, or None when it can: chat needs Claude Code's MCP and stream support, so it
-/// runs on the Claude Code entries (the built-in one and other accounts of it).
+/// HT-100: the kinds that can run the chat, as their abilities say (`gizai_agents::wire::Abilities::chat`, in the table of
+/// `gizai_agents::kinds`). gizai-core doesn't depend on gizai-agents, so it keeps this list of its own: a kind that comes to
+/// run the chat goes in both.
+pub const CHAT_KINDS: [&str; 1] = ["claude_code"];
+
+/// Why a kind can't run the chat (`chat_problem`): the only kind that can is Claude Code (`CHAT_KINDS`). The screens match
+/// these words (`src/lib/projectPicks.ts`, `agentClis`).
+pub const NO_CHAT: &str = "the chat runs on Claude Code only";
+
+/// HT-100: whether a CLI of this kind (`Cli::kind`) can run the chat with the Chief and the Coordinators (`CHAT_KINDS`).
+pub fn chats(kind: &str) -> bool {
+    CHAT_KINDS.contains(&kind.trim())
+}
+
+/// Why a CLI can't run the Chief's chat, or None when it can. HT-100: from its kind's abilities (`chats`): the chat needs a
+/// CLI that streams its answer, takes Hersir's MCP server for one run and resumes a session, which only Claude Code does
+/// (the built-in one and other accounts of it).
 pub fn chat_problem(cli: &Cli) -> Option<String> {
-    (cli.kind != "claude_code").then(|| "the chat runs on Claude Code only".to_string())
+    (!chats(&cli.kind)).then(|| NO_CHAT.to_string())
 }
 
 /// The effort levels an agent on this kind of CLI may have; none for Other.

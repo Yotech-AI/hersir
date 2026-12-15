@@ -9,6 +9,7 @@
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatCli, ChatMessage, LiveRun, Member, PendingAction, QueuedMessage, Run, SeqEvent, Task, Team } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 
 // ---- a stand-in DOM, as much of it as React DOM and the virtualizer use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -299,7 +300,8 @@ const T0 = 1_760_000_000_000;
 const MIN = 60_000;
 const lead = { actorId: "lead", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false,
   allowedTools: [], chatEnabled: true } as Member;
-const CLIS: ChatCli[] = [{ id: "claude_code", name: "Claude Code", kind: "claude_code" }, { id: "cc2", name: "Claude Code 2", kind: "claude_code" }];
+const CLIS: ChatCli[] = [{ id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+  { id: "cc2", name: "Claude Code 2", kind: "claude_code", can: CAN_NOTHING }];
 const message = (i: number, role: string, body: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   id: `m${i}`, threadId: "c1", role, authorId: role === "user" ? "you" : "lead", authorName: role === "user" ? "You" : "Team Lead", bodyMd: body,
   runId: role === "user" ? null : `r${Math.floor(i / 2)}`, toolName: null, tool: null, createdAt: T0 + i * 10 * MIN, ...more,

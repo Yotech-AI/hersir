@@ -20,6 +20,7 @@ pub mod copies;
 pub mod editor;
 pub mod env;
 pub mod github;
+pub mod kinds;
 pub mod libreoffice;
 pub mod mcp_run;
 pub mod models;
@@ -44,6 +45,8 @@ pub mod tool_catalog;
 pub mod typed;
 pub mod update;
 pub mod web_check;
+pub mod wire;
+pub mod wires;
 pub mod worktree;
 
 use std::path::PathBuf;

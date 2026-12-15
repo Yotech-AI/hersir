@@ -13,18 +13,11 @@ pub fn secret(name: &OsStr) -> bool {
     n.ends_with("_API_KEY") || n.ends_with("_TOKEN") || n.contains("SECRET") || n.contains("PASSWORD") || n.starts_with("AWS_")
 }
 
-/// The variables with a secret's name that a CLI reads to sign in, as its own code has them (Claude Code 2.1.325,
-/// Codex 0.163.0). Hersir knows of none for an Other CLI: its key goes in its lines in Settings →
-/// Coding CLIs.
+/// The variables with a secret's name that a CLI reads to sign in, as its own code has them. HT-100: each kind's own
+/// (`kinds::Row::keeps`): Claude Code's and Codex's; Hersir knows of none for an Other CLI: its key goes in its lines in
+/// Settings → Coding CLIs.
 pub fn own(kind: Kind) -> &'static [&'static str] {
-    match kind {
-        Kind::ClaudeCode => &[
-            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-            "CLAUDE_TRUSTED_DEVICE_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK",
-        ],
-        Kind::Codex => &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
-        Kind::Other => &[],
-    }
+    crate::kinds::row(kind).keeps
 }
 
 /// Claude Code on Amazon Bedrock: with this on, it signs in with AWS's own variables (AWS_PROFILE,

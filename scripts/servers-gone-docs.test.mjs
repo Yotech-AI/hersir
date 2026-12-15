@@ -40,9 +40,15 @@ describe("docs/agent-tools.md: what is left of MCP servers in Hersir (HT-20)", (
     // the code: a config holds the servers it is given and nothing else, and every chat config gets only Hersir's
     expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain("pub fn config(servers: Vec<(String, Value)>) -> Value {");
     const chat = read("src-tauri/src/chat.rs");
-    // HT-47: the board check takes the helper from its Coordinator's plan (`&plan.shim`). HT-72: the Chief's heartbeat is the fourth.
-    expect(chat.match(/mcp_run::config\(vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\)/g)).toHaveLength(4);
-    expect(chat).not.toMatch(/mcp_run::config\((?!vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\))/);
+    // HT-100: every turn's servers are `own_setup`'s one, Hersir's; the chat, the board check (`&plan.shim`, HT-47), the
+    // Chief's heartbeat (HT-72) and the look at a question build their turn with it, and the kind writes the config.
+    expect(chat.match(/mcp: vec!\[hersir_server\(st, shim, token\)\],/g)).toHaveLength(1);
+    expect(chat.match(/mcp: /g)).toHaveLength(1);
+    expect(chat.match(/own_setup\(st, [^\n]*(?:shim|&plan\.shim), &token\)/g)).toHaveLength(4);
+    expect(chat).not.toContain("mcp_run::config(");
+    const claude = read("crates/gizai-agents/src/kinds/claude_code.rs");
+    expect(claude.match(/mcp_run::config\(/g)).toHaveLength(1);
+    expect(claude).toContain("let servers = turn.mcp.iter().map(|m| (m.name.clone(), server(m))).collect();");
     expect(read("src-tauri/src/runs.rs")).toContain("let mcp_config: Option<PathBuf> = None;");
   });
 

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback } from "react";
 import type { CliStatus, RunsOnDefaults } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 import { READS } from "../lib/tables";
 
 const s = vi.hoisted(() => ({ on: false, states: [] as unknown[], sets: [] as { i: number; v: unknown }[], n: 0, live: null as unknown }));
@@ -41,7 +42,7 @@ vi.mock("../lib/useData", () => ({
 const { DefaultsSettings } = await import("./DefaultsSettings");
 
 const cli = (id: string, name: string, kind: CliStatus["kind"]): CliStatus =>
-  ({ id, name, kind, command: id, env: [], args: "", path: null, problem: null, version: null, chief: false, agents: [] }) as CliStatus;
+  ({ id, name, kind, command: id, env: [], args: "", path: null, problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null }) as CliStatus;
 const clis = [cli("claude_code", "Claude Code", "claude_code"), cli("c2", "Claude 2", "claude_code"), cli("cx", "Codex", "codex")];
 const before: RunsOnDefaults = {
   chief: { cli: "claude_code", model: "opus", effort: "high" },

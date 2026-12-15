@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CliStatus, Project, RunsOnDefaults } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 
 const queue: unknown[] = [];
 vi.mock("react", async (orig) => {
@@ -32,7 +33,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
   .replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 const cli = (id: string, name: string, kind: CliStatus["kind"]): CliStatus =>
-  ({ id, name, kind, command: id, env: [], args: "", path: null, problem: null, version: null, chief: false, agents: [] }) as CliStatus;
+  ({ id, name, kind, command: id, env: [], args: "", path: null, problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null }) as CliStatus;
 const clis = [cli("claude_code", "Claude Code", "claude_code"), cli("c2", "Claude 2", "claude_code"), cli("cx", "Codex", "codex")];
 const d: RunsOnDefaults = {
   chief: { cli: "claude_code", model: null, effort: "high" },

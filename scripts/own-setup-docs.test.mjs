@@ -181,10 +181,11 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
     const templates = read("crates/gizai-core/src/templates.rs");
     expect(templates).toContain('pub const TOOL_RULES_LEFT_OUT: &str = "Hersir has no tool rules of its own: the template\'s permission modes and allowed commands are \\\n');
     expect(s).toContain("with a note: \"Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.\"");
-    const cli = read("crates/gizai-agents/src/cli.rs");
-    expect(cli).toContain('a.extend(["-c".into(), r#"approval_policy="never""#.into()]);');
-    expect(cli).toContain('a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);');
-    expect(cli).not.toContain("--dangerously-bypass-approvals-and-sandbox");
-    expect(cli).toContain("let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());");
+    // HT-100: each kind's arguments are in its own module, `kinds/<kind>.rs`
+    const codex = read("crates/gizai-agents/src/kinds/codex.rs");
+    expect(codex).toContain('a.extend(["-c".into(), r#"approval_policy="never""#.into()]);');
+    expect(codex).toContain('a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);');
+    for (const f of ["kinds/codex.rs", "cli.rs"]) expect(read(`crates/gizai-agents/src/${f}`), f).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(read("crates/gizai-agents/src/kinds/other.rs")).toContain("let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());");
   });
 });

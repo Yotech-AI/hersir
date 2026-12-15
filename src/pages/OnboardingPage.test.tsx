@@ -7,6 +7,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Cli, CliStatus, FoundRepo, ProjectInput, ProjectScan } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 
 // ---- a stand-in DOM, as much of it as React DOM and the onboarding use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -146,7 +147,7 @@ const DAY = 86_400_000;
 const CODE = "/home/jefsev/code";
 const WORK = "/home/jefsev/work";
 const claudeCode = (found: boolean): CliStatus => ({ id: "claude_code", name: "Claude Code", kind: "claude_code", command: "claude", env: [], args: "",
-  path: found ? "/home/jefsev/.local/bin/claude" : null, problem: found ? null : "claude isn't on your login shell's PATH" });
+  path: found ? "/home/jefsev/.local/bin/claude" : null, problem: found ? null : "claude isn't on your login shell's PATH", can: CAN_NOTHING, login: "unknown", loginHint: null });
 const CODEX: Cli = { id: "", name: "Codex", kind: "codex", command: "/home/jefsev/.npm-global/bin/codex", env: [], args: "" };
 const repo = (folder: string, name: string, owner: string | null, daysAgo: number): FoundRepo => ({
   path: `${folder}/${name}`, name, remoteUrl: owner ? `https://github.com/${owner}/${name}` : null, branch: "main", stack: ["Laravel"],
@@ -180,7 +181,7 @@ beforeEach(() => {
     findClis: () => (world.listed.some((c) => c.name === "Codex") ? [] : [CODEX]),
     listClis: () => [claudeCode(world.claude), ...world.listed],
     saveClis: (clis) => {
-      world.listed = (clis as Cli[]).map((c) => ({ ...c, id: c.id || `cli-${c.name.toLowerCase()}`, path: c.command, problem: null }));
+      world.listed = (clis as Cli[]).map((c) => ({ ...c, id: c.id || `cli-${c.name.toLowerCase()}`, path: c.command, problem: null, can: CAN_NOTHING, login: "unknown", loginHint: null }));
       return [claudeCode(world.claude), ...world.listed];
     },
     githubStatus: () => ({ account: "jefsev" }),
