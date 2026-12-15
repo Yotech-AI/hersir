@@ -28,10 +28,11 @@ describe("one long chat in the docs (HT-11)", () => {
     expect(read("src/lib/runs.ts")).toContain("`${pct}% from cache`");
   });
 
-  it("the Memory doc says a chat answer gets the Memory in its message, and a board check in its system prompt", () => {
+  // HT-89: a board check gets no Memory; HT-90 rewrote docs/memory.md, which keeps the chat answer's part.
+  it("the Memory doc says a chat answer gets the Memory in its message, not in its system prompt", () => {
     const memory = read("docs/memory.md").split("\n").join(" ");
-    expect(memory).toContain("Every board check has the Chief's Memory block at the end of its system prompt. A chat answer gets it in its message " +
-      "instead, at the start of a session and whenever it changed, so the system prompt stays the same and Claude Code's prompt cache holds (HT-11).");
+    expect(memory).toContain("A chat answer gets the Chief's Memory block in its message, at the start of a session and whenever it changed, " +
+      "so the system prompt stays the same and Claude Code's prompt cache holds (HT-11).");
     expect(memory).not.toContain("Every chat answer and every board check has the Chief's Memory block at the end of its system prompt");
   });
 });

@@ -68,7 +68,10 @@ async fn setup() -> T {
     let coord = coordinator::of(&st.db, &ht).unwrap().expect("HT's Coordinator").actor_id;
     memory::ensure_lead_notes(&st.db, &chief, "Jeffrey").unwrap();
     memory::append(&st.db, &Who::Lead(chief.clone()), "Chief/Notes", Some("Working agreements"), "- Invoices in euros.", None).unwrap();
-    memory::write(&st.db, &Who::Person(st.you_id.clone()), "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
+    // HT-90: a project's note from before is in the Chief's archive now, under its old path, and Projects/HT still finds it
+    let you = Who::Person(st.you_id.clone());
+    memory::write(&st.db, &you, "Chief/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
+    memory::move_note(&st.db, &you, "Chief/HT", "Chief/Archive/Projects/HT", false).unwrap();
     let server = mcp::start(&st).unwrap();
     T { st, chief, ht, coord, builder, _tmp: tmp, _server: server }
 }

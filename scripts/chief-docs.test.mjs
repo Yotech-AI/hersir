@@ -40,6 +40,8 @@ const GA341_NAMES = /^`get_chief_brief`$/;
 const GA342_NAMES = /^`(ask_chief|chief_reply)`$/;
 // HT-46: and the Chief's own tool list, `CHIEF_TOOLS` in the code, which docs/agent-tools.md names.
 const HT46_NAMES = /^`CHIEF_TOOLS`$/;
+// HT-90's own code names, which say chief: the backup made before the move to Chief/Archive/ and the setting that marks it done.
+const HT90_NAMES = /hersir-before-chief-memory|memory_chief_only/;
 // HT-4: the Chief in a terminal is gone, and with it the docs' code names that said chief for it (GA-407's `hersir chief`,
 // GA-408's `chief_terminal::hook`, `chief_terminal::each` and `chief_terminal_marks`, GA-431's `hersir chief <name>`): none
 // is let through any more.
@@ -107,7 +109,7 @@ describe("the docs say Chief", () => {
 
   it("Chief has a capital C wherever it names the agent: only the headline and link targets have chief in lower case", () => {
     const left = DOCS.flatMap((doc) => lines(doc, (l) => l !== HEADLINE && /\bchief\b/.test(l.replace(/\]\([^)]*\)/g, "](link)")
-      .replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) ? "`code`" : c)))));
+      .replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || HT90_NAMES.test(c) ? "`code`" : c)))));
     expect(left).toEqual([]);
   });
 
@@ -142,8 +144,10 @@ describe("what stays", () => {
   });
 
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
-    // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
-    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c) || HT46_NAMES.test(c);
+    // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`, HT-90's `path:"Chief/Archive"`) and
+    // GA-258's and HT-90's own names
+    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief(\/Archive)?"`$/.test(c) || GA258_NAMES.test(c) || HT90_NAMES.test(c) || GA341_NAMES.test(c)
+      || GA342_NAMES.test(c) || HT46_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });
@@ -202,11 +206,16 @@ describe("no Team Lead over two lines either (GA-300)", () => {
     expect(left).toEqual([]);
   });
 
+  // HT-90 rewrote docs/memory.md short: the three paragraphs went (agents' folders and groups are gone, the Hold row isn't
+  // Memory's). Where the new doc names who acts, it says the Chief.
   it("docs/memory.md says the Chief where the three split ones were", () => {
     const text = flat("docs/memory.md");
-    expect(text).toContain("writes only its own. The Chief moves useful notes from an agent's folder into a shared one (`memory_move`).");
-    expect(text).toContain("**The owner removed** (or made the Chief): its notes stay");
-    expect(text).toContain("The card's Hold row says With the Chief.");
+    for (const gone of ["The Chief moves useful notes from an agent's folder into a shared one", "**The owner removed**", "The card's Hold row says"]) {
+      expect(text).not.toContain(gone);
+    }
+    expect(text).toContain("A note moves into the archive with `memory_move` (or a drag on the Memory page), and the Chief or you can move one out to `Chief/` again.");
+    expect(text).toContain("**Approve** saves exactly that, once, as the Chief, with the usual version check and the limit.");
+    expect(text).toContain("the Chief hands it to that project's Coordinator, which records it.");
   });
 
   it("keeps the paragraph on how the Team Lead/ folder became Chief/ as it was", () => {

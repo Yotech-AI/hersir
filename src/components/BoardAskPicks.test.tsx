@@ -1,10 +1,11 @@
 // HT-23 QA: another model for one request, in the shared text box (chat/Composer.tsx with `picks`, chat/ProjectPills.tsx,
 // chat/RunsOnPill.tsx), drawn here as the board's box draws it (BoardAsk, which sends with sendChat as the Chat page does;
 // the Chief chat's box and a Coordinator's draw the same Composer with `picks`, the last test checks they send them).
-// - For each project the text names with @ (a link [website](hersir:project/SITE)), a pill in the box's bottom row after +
-//   and before the Chief's pill: the project's name, then what its agents run on (its own line, else the agents' line of
-//   Settings → Defaults). An archived project, or a key no project has, gets none. Its popover (HT-65's) opens on its left
-//   edge, with "Back to the project's default" first, and offers every coding CLI, Codex too.
+// - For each project the text names with @ (a link [website](hersir:project/SITE)), a pill under the box (HT-97: in the
+//   pills on the right of the row with the @ hint, not in the box's row with + and Send), before the Chief's pill: the
+//   project's name, then what its agents run on (its own line, else the agents' line of Settings → Defaults). An archived
+//   project, or a key no project has, gets none. Its popover (HT-65's) opens from that row on its right edge (HT-97), with
+//   "Back to the project's default" first, and offers every coding CLI, Codex too.
 // - Another account, model or effort picked there: the pill in the accent colour, ending with "this request"; the message
 //   goes with that pick (sendChat's picks), and the next message has none. "Back to the project's default", or picking the
 //   project's own line, clears the pick before sending. A project no longer named loses its pill, and its pick isn't sent.
@@ -293,6 +294,7 @@ const MODELS = [
   { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", description: "Use the default model (currently Opus 5.5)", supportsEffort: true, effortLevels: E },
   { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "Opus 5.5 · Best for everyday, complex tasks", supportsEffort: true, effortLevels: E },
   { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", description: "Sonnet 5.5 · Efficient for routine tasks", supportsEffort: true, effortLevels: E },
+  { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "Fable 5.2 · Best at long work", supportsEffort: true, effortLevels: ["low", "medium", "high"] },
 ];
 const NO_CHAT = "the chat runs on Claude Code only";
 const CLIS = [
@@ -307,6 +309,10 @@ const PROJECTS = [
   { id: "p-site", key: "SITE", name: "website", status: "active", runsOn: null },
   { id: "p-kade", key: "KADE", name: "Kade", status: "active", runsOn: SONNET_LOW },
   { id: "p-old", key: "OLD", name: "old site", status: "archived", runsOn: null },
+  // HT-97: the R&D and Cyber Security agents run on Fable 5.2 at high; a project on Opus 5.5 at xhigh
+  { id: "p-lab", key: "LAB", name: "R&D", status: "active", runsOn: { cli: "claude_code", model: "claude-fable-5-2", effort: "high" } },
+  { id: "p-sec", key: "SEC", name: "Cyber Security", status: "active", runsOn: { cli: "claude_code", model: "fable", effort: "high" } },
+  { id: "p-big", key: "BIG", name: "Big", status: "active", runsOn: { cli: "claude_code", model: "claude-opus-5-5", effort: "xhigh" } },
 ];
 const SITE = "[website](hersir:project/SITE)";
 const KADE = "[Kade](hersir:project/KADE)";
@@ -327,7 +333,7 @@ async function backToDefault(who: string) { await pillOf(who)!.byDefault!.pick()
 async function sendTyped(text: string) { type(text); enter(text); await settle(); }
 
 describe("a pill per project named with @ (HT-23)", () => {
-  it("shows after + and before the Chief's pill, the project's name then what its agents run on: its own line, else the agents' line", async () => {
+  it("shows under the box, right of the @ hint and before the Chief's pill, the project's name then what its agents run on: its own line, else the agents' line (HT-97)", async () => {
     await show("p-kade");
     expect(pills()).toEqual([]);
     expect(findAll(tree, classed("composer-picks"))).toEqual([]);
@@ -339,7 +345,33 @@ describe("a pill per project named with @ (HT-23)", () => {
     expect(findAll(tree, classed("composer-picks"))).toHaveLength(1);
     expect(pillText("website")).toBe("website · C Opus 5.5 · High");
     expect(pillText("Kade")).toBe("Kade · C Sonnet 5.5 · Low");
-    expect(pills().every((p) => p.changed === false && p.side === "left")).toBe(true);
+    // HT-97: no side of their own any more: every pill's popover opens the same way
+    expect(pills().every((p) => p.changed === false && !("side" in p))).toBe(true);
+    // under the box, in the pills after the @ hint; none in the box's row with + and Send
+    const foot = findAll(tree, classed("composer-foot"))[0]!;
+    const groups = findAll(foot.props.children as ReactNode, (f) => classed("composer-hint")(f) || classed("composer-pills")(f)).map((f) => f.props.className);
+    expect(groups).toEqual(["composer-hint", "composer-pills"]);
+    const under = findAll(tree, classed("composer-pills"))[0]!;
+    expect(findAll(under.props.children as ReactNode, classed("runs-on-pill")).map((f) => f.props["data-who"])).toEqual(["website", "Kade", "chief"]);
+    expect(findAll(under.props.children as ReactNode, classed("composer-picks"))).toHaveLength(1);
+    const boxRow = findAll(tree, classed("composer-actions"))[0]!;
+    expect(findAll(boxRow.props.children as ReactNode, (f) => classed("runs-on-pill")(f) || classed("composer-picks")(f))).toEqual([]);
+  });
+
+  it("reads Fable 5.2 for a project whose agents run on Fable, and Extra high on xhigh (HT-97)", async () => {
+    await show("p-kade");
+    type("In [R&D](hersir:project/LAB), [Cyber Security](hersir:project/SEC) and [Big](hersir:project/BIG)");
+    await settle();
+    expect(pills().map((p) => p.who)).toEqual(["R&D", "Cyber Security", "Big"]);
+    expect(pillText("R&D")).toBe("R&D · C Fable 5.2 · High");
+    expect(pillText("Cyber Security")).toBe("Cyber Security · C Fable 5.2 · High");
+    expect(pillText("Big")).toBe("Big · C Opus 5.5 · Extra high");
+    expect(pillLabel("R&D")).toBe("R&D: Claude Code, Fable 5.2 · High");
+    expect(pillLabel("Big")).toBe("Big: Claude Code, Opus 5.5 · Extra high");
+    // picked for this request only: still Extra high, in the accent colour, with "this request"
+    await pickOn("R&D", { cli: "claude_code", model: "claude-opus-5-5", effort: "xhigh" });
+    expect(pillText("R&D")).toBe("R&D · C Opus 5.5 · Extra high this request");
+    expect(row()).toEqual(["R&D (changed)", "Cyber Security", "Big", "chief"]);
   });
 
   it("shows none for an archived project or a key no project has, and one per project named twice", async () => {
@@ -356,11 +388,13 @@ describe("a pill per project named with @ (HT-23)", () => {
     const p = pillOf("website")!;
     expect(p.clis.map((c) => [c.id, c.problem ?? null])).toEqual([["claude_code", null], ["cc2", null], ["codex", null]]);
     expect(p.byDefault).toMatchObject({ line: OPUS_HIGH, on: true, label: "Back to the project's default" });
-    // opened: the popover on the pill's left edge, its first choice the default
+    // opened: the popover upward from the row under the box, on its right edge (HT-97), its first choice the default
     (findAll(tree, (f) => f.type === "button" && String(f.props["aria-label"] ?? "").startsWith("website: "))[0]!.props.onClick as () => void)();
     render();
     const pop = findAll(tree, classed("runs-on-pop"))[0]!;
-    expect(classed("right")(pop)).toBe(false);
+    expect(classed("right")(pop)).toBe(true);
+    expect(classed("up")(pop)).toBe(true);
+    expect(findAll(findAll(tree, classed("composer-foot"))[0]!.props.children as ReactNode, classed("runs-on-pop"))).toEqual([pop]);
     const first = findAll(pop.props.children as ReactNode, (f) => f.type === "button")[0]!;
     expect(squash(textOf(first.props.children as ReactNode))).toBe("Back to the project's default");
     expect(first.props["aria-pressed"]).toBe(true);

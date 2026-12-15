@@ -1,16 +1,16 @@
-// HT-65: the pill in the chat text box's bottom row, left of Send: the CLI's letter, then the model and effort in words
-// ("C Opus 5.5 · High") and a caret. It opens a popover upward over the chat: a rail of the coding CLIs on the left (one
-// that can't run the chat disabled, its title says why), the picked CLI's models in the middle (a search, the first four,
-// then Show more) and Reasoning on the right (the efforts that CLI takes for the model), the current ones ticked. A pick
-// saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside closes. HT-59 puts the same pill beside
-// it for the Coordinators (`who` "Coordinators", before the line: "Coordinators · C Opus 5.5 · Max"; `value` null when
-// theirs differ: "Coordinators · mixed", and its title says how many run on which, from `counts`). HT-71: a Coordinator's
-// own pill, under its text box, has a first choice above the rest: "Default · Opus 5.5 · Max" (`byDefault`, the
-// coordinators line), which puts that Coordinator back on Default.
+// HT-65: the pill with what the chat runs on: the CLI's letter, then the model and effort in words ("C Opus 5.5 · High")
+// and a caret. HT-97: it sits under the chat's text box, small and on the right of the row with the @ hint (Composer).
+// It opens a popover upward over the chat, towards the left so the window's right edge doesn't cut it off: a rail of the
+// coding CLIs on the left (one that can't run the chat disabled, its title says why), the picked CLI's models in the
+// middle (a search, the first four, then Show more) and Reasoning on the right (the efforts that CLI takes for the
+// model), the current ones ticked. A pick saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside
+// closes. HT-59 puts the same pill beside it for the Coordinators (`who` "Coordinators", before the line: "Coordinators ·
+// C Opus 5.5 · Max"; `value` null when theirs differ: "Coordinators · mixed", and its title says how many run on which,
+// from `counts`). HT-71: a Coordinator's own pill has a first choice above the rest: "Default · Opus 5.5 · Max"
+// (`byDefault`, the coordinators line), which puts that Coordinator back on Default.
 // HT-23: a project's pill, for a project named with @ in the text box (`who` its name): its first choice is "Back to the
 // project's default" (`byDefault` with its own `label` and `title`), and a pick that differs from that default
-// (`changed`) puts the pill in the accent colour, ending with "this request". Its popover opens on the pill's left edge
-// (`side` "left"), as the pill sits at the row's start.
+// (`changed`) puts the pill in the accent colour, ending with "this request".
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
@@ -35,8 +35,6 @@ type Props = {
   byDefault?: ByDefault;
   /** HT-23: the pick differs from the default: the accent colour, and "this request" at the end. */
   changed?: boolean;
-  /** HT-23: the edge of the pill the popover opens on; "right" when absent. */
-  side?: "left" | "right";
   /** HT-23: the pill's own title (a project's pill: the pick is for this request's cards); else pillTitle's. */
   title?: string;
 };
@@ -47,7 +45,7 @@ type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?:
 /** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
 const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
 
-export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, side = "right", title: ownTitle }: Props) {
+export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, title: ownTitle }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
@@ -103,7 +101,7 @@ export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, 
         {changed && <span className="runs-on-pill-once">{THIS_REQUEST}</span>}
         <ChevronDown className="icon sm" aria-hidden />
       </button>
-      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} byDefault={back || undefined} side={side} />}
+      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} byDefault={back || undefined} />}
     </div>
   );
 }
@@ -120,8 +118,8 @@ function stepIn(el: HTMLElement, by: number): boolean {
   return true;
 }
 
-function RunsOnPopover({ value, clis, onPick, onClose, byDefault, side }: {
-  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void; byDefault?: ByDefault; side: "left" | "right";
+function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
+  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void; byDefault?: ByDefault;
 }) {
   const usable = clis.filter((c) => !c.problem);
   const [rail, setRail] = useState(() => value?.cli || usable[0]?.id || CLAUDE_CODE);
@@ -171,7 +169,7 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault, side }: {
     }
   };
   return (
-    <div className={`pop up${side === "right" ? " right" : ""} runs-on-pop`} role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
+    <div className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
       {byDefault && (
         <div className="rop-default">
           <button type="button" className="rop-opt" aria-pressed={byDefault.on} title={byDefault.title ?? "The coordinators line of Settings → Defaults"}

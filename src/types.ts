@@ -385,6 +385,8 @@ export type GivenNote = { path: string; chars: number; shown: number };
 /** A note in Gizai's Memory (GA-19): a doc of kind memory, with a path like "Chief/Notes". */
 export type MemoryNote = { id: string; path: string; scope: "shared" | "agent"; ownerId?: string | null; bodyMd: string; currentVersion: number;
   updatedAt: number; updatedBy?: string | null; chars: number };
+/** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, and the limit (10,000). */
+export type MemorySize = { chars: number; limit: number };
 /** What saving a memory note did. */
 export type MemorySaved = { id: string; path: string; version: number; created: boolean };
 /** A memory search result: the note (without its text) and the line that matched. */
@@ -766,15 +768,12 @@ export type ProjectTime = { since: number | null; until: number | null; firstRun
  *  `resetsAt`, `observedAt`: Unix ms; `resetsText`: the reset as the CLI wrote it, when it gave no time stamp. */
 export type LimitReading = { key: string; usedPercent?: number | null; status?: string | null; resetsAt?: number | null; resetsText?: string | null;
   windowMinutes?: number | null; observedAt: number; runId?: string | null };
-/** A limit of a coding CLI: Claude Code's session (five_hour), weekly (seven_day) and Fable (seven_day_overage_included) limits, or a
- *  Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
+/** A limit of a coding CLI: Claude Code's weekly (seven_day) and Fable (seven_day_overage_included) limits (its session limit,
+ *  five_hour, is kept but not shown, HT-98), or a Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
 export type SubscriptionLimit = { key: string; name: string; windowMinutes?: number | null; reading?: LimitReading | null };
-export type LimitAgent = { agentId: string; name: string; roleKey: string; status: string; isLead: boolean };
 /** One coding CLI's block (Settings → Coding CLIs): `readable` for Claude Code and Codex; `accountDir` holds the account (Claude
- *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs); `leadChat`: the Team Lead's chat runs on it; `chats`: chats
- *  whose own Runs on it is. */
-export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[];
-  agents: LimitAgent[]; leadChat: boolean; chats: number };
+ *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs). */
+export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[] };
 
 // ---- chat with the Team Lead ----
 export type ChatThread = { id: string; agentId: string; title: string; sessionId?: string | null; createdAt: number; updatedAt: number;

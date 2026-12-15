@@ -3,11 +3,16 @@
 //! folders and the Chief's; each links two or three others, every twelfth links Note 0 (a hub), every fortieth a note
 //! that doesn't exist yet ("Missing <n>"), every tenth names KADE-1, every 25th mentions the Backend Agent and every
 //! eighth has a #topic tag. The other 20 are "Agent note 0" to "Agent note 19" in the Backend Agent's own folder: each
-//! links the next, names KADE-2 (never KADE-1) and links "Not here <n>", which doesn't exist.
+//! links the next, names KADE-2 (never KADE-1) and links "Not here <n>", which doesn't exist. HT-90: Memory is the Chief's,
+//! within 10,000 characters, so the notes are made as an install from before HT-90 had them and moved as Hersir does at
+//! start: those of the shared folders and the agent's to `Chief/Archive/<their path>`, the Chief's stay in `Chief/`.
 //! Prints the Backend Agent's id, then the id of Note 0, on one line.
 //! usage: cargo run -p gizai-core --example prep_graph -- <data dir> <fake claude>
 use gizai_core::memory::{self, Who};
 use gizai_core::{db::Db, model::*, seed::ensure_seed, settings, team};
+
+#[path = "common/old_notes.rs"]
+mod old_notes;
 
 const FOLDERS: [&str; 9] = ["Decisions", "Workflows", "Standards", "Lessons", "Clients", "Projects", "Deployments", "Dependencies", memory::LEAD];
 
@@ -29,7 +34,7 @@ fn main() {
     let handle = team::get(&db, &s.team_id).unwrap().members.into_iter().find(|m| m.actor_id == backend).unwrap().handle;
 
     let you = Who::Person(s.you_id.clone());
-    let note = |path: &str, body: &str| memory::write(&db, &you, path, body, None, None).unwrap().id;
+    let note = |path: &str, body: &str| old_notes::old_note(&db, &you, path, body);
     let mut hub = String::new();
     for i in 0..480usize {
         let mut body = format!("# Note {i}\n\nSee [[Note {}]] and [[Note {}]].", (i * 7 + 1) % 480, (i * 13 + 5) % 480);
@@ -45,5 +50,6 @@ fn main() {
     for j in 0..20usize {
         note(&format!("Agents/Backend Agent/Agent note {j}"), &format!("[[Agent note {}]] on KADE-2. Later: [[Not here {j}]].", (j + 1) % 20));
     }
+    old_notes::archive(&db, &s.you_id);
     println!("{backend} {hub}");
 }

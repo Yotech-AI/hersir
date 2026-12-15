@@ -15,6 +15,10 @@
 //!
 //! Readings are kept in the `subscription_limits` setting (no schema change), newest per CLI and limit; an older one never
 //! replaces a newer one. Nothing is made up: a limit without a reading has none, and every reading keeps when it was made.
+//!
+//! HT-98: Claude Code no longer has a session limit, so its block shows the weekly and Fable limits only. Its `five_hour`
+//! window is still read and kept (from the stream and from a run that hit a limit), but not shown, so a CLI that reports a
+//! session-like window later can still show it.
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -29,7 +33,7 @@ use crate::{Error, Result, settings};
 
 const KEY: &str = "subscription_limits";
 
-/// Claude Code's session limit: a 5-hour window.
+/// Claude Code's session limit: a 5-hour window. Read and kept, not shown on the Subscription tab (HT-98).
 pub const FIVE_HOUR: &str = "five_hour";
 /// Claude Code's weekly limit.
 pub const SEVEN_DAY: &str = "seven_day";
@@ -44,8 +48,9 @@ pub const USAGE: &str = "usage";
 pub const PRIMARY: &str = "primary";
 pub const SECONDARY: &str = "secondary";
 
-/// The limits a Claude Code account always shows, in this order; others follow when one is read.
-const CLAUDE_LIMITS: [&str; 3] = [FIVE_HOUR, SEVEN_DAY, FABLE];
+/// The limits a Claude Code account always shows, in this order; others follow when one is read, except the session limit
+/// (HT-98).
+const CLAUDE_LIMITS: [&str; 2] = [SEVEN_DAY, FABLE];
 const CODEX_LIMITS: [&str; 2] = [PRIMARY, SECONDARY];
 /// The window Codex's plans usually have, for the name of a window not read yet ("from memory": 5 hours and a week).
 const CODEX_USUAL_MINUTES: [(&str, i64); 2] = [(PRIMARY, 300), (SECONDARY, 10_080)];
@@ -84,25 +89,12 @@ pub struct Reading {
 #[serde(rename_all = "camelCase")]
 pub struct Limit {
     pub key: String,
-    /// In plain words: "Session limit", "Weekly limit", "Fable limit", "5-hour limit".
+    /// In plain words: "Weekly limit", "Fable limit", "5-hour limit".
     pub name: String,
     /// The window's length in minutes, when known.
     pub window_minutes: Option<i64>,
     /// None: no run or chat turn on this CLI has reported it yet.
     pub reading: Option<Reading>,
-}
-
-/// An agent that runs on a coding CLI.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LimitAgent {
-    pub agent_id: String,
-    pub name: String,
-    pub role_key: String,
-    /// active or paused
-    pub status: String,
-    /// The Chief (the team's lead, or the agent with Chat on).
-    pub is_lead: bool,
 }
 
 /// One coding CLI's block on the Subscription tab.
@@ -118,15 +110,9 @@ pub struct CliLimits {
     /// The account's folder, `~` for the home folder: Claude Code's CLAUDE_CONFIG_DIR (else ~/.claude), Codex's CODEX_HOME
     /// (else ~/.codex), which holds the session logs Gizai reads. None for Other.
     pub account_dir: Option<String>,
-    /// Its limits: the ones it always has first (Claude Code: session, weekly, Fable; Codex: its two windows), each with
-    /// its newest reading or none, then any other it reported. Empty when Gizai can't read them.
+    /// Its limits: the ones it always has first (Claude Code: weekly, Fable; Codex: its two windows), each with its newest
+    /// reading or none, then any other it reported (not Claude Code's session limit, HT-98). Empty when Gizai can't read them.
     pub limits: Vec<Limit>,
-    /// The agents that run on it (their Runs on), the Chief first.
-    pub agents: Vec<LimitAgent>,
-    /// The Chief's chat and board checks run on it (the Chief's Runs on), for chats without their own Runs on.
-    pub lead_chat: bool,
-    /// Chats whose own Runs on is this CLI (Chat → Runs on, under the text box).
-    pub chats: i64,
 }
 
 /// Claude Code's `resetsAt` and Codex's `resets_at` are Unix seconds; a number this large is in ms already.
@@ -468,10 +454,10 @@ fn claude_rank(key: &str) -> usize {
 }
 
 /// A CLI's limits: the ones it always has, each with its reading or none, then the others it reported (only its own
-/// kind's: a CLI's kind can change in Settings).
+/// kind's: a CLI's kind can change in Settings). A Claude Code account leaves out a session reading it kept (HT-98).
 fn limits_of(kind: &str, kept: &[Reading]) -> Vec<Limit> {
     let (always, own): (&[&str], fn(&str) -> bool) = match kind {
-        "claude_code" => (&CLAUDE_LIMITS, |k| k != PRIMARY && k != SECONDARY),
+        "claude_code" => (&CLAUDE_LIMITS, |k| k != PRIMARY && k != SECONDARY && k != FIVE_HOUR),
         "codex" => (&CODEX_LIMITS, |k| k == PRIMARY || k == SECONDARY),
         _ => return vec![],
     };
@@ -487,36 +473,16 @@ fn limits_of(kind: &str, kept: &[Reading]) -> Vec<Limit> {
     out
 }
 
-/// The Subscription tab: a block per coding CLI in Settings, Claude Code first, with its limits and what runs on it.
-/// `home` and `inherited` (Gizai's own environment) say where each account's folder is.
+/// The Subscription tab: a block per coding CLI in Settings, Claude Code first, with its limits. `home` and `inherited`
+/// (Gizai's own environment) say where each account's folder is.
 pub fn subscription(db: &Db, home: &str, inherited: &dyn Fn(&str) -> Option<String>) -> Result<Vec<CliLimits>> {
     let all = load(db)?;
-    let on = |adapter: Option<&str>| adapter.map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE).to_string();
-    let lead = crate::team::chat_agent(db)?;
-    let lead_cli = lead.as_ref().map(|l| on(l.adapter.as_deref()));
-    let mut agents: Vec<(String, LimitAgent)> = vec![];
-    for (_, m) in crate::team::all_agents(db)? {
-        if m.status != "archived" && !agents.iter().any(|(_, a)| a.agent_id == m.actor_id) {
-            let is_lead = m.is_lead || lead.as_ref().is_some_and(|l| l.actor_id == m.actor_id);
-            agents.push((on(m.adapter.as_deref()),
-                         LimitAgent { agent_id: m.actor_id, name: m.name, role_key: m.role_key, status: m.status, is_lead }));
-        }
-    }
-    let chats: BTreeMap<String, i64> = db.read(|c| {
-        let mut st = c.prepare("SELECT cli, count(*) FROM chat_threads WHERE deleted_at IS NULL AND cli IS NOT NULL AND cli <> '' GROUP BY cli")?;
-        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
-    })?;
     Ok(clis::list(db)?.into_iter().map(|cli| {
         let readable = matches!(cli.kind.as_str(), "claude_code" | "codex");
         let kept = all.get(&cli.id).map(Vec::as_slice).unwrap_or_default();
-        let mut on_it: Vec<LimitAgent> = agents.iter().filter(|(c, _)| *c == cli.id).map(|(_, a)| a.clone()).collect();
-        on_it.sort_by_key(|a| !a.is_lead);
         CliLimits {
             account_dir: account_dir(&cli, home, inherited).map(|d| tilde(&d, home)),
             limits: if readable { limits_of(&cli.kind, kept) } else { vec![] },
-            agents: on_it,
-            lead_chat: cli.kind == "claude_code" && lead_cli.as_deref() == Some(cli.id.as_str()),
-            chats: if cli.kind == "claude_code" { chats.get(&cli.id).copied().unwrap_or(0) } else { 0 },
             readable, cli_id: cli.id, name: cli.name, kind: cli.kind,
         }
     }).collect())

@@ -1,11 +1,12 @@
 // The chat's text box, one component for the Chief chat (ChatThread) and a Coordinator's conversation (CoordinatorChat,
 // HT-71), so both have the same box: HT-53's taller box, + for files or a link, HT-58's no scroll bar, HT-63's sending
-// while it answers (Stop beside Send), HT-65's pill left of Send and only the @ hint under the box, HT-85's draft. What
-// only one chat has comes in by props: the Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text
-// (`takesAsked`), the words (`words`). What only a chat thread has (Stop, the queue's place) is behind props too, so a
-// box with no thread on screen (HT-78: the board's, under the board and the list) can use it: without `onStop` there is no
-// Stop. The board's box loads this module with import(): it holds the Markdown editor, which stays out of the start.
-// HT-23: with `picks`, a pill per project named with @ after + (ProjectPills): a pick there goes with the message only.
+// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. HT-97: the pills sit under the box, on the right of
+// the row with the @ hint, so in the box stay only + and Stop and Send. What only one chat has comes in by props: the
+// Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text (`takesAsked`), the words (`words`).
+// What only a chat thread has (Stop, the queue's place) is behind props too, so a box with no thread on screen (HT-78:
+// the board's, under the board and the list) can use it: without `onStop` there is no Stop. The board's box loads this
+// module with import(): it holds the Markdown editor, which stays out of the start. HT-23: with `picks`, a pill per
+// project named with @ (ProjectPills), first of the pills: a pick there goes with the message only.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
@@ -66,10 +67,11 @@ function startText(asked: string | null, kept: string): { text: string; at: numb
 // lib/fileCheck.ts, so the board's box (HT-78) has it before this module, with the editor, has loaded.
 export { useFileCheck } from "../../lib/fileCheck";
 
-/** The box: files added at the top, the text, and under it a row with + on the left, `coordinators` (HT-59: the
- *  Coordinators' pill, beside the Chief's) and `picker` (HT-65: the pill with the model and effort), then Send (Stop, and
- *  Send once there is text, while it answers) on the right. Under the box only the @ hint. The text being typed and the
- *  files added are the composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
+/** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Send once there
+ *  is text, while it answers) on the right. Under the box (HT-97) a row with the @ hint on the left and the pills on the
+ *  right: the projects' (HT-23, with `picks`), `coordinators` (HT-59: the Coordinators' pill, the Chief chat only) and
+ *  `picker` (HT-65: the box's own pill with the model and effort). The text being typed and the files added are the
+ *  composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
  *  reaches them through `box`. `onCheck`: checks files to add and answers the paths to add (on another computer's
  *  workspace, uploaded there). `onNote`: a sentence for the warning banner (an image that couldn't be pasted, files of a
  *  kept draft that are gone). `onStop` and `pending`: Stop while it answers (none without them). `takesAsked`: the Chief
@@ -225,8 +227,9 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   }
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
-  // right (Stop beside Send while it answers). HT-65: the pill with the model and effort left of Send, as T3 Code has it;
-  // under the box only the @ hint. HT-78: the board's box is this one too.
+  // right (Stop beside Send while it answers). HT-97: the pills (the projects', the Coordinators', the box's own, in that
+  // order) are under the box, small and on the right, with the @ hint on the left. HT-78: the board's box is this one too.
+  const pills = named.length > 0 || !!coordinators || !!picker;
   return (
     <>
       <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
@@ -246,9 +249,6 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
               </>
             )}
           </Popover>
-          {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
-          {coordinators}
-          {picker}
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
@@ -259,6 +259,13 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
       </div>
       <div className="composer-foot" onMouseDown={toText}>
         <div className="composer-hint"><span><span className="kbd">@</span> links a task, project, client or agent</span></div>
+        {pills && (
+          <div className="composer-pills">
+            {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
+            {coordinators}
+            {picker}
+          </div>
+        )}
       </div>
     </>
   );

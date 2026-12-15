@@ -40,12 +40,14 @@ fn old_data(data: &Path) -> (String, String, String, String) {
     let notes = w("Chief/Notes", "---\ntype: note\ntags: [team-lead]\n---\n# Notes\n\nPlans: [[Team Lead/Ideas#Plan|the plan]].\n", None);
     let ideas = w("Chief/Ideas", "# Ideas\n\nv1", None);
     w("Chief/Ideas", "# Ideas\n\n## Plan\n\nv2", Some(1));
-    let rust = w("Standards/Rust style", "Use thiserror. Ask the Chief: [[Team Lead/Notes]], ![[Team Lead/Ideas]].", None);
+    // HT-90: a shared note can't be written any more: written in Chief/, then put where a Hersir from before HT-90 kept it.
+    let rust = w("Chief/Rust style", "Use thiserror. Ask the Chief: [[Team Lead/Notes]], ![[Team Lead/Ideas]].", None);
     st.db.write(None, |w| {
         let c = w.conn();
+        c.execute("UPDATE docs SET path = 'Standards/Rust style', scope = 'shared', owner_actor_id = NULL WHERE id = ?1", [&rust])?;
         c.execute("UPDATE docs SET path = 'Team Lead/' || substr(path, 7) WHERE kind = 'memory' AND path LIKE 'Chief/%'", [])?;
         c.execute("UPDATE agent_configs SET instructions_md = replace(instructions_md, 'Chief/Notes', 'Team Lead/Notes') WHERE actor_id = ?1", [&lead])?;
-        c.execute("DELETE FROM settings WHERE key = 'lead_folder_chief'", [])?;
+        c.execute("DELETE FROM settings WHERE key IN ('lead_folder_chief', 'memory_chief_only')", [])?;
         Ok(())
     }).unwrap();
     assert_eq!(row(&st.db, &ideas).0, "Team Lead/Ideas");
@@ -84,6 +86,8 @@ async fn at_start_the_chiefs_notes_move_from_team_lead_to_chief_once_after_a_bac
     assert_eq!(row(&st.db, &notes).0, "Chief/Notes");
     assert_eq!(row(&st.db, &notes).1, "---\ntype: note\ntags: [team-lead]\n---\n# Notes\n\nPlans: [[Chief/Ideas#Plan|the plan]].\n");
     assert_eq!(row(&st.db, &rust).1, "Use thiserror. Ask the Chief: [[Chief/Notes]], ![[Chief/Ideas]].");
+    // HT-90: the archive move runs after this one, so the shared note is in Chief/Archive/ with its links as they are
+    assert_eq!(row(&st.db, &rust).0, "Chief/Archive/Standards/Rust style");
     let paths: Vec<String> = memory::list(&st.db, &Who::Person(st.you_id.clone())).unwrap().into_iter().map(|n| n.path).collect();
     assert!(paths.iter().all(|p| !p.starts_with("Team Lead/")), "{paths:?}");
     let instructions = gizai_core::team::agent(&st.db, &lead).unwrap().instructions_md.unwrap();
@@ -116,6 +120,9 @@ async fn when_the_backup_cant_be_made_the_notes_stay_in_team_lead_and_the_next_s
     assert_eq!((row(&st.db, &notes).0, row(&st.db, &ideas).0), ("Team Lead/Notes".to_string(), "Team Lead/Ideas".to_string()));
     assert_eq!(row(&st.db, &rust).1, "Use thiserror. Ask the Chief: [[Team Lead/Notes]], ![[Team Lead/Ideas]].");
     assert!(gizai_core::settings::get::<serde_json::Value>(&st.db, "lead_folder_chief").unwrap().is_none(), "not marked done");
+    // HT-90: the archive move waits for this one, so the shared note stays too
+    assert_eq!(row(&st.db, &rust).0, "Standards/Rust style");
+    assert!(gizai_core::settings::get::<serde_json::Value>(&st.db, "memory_chief_only").unwrap().is_none(), "not marked done");
     drop(st);
     data_lock::released(&data).await;
 
@@ -123,6 +130,7 @@ async fn when_the_backup_cant_be_made_the_notes_stay_in_team_lead_and_the_next_s
     let st = open(&data);
     assert_eq!((row(&st.db, &notes).0, row(&st.db, &ideas).0), ("Chief/Notes".to_string(), "Chief/Ideas".to_string()));
     assert_eq!(row(&st.db, &rust).1, "Use thiserror. Ask the Chief: [[Chief/Notes]], ![[Chief/Ideas]].");
+    assert_eq!(row(&st.db, &rust).0, "Chief/Archive/Standards/Rust style", "HT-90's move ran after it");
     assert_eq!(backups(&data).len(), 1);
 }
 
@@ -141,12 +149,12 @@ async fn after_the_move_the_chiefs_tools_with_an_old_team_lead_path_find_the_not
     // memory_list with the old folder lists the Chief's notes
     let listed = call("memory_list", serde_json::json!({"folder": "Team Lead"})).await;
     let paths: Vec<&str> = listed["notes"].as_array().unwrap().iter().map(|n| n["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, ["Chief/Ideas", "Chief/Notes"], "{listed}");
+    assert_eq!(paths, ["Chief/Archive/Standards/Rust style", "Chief/Ideas", "Chief/Notes"], "{listed}: HT-90's archive is in Chief/ too");
     // memory_read by its old path reads the moved note, with the notes that link to it
     let read = call("memory_read", serde_json::json!({"note": "Team Lead/Ideas"})).await;
     assert_eq!(read["note"]["path"], "Chief/Ideas", "{read}");
     let from: Vec<&str> = read["note"]["linked_from"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
-    assert!(from.contains(&"Chief/Notes") && from.contains(&"Standards/Rust style"), "{read}");
+    assert!(from.contains(&"Chief/Notes") && from.contains(&"Chief/Archive/Standards/Rust style"), "{read}");
     // memory_search with path:"Team Lead" keeps to Chief/
     let found = call("memory_search", serde_json::json!({"query": "path:\"Team Lead\" ideas"})).await;
     let hits: Vec<&str> = found["notes"].as_array().unwrap().iter().map(|n| n["path"].as_str().unwrap()).collect();

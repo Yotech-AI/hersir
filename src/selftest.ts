@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -22,7 +22,7 @@ import { boardOrder } from "./lib/columns";
 import { roleLabel } from "./lib/agents";
 import { pickTeam } from "./lib/team";
 import { PAUSED_LINE, kindWord } from "./components/TeamTemplate";
-import type { FolderMain, Team, TemplatePlan } from "./types";
+import type { FolderMain, MemorySize, Team, TemplatePlan } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -790,26 +790,30 @@ const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box
 /** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
  * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
  * height (112 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
- * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge, a round Send (36) 9 px in from its right
- * edge, both 9 px up from its bottom, and right before Send the pill with the Chief's line (the CLI's letter, the model and
- * effort, a caret) and its title. Under the box, 6 px below it, a quiet 28 px row with only the @ hint: no Enter or Shift
- * Enter tips and no Runs on. A press on the hint, the box's edge or the room between + and the pill puts the cursor in the
- * text. The empty box has the same height when the chat first showed and a second later (`opened`, measured by chatProbe),
- * now, and back from the board, at once and a second later. */
+ * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its
+ * right edge, both 9 px up from its bottom, and nothing else. Under the box, 6 px below it, a quiet 28 px row: the @ hint
+ * on the left, whole, with no Enter or Shift Enter tips and no Runs on, and (HT-97) the pills on the right (pillsUnderBox):
+ * the Coordinators', then the Chief's with its line (the CLI's letter, the model and effort, a caret) and its title. A
+ * press on the hint, the box's edge or the room between + and Send puts the cursor in the text. The empty box has the same
+ * height when the chat first showed and a second later (`opened`, measured by chatProbe), now, and back from the board, at
+ * once and a second later. */
 async function composerLayoutProbe(opened: { first: number; later: number }) {
   const pillEl = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
   const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
-  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill in its row" };
+  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill under its box" };
   const rowEl = boxEl.querySelector(".composer-actions");
+  const pills = pillsUnderBox(boxEl, footEl);
   const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
     && boxEl.classList.contains("composer-tall")
     && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
-    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && !!rowEl?.contains(pillEl)
-    // HT-59: the Chief's pill, and the Coordinators' beside it before it
+    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && footEl.contains(pillEl)
+    // HT-59: the Chief's pill, and the Coordinators' beside it before it; HT-97: both under the box, none in its row
     && document.querySelectorAll('.runs-on-pill[data-who="chief"]').length === 1 && document.querySelectorAll(".runs-on-pill").length === 2
-    && !!rowEl?.querySelector('.runs-on-pill[data-who="Coordinators"]')
-    && !footEl.querySelector("select, button") && !document.querySelector('select[aria-label="Runs on"]');
+    && pills.pills.join() === "Coordinators,chief" && !rowEl?.querySelector(".runs-on-pill")
+    // in the row under the box, only the pills are buttons
+    && [...footEl.querySelectorAll("button")].every((b) => b.classList.contains("runs-on-pill-btn"))
+    && !footEl.querySelector("select") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
   const row = rectOf(rowEl)!;
@@ -830,22 +834,27 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   // + and Send in one row at the box's foot, + at the left and Send at the right
   const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
     && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
-  // HT-65: the pill right before Send, on Send's middle, far from +
-  const pillBeforeSend = pillR.right <= send.left + 0.5 && send.left - pillR.right <= 12 && Math.abs(mid(pillR) - mid(send)) <= 1 && pillR.left > plus.right + 100;
+  // HT-65, HT-97: the pill under the box, last on the right of the row under it, 10 px in from its right edge, on its middle
+  const pillUnder = pills.ok && pillR.top >= boxR.bottom && Math.abs(foot.right - pillR.right - 10) <= 1 && Math.abs(mid(pillR) - mid(foot)) <= 1;
+  // and in the box's row nothing between + and Send
+  const nothingBetween = !!rowEl && [...rowEl.querySelectorAll("button")].every((b) => b === sendEl || b.classList.contains("composer-plus"));
   const pillWords = { letter: textOf(pillEl.querySelector(".sb-cli")), line: textOf(pillEl.querySelector(".runs-on-pill-text")), title: pillEl.title };
   const pillSays = pillWords.letter === "C" && pillWords.line.length > 0 && !!pillEl.querySelector(".lucide-chevron-down")
     && pillWords.title === "What the Chief answers on. A change applies from the next message";
   const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5;
   const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
-  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5
+  // the hint whole, not cut, in this 760 wide box beside the two pills
+  const tipEl = footEl.querySelector<HTMLElement>(".composer-hint > span");
+  const whole = !!tipEl && tipEl.scrollWidth <= tipEl.clientWidth + 1 && tipEl.getBoundingClientRect().width > 0;
+  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5 && whole
     && !/Enter|Shift/.test(textOf(footEl));
   // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const cs = getComputedStyle(content);
   const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
   const twoLines = lines > 1.8 && lines < 2.2;
-  // A press on the @ hint, on the box's own edge, then on the room between + and the pill, focuses the text and keeps the
-  // press from doing anything else.
+  // A press on the @ hint, on the box's own edge, then on the room between + and Send, focuses the text and keeps the press
+  // from doing anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -865,16 +874,43 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   back.later = tallBoxHeight();
   const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
   const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
-  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && under && onlyAt && pillBeforeSend && pillSays && twoLines && tipFocuses
-    && edgeFocuses && rowFocuses && sameHeight;
-  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, row_under_box: under, only_at_hint: onlyAt,
-    hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_before_send: pillBeforeSend, pill_says: pillSays, pill: pillWords,
+  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && nothingBetween && under && onlyAt && pillUnder && pillSays
+    && twoLines && tipFocuses && edgeFocuses && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, nothing_between: nothingBetween, row_under_box: under,
+    only_at_hint: onlyAt, hint_whole: whole, hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_under: pillUnder, pills, pill_says: pillSays,
+    pill: pillWords,
     tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
     px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
       first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
       plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
       foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width),
-      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(send.left - pillR.right)] } };
+      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(pillR.height), round(foot.right - pillR.right)] } };
+}
+
+/** HT-97: the pills of a text box (`box` its .composer-box, `foot` the row under it) are under it, none in the box's own row
+ * (+, Stop and Send only): in .composer-pills, on the right of that row, 10 px in from its right edge, with the @ hint
+ * on their left, 10 px in from its left edge. Each pill is 24 px high, within the 28 px row, with 12 px words in the
+ * hint's colour (quiet, while the pointer isn't on it and it isn't open). `pills` lists each pill's data-who in order. */
+function pillsUnderBox(box: Element | null, foot: Element | null) {
+  const group = foot?.querySelector(".composer-pills") ?? null;
+  const pills = [...(group?.querySelectorAll<HTMLElement>(".runs-on-pill") ?? [])];
+  const hint = foot?.querySelector(".composer-hint") ?? null;
+  const footR = rectOf(foot), groupR = rectOf(group), hintR = rectOf(hint);
+  const hintColor = hint ? getComputedStyle(hint).color : null;
+  const sizes = pills.map((p) => {
+    const btn = p.querySelector<HTMLElement>(".runs-on-pill-btn");
+    const r = rectOf(btn);
+    const cs = btn ? getComputedStyle(btn) : null;
+    const within = !!r && !!footR && r.top >= footR.top - 0.5 && r.bottom <= footR.bottom + 0.5;
+    return { height: round(r?.height), font: cs?.fontSize ?? null, quiet: !!cs && cs.color === hintColor, within };
+  });
+  const small = sizes.length > 0 && sizes.every((s) => s.height === 24 && s.font === "12px" && s.quiet && s.within);
+  const noneInBox = !!box && !box.querySelector(".runs-on-pill, .composer-pills");
+  const right = !!footR && !!groupR && Math.abs(footR.right - groupR.right - 10) <= 1;
+  const hintLeft = !!footR && !!groupR && !!hintR && Math.abs(hintR.left - footR.left - 10) <= 1 && hintR.right <= groupR.left + 0.5;
+  const ok = noneInBox && small && right && hintLeft;
+  return { ok, pills: pills.map((p) => p.dataset.who ?? ""), none_in_box: noneInBox, small, right, hint_left: hintLeft, sizes,
+    px: { foot: [round(footR?.left), round(footR?.right)], group: [round(groupR?.left), round(groupR?.right)], hint: [round(hintR?.left), round(hintR?.right)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -1040,31 +1076,34 @@ async function chatPickerAndFilesProbe() {
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
-/** HT-65: the pill with the Chief's line in the text box's row, left of Send, and its popover. */
+/** HT-65: the pill with the Chief's line, under the text box on the right (HT-97), and its popover. */
 // HT-59: the Coordinators' pill comes first in that row (the demo data's projects have Coordinators): this is the Chief's
-const pill = () => document.querySelector('.composer-box .composer-actions .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
+const pill = () => document.querySelector('.composer-foot .composer-pills .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
 const pillPop = () => document.querySelector('.runs-on-pill[data-who="chief"] .runs-on-pop') as HTMLElement | null;
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
-/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill left of Send opens a popover upward over the chat:
- * one button per coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
+/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill under the text box opens a popover upward over the
+ * chat, from the row under the box: its right edge on the row's, and no wider than the row (HT-97). In it one button per
+ * coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
  * "Search models…" (it has the focus) and the models in the middle (one ticked; the first four, then Show more; typing
  * filters them), and Reasoning on the right with the model's name and the efforts, one ticked. ↓ in the search reaches the
  * first model and the next, ↑ goes back to the search; Esc closes it and gives the pill the focus, and so does a click
  * outside. On Claude Code 2's rail nothing is ticked, and Medium saves at once: the Chief's line in Settings → Defaults is
  * Claude Code 2 with Medium, the main chat has no Runs on of its own, the popover closes and the pill says Medium. Then,
- * while a slow answer is written, the row under the box keeps only the @ hint, Stop shows before Send, and the text box
+ * while a slow answer is written, the row under the box keeps the @ hint (and the pills), Stop shows before Send, and the text box
  * says the Chief reads a message at its next step (HT-63); Enter sends a message into that answer: it shows in the chat at
  * once, not queued, and as this fake doesn't read it, it is answered next by itself, once; that answer runs on Claude Code 2
  * ("Now on Claude Code 2."). */
 async function pillAndQueueProbe() {
   // The first answer's text shows before its turn has ended: wait for the turn to end.
   const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
-  if (!btn) return { ok: false, error: "no pill in the text box's row" };
+  if (!btn) return { ok: false, error: "no pill under the text box" };
   btn.click();
   const popEl = await waitFor(pillPop, 3000);
   if (!popEl) return { ok: false, error: "a click on the pill opened no popover" };
-  const upward = rectOf(popEl)!.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true";
+  const popR = rectOf(popEl)!, rowR = rectOf(btn.closest(".composer-foot"))!;
+  const upward = popR.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true"
+    && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5 && popR.right <= window.innerWidth;
   const railButtons = () => [...(pillPop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
   const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled }));
   const codexOff = rail.some((r) => r.title === "Codex: the chat runs on Claude Code only" && r.letter === "X" && r.disabled);
@@ -1148,7 +1187,7 @@ async function pillAndQueueProbe() {
     const line = textOf(document.querySelector(".chat-working"));
     return line && !line.startsWith("Starting") ? true : null;
   }, 4000));
-  // HT-65: while it answers, the row under the box keeps only the @ hint; Stop shows before Send (once typed). HT-63: the text
+  // HT-65: while it answers, the row under the box keeps the @ hint; Stop shows before Send (once typed). HT-63: the text
   // box says the Chief reads a message at its next step
   const hintWhile = textsOf(".composer-foot .composer-hint > span");
   const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
@@ -1225,7 +1264,8 @@ async function viaSideFoot(item: string) {
  * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391, HT-41: the sidebar's foot
  * lists Usage, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
  * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
- * Codex, and OpenCode, an Other CLI whose limits can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * Codex, and OpenCode, an Other CLI whose limits can't be read), no period switch and no table cut off. HT-98: a Claude Code account shows its weekly
+ * and Fable limits only, also with the session reading prep_usage kept, and no block lists agents or chats. Then Total: the
  * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
  * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
@@ -1268,8 +1308,10 @@ export async function usageProbe() {
     blocks: blocks.map((b) => b.getAttribute("aria-label")),
     claude: limitRows("Claude Code"), claude2: limitRows("Claude Code 2"), codex: limitRows("Codex"),
     other: textOf(blockOf("OpenCode")), other_tables: blockOf("OpenCode")?.querySelectorAll("table").length,
-    agents: blocks.map((b) => textsOf(".limits-agent", b)),
-    chats: textsOf(".limits-note", blockOf("Claude Code 2") ?? document),
+    // HT-98: no list of agents and no line about chats under a block, only its table and the note
+    agents: blocks.map((b) => b.querySelectorAll(".limits-agents, .limits-agent").length),
+    leftovers: blocks.filter((b) => /Agents on it|No agent runs on|chat runs here|picked it under Runs on|Session limit/.test(textOf(b)))
+      .map((b) => b.getAttribute("aria-label")),
     states: blocks.map((b) => [...b.querySelectorAll("tbody tr")].map((tr) => tr.className)),
     clipped: blocks.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.getAttribute("aria-label")),
     foot: textOf(q(".usage-foot")),
@@ -1277,16 +1319,16 @@ export async function usageProbe() {
   const asOf = (r: string[] | undefined) => !!r && r[3]?.startsWith("as of ") === true;
   const subscriptionOk = subscription.tab === "Subscription" && subscription.chips === 0 && subscription.days === ""
     && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "OpenCode"])
-    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Session limit", "42%"], ["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
-    && asOf(subscription.claude[0]) && asOf(subscription.claude[1]) && subscription.claude[0]?.[2] !== "" && subscription.claude[2]?.[3] === ""
-    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Session limit", "Limit reached", "3pm (Europe/Amsterdam)"], ["Weekly limit", "35%", subscription.claude2[1]?.[2]], ["Fable limit", "Not reported yet", ""]])
-    && asOf(subscription.claude2[0]) && asOf(subscription.claude2[1])
+    // HT-98: prep_usage keeps a session reading on both Claude Code accounts (42%, and a limit hit on Claude Code 2): it doesn't show
+    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
+    && asOf(subscription.claude[0]) && subscription.claude[0]?.[2] !== "" && subscription.claude[1]?.[3] === ""
+    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Weekly limit", "35%", subscription.claude2[0]?.[2]], ["Fable limit", "Not reported yet", ""]])
+    && asOf(subscription.claude2[0]) && subscription.claude2[0]?.[2] !== ""
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
     && subscription.other.includes("Hersir can't read the limits of OpenCode yet: it reads Claude Code's and Codex's.") && subscription.other_tables === 0
-    // HT-44: each project has a Coordinator, on the default line (Claude Code)
-    && same(subscription.agents, [["Backend Agent (paused)", "KADE Coordinator", "GFW Coordinator"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
-    && subscription.chats.includes("The Chief's chat runs here.")
-    && same(subscription.states, [["limit-ok", "limit-near", "limit-unread"], ["limit-reached", "limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
+    && same(subscription.agents, [0, 0, 0, 0])
+    && subscription.leftovers.length === 0
+    && same(subscription.states, [["limit-near", "limit-unread"], ["limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
     && subscription.clipped.length === 0 && subscription.foot.includes("it never asks Anthropic or OpenAI");
 
   // Then the Total tab, with the period switch.
@@ -2357,41 +2399,56 @@ async function appearanceKeptProbe() {
 /** The sidebar's foot rows (HT-41, HT-67): "<text>:<href>", with ":on" while marked. */
 const footRows = () => [...document.querySelectorAll(".side .side-foot-rows .nav-item")]
   .map((e) => `${textOf(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
-/** The Memory page's Folder (HT-67), in its top bar. */
+/** The Memory page's Folder (HT-67) in its top bar: gone since HT-90, as Memory is the Chief's. */
 const memFolder = () => q<HTMLSelectElement>('.topbar select[aria-label="Folder"]');
-const memFolderOptions = () => [...(memFolder()?.options ?? [])].map((o) => `${o.value}:${o.text}`);
+/** The tree's top folders, by name. */
+const memTop = () => [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
+/** How full Memory is as the page writes it (HT-90), like "1,423 of 10,000 characters". */
+const sizeWords = (s: MemorySize) => `${s.chars.toLocaleString("en-US")} of ${s.limit.toLocaleString("en-US")} characters`;
+/** The buttons a tree row offers (New note, New folder, Rename), by their names. */
+const rowActs = (row: Element | null) => [...(row?.querySelectorAll(".mem-acts button") ?? [])].map((b) => b.getAttribute("aria-label"));
 
-/** GA-68 on the demo data (no agents, no notes), route memory/shared: the page says what memory is, and its tree has only
- *  the shared folders. HT-67: the sidebar has no Memory section (and so no Set up the Chief: Chat has its own); its foot
- *  reads Usage, Memory, Users, Settings, Memory marked; the top bar's Folder has All notes and Shared, Shared selected.
- *  From the board the foot's Memory opens #/memory, every note, in the window itself (no Settings window), marked there. */
+/** GA-68 on the demo data (no Chief, no notes), on the old route memory/shared, which since HT-90 shows every note as
+ *  #/memory does: Memory is the Chief's. HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users,
+ *  Settings, Memory marked. HT-90: no Folder in the top bar; the page says what Memory is (the Chief's, at most 10,000
+ *  characters, Chief/Archive/ read only), its tree has only Chief, and New note's Folder only Chief, its hint saying how
+ *  full Memory is (0 of 10,000 characters now). From the board the foot's Memory opens #/memory, every note, in the window
+ *  itself (no Settings window), marked there. */
 export async function memoryEmptyProbe() {
-  await waitFor(() => (footRows().length === 4 && memFolder() ? true : null), 6000);
+  await waitFor(() => (footRows().length === 4 && q(".mem-empty") ? true : null), 6000);
   const nav = footRows();
   const navOk = JSON.stringify(nav) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
     && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]');
-  const folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
-  // HT-44: the demo data's projects have their Coordinators, agents with a folder of their own
-  const folderNames = folder.options.map((o) => o.slice(o.indexOf(":") + 1));
-  const folderOk = JSON.stringify(folder.options.slice(0, 2)) === JSON.stringify([":All notes", "shared:Shared"])
-    && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "GFW Coordinator", "KADE Coordinator"]) && folder.value === "shared";
-  const empty = await waitFor(() => q(".mem-empty"), 5000);
+  const noFolder = !memFolder();
+  const empty = q(".mem-empty");
   const emptyText = textOf(empty);
-  const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief and the agents keep for later")
-    && !!buttonByText(empty ?? document, "New note");
-  const top = [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
-  const topOk = JSON.stringify(top) === JSON.stringify(["Clients", "Decisions", "Dependencies", "Deployments", "Lessons", "Projects", "Standards", "Workflows"]);
+  const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief keeps for later")
+    && emptyText.includes("at most 10,000 characters") && emptyText.includes("Chief/Archive/") && !!buttonByText(empty ?? document, "New note");
+  const top = memTop();
+  const topOk = JSON.stringify(top) === JSON.stringify(["Chief"]);
   const crumbs = textOf(q(".topbar .crumbs"));
+  // New note: its Folder lists only Chief, and its hint says how full Memory is
+  buttonByText(empty ?? document, "New note")?.click();
+  const folderBox = await waitFor(() => q<HTMLSelectElement>("#mem-folder"), 3000);
+  const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
+  await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
+  const newNote = { folders: [...(folderBox?.options ?? [])].map((o) => o.value), value: folderBox?.value ?? null, hint: hintOf() };
+  const newNoteOk = JSON.stringify(newNote.folders) === JSON.stringify(["Chief"]) && newNote.value === "Chief"
+    && newNote.hint === "Notes go in Chief/, at most 10,000 characters in all (0 of 10,000 characters now); Chief/Archive/ is read only.";
+  buttonByText(q(".drawer") ?? document, "Cancel")?.click();
+  const drawerClosed = !!(await waitFor(() => (q("#mem-folder") ? null : true), 3000));
   // From another page: the foot's Memory opens every note in this window, and is marked there (not on the board)
   location.hash = "#/board";
-  const onBoard = !!(await waitFor(() => (location.hash === "#/board" && !memFolder() && !footRows().some((r) => r.endsWith(":on")) ? true : null), 5000));
+  const onBoard = !!(await waitFor(() => (location.hash === "#/board" && !q(".mem-tree") && !footRows().some((r) => r.endsWith(":on")) ? true : null), 5000));
   q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
-  const opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" && footRows()[1] === "Memory:#/memory:on" ? true : null), 5000));
+  const opened = !!(await waitFor(() => (location.hash === "#/memory" && q(".mem-empty") && footRows()[1] === "Memory:#/memory:on" ? true : null), 5000));
   const noWindow = !q(".sw");
   const allCrumbs = textOf(q(".topbar .crumbs"));
-  return { ok: navOk && folderOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && onBoard && opened && noWindow && allCrumbs === "Memory/All notes",
-    nav_ok: navOk, nav, folder_ok: folderOk, folder, empty_ok: emptyOk, top_ok: topOk, top, crumbs, on_board: onBoard, opened, no_window: noWindow,
-    all_crumbs: allCrumbs, hash: location.hash };
+  const allTop = memTop();
+  return { ok: navOk && noFolder && emptyOk && topOk && crumbs === "Memory/All notes" && newNoteOk && drawerClosed && onBoard && opened && noWindow
+      && allCrumbs === "Memory/All notes" && JSON.stringify(allTop) === JSON.stringify(["Chief"]),
+    nav_ok: navOk, nav, no_folder: noFolder, empty_ok: emptyOk, empty: emptyText.slice(0, 160), top_ok: topOk, top, crumbs, new_note_ok: newNoteOk, new_note: newNote,
+    drawer_closed: drawerClosed, on_board: onBoard, opened, no_window: noWindow, all_crumbs: allCrumbs, all_top: allTop, hash: location.hash };
 }
 
 const MEMORY_PREFS = ["gizai.memory.mode", "gizai.memory.open", "gizai.memory.closed", "gizai.memory.panel", "gizai.memory.folders"];
@@ -2425,39 +2482,38 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
   return gone ? out : `${out}|stays`;
 }
 
-/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67:
- *  the sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
- *  Settings, Memory marked, and the top bar's Folder lists All notes (selected), Shared, the Backend Agent and Backend
- *  Agent 2, not the Chief. The Backend Agent's folder is opened from Folder (its own two notes: its Notes and, since
- *  GA-172, its note for project KADE, Agents/Backend Agent/KADE), every note from the foot's Memory, Shared from Folder. The note
- *  reads with its links: Deploy steps and an alias to its #Rollback heading, Backup plan dashed (no such note), Release
- *  checklist embedded, KADE-1 a card chip; the panel has its outgoing links (Backup plan with Make it), outline, properties
- *  and tags. Resting on a link previews the note, which closes when the mouse leaves the link and stays when it moves
- *  into the preview (until it leaves that too); clicking it opens Deploy steps, selected in the tree, with Use SQLite as
- *  a linked mention and Flaky tests as an unlinked one, which Link makes a link. Search finds by tag: and by words with
- *  path:, marked; a tag in the panel filters the tree; Ctrl+K finds a note. In the tree a rename (the embed that names the
- *  note follows) and a drag into another folder. The missing link makes the note from the New note drawer, after which
- *  the link finds it; in the new note's editor [[ lists notes, [[Note# their headings, and Ctrl+click opens a link.
- *  KADE-1 opens the card. The agent's page shows only its folder, also when searching (Backend Agent 2's folder starts
- *  the same), and Recently changed says the agent wrote its KADE note in a run on KADE-1. The Team Lead's page searches
- *  every note (path:"Chief" only its own, GA-258), the shared page lists none of the agents' or the Team Lead's. The Memory page's
- *  prefs are put back at the end. */
+/** GA-68, against prep_memory's notes, starting on Chief/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67: the
+ *  sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
+ *  Settings, Memory marked. HT-90: Memory is the Chief's, so the top bar has no Folder and the tree one top folder, Chief,
+ *  with its archive, Chief/Archive, in it. The note reads with its links: Deploy steps and an alias to its #Rollback
+ *  heading, Backup plan dashed (no such note), Release checklist embedded, KADE-1 a card chip; the panel has its outgoing
+ *  links (Backup plan with Make it), outline, properties and tags. Resting on a link previews the note, which closes when
+ *  the mouse leaves the link and stays when it moves into the preview (until it leaves that too); clicking it opens Deploy
+ *  steps, selected in the tree, with Use SQLite as a linked mention and Flaky tests as an unlinked one, which Link makes a
+ *  link. Search finds by tag: and by words with path:, marked; a tag in the panel filters the tree; Ctrl+K finds a note. In
+ *  the tree a rename (the embed that names the note follows), and a drag of Flaky tests into the archive and out of it
+ *  again; an archived note has no Rename, the archive and its folders no New note or New folder. The missing link makes
+ *  the note from the New note drawer (its Folder only Chief, its hint how full Memory is), after which the link finds it;
+ *  in the new note's editor [[ lists notes, [[Note# their headings, and Ctrl+click opens a link. KADE-1 opens the card.
+ *  The foot's Memory opens Recently changed with every note, which says how full Memory is (as memory_size answers), and
+ *  by agents only the Chief's Notes, written in a run on KADE-1. Search finds archived notes too (path:"Chief/Archive" only
+ *  those), and an archived note reads with its link to Use SQLite. The old routes #/memory/agent/<id> and #/memory/shared
+ *  show every note too. The Memory page's prefs are put back at the end. */
 export async function memoryProbe(noteId: string, agentId: string) {
-  // GA-69: MODE=memory:graph-a|graph-b|graph-c <agent id> <note id> runs the graph's probe on prep_graph's notes instead.
+  // GA-69: MODE=memory:graph-a|graph-b|graph-c|graph-d <agent id> <note id> runs the graph's probe on prep_graph's notes instead.
   if (agentId.startsWith("graph-")) return memoryGraphProbe(agentId);
   const prefs = Object.fromEntries(MEMORY_PREFS.map((k) => [k, localStorage.getItem(k)]));
   const out: Record<string, unknown> = {};
   try {
     // HT-67: no Memory section in the sidebar; its foot reads Usage, Memory, Users, Settings, Memory marked on this note's
-    // page; the top bar's Folder: All notes (this page's, selected), Shared, then the Backend Agent and Backend Agent 2.
-    await waitFor(() => (footRows().length === 4 && memFolderOptions().length === 4 ? true : null), 6000);
+    // page. HT-90: no Folder in the top bar, and one top folder in the tree: Chief.
+    await waitFor(() => (footRows().length === 4 && memTop().length > 0 ? true : null), 6000);
     out.nav = footRows();
-    out.folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
-    const folderNames = memFolderOptions().map((o) => o.slice(o.indexOf(":") + 1));
+    out.top = memTop();
+    out.folder = !!memFolder();
     const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
       && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
-      && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "Backend Agent", "Backend Agent 2", "GFW Coordinator", "KADE Coordinator"])
-      && memFolderOptions()[2] === `${agentId}:Backend Agent` && memFolder()?.value === "";
+      && !memFolder() && JSON.stringify(out.top) === JSON.stringify(["Chief"]);
     // the list's last sections: Agents, then Docs right under it
     const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
     out.last_sections = navLabels;
@@ -2479,7 +2535,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const links = wikiLinks().map((a) => ({ text: textOf(a), missing: a.classList.contains("missing"), title: a.title }));
     out.links = links;
     const linksOk = JSON.stringify(links) === JSON.stringify([
-      { text: "Deploy steps", missing: false, title: "Workflows/Deploy steps" }, { text: "roll back", missing: false, title: "Workflows/Deploy steps" },
+      { text: "Deploy steps", missing: false, title: "Chief/Deploy steps" }, { text: "roll back", missing: false, title: "Chief/Deploy steps" },
       { text: "Backup plan", missing: true, title: "No note called Backup plan yet: click to make it" }]);
     const missingLink = wikiLink("Backup plan");
     const missingDashed = !!missingLink && getComputedStyle(missingLink).textDecorationStyle === "dashed"
@@ -2489,7 +2545,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const embedOk = !!embed && textOf(embed.querySelector(".embed-title")) === "Release checklist" && textOf(embed).includes("EMBED-MARK");
     const chip = q<HTMLAnchorElement>(".mem-note .note-view a.item-chip");
     const chipOk = textOf(chip) === "KADE-1" && (chip?.getAttribute("href") ?? "").startsWith("hersir:task/");
-    const selectedOk = treeNotes().includes("Decisions/Use SQLite") && !!q('.mem-tree .mem-item.note.on[title="Decisions/Use SQLite"]');
+    const selectedOk = treeNotes().includes("Chief/Use SQLite") && !!q('.mem-tree .mem-item.note.on[title="Chief/Use SQLite"]');
 
     // The panel.
     const rows = (title: string, sel: string) => [...(memSection(title)?.querySelectorAll(sel) ?? [])].map((e) => textOf(e));
@@ -2546,7 +2602,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     wikiLink("Deploy steps")?.click();
     const opened = !!(await waitFor(() => (location.hash.startsWith("#/memory/") && !location.hash.includes(noteId) && noteTitle() === "Deploy steps" ? true : null), 5000));
     out.opened_hash = location.hash;
-    const deployOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Workflows/Deploy steps"]'), 3000));
+    const deployOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Chief/Deploy steps"]'), 3000));
     const crumbs = textOf(q(".topbar .crumbs"));
     const linked = () => [...(memSection("Backlinks")?.querySelectorAll(".mem-mention > button.mem-row") ?? [])].map((e) => textOf(e));
     const unlinked = () => [...(memSection("Backlinks")?.querySelectorAll(".mem-mention > .mem-row-line > button.mem-row") ?? [])].map((e) => textOf(e));
@@ -2554,7 +2610,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.backlinks = { linked: linked(), unlinked: unlinked() };
     const backlinksOk = JSON.stringify(out.backlinks) === JSON.stringify({ linked: ["Use SQLite"], unlinked: ["Flaky tests"] });
     buttonByText(memSection("Backlinks") ?? document, "Link")?.click();
-    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Use SQLite", "Flaky tests"]) && unlinked().length === 0 ? true : null), 5000));
+    // in the order of their paths: Chief/Flaky tests, then Chief/Use SQLite
+    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Flaky tests", "Use SQLite"]) && unlinked().length === 0 ? true : null), 5000));
     out.backlinks_after_link = { linked: linked(), unlinked: unlinked() };
 
     // Search: tag:, then words in a path: folder, marked.
@@ -2563,20 +2620,20 @@ export async function memoryProbe(noteId: string, agentId: string) {
     if (search) typeInto(search, "tag:ops");
     const byTag = !!(await waitFor(() => (JSON.stringify(hits().map((h) => h.title)) === JSON.stringify(["Deploy steps"]) ? true : null), 4000));
     out.search_tag = hits();
-    if (search) typeInto(search, "changelog path:Standards");
+    if (search) typeInto(search, "changelog path:Chief");
     const byWord = !!(await waitFor(() => { const h = hits(); return h.length === 1 && h[0]?.title === "Release checklist" && h[0].marks.some((m) => m.toLowerCase() === "changelog") ? true : null; }, 4000));
     out.search_words = hits();
-    if (search) typeInto(search, "changelog path:Decisions");
+    if (search) typeInto(search, 'changelog path:"Chief/Archive"');
     const narrowed = !!(await waitFor(() => (textOf(q(".mem-results")).includes("No note matches") ? true : null), 4000));
     if (search) typeInto(search, "");
     await waitFor(() => q(".mem-tree"), 3000);
 
     // A tag in the panel filters the tree, and back.
     [...document.querySelectorAll<HTMLButtonElement>(".mem-side .mem-tag")].find((b) => textOf(b).startsWith("ops"))?.click();
-    const filtered = !!(await waitFor(() => (JSON.stringify(treeNotes()) === JSON.stringify(["Workflows/Deploy steps"]) && q(".mem-filter") ? true : null), 3000));
+    const filtered = !!(await waitFor(() => (JSON.stringify(treeNotes()) === JSON.stringify(["Chief/Deploy steps"]) && q(".mem-filter") ? true : null), 3000));
     out.filtered_tree = treeNotes();
     q<HTMLButtonElement>(".mem-filter button")?.click();
-    const unfiltered = !!(await waitFor(() => (treeNotes().includes("Decisions/Use SQLite") && !q(".mem-filter") ? true : null), 3000));
+    const unfiltered = !!(await waitFor(() => (treeNotes().includes("Chief/Use SQLite") && !q(".mem-filter") ? true : null), 3000));
 
     // Ctrl+K finds notes.
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: !isMac(), metaKey: isMac(), bubbles: true, cancelable: true }));
@@ -2587,37 +2644,56 @@ export async function memoryProbe(noteId: string, agentId: string) {
     palItem?.click();
     const palOpened = !!(await waitFor(() => (noteTitle() === "Flaky tests" && !q(".pal") ? true : null), 4000));
 
-    // The tree: open Standards, rename Release checklist there (the embed that names it follows), drag Flaky tests into it.
+    // The tree: rename Release checklist (the embed that names it follows); drag Flaky tests into the archive, and out of it
+    // again (HT-90: a note moves into Chief/Archive and back to Chief).
     const folderRow = (name: string) => q(`.mem-tree [role=treeitem][aria-label="${name}"] > .mem-item.folder`);
-    if (q('.mem-tree [role=treeitem][aria-label="Standards"]')?.getAttribute("aria-expanded") !== "true") folderRow("Standards")?.click();
-    await waitFor(() => (treeNotes().includes("Standards/Release checklist") ? true : null), 3000);
-    // which folders are open is kept for the next start
-    const openKept = ["Standards", "Decisions", "Workflows"].every((f) => (JSON.parse(localStorage.getItem("gizai.memory.open") ?? "[]") as string[]).includes(f));
+    const noteRow = (path: string) => q(`.mem-tree .mem-item.note[title="${path}"]`);
+    await waitFor(() => (treeNotes().includes("Chief/Release checklist") ? true : null), 3000);
     q<HTMLButtonElement>('.mem-tree button[aria-label="Rename Release checklist"]')?.click();
     const nameInput = await waitFor(() => q<HTMLInputElement>(".mem-tree input.mem-name"), 3000);
     if (nameInput) { typeInto(nameInput, "Release list"); nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true })); }
-    const renamed = !!(await waitFor(() => (treeNotes().includes("Standards/Release list") && !treeNotes().includes("Standards/Release checklist") ? true : null), 5000));
-    const flakyRow = q('.mem-tree .mem-item.note[title="Lessons/Flaky tests"]');
-    const standards = folderRow("Standards");
-    if (flakyRow && standards) await pointerDrag(flakyRow, standards);
-    const dragged = !!(await waitFor(() => (treeNotes().includes("Standards/Flaky tests") && !treeNotes().includes("Lessons/Flaky tests") ? true : null), 5000));
+    const renamed = !!(await waitFor(() => (treeNotes().includes("Chief/Release list") && !treeNotes().includes("Chief/Release checklist") ? true : null), 5000));
+    const flakyRow = noteRow("Chief/Flaky tests"), archiveRow = folderRow("Archive");
+    if (flakyRow && archiveRow) await pointerDrag(flakyRow, archiveRow);
+    const archived = !!(await waitFor(() => (treeNotes().includes("Chief/Archive/Flaky tests") && !treeNotes().includes("Chief/Flaky tests") ? true : null), 5000));
+    out.tree_archived = treeNotes();
+    const archivedRow = noteRow("Chief/Archive/Flaky tests"), chiefRow = folderRow("Chief");
+    if (archivedRow && chiefRow) await pointerDrag(archivedRow, chiefRow);
+    const unarchived = !!(await waitFor(() => (treeNotes().includes("Chief/Flaky tests") && !treeNotes().includes("Chief/Archive/Flaky tests") ? true : null), 5000));
     out.tree_after_moves = treeNotes();
+    // which folders are open is kept for the next start
+    const openKept = ["Chief", "Chief/Archive"].every((f) => (JSON.parse(localStorage.getItem("gizai.memory.open") ?? "[]") as string[]).includes(f));
+    // Read only: an archived note has no Rename, the archive and its folders no New note or New folder; Chief has both, and a
+    // note in it Rename.
+    if (q('.mem-tree [role=treeitem][aria-label="Lessons"]')?.getAttribute("aria-expanded") !== "true") folderRow("Lessons")?.click();
+    await waitFor(() => (treeNotes().includes("Chief/Archive/Lessons/Old lesson") ? true : null), 3000);
+    out.read_only = { old_lesson: noteRow("Chief/Archive/Lessons/Old lesson") ? rowActs(noteRow("Chief/Archive/Lessons/Old lesson")) : "not shown",
+      archive: rowActs(folderRow("Archive")), lessons: rowActs(folderRow("Lessons")), chief: rowActs(folderRow("Chief")), use_sqlite: rowActs(noteRow("Chief/Use SQLite")) };
+    const readOnlyOk = JSON.stringify(out.read_only) === JSON.stringify({ old_lesson: [], archive: [], lessons: [], chief: ["New note in Chief", "New folder in Chief"],
+      use_sqlite: ["Rename Use SQLite"] });
 
-    // The missing link makes the note (New note, its title and folder filled in), and then finds it.
+    // The missing link makes the note (New note, its title and folder filled in; Folder lists only Chief, and its hint says
+    // how full Memory is), and then finds it.
     location.hash = `#/memory/${encodeURIComponent(noteId)}`;
     await waitFor(() => (noteTitle() === "Use SQLite" && wikiLink("Backup plan") ? true : null), 5000);
     const embedFollowed = !!(await waitFor(() => { const e = q(".mem-note .note-view .embed"); return e && textOf(e.querySelector(".embed-title")) === "Release list" && textOf(e).includes("EMBED-MARK") ? true : null; }, 4000));
     out.embed_after_rename = textOf(q(".mem-note .note-view .embed")).slice(0, 80);
     wikiLink("Backup plan")?.click();
     const drawer = await waitFor(() => q<HTMLInputElement>("#mem-title"), 3000);
-    out.new_note = { title: drawer?.value ?? null, folder: q<HTMLSelectElement>("#mem-folder")?.value ?? null, type: q<HTMLSelectElement>("#mem-type")?.value ?? null };
-    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Decisions", type: "note" });
+    const folderBox = q<HTMLSelectElement>("#mem-folder");
+    const sizeBefore = await memorySize();
+    const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
+    await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
+    out.new_note = { title: drawer?.value ?? null, folder: folderBox?.value ?? null, type: q<HTMLSelectElement>("#mem-type")?.value ?? null,
+      folders: [...(folderBox?.options ?? [])].map((o) => o.value), hint: hintOf() };
+    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Chief", type: "note", folders: ["Chief"],
+      hint: `Notes go in Chief/, at most 10,000 characters in all (${sizeWords(sizeBefore)} now); Chief/Archive/ is read only.` });
     const make = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => textOf(b) === "Make the note");
     make?.click();
     const made = await waitFor(() => { const c = q(".mem-note .doc-editor .cm-content"); return noteTitle() === "Backup plan" && c ? c : null; }, 5000);
     const madeText = made ? docOf(made) : "";
     out.made = madeText.slice(0, 80);
-    const madeOk = !!made && madeText.startsWith("---\ntype: note\n") && madeText.includes("# Backup plan") && treeNotes().includes("Decisions/Backup plan");
+    const madeOk = !!made && madeText.startsWith("---\ntype: note\n") && madeText.includes("# Backup plan") && treeNotes().includes("Chief/Backup plan");
 
     // The new note's editor: [[ lists notes (Enter links one), [[Note# its headings; the links are styled; Ctrl+click opens one.
     const view = made ? EditorView.findFromDOM(made as HTMLElement) : null;
@@ -2642,7 +2718,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
       out.wiki_text = text.slice(text.indexOf("See "));
       const styled = [...made.querySelectorAll(".cm-wikilink")].map((e) => ({ text: textOf(e), missing: e.classList.contains("missing") }));
       out.wiki_styled = styled;
-      editorOk = JSON.stringify(noteRows) === JSON.stringify(["Deploy stepsWorkflows"]) && out.wiki_label === "Link a note"
+      editorOk = JSON.stringify(noteRows) === JSON.stringify(["Deploy stepsChief"]) && out.wiki_label === "Link a note"
         && JSON.stringify(headRows) === JSON.stringify(["RollbackH2"]) && text.endsWith("See [[Deploy steps]] and [[Deploy steps#Rollback]]")
         && styled.length >= 2 && styled.every((s) => !s.missing);
       // Ctrl+click on the first link opens Deploy steps (what was typed is saved on the way)
@@ -2660,51 +2736,30 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const card = !!(await waitFor(() => (location.hash.startsWith("#/task/") ? true : null), 4000));
     out.card_hash = location.hash;
 
-    // An agent's page: only its folder, its Notes and (GA-172) its note for project KADE; Recently changed says it wrote
-    // the KADE note in a run on KADE-1.
-    const sorted = (a: string[]) => [...a].sort();
-    // HT-67: from the card, the foot's Memory opens every note; there Folder opens the agent's folder
+    // HT-67: from the card, the foot's Memory opens every note: Recently changed lists each note once and (HT-90) says how full
+    // Memory is, as memory_size answers; by agents only the Chief's Notes, written in a run on KADE-1.
     q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
-    out.foot_opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" ? true : null), 5000));
-    const toAgent = memFolder();
-    if (toAgent) pickOption(toAgent, agentId);
-    // the page follows the address in a transition: until it has, the page of every note shows (and has notes and changes too)
-    await waitFor(() => (location.hash === `#/memory/agent/${encodeURIComponent(agentId)}` && memFolder()?.value === agentId
-      && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent" && treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 8000);
-    out.agent_hash = location.hash;
-    out.agent_page = { crumbs: textOf(q(".topbar .crumbs")), folder: memFolder()?.value ?? null,
-      top: [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label")) };
-    out.agent_tree = treeNotes();
-    out.agent_recent = textsOf(".mem-change");
-    const agentOk = JSON.stringify(sorted(out.agent_tree as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && (out.agent_recent as string[]).length === 2 && (out.agent_recent as string[]).some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && out.foot_opened === true && out.agent_hash === `#/memory/agent/${encodeURIComponent(agentId)}` && memFolder()?.value === agentId
-      && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent" && footRows()[1] === "Memory:#/memory:on";
-    // its search keeps to its folder too: Backend Agent 2's notes say "learned" as well
-    const agentSearch = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (agentSearch) typeInto(agentSearch, "learned");
-    await waitFor(() => (hitPaths().length >= 2 ? true : null), 4000);
-    await sleep(400);
-    out.agent_search = hitPaths();
-    out.agent_search_count = resultsCount();
-    const agentSearchOk = JSON.stringify(sorted(out.agent_search as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && out.agent_search_count === "2 notes";
-    if (agentSearch) typeInto(agentSearch, "");
-    // the foot's Memory, from the agent's folder: every note again
-    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
-    await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 11 ? true : null), 5000);
+    const every = await memoryNotes(true);
+    const size = await memorySize();
+    const sizeLine = `Who wrote each note last, and when: review what the Chief adds here. Memory holds ${sizeWords(size)}.`;
+    const sizeShown = () => textOf(q(".mem-recent > p.faint"));
+    const recentShown = !!(await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === Math.min(every.length, 30)
+      && sizeShown() === sizeLine ? true : null), 5000));
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
     await sleep(200);
-    out.recent = { everyone, agents: textsOf(".mem-change") };
-    // by agents: the Backend Agent's KADE note (in a run) and Notes, Backend Agent 2's and the Chief's in Chief/ (each made its own),
-    // and (HT-44) the Notes of the projects' two Coordinators
     const byAgents = textsOf(".mem-change");
-    const recentOk = everyone === 11 && byAgents.length === 6 && byAgents.some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && byAgents.some((t) => t.startsWith("NotesAgents/Backend AgentBackend Agent")) && byAgents.some((t) => t.startsWith("NotesChiefChief"));
+    buttonByText(q(".mem-recent") ?? document, "Everyone")?.click();
+    // what memory_size counts: the notes in Chief/ outside its archive
+    const live = every.filter((n) => n.path.startsWith("Chief/") && !n.path.startsWith("Chief/Archive/"));
+    out.recent = { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), size: sizeShown(), size_answer: size,
+      live_chars: live.reduce((s, n) => s + [...n.bodyMd].length, 0), notes: every.map((n) => n.path).sort(), everyone, agents: byAgents };
+    const recentOk = recentShown && everyone === every.length && footRows()[1] === "Memory:#/memory:on" && textOf(q(".topbar .crumbs")) === "Memory/Chief"
+      && !memFolder() && JSON.stringify(memTop()) === JSON.stringify(["Chief"]) && size.limit === 10000 && size.chars > 0 && size.chars < 10000
+      && byAgents.length === 1 && byAgents[0]!.startsWith("NotesChiefChief in a run on KADE-1");
 
-    // The Team Lead's page searches every note: both agents' notes say "learned"; path:"Chief" keeps to its folder.
-    // The shared notes' page lists no agent's or Team Lead note: they all say "data", as Use SQLite does.
+    // Search finds archived notes too: both Notes say "learned", the Chief's and the Backend Agent's from before HT-90, now in
+    // the archive; path:"Chief/Archive" keeps to the archive.
     const searchFor = async (text: string, done: () => boolean) => {
       const box = q<HTMLInputElement>('input[aria-label="Search notes"]');
       if (box) typeInto(box, text);
@@ -2712,41 +2767,46 @@ export async function memoryProbe(noteId: string, agentId: string) {
       await sleep(400);
       return { hits: hitPaths(), count: resultsCount() };
     };
-    const leadLearned = await searchFor("learned", () => hitPaths().length >= 5);
-    const leadPath = await searchFor('path:"Chief" data', () => hitPaths().length === 1 && hitPaths()[0] === "Chief/Notes");
-    const leadData = await searchFor("data", () => hitPaths().length >= 5);
-    out.lead_search = { learned: leadLearned, team_lead: leadPath, data: leadData };
-    const leadSearchOk = JSON.stringify(sorted(leadLearned.hits)) === JSON.stringify(["Agents/Backend Agent 2/Notes", "Agents/Backend Agent/KADE",
-      "Agents/Backend Agent/Notes", "Agents/GFW Coordinator/Notes", "Agents/KADE Coordinator/Notes"])
-      && leadLearned.count === "5 notes"
-      && JSON.stringify(leadPath.hits) === JSON.stringify(["Chief/Notes"]) && leadPath.count === "1 note"
-      && ["Decisions/Use SQLite", "Chief/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes", "Agents/Backend Agent 2/Notes"].every((p) => leadData.hits.includes(p));
-    const typed = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (typed) typeInto(typed, "");
-    // Shared, from Folder
-    const toShared = memFolder();
-    if (toShared) pickOption(toShared, "shared");
-    await waitFor(() => (location.hash === "#/memory/shared" && textOf(q(".topbar .crumbs")) === "Memory/Shared notes" && q('input[aria-label="Search notes"]') ? true : null), 5000);
-    await sleep(300);
-    const sharedData = await searchFor("data", () => hitPaths().includes("Decisions/Use SQLite"));
-    const sharedOnly = await searchFor("learned", () => textOf(q(".mem-results")).includes("No note matches"));
-    out.shared_search = { data: sharedData, learned: { ...sharedOnly, text: textOf(q(".mem-results")).slice(0, 40) } };
-    const sharedSearchOk = sharedData.hits.includes("Decisions/Use SQLite") && sharedData.hits.every((p) => !p.startsWith("Agents/") && !p.startsWith("Chief/"))
-      && sharedData.count === `${sharedData.hits.length} ${sharedData.hits.length === 1 ? "note" : "notes"}`
-      && sharedOnly.hits.length === 0 && textOf(q(".mem-results")).includes("No note matches");
-    const typed2 = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (typed2) typeInto(typed2, "");
+    const sorted = (a: string[]) => [...a].sort();
+    const learned = await searchFor("learned", () => hitPaths().length >= 2);
+    const inArchive = await searchFor('path:"Chief/Archive" learned', () => hitPaths().length === 1);
+    out.search = { learned, archive: inArchive };
+    const searchOk = JSON.stringify(sorted(learned.hits)) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes", "Chief/Notes"]) && learned.count === "2 notes"
+      && JSON.stringify(inArchive.hits) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes"]) && inArchive.count === "1 note";
+    // An archived note opens from search and reads with its link to Use SQLite, which found its note in Chief/ when it moved.
+    await searchFor('path:"Chief/Archive/Lessons"', () => hitPaths().length === 1);
+    q<HTMLButtonElement>(".mem-hit")?.click();
+    const oldOpened = !!(await waitFor(() => (noteTitle() === "Old lesson" && wikiLink("Use SQLite") ? true : null), 5000));
+    const oldLink = wikiLink("Use SQLite");
+    const cleared = q<HTMLInputElement>('input[aria-label="Search notes"]');
+    if (cleared) typeInto(cleared, "");
+    const oldOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Chief/Archive/Lessons/Old lesson"]'), 3000));
+    out.archived_note = { opened: oldOpened, on: oldOn, link: oldLink ? { title: oldLink.title, missing: oldLink.classList.contains("missing") } : null,
+      crumbs: textOf(q(".topbar .crumbs")) };
+    const archivedOk = oldOpened && oldOn && oldLink?.title === "Chief/Use SQLite" && !oldLink.classList.contains("missing");
 
-    const ok =navOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
-      && !!offer && opened && deployOn && backlinksOk && linkedNow && byTag && byWord && narrowed && filtered && unfiltered && palOpened && openKept && renamed && dragged
-      && embedFollowed && drawerOk && madeOk && editorOk && ctrlClicked && nowFound && card && agentOk && agentSearchOk && recentOk
-      && previewStays && previewLeft && leadSearchOk && sharedSearchOk && islands.ok;
+    // The old routes show every note too: an agent's (#/memory/agent/<id>) and the shared notes' (#/memory/shared).
+    const oldRoute = async (hash: string) => {
+      location.hash = hash;
+      await waitFor(() => (location.hash === hash && !q(".mem-note-bar") && textsOf(".mem-change").length === everyone ? true : null), 5000);
+      return { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), changes: textsOf(".mem-change").length };
+    };
+    const agentRoute = await oldRoute(`#/memory/agent/${encodeURIComponent(agentId)}`);
+    const sharedRoute = await oldRoute("#/memory/shared");
+    out.old_routes = { agent: agentRoute, shared: sharedRoute };
+    const routeOk = (r: Awaited<ReturnType<typeof oldRoute>>) => r.crumbs === "Memory/Chief" && JSON.stringify(r.top) === JSON.stringify(["Chief"]) && !r.folder && r.changes === everyone;
+    const oldRoutesOk = routeOk(agentRoute) && routeOk(sharedRoute);
+
+    const ok = navOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
+      && !!offer && opened && deployOn && backlinksOk && linkedNow && byTag && byWord && narrowed && filtered && unfiltered && palOpened && openKept && renamed
+      && archived && unarchived && readOnlyOk && embedFollowed && drawerOk && madeOk && editorOk && ctrlClicked && nowFound && card && recentOk && searchOk
+      && archivedOk && oldRoutesOk && previewStays && previewLeft && islands.ok;
     return { ok, islands_ok: islands.ok, nav_ok: navOk, agents_first: agentsFirst, links_ok: linksOk, missing_dashed: missingDashed, embed_ok: embedOk, chip_ok: chipOk,
       selected_ok: selectedOk, outgoing_ok: outgoingOk, panel_ok: panelOk, previewed: !!preview, preview_gone: previewGone, offer: !!offer, opened,
-      lead_search_ok: leadSearchOk, shared_search_ok: sharedSearchOk,
       deploy_on: deployOn, crumbs, backlinks_ok: backlinksOk, linked_now: linkedNow, by_tag: byTag, by_word: byWord, narrowed, filtered, unfiltered,
-      pal_opened: palOpened, open_kept: openKept, renamed, dragged, embed_followed: embedFollowed, drawer_ok: drawerOk, made_ok: madeOk, editor_ok: editorOk, ctrl_clicked: ctrlClicked, now_found: nowFound, card,
-      agent_ok: agentOk, agent_search_ok: agentSearchOk, recent_ok: recentOk, ...out };
+      pal_opened: palOpened, open_kept: openKept, renamed, archived, unarchived, read_only_ok: readOnlyOk, embed_followed: embedFollowed, drawer_ok: drawerOk,
+      made_ok: madeOk, editor_ok: editorOk, ctrl_clicked: ctrlClicked, now_found: nowFound, card, recent_ok: recentOk, search_ok: searchOk,
+      archived_ok: archivedOk, old_routes_ok: oldRoutesOk, ...out };
   } finally {
     for (const [k, v] of Object.entries(prefs)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
   }
@@ -2917,13 +2977,14 @@ const accessibleName = (el: Element) => el.getAttribute("aria-label") || textOf(
  *  Notes goes back to it, as does the browser's Back; dragging a dot moves it, the layout follows and nothing opens; the
  *  wheel zooms around the pointer and labels show only once zoomed in; dragging the background pans; the zoom buttons
  *  and the + - 0 keys; the arrow keys pick a dot and list its connections; no teal or gold pixel, in dark and light. b:
- *  the settings panel's Filters, Groups (a colour per top folder), Display and Forces each do what they say and are kept
- *  when the page opens again; Animate grows the graph in the order the notes were made; Restore puts the defaults back.
- *  c: the local graph beside Note 0 lists its connections, follows depth, incoming and outgoing, and follows the note
- *  that is opened; an agent's page and the shared page show only their notes and what those name; reduced motion gives a
- *  layout that doesn't move. d: a click on a dim dot offers New note with its name, next to the note that links it; on a
- *  card, an agent or a tag dot opens the card, the agent, or the tree filtered by the tag. The graph's prefs are put back
- *  at the end. */
+ *  the settings panel's Filters, Groups (a colour per top folder: since HT-90 one, Chief), Display and Forces each do what
+ *  they say and are kept when the page opens again; Animate grows the graph in the order the notes were made; Restore puts
+ *  the defaults back. c: the local graph beside Note 0 lists its connections, follows depth, incoming and outgoing, and
+ *  follows the note that is opened; an agent's old page shows every note (HT-90), and the Filters keep the agent's old
+ *  folder in Chief/Archive/ with what its notes name; reduced motion gives a layout that doesn't move. d: a click on a dim
+ *  dot offers New note with its name, next to the note that links it (in Chief when that note is archived); on a card, an
+ *  agent or a tag dot opens the card, the agent, or the tree filtered by the tag. The graph's prefs are put back at the
+ *  end. */
 async function memoryGraphProbe(args: string) {
   const [part = "", agentId = "", hubId = ""] = args.split(" ");
   const prefs = Object.fromEntries(GRAPH_PREFS.map((k) => [k, localStorage.getItem(k)]));
@@ -3134,12 +3195,13 @@ async function graphPartB() {
   const kinds = () => [...new Set(gdots(c()).map((d) => d.kind))].sort().join(",");
   const notesShown = () => gdots(c()).filter((d) => d.kind === "note");
 
-  // Groups to start with: a colour per top folder, so a Lessons note and a Decisions note differ, and neither is grey.
+  // Groups to start with: a colour per top folder. HT-90: every note is in Chief/ (the older ones in Chief/Archive/), so one
+  // colour for all, none grey: an archived Lessons note, an archived Decisions note and a note in Chief/ alike.
   const grey = hexRgb(cssVar("--text-3"));
   const at = (label: string) => { const d = dotNamed(c(), label)!; return pixel(c(), d.x, d.y); };
-  const lessons = at("Note 3"), decisions = at("Note 0"), lessons2 = at("Note 12");
-  out.group_px = { lessons, lessons2, decisions };
-  const groupColoursOk = !nearRgb(lessons, decisions, 30) && nearRgb(lessons, lessons2, 6) && !nearRgb(lessons, grey, 30) && !nearRgb(decisions, grey, 30);
+  const lessons = at("Note 3"), decisions = at("Note 0"), chief = at("Note 8");
+  out.group_px = { lessons, decisions, chief };
+  const groupColoursOk = nearRgb(lessons, decisions, 6) && nearRgb(lessons, chief, 6) && !nearRgb(lessons, grey, 30);
 
   // The panel and its four sections, every one opened.
   q<HTMLButtonElement>("button.graph-panel-open")?.click();
@@ -3158,9 +3220,8 @@ async function graphPartB() {
     && JSON.stringify(out.checks) === JSON.stringify(["Tags", "Orphans", "Existing notes only", "Cards", "Projects", "Clients", "Agents", "People", "Arrows"])
     && JSON.stringify(out.sliders) === JSON.stringify(["Text fade threshold", "Node size", "Link thickness", "Centre force", "Repel force", "Link force", "Link distance"])
     && !!buttonByText(p, "Animate") && !!p.querySelector('input[aria-label="Search the graph"]') && unnamed === 0;
-  // One group per top folder that has notes: the Chief's first, Agents last; each its own colour.
-  const groupsOk = JSON.stringify(out.groups) === JSON.stringify(["path:Chief/", "path:Clients/", "path:Decisions/", "path:Dependencies/", "path:Deployments/",
-    "path:Lessons/", "path:Projects/", "path:Standards/", "path:Workflows/", "path:Agents/"]) && new Set(swatches).size === swatches.length;
+  // One group per top folder that has notes: since HT-90 only Chief, with its colour.
+  const groupsOk = JSON.stringify(out.groups) === JSON.stringify(["path:Chief/"]) && swatches.length === 1;
 
   // Filters.
   graphStage = "filters";
@@ -3179,7 +3240,7 @@ async function graphPartB() {
   await click(checkbox(P(), "Existing notes only"));
   graphStage = "search";
   const search = q<HTMLInputElement>('input[aria-label="Search the graph"]')!;
-  typeInto(search, "path:Lessons/");
+  typeInto(search, "path:Chief/Archive/Lessons/");
   await frames(2);
   const lessonsOnly = notesShown().map((d) => noteIndex(d.label));
   const countLessons = textOf(q(".graph-count"));
@@ -3196,17 +3257,21 @@ async function graphPartB() {
     && lessonsOnly.length === 53 && lessonsOnly.every((i) => i % 9 === 3) && countLessons.startsWith("53 notes")
     && tagged.length > 0 && tagged.every((i) => i % 8 === 0 && i % 3 === 1) && noneText === "No dot matches these filters." && gdots(c()).length === before;
 
-  // A group colours what its query matches: the first group's query made tag:topic1 gives those notes its colour.
+  // A group colours what its query matches: the first group's query made tag:topic1 keeps its colour on those notes, and
+  // the others, which no group matches now, turn grey.
   await settledIn(globalCanvas, 8000);
-  const recolour = tagged.filter((i) => i % 9 !== 8).slice(0, 4).map((i) => `Note ${i}`);
+  const recolour = tagged.slice(0, 4).map((i) => `Note ${i}`);
+  const untagged = ["Note 3", "Note 0", "Note 8"];
   const was = recolour.map(at);
   graphStage = "group query";
   const firstQuery = q<HTMLInputElement>(".graph-panel .graph-group input.input")!;
   typeInto(firstQuery, "tag:topic1");
   await frames(3);
   const now = recolour.map(at);
-  out.recoloured = { notes: recolour, was, now };
-  const groupQueryOk = now.length > 0 && now.every((px, i) => !nearRgb(px, was[i]!, 20) && nearRgb(px, now[0]!, 6) && !nearRgb(px, grey, 30));
+  const greyed = untagged.map(at);
+  out.recoloured = { notes: recolour, was, now, untagged, greyed };
+  const groupQueryOk = now.length > 0 && now.every((px, i) => nearRgb(px, was[i]!, 20) && nearRgb(px, now[0]!, 6) && !nearRgb(px, grey, 30))
+    && greyed.every((px) => !nearRgb(px, now[0]!, 30));
 
   // Display and Forces change the drawing and the layout; arrows on.
   graphStage = "display";
@@ -3346,78 +3411,65 @@ async function graphPartC(agentId: string, hubId: string) {
   await frames(2);
   const closedOk = !q(".mem-local") && localStorage.getItem("gizai.memory.local") === "off";
 
-  // An agent's page: only its folder's 20 notes and what they name (KADE-2 and their own missing notes).
-  location.hash = `#/memory/agent/${agentId}/graph`;
-  await waitFor(() => (gdots(globalCanvas()).some((d) => d.label.startsWith("Agent note")) ? true : null), 6000);
+  // HT-90: Memory is the Chief's, so an agent's old page (#/memory/agent/<id>/graph) shows every note, the archived ones
+  // too, as #/memory/graph does.
+  graphStage = "agent page";
+  const every = await memoryNotes(true);
+  const agentHash = `#/memory/agent/${agentId}/graph`;
+  location.hash = agentHash;
+  await waitFor(() => (location.hash === agentHash && gdots(globalCanvas()).filter((d) => d.kind === "note").length === every.length ? true : null), 6000);
   await frames(3);
-  const agentDots = gdots(globalCanvas());
-  // Its notes: the 20 and the agent's own Notes; what they name: KADE-2 and Not here <n>.
-  const own = (d: GDot) => (d.kind === "note" && (d.label.startsWith("Agent note") || d.label === "Notes")) || d.label === "KADE-2" || d.label.startsWith("Not here");
-  const foreign = agentDots.filter((d) => !own(d)).map((d) => `${d.kind}:${d.label}`);
-  out.agent_page = { notes: agentDots.filter((d) => d.kind === "note").length, dots: agentDots.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")),
-    foreign: foreign.slice(0, 12), foreign_count: foreign.length };
-  const agentOk = agentDots.filter((d) => d.kind === "note").length === 21 && textOf(q(".graph-count")).startsWith("21 notes") && foreign.length === 0
-    && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent/Graph";
+  const agentNotes = gdots(globalCanvas()).filter((d) => d.kind === "note").length;
+  out.agent_page = { notes: agentNotes, every: every.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")) };
+  const agentOk = agentNotes === every.length && agentNotes >= 500 && textOf(q(".graph-count")).startsWith(`${every.length} notes`)
+    && textOf(q(".topbar .crumbs")) === "Memory/Chief/Graph";
 
-  // The Filters on top of the page: Tags on adds only #agent (the agent's own Notes has it; the shared notes' #topic tags
-  // and the Team Lead's #team-lead stay out), a path: query keeps Agent note 1 and 10 to 19 with their KADE-2 and Not here
-  // dots, Existing notes only drops the Not here dots, Cards off drops KADE-2; the count top left follows what is drawn.
-  // Everything is put back for the reduced-motion check below.
-  graphStage = "agent page filters";
+  // The Filters on top of the page, on the Backend Agent's folder from before HT-90, now in the archive: a path: query keeps
+  // its 20 notes and what they name (KADE-2 and Not here <n>), nothing else; Existing notes only drops the Not here dots,
+  // Cards off drops KADE-2; a path: query keeps Agent note 1 and 10 to 19 with theirs; the count top left follows what is
+  // drawn. Everything is put back for the reduced-motion check below.
+  graphStage = "archive filters";
+  const folder = "Chief/Archive/Agents/Backend Agent/";
+  const inFolder = every.filter((n) => n.path.startsWith(folder)).length;
   q<HTMLButtonElement>("button.graph-panel-open")?.click();
   await waitFor(() => q(".graph-panel"), 3000);
   const AP = () => q(".graph-panel") ?? document;
-  if (!checkbox(AP(), "Tags")) { [...AP().querySelectorAll<HTMLButtonElement>(".graph-section-head")].find((h) => textOf(h) === "Filters")?.click(); await frames(2); }
+  if (!checkbox(AP(), "Cards")) { [...AP().querySelectorAll<HTMLButtonElement>(".graph-section-head")].find((h) => textOf(h) === "Filters")?.click(); await frames(2); }
   const toggle = async (label: string) => { checkbox(AP(), label)?.click(); await frames(3); };
-  const agentNow = () => gdots(globalCanvas());
-  const notesNow = () => agentNow().filter((d) => d.kind === "note");
-  await toggle("Tags");
-  const tagsOn = { tags: agentNow().filter((d) => d.kind === "tag").map((d) => d.label), foreign: agentNow().filter((d) => !own(d) && d.label !== "#agent").length,
-    dots: agentNow().length };
-  await toggle("Tags");
+  const dotsNow = () => gdots(globalCanvas());
+  const notesNow = () => dotsNow().filter((d) => d.kind === "note");
+  const own = (d: GDot) => (d.kind === "note" && (d.label.startsWith("Agent note") || d.label === "Notes")) || d.label === "KADE-2" || d.label.startsWith("Not here");
+  const look = () => ({ notes: notesNow().length, not_here: dotsNow().filter((d) => d.label.startsWith("Not here")).length,
+    cards: dotsNow().filter((d) => d.kind === "card").map((d) => d.label), foreign: dotsNow().filter((d) => !own(d)).map((d) => `${d.kind}:${d.label}`).slice(0, 12),
+    count: textOf(q(".graph-count")) });
   const aSearch = q<HTMLInputElement>('input[aria-label="Search the graph"]');
-  if (aSearch) typeInto(aSearch, 'path:"Agents/Backend Agent/Agent note 1"');
+  if (aSearch) typeInto(aSearch, `path:"${folder}"`);
   await frames(3);
-  const queried = { notes: notesNow().map((d) => d.label).sort(), not_here: agentNow().filter((d) => d.label.startsWith("Not here")).length,
-    cards: agentNow().filter((d) => d.kind === "card").map((d) => d.label), foreign: agentNow().filter((d) => !own(d)).length, count: textOf(q(".graph-count")) };
+  const inArchive = look();
+  await toggle("Existing notes only");
+  const existingOn = look();
+  await toggle("Existing notes only");
+  await toggle("Cards");
+  const cardsOff = look();
+  await toggle("Cards");
+  if (aSearch) typeInto(aSearch, `path:"${folder}Agent note 1"`);
+  await frames(3);
+  const queried = { ...look(), labels: notesNow().map((d) => d.label).sort() };
   if (aSearch) typeInto(aSearch, "");
   await frames(3);
-  await toggle("Existing notes only");
-  const existingOn = { not_here: agentNow().filter((d) => d.kind === "missing").length, notes: notesNow().length, count: textOf(q(".graph-count")) };
-  await toggle("Existing notes only");
-  await toggle("Cards");
-  const cardsOff = { cards: agentNow().filter((d) => d.kind === "card").length, notes: notesNow().length };
-  await toggle("Cards");
-  const back = { dots: agentNow().length, count: textOf(q(".graph-count")) };
-  out.agent_filters = { tags_on: tagsOn, queried, existing_on: existingOn, cards_off: cardsOff, back };
-  const wantQueried = ["Agent note 1", ...Array.from({ length: 10 }, (_, k) => `Agent note ${10 + k}`)].sort();
-  const agentFiltersOk = !!aSearch && JSON.stringify(tagsOn.tags) === JSON.stringify(["#agent"]) && tagsOn.foreign === 0 && tagsOn.dots === agentDots.length + 1
-    && JSON.stringify(queried.notes) === JSON.stringify(wantQueried) && queried.not_here === 11 && JSON.stringify(queried.cards) === JSON.stringify(["KADE-2"])
-    && queried.foreign === 0 && queried.count.startsWith("11 notes")
-    && existingOn.not_here === 0 && existingOn.notes === 21 && existingOn.count.startsWith("21 notes")
-    && cardsOff.cards === 0 && cardsOff.notes === 21 && back.dots === agentDots.length && back.count.startsWith("21 notes");
-
-  // The shared page: no Team Lead's or agent's note.
-  location.hash = "#/memory/shared/graph";
-  await waitFor(() => (location.hash === "#/memory/shared/graph" && gdots(globalCanvas()).filter((d) => d.kind === "note").length > 300 ? true : null), 6000);
-  await frames(3);
-  const shared = gdots(globalCanvas()).filter((d) => d.kind === "note");
-  // And only what shared notes name: KADE-1, the Backend Agent and Missing <n> of shared notes (not 80 or 440, which only
-  // Team Lead notes link), no KADE-2 or Not here <n> (only the agent's notes name those).
-  const sharedOthers = gdots(globalCanvas()).filter((d) => d.kind !== "note").map((d) => `${d.kind}:${d.label}`).sort();
-  const wantShared = ["agent:Backend Agent", "card:KADE-1", ...[0, 40, 120, 160, 200, 240, 280, 320, 360, 400].map((i) => `missing:Missing ${i}`)].sort();
-  const sharedCount = textOf(q(".graph-count"));
-  // With Tags on, the shared notes' #topic tags only: not #agent or #team-lead (the agent's and the Team Lead's Notes).
-  if (!q(".graph-panel")) { q<HTMLButtonElement>("button.graph-panel-open")?.click(); await waitFor(() => q(".graph-panel"), 3000); }
-  await toggle("Tags");
-  const sharedTags = gdots(globalCanvas()).filter((d) => d.kind === "tag").map((d) => d.label).sort();
-  await toggle("Tags");
+  const back = look();
   q<HTMLButtonElement>('button[aria-label="Close the settings"]')?.click();
   await frames(2);
-  out.shared_page = { notes: shared.length, count: sharedCount, others: sharedOthers, tags: sharedTags };
-  const sharedOk = shared.length === 427 && shared.every((d) => noteIndex(d.label) >= 0 && noteIndex(d.label) % 9 !== 8)
-    && sharedCount.startsWith("427 notes") && JSON.stringify(sharedOthers) === JSON.stringify(wantShared)
-    && JSON.stringify(sharedTags) === JSON.stringify(["#topic0", "#topic1", "#topic2"]) && !q(".graph-panel");
+  out.archive_filters = { in_folder: inFolder, in_archive: inArchive, existing_on: existingOn, cards_off: cardsOff, queried, back };
+  const wantQueried = ["Agent note 1", ...Array.from({ length: 10 }, (_, k) => `Agent note ${10 + k}`)].sort();
+  const archiveFiltersOk = !!aSearch && inFolder >= 20
+    && inArchive.notes === inFolder && inArchive.not_here === 20 && JSON.stringify(inArchive.cards) === JSON.stringify(["KADE-2"]) && inArchive.foreign.length === 0
+    && inArchive.count.startsWith(`${inFolder} notes`)
+    && existingOn.not_here === 0 && existingOn.notes === inFolder && existingOn.count.startsWith(`${inFolder} notes`)
+    && cardsOff.cards.length === 0 && cardsOff.notes === inFolder
+    && JSON.stringify(queried.labels) === JSON.stringify(wantQueried) && queried.not_here === 11 && JSON.stringify(queried.cards) === JSON.stringify(["KADE-2"])
+    && queried.foreign.length === 0 && queried.count.startsWith("11 notes")
+    && back.notes === every.length && back.count.startsWith(`${every.length} notes`) && !q(".graph-panel");
 
   // Reduced motion: the layout is worked out at once and doesn't move.
   const mm = window.matchMedia;
@@ -3471,9 +3523,9 @@ async function graphPartC(agentId: string, hubId: string) {
   }
   const reducedOk = still && quick >= 0 && quick < 3000;
 
-  const ok = localOk && reachable && depthOk && followOk && closedOk && agentOk && agentFiltersOk && sharedOk && reducedOk;
+  const ok = localOk && reachable && depthOk && followOk && closedOk && agentOk && archiveFiltersOk && reducedOk;
   return { ok, part: "c", local_ok: localOk, reachable, depth_ok: depthOk, follow_ok: followOk, closed_ok: closedOk, agent_ok: agentOk,
-    agent_filters_ok: agentFiltersOk, shared_ok: sharedOk, reduced_ok: reducedOk, ...out };
+    archive_filters_ok: archiveFiltersOk, reduced_ok: reducedOk, ...out };
 }
 
 async function graphPartD(agentId: string) {
@@ -3493,13 +3545,14 @@ async function graphPartD(agentId: string) {
   await ready();
   const notes0 = textOf(q(".graph-count"));
 
-  // A dim dot: New note with its name, in the folder of the note that links it (Note 40 is in Clients); nothing is made.
+  // A dim dot: New note with its name, in the folder of the note that links it; HT-90: Note 40 is in Chief/Archive/Clients,
+  // which is read only, so in Chief. Nothing is made.
   clickDot("Missing 40");
   const title = await waitFor(() => q<HTMLInputElement>(".drawer #mem-title"), 4000);
   out.missing = { title: title?.value, folder: q<HTMLSelectElement>(".drawer #mem-folder")?.value, hash: location.hash };
   if (title) buttonByText(q(".drawer") ?? document, "Cancel")?.click();
   await waitFor(() => (!q(".drawer #mem-title") ? true : null), 3000);
-  const missingOk = title?.value === "Missing 40" && q<HTMLSelectElement>("#mem-folder") === null && (out.missing as { folder?: string }).folder === "Clients"
+  const missingOk = title?.value === "Missing 40" && q<HTMLSelectElement>("#mem-folder") === null && (out.missing as { folder?: string }).folder === "Chief"
     && location.hash === "#/memory/graph";
 
   // A card: its page.
@@ -3527,8 +3580,10 @@ async function graphPartD(agentId: string) {
   out.tag = { hash: location.hash, filter: textOf(filtered), tree: document.querySelectorAll(".mem-tree .mem-item.note").length };
   const tagOk = !!filtered && textOf(filtered?.querySelector(".mem-tag.on")) === "topic1" && textOf(filtered?.querySelector(".faint")) === "20 notes" && !location.hash.endsWith("/graph");
 
-  // HT-44: 502 and the Notes of the projects' two Coordinators
-  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && notes0.startsWith("504 notes");
+  // every note: prep_graph's 500 and the Chief's Notes (HT-90: the archived ones too)
+  const every = (await memoryNotes(true)).length;
+  out.every = every;
+  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && every >= 501 && notes0.startsWith(`${every} notes`);
   return { ok, part: "d", missing_ok: missingOk, card, agent, tag_ok: tagOk, notes0, ...out };
 }
 
@@ -7670,7 +7725,7 @@ export async function coordinatorsProbe() {
 
   // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
   await waitFor(() => q(".chat-side-in .coord-chat .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
-  const sideBox = coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
+  const sideBox = await coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
   out.side_box = sideBox;
 
   // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
@@ -7684,17 +7739,20 @@ export async function coordinatorsProbe() {
 }
 
 /** HT-71: a Coordinator's conversation in `scope` (the side panel's tab, or a project's Coordinator tab) has the Chief chat's
- * text box: + (Add files or link an item) and Send in the box's bottom row, its pill (`data-who` its name) left of Send, the
- * @ hint under the box, the placeholder "Write to <name>" and no scroll bar in the box. Only its conversation scrolls: one
- * scroll bar, in `scope` and around it. */
-function coordinatorBoxProbe(scope: string, name: string) {
+ * text box: + (Add files or link an item) and Send in the box's bottom row, the placeholder "Write to <name>" and no scroll
+ * bar in the box, and under it the @ hint on the left and (HT-97) its pill (`data-who` its name) on the right, small
+ * (pillsUnderBox). A click on the pill opens its popover upward from that row, its right edge on the row's and no wider
+ * than the row, so the narrow side panel doesn't cut it off; Esc closes it. Only its conversation scrolls: one scroll bar,
+ * in `scope` and around it. */
+async function coordinatorBoxProbe(scope: string, name: string) {
   const root = q(scope);
   const composer = root?.querySelector(".coord-composer") ?? null;
   const box = composer?.querySelector(".composer-box.composer-tall") ?? null;
   const row = box?.querySelector(".composer-actions") ?? null;
+  const foot = composer?.querySelector(".composer-foot") ?? null;
   const plus = row?.querySelector<HTMLButtonElement>(".composer-plus") ?? null;
   const send = row?.querySelector<HTMLButtonElement>(".composer-send") ?? null;
-  const pill = row?.querySelector(`.runs-on-pill[data-who="${name}"]`) ?? null;
+  const pill = foot?.querySelector(`.composer-pills .runs-on-pill[data-who="${name}"]`) ?? null;
   const pillBtn = pill?.querySelector<HTMLButtonElement>(".runs-on-pill-btn") ?? null;
   const hints = [...(composer?.querySelectorAll(".composer-foot .composer-hint > span") ?? [])].map((h) => textOf(h));
   const placeholder = textOf(box?.querySelector(".cm-placeholder") ?? null);
@@ -7711,15 +7769,30 @@ function coordinatorBoxProbe(scope: string, name: string) {
   const scrollers = [...inside, ...around].map((e) => (typeof e.className === "string" ? e.className : e.tagName));
   const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
   const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box), hintR = r(composer?.querySelector(".composer-hint") ?? null);
-  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && pillR.right <= sendR.left + 0.5 && plusR.right < pillR.left
-    && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  const under = pillsUnderBox(box, foot);
+  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && under.ok && under.pills.join() === name && pillR.top >= boxR.bottom
+    && plusR.right < sendR.left && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  // its popover: upward from the row under the box, within the row (and so within the side panel), closed again with Esc
+  let popover: Record<string, unknown> = { opened: false };
+  if (pillBtn && foot) {
+    pillBtn.click();
+    const pop = await waitFor(() => pill?.querySelector<HTMLElement>(".runs-on-pop") ?? null, 3000);
+    const popR = r(pop), footR = r(foot), panel = r(root);
+    popover = { opened: !!pop, pop: popR && [round(popR.left), round(popR.right), round(popR.bottom)], foot: footR && [round(footR.left), round(footR.right), round(footR.top)],
+      upward: !!popR && !!footR && popR.bottom <= footR.top + 0.5,
+      in_row: !!popR && !!footR && Math.abs(popR.right - footR.right) <= 1 && popR.left >= footR.left - 0.5,
+      in_scope: !!popR && !!panel && popR.left >= panel.left - 0.5 && popR.right <= panel.right + 0.5 && popR.top >= panel.top - 0.5 };
+    pop?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    popover.closed = !!(await waitFor(() => (!pill?.querySelector(".runs-on-pop") ? true : null), 2000));
+  }
+  const popOk = popover.opened === true && popover.upward === true && popover.in_row === true && popover.in_scope === true && popover.closed === true;
   const out = {
     plus: plus?.getAttribute("aria-label") ?? null, send: send?.getAttribute("aria-label") ?? null, pill: textOf(pillBtn),
-    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed,
+    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed, under, popover,
   };
   const ok = out.plus === "Add files or link an item" && out.send === "Send" && !!pillBtn && out.pill_title === `What ${name} answers on. A change applies from the next message`
     && hints.length === 1 && hints[0] === "@ links a task, project, client or agent" && placeholder === `Write to ${name}` && boxBar === 0
-    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed;
+    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed && popOk;
   return { ok, ...out };
 }
 
@@ -7798,7 +7871,7 @@ async function projectCoordinatorProbe() {
   // HT-71: the same text box here, and one scroll bar. Back from Overview the box's editor loads with import() again: it can
   // come a moment after the tab, with its placeholder
   await waitFor(() => q(".main .content.project-coord .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
-  const projectBox = coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
+  const projectBox = await coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
   out.box = projectBox;
 
   const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, box: projectBox.ok, tabs: tabsOk };

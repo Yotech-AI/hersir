@@ -798,7 +798,7 @@ pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
         instructions_md: a.opt("instructions_md"), wakeup: String::new(),
         heartbeat_minutes: None, budget_usd_micros: None, chat_enabled: None, effort: a.opt("effort"),
         max_runs: a.int("cards_at_once")?, board_check_minutes: None, folders: None, use_memory: None,
-        // HT-49: a new agent gets its own memory folder
+        // HT-49: a new agent shares memory with no agent (HT-90: agents keep no notes)
         shares_memory_with: None, runs_on_default: wants_default(a).then_some(true),
     };
     let id = team::add_agent(cx.db(), cx.actor, &team_id, input).map_err(err)?;

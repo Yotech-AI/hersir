@@ -16,8 +16,8 @@
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
 #  6. chat: set up the Chief from the Chat page (HT-49: its form has only the basics), send a message; the fake Claude Code
 #     calls Hersir's create_task through the real hersir-mcp shim and socket, which the Chief may no longer call (HT-46: a
-#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill left of
-#     Send: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
+#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill under
+#     the text box: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
 #     Medium on Claude Code 2 saves the Chief's line there; while a slow answer is written, Enter queues a message, which
 #     shows as queued and goes by itself when the answer is done, on Claude Code 2.
 #     GA-41: + opens upward with Add files and Link an item, which opens the @ picker above the text box; Enter links a
@@ -27,8 +27,9 @@
 #     reopening the chat the chip and the file are still there; the chip opens the task in a Card tab beside the chat
 #     (GA-297), and Ctrl+click (Cmd+click on macOS) opens its page.
 #  7. usage (GA-33): Usage in the sidebar's Company section above Team. GA-62: it opens on the Subscription tab, a block
-#     per coding CLI entry (Claude Code, Claude Code 2, Codex, OpenCode) with prep_usage's limits and the agents on each
-#     (HT-44: the projects' Coordinators on Claude Code; HT-67: the sidebar's foot has Memory after Usage).
+#     per coding CLI entry (Claude Code, Claude Code 2, Codex, OpenCode) with prep_usage's limits (HT-98: a Claude Code
+#     account's weekly and Fable limits, no session limit, and no agents or chats under a block; HT-67: the sidebar's
+#     foot has Memory after Usage).
 #     Then the Total, Agents and Projects tabs and the period
 #     switch against prep_usage's runs (an unknown cost, a chat turn, a run 20 days ago), and the tabs agree; then the
 #     Projects list's AI usage column, sorted by its header.
@@ -72,29 +73,34 @@
 #     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search with it
 #     closed and N opens nothing (HT-14); Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
-# 12. memory (GA-68), against prep_memory's notes: HT-67: the sidebar has no Memory section; its foot reads Usage, Memory,
-#     Users, Settings, Memory marked, and the Memory page's Folder lists All notes, Shared, the Backend Agent and Backend
-#     Agent 2 (not the Chief); the Backend Agent's folder, opened from Folder, has its own two notes (its Notes and, since
-#     GA-172, Agents/Backend Agent/KADE, its note for project KADE with the line it learned in a run on KADE-1). Decisions/Use SQLite reads with its wikilinks (one to a heading,
-#     by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a card chip; the panel has its outgoing links,
-#     outline, properties and tags. Resting on a link previews the note (or offers to make it), which closes when the
-#     mouse leaves the link and stays while it moves into the preview; clicking it opens Deploy
-#     steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with path:,
-#     marked; a tag filters the tree; Ctrl+K finds a note. The missing link makes the note from a template, and then finds
-#     it; in its editor [[ lists notes and [[Note# their headings, and Ctrl+click on a link opens its note; KADE-1 opens
-#     the card; the agent's page shows only its folder (its search too, not Backend Agent 2's), and Recently changed says
-#     who wrote what; the Team Lead's page searches every note (path:"Chief" its own), the shared page none of theirs.
-#     Then on the demo data (no agents, no notes): Folder has All notes and Shared, the page says what memory is, the tree
-#     has only the shared folders, and from the board the foot's Memory opens #/memory in the window, no Settings window.
-# 13. memory graph (GA-69), against prep_graph's 500 notes, in four starts on the same data: (a) #/memory/graph loads and
+# 12. memory (GA-68), against prep_memory's notes, in Chief/ with two older ones in Chief/Archive/ (HT-90: Memory is the
+#     Chief's): HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked. The
+#     top bar has no Folder and the tree one top folder, Chief, with the archive in it. Chief/Use SQLite reads with its
+#     wikilinks (one to a heading, by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a
+#     card chip; the panel has its outgoing links, outline, properties and tags. Resting on a link previews the note (or
+#     offers to make it), which closes when the mouse leaves the link and stays while it moves into the preview; clicking
+#     it opens Deploy steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with
+#     path:, marked; a tag filters the tree; Ctrl+K finds a note. In the tree a rename, and a drag into Chief/Archive and out
+#     of it again; an archived note has no Rename, the archive no New note. The missing link makes the note from a template
+#     (New note's Folder only Chief, its hint how full Memory is), and then finds it; in its editor [[ lists notes and
+#     [[Note# their headings, and Ctrl+click on a link opens its note; KADE-1 opens the card. Recently changed lists every
+#     note, says how full Memory is (as memory_size answers) and that the Chief wrote its Notes in a run on KADE-1; search
+#     finds archived notes (path:"Chief/Archive" only those) and an archived note reads with its link; the old routes
+#     #/memory/agent/<id> and #/memory/shared show every note too. Then on the demo data (no Chief, no notes), on the old
+#     route memory/shared: no Folder, the page says what Memory is (the Chief's, at most 10,000 characters), the tree has
+#     only Chief, New note's Folder only Chief with 0 of 10,000 characters, and from the board the foot's Memory opens
+#     #/memory in the window, no Settings window.
+# 13. memory graph (GA-69), against prep_graph's 500 notes (HT-90: the Chief's in Chief/, the rest in Chief/Archive/), in
+#     four starts on the same data: (a) #/memory/graph loads and
 #     settles quickly, a dot's size follows its links, missing notes are dim dots; pointing at a dot lights it and its lines
 #     in the accent and dims the rest, a click opens the note, Notes | Graph and Back, dragging a dot (the layout follows),
 #     the wheel zooms around the pointer, labels fade in, panning, the zoom buttons and keys, the arrow keys' connections
-#     list, and no teal or magenta pixel in dark or light; (b) the settings panel's Filters, Groups, Display and Forces,
-#     kept when the page opens again, Animate and Restore; (c) the local graph (depth, incoming, outgoing, its connections,
-#     following the open note), an agent's page and the shared page show only their notes and what those name, and reduced
-#     motion gives a still layout; (d) a click on a dim dot offers New note with its name, on a card, agent or tag dot opens
-#     the card, the agent or the tree filtered by the tag.
+#     list, and no teal or magenta pixel in dark or light; (b) the settings panel's Filters, Groups (one, Chief), Display and
+#     Forces, kept when the page opens again, Animate and Restore; (c) the local graph (depth, incoming, outgoing, its
+#     connections, following the open note), an agent's old page shows every note and the Filters keep its old folder in
+#     Chief/Archive/ with what its notes name, and reduced motion gives a still layout; (d) a click on a dim dot offers New
+#     note with its name (in Chief when the note linking it is archived), on a card, agent or tag dot opens the card, the
+#     agent or the tree filtered by the tag.
 # 14. changes (GA-112), against prep_changes' repository and cards, in two starts: (a) a card in its worktree: Changes +/−
 #     in the tab, the list (9 files, 2 not committed, "Since main"), a click in the list puts its file at the top; the
 #     1,500-line src/big.ts shows git's 40 one-line changes and the list's +40 −40, removed lines their old numbers, folds

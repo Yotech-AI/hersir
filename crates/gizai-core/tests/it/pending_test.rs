@@ -551,8 +551,8 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     chat::add_message(&db, NewMessage { thread_id: thread.clone(), role: "agent".into(), author_id: Some(lead.clone()),
         body_md: Some("I made KADE-1.".into()), ..Default::default() }).unwrap();
     let who = memory::Who::of(&db, you).unwrap();
-    memory::write(&db, &who, "Decisions/Use SQLite", "# Use SQLite\n\nOne file, no server.", None, None).unwrap();
-    memory::append(&db, &who, "Decisions/Use SQLite", None, "And backups are a copy.", None).unwrap();
+    memory::write(&db, &who, "Chief/Use SQLite", "# Use SQLite\n\nOne file, no server.", None, None).unwrap();
+    memory::append(&db, &who, "Chief/Use SQLite", None, "And backups are a copy.", None).unwrap();
     drop(db);
     // five steps back to the database v0.8.0 leaves (schema 16): 0017 only adds pending_actions and its index, GA-180's
     // 0018 only indexes, GA-182's 0019 only columns and an index, GA-212's 0020 only a column, GA-228's 0021 only a table, and
@@ -610,5 +610,5 @@ fn a_v080_database_full_of_work_migrates_to_20_and_keeps_every_row_of_every_tabl
     // and the work reads as before
     assert_eq!(tasks::list(&db, &Default::default()).unwrap().len(), 6);
     assert_eq!(chat::messages(&db, &thread).unwrap().len(), 2);
-    assert!(memory::get(&db, &who, "Decisions/Use SQLite").unwrap().body_md.contains("And backups are a copy."));
+    assert!(memory::get(&db, &who, "Chief/Use SQLite").unwrap().body_md.contains("And backups are a copy."));
 }

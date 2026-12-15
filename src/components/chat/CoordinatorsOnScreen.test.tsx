@@ -102,6 +102,8 @@ const api = vi.hoisted(() => ({
   chatChanged: new Set<() => void>(), sendFails: null as string | null,
   // HT-71: the files each messageCoordinator got, and what its pill reads
   files: [] as unknown[], threadLine: null as null | { cli: string; model?: string | null; effort?: string | null },
+  // HT-97: the coordinators line of Settings → Defaults (Opus 5.5 · Max when null)
+  coordsLine: null as null | { cli: string; model?: string | null; effort?: string | null },
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -124,7 +126,7 @@ vi.mock("../../api", async (orig) => {
   // HT-71: its pill: the thread's line, the coordinators line (Settings → Defaults), the CLIs, the models, and a pick
   const OPUS_MAX = { cli: "claude_code", model: "opus", effort: "max" };
   out.threadRunsOn = async () => api.threadLine ?? OPUS_MAX;
-  out.runsOnDefaults = async () => ({ chief: { cli: "claude_code", model: "opus", effort: "high" }, coordinators: OPUS_MAX, agents: OPUS_MAX });
+  out.runsOnDefaults = async () => ({ chief: { cli: "claude_code", model: "opus", effort: "high" }, coordinators: api.coordsLine ?? OPUS_MAX, agents: OPUS_MAX });
   out.chatClis = async () => [{ id: "claude_code", name: "Claude Code", kind: "claude_code", problem: null }];
   out.claudeModels = async () => [
     { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "Opus 5.5 · Best for everyday, complex tasks", supportsEffort: true,
@@ -221,7 +223,7 @@ beforeEach(() => {
     { project: { id: "p-ht", name: "Hersir trimmed" }, state: "idle", activeCards: 0, waiting: 0 },
     { project: { id: "p-web", name: "website" }, state: "idle", activeCards: 0, waiting: 0 },
   ] as ProjectStatus[];
-  api.calls = []; api.sendFails = null; api.files = []; api.threadLine = null;
+  api.calls = []; api.sendFails = null; api.files = []; api.threadLine = null; api.coordsLine = null;
   resetDrafts();
   Object.assign(chat, { asked: [], messages: [], working: false, draft: "", queue: [], set: [], loaded: true });
   Object.assign(box, { enter: null, props: null });
@@ -437,7 +439,7 @@ describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box a
   const inside = (n: FakeNode | undefined, c: string) => n?.all().filter(has(c)) ?? [];
   const labelled = (n: FakeNode | undefined, label: string) => n?.all().find((x) => x.getAttribute("aria-label") === label);
 
-  it("its box is the Chief chat's: + for files or a link and Send in its bottom row, its pill between them, the @ hint under it", async () => {
+  it("its box is the Chief chat's: + for files or a link and Send in its bottom row; under it the @ hint on the left and its pill on the right (HT-97)", async () => {
     chat.messages = [msg("m1", "user", { threadId: "c-ht", authorName: "You", bodyMd: "Export to CSV" }),
       msg("m2", "agent", { threadId: "c-ht", authorName: "HT Coordinator", bodyMd: "Done: HT-1." })];
     await draw(<CoordinatorChatBody projectKey="HT" />);
@@ -450,20 +452,48 @@ describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box a
     const row = inside(boxEl, "composer-actions")[0]!;
     const order = row.all();
     const plus = labelled(row, "Add files or link an item")!;
-    const pill = inside(row, "runs-on-pill")[0]!;
     const send = labelled(row, "Send")!;
-    expect(plus && pill && send).toBeTruthy();
-    expect(order.indexOf(plus)).toBeLessThan(order.indexOf(pill));
-    expect(order.indexOf(pill)).toBeLessThan(order.indexOf(send));
+    expect(plus && send).toBeTruthy();
+    expect(order.indexOf(plus)).toBeLessThan(order.indexOf(send));
+    // in the box only + and Send: no pill
+    expect(inside(boxEl, "runs-on-pill")).toEqual([]);
+    expect(row.all().filter((n) => n.nodeName === "BUTTON")).toEqual([plus, send]);
+    // under the box: the @ hint, then the pills with its own
+    const foot = inside(composer, "composer-foot")[0]!;
+    const under = foot.all();
+    const hint = inside(foot, "composer-hint")[0]!;
+    const pills = inside(foot, "composer-pills")[0]!;
+    const pill = inside(pills, "runs-on-pill")[0]!;
+    expect(hint && pills && pill).toBeTruthy();
+    expect(under.indexOf(hint)).toBeLessThan(under.indexOf(pills));
+    expect(inside(composer, "runs-on-pill")).toEqual([pill]);
     // its pill is its own: what HT's Coordinator answers on
     expect(pill.getAttribute("data-who")).toBe("HT Coordinator");
     expect(inside(pill, "runs-on-pill-btn")[0]!.getAttribute("title")).toBe("What HT Coordinator answers on. A change applies from the next message");
     expect(text(inside(pill, "runs-on-pill-text")[0])).toBe("Opus 5.5 · Max");
-    // under the box only the @ hint
+    // the @ hint under the box, once
     expect(inside(composer, "composer-hint").map(text)).toEqual(["@ links a task, project, client or agent"]);
     // what stays the Chief chat's own: the Coordinators' pill and Waiting for you
     expect(container.all().filter((n) => n.getAttribute("data-who") === "Coordinators")).toEqual([]);
     expect(all("waiting-pill")).toEqual([]);
+  });
+
+  it("its pill reads Extra high for xhigh and Fable 5.2 for Fable, also in its first choice, Default (HT-97)", async () => {
+    api.threadLine = { cli: "claude_code", model: "claude-opus-5-5", effort: "xhigh" };
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    expect(text(one("runs-on-pill-text"))).toBe("Opus 5.5 · Extra high");
+    expect(one("runs-on-pill-btn").getAttribute("aria-label")).toBe("Claude Code, Opus 5.5 · Extra high");
+    // every Coordinator on Opus 5.5 at xhigh, and this one on Fable 5.2
+    api.threadLine = { cli: "claude_code", model: "claude-fable-5-2", effort: "high" };
+    api.coordsLine = { cli: "claude_code", model: "claude-opus-5-5", effort: "xhigh" };
+    await draw(<div />);
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    expect(text(one("runs-on-pill-text"))).toBe("Fable 5.2 · High");
+    await click(one("runs-on-pill-btn"));
+    expect(inside(one("rop-default"), "rop-name").map(text)).toEqual(["Default · Opus 5.5 · Extra high"]);
+    // its popover opens from the row under the box
+    expect(inside(one("composer-foot"), "runs-on-pop")).toHaveLength(1);
+    expect(inside(one("composer-box"), "runs-on-pop")).toEqual([]);
   });
 
   it("+ opens Add files and Link an item", async () => {

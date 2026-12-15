@@ -400,7 +400,7 @@ fn starts_on_default(input: &AgentInput) -> bool {
 }
 
 /// HT-44: a project's new Coordinator (`coordinator::ensure_in`), on `cli`, inside the write that links it to its project:
-/// made as `add_agent_in` makes an agent (its role puts it on no column), with its own memory folder.
+/// made as `add_agent_in` makes an agent (its role puts it on no column), sharing memory with no agent.
 pub(crate) fn add_coordinator_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput) -> Result<String> {
     let a = clean_agent_on(cli, input, None)?;
     insert_agent(w, actor, team_id, &a, input)
@@ -431,11 +431,9 @@ pub(crate) fn add_agent_in(w: &crate::db::Writer, actor: &str, team_id: &str, cl
 
 /// A team template's agent (`templates::import`), inside the import's write: made on `cli` as `add_agent_in` makes one,
 /// but on no column (the template puts it on its own), paused when `paused`, with `extra` as its tools (its
-/// `mcp_extra_json`; None: nothing on) and its own memory folder only when `own_folder` (an agent that is to share one gets
-/// none: the import sets that once all of the template's agents are there).
-#[allow(clippy::too_many_arguments)]
+/// `mcp_extra_json`; None: nothing on). HT-90: no memory folder of its own: Memory is the Chief's.
 pub(crate) fn add_template_agent_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput, paused: bool,
-                                    extra: Option<&str>, own_folder: bool) -> Result<String> {
+                                    extra: Option<&str>) -> Result<String> {
     let a = clean_agent_on(cli, input, None)?;
     let (id, now) = insert_agent_rows(w, actor, team_id, &a, input)?;
     let c = w.conn();
@@ -447,9 +445,6 @@ pub(crate) fn add_template_agent_in(w: &crate::db::Writer, actor: &str, team_id:
         w.update("actors", &id, serde_json::json!({"status": "paused"}))?;
     }
     agent_switches_in(w, &id, input, now)?;
-    if own_folder {
-        crate::memory::ensure_agent_notes_in(w, &id)?;
-    }
     Ok(id)
 }
 
@@ -461,9 +456,7 @@ fn insert_agent(w: &crate::db::Writer, actor: &str, team_id: &str, a: &CleanAgen
     if let Some(with) = input.shares_memory_with.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         crate::memory::set_shares_in(w, actor, &id, Some(with))?;
     }
-    // Its own memory folder, Agents/<name>/, with a Notes note, unless it shares one (the Chief's own Chief/Notes is
-    // made on first use).
-    crate::memory::ensure_agent_notes_in(w, &id)?;
+    // HT-90: no memory folder of its own: Memory is the Chief's.
     Ok(id)
 }
 
@@ -530,18 +523,12 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
                 return Err(Error::Invalid("Chat runs on Claude Code: turn Chat off for this agent, or keep it on a Claude Code CLI".into()));
             }
         }
-        let old_name: Option<String> = c.query_row("SELECT name FROM actors WHERE id=?1 AND kind='agent' AND deleted_at IS NULL", [actor_id], |r| r.get(0))
-            .optional()?;
         let n = c.execute(
             "UPDATE actors SET name=?2, title=?3, updated_at=?4, updated_by=?5, version=version+1 WHERE id=?1 AND kind='agent' AND deleted_at IS NULL",
             rusqlite::params![actor_id, a.name, a.title, now, actor],
         )?;
         if n == 0 {
             return Err(Error::NotFound(format!("agent {actor_id}")));
-        }
-        // Its memory folder follows its name (Agents/<old>/ to Agents/<new>/), and the links to its notes with it.
-        if let Some(old) = old_name.filter(|o| *o != a.name) {
-            crate::memory::rename_agent_folder(w, actor, actor_id, &old, &a.name)?;
         }
         if let Some(on) = input.use_memory {
             c.execute("UPDATE agent_configs SET use_memory = ?2 WHERE actor_id = ?1", rusqlite::params![actor_id, on as i64])?;
