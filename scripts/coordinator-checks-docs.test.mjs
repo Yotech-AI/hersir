@@ -29,6 +29,10 @@ Hersir looks at the boards every minute, in code: no model runs and nothing is s
 
 When a project has something new, Hersir wakes that project's Coordinator for a board check, in the Coordinator's own conversation. It waits until the project's board has been quiet for 2 minutes, and starts at most 10 minutes after the first change, so a burst of changes goes in one check. A project with nothing new gets no check.
 
+CI that still runs wakes no one. While the checks on a card's pull request in Review run, the pull request check follows them, and the card isn't offered for a merge. Once they have ended, passed, failed or cancelled, the card's activity says so, and the Coordinator gets one check that says how they ended and which check failed. A check's message starts with what changed since the Coordinator's last check, and says the rest of the board is as it was.
+
+When a project has open findings and its Coordinator has had no check for 2 hours, it gets one quiet safety check. Saying nothing is fine there.
+
 The Coordinator gets its agents going again (Continue or Run), and asks you what it can't decide, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). A check posts in your chat with the Chief only when it did something or something waits for you. What it asks you waits at the end of the chat too, with its project ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
 
 A merge that GitHub refuses puts the card on hold, with GitHub's words: a merge conflict, or blocked for another refusal, like a branch rule. The hold comes off when the pull request is merged after all.
@@ -70,6 +74,16 @@ describe("chief.md: the Coordinators check the boards and take the agents' quest
     const code = read("crates/gizai-core/src/board.rs");
     expect(code).toContain("pub const QUIET_MS: i64 = 2 * 60_000;");
     expect(code).toContain("pub const LATEST_MS: i64 = 10 * 60_000;");
+  });
+
+  it("HT-110: its numbers and words are the code's: CI running wakes no one, a safety check after 2 hours", () => {
+    const code = read("crates/gizai-core/src/board.rs");
+    expect(code).toContain("pub const SAFETY_CHECK_MS: i64 = 2 * 60 * 60_000;");
+    expect(code).toContain("if ci.is_some_and(|ci| ci.running) {");
+    const board = read("src-tauri/src/board.rs");
+    expect(board).toContain("Everything else on the board is as it was at your last check: you don't need to read the whole board again.");
+    expect(board).toContain("When nothing needs doing, say so in one short sentence");
+    expect(read("src-tauri/src/tools/merge.rs")).not.toContain("board::unsee");
   });
 
   it("Agents ask the Chief first, word for word, with the texts the screen and the hold use", () => {
