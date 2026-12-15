@@ -503,7 +503,8 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
         ("add_to_batch", json!({"batch": "Website", "task": "KADE-1"})),
         ("remove_from_batch", json!({"task": "KADE-1"})),
     ];
-    assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), tools::NOT_AFTER_OUTSIDE, "every tool in the list");
+    // HT-113: set_team_rules, last in the list, in a test of its own (`ht113_set_team_rules_after_an_outside_tool_waits_…`)
+    assert_eq!(calls.iter().map(|(n, _)| *n).chain(["set_team_rules"]).collect::<Vec<_>>(), tools::NOT_AFTER_OUTSIDE, "every tool in the list");
     let mut ids = vec![];
     for (name, args) in &calls {
         ids.push(t.keep(&th(name), name, args.clone()).await);
@@ -631,6 +632,38 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     assert!(gizai_core::comments::list(&t.st.db, &task_id).unwrap().is_empty());
     assert!(t.waiting(&thread).is_empty() && t.inbox_item(&thread).is_none());
     assert!(t.waiting(&coordinator).is_empty() && t.inbox_item(&coordinator).is_none());
+}
+
+/// HT-113: set_team_rules after a tool from outside Hersir in the Chief's answer waits for your Approve, with the team and the
+/// new text against the old line by line; Approve saves it. Over 3,000 characters it waits with the reason, and approving fails
+/// and saves nothing.
+#[tokio::test]
+async fn ht113_set_team_rules_after_an_outside_tool_waits_with_its_diff_and_approve_saves_it() {
+    let t = setup();
+    let team = team::list(&t.st.db).unwrap()[0].clone();
+    gizai_core::team_rules::set(&t.st.db, &t.st.you_id, &team.id, "1. Old rule.").unwrap();
+    let text = |_: ()| gizai_core::team_rules::get(&t.st.db, &team.id).unwrap().text;
+    let thread = t.marked("Look up our working rules in Otus and put them in the team rules");
+    let id = t.keep(&thread, "set_team_rules", json!({"text": "1. Old rule.\n2. Otus says: Fridays."})).await;
+    assert_eq!(text(()), "1. Old rule.", "not run yet");
+    let v = t.view(&thread, &id);
+    assert_eq!(v["preview"]["line"], format!("Change the team rules of {}", team.name));
+    assert_eq!(field(&fields(&v), "Team").2, team.name);
+    assert_eq!(v["preview"]["text"], "1. Old rule.\n2. Otus says: Fridays.");
+    assert!(v["preview"]["diff"].as_array().is_some_and(|d| !d.is_empty()), "{v}");
+    assert!(v["preview"]["warning"].is_null(), "{v}");
+    let a = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!(a.status, "approved", "{a:?}");
+    assert_eq!(text(()), "1. Old rule.\n2. Otus says: Fridays.");
+
+    // over the limit: kept with the reason; approving fails and nothing is saved
+    let id = t.keep(&thread, "set_team_rules", json!({"text": "x".repeat(3_214)})).await;
+    let v = t.view(&thread, &id);
+    assert_eq!(v["preview"]["warning"],
+               "Team rules are at most 3,000 characters, and this text has 3,214: make it shorter. Approving fails and nothing is saved.");
+    let a = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!(a.status, "failed", "{a:?}");
+    assert_eq!(text(()), "1. Old rule.\n2. Otus says: Fridays.");
 }
 
 #[tokio::test]

@@ -54,6 +54,7 @@ vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: stub("Bit
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => <i>the CLI list</i> }));
 // HT-22: Settings → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
 vi.mock("../components/DefaultsSettings", () => ({ DefaultsSettings: stub("Defaults") }));
+vi.mock("../components/TeamRulesSettings", () => ({ TeamRulesSettings: stub("Team rules") }));
 // GA-340: Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it. HT-20: it is on General, as the MCP
 // servers tab is gone
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => <i>the Claude Desktop section</i> }));
@@ -117,8 +118,9 @@ function findAll(node: ReactNode, pred: (p: Record<string, unknown>) => boolean,
 // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
 /** Coding CLIs' first line, the card's words (HT-32). */
 const CLIS = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
-const LABELS = ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"];
-const KEYS = ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"];
+// HT-113: Team, with the team rules, after Runs
+const LABELS = ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "Team", "GitHub and Bitbucket", "Hersir Cloud"];
+const KEYS = ["general", "appearance", "notifications", "clis", "defaults", "runs", "team", "github", "cloud"];
 /** Each panel's label, whether it is hidden, and its HTML. */
 function panels(html: string) {
   const starts = [...html.matchAll(/<div role="tabpanel" class="form settings-panel"( hidden="")? aria-label="([^"]+)">/g)];
@@ -276,7 +278,7 @@ describe("what each tab has", () => {
   });
   it("every section is on exactly one tab", () => {
     const all = sections(html);
-    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
+    expect(all).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups", "Font", "Text size", "Theme and density", "Background", "Notifications", "Coding CLIs", "Defaults", "Runs", "Team rules", "GitHub", "Bitbucket", "Hersir Cloud", "Use from other devices"]);
   });
 });
 
@@ -725,7 +727,7 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
   it("Save settings is off on a read-only tab, on for Appearance and Notifications; on this computer nothing is locked", async () => {
     await onPc();
     const save = (tab: string) => /<div class="actions"><button class="btn primary"( disabled="")?>Save settings<\/button>/.exec(render(tab))?.[1] === undefined;
-    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["clis", false], ["defaults", false], ["runs", false], ["github", false], ["cloud", false]]);
+    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["clis", false], ["defaults", false], ["runs", false], ["team", false], ["github", false], ["cloud", false]]);
     hostsStore.resetHosts();
     const html = render();
     expect(html).not.toContain("host-lock");

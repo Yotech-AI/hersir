@@ -126,11 +126,12 @@ describe("chat archive (GA-46)", () => {
 
 describe("Settings tabs (GA-42)", () => {
   it("opens a tab from #/settings/<tab>, for each of the eight tabs (GA-360 added Hersir Cloud, #/settings/cloud; HT-20 took MCP servers out; HT-32 split Agents and runs in three)", () => {
-    for (const tab of ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"])
+    for (const tab of ["general", "appearance", "notifications", "clis", "defaults", "runs", "team", "github", "cloud"])
       expect(parseHash(`#/settings/${tab}`)).toEqual({ page: "settings", id: tab });
   });
   it("lists the tabs in the order Settings shows them", () => {
-    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"]);
+    // HT-113: Team, with the team rules, after Runs
+    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "clis", "defaults", "runs", "team", "github", "cloud"]);
   });
   it("opens Runs for #/settings/agents, Agents and runs' old address (HT-32), and only that old address moves", () => {
     expect(parseHash("#/settings/agents")).toEqual({ page: "settings", id: "runs" });

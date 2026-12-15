@@ -76,6 +76,7 @@ pub(crate) fn preview(st: &crate::AppState, actor: &str, thread: &str, tool: &st
         "update_task" => update_task(&cx, &a),
         "update_project" => update_project(&cx, &a),
         "create_project" => create_project(&cx, &a),
+        super::SET_TEAM_RULES => set_team_rules(&cx, &a),
         // HT-111: a Coordinator's feature batches
         "create_batch" => create_batch(&cx, &a),
         "add_to_batch" => add_to_batch(&cx, &a),
@@ -130,6 +131,16 @@ pub(crate) fn note_key(st: &crate::AppState, actor: &str, thread: &str, tool: &s
             path_now(p.strip_suffix(".md").unwrap_or(p)).to_lowercase()
         }
     })
+}
+
+/// HT-113: set_team_rules: the team, and its new text against what it is now, line by line.
+fn set_team_rules(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let team = resolve::team_arg(cx, a)?;
+    let text = gizai_core::team_rules::tidy(&a.text("text").ok_or("missing \"text\"")?);
+    let current = gizai_core::team_rules::get(cx.db(), &team.id).map_err(err)?.text;
+    let warning = gizai_core::team_rules::too_long(&text).map(|why| format!("{why} Approving fails and nothing is saved."));
+    let line = if text.is_empty() { format!("Empty the team rules of {}", team.name) } else { format!("Change the team rules of {}", team.name) };
+    Ok(Preview { line, fields: vec![field("Team", team.name.clone())], diff: Some(line_diff(&current, &text)), text: Some(text), warning })
 }
 
 fn memory_write(cx: &Cx, a: &Args) -> Result<Preview, String> {

@@ -129,7 +129,8 @@ describe("before a page is drawn: the groups and their items", () => {
     expect(new Set(all.map((e) => e.key)).size).toBe(all.length);
   });
 
-  it("doesn't find Team, which stays a page", () => {
-    expect(bare("team")).toEqual([]);
+  // HT-113: the Team page stays a page; "team" finds Settings › Team, the team rules' tab, and nothing else
+  it("finds Settings › Team (the team rules), not the Team page", () => {
+    expect(bare("team")).toEqual([["Team", "Settings"]]);
   });
 });

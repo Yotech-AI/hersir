@@ -20,7 +20,7 @@ fn column(db: &Db, th: &str) -> Option<String> {
 
 fn state(told_memory: Option<&str>, told_agents_md: Option<&str>) -> SessionState {
     SessionState { at: Some(1), context_tokens: Some(2), window: Some(3), told_day: Some("2026-12-15".into()),
-                   told_memory: told_memory.map(String::from), told_agents_md: told_agents_md.map(String::from) }
+                   told_memory: told_memory.map(String::from), told_agents_md: told_agents_md.map(String::from), told_team_rules: None }
 }
 
 #[test]

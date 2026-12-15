@@ -286,8 +286,9 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
     let memory = |n: &String| tools::MEMORY_TOOLS.contains(&n.as_str());
     let reads: Vec<String> = tools::catalog().into_iter().filter(|d| d.read_only).map(|d| d.name).filter(|n| !memory(n)).collect();
     // HT-45: a board check isn't the Chief's chat turn, so it isn't offered hand_to_coordinator; the chat's token is
-    let check: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && !memory(n)).cloned().collect();
-    assert!(catalog.contains(&tools::HAND_TO_COORDINATOR.to_string()) && check.len() + 1 + tools::MEMORY_TOOLS.len() == catalog.len());
+    // HT-113: nor set_team_rules, which is the Chief's own turns'
+    let check: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && *n != "set_team_rules" && !memory(n)).cloned().collect();
+    assert!(catalog.contains(&tools::HAND_TO_COORDINATOR.to_string()) && check.len() + 2 + tools::MEMORY_TOOLS.len() == catalog.len());
     // HT-46: the Chief's chat turn is offered only its own tools, in the catalog's order
     let chiefs: Vec<String> = catalog.iter().filter(|n| tools::CHIEF_TOOLS.contains(&n.as_str())).cloned().collect();
     assert_eq!(chiefs.len(), tools::CHIEF_TOOLS.len());

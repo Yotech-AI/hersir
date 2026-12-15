@@ -935,6 +935,18 @@ pub(crate) fn save_label(cx: &Cx, a: &Args) -> Result<Value, String> {
               "labels": labels, "link": {"page": "team", "id": resolve::team_of(cx, None)?.id, "label": "Labels"}}))
 }
 
+/// HT-113: set_team_rules: the Chief changes a team's rules (`gizai_core::team_rules`), the one short text every Coordinator of
+/// the team and the Chief get with each turn, board check and look at a question. The whole text takes the place of what was
+/// there; empty takes them away; over 3,000 characters it is refused with the reason and nothing changes.
+pub(crate) fn set_team_rules(cx: &Cx, a: &Args) -> Result<Value, String> {
+    let team = resolve::team_arg(cx, a)?;
+    let text = a.text("text").ok_or("missing \"text\": the whole text of the team rules (empty takes them away)")?;
+    let saved = gizai_core::team_rules::set(cx.db(), cx.actor, &team.id, &text).map_err(err)?;
+    cx.changed("settings");
+    Ok(json!({"ok": true, "done": if saved.text.is_empty() { "team rules emptied" } else { "team rules saved" }, "team": saved.team_name,
+              "chars": saved.chars, "max": saved.max, "link": {"page": "settings", "id": "team", "label": "Settings → Team"}}))
+}
+
 /// A board check never starts more runs than the agent's free slots allow ("Runs at once" is checked by every start).
 fn check_free_slot(cx: &Cx, agent_id: Option<&str>) -> Result<(), String> {
     let Some(agent_id) = agent_id.filter(|_| cx.check.is_some()) else { return Ok(()) };
