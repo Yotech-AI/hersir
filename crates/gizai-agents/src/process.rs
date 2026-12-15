@@ -173,12 +173,12 @@ impl Answers {
         self.said.lock().map(|s| s.taken.clone()).unwrap_or_default()
     }
 
-    /// HT-63: the CLI echoed a user line (`StreamEvent::replayed`): the line written with that uuid, else (an echo without one)
-    /// the first with that text, is taken in. The prompt's own echo matches none.
+    /// HT-63: the CLI echoed a user line (`StreamEvent::replayed`): the line written with that uuid, else (an echo without it, or
+    /// with a uuid of the CLI's own) the first with that text, is taken in. The prompt's own echo matches none.
     fn echoed(&self, uuid: Option<&str>, text: &str) {
         let Ok(mut s) = self.said.lock() else { return };
         let at = uuid.and_then(|u| s.waiting.iter().position(|(id, _)| id == u))
-            .or_else(|| if uuid.is_none() { s.waiting.iter().position(|(_, t)| t == text) } else { None });
+            .or_else(|| s.waiting.iter().position(|(_, t)| t == text));
         if let Some(i) = at {
             let (id, _) = s.waiting.remove(i);
             s.taken.push(id);
