@@ -471,6 +471,11 @@ async fn an_update_and_a_card_preparation_of_the_same_project_wait_for_each_othe
 async fn update_checkout_updates_the_linked_folder_whatever_the_chiefs_saved_folders_say() {
     // HT-49: the Chief has no folders of Hersir's own any more, so a list saved before, with the linked folder set to read,
     // no longer stops update_checkout (lead_may_update answers Ok). Before, GA-47 refused it here.
+    // HT-92: its description names the refusals that are left, and the Chief's folders no more
+    let about = tools::catalog().into_iter().find(|d| d.name == "update_checkout").expect("update_checkout is in the catalog").description;
+    assert!(about.contains("with uncommitted changes unless stash is true, a merge or rebase in progress, a local main with its own commits, \
+                            or another branch unless switch is true. Answers at once"), "{about}");
+    assert!(!about.contains("Chief's folders") && !about.contains("set to read"), "{about}");
     let tmp = real_tempdir();
     let st = gizai_lib::test_state(tmp.path());
     let lead = lead(&st);
