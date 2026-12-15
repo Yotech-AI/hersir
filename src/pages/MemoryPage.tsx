@@ -12,7 +12,7 @@ import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, us
 import {
   Brain, ChevronDown, ChevronRight, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Hash, PanelRight, Pencil, Search, Waypoints, X,
 } from "lucide-react";
-import { getTeam, listTasks, memoryCreate, memoryMove, memoryNotes, memoryRecent, memorySearch } from "../api";
+import { getTeam, listTasks, memoryCreate, memoryMove, memoryNotes, memoryRecent, memorySearch, memorySize } from "../api";
 import { go, href, type Route } from "../router";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
@@ -28,7 +28,7 @@ import {
 import { NotePane } from "../components/memory/NotePane";
 import { NoteView, type NoteLinks } from "../components/memory/NoteView";
 import { Drawer } from "../components/Drawer";
-import type { MemoryChange, MemoryHit, MemoryNote } from "../types";
+import type { MemoryChange, MemoryHit, MemoryNote, MemorySize } from "../types";
 
 const OPEN_KEY = "gizai.memory.open";
 const FOLDERS_KEY = "gizai.memory.folders";
@@ -45,6 +45,8 @@ type NewNote = { title?: string; folder?: string; type?: NoteType };
 type Hover = { link: WikiLink; from: MemoryNote | null; at: DOMRect };
 /** HT-90: the page shows every note, the graphs too. */
 const everyNote = () => true;
+/** HT-90: how full Memory is, like "1,423 of 10,000 characters" (`memory_size`: the Chief's notes outside its archive). */
+const sizeText = (s: MemorySize) => `${s.chars.toLocaleString("en-US")} of ${s.limit.toLocaleString("en-US")} characters`;
 
 export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
   const [teamId] = useCurrentTeam();
@@ -449,6 +451,7 @@ type Who = "all" | "agents" | "you";
 
 function RecentChanges({ youId, onOpen }: { youId: string; onOpen: (n: MemoryNote) => void }) {
   const recent = useData(() => memoryRecent(60));
+  const size = useData(() => memorySize());
   const [who, setWho] = useState<Who>("all");
   const list = (recent.data ?? [])
     .filter((c) => who === "all" || (who === "agents" ? c.authorKind === "agent" : c.authorId === youId)).slice(0, 30);
@@ -463,7 +466,7 @@ function RecentChanges({ youId, onOpen }: { youId: string; onOpen: (n: MemoryNot
           ))}
         </div>
       </div>
-      <p className="faint">Who wrote each note last, and when: review what the Chief adds here.</p>
+      <p className="faint">Who wrote each note last, and when: review what the Chief adds here.{size.data ? ` Memory holds ${sizeText(size.data)}.` : ""}</p>
       {recent.error && <div className="error-banner">{recent.error}</div>}
       {recent.data && list.length === 0 && <p className="faint">{who === "agents" ? "No agent wrote a note here yet." : who === "you" ? "You haven't written a note here yet." : "Nothing changed yet."}</p>}
       <div className="mem-recent-list">
@@ -499,6 +502,7 @@ function NewNoteDrawer({ notes, start, onClose, onCreate }: {
   notes: MemoryNote[]; start: NewNote; onClose: () => void; onCreate: (path: string, body: string) => Promise<void>;
 }) {
   const [type, setType] = useState<NoteType>(start.type ?? "note");
+  const size = useData(() => memorySize());
   const [title, setTitle] = useState(start.title ?? "");
   const choices = folderChoices(notes, start.folder && isNoteFolder(start.folder) ? [start.folder] : []);
   const typeFolder = (t: NoteType) => { const f = TYPE_FOLDER[t]; return f && choices.includes(f) ? f : null; };
@@ -539,7 +543,7 @@ function NewNoteDrawer({ notes, start, onClose, onCreate }: {
           <select id="mem-folder" className="select" value={folder} onChange={(e) => { setFolder(e.target.value); setPicked(true); }}>
             {choices.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
-          <span className="hint">{`Notes go in ${LEAD}/, at most 10,000 characters in all; ${ARCHIVE}/ is read only.`}</span>
+          <span className="hint">{`Notes go in ${LEAD}/, at most 10,000 characters in all${size.data ? ` (${sizeText(size.data)} now)` : ""}; ${ARCHIVE}/ is read only.`}</span>
         </div>
       </div>
       <div className="field wide mem-template">
