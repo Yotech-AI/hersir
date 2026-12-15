@@ -24,17 +24,12 @@ export const KIND_LABEL: Record<CliKind, string> = {
 };
 export const KINDS: CliKind[] = ["claude_code", "codex", "other"];
 
-/** What each kind of CLI does with the agent's folders (agent form → Folders); the backend's `cli::task_exec`. */
-export const FOLDERS_NOTE: Record<CliKind, string> = {
+/** What each kind of CLI does with the agent's folders (agent form → Folders); the backend's `cli::task_exec`. HT-100: for
+ *  the kinds Hersir starts; the others' own cards say what each does with folders. */
+export const FOLDERS_NOTE: Record<Extract<CliKind, "claude_code" | "codex" | "other">, string> = {
   claude_code: "Claude Code may use each folder with its file tools, and can't edit or write files in a read folder.",
   codex: "Codex reads every folder anyway; it may write a read and change folder in its workspace-write sandbox, which covers its commands too.",
   other: "This CLI can't limit folders: Hersir passes it none of them.",
-  // HT-100: kinds Hersir can't start yet; their own cards say what each does with folders
-  opencode: "This CLI can't limit folders: Hersir passes it none of them.",
-  grok: "This CLI can't limit folders: Hersir passes it none of them.",
-  muse: "This CLI can't limit folders: Hersir passes it none of them.",
-  antigravity: "This CLI can't limit folders: Hersir passes it none of them.",
-  acp: "This CLI can't limit folders: Hersir passes it none of them.",
 };
 
 /** Effort levels per kind, lowest first; none for Other (HT-100: nor, yet, for the kinds Hersir can't start). */
