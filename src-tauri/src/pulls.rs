@@ -524,7 +524,9 @@ pub async fn open_after_qa(st: &AppState, task_id: &str, summary: &str) -> Optio
             }
             (st.notify)(Note::RowsChanged("tasks"));
             // HT-110: how its checks stand, at once, so its Coordinator isn't woken to merge while they run
-            check_soon(st, task_id);
+            if gizai_core::board::may_merge_cards(&st.db).is_ok_and(|cards| cards.contains(task_id)) {
+                check_soon(st, task_id);
+            }
             Some(info)
         }
         Err(why) => {
