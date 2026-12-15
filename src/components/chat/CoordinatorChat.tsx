@@ -5,10 +5,11 @@
 //   Chief:"), your messages, its answers with their tool rows and blocks; while it works, what it writes and under it the
 //   line the Chief's answer has (HT-61): what it does and for how long ("Thinking · 12 s").
 // - A text box: what you write goes to that Coordinator directly (messageCoordinator), and its answer stays in this thread,
-//   not in the main chat (HT-45). HT-71: the Chief chat's text box (Composer): + for files or a link, the @ hint under it,
-//   Send and Stop in its bottom row, no scroll bar, its own draft by its thread's id (HT-85: the side panel's tab and the
+//   not in the main chat (HT-45). HT-71: the Chief chat's text box (Composer): + for files or a link, Send and Stop in its
+//   bottom row, the @ hint under it, no scroll bar, its own draft by its thread's id (HT-85: the side panel's tab and the
 //   project's Coordinator tab show the same thread, so they share it), and the pill with what this Coordinator runs on
-//   (setCoordinatorRunsOn; its first choice, Default, puts it back on the coordinators line). While it works, your
+//   (setCoordinatorRunsOn; its first choice, Default, puts it back on the coordinators line), under the box on the right
+//   (HT-97). While it works, your
 //   message goes into its answer, as in the Chief chat (HT-63); what it can't take waits in the queue (ChatQueue).
 // - Stop, while it works: it stops its turn (stopChat on its thread).
 // - HT-71: the Chief chat's view: a line with the day starts each day, it follows what comes in (HT-60: your scroll up stops
@@ -112,8 +113,9 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // HT-71: the pill left of Send: what this Coordinator's next turn runs on (its conversation's line; before its first
-  // message, the coordinators line). A pick gives it its own line; Default puts it back on the coordinators line.
+  // HT-71: the pill under the text box, on the right (HT-97): what this Coordinator's next turn runs on (its
+  // conversation's line; before its first message, the coordinators line). A pick gives it its own line; Default puts it
+  // back on the coordinators line.
   const [clis, setClis] = useState<ChatCli[] | null>(null);
   useEffect(() => { let alive = true; chatClis().then((x) => alive && setClis(x)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
   const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });

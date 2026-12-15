@@ -1,7 +1,7 @@
-// HT-23 (Figma frames 16 to 19): a pill per project named with @ in the chat's text box, in the box's bottom row after +:
-// HT-65's RunsOnPill with the project's name as who ("website · C Opus 5.5 · High"), showing what its agents run on (the
-// project's own line, else the agents' line of Settings → Defaults). Its popover is HT-65's, with a first choice "Back to
-// the project's default". A pick holds for this message only (the Composer keeps it until it is sent, and forgets it once
+// HT-23 (Figma frames 16 to 19): a pill per project named with @ in the chat's text box, first of the pills under the box
+// (HT-97, before the Coordinators' and the box's own): HT-65's RunsOnPill with the project's name as who ("website · C
+// Opus 5.5 · High"), showing what its agents run on (the project's own line, else the agents' line of Settings →
+// Defaults). Its popover is HT-65's, with a first choice "Back to the project's default". A pick holds for this message only (the Composer keeps it until it is sent, and forgets it once
 // the project is no longer named): the pill is then in the accent colour and ends with "this request".
 import { chatClis, listProjects, runsOnDefaults } from "../../api";
 import { useEffect, useState } from "react";
@@ -41,7 +41,7 @@ export function ProjectPills({ keys, picks, onPick }: {
         const pick = picks[key];
         const changed = !!pick && !sameLine(pick, base);
         return (
-          <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} side="left" changed={changed} title={projectPillTitle(p.name)}
+          <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} changed={changed} title={projectPillTitle(p.name)}
             onPick={async (r) => onPick(key, sameLine(r, base) ? null : r)}
             byDefault={{ line: base, on: !changed, label: BACK_TO_DEFAULT, title: BACK_TO_DEFAULT_TITLE, pick: async () => onPick(key, null) }} />
         );

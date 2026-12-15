@@ -880,13 +880,11 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
-/* HT-23: the pills of the projects named with @ sit after +; what comes after them goes to the right as before */
-.composer-tall > .composer-actions > .pop-wrap + .composer-picks { margin-left: 0; }
-.composer-tall > .composer-actions > .composer-picks + * { margin-left: auto; }
+/* The quiet row under the box, 28px high and 6px under the box: the @ hint on the left and (HT-97) the pills on the right,
+   the projects' (HT-23), the Coordinators' (HT-59) and the box's own (HT-65). The pills' popovers open from this row. */
+.composer-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
+.composer-pills { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .composer-picks { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
-.pop.runs-on-pop:not(.right) { left: 0; }
-/* The quiet row under the box: HT-65, only the @ hint, 28px high and 6px under the box. */
-.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
 /* Files dropped on the Chat page go to the message */
 .chat-main { position: relative; }
@@ -945,25 +943,36 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .item-picker .opt .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-picker .opt .faint { flex: 0 1 auto; max-width: 45%; }
 .item-picker .pop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off */
-.composer-hint { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
-.composer-hint > span { display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; }
-/* HT-65: the pill left of Send: the CLI's letter, the model and effort, a caret; a box only on hover or while open. */
-.runs-on-pill { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; }
-.composer-input .btn.runs-on-pill-btn { gap: 6px; min-width: 0; height: 32px; padding: 0 8px 0 7px; border-radius: var(--radius-pill); color: var(--text-2); font-size: 13px; font-weight: 400; }
-.composer-input .btn.runs-on-pill-btn:hover, .composer-input .btn.runs-on-pill-btn.on { background: var(--hover); color: var(--text); }
-.runs-on-pill-btn .runs-on-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off.
+   HT-97: the hint gives way to the pills first. It only takes the room they leave (flex 1, from 0), cut with an ellipsis;
+   with less than 80px left it wraps after the empty first item (::before) onto that second line, so it hides whole. */
+.composer-hint { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
+.composer-hint::before { content: ""; flex: none; width: 0; height: 20px; }
+.composer-hint > span { display: block; flex: 1 1 80px; min-width: 0; height: 20px; overflow: hidden; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.composer-hint .kbd { vertical-align: top; margin-top: 1px; }
+/* HT-65: the pill with the CLI's letter, the model and effort, a caret; a box only on hover or while open. HT-97: under
+   the box, as small as the @ hint: 12px words in the hint's colour, a smaller letter and caret, 24px high; on hover or
+   while open the hover box and the text colour. Its words give way before the name before it (a project's, or
+   "Coordinators"); the button cuts off what still doesn't fit, so pills never overlap. */
+.runs-on-pill { position: static; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.composer-pills .btn.runs-on-pill-btn { gap: 4px; min-width: 0; height: 24px; padding: 0 6px; overflow: hidden; border-radius: var(--radius-pill); color: var(--text-3); font-size: 12px; font-weight: 400; }
+.composer-pills .btn.runs-on-pill-btn:hover, .composer-pills .btn.runs-on-pill-btn.on { background: var(--hover); color: var(--text); }
+.runs-on-pill-btn .runs-on-pill-text { flex: 0 1000 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
+.composer-pills .runs-on-pill-btn > .icon { width: 12px; height: 12px; }
 .runs-on-pill-btn > .sb-cli { flex: none; }
+.composer-pills .runs-on-pill-btn > .sb-cli { width: 14px; height: 14px; font-size: 9px; color: inherit; }
 /* HT-23: a project's pill picked for this request only: the line in the accent colour, then "this request" */
 .runs-on-pill.changed .runs-on-pill-text { color: var(--accent); }
 .runs-on-pill-once { flex: none; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: 11px; white-space: nowrap; }
-/* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first */
-.runs-on-pill-btn > .runs-on-pill-who { flex: none; white-space: nowrap; }
-/* Its popover opens upward over the chat, on the pill's right edge: the CLIs on a rail on the left, the models in the
-   middle, Reasoning on the right. */
+/* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first, then these (HT-97) */
+.runs-on-pill-btn > .runs-on-pill-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Its popover opens upward over the chat: the CLIs on a rail on the left, the models in the middle, Reasoning on the
+   right. HT-97: every pill's opens from the row under the box, on its right edge and at most as wide as the row, so
+   neither the window's right edge nor the narrow side panel cuts it off. */
 .pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
   padding: 0; overflow: hidden; cursor: default; }
+.composer-foot .pop.runs-on-pop { right: 0; width: min(540px, 100%); }
 /* HT-71: a Coordinator's pill: "Default · <the coordinators line>" above the rail, the models and Reasoning */
 .rop-default { grid-column: 1 / -1; padding: 6px; border-bottom: 1px solid var(--line); }
 .rop-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-right: 1px solid var(--line); }
