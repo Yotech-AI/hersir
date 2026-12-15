@@ -18,7 +18,6 @@ const status = (c: Cli, path: string | null = c.command): CliStatus => ({ ...c, 
 const CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), "/home/me/.local/bin/claude");
 const NO_CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), null);
 const CODEX = cli("", "Codex", "codex", "/bin/codex");
-const GEMINI = cli("", "Gemini", "gemini", "/bin/gemini");
 const CRUSH = cli("", "Crush", "other", "/bin/crush");
 
 const NOW = Date.UTC(2026, 10, 23, 12);
@@ -31,7 +30,7 @@ const repo = (name: string, url: string | null, daysAgo: number | null, extra: P
 describe("the coding CLIs found", () => {
   it("Claude Code first and built in, then the ones found in KNOWN's order; a listed CLI not found is left out", () => {
     const listedCodex = status(cli("c1", "Codex", "codex", "/bin/codex"));
-    const listedGone = status(cli("c2", "Gemini", "gemini", "gemini"), null);
+    const listedGone = status(cli("c2", "Aider", "other", "aider"), null);
     const rows = cliRows([CLAUDE, listedGone, listedCodex], [CRUSH, cli("", "OpenCode", "other", "/bin/opencode")]);
     expect(rows.map((r) => [r.cli.name, r.builtIn])).toEqual([["Claude Code", true], ["Codex", false], ["OpenCode", false], ["Crush", false]]);
   });
@@ -50,7 +49,7 @@ describe("the coding CLIs found", () => {
 
   it("the ones found are added to what Settings → Coding CLIs lists, and nothing is saved when none is new", () => {
     const openCode = cli("c1", "OpenCode", "other", "/bin/opencode");
-    expect(clisToSave([CLAUDE, status(openCode)], [CODEX, GEMINI])).toEqual([openCode, CODEX, GEMINI]);
+    expect(clisToSave([CLAUDE, status(openCode)], [CODEX, CRUSH])).toEqual([openCode, CODEX, CRUSH]);
     expect(clisToSave([CLAUDE], [])).toBeNull();
     expect(clisToSave([CLAUDE, status(cli("c9", "codex", "codex", "/bin/codex"))], [CODEX])).toBeNull();
   });
@@ -68,7 +67,7 @@ describe("the coding CLIs found", () => {
   it("the agents get Claude Code when it is found, else the first one found, once it is saved", () => {
     const saved = (c: Cli) => status({ ...c, id: `cli-${c.name}` });
     expect(agentsCli(cliRows([CLAUDE, saved(CODEX)], []))).toBe("claude_code");
-    expect(agentsCli(cliRows([NO_CLAUDE, saved(GEMINI), saved(CODEX)], []))).toBe("cli-Codex");
+    expect(agentsCli(cliRows([NO_CLAUDE, saved(CRUSH), saved(CODEX)], []))).toBe("cli-Codex");
     expect(agentsCli(cliRows([NO_CLAUDE], [CODEX]))).toBeNull();
     expect(agentsCli([])).toBeNull();
   });

@@ -102,9 +102,9 @@ export function sourceNote(c: CliLimits): string {
   return cantRead(c);
 }
 
-/** A block whose limits Gizai can't read (Gemini, Other). */
+/** A block whose limits Gizai can't read (Other). */
 export function cantRead(c: CliLimits): string {
-  return c.kind === "gemini" ? "Hersir can't read Gemini's limits yet." : `Hersir can't read the limits of ${c.name} yet: it reads Claude Code's and Codex's.`;
+  return `Hersir can't read the limits of ${c.name} yet: it reads Claude Code's and Codex's.`;
 }
 
 /** Whether any limit of a block has a reading. */

@@ -11,7 +11,6 @@ describe("the CLI tools' helpers", () => {
       screenshots: true };
     expect(fitCliTools(all, "claude_code")).toEqual(all);
     expect(fitCliTools(all, "codex")).toEqual({ ...all, webFetch: false, fetchDomains: [], builtin: [], slashCommands: false });
-    expect(fitCliTools(all, "gemini")).toEqual({ ...all, webSearch: false, fetchDomains: [], builtin: [], slashCommands: false });
     // Take screenshots (GA-182) is kept
     expect(fitCliTools(all, "other")).toEqual({ ...NO_CLI_TOOLS, screenshots: true });
     expect(NO_CLI_TOOLS).toEqual({ webSearch: false, webFetch: false, fetchDomains: [], insecureCerts: false, builtin: [], slashCommands: false,
@@ -60,7 +59,7 @@ describe("the Chief's Auto for tools from outside Hersir (GA-418)", () => {
     expect(sameCliTools({ ...web, outsideAuto: true }, { ...web, outsideAuto: true })).toBe(true);
     expect(cliToolsToSave({ ...web, outsideAuto: true }, web)).toMatchObject({ outsideAuto: true });
     // a move to another CLI keeps it: it is no tool of the CLI's
-    for (const kind of ["claude_code", "codex", "gemini", "other"] as const) {
+    for (const kind of ["claude_code", "codex", "other"] as const) {
       expect(fitCliTools({ ...web, outsideAuto: true }, kind).outsideAuto, kind).toBe(true);
       expect(fitCliTools(web, kind).outsideAuto, kind).toBeFalsy();
     }

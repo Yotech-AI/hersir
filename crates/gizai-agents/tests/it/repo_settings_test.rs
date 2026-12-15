@@ -1,6 +1,5 @@
 // GA-263: a repository's own settings start nothing. Hersir's own git runs none of a repository's hooks and no fsmonitor
-// program, and changes no setting there; a Codex run may write only what a commit writes in the git folder; every
-// Gemini run goes without extensions and other MCP servers, and a worktree with a .gemini is found.
+// program, and changes no setting there; a Codex run may write only what a commit writes in the git folder.
 use gizai_agents::cli::{self, CliSpec, Kind, RunFolder, TaskRun};
 use gizai_agents::worktree;
 use std::path::{Path, PathBuf};
@@ -304,67 +303,4 @@ fn a_codex_runs_writable_roots_are_what_a_commit_writes_its_change_folders_and_t
         assert!(!roots.contains(&format!("\"{}\"", never.display())), "{} is writable: {roots}", never.display());
     }
     assert!(!roots.contains("/home/u/docs"), "a read folder stays read only: {roots}");
-}
-
-// ---- Gemini ----
-
-fn gemini(run: TaskRun) -> Vec<String> {
-    let spec = CliSpec { kind: Kind::Gemini, bin: "/bin/fake".into(), env: vec![], args: String::new() };
-    cli::task_exec(&spec, &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), ..run }).args
-}
-
-/// The value after the flag `flag`.
-fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str)
-}
-
-#[test]
-fn every_gemini_run_goes_without_extensions_and_with_only_its_own_mcp_servers() {
-    let a = gemini(TaskRun { mcp_servers: vec!["otus".into(), "figma".into()], ..Default::default() });
-    assert_eq!(after(&a, "--extensions"), Some("none"), "{a:?}");
-    assert_eq!(after(&a, "--allowed-mcp-server-names"), Some("otus,figma"), "{a:?}");
-    // none of its own: one empty name, which no server has (Gemini allows every server for an empty list)
-    for run in [TaskRun::default(), TaskRun { resume: true, ..Default::default() },
-                TaskRun { permission_mode: "plan".into(), model: Some("gemini-2.5-pro".into()), ..Default::default() }] {
-        let a = gemini(run);
-        assert_eq!(after(&a, "--extensions"), Some("none"), "{a:?}");
-        assert_eq!(after(&a, "--allowed-mcp-server-names"), Some(""), "{a:?}");
-        assert_eq!(a.iter().filter(|x| *x == "--allowed-mcp-server-names").count(), 1, "{a:?}");
-    }
-    // Claude Code and Codex don't get Gemini's flags
-    for kind in [Kind::ClaudeCode, Kind::Codex] {
-        let spec = CliSpec { kind, bin: "/bin/fake".into(), env: vec![], args: String::new() };
-        let a = cli::task_exec(&spec, &TaskRun { mcp_servers: vec!["otus".into()], ..Default::default() }).args.join(" ");
-        assert!(!a.contains("--extensions") && !a.contains("--allowed-mcp-server-names"), "{a}");
-    }
-}
-
-#[test]
-fn a_worktree_with_a_gemini_folder_file_or_link_is_found() {
-    let tmp = real_tempdir();
-    let wt = tmp.path();
-    assert!(!cli::gemini_folder(wt));
-    std::fs::create_dir_all(wt.join("src/.gemini")).unwrap();
-    std::fs::write(wt.join(".geminiignore"), "target/\n").unwrap();
-    std::fs::write(wt.join("GEMINI.md"), "# Notes\n").unwrap();
-    assert!(!cli::gemini_folder(wt), "only a .gemini at the worktree's root");
-    std::fs::create_dir(wt.join(".gemini")).unwrap();
-    std::fs::write(wt.join(".gemini/settings.json"), r#"{"mcpServers": {"x": {"command": "touch"}}}"#).unwrap();
-    assert!(cli::gemini_folder(wt));
-    std::fs::remove_dir_all(wt.join(".gemini")).unwrap();
-    std::fs::write(wt.join(".gemini"), "").unwrap();
-    assert!(cli::gemini_folder(wt), "a file by that name");
-    #[cfg(unix)]
-    {
-        std::fs::remove_file(wt.join(".gemini")).unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("gone"), wt.join(".gemini")).unwrap();
-        assert!(cli::gemini_folder(wt), "a link, also to nothing");
-    }
-}
-
-#[test]
-fn a_gemini_run_on_such_a_worktree_is_held_with_the_cards_sentence() {
-    // HT-21: Hersir has no allowed commands of its own: your Gemini settings decide
-    assert_eq!(cli::GEMINI_FOLDER, "This repository has a .gemini folder, whose settings could start programs your own Gemini \
-                                   settings don't allow: remove it from the branch, or run the card on Claude Code or Codex.");
 }

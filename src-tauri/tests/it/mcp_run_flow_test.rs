@@ -190,7 +190,7 @@ fn config_files(dir: &Path) -> Vec<String> {
 // It gets none of what Hersir kept of MCP servers: no MCP config of Hersir's, no --strict-mcp-config, no MCP tools allowed
 // or refused, and no secret of theirs; it has the MCP servers of your own settings and the project's. (Before HT-19 the
 // tests here checked the run's own 0600 config and its secrets, its tools' rules, the servers left out and why, and the
-// servers Claude Code signs in to: GA-39, GA-120, GA-262. Codex and Gemini, and the Chief's chat, are below.)
+// servers Claude Code signs in to: GA-39, GA-120, GA-262. Codex and Other, and the Chief's chat, are below.)
 
 #[tokio::test]
 async fn a_claude_code_run_gets_none_of_the_servers_hersir_had_their_tool_rules_or_their_secrets() {
@@ -255,12 +255,12 @@ async fn the_init_lines_servers_are_your_own_and_one_that_didnt_connect_says_whe
 }
 
 #[tokio::test]
-async fn an_agent_on_codex_or_gemini_that_had_servers_on_runs_without_them_and_says_nothing_of_them() {
+async fn an_agent_on_codex_or_other_that_had_servers_on_runs_without_them_and_says_nothing_of_them() {
     let tmp = tempfile::tempdir().unwrap();
     let st = memory_state(tmp.path());
     let repo = git_repo(tmp.path());
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
-    for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
+    for (name, kind) in [("Codex", "codex"), ("Other", "other")] {
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         // switched on while it ran on Claude Code (before HT-20), then moved to another CLI
         let agent = put_agent_on(&st, "claude_code");
@@ -275,8 +275,6 @@ async fn an_agent_on_codex_or_gemini_that_had_servers_on_runs_without_them_and_s
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
         let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
         let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {stderr}"));
-        // GA-263: Gemini starts no MCP server but the run's own, and this run has none: one empty name
-        let argv = argv.replacen("--allowed-mcp-server-names  ", "", usize::from(kind == "gemini"));
         assert!(!argv.contains("mcp") && !argv.contains("otus") && !stderr.contains(OTUS_SECRET), "{name}: {stderr}");
         assert!(config_files(&st.data_dir.join("runs")).is_empty(), "{name}");
     }

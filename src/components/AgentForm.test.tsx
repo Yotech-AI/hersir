@@ -22,9 +22,9 @@ describe("Folders in the agent form", () => {
   });
 
   it("says for each CLI what it does with the folders, and that an Other CLI can't limit them", () => {
-    expect(Object.keys(FOLDERS_NOTE).sort()).toEqual(["claude_code", "codex", "gemini", "other"]);
+    expect(Object.keys(FOLDERS_NOTE).sort()).toEqual(["claude_code", "codex", "other"]);
     expect(FOLDERS_NOTE.claude_code).toContain("can't edit or write files in a read folder");
-    expect(FOLDERS_NOTE.gemini).toContain("only the read and change folders");
+    expect(FOLDERS_NOTE.codex).toContain("workspace-write sandbox");
     expect(FOLDERS_NOTE.other).toContain("can't limit folders");
   });
 });

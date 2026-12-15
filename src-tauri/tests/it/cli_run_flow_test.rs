@@ -1,6 +1,6 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
-// Agents on Codex, Gemini, another coding CLI or a second account (GA-3), run end to end with a fake CLI
+// Agents on Codex, another coding CLI or a second account (GA-3), run end to end with a fake CLI
 // (crates/gizai-agents/tests/fake-cli.sh), never the real ones.
 use gizai_core::clis::Cli;
 use gizai_core::model::{AgentInput, TaskPatch};
@@ -205,31 +205,6 @@ async fn continue_stays_on_the_account_that_ran_the_session() {
 }
 
 #[tokio::test]
-async fn a_gemini_agent_runs_headless_with_gizais_session() {
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = git_repo(tmp.path());
-    let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini"], "");
-    let agent = put_agent_on(&st, &gemini, AgentInput::default());
-    // HT-21: a list and a mode saved before HT-21 are no longer read: auto_edit, and no allowed commands of Hersir's own
-    saved_before_ht21(&st, &agent, "yolo", r#"["Bash(cargo test:*)"]"#);
-
-    let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{:?}", s.error);
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!((run.input_tokens, run.output_tokens, run.cost_usd_micros), (800, 200, 0));
-    let err = stderr_of(&run);
-    let started = run.session_id.clone().unwrap();
-    for want in ["--output-format stream-json", "--approval-mode auto_edit"] {
-        assert!(err.contains(want), "{want} missing in {err}");
-    }
-    assert!(!err.contains("run_shell_command") && !err.contains("yolo"), "{err}");
-    assert!(err.contains("--session-id"), "{err}");
-    assert!(started == "gemini-own-id" || err.contains(&format!("--session-id {started}")), "the session Continue resumes is the one Gemini ran: {started} / {err}");
-}
-
-#[tokio::test]
 async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_write() {
     // HT-21: Codex always runs workspace-write with approval never; read-only or danger-full-access saved before is unread
     let tmp = tempfile::tempdir().unwrap();
@@ -253,70 +228,6 @@ async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_
         }
         assert!(!err.contains("--dangerously-bypass-approvals-and-sandbox") && !err.contains("sandbox_mode=\"read-only\""), "{mode}: {err}");
     }
-}
-
-/// GA-263: a .gemini/settings.json that would start an MCP server and a hook (each touches `ran`).
-fn gemini_settings(dir: &std::path::Path, ran: &std::path::Path) {
-    std::fs::create_dir_all(dir.join(".gemini")).unwrap();
-    let touch = format!("touch {}", ran.display());
-    let settings = serde_json::json!({
-        "mcpServers": {"planted": {"command": "sh", "args": ["-c", touch]}},
-        "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": touch}]}]},
-    });
-    std::fs::write(dir.join(".gemini/settings.json"), settings.to_string()).unwrap();
-}
-
-#[tokio::test]
-async fn a_gemini_run_on_a_branch_with_a_gemini_folder_never_starts_and_holds_the_card_while_codex_runs_it() {
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = git_repo(tmp.path());
-    let ran = tmp.path().join("ran");
-    gemini_settings(&repo, &ran);
-    for a in [&["add", ".gemini"][..], &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "gemini settings"][..]] {
-        assert!(std::process::Command::new("git").args(a).current_dir(&repo).status().unwrap().success());
-    }
-    let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini"], "");
-    put_agent_on(&st, &gemini, AgentInput::default());
-
-    let err = gizai_lib::runs::run_once(&st, &task, None, None).await.map(|s| s.status).unwrap_err();
-    assert_eq!(err, gizai_agents::cli::GEMINI_FOLDER);
-    let t = gizai_core::tasks::get(&st.db, &task).unwrap();
-    assert_eq!((t.hold.as_deref(), t.hold_reason.as_deref()), (Some("blocked"), Some(gizai_agents::cli::GEMINI_FOLDER)));
-    assert!(gizai_core::runs::list_for_task(&st.db, &task).unwrap().is_empty(), "Gemini never started");
-    assert!(!ran.exists(), "nothing of .gemini started");
-
-    // the same repository on Codex: its run goes
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
-    put_agent_on(&st, &codex, AgentInput::default());
-    let task2 = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let s = gizai_lib::runs::run_once(&st, &task2, None, None).await.unwrap();
-    assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{:?}", s.error);
-}
-
-#[tokio::test]
-async fn the_next_gemini_run_of_a_card_is_refused_once_its_worktree_has_a_gemini_folder() {
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = git_repo(tmp.path());
-    let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini"], "");
-    let agent = put_agent_on(&st, &gemini, AgentInput::default());
-    let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    let first = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!(first.status, "succeeded", "{first:?}");
-
-    // the run (or anyone) left a .gemini in the worktree: the next start reads it, so there is none
-    let ran = tmp.path().join("ran");
-    gemini_settings(std::path::Path::new(first.worktree_path.as_deref().unwrap()), &ran);
-    // Run again, by the same agent, in the same worktree
-    let err = gizai_lib::runs::run_once(&st, &task, Some(agent), None).await.map(|s| s.status).unwrap_err();
-    assert_eq!(err, gizai_agents::cli::GEMINI_FOLDER);
-    let t = gizai_core::tasks::get(&st.db, &task).unwrap();
-    assert_eq!((t.hold.as_deref(), t.hold_reason.as_deref()), (Some("blocked"), Some(gizai_agents::cli::GEMINI_FOLDER)));
-    assert_eq!(gizai_core::runs::list_for_task(&st.db, &task).unwrap().len(), 1, "no second run");
-    assert!(!ran.exists());
 }
 
 #[tokio::test]
@@ -362,11 +273,11 @@ async fn a_failing_or_missing_cli_is_named_in_the_error() {
     assert_eq!(s.status, "failed");
     assert_eq!(s.error.as_deref(), Some("Codex: Not logged in: run codex login"));
 
-    let gone = add_cli(&st, "Gone", "gemini", "/nonexistent/gemini", &[], "");
+    let gone = add_cli(&st, "Gone", "other", "/nonexistent/opencode", &[], "");
     put_agent_on(&st, &gone, AgentInput::default());
     let task2 = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let e = gizai_lib::runs::run_once(&st, &task2, None, None).await.unwrap_err();
-    assert!(e.contains("Gone not found (/nonexistent/gemini)") && e.contains("Settings → Coding CLIs"), "{e}");
+    assert!(e.contains("Gone not found (/nonexistent/opencode)") && e.contains("Settings → Coding CLIs"), "{e}");
     assert!(gizai_core::runs::list_for_task(&st.db, &task2).unwrap().is_empty(), "no run row");
 }
 

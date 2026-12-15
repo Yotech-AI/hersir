@@ -181,7 +181,7 @@ export type AgentFolder = { path: string; access: "read" | "change" };
 /** What the agent form shows next to a folder: why it's refused, or a warning. `path` as it would be saved. */
 export type FolderCheck = { path: string; error?: string | null; warning?: string | null };
 /** A coding CLI agents run on (Settings → Coding CLIs); "claude_code" is the built-in Claude Code. */
-export type CliKind = "claude_code" | "codex" | "gemini" | "other";
+export type CliKind = "claude_code" | "codex" | "other";
 export type Cli = {
   /** Empty for a new one: saving gives it an id. */
   id: string; name: string; kind: CliKind;

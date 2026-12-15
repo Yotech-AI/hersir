@@ -24,11 +24,10 @@ fn cli(name: &str, kind: &str, command: &str) -> Cli {
     Cli { name: name.into(), kind: kind.into(), command: command.into(), ..Default::default() }
 }
 
-/// Codex, Gemini, an Other CLI and a second Claude Code account under Settings → Coding CLIs; returns the full list.
+/// Codex, an Other CLI and a second Claude Code account under Settings → Coding CLIs; returns the full list.
 fn add_clis(db: &Db) -> Vec<Cli> {
     clis::save(db, vec![
         cli("Codex", "codex", "/opt/codex/bin/codex"),
-        cli("Gemini", "gemini", "/opt/gemini/bin/gemini"),
         cli("OpenCode", "other", "/opt/opencode/bin/opencode"),
         Cli { env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..cli("Claude Code (2nd account)", "claude_code", "/opt/claude/bin/claude") },
     ]).unwrap();
@@ -234,7 +233,7 @@ fn an_empty_name_or_team_name_fails_with_the_cards_error_and_changes_nothing() {
 
 #[test]
 fn an_agents_cli_puts_backend_frontend_qa_and_devops_on_it_and_the_team_lead_stays_on_claude_code() {
-    for name in ["Codex", "Gemini", "OpenCode", "Claude Code (2nd account)"] {
+    for name in ["Codex", "OpenCode", "Claude Code (2nd account)"] {
         let (db, s) = new_install();
         let list = add_clis(&db);
         let id = id_of(&list, name);
@@ -367,7 +366,7 @@ fn finishing_gives_the_chief_no_folder_and_no_agent_a_folder_or_a_mode() {
 #[test]
 fn moving_the_agents_to_another_cli_moves_only_the_cli_model_and_effort() {
     let dir = tempfile::tempdir().unwrap();
-    for name in ["Codex", "Gemini", "Claude Code (2nd account)"] {
+    for name in ["Codex", "OpenCode", "Claude Code (2nd account)"] {
         let (db, s) = new_install();
         let to = id_of(&add_clis(&db), name);
         let before = folders_and_modes(&db);

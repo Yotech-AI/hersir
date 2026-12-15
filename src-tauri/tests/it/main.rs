@@ -96,6 +96,7 @@ mod ht86_conflict_hold_flow_test;
 mod ht89_no_memory_flow_test;
 mod ht90_chief_memory_flow_test;
 mod ht93_deploy_waits_no_more_test;
+mod ht99_gemini_entry_flow_test;
 mod lead_files_test;
 mod lead_merge_test;
 mod limits_flow_test;

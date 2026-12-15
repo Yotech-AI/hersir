@@ -1,4 +1,4 @@
-//! Runs an agent's CLI (`claude`, `codex`, `gemini`, …) as a child in its own process group (a Job Object on Windows,
+//! Runs an agent's CLI (`claude`, `codex`, …) as a child in its own process group (a Job Object on Windows,
 //! see `os::Tree`), streams its events, enforces the caps, ends it when it doesn't exit once the agent is done (GA-221)
 //! and stops it.
 //! Gizai's own markers come among the CLI's events (`StreamEvent::other`): `cap_exceeded:tools` and `cap_exceeded:time`

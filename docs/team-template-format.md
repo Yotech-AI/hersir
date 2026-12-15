@@ -73,7 +73,7 @@ Names link the file together: a column's `next` and `agents`, and an agent's `sh
 | `name` | its name, unique in the file |
 | `role` | its role key: `lead`, `frontend`, `backend`, `design`, `qa`, `devops` or another |
 | `title` | its title, or `null` |
-| `cli` | the kind of CLI it runs on: `claude_code`, `codex`, `gemini` or `other`. Never the CLI's id, program or account. |
+| `cli` | the kind of CLI it runs on: `claude_code`, `codex` or `other`. Never the CLI's id, program or account. |
 | `model` | its model, or `null` for the CLI's default |
 | `effort` | its effort level (Claude Code's `--effort`, Codex's reasoning effort), or `null` |
 | `permission_mode` | not written since HT-21: Hersir has no tool rules of its own. An older Hersir's file has the agent's permission mode here, like `acceptEdits`; an import leaves it out, with a note (below). |

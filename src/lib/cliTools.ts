@@ -21,7 +21,6 @@ export function fitCliTools(t: CliTools, kind: CliKind): CliTools {
   switch (kind) {
     case "claude_code": return t;
     case "codex": return { ...t, webFetch: false, fetchDomains: [], builtin: [], slashCommands: false };
-    case "gemini": return { ...t, webSearch: false, fetchDomains: [], builtin: [], slashCommands: false };
     default: return { ...NO_CLI_TOOLS, screenshots: t.screenshots, ...(t.outsideAuto ? { outsideAuto: true } : {}) };
   }
 }

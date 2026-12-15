@@ -75,8 +75,8 @@ describe("the status bar's states", () => {
     expect(html, "its title still names them").toContain('title="docs: testing (QA Agent), Codex, gpt-5-codex · Medium, 5 min · 1 card"');
   });
 
-  it("a Gemini run: no G on the chip either", () => {
-    const html = draw([chip("mobile", "working", { cliKind: "gemini", account: "Gemini", model: "gemini-3-pro", effort: "high", sinceMs: now - 30 * MIN - 5_000,
+  it("an Other CLI's run: no letter on the chip either", () => {
+    const html = draw([chip("mobile", "working", { cliKind: "other", account: "Aider", model: "provider/model", sinceMs: now - 30 * MIN - 5_000,
       activeCards: 2 })]);
     expect(chips(html)).toEqual(["mobile 30 min · 2 cards"]);
     expect(html).not.toContain("sb-cli");

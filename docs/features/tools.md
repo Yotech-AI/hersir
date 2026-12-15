@@ -12,7 +12,7 @@ A card's run on Claude Code loads your own Claude Code settings and the project'
 - **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: `"permissions": {"allow": ["Bash(gh pr view:*)", "Bash(gh pr list:*)"]}`.
 - Claude Code's own memory stays off: what agents need to know goes in the repository's AGENTS.md.
 
-Codex and Gemini runs get no tool rules of Hersir's either: [What Hersir still sets for a run](#what-hersir-still-sets-for-a-run) lists what they get.
+Codex and other CLIs' runs get no tool rules of Hersir's either: [What Hersir still sets for a run](#what-hersir-still-sets-for-a-run) lists what they get.
 
 ## What Hersir still sets for a run
 
@@ -30,14 +30,10 @@ Hersir still sets a few things for a run, each for a reason:
   - `approval_policy="never"`, so nothing waits for an answer nobody gives.
   - The `workspace-write` sandbox with the network on. It writes the worktree, the agent's read and change folders, the temp folder and what a commit writes in the repository's git folder, never its config or hooks.
   - Web search as the agent's Web switch was saved before HT-20: on (`live`) or off.
-- **Gemini**, as a Gemini run can't ask either:
-  - The `auto_edit` approval mode: it edits files and runs what your Gemini settings allow.
-  - No extensions, no MCP servers and no `.env` of the worktree, so a repository's own files start no program ([A repository's own settings](#a-repositorys-own-settings)).
-  - Fetching pages as the agent's Web switch was saved before HT-20.
-  - `--include-directories` for the agent's read and change folders and the temp folder.
+- **Other CLIs**: the arguments you gave them in Settings → Coding CLIs, and no options of Hersir's.
 - **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP` ([A temp folder per card](#a-temp-folder-per-card)), the git settings of its own push, and "How this run works" at the end of the prompt.
 
-**What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to `read-only` or `danger-full-access` now runs in `workspace-write`, and a Gemini agent set to `yolo`, `plan` or `default` in `auto_edit`. A team template's permission modes and allowed commands are left out when you import it, with a note: "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."
+**What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to `read-only` or `danger-full-access` now runs in `workspace-write`. A team template's permission modes and allowed commands are left out when you import it, with a note: "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."
 
 ## MCP servers
 
@@ -49,21 +45,18 @@ Hersir keeps no list of MCP servers and no secrets for them (HT-20). Its only se
 
 ## The web
 
-A Claude Code run uses web search and fetching pages as your Claude Code settings allow them. Codex and Gemini agents keep the Web switches they had saved before HT-20:
-
-- Codex gets its own web search.
-- Gemini fetches pages; its web search is on by its own policy.
+A Claude Code run uses web search and fetching pages as your Claude Code settings allow them. Codex agents keep the Web switches they had saved before HT-20: Codex gets its own web search.
 
 ## The browser and screenshots
 
-Hersir's hidden browser (Chrome DevTools MCP, always headless with a throwaway profile, never Brave) and the screenshots before Review are Hersir's own tools. A Claude Code run has the MCP servers of your own settings, not the agent's, so it has no hidden browser of Hersir's and takes no screenshots before Review. A Gemini run starts no MCP server at all, not even one from your own Gemini settings.
+Hersir's hidden browser (Chrome DevTools MCP, always headless with a throwaway profile, never Brave) and the screenshots before Review are Hersir's own tools. A Claude Code run has the MCP servers of your own settings, not the agent's, so it has no hidden browser of Hersir's and takes no screenshots before Review.
 
 ## Built-in tools
 
 A Claude Code run has the built-in tools, slash commands, skills and hooks of your own settings ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)).
 
 - The Chief's chat has yours anyway, as it runs on your own Claude Code setup ([Your own Claude Code setup](chief.md#your-own-claude-code-setup)).
-- Codex and Gemini agents keep the built-in tools they had saved before HT-20, as far as their CLI takes them.
+- Codex agents keep the built-in tools they had saved before HT-20, as far as Codex takes them.
 
 ## Commands that run code
 
@@ -77,7 +70,7 @@ Agents have no folders of Hersir's own any more (HT-49): an agent gets extra fol
 
 ## The rules of a run
 
-A Claude Code run asks you in the chat for what your settings don't allow, and waits for your answer ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). Codex and Gemini runs are headless: nobody is there to approve anything while one runs, so a command or tool call that needs approval is refused.
+A Claude Code run asks you in the chat for what your settings don't allow, and waits for your answer ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). Codex and other CLIs' runs are headless: nobody is there to approve anything while one runs, so a command or tool call that needs approval is refused.
 
 ### A temp folder per card
 
@@ -86,7 +79,7 @@ Each card's runs get a short temp folder outside its worktree, Hersir's data fol
 - It is short: on Linux and macOS at most 50 characters for any card name, so a Unix socket in it fits. Chromium makes its socket at `$TMPDIR/org.chromium.Chromium.XXXXXX/SingletonSocket`, and a socket path must be shorter than 108 bytes (104 on macOS): in the worktree, the agents' browser couldn't start.
 - The hash comes from the worktree's path, so worktrees with the same name in different data folders get different folders.
 - It is in `/var/tmp`, on disk: `/tmp` is in memory on many systems (Arch, Fedora), and files there would count toward the runs' memory limit.
-- Claude Code gets it with `--add-dir`, Codex as a writable root and Gemini with `--include-directories`, so the agent may read and change it.
+- Claude Code gets it with `--add-dir` and Codex as a writable root, so the agent may read and change it.
 - Hersir makes `/var/tmp/hersir-<uid>` with mode 0700. One that is already there is used only when it is a real folder (not a link), yours and closed to others. Otherwise, or when the folder can't be made, the run uses the worktree's `.gizai-tmp/` instead, and its log says why.
 - The folder is emptied when the run ends, also after Stop or a limit, and removed with the card's worktree. Links in it are removed, never followed.
 - An older Hersir used `/var/tmp/gizai-<uid>` (on Windows `%TEMP%\gizai`). What a card's runs left there is emptied when its next run ends and removed with its worktree, the same way; new runs never use it.
@@ -100,7 +93,7 @@ The worktree's own `.gizai-tmp/` stays for the screenshots and the preview:
 
 Every task prompt, new or continued, ends with "How this run works": what the agent may run, the temp folder's path, and that Hersir pushes the branch when the run ends.
 
-Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Gemini hears that nobody can approve anything, and that its CLI's own settings decide which commands it may run.
+Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Another CLI hears that nobody can approve anything.
 
 ### Waiting in a run
 
@@ -120,7 +113,7 @@ Claude Code reports every tool call it refused, with the reason. Hersir saves th
 - Show output marks each one where it happened;
 - the Chief's `get_task` and `get_agent` return them for each run.
 
-Codex and Gemini don't report refusals, so their runs list none.
+Codex and other CLIs don't report refusals, so their runs list none.
 
 ## A repository's own settings
 
@@ -128,8 +121,6 @@ A repository's own files and git settings never start a program that your CLI's 
 
 - **Hersir's own git runs no hooks.** When Hersir commits (Commit… on your card), stashes, fetches, pushes or makes and removes a worktree, git runs none of the repository's hooks and no `core.fsmonitor` program. Hersir changes no setting in the repository: your own `git commit` there still runs its hooks.
 - **Codex writes only what a commit writes.** Besides the worktree, its folders and the temp folder, a Codex run may write `objects`, `refs`, `logs` and its own `worktrees/<name>` in the repository's git folder. Never the git folder's `config`, `hooks` or `info`, or another worktree's folder. Its agent can still `git add`, `git commit`, `git push` and `git fetch`.
-- **No Gemini run in a worktree with a `.gemini` folder.** Gemini would load the settings in it, which can start MCP servers, hooks and other programs. The card goes on hold, blocked, with what to do: remove the folder from the branch, or run the card on Claude Code or Codex.
-- **Gemini gets no extensions and no MCP server but its own.** Not even one from your own Gemini settings.
 
 [docs/agent-tools.md](../agent-tools.md#a-repositorys-own-settings) has the details.
 

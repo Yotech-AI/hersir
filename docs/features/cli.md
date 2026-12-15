@@ -1,10 +1,10 @@
 # Bring your own CLI
 
-Each agent runs on the coding CLI you pick, like Claude Code, Codex or Gemini, on your own machine with your own logins and accounts.
+Each agent runs on the coding CLI you pick, like Claude Code or Codex, on your own machine with your own logins and accounts.
 
 ## Pick a CLI per agent
 
-- **Claude Code, Codex, Gemini**, or any other coding CLI, whose output Hersir reads as text.
+- **Claude Code, Codex**, or any other coding CLI, whose output Hersir reads as text.
 - **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
 - **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form, or Default ([Defaults](#defaults)).
 
@@ -60,7 +60,6 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 - **A run gets no other program's keys.** Hersir's environment may hold keys for other programs. A run gets none of the variables named `*_API_KEY`, `*_TOKEN`, `*SECRET*`, `*PASSWORD*` or `AWS_*`, except the ones its own CLI signs in with and the ones its lines in Settings → Coding CLIs set:
   - Claude Code: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_TRUSTED_DEVICE_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_AWS_API_KEY` and `AWS_BEARER_TOKEN_BEDROCK`, and every `AWS_` one when `CLAUDE_CODE_USE_BEDROCK` is on (Amazon Bedrock).
   - Codex: `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
-  - Gemini: `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `GOOGLE_CLOUD_ACCESS_TOKEN`.
   - Another CLI: none. Give it its key in its lines in Settings → Coding CLIs.
 
   A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs. An account that is the command you type also gets what your shell's startup file sets for it.
@@ -75,7 +74,6 @@ The Chief's chat runs on Claude Code. The pill under the chat's text box, on the
 
 - **Claude Code** gets the most: the Chief's chat, the MCP servers of your own setup, and slash commands and skills.
 - **Codex** has its own web search, and its sandbox blocks what it doesn't allow.
-- **Gemini** fetches pages, and searches the web by its own policy.
 - **Other CLIs** run with their output read as text.
 
 Which tools each CLI can use: [Tools per agent](tools.md).
@@ -84,7 +82,7 @@ Which tools each CLI can use: [Tools per agent](tools.md).
 
 A repository's `AGENTS.md` has its rules for every coding agent: how to set up, run, test and build, its conventions and its gotchas. It may have 10,000 characters of the project's own text; a Laravel Boost block doesn't count.
 
-- **A card's run:** when its worktree has an `AGENTS.md`, How this run works says how long it is, asks the agent to read it first, and to add what the next agent needs to know in its pull request. Codex reads the file itself, Claude Code through CLAUDE.md's `@AGENTS.md`, and Gemini because Hersir names it next to `GEMINI.md`.
+- **A card's run:** when its worktree has an `AGENTS.md`, How this run works says how long it is, asks the agent to read it first, and to add what the next agent needs to know in its pull request. Codex reads the file itself, and Claude Code through CLAUDE.md's `@AGENTS.md`.
 - **A Coordinator:** gets its project's `AGENTS.md` from its copy of the code, at the start of a session and again when the file changed, and in each board check and look at an agent's question. When the file is over its limit, the Coordinator plans a card that makes it shorter.
 
 ## Usage
@@ -93,7 +91,7 @@ Usage (in the Settings window: Usage at the bottom of the sidebar) shows the age
 
 - The Projects list shows each project's API cost this month.
 - API cost is what the tokens would cost at API prices, not a bill.
-- A CLI that reports no cost (Codex, Gemini) shows its tokens and an unknown cost.
+- A CLI that reports no cost (Codex, other CLIs) shows its tokens and an unknown cost.
 
 ## Subscription limits
 
@@ -101,7 +99,7 @@ Usage → Subscription, the tab the page opens on, has a block per coding CLI in
 
 - A Claude Code account shows its weekly and Fable limits; a Codex account its plan's two windows (usually 5 hours and a week).
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
-- Gemini and other CLIs say Hersir can't read their limits yet.
+- Other CLIs say Hersir can't read their limits yet.
 
 The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (`$CODEX_HOME/sessions`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
 

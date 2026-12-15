@@ -1,5 +1,5 @@
-//! The coding CLIs agents run on (Settings → Coding CLIs): Claude Code, and the ones you add, such as Codex, Gemini or
-//! any other program, and more accounts of one. An account added since HT-15 is the command you type to start it
+//! The coding CLIs agents run on (Settings → Coding CLIs): Claude Code, and the ones you add, such as Codex or any other
+//! program, and more accounts of one. An account added since HT-15 is the command you type to start it
 //! (`claude2`: an alias, a function or a script), run through your own shell (`shell`); one added before keeps its
 //! program and its environment lines (CLAUDE_CONFIG_DIR, CODEX_HOME) and runs as it did. An agent's `adapter` is the
 //! id of its CLI.
@@ -11,7 +11,10 @@ use crate::{Error, Result, ids, settings};
 /// The built-in Claude Code, whose program is the `claude_bin` setting. Agents made before CLIs could be picked run on it.
 pub const CLAUDE_CODE: &str = "claude_code";
 /// The kinds of CLI Gizai knows how to start and read.
-pub const KINDS: [&str; 4] = ["claude_code", "codex", "gemini", "other"];
+pub const KINDS: [&str; 3] = ["claude_code", "codex", "other"];
+/// HT-99: the arguments an entry saved as `gemini` (a kind Hersir no longer has) runs with as Other, when it has none of
+/// its own (`as_read`). Without a model, `-m {model}` is left out (`gizai_agents::cli::other_args`).
+pub const GEMINI_AS_OTHER: &str = "-p {prompt} --output-format text -m {model}";
 /// Codex's `model_reasoning_effort` levels, lowest first.
 pub const CODEX_EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
 const KEY: &str = "clis";
@@ -22,7 +25,7 @@ pub struct Cli {
     /// "claude_code" for the built-in Claude Code; empty for a new one (saving gives it an id).
     pub id: String,
     pub name: String,
-    /// claude_code | codex | gemini | other
+    /// claude_code | codex | other
     pub kind: String,
     /// The program: a path, or a name found in your login shell's PATH. For the built-in Claude Code, empty = found when needed.
     /// With `shell`: the command you type, as you type it (`claude2`, `~/bin/claude-work`), one line.
@@ -47,17 +50,39 @@ pub(crate) fn claude_code() -> Cli {
     Cli { id: CLAUDE_CODE.into(), name: "Claude Code".into(), kind: "claude_code".into(), ..Default::default() }
 }
 
+/// HT-99: a CLI as Hersir reads it from the `clis` setting, a team template or a list to save. One saved as `gemini`
+/// reads as Other, with its id, name, command, environment lines and `shell` kept, and without arguments of its own
+/// `GEMINI_AS_OTHER`: its agents, lines and card picks keep their CLI, and its cards run on as plain text. Nothing is
+/// written: the setting keeps it until the list is saved again.
+pub fn as_read(c: Cli) -> Cli {
+    if c.kind.trim() != "gemini" {
+        return c;
+    }
+    let args = if c.args.trim().is_empty() { GEMINI_AS_OTHER.to_string() } else { c.args };
+    Cli { kind: "other".into(), args, ..c }
+}
+
+/// A CLI kind as Hersir reads it (`as_read`): `gemini` is `other`.
+pub fn kind_as_read(kind: &str) -> String {
+    if kind.trim() == "gemini" { "other".into() } else { kind.to_string() }
+}
+
+/// The CLIs added in Settings, as saved, each as Hersir reads it (`as_read`).
+fn added(saved: Option<Vec<Cli>>) -> Vec<Cli> {
+    saved.unwrap_or_default().into_iter().map(as_read).collect()
+}
+
 /// Claude Code first, then the CLIs added in Settings.
 pub fn list(db: &Db) -> Result<Vec<Cli>> {
     let mut out = vec![builtin(db)];
-    out.extend(settings::get::<Vec<Cli>>(db, KEY)?.unwrap_or_default());
+    out.extend(added(settings::get::<Vec<Cli>>(db, KEY)?));
     Ok(out)
 }
 
 /// `list` on a connection that is open already (inside a write), the built-in Claude Code without its program.
 pub(crate) fn list_in(c: &rusqlite::Connection) -> Result<Vec<Cli>> {
     let mut out = vec![claude_code()];
-    out.extend(settings::get_in::<Vec<Cli>>(c, KEY)?.unwrap_or_default());
+    out.extend(added(settings::get_in::<Vec<Cli>>(c, KEY)?));
     Ok(out)
 }
 
@@ -68,8 +93,7 @@ pub(crate) fn kind_in(c: &rusqlite::Connection, id: &str) -> Result<Option<Strin
     if id == CLAUDE_CODE {
         return Ok(Some("claude_code".into()));
     }
-    let added = settings::get_in::<Vec<Cli>>(c, KEY)?.unwrap_or_default();
-    Ok(added.into_iter().find(|x| x.id == id).map(|x| x.kind))
+    Ok(added(settings::get_in::<Vec<Cli>>(c, KEY)?).into_iter().find(|x| x.id == id).map(|x| x.kind))
 }
 
 /// The CLI with this id; empty means the built-in Claude Code.
@@ -91,7 +115,7 @@ fn clean(c: Cli) -> Result<Cli> {
     }
     let kind = c.kind.trim().to_string();
     if !KINDS.contains(&kind.as_str()) {
-        return Err(Error::Invalid(format!("a CLI is Claude Code, Codex, Gemini or Other, not {kind}")));
+        return Err(Error::Invalid(format!("a CLI is Claude Code, Codex or Other, not {kind}")));
     }
     let command = c.command.trim().to_string();
     if c.shell {
@@ -190,7 +214,7 @@ pub fn check(clis: &[Cli]) -> Result<()> {
 fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
     let mut out: Vec<Cli> = vec![];
     for c in clis.into_iter().filter(|c| c.id != CLAUDE_CODE) {
-        let c = clean(c)?;
+        let c = clean(as_read(c))?;
         if c.name.eq_ignore_ascii_case("Claude Code") || out.iter().any(|o| o.name.eq_ignore_ascii_case(&c.name)) {
             return Err(Error::Invalid(format!("there is already a CLI called {}: give each its own name", c.name)));
         }
@@ -208,7 +232,7 @@ pub fn chat_problem(cli: &Cli) -> Option<String> {
     (cli.kind != "claude_code").then(|| "the chat runs on Claude Code only".to_string())
 }
 
-/// The effort levels an agent on this kind of CLI may have; none for Gemini and Other.
+/// The effort levels an agent on this kind of CLI may have; none for Other.
 pub fn efforts(kind: &str) -> &'static [&'static str] {
     match kind {
         "claude_code" => &crate::team::EFFORTS,

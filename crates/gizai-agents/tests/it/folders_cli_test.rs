@@ -84,15 +84,6 @@ fn codex_makes_only_the_read_and_change_folders_writable_roots() {
 }
 
 #[test]
-fn gemini_gets_include_directories_for_the_read_and_change_folders_only() {
-    let e = cli::task_exec(&spec(Kind::Gemini), &run());
-    let dirs: Vec<&String> = e.args.iter().filter(|a| a.starts_with("--include-directories")).collect();
-    assert_eq!(dirs, ["--include-directories=/srv/out"]);
-    let p = e.args.iter().position(|a| a == "-p").unwrap();
-    assert!(e.args.iter().position(|a| a == "--include-directories=/srv/out").unwrap() < p, "before -p");
-}
-
-#[test]
 fn an_other_cli_gets_no_folders() {
     let e = cli::task_exec(&spec(Kind::Other), &run());
     assert!(!e.args.iter().any(|a| a.contains("/srv/")), "{:?}", e.args);
@@ -103,11 +94,8 @@ fn the_run_log_says_which_folders_a_cli_cant_be_given() {
     let f = run().folders;
     assert_eq!(cli::folders_left_out(Kind::ClaudeCode, &f), None);
     assert_eq!(cli::folders_left_out(Kind::Codex, &f), None);
-    assert_eq!(cli::folders_left_out(Kind::Gemini, &f).as_deref(),
-               Some("Left out the folders /srv/shared, /home/u/My docs: Gemini can't keep a folder read only."));
-    assert_eq!(cli::folders_left_out(Kind::Gemini, &[folder("/srv/a", false)]).as_deref(),
-               Some("Left out the folder /srv/a: Gemini can't keep a folder read only."));
-    assert_eq!(cli::folders_left_out(Kind::Gemini, &[folder("/srv/out", true)]), None);
+    assert_eq!(cli::folders_left_out(Kind::Other, &f).as_deref(),
+               Some("Left out the folders /srv/shared, /srv/out, /home/u/My docs: this CLI can't be given folders."));
     assert_eq!(cli::folders_left_out(Kind::Other, &[folder("/srv/out", true)]).as_deref(),
                Some("Left out the folder /srv/out: this CLI can't be given folders."));
     assert_eq!(cli::folders_left_out(Kind::Other, &[]), None);
@@ -175,21 +163,8 @@ fn codex_gets_the_runs_temp_folder_as_its_last_writable_root_in_its_workspace_sa
 }
 
 #[test]
-fn gemini_gets_the_runs_temp_folder_as_its_last_include_directories() {
-    let e = cli::task_exec(&spec(Kind::Gemini), &with_temp());
-    let dirs: Vec<&String> = e.args.iter().filter(|a| a.starts_with("--include-directories")).collect();
-    let temp = format!("--include-directories={TEMP}");
-    assert_eq!(dirs, ["--include-directories=/srv/out", temp.as_str()]);
-    let p = e.args.iter().position(|a| a == "-p").unwrap();
-    assert!(e.args.iter().position(|a| *a == temp).unwrap() < p, "before -p");
-    let e = cli::task_exec(&spec(Kind::Gemini), &TaskRun { folders: vec![], ..with_temp() });
-    let dirs: Vec<&String> = e.args.iter().filter(|a| a.starts_with("--include-directories")).collect();
-    assert_eq!(dirs, [&temp]);
-}
-
-#[test]
 fn every_cli_gets_the_runs_temp_folder_as_tmpdir_tmp_and_temp_and_an_other_cli_no_folder_argument() {
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         let e = cli::task_exec(&spec(kind), &with_temp());
         let temps: Vec<(&str, &str)> = e.env.iter().filter(|(k, _)| ["TMPDIR", "TMP", "TEMP"].contains(&k.as_str()))
             .map(|(k, v)| (k.as_str(), v.as_str())).collect();

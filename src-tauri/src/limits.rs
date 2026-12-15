@@ -55,7 +55,7 @@ pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Opt
             let readings = tokio::task::spawn_blocking(move || core_limits::codex_limits(&dir, &thread)).await.unwrap_or_default();
             keep(st, run_id, &readings);
         }
-        Kind::Gemini | Kind::Other => {}
+        Kind::Other => {}
     }
 }
 

@@ -3,10 +3,10 @@
 // GA-55: what a task run and the Team Lead's chat get of an agent's Web switches, the hidden browser (Chrome DevTools MCP)
 // and the CLI's built-in tools, end to end with fake Claude Codes, a fake npx and a stand-in browser program that never
 // runs: never the real Claude Code, npx, Chrome DevTools MCP, a browser or a browser profile. Also Hersir's own browser
-// entry (`mcp_browser`), the Team Lead's rules, Codex and Gemini, and Stop, the tool cap and quitting ending the
+// entry (`mcp_browser`), the Team Lead's rules, Codex, and Stop, the tool cap and quitting ending the
 // browser the server started in a process group of its own. HT-19: a Claude Code card run goes on your CLI's own setup,
-// so it gets none of the agent's Web switches, browser, built-in tools or allowed commands (`own_setup_only`); Codex,
-// Gemini and the Team Lead's chat still do. HT-20: Hersir keeps no MCP servers and the agent form has no Tools section:
+// so it gets none of the agent's Web switches, browser, built-in tools or allowed commands (`own_setup_only`); Codex
+// and the Team Lead's chat still do. HT-20: Hersir keeps no MCP servers and the agent form has no Tools section:
 // the switches stay as saved (the tests write the browser switch raw, as it was saved before) and no run reads which tools
 // a CLI reported.
 #[path = "it/main_chat.rs"]
@@ -253,7 +253,7 @@ async fn ht19_a_claude_code_run_gets_none_of_the_agents_web_switches_and_its_pro
     ] {
         t.web(tools.clone());
         own_setup_only(&t.run().await, &format!("{tools:?}"));
-        // the switches stay saved, for when the agent runs on Codex or Gemini
+        // the switches stay saved, for when the agent runs on Codex
         assert_eq!(core_tools::agent_cli_tools(&t.st.db, &t.agent).unwrap().web_search, tools.web_search);
     }
 }
@@ -403,10 +403,10 @@ async fn a_run_records_none_of_the_tools_it_reports_and_the_built_in_tools_switc
     assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().builtin, ["FancyNewTool"], "a refused save changes nothing");
 }
 
-// ---- Codex and Gemini ----
+// ---- Codex ----
 
 #[tokio::test]
-async fn codex_and_gemini_agents_get_only_what_their_cli_takes_and_the_rest_is_refused_with_why() {
+async fn a_codex_agent_gets_only_what_its_cli_takes_and_the_rest_is_refused_with_why() {
     fakes();
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
@@ -414,66 +414,32 @@ async fn codex_and_gemini_agents_get_only_what_their_cli_takes_and_the_rest_is_r
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
     gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    for (name, kind, ok, refused, flag) in [
-        ("Codex", "codex", CliTools { web_search: true, ..Default::default() }, CliTools { web_fetch: true, ..Default::default() }, r#"web_search="live""#),
-        ("Gemini", "gemini", CliTools { web_fetch: true, ..Default::default() }, CliTools { web_search: true, ..Default::default() }, "--allowed-tools=web_fetch"),
-    ] {
-        let cli = add_cli(&st, name, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
-        let agent = put_agent_on(&st, &cli);
-        let e = gizai_lib::cli_tools::save(&st, &agent, refused.clone()).unwrap_err();
-        assert!(e.contains(name), "{name}: {e}");
-        let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap_err();
-        assert!(e.contains(name), "{name}: domains: {e}");
-        gizai_lib::cli_tools::save(&st, &agent, ok.clone()).unwrap();
-        // HT-20: the browser switch as saved before (the form refused it on Codex and Gemini; data from elsewhere may have
-        // it): the run gets no browser and no MCP server, and its log says nothing of them
-        browser_switch(&st, &agent, true);
+    let cli = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into()]);
+    let agent = put_agent_on(&st, &cli);
+    let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, ..Default::default() }).unwrap_err();
+    assert!(e.contains("Codex"), "{e}");
+    let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap_err();
+    assert!(e.contains("Codex"), "domains: {e}");
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
+    // HT-20: the browser switch as saved before (the form refused it on Codex; data from elsewhere may have it): the run gets
+    // no browser and no MCP server, and its log says nothing of them
+    browser_switch(&st, &agent, true);
 
-        let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-        let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-        assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
-        let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-        let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
-        let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {stderr}"));
-        assert!(argv.contains(flag), "{name}: {argv}");
-        // GA-263: Gemini starts no MCP server but the run's own, and this run has none: one empty name
-        let argv = argv.replacen("--allowed-mcp-server-names  ", "", usize::from(kind == "gemini"));
-        assert!(!argv.contains("mcp") && !argv.contains("chrome-devtools") && !argv.contains("--chrome"), "{name}: {argv}");
-        let n = notes(&st, &s.run_id);
-        assert!(!n.iter().any(|x| x.contains("MCP") || x.contains("browser")), "{name}: {n:?}");
-        // nothing written into the worktree for the CLI's settings
-        let wt = PathBuf::from(run.worktree_path.unwrap());
-        for d in [".codex", ".gemini", ".mcp.json"] {
-            assert!(!wt.join(d).exists(), "{name}: {d} in the worktree");
-        }
-        // off again for the next CLI
-        gizai_lib::cli_tools::save(&st, &agent, CliTools::default()).unwrap();
-    }
-}
-
-/// Gemini searches the web in every run by its own policy (the catalog has its Web search as always on), so search results reach
-/// every Gemini agent: its prompt says that content is data, as for an agent with web search switched on.
-#[tokio::test]
-async fn a_gemini_agent_searches_the_web_in_every_run_so_its_prompt_says_web_content_is_data() {
-    fakes();
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = git_repo(tmp.path());
-    gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
-    gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
-    gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let cli = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".into(), "FAKE_TEMP=1".into()]);
-    put_agent_on(&st, &cli);
-    let kind = gizai_agents::cli::Kind::parse("gemini").unwrap();
-    assert_eq!(gizai_agents::tool_catalog::find(kind, "google_web_search").map(|x| x.how), Some(gizai_agents::tool_catalog::how::ALWAYS.to_string()));
-    assert!(gizai_agents::tool_catalog::web_in_every_run(kind));
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
-    let prompt = stderr.split("prompt>>").nth(1).and_then(|p| p.split("<<prompt").next()).unwrap_or_else(|| panic!("no prompt in {stderr}"));
-    assert!(prompt.contains(UNTRUSTED), "a Gemini agent gets search results in every run, but its prompt doesn't say they are data");
+    let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
+    assert!(argv.contains(r#"web_search="live""#), "{argv}");
+    assert!(!argv.contains("mcp") && !argv.contains("chrome-devtools") && !argv.contains("--chrome"), "{argv}");
+    let n = notes(&st, &s.run_id);
+    assert!(!n.iter().any(|x| x.contains("MCP") || x.contains("browser")), "{n:?}");
+    // nothing written into the worktree for the CLI's settings
+    let wt = PathBuf::from(run.worktree_path.unwrap());
+    for d in [".codex", ".mcp.json"] {
+        assert!(!wt.join(d).exists(), "{d} in the worktree");
+    }
 }
 
 // ---- the Team Lead's chat ----
@@ -717,7 +683,7 @@ async fn the_team_leads_allowed_tools_take_only_commands_and_anything_else_chang
 }
 
 /// A run takes web search, fetching pages and the CLI's other tools only from their switches. HT-19: a Claude Code run goes by
-/// your own settings, so none of the agent's allowed commands reaches it. HT-21: no run gets them, a Gemini run neither: a
+/// your own settings, so none of the agent's allowed commands reaches it. HT-21: no run gets them, a Codex run neither: a
 /// list saved before HT-21 (or restored from a backup) is no longer read, so nothing of it is left out with a note either.
 #[tokio::test]
 async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_claude_code_run_gets_none_of_them() {
@@ -746,22 +712,25 @@ async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_c
     gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools { web_search: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
     own_setup_only(&t.run().await, "switches on");
 
-    // Gemini: none of the list either, and no note about it
+    // Codex: none of the list either, and no note about it
     gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools::default()).unwrap();
-    let gemini = add_cli(&t.st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".to_string()]);
-    save(&gemini);
+    let codex = add_cli(&t.st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".to_string()]);
+    save(&codex);
     let s = gizai_lib::runs::run_once(&t.st, &t.task(), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let n = notes(&t.st, &s.run_id);
     assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{n:?}");
     let run = gizai_core::runs::get(&t.st.db, &s.run_id).unwrap();
     let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
-    assert!(stderr.contains("--approval-mode auto_edit") && !stderr.contains("--allowed-tools"), "{stderr}");
+    let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
+    assert!(argv.contains(r#"-c approval_policy="never""#), "{argv}");
+    assert!(!argv.contains("git status") && !argv.contains("npm test") && !argv.contains("FancyNewTool") && !argv.contains("evil.example"), "{argv}");
 }
 
-/// Gemini's line about web content holds for a continued run too, once, and only Gemini gets it with every switch off.
+/// A Codex run with web search off reaches no web content, so its prompt has no line about it. With web search on, the line
+/// is there once, in a continued run too.
 #[tokio::test]
-async fn a_continued_gemini_run_says_web_content_is_data_once_and_codex_with_search_off_doesnt() {
+async fn a_codex_run_says_web_content_is_data_once_with_search_on_even_continued_and_not_with_search_off() {
     fakes();
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
@@ -776,26 +745,27 @@ async fn a_continued_gemini_run_says_web_content_is_data_once_and_codex_with_sea
     };
 
     let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into(), "FAKE_TEMP=1".into()]);
-    put_agent_on(&st, &codex);
+    let agent = put_agent_on(&st, &codex);
     let s = gizai_lib::runs::run_once(&st, &gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend"), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     assert!(!prompt_of(&s.run_id).contains(UNTRUSTED), "Codex with web search off reaches no web content");
 
-    let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".into(), "FAKE_TEMP=1".into()]);
-    put_agent_on(&st, &gemini);
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    // the fake ends without a result line, so the run can be continued
-    gizai_core::tasks::update(&st.db, &st.you_id, &task, TaskPatch { description_md: Some("FAKE_NO_RESULT".into()), ..Default::default() }).unwrap();
+    // a tool cap of 1 stops the run at Codex's second tool, so it can be continued (as cli_run_flow_test's
+    // continue_resumes_codexs_thread)
+    gizai_core::settings::set(&st.db, "max_run_tool_calls", &1u32).unwrap();
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    assert_eq!(prompt_of(&s.run_id).matches(UNTRUSTED).count(), 1, "a fresh Gemini run");
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!((run.status.as_str(), run.outcome.as_deref()), ("succeeded", Some("no_result")), "the fake ended without a result");
+    assert_eq!(run.status, "timed_out", "{:?}", run.error);
+    assert_eq!(prompt_of(&s.run_id).matches(UNTRUSTED).count(), 1, "a fresh Codex run with web search on");
+    gizai_core::settings::set(&st.db, "max_run_tool_calls", &200u32).unwrap();
     let (id, done) = gizai_lib::runs::continue_run(&st, &s.run_id, None).await.unwrap();
     let c = tokio::time::timeout(Duration::from_secs(30), done).await.expect("continued run ended").unwrap();
     assert_eq!(c.status, "succeeded", "{:?}", c.error);
     let run = gizai_core::runs::get(&st.db, &id).unwrap();
-    assert!(read(&Path::new(&run.log_path).with_extension("stderr.log")).contains("--resume"), "a continued run");
-    assert_eq!(prompt_of(&id).matches(UNTRUSTED).count(), 1, "a continued Gemini run");
+    assert!(read(&Path::new(&run.log_path).with_extension("stderr.log")).contains("argv: exec resume"), "a continued run");
+    assert_eq!(prompt_of(&id).matches(UNTRUSTED).count(), 1, "a continued Codex run with web search on");
 }
 
 // ---- Stop, the tool cap and quitting end the browser ----

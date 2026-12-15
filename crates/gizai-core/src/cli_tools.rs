@@ -3,8 +3,8 @@
 //!
 //! HT-20: Hersir keeps no list of MCP servers: the Chief and the agents use your coding CLI's own. The agent form has no
 //! Tools section any more: of these switches only the Chief's After the Chief uses a tool from outside Hersir (GA-418,
-//! `CliTools::outside_auto`) is set there (Permissions). The rest keep what was saved before, and Codex and Gemini runs
-//! still go by them. The agent's MCP switches (`mcp` in the same JSON) stay in the database, unread.
+//! `CliTools::outside_auto`) is set there (Permissions). The rest keep what was saved before, and Codex runs still go by
+//! the Web switches. The agent's MCP switches (`mcp` in the same JSON) stay in the database, unread.
 //!
 //! The browser (Chrome DevTools MCP) and the screenshots are Hersir's own tools, like its `hersir` server: their setting and
 //! code stay. HT-19: no run gets the browser now, so no run gets the Screenshots section either.
@@ -28,7 +28,7 @@ pub const BROWSER_VERSION: &str = "1.10.1";
 pub struct CliTools {
     /// Web search: Claude Code's `WebSearch`, Codex's `web_search`.
     pub web_search: bool,
-    /// Fetching pages: Claude Code's `WebFetch`, Gemini's `web_fetch`.
+    /// Fetching pages: Claude Code's `WebFetch`.
     pub web_fetch: bool,
     /// Only these domains for fetching (Claude Code: `WebFetch(domain:…)`); none = any page.
     pub fetch_domains: Vec<String>,

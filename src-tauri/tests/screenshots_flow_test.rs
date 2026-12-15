@@ -371,7 +371,7 @@ fn two_shots(set: &ScreenshotSet) {
 }
 
 /// HT-19: a Claude Code card run goes on your CLI's own setup and has no browser of Hersir's (Jefsev, 14 Dec: Claude Code
-/// runs take no screenshots before Review), and Codex and Gemini never had it. So an agent with the browser and Take
+/// runs take no screenshots before Review), and Codex never had it. So an agent with the browser and Take
 /// screenshots on, in a project with a Preview command and screenshots on, gets no preview, no Screenshots section and no
 /// GIZAI_PREVIEW_*, and nothing goes onto the card. The tests of the preview and its screenshots above and below are
 /// ignored until the code goes.

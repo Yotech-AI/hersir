@@ -23,7 +23,7 @@ describe("coding CLIs", () => {
   });
 
   // HT-21: Hersir has no tool rules of its own, so no kind offers permission modes or allowed commands in the agent form
-  // (the backend's clis.rs lost CODEX_MODES, GEMINI_MODES and permission_modes with them).
+  // (the backend's clis.rs lost each kind's modes and permission_modes with them).
   it("offers no permission modes and no allowed commands for any kind", () => {
     for (const gone of ["PERMISSIONS", "RISKY", "defaultMode", "modeFor", "usesAllowedTools"]) {
       expect(clisLib, gone).not.toHaveProperty(gone);
@@ -33,7 +33,6 @@ describe("coding CLIs", () => {
   it("has the same effort levels as the backend", () => {
     expect(EFFORTS_BY_KIND.claude_code).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(EFFORTS_BY_KIND.codex).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
-    expect(EFFORTS_BY_KIND.gemini).toEqual([]);
     expect(EFFORTS_BY_KIND.other).toEqual([]);
   });
 

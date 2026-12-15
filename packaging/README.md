@@ -19,7 +19,7 @@ What the package takes, and from where:
 - **The launcher and the desktop entry:** `install.sh`'s own, from `install.sh` at the release's commit: `/usr/lib/hersir/hersir-launch`, the `hersir` command in `/usr/bin` that links to it, and `/usr/share/applications/hersir.desktop`. The `PKGBUILD` takes `install.sh`'s two here-documents and lets bash expand them with `/usr/lib/hersir` for `$LIB`, as when `install.sh` runs.
 - **The icons and NOTICE:** from the release's commit, in the sizes `install.sh` installs, under `/usr/share/icons/hicolor`, and NOTICE in `/usr/share/licenses/hersir-bin`.
 - The commit's files come from `raw.githubusercontent.com` by the commit's id, never from a branch. `scripts/packages.sh` takes their sha256s from git at that commit, which it fetches by the id the signature names.
-- **depends:** the libraries the two programs link (WebKitGTK 4.1, GTK 3, libsoup 3 and the rest), libayatana-appindicator for the tray icon, hicolor-icon-theme, git, curl and bash. Claude Code, Codex and Gemini stay the user's own installs.
+- **depends:** the libraries the two programs link (WebKitGTK 4.1, GTK 3, libsoup 3 and the rest), libayatana-appindicator for the tray icon, hicolor-icon-theme, git, curl and bash. Claude Code and Codex stay the user's own installs.
 - Removing the package removes only its files: the data folder, `~/.local/share/hersir`, stays.
 
 To change the package, edit `PKGBUILD` here, then make its `.SRCINFO` again on Arch Linux with `makepkg --printsrcinfo > .SRCINFO`. CI's Arch Linux job (`.github/workflows/ci.yml`, the arch job) builds it with `makepkg` from the release it names, runs `namcap`, installs it and compares the launcher, the desktop entry and the icons with the ones `install.sh` makes. It publishes nothing.

@@ -218,10 +218,10 @@ fn a_claude_code_task_run_without_servers_gets_no_strict_mcp_config_and_no_confi
 }
 
 #[test]
-fn codex_and_gemini_task_runs_never_get_the_mcp_config() {
+fn codex_and_other_task_runs_never_get_the_mcp_config() {
     let run = TaskRun { prompt: "p".into(), session_id: "S-1".into(), mcp_config: Some("/data/runs/r1.mcp.json".into()),
                         disallowed_tools: strings(&["mcp__docs__delete_page"]), ..Default::default() };
-    for kind in [Kind::Codex, Kind::Gemini] {
+    for kind in [Kind::Codex, Kind::Other] {
         let exec = cli::task_exec(&CliSpec { kind, bin: "/bin/fake".into(), env: vec![], args: String::new() }, &run);
         let all = format!("{:?} {:?}", exec.args, exec.env);
         assert!(!all.contains("r1.mcp.json") && !all.contains("mcp__docs"), "{kind:?}: {all}");

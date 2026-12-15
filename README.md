@@ -11,7 +11,7 @@
 **Your coding agents need a chief, not a babysitter.**
 
 Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.
-Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several clients and projects.
+Free and open source, on Claude Code or Codex CLI. Made for freelancers and software companies with several clients and projects.
 
 [Website](https://hersir.dev) · [Install](#install) · [Docs](#documentation) · [Releases](https://github.com/Yotech-AI/hersir/releases) · [Licence](LICENSE)
 
@@ -27,8 +27,8 @@ before Hersir opens its pull request; and you review and merge. Hersir is three 
   with a chip per project, and Waiting for you at the end. Earlier chats stay to read, and search finds them.
 - **The board.** Its columns decide which agent works on a card, so cards move from builder to tester to you by
   themselves.
-- **A team of agents on your own CLI setup.** The Chief, the Coordinators and the agents run on Claude Code, Codex CLI
-  or Gemini CLI, with your own logins, settings, MCP servers, hooks and skills. Hersir adds no tool rules of its own.
+- **A team of agents on your own CLI setup.** The Chief, the Coordinators and the agents run on Claude Code or Codex
+  CLI, with your own logins, settings, MCP servers, hooks and skills. Hersir adds no tool rules of its own.
 
 Everything runs on your own computer, with your own git repositories, logins and coding CLIs. What left Hersir as it got
 smaller, and where to find it now, is in [docs/install.md](docs/install.md#what-left-hersir-and-where-to-find-it-now).
@@ -66,7 +66,7 @@ that researches a feature before it's built.
 
 - **The board decides who works.** Each column holds the agents that work its cards, so cards move from builder to tester to you by themselves. [Read more](docs/features/board.md)
 - **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, see in the same chat what runs in each project, and Approve with one click (or Approve all) the steps that wait for your OK. [Read more](docs/features/chief.md)
-- **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins, settings and accounts. [Read more](docs/features/cli.md)
+- **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code or Codex CLI, on your own machine with your own logins, settings and accounts. [Read more](docs/features/cli.md)
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief and you keep notes for later; agents read each repository's AGENTS.md. [Read more](docs/features/memory.md)
@@ -175,4 +175,4 @@ Hersir is open source under the [Apache License 2.0](LICENSE); see also [NOTICE]
 
 The whole app is free, with the agents, the Chief's chat, the Editor and the terminals; the plan for paid features is hosted services only, like an encrypted backup and sync ([docs/PAID-FEATURES.md](docs/PAID-FEATURES.md)).
 
-Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic, OpenAI or Google. It runs Claude Code, Codex CLI and Gemini CLI with your own accounts, and never sells AI usage. Claude Code is a trademark of Anthropic, Codex of OpenAI, and Gemini of Google LLC.
+Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic or OpenAI. It runs Claude Code and Codex CLI with your own accounts, and never sells AI usage. Claude Code is a trademark of Anthropic, and Codex of OpenAI.

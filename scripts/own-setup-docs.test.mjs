@@ -168,15 +168,14 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
       "- **Codex**, as a Codex run can't ask anyone:\n",
       "  - `approval_policy=\"never\"`, so nothing waits for an answer nobody gives.\n",
       "  - The `workspace-write` sandbox with the network on.",
-      "- **Gemini**, as a Gemini run can't ask either:\n",
-      "  - The `auto_edit` approval mode: it edits files and runs what your Gemini settings allow.\n",
+      "- **Other CLIs**: the arguments you gave them in Settings → Coding CLIs, and no options of Hersir's.\n",
       "- **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP`",
       "**What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to " +
-        "`read-only` or `danger-full-access` now runs in `workspace-write`, and a Gemini agent set to `yolo`, `plan` or `default` in `auto_edit`.",
+        "`read-only` or `danger-full-access` now runs in `workspace-write`.",
     ]) expect(s, line).toContain(line);
   });
 
-  it("the words match the code: the refusal, the template's note, Codex's sandbox and Gemini's mode", () => {
+  it("the words match the code: the refusal, the template's note, Codex's sandbox and Other's own arguments", () => {
     const s = sec(read(DOC), "## What Hersir still sets for a run");
     expect(read("crates/gizai-core/src/team.rs")).toContain('pub const NO_TOOL_RULES: &str = "Hersir has no tool rules of its own. Set them in your CLI.";');
     const templates = read("crates/gizai-core/src/templates.rs");
@@ -186,6 +185,6 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
     expect(cli).toContain('a.extend(["-c".into(), r#"approval_policy="never""#.into()]);');
     expect(cli).toContain('a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);');
     expect(cli).not.toContain("--dangerously-bypass-approvals-and-sandbox");
-    expect(cli).toContain('a.extend(["--approval-mode".into(), "auto_edit".into()]);');
+    expect(cli).toContain("let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());");
   });
 });

@@ -20,7 +20,7 @@ pub fn hersir_var(name: &str) -> Option<OsString> {
 }
 
 /// A Command for `program` (a name or a path) that works on every system. On Windows no console window opens, and an
-/// npm `.cmd` shim runs what the shim would: `node <its script>` (Gemini, Codex), or the program it points at (an
+/// npm `.cmd` shim runs what the shim would: `node <its script>` (Codex), or the program it points at (an
 /// npm-installed Claude Code's `claude.exe`). So arguments with spaces, quotes and line breaks reach the CLI unchanged.
 /// Another `.cmd` or `.bat` goes through Rust's own batch-file quoting, which refuses an argument it can't pass safely.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
@@ -70,7 +70,7 @@ pub fn executable(p: &Path) -> bool {
 
 /// Where `name` (a program's name, or a path) is found: a path as it is when it is a program, else the first folder in
 /// `path` that has it. On Windows a name without an extension is tried with each PATHEXT extension (`claude` →
-/// `claude.exe`, `gemini` → `gemini.cmd`).
+/// `claude.exe`, `codex` → `codex.cmd`).
 pub fn find_in(name: &str, path: &OsStr) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
@@ -112,7 +112,7 @@ fn path_exts() -> Vec<String> {
 }
 
 /// What an npm `.cmd` shim runs, read from the shim's text: its path relative to the shim's folder. That is a script
-/// npm runs with node, like `node_modules\@google\gemini-cli\bundle\gemini.js`, or a program of its own, like npm's
+/// npm runs with node, like `node_modules\@openai\codex\bin\codex.js`, or a program of its own, like npm's
 /// Claude Code: `node_modules\@anthropic-ai\claude-code\bin\claude.exe`. None for any other text. Plain text work, the
 /// same on every system (so it can be tested anywhere); `npm_shim` uses it on Windows.
 pub fn npm_shim_script(cmd_text: &str) -> Option<&str> {

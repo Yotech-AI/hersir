@@ -629,12 +629,12 @@ fn an_agent_whose_cli_kind_isnt_set_up_runs_on_claude_code() {
     f.agents[0].model = Some("gpt-5-codex".into());
     f.agents[0].effort = Some("minimal".into());
     f.agents[0].permission_mode = Some("read-only".into());
-    f.agents[1].cli = "gemini".into();
+    f.agents[1].cli = "other".into();
     f.agents[1].permission_mode = Some("plan".into());
-    f.agents[1].model = Some("gemini-2.5-pro".into());
+    f.agents[1].model = Some("qwen3-coder".into());
     let plan = templates::preview(&db, &file(&f)).unwrap();
     assert_eq!(plan.notes, ["No Codex CLI is set up: Builder runs on Claude Code.", templates::TOOL_RULES_LEFT_OUT,
-                            "No Gemini CLI is set up: Checker runs on Claude Code."]);
+                            "No Other CLI is set up: Checker runs on Claude Code."]);
     for a in &plan.agents {
         assert_eq!((a.cli_name.as_str(), a.model.as_deref(), a.effort.as_deref()), ("Claude Code", None, None), "{}", a.name);
     }
@@ -651,7 +651,7 @@ fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_c
     let (db, s) = install();
     let saved = clis::save(&db, vec![
         Cli { name: "My Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
-        Cli { name: "My Gemini".into(), kind: "gemini".into(), command: "gemini".into(), ..Default::default() },
+        Cli { name: "My OpenCode".into(), kind: "other".into(), command: "opencode".into(), ..Default::default() },
     ]).unwrap();
     let id_of = |name: &str| saved.iter().find(|c| c.name == name).unwrap().id.clone();
     let mut f = small("Small team");
@@ -668,8 +668,8 @@ fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_c
         mk("Claude Plan", "claude_code", "plan", None),
         mk("Codex Full", "codex", "danger-full-access", Some("minimal")),
         mk("Codex Read", "codex", "read-only", Some("max")),
-        mk("Gemini Yolo", "gemini", "yolo", Some("high")),
-        mk("Gemini Plan", "gemini", "plan", None),
+        mk("Other Yolo", "other", "yolo", Some("high")),
+        mk("Other Plan", "other", "plan", None),
     ]);
     let plan = templates::preview(&db, &file(&f)).unwrap();
     let got = |n: &str| {
@@ -680,7 +680,7 @@ fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_c
     assert_eq!(got("Claude Odd"), ("Claude Code", None), "minimal is Codex's: empty");
     assert_eq!(got("Codex Full"), ("My Codex", Some("minimal")));
     assert_eq!(got("Codex Read"), ("My Codex", None), "max is Claude Code's: empty");
-    assert_eq!(got("Gemini Yolo"), ("My Gemini", None), "Gemini takes no effort");
+    assert_eq!(got("Other Yolo"), ("My OpenCode", None), "Other takes no effort");
     // One note for the whole file, however many agents have a mode, and no note names an agent or a mode
     assert_eq!(plan.notes, [templates::TOOL_RULES_LEFT_OUT], "{:?}", plan.notes);
     assert_eq!(templates::TOOL_RULES_LEFT_OUT,
@@ -692,9 +692,9 @@ fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_c
     let m = |n: &str| member(&t, n);
     assert_eq!((m("Codex Full").adapter.clone().unwrap(), m("Codex Full").effort.as_deref()), (id_of("My Codex"), Some("minimal")),
                "on the first CLI of its kind");
-    assert_eq!(m("Gemini Yolo").adapter.clone().unwrap(), id_of("My Gemini"));
+    assert_eq!(m("Other Yolo").adapter.clone().unwrap(), id_of("My OpenCode"));
     assert_eq!(m("Claude Bypass").effort.as_deref(), Some("high"));
-    for name in ["Claude Bypass", "Claude Odd", "Claude Plan", "Codex Full", "Codex Read", "Gemini Yolo", "Gemini Plan", "Builder", "Checker"] {
+    for name in ["Claude Bypass", "Claude Odd", "Claude Plan", "Codex Full", "Codex Read", "Other Yolo", "Other Plan", "Builder", "Checker"] {
         assert_eq!(tool_columns(&db, &m(name).actor_id), ("ask".to_string(), "[]".to_string()), "{name}: no mode saved");
     }
 }

@@ -132,22 +132,22 @@ fn a_burst_of_calls_starts_one_login_shell_and_finding_or_saving_clis_reads_the_
     assert!(dirs(&runs::command_path()).contains(&later));
     assert_eq!(counts(), (n + 1, logged + 1));
 
-    // 6. Saving Settings → Coding CLIs reads the PATH again: Gemini, saved before it was installed, is found once it is.
+    // 6. Saving Settings → Coding CLIs reads the PATH again: Later CLI, saved before it was installed, is found once it is.
     let (n, logged) = counts();
-    let saved = add_clis(&st, &[("Gemini", "gemini", "gemini"), ("Claude Code 2", "claude_code", "no-such-claude")]);
-    assert_eq!(shown(&saved, "Gemini"), (None, Some("gemini not found")));
+    let saved = add_clis(&st, &[("Later CLI", "other", "later-cli"), ("Claude Code 2", "claude_code", "no-such-claude")]);
+    assert_eq!(shown(&saved, "Later CLI"), (None, Some("later-cli not found")));
     assert_eq!(counts(), (n + 1, logged + 1), "save reads the login shell's PATH now");
     let newer = tmp.path().join("newer");
-    let gemini = install(&newer, "gemini");
+    let later_cli = install(&newer, "later-cli");
     login_adds(&home, &[&early, &later, &newer]);
     // the list (the chat, the agent form) uses the kept PATH: not found yet, and no login shell
-    assert_eq!(shown(&gizai_lib::clis::list(&st).unwrap(), "Gemini"), (None, Some("gemini not found")));
+    assert_eq!(shown(&gizai_lib::clis::list(&st).unwrap(), "Later CLI"), (None, Some("later-cli not found")));
     assert_eq!(counts(), (n + 1, logged + 1));
     let saved = gizai_lib::clis::save(&st, gizai_core::clis::list(&st.db).unwrap()).unwrap();
-    let gemini = gemini.display().to_string();
-    assert_eq!(shown(&saved, "Gemini"), (Some(gemini.as_str()), None), "found once saved again");
+    let later_cli = later_cli.display().to_string();
+    assert_eq!(shown(&saved, "Later CLI"), (Some(later_cli.as_str()), None), "found once saved again");
     assert_eq!(counts(), (n + 2, logged + 2));
-    assert_eq!(shown(&gizai_lib::clis::list(&st).unwrap(), "Gemini"), (Some(gemini.as_str()), None));
+    assert_eq!(shown(&gizai_lib::clis::list(&st).unwrap(), "Later CLI"), (Some(later_cli.as_str()), None));
     assert_eq!(counts(), (n + 2, logged + 2), "the list after it uses the PATH save read");
 
     // 7. The chat's CLI list, as before: Claude Code first, a CLI that isn't Claude Code with why it can't run the
@@ -155,7 +155,7 @@ fn a_burst_of_calls_starts_one_login_shell_and_finding_or_saving_clis_reads_the_
     let chat = gizai_lib::chat::clis(&st).unwrap();
     let names: Vec<(&str, Option<&str>)> = chat.iter().map(|c| (c.name.as_str(), c.problem.as_deref())).collect();
     assert_eq!(names[0], ("Claude Code", None), "{names:?}");
-    assert!(names.contains(&("Gemini", Some("the chat runs on Claude Code only"))), "{names:?}");
+    assert!(names.contains(&("Later CLI", Some("the chat runs on Claude Code only"))), "{names:?}");
     assert!(names.contains(&("Claude Code 2", Some("no-such-claude not found"))), "{names:?}");
     assert_eq!(counts(), (n + 2, logged + 2), "opening a chat within the minute starts no login shell");
 }

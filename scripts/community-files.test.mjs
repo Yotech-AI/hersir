@@ -207,7 +207,7 @@ describe("the issue forms in .github/ISSUE_TEMPLATE", () => {
     expect(required(f)).toEqual(expect.arrayContaining(["what-happened", "steps", "version", "system"]));
     expect(field(f, "version").attributes.description).toMatch(/Settings → Updates.*`gizai --version`/);
     expect(field(f, "system").attributes.options).toEqual(["Linux", "macOS (Apple silicon)", "Windows 11"]);
-    expect(field(f, "cli").attributes.options).toEqual(["Claude Code", "Codex CLI", "Gemini CLI", "Another CLI"]);
+    expect(field(f, "cli").attributes.options).toEqual(["Claude Code", "Codex CLI", "Another CLI"]);
     expect(field(f, "logs").attributes.render).toBe("text");
     expect(field(f, "private").attributes.options).toEqual([{ label: "I removed tokens, keys, client names and private code from what I pasted", required: true }]);
   });
@@ -271,7 +271,7 @@ describe("the README's first screen (the research's section 3.3)", () => {
       "",
       // HT-33: one chat with the Chief, and each project's Coordinator makes the cards
       "Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.",
-      "Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several clients and projects.",
+      "Free and open source, on Claude Code or Codex CLI. Made for freelancers and software companies with several clients and projects.",
       "",
     ]);
     expect(lines[15]).toBe(`[Website](https://hersir.dev) · [Install](#install) · [Docs](#documentation) · [Releases](${REPO}/releases) · [Licence](LICENSE)`);
@@ -312,21 +312,21 @@ describe("the README's first screen (the research's section 3.3)", () => {
     expect(start).not.toMatch(/put a card in To do|Chat page/);
   });
 
-  it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI and Gemini CLI", () => {
+  it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI", () => {
     const features = section("Features").split("\n").filter((l) => l.startsWith("- **"));
     expect(features).toHaveLength(8);
     // HT-13: What waits for you reads more in a section of chief.md, so a Read more may end in a section's anchor
     for (const f of features) expect(f).toMatch(/\[Read more\]\(docs\/features\/[a-z-]+\.md(#[a-z-]+)?\)$/);
     expect(features.at(-1)).toBe("- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)");
     expect(section("Features")).not.toContain("Inbox");
-    expect(features[2]).toMatch(/^- \*\*Bring your own CLI\.\*\* .*like Claude Code, Codex CLI or Gemini CLI,/);
+    expect(features[2]).toMatch(/^- \*\*Bring your own CLI\.\*\* .*like Claude Code or Codex CLI,/);
   });
 
-  it("its last line says Hersir is independent of Anthropic, OpenAI and Google, and names their trademarks", () => {
+  it("its last line says Hersir is independent of Anthropic and OpenAI, and names their trademarks", () => {
     expect(readme.trimEnd().split("\n").at(-1)).toBe(
-      "Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic, OpenAI or Google. " +
-        "It runs Claude Code, Codex CLI and Gemini CLI with your own accounts, and never sells AI usage. " +
-        "Claude Code is a trademark of Anthropic, Codex of OpenAI, and Gemini of Google LLC.",
+      "Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic or OpenAI. " +
+        "It runs Claude Code and Codex CLI with your own accounts, and never sells AI usage. " +
+        "Claude Code is a trademark of Anthropic, and Codex of OpenAI.",
     );
   });
 });

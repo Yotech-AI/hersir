@@ -404,8 +404,8 @@ async fn to_bitbucket_your_own_rule_to_an_alias_decides_where_the_agents_git_goe
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_clis_push_the_same_way() {
-    for kind in ["codex", "gemini", "other"] {
+async fn codex_and_other_clis_push_the_same_way() {
+    for kind in ["codex", "other"] {
         let tmp = tempfile::tempdir().unwrap();
         let tmp = tmp.path();
         let st = gizai_lib::test_state(tmp);

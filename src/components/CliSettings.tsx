@@ -6,11 +6,11 @@ import { cliLetter } from "../lib/statusBar";
 import type { Cli, CliKind, CliStatus } from "../types";
 
 /** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. */
-const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "gemini"];
+const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex"];
 /** What an account of each kind is called on screen: "Add another Claude account". */
-const ACCOUNT: Record<CliKind, string> = { claude_code: "Claude", codex: "Codex", gemini: "Gemini", other: "CLI" };
+const ACCOUNT: Record<CliKind, string> = { claude_code: "Claude", codex: "Codex", other: "CLI" };
 /** The program each kind usually has: the built-in Claude Code's command when none is set, and the examples. */
-const PROGRAM: Record<CliKind, string> = { claude_code: "claude", codex: "codex", gemini: "gemini", other: "" };
+const PROGRAM: Record<CliKind, string> = { claude_code: "claude", codex: "codex", other: "" };
 /** The Program field's example (Other CLIs): a name, or a path as this system writes one. */
 const programHint = () => (typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent || "")
   ? "opencode or C:\\…\\npm\\opencode.cmd" : "opencode or /usr/local/bin/opencode");
@@ -76,7 +76,9 @@ export function CliSettings() {
   };
   const saveOther = () => {
     if (!other) return;
-    const c: Cli = { id: other.id, name: other.name.trim(), kind: "other", command: other.command.trim(), env: parseEnv(other.env), args: other.args.trim() };
+    // HT-99: an Other that is the command you type (an entry saved as Gemini that was one) stays one
+    const shell = !!added.find((o) => o.id === other.id && other.id)?.shell;
+    const c: Cli = { id: other.id, name: other.name.trim(), kind: "other", command: other.command.trim(), env: parseEnv(other.env), args: other.args.trim(), ...(shell ? { shell } : {}) };
     store(replace(c, other.id), other.id ? `Saved ${c.name}.` : `Added ${c.name}.`);
   };
   const remove = (c: CliStatus) => store(added.filter((o) => o.id !== c.id).map(bare), `Removed ${c.name}.`);

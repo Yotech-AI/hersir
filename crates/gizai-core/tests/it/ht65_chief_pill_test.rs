@@ -4,7 +4,7 @@
 //!   It is the line the chat's next turn records.
 //! - `set_chief`, in one write: the chief line becomes the pick, the Chief goes on Default and the main chat's own Runs on is
 //!   cleared; the Coordinators' and the agents' lines stay. The next turn of the main chat records the pick.
-//! - It refuses, changing nothing: Codex and Gemini ("the chat runs on Claude Code only", `chat_problem`'s words), a CLI
+//! - It refuses, changing nothing: Codex and an Other CLI ("the chat runs on Claude Code only", `chat_problem`'s words), a CLI
 //!   Hersir doesn't know, and an effort the CLI doesn't take.
 use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
@@ -19,9 +19,9 @@ fn line(cli: &str, model: Option<&str>, effort: Option<&str>) -> RunsOn {
 struct W {
     db: Db,
     you: String,
-    /// Settings → Coding CLIs: Codex, Gemini and a second Claude Code account ("Claude 2").
+    /// Settings → Coding CLIs: Codex, an Other CLI (OpenCode) and a second Claude Code account ("Claude 2").
     codex: String,
-    gemini: String,
+    opencode: String,
     claude2: String,
     /// Project HT, with its Coordinator.
     ht: String,
@@ -35,7 +35,7 @@ fn setup() -> W {
     let s = seed::ensure_seed(&db, "Jeffrey").unwrap();
     let saved = clis::save(&db, vec![
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
-        Cli { name: "Gemini".into(), kind: "gemini".into(), command: "gemini".into(), ..Default::default() },
+        Cli { name: "OpenCode".into(), kind: "other".into(), command: "opencode".into(), ..Default::default() },
         Cli { name: "Claude 2".into(), kind: "claude_code".into(), command: "claude".into(), env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..Default::default() },
     ]).unwrap();
     let id = |n: &str| saved.iter().find(|c| c.name == n).unwrap().id.clone();
@@ -43,7 +43,7 @@ fn setup() -> W {
     let chief = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true),
         ..Default::default() }).unwrap();
     let (main, _) = chat::main_thread(&db, &s.you_id, &chief).unwrap();
-    W { codex: id("Codex"), gemini: id("Gemini"), claude2: id("Claude 2"), db, you: s.you_id, ht, chief, main }
+    W { codex: id("Codex"), opencode: id("OpenCode"), claude2: id("Claude 2"), db, you: s.you_id, ht, chief, main }
 }
 
 impl W {
@@ -130,7 +130,7 @@ fn set_chief_sets_the_chief_line_puts_the_chief_on_default_and_clears_the_main_c
 }
 
 #[test]
-fn set_chief_refuses_codex_gemini_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
+fn set_chief_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
     let w = setup();
     runs_on::set_defaults(&w.db, &w.you, Defaults { chief: line("claude_code", Some("opus"), Some("high")), ..Default::default() }).unwrap();
     w.chief_own(&w.claude2, "haiku", "low");
@@ -139,7 +139,7 @@ fn set_chief_refuses_codex_gemini_an_unknown_cli_and_an_effort_the_cli_doesnt_ta
 
     let refusals = [
         (line(&w.codex, Some("gpt-5-codex"), Some("high")), "The Chief: the chat runs on Claude Code only, not Codex".to_string()),
-        (line(&w.gemini, None, None), "The Chief: the chat runs on Claude Code only, not Gemini".to_string()),
+        (line(&w.opencode, None, None), "The Chief: the chat runs on Claude Code only, not OpenCode".to_string()),
         (line("no-such-cli", Some("sonnet"), None), "The Chief: there is no coding CLI with id no-such-cli".to_string()),
         (line("claude_code", Some("sonnet"), Some("minimal")), "The Chief: effort is low, medium, high, xhigh, max, not minimal".to_string()),
     ];

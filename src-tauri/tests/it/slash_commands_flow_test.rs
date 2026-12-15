@@ -4,7 +4,7 @@
 // Codes, never the real one. It is off for every agent until you switch it on. On, a Claude Code agent's new, nudged and
 // continued runs go without --disable-slash-commands and get SlashCommand and Skill; off, the command line is as before,
 // whatever the agent's allowed commands say. Only you switch it: the Team Lead's create_agent and update_agent refuse it
-// and change nothing, get_agent shows it, and the Team Lead's chat never gets slash commands. Codex and Gemini agents
+// and change nothing, get_agent shows it, and the Team Lead's chat never gets slash commands. Codex and Other agents
 // can't have it, and say why.
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -201,7 +201,7 @@ async fn switched_off_a_claude_code_agents_runs_have_them_too_and_slash_tools_ty
 }
 
 #[tokio::test]
-async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_gemini() {
+async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_other() {
     // HT-20: the agent form has no Tools section any more (no tools_view): what saving the switches does stays
     let t = setup(&[]);
     let st = &t.st;
@@ -210,11 +210,12 @@ async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_ge
     let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { builtin: vec!["Skill".into()], ..Default::default() }).unwrap_err();
     assert!(e.contains("Slash commands and skills"), "{e}");
 
-    for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
+    // Codex's reason names it; an Other CLI gets no tools of Hersir's at all
+    for (name, kind, says) in [("Codex", "codex", "Codex's slash commands"), ("Plain", "other", "Hersir passes it no tools")] {
         let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
         let why = gizai_agents::tool_catalog::slash_support(gizai_agents::cli::Kind::parse(kind).unwrap()).unwrap_or_else(|| panic!("{name}: no reason"));
-        assert!(why.contains(name), "{name}: {why}");
+        assert!(why.contains(says), "{name}: {why}");
         let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap_err();
         assert!(e.contains(name) && e.contains(&why), "{name}: {e}");
         assert!(!core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: nothing saved");
@@ -222,12 +223,12 @@ async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_ge
 }
 
 #[tokio::test]
-async fn an_agent_moved_to_codex_or_gemini_with_the_switch_on_runs_without_it_and_the_log_says_why() {
+async fn an_agent_moved_to_codex_or_other_with_the_switch_on_runs_without_it_and_the_log_says_why() {
     let t = setup(&[]);
     let st = &t.st;
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
     gizai_lib::cli_tools::save(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
-    for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini")] {
+    for (name, kind) in [("Codex", "codex"), ("Plain", "other")] {
         let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
         assert!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: kept from Claude Code");
@@ -235,7 +236,7 @@ async fn an_agent_moved_to_codex_or_gemini_with_the_switch_on_runs_without_it_an
         assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
         let argv = stderr_of(&run).lines().find_map(|l| l.strip_prefix("argv: ").map(str::to_string)).unwrap_or_else(|| panic!("{name}: no argv"));
-        assert!(!argv.contains("SlashCommand") && !argv.contains("Skill") && !argv.contains("activate_skill"), "{name}: {argv}");
+        assert!(!argv.contains("SlashCommand") && !argv.contains("Skill"), "{name}: {argv}");
         let n = notes(st, &s.run_id);
         assert!(n.iter().any(|x| x.contains(name) && x.contains("without slash commands and skills")), "{name}: {n:?}");
     }

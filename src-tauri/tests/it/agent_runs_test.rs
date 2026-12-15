@@ -106,14 +106,13 @@ fn in_progress_manual(st: &gizai_lib::AppState) {
 }
 
 #[tokio::test]
-async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_as_tmpdir_tmp_and_temp() {
+async fn claude_code_codex_and_other_clis_get_the_runs_short_temp_folder_as_tmpdir_tmp_and_temp() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let clis = [
         ("Claude Code (temp)", "claude_code", FAKE_CLAUDE, vec!["FAKE_TEMP=1"]),
         ("Codex", "codex", FAKE_CLI, vec!["FAKE_KIND=codex", "FAKE_TEMP=1"]),
-        ("Gemini", "gemini", FAKE_CLI, vec!["FAKE_KIND=gemini", "FAKE_TEMP=1"]),
         ("Plain", "other", FAKE_CLI, vec!["FAKE_KIND=other", "FAKE_TEMP=1"]),
     ];
     for (name, kind, command, env) in clis {
@@ -139,7 +138,6 @@ async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_
         let given = match kind {
             "claude_code" => argv.contains(&format!("--add-dir {d}")),
             "codex" => argv.contains(&format!(",\"{d}\"]")),
-            "gemini" => argv.contains(&format!("--include-directories={d}")),
             _ => !argv.contains(&d.to_string()),
         };
         assert!(given, "{name}: {argv}");
@@ -153,7 +151,7 @@ async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_
         assert!(!status(wt).contains("gizai-tmp"), "{name}: the worktree's git status doesn't show it: {}", status(wt));
         assert_eq!(std::fs::read_to_string(wt.join(".gitignore")).unwrap(), GITIGNORE, "{name}: .gitignore untouched");
     }
-    // four runs in four worktrees of one repository: one line in the shared info/exclude, .gitignore as it was
+    // three runs in three worktrees of one repository: one line in the shared info/exclude, .gitignore as it was
     assert_eq!(exclude_lines(&repo), 1, "{}", std::fs::read_to_string(repo.join(".git/info/exclude")).unwrap());
     assert_eq!(std::fs::read_to_string(repo.join(".gitignore")).unwrap(), GITIGNORE);
     // the main checkout ignores a .gizai-tmp of its own too
@@ -525,11 +523,11 @@ async fn an_answered_continue_also_ends_with_how_this_run_works_with_the_agents_
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_what_holds_for_them() {
+async fn codex_and_other_prompts_end_with_how_this_run_works_with_only_what_holds_for_them() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
-    for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini"), ("Plain", "other")] {
+    for (name, kind) in [("Codex", "codex"), ("Plain", "other")] {
         let cli = add_cli(&st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         let agent = put_agent_on(&st, &cli, AgentInput::default());
@@ -548,9 +546,8 @@ async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_wh
         for not in ["`$(…)`", "backticks", "`<<EOF`", "Write tool", "write this path, not `$TMPDIR`"] {
             assert!(!sec.contains(not), "{name}: {not} in {sec}");
         }
-        // HT-21: no CLI is given the agent's commands as saved before HT-21; Gemini hears that its own settings decide
+        // HT-21: no CLI is given the agent's commands as saved before HT-21
         assert!(!sec.contains("`make test`") && !sec.contains("The commands you may run"), "{name}: {sec}");
-        assert_eq!(sec.contains(gizai_agents::prompt::GEMINI_OWN), kind == "gemini", "{name}: {sec}");
     }
 }
 

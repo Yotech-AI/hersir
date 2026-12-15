@@ -7,7 +7,6 @@
 //!   Laravel Boost block doesn't count. A project without one gets nothing, and the Chief never does.
 //! - Each board check and each look at an agent's question by a Coordinator starts with it.
 //! - A card run in a worktree with AGENTS.md has the run line with its size on every CLI; one without has nothing new.
-//! - A Gemini run's settings file names AGENTS.md and GEMINI.md, and keeps the names your system settings had.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -428,7 +427,7 @@ async fn a_card_run_on_every_cli_hears_the_run_line_with_agents_md_and_nothing_n
         let st = gizai_lib::test_state(tmp.path());
         let repo = repo(&tmp.path().join("repo"), has.then_some(md.as_str()));
         for (name, kind, command) in [("QA Claude Code", "claude_code", FAKE_CLAUDE), ("QA Codex", "codex", FAKE_CLI),
-                                      ("QA Gemini", "gemini", FAKE_CLI), ("QA Plain", "other", FAKE_CLI)] {
+                                      ("QA Plain", "other", FAKE_CLI)] {
             let cli = add_cli(&st, name, kind, command, &[format!("FAKE_KIND={kind}"), "FAKE_TEMP=1".into()]);
             let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
             backend_on(&st, &cli);
@@ -459,37 +458,4 @@ async fn a_card_run_on_every_cli_hears_the_run_line_with_agents_md_and_nothing_n
         assert_eq!(again.worktree_path, first.worktree_path, "the same worktree");
         assert!(section(&prompt_of(&again)).starts_with(&format!("## How this run works\n\n{}", run_line("1,500"))), "{}", prompt_of(&again));
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_gemini_runs_settings_file_names_agents_md_and_gemini_md_and_keeps_the_names_your_system_settings_had() {
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = repo(&tmp.path().join("repo"), Some(&sized("Rules", 900)));
-    // your system settings, with a context file of your own and ignoreLocalEnv off
-    let yours = tmp.path().join("gemini-system").join("settings.json");
-    std::fs::create_dir_all(yours.parent().unwrap()).unwrap();
-    std::fs::write(&yours, r#"{"context": {"fileName": ["TEAM.md", "GEMINI.md"]}, "advanced": {"ignoreLocalEnv": false}, "ui": {"theme": "x"}}"#).unwrap();
-    // a fake Gemini that prints the settings file its run was given, then runs as fake-cli.sh
-    let gemini = tmp.path().join("gemini");
-    write_script(&gemini, &format!("#!/bin/sh\n{{ printf 'settings-path>>%s<<settings-path\\nsettings>>' \"$GEMINI_CLI_SYSTEM_SETTINGS_PATH\"; \
-cat \"$GEMINI_CLI_SYSTEM_SETTINGS_PATH\"; printf '<<settings\\n'; }} >&2\nexec bash '{FAKE_CLI}' \"$@\"\n"));
-    let cli = add_cli(&st, "QA Gemini", "gemini", gemini.to_str().unwrap(),
-                      &["FAKE_KIND=gemini".into(), "FAKE_TEMP=1".into(), format!("GEMINI_CLI_SYSTEM_SETTINGS_PATH={}", yours.display())]);
-    let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    backend_on(&st, &cli);
-    let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!(run.status, "succeeded", "{:?}", run.error);
-    let err = stderr_of(&run);
-    let path = err.split("settings-path>>").nth(1).and_then(|r| r.split("<<settings-path").next()).unwrap_or_else(|| panic!("{err}"));
-    assert_eq!(Path::new(path), st.data_dir.join("runs").join(format!("{}.gemini.json", s.run_id)), "the run's own settings file");
-    let text = err.split("settings>>").nth(1).and_then(|r| r.split("<<settings").next()).unwrap_or_else(|| panic!("{err}"));
-    let v: Value = serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"));
-    assert_eq!(v, json!({"context": {"fileName": ["AGENTS.md", "GEMINI.md", "TEAM.md"]}, "advanced": {"ignoreLocalEnv": true}, "ui": {"theme": "x"}}));
-    // your own file stays as it was, and the run's goes when the run ends
-    assert!(std::fs::read_to_string(&yours).unwrap().contains(r#"["TEAM.md", "GEMINI.md"]"#));
-    assert!(!Path::new(path).exists(), "the run's settings file is gone");
-    // its prompt has the run line too
-    assert!(section(&prompt_of(&run)).starts_with(&format!("## How this run works\n\n{}", run_line("900"))));
 }

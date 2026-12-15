@@ -110,10 +110,9 @@ describe("what a block says", () => {
       "Codex writes these limits in its session log. Hersir reads the log of each run on Codex when the run ends.");
   });
 
-  it("says Hersir can't read Gemini's or an Other CLI's limits yet", () => {
-    expect(cantRead(cli({ name: "Gemini", kind: "gemini", readable: false }))).toBe("Hersir can't read Gemini's limits yet.");
+  it("says Hersir can't read an Other CLI's limits yet", () => {
     expect(cantRead(cli({ name: "Aider", kind: "other", readable: false }))).toBe("Hersir can't read the limits of Aider yet: it reads Claude Code's and Codex's.");
-    expect(sourceNote(cli({ name: "Gemini 2", kind: "gemini", readable: false }))).toBe("Hersir can't read Gemini's limits yet.");
+    expect(sourceNote(cli({ name: "OpenCode", kind: "other", readable: false }))).toBe("Hersir can't read the limits of OpenCode yet: it reads Claude Code's and Codex's.");
   });
 
   it("knows whether any limit has a reading", () => {
