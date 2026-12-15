@@ -25,14 +25,32 @@ fn setup() -> F {
         ..Default::default() }).unwrap();
     let lead = add("Chief", "lead", true, None);
     let be = add("Backend Agent", "backend", false, Some("Build it. Read Standards/ first."));
-    F { you: s.you_id, lead, be, db }
+    let f = F { you: s.you_id, lead, be, db };
+    // HT-90: an agent gets no folder of its own any more, but an install from before GA-258 has one
+    f.write("Agents/Backend Agent/Notes", &memory::agent_template("Backend Agent"));
+    f
 }
 
 impl F {
     fn lead(&self) -> Who { Who::Lead(self.lead.clone()) }
     fn be(&self) -> Who { Who::Agent(self.be.clone()) }
+    /// A note at `path`. HT-90: a note outside `Chief/` (a shared folder, an agent's) can't be written any more, so it is
+    /// made as an install from before HT-90 holds it: written in `Chief/`, then given its path, scope and owner by SQL.
     fn write(&self, path: &str, body: &str) -> String {
-        memory::write(&self.db, &self.lead(), path, body, None, None).unwrap().id
+        let lower = path.to_lowercase();
+        if lower.starts_with("chief/") || lower.starts_with("team lead/") {
+            return memory::write(&self.db, &self.lead(), path, body, None, None).unwrap().id;
+        }
+        let n: i64 = self.db.read(|c| Ok(c.query_row("SELECT count(*) FROM docs", [], |r| r.get(0))?)).unwrap();
+        let id = memory::write(&self.db, &self.lead(), &format!("Chief/QA tmp {n}"), body, None, None).unwrap().id;
+        let owner = path.strip_prefix("Agents/Backend Agent/").map(|_| self.be.clone());
+        let scope = if owner.is_some() { "agent" } else { "shared" };
+        self.db.write(None, |w| {
+            w.conn().execute("UPDATE docs SET path = ?2, title = ?3, scope = ?4, owner_actor_id = ?5 WHERE id = ?1",
+                             rusqlite::params![id, path, memory::title_of(path), scope, owner])?;
+            Ok(())
+        }).unwrap();
+        id
     }
     /// A note in the Chief's old folder, as the database before GA-258 holds it: written in its folder, then given its
     /// old path `Team Lead/<rest>`. With `versions` texts, each saved as a version of its own.
@@ -172,8 +190,11 @@ fn every_link_to_a_moved_note_points_to_its_new_path_in_every_note_and_doc() {
         "Use thiserror. See [[Team Lead/Notes]], [[team lead/ideas#Plan|the plan]], ![[Team Lead/Ideas]] and [[Team Lead/Ideas.md]].\n\
          Not there yet: [[Team Lead/Missing]]. Elsewhere: [[Standards/Go style]] and [[Rust style]].");
     let agent = memory::find(&f.db, "Agents/Backend Agent/Notes").unwrap().unwrap();
-    memory::write(&f.db, &f.be(), "Agents/Backend Agent/Notes", &format!("{}\n- Asked the Chief, see [[Team Lead/Notes]].", agent.body_md),
-                  Some(agent.current_version), None).unwrap();
+    // as the agent wrote it before HT-90 (an agent writes no note now)
+    f.db.write(None, |w| {
+        w.conn().execute("UPDATE docs SET body_md = ?2 WHERE id = ?1", [&agent.id, &format!("{}\n- Asked the Chief, see [[Team Lead/Notes]].", agent.body_md)])?;
+        Ok(())
+    }).unwrap();
     let project = projects::create(&f.db, &f.you, ProjectInput { name: "Kade".into(), key: "KADE".into(), ..Default::default() }).unwrap();
     let doc = docs::create(&f.db, &f.you, &project, "Plan").unwrap();
     docs::save(&f.db, &f.you, &doc, "The plan is in [[Team Lead/Ideas#Plan]].", 1).unwrap();
@@ -323,5 +344,6 @@ fn a_shared_note_saved_before_a_secret_check_knew_its_kind_still_has_its_links_r
     assert_eq!(f.upgrade().unwrap().unwrap().moved, 1);
     assert!(f.body(&old).starts_with("See [[Chief/Ideas]]."), "{}", f.body(&old));
     // a new save with a secret is still refused
-    assert!(memory::write(&f.db, &f.lead(), "Lessons/New", text, None, None).is_err());
+    let e = memory::write(&f.db, &f.lead(), "Chief/New", text, None, None).unwrap_err().to_string();
+    assert!(!e.contains("not a memory folder"), "refused for the secret: {e}");
 }

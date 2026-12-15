@@ -478,28 +478,6 @@ fn a_long_list_goes_in_a_note_of_its_own_linked_from_the_thread() {
 }
 
 #[test]
-fn the_team_leads_memory_block_counts_the_imported_notes_not_the_list_of_them() {
-    // Round 2: the list note (From Claude Code <day>) is in Chief/Imported/ too, but it came from no file: 40 files are
-    // 40 notes in the block, and one sorted out of the folder makes 39.
-    let f = setup();
-    let project = folder(LONG);
-    for i in 0..40 {
-        f.file(&format!(".claude/projects/{project}/memory/note-number-{i:02}-about-something.md"), format!("Note {i}.\n").as_bytes());
-    }
-    let r = f.import();
-    assert!(r.list.is_some(), "the list in a note of its own");
-    assert_eq!(f.imported().len(), 41, "40 notes and the list");
-    let block = |f: &F| memory::prompt_block(&f.db, &f.lead(), &Context::default()).unwrap().text;
-    let text = block(&f);
-    assert!(text.contains("- Chief/Imported/: 40 notes from Claude Code's own memory, to sort with the user"), "{text}");
-    // neither the notes nor the list in full (Chief/Notes, shown in full, links the list)
-    assert!(!text.contains("note-number-") && !text.contains("### Chief/Imported/"), "{text}");
-    memory::move_note(&f.db, &f.lead(), &format!("Chief/Imported/{project}/note-number-00-about-something"), "Lessons/Note zero", false)
-        .unwrap();
-    assert!(block(&f).contains("- Chief/Imported/: 39 notes from Claude Code's own memory"), "{}", block(&f));
-}
-
-#[test]
 fn the_thread_names_the_agents_whose_instructions_still_say_memory_md() {
     let f = setup();
     let old = "Keep one memory per project, named deploy-<KEY>, in your memory directory, with a line for it in MEMORY.md.";
@@ -532,32 +510,30 @@ fn without_a_team_lead_the_notes_still_come_in() {
 }
 
 #[test]
-fn imported_notes_are_one_line_in_the_team_leads_memory_block_and_reach_no_other_agent() {
+fn ht90_imported_notes_move_to_the_archive_once_and_the_chiefs_block_has_no_line_about_them() {
+    // HT-90: Hersir no longer imports at start, and what the import brought before moves to Chief/Archive/Imported/ with
+    // the one-time move: out of the Chief's block, which lists no paths and says nothing of imported notes.
     let f = setup();
     two_accounts(&f);
     let devops = team::add_agent(&f.db, &f.you, &f.team, AgentInput { name: "DevOps Agent".into(), role_key: "devops".into(), ..Default::default() }).unwrap();
     f.import();
+    let imported = f.imported();
+    assert_eq!(imported.len(), 4, "{imported:?}");
+    memory::chief_only(&f.db, &f.you, || Ok(())).unwrap().expect("it ran");
+    assert!(f.imported().is_empty(), "{:?}", f.paths());
+    for p in &imported {
+        let now = p.replacen("Chief/Imported/", "Chief/Archive/Imported/", 1);
+        assert!(memory::find(&f.db, &now).unwrap().is_some(), "{now}: {:?}", f.paths());
+    }
     let lead = memory::prompt_block(&f.db, &f.lead(), &Context::default()).unwrap();
-    assert!(lead.text.contains("- Chief/Imported/: 4 notes from Claude Code's own memory, to sort with the user (memory_list with folder \
-\"Chief/Imported\" lists them)"), "{}", lead.text);
-    assert!(!lead.text.contains("Release: main -> production PR"), "not in full: {}", lead.text);
-    assert!(!lead.given.iter().any(|g| g.path.starts_with("Chief/Imported/")), "{:?}", lead.given);
+    assert!(lead.text.starts_with("## Memory\n\nMemory: "), "{}", lead.text);
+    assert!(!lead.text.contains("from Claude Code's own memory, to sort") && !lead.text.contains("Release: main -> production PR"), "{}", lead.text);
+    assert!(!lead.given.iter().any(|g| g.path.contains("Imported/")), "{:?}", lead.given);
     assert!(lead.text.contains("### Chief/Notes"), "its own notes still come in full: {}", lead.text);
-    // the DevOps Agent's run on GA: not one of them, though deploy-GA is about that project
     let cx = Context { role: "devops".into(), project: Some(("GA".into(), "Gizai".into())), client: None };
     let run = memory::prompt_block(&f.db, &Who::Agent(devops), &cx).unwrap();
     assert!(!run.text.contains("Imported") && !run.text.contains("deploy-GA") && !run.text.contains("Release: main"), "{}", run.text);
-    // once the Team Lead moves deploy-GA to Deployments/GA with the project and role, it reaches the DevOps Agent
-    memory::move_note(&f.db, &f.lead(), &format!("Chief/Imported/{}/deploy-GA", folder(GIZAI)), "Deployments/GA", false).unwrap();
-    let body = f.note("Deployments/GA").body_md.replacen("---\n", "---\ntype: deployment\nproject: GA\napplies_to: devops\n", 1);
-    memory::write(&f.db, &f.lead(), "Deployments/GA", &body, Some(1), None).unwrap();
-    let run = memory::prompt_block(&f.db, &Who::Agent(team::all_agents(&f.db).unwrap().into_iter()
-        .find(|(_, a)| a.name == "DevOps Agent").unwrap().1.actor_id), &cx).unwrap();
-    assert!(run.text.contains("Deployments/GA") && run.text.contains("Release: main -> production PR"), "{}", run.text);
-    let lead = memory::prompt_block(&f.db, &f.lead(), &Context::default()).unwrap();
-    assert!(lead.text.contains("- Chief/Imported/: 3 notes from Claude Code's own memory"), "{}", lead.text);
 }
-
 #[test]
 fn with_source_keeps_the_text_and_puts_where_it_came_from_first() {
     // no properties: ours, a blank line, the text

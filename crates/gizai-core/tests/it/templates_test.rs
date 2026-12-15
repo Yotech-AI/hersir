@@ -262,7 +262,8 @@ fn the_file_holds_no_folders_server_settings_cli_ids_people_cards_or_status() {
     sql(&db, "UPDATE agent_configs SET adapter=?2 WHERE actor_id=?1", &[&qa, &second.id]);
     let project = projects::create(&db, &s.you_id, ProjectInput { name: "Private project q7".into(), key: "PQS".into(), ..Default::default() }).unwrap();
     tasks::create(&db, &s.you_id, TaskInput { project_id: project, title: "Private card q7".into(), ..Default::default() }).unwrap();
-    memory::append_or_make(&db, &memory::Who::Agent(be.clone()), &memory::agent_notes_path("Backend Agent"), "A private note q7", &[], None).unwrap();
+    // HT-90: Memory is the Chief's, so the private note is the Chief's
+    memory::write(&db, &memory::Who::Person(s.you_id.clone()), "Chief/Private q7", "A private note q7", None, None).unwrap();
     team::set_agent_status(&db, &s.you_id, &ops, "paused").unwrap();
     sql(&db, "UPDATE actors SET status='archived' WHERE id=?1", &[&fe]);
 
@@ -481,9 +482,9 @@ fn export_then_import_from_the_saved_path_makes_the_same_team_and_the_first_one_
     let be_copy = member(&copy, "Backend Agent (Copy)").actor_id.clone();
     assert_eq!(tool_columns(&db, &be_copy), ("ask".to_string(), "[]".to_string()), "the copy has no tool rules (HT-21)");
     assert!(copy.members.iter().filter(|m| m.kind == "agent").all(|m| m.status == "paused"), "agents from a file come in paused");
-    // Each agent has its memory folder, as team::add_agent makes it (the Team Lead keeps its notes in Team Lead/).
+    // HT-90: no agent gets a memory folder of its own any more (Memory is the Chief's), from a file neither.
     for name in ["Backend Agent (Copy)", "Frontend Agent (Copy)", "QA Agent (Copy)", "DevOps Agent (Copy)"] {
-        assert!(memory::find(&db, &memory::agent_notes_path(name)).unwrap().is_some(), "{name}'s Notes");
+        assert!(memory::find(&db, &memory::agent_notes_path(name)).unwrap().is_none(), "{name}'s Notes");
     }
 }
 
@@ -809,9 +810,10 @@ fn shares_memory_with_a_name_in_the_file_or_its_own_folder_noted() {
     let (builder, checker, stray) = (member(&t, "Builder"), member(&t, "Checker"), member(&t, "Stray"));
     assert_eq!(memory::folder_owner(&db, &checker.actor_id).unwrap(), builder.actor_id);
     assert_eq!(memory::folder_owner(&db, &stray.actor_id).unwrap(), stray.actor_id);
-    assert!(memory::find(&db, &memory::agent_notes_path("Builder")).unwrap().is_some());
-    assert!(memory::find(&db, &memory::agent_notes_path("Stray")).unwrap().is_some());
-    assert!(memory::find(&db, &memory::agent_notes_path("Checker")).unwrap().is_none(), "it shares the Builder's folder");
+    // HT-90: the setting stays, and no agent gets a folder of its own
+    for name in ["Builder", "Stray", "Checker"] {
+        assert!(memory::find(&db, &memory::agent_notes_path(name)).unwrap().is_none(), "{name}");
+    }
     assert_eq!(templates::export(&db, &t.id).unwrap().agents[1].shares_memory_with.as_deref(), Some("Builder"));
 }
 

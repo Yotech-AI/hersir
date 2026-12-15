@@ -70,13 +70,15 @@ fn the_lead_keeps_its_template() {
 }
 
 #[test]
-fn the_leads_memory_line_keeps_preferences_and_decisions_in_chief_notes_and_leaves_a_projects_notes_to_its_coordinator() {
+fn the_leads_memory_line_keeps_preferences_and_setup_in_chief_within_the_limit_and_hands_a_projects_decision_to_its_coordinator() {
     // HT-46: the card's line, word for word. GA-84's ending about a note from outside Hersir went with it: the lean Chief uses
-    // no other MCP server and doesn't research (the Coordinators do).
+    // no other MCP server and doesn't research (the Coordinators do). HT-90: Memory is the Chief's, within 10,000 characters, and
+    // a project's decision goes in record_decision, by that project's Coordinator (the Chief's chat has no record_decision).
     let lead = role_template("lead");
     let line = lead.lines().find(|l| l.starts_with("- Keep Hersir's Memory:")).unwrap_or_else(|| panic!("{lead}"));
-    assert_eq!(line, "- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's \
-                      own notes are its Coordinator's.");
+    assert_eq!(line, "- Keep Hersir's Memory: the user's preferences and how Hersir is set up, in Chief/ within its 10,000 characters \
+                      (memory_append to Chief/Notes); move what no longer matters to Chief/Archive/. A project's decision goes in \
+                      record_decision, not in Decisions/: hand it to that project's Coordinator.");
 }
 
 #[test]
