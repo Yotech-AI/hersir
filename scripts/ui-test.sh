@@ -268,6 +268,14 @@
 #     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
 #     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to
 #     .devdata/uitest-shots (review-block-dark.png, review-block-light.png).
+# 32. a batch on the board (HT-112), against prep_batch's Shop board: the batch Checkout of SHOP-1 (merged into the feature
+#     branch), SHOP-2 and SHOP-3, all in Review with SHOP-4 and SHOP-5 (in no batch) in the board's order SHOP-5, SHOP-3, SHOP-4,
+#     SHOP-1, SHOP-2. Review shows SHOP-5, the group of SHOP-1, SHOP-2 and SHOP-3 under "Checkout" and "1 of 3 merged into the
+#     feature branch" (its dot In progress's), then SHOP-4; the three name the batch first in their quiet line, the other two
+#     don't. A still in dark and in light (batch-dark.png, batch-light.png). Then the check of SHOP-2's pull request (its fake
+#     gh says merged) makes it "2 of 3 merged into the feature branch" on the page as it is, and SHOP-3's makes the QA card
+#     "Batch: Checkout" in Testing, under the batch's name without the mark, and "With QA" in both lanes (a still,
+#     batch-qa-dark.png). No Inbox, New task or New chat on the page.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -469,4 +477,11 @@ fresh
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=review-block GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 [ -s .devdata/uitest-shots/review-block-dark.png ] || { echo "UI FAIL: no still of the cards to review in dark"; fail=1; }
 [ -s .devdata/uitest-shots/review-block-light.png ] || { echo "UI FAIL: no still of the cards to review in light"; fail=1; }
+fresh
+# HT-112: a batch on the board, with prep_batch's Shop (its batch Checkout and its fake gh); stills in dark and light
+SHOP=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_batch -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
+DATA=$PWD/.devdata/uitest ROUTE="board/project/$SHOP" MODE=batch GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/batch-dark.png ] || { echo "UI FAIL: no still of the batch on the board in dark"; fail=1; }
+[ -s .devdata/uitest-shots/batch-light.png ] || { echo "UI FAIL: no still of the batch on the board in light"; fail=1; }
+[ -s .devdata/uitest-shots/batch-qa-dark.png ] || { echo "UI FAIL: no still of the batch with QA"; fail=1; }
 exit $fail
