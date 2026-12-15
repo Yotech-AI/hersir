@@ -238,7 +238,12 @@ async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_
     let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
     let first = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let agent = put_agent_on(&st, &codex, AgentInput::default());
-    for (mode, task) in [("danger-full-access", first), ("read-only", gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend"))] {
+    // HT-94: only the runs this test starts run. The queue that a run's end starts (`pull`) took the second card at times,
+    // so the test's own start of it was refused ("This card's run is already starting").
+    gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
+    for mode in ["danger-full-access", "read-only"] {
+        // the second card is made once the first run has ended
+        let task = if mode == "danger-full-access" { first.clone() } else { gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend") };
         saved_before_ht21(&st, &agent, mode, "[\"Bash(make:*)\"]");
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{mode}: {:?}", s.error);
