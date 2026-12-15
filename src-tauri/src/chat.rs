@@ -1502,7 +1502,8 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     // stays the same, so the CLI's prompt cache holds.
     let memory = match &plan.project {
         // HT-44: a Coordinator gets its own notes and the shared ones for its project, as a run on one of its cards does
-        Some(p) => crate::memory::run_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
+        // HT-56: without the `learned` list, as a conversation has no HERSIR_RESULT line
+        Some(p) => crate::memory::conversation_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
         None => memory_block(st, &plan.agent),
     };
     let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory) };
@@ -2395,9 +2396,9 @@ fn own_copy_line(st: &AppState, project: &gizai_core::model::Project) -> String 
 }
 
 /// HT-47: a Coordinator's Memory block (its own notes and the shared ones for its project, as in its chat turn), with a blank
-/// line before it; empty when memory is off.
+/// line before it; empty when memory is off. HT-56: without the `learned` list, as in its chat turn.
 fn coordinator_memory_part(st: &AppState, agent: &Member, project: &gizai_core::model::Project) -> String {
-    let block = crate::memory::run_block(st, agent, gizai_core::coordinator::ROLE, project).text.trim().to_string();
+    let block = crate::memory::conversation_block(st, agent, gizai_core::coordinator::ROLE, project).text.trim().to_string();
     if block.is_empty() { block } else { format!("\n\n{block}") }
 }
 

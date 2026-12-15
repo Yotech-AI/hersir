@@ -51,8 +51,11 @@ pub struct LeadAnswer {
     /// here, `reason` says why: the question went to you as before) or `limit` (the limits sent it to you, `reason`
     /// says which).
     pub state: String,
-    /// The Chief.
+    /// The Chief, or the card's project's Coordinator (HT-47).
     pub lead_id: Option<String>,
+    /// HT-56: the name of the Coordinator that took the question ("HT Coordinator"), so the screen names it; None when the Chief
+    /// took it (a project without a Coordinator).
+    pub coordinator: Option<String>,
     /// The Chief's run on the question, once it started.
     pub run_id: Option<String>,
     /// Escalated: why you decide.
@@ -89,7 +92,7 @@ struct Stored {
 /// The question's record (`outcome_json.lead`, as JSON text) and the Chief's run's cost as `Run::lead`.
 pub(crate) fn lead_of(json: Option<String>, cost: Option<i64>) -> Option<LeadAnswer> {
     let s: Stored = serde_json::from_str(&json?).ok()?;
-    Some(LeadAnswer { state: s.state, lead_id: s.lead, run_id: s.run, reason: s.reason, answer: s.answer, note: s.note,
+    Some(LeadAnswer { state: s.state, lead_id: s.lead, coordinator: None, run_id: s.run, reason: s.reason, answer: s.answer, note: s.note,
                       cost_usd_micros: cost.unwrap_or(0), learned: s.learned, comment_id: s.comment })
 }
 
@@ -366,10 +369,22 @@ fn drop_in(w: &Writer, asked_run_id: &str) -> Result<()> {
     }
 }
 
-/// The Chief asks you: its comment (`comment`, "Needs <you>: why, the options, my advice") goes on the card as the
-/// Chief (with its run, when there is one), and the card stays on hold for a decision with the reason "Chief
-/// escalated to you: <reason>", now in the Inbox (the hold's time is now, so it notifies as new). The question is
-/// `escalated`. False when the card no longer waited for the Chief: nothing is posted or held.
+/// Who a hold "<who> escalated to you: <reason>" names (HT-56): the Coordinator's own name ("HT Coordinator") when
+/// `lead` is a project's Coordinator, else the Chief ("Chief", as before).
+fn escalated_by_in(c: &Connection, lead: Option<&str>) -> Result<String> {
+    let coordinator = match lead {
+        Some(lead) => crate::coordinator::named_in(c, lead)?.map(|(name, _)| name),
+        None => None,
+    };
+    Ok(coordinator.unwrap_or_else(|| "Chief".to_string()))
+}
+
+/// The Chief or the card's project's Coordinator asks you: its comment (`comment`, "Needs <you>: why, the options, my
+/// advice") goes on the card as that agent (with its run, when there is one), and the card stays on hold for a decision
+/// with the reason "Chief escalated to you: <reason>", or "HT Coordinator escalated to you: <reason>" when HT's
+/// Coordinator took the question (HT-56; holds saved before keep their text), now in the Inbox (the hold's time is now,
+/// so it notifies as new). The question is `escalated`. False when the card no longer waited for it: nothing is posted
+/// or held.
 pub fn escalate(db: &Db, asked_run_id: &str, lead_run_id: Option<&str>, reason: &str, comment: &str) -> Result<bool> {
     let lead = db.read(|c| Ok(stored_in(c, asked_run_id)?.and_then(|s| s.lead)))?;
     db.write(lead.as_deref(), |w| {
@@ -381,7 +396,7 @@ pub fn escalate(db: &Db, asked_run_id: &str, lead_run_id: Option<&str>, reason: 
         if let (Some(lead), false) = (s.lead.as_deref(), comment.trim().is_empty()) {
             s.comment = Some(comments::add_in(w, lead, &task, comment.trim(), lead_run_id)?);
         }
-        crate::workflow::set_hold(w, &task, "needs_decision", &format!("Chief escalated to you: {reason}"))?;
+        crate::workflow::set_hold(w, &task, "needs_decision", &format!("{} escalated to you: {reason}", escalated_by_in(w.conn(), s.lead.as_deref())?))?;
         s.state = "escalated".into();
         s.reason = Some(reason);
         s.escalated_at = Some(ids::now_ms());
