@@ -349,12 +349,17 @@ fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value
     };
     let mut v = json!({
         "id": m.actor_id, "name": m.name, "role": m.role_key, "title": m.title, "status": m.status,
-        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": model, "effort": effort, "cards_at_once": m.max_runs, "chat": m.chat_enabled,
+        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": model, "effort": effort, "cards_at_once": m.max_runs,
         "runs_on_default": m.runs_on_default,
         "working": live.iter().any(|r| r.agent_id == m.actor_id),
-        "spent_this_month_usd": usd(spent), "monthly_budget_usd": m.budget_usd_micros.map(usd),
-        "board_check_minutes": m.board_check_minutes, "board_check_paused": m.board_check_paused,
+        "spent_this_month_usd": usd(spent),
     });
+    // HT-49: no monthly budget, Chat, folders, Use memory or shared memory folder any more. The Chief's heartbeat stays
+    // (HT-72): its board_check_minutes.
+    if m.chat_enabled {
+        v["board_check_minutes"] = json!(m.board_check_minutes);
+        v["board_check_paused"] = json!(m.board_check_paused);
+    }
     // HT-44: a Coordinator, with the project it coordinates (its key)
     if let Some(p) = m.coordinator_of.as_deref() {
         v["coordinates"] = json!(gizai_core::projects::get(cx.db(), p).map(|p| p.key).unwrap_or_else(|_| p.to_string()));
@@ -393,17 +398,15 @@ pub(crate) fn get_agent(cx: &Cx, a: &Args) -> Result<Value, String> {
     v["fetch_domains"] = json!(c.fetch_domains);
     v["builtin_tools_on"] = json!(c.builtin);
     v["slash_commands"] = json!(c.slash_commands);
-    // Memory: its switch, and the folder its notes are in (GA-96): its own, or the one it shares with another agent.
-    let agents: Vec<team::Member> = team::all_agents(cx.db()).map_err(err)?.into_iter().map(|(_, x)| x).collect();
-    let owner = m.shares_memory_with.as_ref().map(|id| agents.iter().find(|x| x.actor_id == *id).map(|x| x.name.clone()).unwrap_or_else(|| id.clone()));
-    v["use_memory"] = json!(m.use_memory);
-    v["shares_memory_with"] = json!(owner);
+    // Memory: the folder its notes are in (GA-96): its own, or the one it shared with another agent before HT-49, which stays.
+    // HT-49: no Use memory and no Shares memory with any more: Settings → Runs decides memory for every agent.
+    let owner = m.shares_memory_with.as_ref()
+        .map(|id| team::agent(cx.db(), id).map(|x| x.name).unwrap_or_else(|_| id.clone()));
     v["memory_folder"] = json!(if m.is_lead || m.chat_enabled {
         format!("{}/", gizai_core::memory::LEAD)
     } else {
         format!("{}/{}/", gizai_core::memory::AGENTS, gizai_core::memory::folder_name(owner.as_deref().unwrap_or(&m.name)))
     });
-    v["shared_by"] = json!(agents.iter().filter(|x| x.shares_memory_with.as_deref() == Some(m.actor_id.as_str())).map(|x| x.name.clone()).collect::<Vec<_>>());
     v["instructions_md"] = json!(m.instructions_md);
     let recent: Vec<Value> = runs::list_for_agent(cx.db(), &m.actor_id, 10).map_err(err)?.into_iter().map(|r| json!({
         "status": r.status, "outcome": r.outcome, "trigger": r.trigger, "at": ymd(r.created_at), "cost_usd": usd(r.cost_usd_micros), "error": r.error,

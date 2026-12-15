@@ -661,20 +661,14 @@ pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     ready(st, agent)
 }
 
-/// `agent` when it can answer now: it isn't paused, and hasn't used its monthly budget. The Chief, HT-44: or a Coordinator.
+/// `agent` when it can answer now: it isn't paused. The Chief, HT-44: or a Coordinator.
 /// HT-22: as its turns see it, with the Runs on, model and effort of its line (`runs_on::effective`: on Default the chief
 /// line or the coordinators line of Settings → Defaults).
 pub(crate) fn ready(st: &AppState, agent: Member) -> Result<Member, String> {
     if agent.status != "active" {
         return Err(format!("{} is paused: resume it to chat", agent.name));
     }
-    if let Some(budget) = agent.budget_usd_micros {
-        let spent = core_runs::agent_spend_since(&st.db, &agent.actor_id, core_runs::month_start_ms(ids::now_ms())).unwrap_or(0);
-        if spent >= budget {
-            return Err(format!("{} has used its monthly budget (${:.2} of ${:.2}); raise it in its settings",
-                               agent.name, spent as f64 / 1e6, budget as f64 / 1e6));
-        }
-    }
+    // HT-49: a monthly budget as saved no longer counts
     gizai_core::runs_on::effective(&st.db, agent).map_err(|e| e.to_string())
 }
 
