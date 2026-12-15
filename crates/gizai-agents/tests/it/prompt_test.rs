@@ -347,8 +347,10 @@ fn an_answered_continue_quotes_the_answer_then_the_note_and_a_note_alone_is_the_
 }
 
 // GA-236, word for word: the Inbox shows no folder, and Hersir empties these two folders when a run starts and when it ends.
+// HT-57: between them, the commands are written for bash, which the window wraps them in for a user whose shell is fish.
 const FOLDER_AND_OUTPUT: &str = "The user pastes each one into a terminal that can be in any folder, so one that uses a relative path or a \
-project's files starts with a `cd` to the full path of its folder. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when \
+project's files starts with a `cd` to the full path of its folder. Write each one for bash: Hersir wraps it in `bash -c` when the user's shell \
+is another one, such as fish. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when \
 it ends, so output you need to read afterwards goes to a file in your worktree outside `.gizai-tmp`, named by its full path and never committed.";
 
 #[test]

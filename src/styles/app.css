@@ -523,7 +523,7 @@ a.member:hover { border-color: var(--line-2); }
 .chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 .chat-scroll { flex: 1; min-height: 0; overflow: auto; }
 .chat-composer { background: var(--bg); }
-.chat-composer .chat-col { padding-top: 12px; padding-bottom: 14px; }
+.chat-composer .chat-col { position: relative; padding-top: 12px; padding-bottom: 14px; }
 /* GA-296: what is open beside the chat. The tool strip (size-tool wide and its line) is the last column while the chat has
    anything open, whether the side panel shows or not; it ends at the window's edge. The side panel, while it shows, is the
    column before it: a share of the room of the conversation and the panel
