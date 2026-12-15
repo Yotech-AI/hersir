@@ -1,6 +1,6 @@
 # An AGENTS.md per repository, and Hersir's Memory for the Chief only
 
-Research for HT-69 by the R&D Agent, 14 December 2026. A plan, no code.
+Research for HT-69 by the R&D Agent, 14 December 2026; the sizes of Jefsev's Memory added on 15 December. A plan, no code.
 
 - **[V]** = verified: in this repository (file and line, on main at `793fb7b`), in the installed CLIs, or in a primary source (listed in [Sources](#8-sources) with the date read). **[I]** = my judgement.
 - The repository is Hersir at `793fb7b` (main, 14 Dec), which is ahead of the release Jefsev runs, **v0.24.0** (`5fdff89`, 10 Dec). Where the two differ for this card, both are named.
@@ -244,33 +244,36 @@ Every AGENTS.md ends with the same short section [I]:
 
 ### 5.2 The Chief's Memory
 
-**Folders.** `Chief/` (the Chief's notes: `Chief/Notes` first) and `Archive/` (everything else, read only on the Memory page, out of every prompt and of the limit). A note anywhere else is refused, with the two folders named [I].
+**Folders.** `Chief/`, with `Chief/Notes` first, and its `Chief/Archive/`, which the Chief already uses for old notes (59 of them, 2.5 million characters, 2.7). The archive is read only on the Memory page and out of every prompt and of the limit; everything that isn't the Chief's moves there (5.3). A note outside `Chief/` is refused, with the folder named [I].
 
-**The limit: 10,000 characters for everything in `Chief/`, and all of it goes into every Chief turn** [I]. That is today's budget (6,000 in full + 4,000 of paths, `memory.rs:33-38`), so the Chief's prompt doesn't grow, and the rule is simple: what is in Memory is what the Chief always knows. A `memory_write` or `memory_append` that would pass it is refused: "Memory is full (10,000 characters): make a note shorter or move it to Archive/ first." The Chief's Memory block starts with "Memory: 7,840 of 10,000 characters." The Memory page shows the same as a bar, and the sidebar's Memory row the number. To calibrate with the sizes in 2.7.
+**The limit: 10,000 characters for everything in `Chief/` outside `Chief/Archive/`, and all of it goes into every Chief turn** [I]. That is today's budget (6,000 in full + 4,000 of paths, `memory.rs:33-38`), so the Chief's prompt doesn't grow, and the rule is simple: what is in Memory is what the Chief always knows. Today that part is `Chief/Notes` alone, 3,114 characters (2.7), so the limit leaves room. A `memory_write` or `memory_append` that would pass it is refused: "Memory is full (10,000 characters): make a note shorter or move it to Chief/Archive/ first." The Chief's Memory block starts with "Memory: 3,114 of 10,000 characters." and has no list of archived paths (gap 5 goes); `memory_search` and `memory_read` still find archived notes. The Memory page shows the count as a bar, and the sidebar's Memory row the number.
 
 **Who reads and writes.** The Chief, and you on the Memory page and in Claude Desktop. Agents, Coordinators, board checks and looks at questions get no Memory block and no memory tools [I: Coordinators have their AGENTS.md and the board; the Chief hands them what Jefsev wants].
 
 **The answers to agents' questions** stay on the card as the Coordinator's comment (as now); they are no longer saved in `Decisions/` (`questions.rs:415`, `:460`). A lasting rule goes in AGENTS.md through a card, or in a decision record (Q1).
 
-**The Claude Code memory import** (GA-85) stops: auto memory is off in every Hersir run (A7), and new notes would go to the Chief's limit. What it brought in goes to `Archive/` [I].
+**The Claude Code memory import** (GA-85) stops: auto memory is off in every Hersir run (A7), and new notes would go to the Chief's limit. Its 209 notes go to `Chief/Archive/Imported/` [I].
 
 ### 5.3 What happens to each folder
 
-Once, at Hersir's start, after a backup, like the `Team Lead/` move (GA-258, `memory.rs:1922-1982`): every note outside `Chief/` moves to `Archive/<its path>`, with its text, properties and versions, and the links to it follow (`memory_move`'s rewrite). Nothing is deleted. Before the release that does it, the Chief moves what is worth keeping into the repositories (one AGENTS.md card per project, 6.3) and into `Chief/` [I].
+Once, at Hersir's start, after a backup, like the `Team Lead/` move (GA-258, `memory.rs:1922-1982`): every note outside `Chief/` moves to `Chief/Archive/<its path>`, and `Chief/Imported/` to `Chief/Archive/Imported/`, each with its text, properties and versions, and the links to it follow (`memory_move`'s rewrite). Nothing is deleted [I].
+
+**What is carried over first, and what isn't** [I]. The agents' notes (3.5 million characters, 18,180 learned lines, 2.7) are archived, not carried: they are too big to sort by hand, a run only ever read their newest 3,000 characters, and an agent that writes a project's AGENTS.md still gets those newest lines in its own run while Memory is on. The shared notes (0.93 million) are where the lasting facts are: before the release with card 3, each project's Coordinator reads its project's shared notes (`Projects/<KEY>`, `Deployments/<KEY>`, `Decisions/<name>` and the `Standards/` and `Lessons/` that apply) and writes the project's AGENTS.md card with what is still true, distilled (6.3). The Chief does the same for its own: preferences and Hersir's setup into `Chief/Notes`.
 
 | Folder | Read and written today by | Its useful content goes to | Then |
 |---|---|---|---|
-| `Chief/Notes`, the rest of `Chief/` | the Chief, people | stays; the Chief makes it fit 10,000 | stays |
-| `Chief/Imported/` | the import (GA-85) | a deploy note to the repository's docs; the rest nowhere | `Archive/` |
-| `Agents/<name>/Notes`, `Agents/<name>/<KEY>` | the agent (`learned`), its group, the Chief | lines still true → that project's AGENTS.md (its card, 6.3) | `Archive/` |
-| `Projects/<KEY>` | the Chief, people (Coordinators can't, 2.4) | code facts → AGENTS.md; long ones → docs; Hersir settings and why → `Chief/` | `Archive/` |
-| `Clients/` | the Chief, people | the client's notes in Hersir; how Jefsev deals with a client → `Chief/` | `Archive/` |
-| `Standards/` | the Chief, people | the parts that apply → each repository's AGENTS.md | `Archive/` |
-| `Workflows/` | the Chief, people | Hersir's own setup → `Chief/` | `Archive/` |
-| `Deployments/<KEY>` | the Chief, people, DevOps by `learned` | the repository's deploy doc (`docs/DEPLOY.md` or its release doc), linked from AGENTS.md; the DevOps role reads it there | `Archive/` |
-| `Dependencies/` | the Chief, people | the package's own repository (README, CHANGELOG, its AGENTS.md); one line and a link in each repository that uses it | `Archive/` |
-| `Decisions/` | the Chief (answers), people; Docs → Decisions shows them | **Q1**; recommended: the project's decision records | `Archive/` |
-| `Lessons/` | the Chief, people | about a repository → its AGENTS.md; about Jefsev → `Chief/` and the run rules (fish); about Hersir's tests → HT's AGENTS.md | `Archive/` |
+| `Chief/Notes` | the Chief, people | stays (3,114 characters) | stays |
+| `Chief/Archive/` | the Chief, people | — | stays, now out of the prompt and the limit |
+| `Chief/Imported/` | the import (GA-85) | a deploy note to the repository's docs; the rest nowhere | `Chief/Archive/Imported/` |
+| `Agents/<name>/Notes`, `Agents/<name>/<KEY>` | the agent (`learned`), its group, the Chief | not carried in bulk (above); the writer of a project's AGENTS.md sees its own newest lines | `Chief/Archive/` |
+| `Projects/<KEY>` | the Chief, people (Coordinators can't, 2.4) | code facts → AGENTS.md; long ones → docs; Hersir settings and why → `Chief/` | `Chief/Archive/` |
+| `Clients/` | the Chief, people | the client's notes in Hersir; how Jefsev deals with a client → `Chief/` | `Chief/Archive/` |
+| `Standards/` | the Chief, people | the parts that apply → each repository's AGENTS.md | `Chief/Archive/` |
+| `Workflows/` | the Chief, people | Hersir's own setup → `Chief/` | `Chief/Archive/` |
+| `Deployments/<KEY>` | the Chief, people, DevOps by `learned` | the repository's deploy doc (`docs/DEPLOY.md` or its release doc), linked from AGENTS.md; the DevOps role reads it there | `Chief/Archive/` |
+| `Dependencies/` | the Chief, people | the package's own repository (README, CHANGELOG, its AGENTS.md); one line and a link in each repository that uses it | `Chief/Archive/` |
+| `Decisions/` | the Chief (answers), people; Docs → Decisions shows them | **Q1**; recommended: the project's decision records | `Chief/Archive/` |
+| `Lessons/` | the Chief, people | about a repository → its AGENTS.md; about Jefsev → `Chief/` and the run rules (fish); about Hersir's tests → HT's AGENTS.md | `Chief/Archive/` |
 
 ### 5.4 Screens
 
@@ -279,14 +282,14 @@ No new screen; four get smaller [I]. Today's look and components stay (`FormSect
 ```
 Sidebar                    Memory page                                  Agent form
 ┌──────────────────┐       ┌───────────────────────────────────────────┐   ┌──────────────────────┐
-│ Agents           │       │ Memory   7,840 of 10,000 characters ▓▓▓▓░ │   │ … Instructions       │
-│ Memory    7,840  │       │ ▸ Chief/            │ Notes                │   │ (no Memory section)  │
-│                  │       │ ▸ Archive/ (read)   │ …                    │   └──────────────────────┘
+│ Agents           │       │ Memory   3,114 of 10,000 characters ▓░░░░ │   │ … Instructions       │
+│ Memory    3,114  │       │ ▾ Chief/            │ Notes                │   │ (no Memory section)  │
+│                  │       │   ▸ Archive/ (read) │ …                    │   └──────────────────────┘
 └──────────────────┘       └───────────────────────────────────────────┘
 ```
 
 - **Sidebar:** one Memory row with the characters used; no row per agent (`Sidebar.tsx:263-297`).
-- **Memory page:** the bar above the tree; New note makes a `note` in `Chief/`; `Archive/` notes open in Read, with Edit and New note off there; the routes `#/memory/shared` and `#/memory/agent/<id>` open `#/memory`.
+- **Memory page:** the bar above the tree; New note makes a `note` in `Chief/`; `Chief/Archive/` notes open in Read, with Edit and New note off there; the routes `#/memory/shared` and `#/memory/agent/<id>` open `#/memory`.
 - **Agent form:** the Memory section goes (Use memory, Shares memory with: `AgentForm.tsx:279-284`); the columns stay (A8).
 - **Settings → Runs → Use memory:** stays, as one switch for the Chief's notes, with its text changed.
 - **The agent page** shows no notes link for an agent that isn't the Chief.
@@ -296,7 +299,7 @@ Sidebar                    Memory page                                  Agent fo
 - AGENTS.md is in the repository and may be public: no client secrets, no personal data beyond what the repository has. The "Keeping this file" section says so. Secrets stay refused in Memory (`memory.rs:1142-1188`).
 - An agent writes AGENTS.md in its own pull request, reviewed by QA and merged by a person or the Coordinator where allowed; a repository's AGENTS.md is instructions to every CLI, so a line in it is as strong as a line in CLAUDE.md today [I].
 - The Gemini setting only adds file names to what Gemini reads; it starts nothing.
-- This doc names no client and has no note text: the sizes are per folder.
+- This doc names no client and quotes no note: the sizes are per folder, agent and project key.
 
 ### 5.6 Tests
 
@@ -304,7 +307,7 @@ Rust with the fake CLIs, as `CLAUDE.md` asks: the prompt line and the Coordinato
 
 ### 5.7 Left out
 
-Deleting notes (Archive instead), Hersir editing `~/.claude/CLAUDE.md` or other user files, a hard refusal of an over-long AGENTS.md, a per-project limit setting, semantic search, and moving notes automatically into repositories (that needs judgement: the Chief and the Coordinators do it through cards).
+Deleting notes (the archive instead; 7.5 million characters and their versions stay in the database), Hersir editing `~/.claude/CLAUDE.md` or other user files, a hard refusal of an over-long AGENTS.md, a per-project limit setting, semantic search, and moving notes automatically into repositories (that needs judgement: the Chief and the Coordinators do it through cards).
 
 ## 6. Proposed cards
 
@@ -313,7 +316,7 @@ Two features, five cards for HT, in this order. None adds a migration (the archi
 ### 6.1 Feature 1: an AGENTS.md per repository
 
 **Card 1. Hersir's own AGENTS.md** — To do, backend (docs only). Builds on nothing.
-- Moves the text of `CLAUDE.md` into `AGENTS.md`, adds the "Keeping this file" section (5.1, word for word), and folds in the lines from Memory the Chief pastes into the card (`Projects/HT`, the agents' `GA` and `HT` notes, `Lessons/Never write to the real CLI settings…`), each only if still true.
+- Moves the text of `CLAUDE.md` into `AGENTS.md`, adds the "Keeping this file" section (5.1, word for word), and folds in what HT's Coordinator distilled into the card from `Projects/HT`, `Projects/` notes on GA, its own `Agents/HT Coordinator/Notes` (18,186 characters) and `Lessons/Never write to the real CLI settings…`, each only if still true.
 - `CLAUDE.md` becomes: a title, "Claude Code reads this file; the rules for every coding agent are in AGENTS.md, imported here so there is one copy.", and `@AGENTS.md`.
 - `README.md:156` and `CONTRIBUTING.md:40` name AGENTS.md; `scripts/community-files.test.mjs` checks AGENTS.md where it checked CLAUDE.md.
 - Acceptance: [ ] AGENTS.md has every rule CLAUDE.md had; [ ] at most 10,000 characters; [ ] CLAUDE.md is the stub with `@AGENTS.md`; [ ] `npm test` passes; [ ] no code changed.
@@ -342,25 +345,26 @@ Two features, five cards for HT, in this order. None adds a migration (the archi
 - Acceptance: [ ] no Memory section in a card run's prompt, a Coordinator's turn, a board check or a question; [ ] a `learned` list shows on the run and changes no note; [ ] an answered question saves nothing in Memory; [ ] a Coordinator's `memory_read` is refused; [ ] `record_decision` works with Docs off; [ ] role templates and their pinned tests (`role_template_test.rs`) follow; [ ] fake-CLI tests; the four test commands pass.
 
 **Card 4. Memory is the Chief's, with a limit** — To do, backend. Builds on card 3.
-- Folders: `Chief/` and `Archive/` (constants `memory::LEAD`, new `memory::ARCHIVE = "Archive"`); a new note elsewhere is refused with the two folders named; `Archive/` notes are read only (a move out of it is allowed for the Chief and people).
-- Once at start, after a backup (`backups/hersir-before-chief-memory-<time>.db`) and once per database (setting `memory_chief_only`): every note outside `Chief/`, `Chief/Imported/` included, moves to `Archive/<its path>` with its versions; links follow; all or nothing, tried again at the next start on a failure.
-- The limit: `memory::LIMIT = 10_000` characters over every note in `Chief/`; a write or append over it is refused with the sentence in 5.2; the Chief's block starts `Memory: {chars} of 10,000 characters.` and has every `Chief/` note in full (no list of other paths).
+- Folders: `Chief/` only (constant `memory::LEAD`), with the archive `Chief/Archive/` (new constant `memory::ARCHIVE = "Chief/Archive"`); a new note elsewhere is refused with the folder named; archived notes are read only (a move out of the archive is allowed for the Chief and people).
+- Once at start, after a backup (`backups/hersir-before-chief-memory-<time>.db`) and once per database (setting `memory_chief_only`): every note outside `Chief/` moves to `Chief/Archive/<its path>`, and `Chief/Imported/` to `Chief/Archive/Imported/`, with their versions; links follow; all or nothing, tried again at the next start on a failure. On Jefsev's data that is 417 notes (2.7).
+- The limit: `memory::LIMIT = 10_000` characters over every note in `Chief/` outside the archive; a write or append over it is refused with the sentence in 5.2; the Chief's block starts `Memory: {chars} of 10,000 characters.` and has those notes in full, no archived note and no list of paths.
 - The Claude Code memory import stops (`src-tauri/src/lib.rs:806`).
+- Docs → Decisions lists the decision records only: archived notes no longer show there (`crates/gizai-core/src/devdocs.rs:62-83` reads shared `Decisions/` notes).
 - The groups' code (`shares_memory_with`) stays but does nothing; the columns stay.
 - `docs/memory.md` rewritten short, with its pins (`chief-docs.test.mjs`, `docs-placeholders.test.mjs`, `one-long-chat-docs.test.mjs`, `pending_actions_test.rs:992-993`).
 - Contract for card 5 (word for word): a new read command `memory_size` on `ALLOWED` in `src-tauri/src/remote/dispatch.rs`, answering `{ "chars": <number>, "limit": 10000 }`; `src/api.ts` `memorySize(): Promise<MemorySize>`; `src/types.ts` `export type MemorySize = { chars: number; limit: number };`. `agent_notes` stays and answers `null` for an agent that isn't the Chief.
-- Acceptance: [ ] after the first start every note is in `Chief/` or `Archive/`, with links working and the backup made; [ ] a second start changes nothing; [ ] a write that passes 10,000 is refused and one that shrinks is saved; [ ] the Chief's block has all its notes and the count; [ ] no import at start; [ ] `memory_size` answers; [ ] the four test commands pass.
+- Acceptance: [ ] after the first start every note is in `Chief/`, everything not the Chief's in `Chief/Archive/`, with links working and the backup made; [ ] a second start changes nothing; [ ] a write that passes 10,000 is refused and one that shrinks is saved; [ ] the Chief's block has its live notes and the count, and no archived note; [ ] no import at start; [ ] `memory_size` answers; [ ] the four test commands pass.
 
 **Card 5. The Memory screens for the Chief only** — To do, frontend. Builds on card 4.
-- Sidebar: one Memory row with `chars` from `memorySize()`; Memory page: the bar ("7,840 of 10,000 characters"), New note in `Chief/` only and of type note, `Archive/` read only, the old routes open `#/memory`; agent form: no Memory section; Settings → Runs → Use memory: hint texts "Off: the Chief's chat gets no notes." and "The Chief's chat gets its notes from Memory." (each one line, `SettingsTexts.test.ts` style); the agent page hides its notes link when `agentNotes` answers null.
-- `docs/features/memory.md` rewritten: what the Chief keeps, the limit, AGENTS.md for project knowledge, Archive.
+- Sidebar: one Memory row with `chars` from `memorySize()`; Memory page: the bar ("3,114 of 10,000 characters"), New note in `Chief/` only and of type note, `Chief/Archive/` read only, the old routes open `#/memory`; agent form: no Memory section; Settings → Runs → Use memory: hint texts "Off: the Chief's chat gets no notes." and "The Chief's chat gets its notes from Memory." (each one line, `SettingsTexts.test.ts` style); the agent page hides its notes link when `agentNotes` answers null.
+- `docs/features/memory.md` rewritten: what the Chief keeps, the limit, AGENTS.md for project knowledge, the archive.
 - Acceptance: [ ] the sidebar, page, form and settings show as above; [ ] their tests (`MemorySetting.test.tsx`, `AgentForm.test.tsx`, `SidebarFold.test.tsx`, `memoryIndex.test.tsx`, `router.test.ts`) follow; [ ] `scripts/ui-test.sh` passes (memory starts 12-13 changed with it); [ ] `npm test`, `npm run build` pass.
 
 **At the same time:** card 1 with anything. Card 2 after the chat.rs chain. Cards 3, 4, 5 in order. The other projects' cards (6.3) with anything, but before the release with card 3.
 
 ### 6.3 For the Chief: each other project's AGENTS.md
 
-One card per active project, on that project's board, To do, its builder (backend): "Write AGENTS.md for <KEY>". The Chief pastes into it the project's notes from Memory (`Projects/<KEY>`, every `Agents/*/<KEY>`, `Deployments/<KEY>`, `Decisions/<name>` per Q1, and the `Standards/` and `Lessons/` that apply). The card:
+One card per active project (30 Coordinators, so 30 projects; GA and HT share Hersir's repository), on that project's board, To do, its builder (backend): "Write AGENTS.md for <KEY>". The Chief hands each to the project's Coordinator, which reads the project's shared notes (`Projects/<KEY>`, `Deployments/<KEY>`, `Decisions/<name>` per Q1, and the `Standards/` and `Lessons/` that apply) and writes the card with what is still true, distilled: the notes are too long to paste (`Projects/` averages 31,500 characters a note, 2.7). The agents' notes per project stay in the archive; the builder's own run still gets its newest lines. By size of what agents kept, the first are GA and HT, DSO, SDH, UNIV, OO, YO, DU, DST and GW. The card:
 
 - **No Boost** (`gizai-website`, `unividual-university`, `otus-os`): write AGENTS.md (or keep it, for `otus-os`) with "Keeping this file"; CLAUDE.md the stub with `@AGENTS.md`; the deploy note to the repository's deploy doc.
 - **Laravel Boost** (`spoorwegmuseum`, `quiz-cms`, `stapsgewijz`, `euqr`, `beyonder_v2`): `boost.json` names `claude_code` and `codex`; the project's own rules and the Memory lines in `.ai/guidelines/<project>.md`; `php artisan boost:update`; "Keeping this file" outside the Boost block. For `euqr`, the two files' differences are settled first.
@@ -370,9 +374,9 @@ And for Jefsev, not a card: rules for every agent on every project go in `~/.cla
 
 ## 7. Open questions
 
-1. **What happens to Decisions?** (a) **Recommended:** each project's decisions become its decision records on the Docs page (`record_decision`, numbered, with context and alternatives), made by its Coordinator; a decision that changes how code is written also gets one line in AGENTS.md. `Decisions/` goes to `Archive/` once moved. (b) Decision files in the repository (`docs/decisions/0001-….md`): every CLI reads them with the code, but each one needs a pull request. (c) Keep `Decisions/` in Memory, for the Chief only: agents no longer see them.
-2. **The limits:** 10,000 characters of a project's own text in AGENTS.md, and 10,000 for the Chief's Memory, all of it in every Chief turn. Recommended as is; to check against the sizes in 2.7.
-3. **Archive, not delete,** for the old folders: recommended (nothing is lost, nothing reaches a prompt). Deleting can come later.
+1. **What happens to Decisions?** Today: 25 notes, 158,854 characters, 268 dated answers in Memory, and 20 decision records on Docs pages (UNIV 16, SDH 3, DSO 1). (a) **Recommended:** each project's decisions become its decision records on the Docs page (`record_decision`, numbered, with context and alternatives), made by its Coordinator from its `Decisions/` note, keeping those still in force; a decision that changes how code is written also gets one line in AGENTS.md. `Decisions/` goes to `Chief/Archive/`. (b) Decision files in the repository (`docs/decisions/0001-….md`): every CLI reads them with the code, but each one needs a pull request. (c) Keep `Decisions/` in Memory, for the Chief only: agents no longer see them.
+2. **The limits:** 10,000 characters of a project's own text in AGENTS.md, and 10,000 for the Chief's live notes (today 3,114), all of it in every Chief turn. Recommended as is.
+3. **Archive, not delete,** for the old folders, in `Chief/Archive/`: recommended (nothing is lost, nothing reaches a prompt). The cost: 7.5 million characters and their 7,988 versions stay in the database; deleting the archive can come later, as its own card.
 4. **Agents write AGENTS.md in their own pull requests** (option A), not through cards the Coordinator gathers (B): recommended.
 5. **Laravel repositories:** let Boost write both files and keep the project's own rules in `.ai/guidelines/`: recommended.
 6. **Settings → Use memory** stays as one switch for the Chief's notes: recommended; or remove it.
