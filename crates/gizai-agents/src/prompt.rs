@@ -385,7 +385,7 @@ fn may_sleep(r: &RunRules) -> bool {
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Other => false,
+        Kind::Other | Kind::Acp => false,
     }
 }
 
@@ -439,6 +439,12 @@ pub fn rules_section(r: &RunRules) -> String {
         }
         Kind::Other => {
             lines.push("Nobody can approve anything during this run.".into());
+            lines.push(temp_line(temp, None, false));
+        }
+        // HT-101: a CLI on ACP's wire asks through it (`session/request_permission`), and the question waits in Hersir's chat
+        // as Claude Code's does
+        Kind::Acp => {
+            lines.push(CLAUDE_ASKS.into());
             lines.push(temp_line(temp, None, false));
         }
     }

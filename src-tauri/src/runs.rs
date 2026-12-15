@@ -1621,8 +1621,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             return Err(StartError::Other(e.to_string()));
         }
     }
-    // HT-19, HT-20: every MCP server of a Claude Code run is one of your own settings (`mcp_run::own_not_connected`)
-    let parser = agent_cli::Parser::new(spec.kind);
+    // HT-19, HT-20: every MCP server of a Claude Code run is one of your own settings (`mcp_run::own_not_connected`). HT-101: a
+    // CLI on ACP's wire gets the run's turn through it (the prompt, its session again, the model, the folders)
+    let parser = agent_cli::Parser::for_run(&spec, &run, &wt.path);
     let mut handle = match process::spawn_exec::<RunEvent, _>(&exec, &wt.path, &log_path,
         Caps { max_time: std::time::Duration::from_secs(limits.minutes * 60), max_tool_calls: limits.tool_calls, after_result: st.runs.after_result() },
         parser) {
@@ -1931,10 +1932,12 @@ fn unanswered_outcome(agent: &str, asks: &[Ask], minutes: u64) -> Outcome {
     }
 }
 
-/// Claude Code's own words for a missing or expired login.
+/// Claude Code's own words for a missing or expired login. HT-101: and the line of a CLI on ACP's wire that says you aren't
+/// signed in (`wires::acp::Habits::sign_in_line`).
 fn login_problem(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["/login", "not logged in", "invalid api key", "oauth token has expired", "authentication_error", "please log in"].iter().any(|m| e.contains(m))
+    ["/login", "not logged in", "invalid api key", "oauth token has expired", "authentication_error", "please log in", "not signed in:"]
+        .iter().any(|m| e.contains(m))
 }
 
 /// `dir`: the run's worktree. `cli`: the CLI's name, for the reason a run failed.

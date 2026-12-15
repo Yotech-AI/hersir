@@ -48,7 +48,7 @@ Background, only when the card needs it:
   - `npm run build`
   - `scripts/ui-test.sh` when the UI changed
 
-  The tests use fake Claude Code scripts (`crates/gizai-agents/tests/fake-claude*.{sh,py}`), never the real one.
+  The tests use fake CLIs (`crates/gizai-agents/tests/fake-claude*`, `fake-acp.cjs`), never a real one.
   New integration tests go in the crate's `tests/it/` as a module, with a `mod` line in `tests/it/main.rs` (one test program per crate); only a file whose tests change process-wide state (`std::env::set_var`, `set_current_dir`) or count on it, or push commands to a memory limit (`run_memory_test`, `run_memory_flow_test`), goes in `tests/` as a program of its own.
 - **Pinned texts:**
   - `docs/features` texts are pinned word for word by `scripts/*-docs.test.mjs`: change a doc and its test together. `scripts/chief-docs.test.mjs` fails on a new lower-case `chief` code span until its allowed list has it.

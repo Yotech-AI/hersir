@@ -41,7 +41,8 @@ fn raw(db: &Db) -> Value {
 #[test]
 fn the_text_arguments_are_the_cards_word_for_word() {
     assert_eq!(clis::GEMINI_AS_OTHER, AS_TEXT);
-    assert_eq!(clis::KINDS, ["claude_code", "codex", "other"]);
+    // HT-101: an Other that speaks ACP is a kind of its own; gemini stays gone
+    assert_eq!(clis::KINDS, ["claude_code", "codex", "other", "acp"]);
 }
 
 #[test]
