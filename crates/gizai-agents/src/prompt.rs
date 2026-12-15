@@ -454,6 +454,77 @@ under what you could not check.".into());
     s
 }
 
+/// HT-111: a run on a card of a feature batch, for its lines in "How this run works" (`with_batch`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchRun {
+    /// The batch's name.
+    pub name: String,
+    /// Its feature branch, like hersir/batch-website-redesign.
+    pub branch: String,
+    /// Its cards' identifiers, in order.
+    pub cards: Vec<String>,
+    /// The batch's QA card, which tests the whole batch; else one of its cards, built without a QA round of its own.
+    pub qa: bool,
+    /// The feature branch as just fetched, as "Your branch" names it (like origin/hersir/batch-website-redesign).
+    pub from: String,
+    /// The project's main branch as just fetched (like origin/main), which QA merges in.
+    pub main: String,
+}
+
+/// "HT-1", "HT-1 and HT-2", "HT-1, HT-2 and HT-3".
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}
+
+/// HT-111: the lines of "How this run works" for a run on a card of a batch. A builder runs the tests of the part it changed
+/// and the build before it pushes, and says so in its result: no QA round tests its card on its own. QA merges the feature
+/// branch and main, tests everything the batch touched against every card's criteria, and names the card each issue comes
+/// from.
+pub fn batch_lines(b: &BatchRun) -> Vec<String> {
+    let (name, branch, from) = (&b.name, &b.branch, &b.from);
+    let cards = and_list(&b.cards);
+    if b.qa {
+        let first = b.cards.first().cloned().unwrap_or_else(|| "HT-1".into());
+        return vec![
+            format!("This card tests the batch {name}: {cards}, each merged into its feature branch `{branch}` without a QA round of its own. \
+Your worktree is on `{branch}`."),
+            format!("First merge `{from}` (the feature branch as just fetched) and then `{main}` (the project's main branch as just fetched) \
+into it, and resolve any conflicts: Hersir pushes `{branch}` when the run ends. Then run the tests of everything the batch touched and \
+the build, and check every card's acceptance criteria.", main = b.main),
+            format!("When it passes, end with qa_pass: Hersir opens one pull request from `{branch}` into main. When something fails, end with \
+qa_fail and start each issue with the card it comes from, like \"{first}: …\": Hersir sends those cards back to their builders, and \
+this card waits until they are merged into `{branch}` again."),
+        ];
+    }
+    vec![
+        format!("This card is in the batch {name} ({cards}): its branch starts from the batch's feature branch `{branch}` (`{from}` under \
+Your branch), not from main, and no QA run tests it on its own. When you end with ready_for_testing, Hersir merges your pull request \
+into `{branch}` and the batch's next card starts from there; QA tests the whole batch once its last card is merged."),
+        "So before you end with ready_for_testing, run the tests of the part you changed and the build yourself, whatever your \
+instructions say about tests, and fix what fails. Say in your summary which tests and which build you ran and how they ended.".into(),
+        format!("If your branch is behind `{from}`, merge it in first: the batch's cards merged before yours are there."),
+    ]
+}
+
+/// HT-111: `prompt` (with "How this run works" at its end, `with_rules`) with the batch's lines (`batch_lines`) at the end of that
+/// section; unchanged for a card in no batch.
+pub fn with_batch(prompt: &str, batch: Option<&BatchRun>) -> String {
+    let Some(b) = batch else { return prompt.to_string() };
+    let mut out = prompt.trim_end().to_string();
+    if !out.contains("\n## How this run works\n") {
+        out.push_str("\n\n## How this run works\n");
+    }
+    out.push('\n');
+    for l in batch_lines(b) {
+        out.push_str(&format!("- {l}\n"));
+    }
+    out
+}
+
 /// HT-19: what a Claude Code run may do, in "How this run works": its CLI's own settings decide, and a question goes to the
 /// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
