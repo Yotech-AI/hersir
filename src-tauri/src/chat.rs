@@ -653,7 +653,7 @@ fn not_earlier(st: &AppState, thread_id: &str) -> Result<(), String> {
     Err(EARLIER_CHAT.into())
 }
 
-/// The Chief (the agent with Chat on) when it can answer now: it isn't paused, and hasn't used its monthly budget. Else why
+/// The Chief (the agent with Chat on) when it can answer now: it isn't paused. Else why
 /// not, in the words Hersir's chat uses.
 pub(crate) fn ready_chief(st: &AppState) -> Result<Member, String> {
     let agent = team::chat_agent(&st.db).map_err(|e| e.to_string())?

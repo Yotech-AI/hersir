@@ -1,6 +1,6 @@
 # Tools per agent
 
-Each agent gets the folders you give it. What it may run is up to your CLI's own settings: Hersir has no tool rules of its own (HT-21). Its tools and MCP servers are your CLI's own: Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup.
+What an agent may run, and the folders it may use besides its worktree, are up to your CLI's own settings: Hersir has no tool rules of its own (HT-21). Its tools and MCP servers are your CLI's own: Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup.
 
 ## Claude Code runs on your own setup
 
@@ -73,7 +73,7 @@ Allow such commands only for repositories you trust. A sandbox for runs comes la
 
 ## Folders
 
-Besides its worktree, an agent can have folders of its own, each set to read or to read and change (agent form → Permissions). They limit the agent's file tools, not the commands it runs. `/`, your home folder, Hersir's data and folders with keys are refused.
+Agents have no folders of Hersir's own any more (HT-49): an agent gets extra folders from your CLI's own settings. Hersir still gives a run what it gives itself: the card's worktree, the run's temp folder and a Coordinator's copy of its project's code. Folders saved before are no longer used, and the Chief's create_agent and update_agent refuse `folders` with "Hersir's agents have no folders any more."
 
 ## The rules of a run
 
