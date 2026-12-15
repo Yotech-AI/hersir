@@ -20,8 +20,9 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   get_task: CARDS,
   get_builds_on: CARDS,
   list_archived_tasks: CARDS,
-  // HT-112: a batch's cards, their columns, their merge into the feature branch and its QA card; every batch write sends "tasks"
-  list_batches: ["tasks", "batches", "workflow_states"],
+  // HT-112: a batch's cards, their columns, their merge into the feature branch and its QA card. Every batch write sends
+  // "tasks" (src-tauri/src/batches.rs; the PR check's merge into the feature branch or into main moves or notes a card)
+  list_batches: ["tasks", "workflow_states"],
   task_activity: ["tasks", "comments", "actors", "runs"],
   list_comments: ["comments", "actors"],
   list_teams: ["teams"],
