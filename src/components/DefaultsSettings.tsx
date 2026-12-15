@@ -67,6 +67,9 @@ export function DefaultsSettings({ say }: { say: (ok: boolean, text: string) => 
   const [d, setD] = useState<RunsOnDefaults | null>(null);
   const [clis, setClis] = useState<CliStatus[] | null>(null);
   const projects = useData(() => listProjects(), [], { counts: false });
+  // HT-59: a line changed elsewhere (the pills under the chat's text box, an agent's form) shows here at once
+  const live = useData(() => runsOnDefaults(), [], { counts: false });
+  useEffect(() => { if (live.data) setD(live.data); }, [live.data]);
   useEffect(() => {
     runsOnDefaults().then(setD).catch((e) => say(false, String(e)));
     listClis().then(setClis).catch(() => setClis([{ id: CLAUDE_CODE, name: "Claude Code", kind: "claude_code", command: "", env: [], args: "" }]));

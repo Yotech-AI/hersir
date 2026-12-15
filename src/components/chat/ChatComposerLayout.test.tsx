@@ -171,7 +171,8 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(p).toBeGreaterThan(at(page, 'aria-label="Add files or link an item"', input));
     expect(p).toBeLessThan(at(page, 'aria-label="Send"', input));
     expect(at(page, 'aria-label="Send"', input)).toBeLessThan(inputEnd);
-    expect(page.slice(p)).toMatch(/^<div class="runs-on-pill"><button type="button" class="btn ghost runs-on-pill-btn" title="What the Chief answers on\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
+    // HT-59: each pill says whose it is (data-who): the Chief's, beside the Coordinators'
+    expect(page.slice(p)).toMatch(/^<div class="runs-on-pill" data-who="chief"><button type="button" class="btn ghost runs-on-pill-btn" title="What the Chief answers on\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
     // the lead here names no line: the built-in Claude Code on its own model and effort
     expect(text(page.slice(p, closeOf(page, p)))).toBe("C Default");
   });
