@@ -41,6 +41,15 @@ The prompt (stdin) decides what happens:
                                   message; after the calls Claude Code compacts the conversation (status compacting,
                                   compact_boundary, status null) and the API refuses a call it tries again (api_retry), each
                                   50 ms apart, before the last answer is written
+  FAKE_TAKE_LINES <n>             (HT-63, with --permission-prompt-tool stdio) after init (and FAKE_CHAT_WAIT's wait), takes in
+                                  <n> user lines written on stdin during the answer, each within 10 s, as Claude Code takes a
+                                  message at its next step: each is appended to fake-said.jsonl next to the MCP config ({uuid,
+                                  text, late: false}) and, with --replay-user-messages, echoed (a user line with isReplay true and
+                                  the line's uuid; FAKE_ECHO_OTHER_UUID: a uuid of the CLI's own). The last answer ends with
+                                  "Read during the answer: <text> | <text>"
+  FAKE_LATE_TURN                  (HT-63) after its result line, waits up to 2 s for a user line on stdin, as Claude Code with one
+                                  written too late for its answer: takes it in as above (late: true), and answers "Late: <text>"
+                                  in a turn of its own, with a second result line
   fake-tool-calls.json            (a file next to the MCP config: [["ask_you", {…}], …], HT-7) calls each of these tools, one after the
                                   other, instead of get_overview, and removes the file, so the next run is as usual
   FAKE_ASK <tool>                 (HT-17, a line of its own, one per tool, with --permission-prompt-tool stdio) after init, asks
@@ -59,7 +68,7 @@ read; `account` is its CLAUDE_CONFIG_DIR, `auto_memory` its CLAUDE_CODE_DISABLE_
 to the MCP config, never in the account's folder), and --resume from another account exits 1 before init, like Claude
 Code when the session file isn't in its CLAUDE_CONFIG_DIR.
 Costs are cumulative per session, as Claude Code reports them: 0.01 on a new session, 0.02 when resumed."""
-import json, os, re, signal, subprocess, sys, time
+import json, os, re, select, signal, subprocess, sys, time
 
 def out(obj):
     print(json.dumps(obj), flush=True)
@@ -188,6 +197,48 @@ if "FAKE_CHAT_WAIT" in prompt:
         time.sleep(0.05)
 if "FAKE_CHAT_SLOW" in prompt:
     time.sleep(3)
+
+# HT-63: the user lines Hersir writes on stdin during the answer. The prompt's line was read before any of them was written,
+# so stdin's own buffer holds none: they are read from the descriptor, with a buffer of the fake's own.
+unread = b""
+
+def stdin_line(timeout):
+    """The next line on stdin within `timeout` seconds; None when none came, or stdin closed."""
+    global unread
+    end = time.time() + timeout
+    while b"\n" not in unread:
+        left = end - time.time()
+        if left <= 0 or not select.select([0], [], [], left)[0]:
+            return None
+        chunk = os.read(0, 65536)
+        if not chunk:
+            return None
+        unread += chunk
+    line, unread = unread.split(b"\n", 1)
+    return line.decode()
+
+def take_in(line, late):
+    """Takes in a user line as Claude Code does: notes it in fake-said.jsonl and, with --replay-user-messages, echoes it."""
+    msg = json.loads(line)
+    if msg.get("type") != "user":
+        print("not a user line: " + line, file=sys.stderr)
+        sys.exit(1)
+    text = "\n".join(c["text"] for c in msg["message"]["content"] if c.get("type") == "text")
+    with open(os.path.join(here, "fake-said.jsonl"), "a") as f:
+        f.write(json.dumps({"uuid": msg.get("uuid"), "text": text, "late": late}) + "\n")
+    if "--replay-user-messages" in argv:
+        uuid = "fake-cli-own-uuid" if "FAKE_ECHO_OTHER_UUID" in prompt else msg.get("uuid")
+        out({"type": "user", "message": msg["message"], "session_id": sid, "parent_tool_use_id": None, "uuid": uuid, "isReplay": True})
+    return text
+
+took = []
+lines_to_take = re.search(r"FAKE_TAKE_LINES (\d+)", prompt)
+for _ in range(int(lines_to_take.group(1)) if lines_to_take else 0):
+    line = stdin_line(10)
+    if line is None:
+        break
+    took.append(take_in(line, False))
+
 if "FAKE_IGNORE_STOP" in prompt:
     out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Finished just in time."}]}, "session_id": sid})
     end_mcp()
@@ -354,6 +405,8 @@ except Exception:
 final = f"Done: {ident}." if ident else "Here is the overview."
 if said:
     final = "\n".join(said) + "\n\n" + final
+if took:
+    final += "\n\nRead during the answer: " + " | ".join(took)
 if steps:
     step_pause()
     out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid})
@@ -389,6 +442,13 @@ window = re.search(r"FAKE_WINDOW (\d+)", prompt)
 if window:
     result["modelUsage"] = {"fake-model": {"inputTokens": 1000, "outputTokens": 100, "contextWindow": int(window.group(1))}}
 out(result)
+if "FAKE_LATE_TURN" in prompt:
+    late = stdin_line(2)
+    if late is not None:
+        text = take_in(late, True)
+        say(f"Late: {text}")
+        out({"type": "result", "subtype": "success", "is_error": False, "result": f"Late: {text}", "total_cost_usd": 0.01 * n + 0.01,
+             "num_turns": 1, "session_id": sid, "usage": {"input_tokens": 1000, "output_tokens": 100}})
 if "FAKE_CHAT_RESULT_THEN_HANG" in prompt:
     signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
     time.sleep(600)

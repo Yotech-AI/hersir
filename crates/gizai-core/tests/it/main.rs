@@ -46,6 +46,7 @@ mod ht22_runs_on_test;
 mod ht26_work_between_test;
 mod ht27_search_test;
 mod ht47_coordinator_core_test;
+mod ht63_requeue_test;
 mod ht56_coordinator_named_test;
 mod ht59_coordinators_pill_test;
 mod ht64_board_watch_core_test;
