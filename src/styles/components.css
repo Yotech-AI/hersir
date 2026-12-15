@@ -797,6 +797,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-count:hover { text-decoration: underline; }
 .waiting-pill .wf-step { color: var(--text-3); }
 .waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
+/* HT-62: Show 2 hidden, quiet, after up and down */
+.waiting-pill .wf-show { color: var(--text-2); }
 
 /* The composer (HT-40, Figma frame 01): one box, 54 high for one line. In it one row: + (36 square, no line), the text, and
    Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that row. A click in the box

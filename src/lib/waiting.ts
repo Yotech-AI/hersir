@@ -3,7 +3,7 @@
 // at once (peekFetch in lib/share.ts).
 // HT-12: everything that waits for you (waiting()), the blocks under Waiting for you at the end of the main chat, and what
 // their buttons read.
-import { useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mainChat, waiting, waitingItems } from "../api";
 import { useData } from "./useData";
 import type { ChatItem, Waiting } from "../types";
@@ -59,7 +59,14 @@ export function useItemChat(id: string | undefined, item: string | undefined): {
 /** Everything that waits for you (`waiting()`), the oldest first; nothing from a computer whose Hersir is older than HT-12.
  *  Null until it is known. `on` false: not asked for. */
 export function useWaiting(on = true): Waiting[] | null {
-  return useData(() => (on ? waiting().catch(() => [] as Waiting[]) : Promise.resolve([] as Waiting[])), [on]).data;
+  return useWaitingRead(on).list;
+}
+
+/** HT-62: what useWaiting shows (`list`), and the list as last read (`read`): null until a read succeeded, and while the
+ *  last one failed (refused, or a Hersir older than HT-12), so a failed read never counts as nothing waiting. */
+export function useWaitingRead(on = true): { list: Waiting[] | null; read: Waiting[] | null } {
+  const { data, error } = useData(() => (on ? waiting() : Promise.resolve([] as Waiting[])), [on]);
+  return useMemo(() => ({ list: error ? [] : data, read: error ? null : data }), [data, error]);
 }
 
 const CARD_KINDS: readonly string[] = ["run_for_me", "hold", "review", "deploy"];
@@ -126,3 +133,80 @@ export const runForMeNote = (commands: readonly string[]): string =>
 
 /** The attribute with a block's place in the list (0: the oldest), which up and down above the text box scroll to. */
 export const blockAttr = "data-waiting";
+
+// ---------- HT-62: Hide for later ----------
+// A block hidden for later leaves the end of the chat and still counts in the pill. Kept on this computer in localStorage
+// (hersir.waiting.hidden) as the item's id with its `since`, so a new item with the same id (the same card on hold again)
+// shows. A card to review or deploy is matched by its id alone: its `since` is the card's last change, which a comment or a
+// label moves while it still waits; it leaves the list once the card leaves Review or Deploy. An entry is dropped once its
+// item no longer waits, and only after a read that succeeded. An entry hidden on another computer's workspace carries that
+// computer (`host`), and is shown and dropped only there. localStorage is read inside try/catch: the tests run in Node.
+
+export const HIDDEN_KEY = "hersir.waiting.hidden";
+
+/** A hidden block: the item's id, when it started to wait, and the computer whose workspace it is on (none: this one). */
+export type HiddenWait = { id: string; since: number; host?: string };
+
+/** The hidden blocks in what localStorage keeps; nothing kept, or something unreadable, is none. */
+export function hiddenOf(kept: string | null): HiddenWait[] {
+  try {
+    const list: unknown = JSON.parse(kept ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.filter((h): h is HiddenWait => !!h && typeof h === "object" && typeof (h as HiddenWait).id === "string"
+      && typeof (h as HiddenWait).since === "number")
+      .map((h) => (typeof h.host === "string" && h.host ? { id: h.id, since: h.since, host: h.host } : { id: h.id, since: h.since }));
+  } catch { return []; }
+}
+
+/** A card to review or deploy: its `since` moves with every change to the card, so its id alone says it is the same. */
+const byIdAlone = (id: string): boolean => id.startsWith("review:") || id.startsWith("deploy:");
+
+/** Whether the hidden entry `h` is the item `w`: the same id and, but for a card to review or deploy, the same `since`. */
+const same = (h: HiddenWait, w: Pick<Waiting, "id" | "since">): boolean => h.id === w.id && (h.since === w.since || byIdAlone(w.id));
+
+/** Whether `w` is hidden in `hidden`. */
+export const isHidden = (w: Pick<Waiting, "id" | "since">, hidden: readonly HiddenWait[]): boolean => hidden.some((h) => same(h, w));
+
+/** Of `hidden`, the ones that still wait in `waits`. */
+export const stillHidden = (hidden: readonly HiddenWait[], waits: readonly Pick<Waiting, "id" | "since">[]): HiddenWait[] =>
+  hidden.filter((h) => waits.some((w) => same(h, w)));
+
+/** The pill's button while some are hidden: "Show 2 hidden". */
+export const showHidden = (n: number): string => `Show ${n} hidden`;
+
+function readHidden(): HiddenWait[] { try { return hiddenOf(localStorage.getItem(HIDDEN_KEY)); } catch { return []; } }
+function keepHidden(list: readonly HiddenWait[]) {
+  try {
+    if (list.length) localStorage.setItem(HIDDEN_KEY, JSON.stringify(list)); else localStorage.removeItem(HIDDEN_KEY);
+  } catch { /* private mode */ }
+}
+
+/** The blocks hidden for later on the workspace of `host` (null: this computer's), of `waits`: the list as last read, null
+ *  while it isn't known or the last read failed, so nothing is dropped then. `hide` and `show` keep the list; `show` with no
+ *  ids shows them all and answers the ids it showed. Entries of other workspaces are kept as they are. */
+export function useHiddenWaits(waits: readonly Waiting[] | null, host: string | null = null): {
+  hidden: HiddenWait[]; hide: (w: Pick<Waiting, "id" | "since">) => void; show: (ids?: readonly string[]) => string[];
+} {
+  const here = useCallback((h: HiddenWait) => (h.host ?? null) === host, [host]);
+  const [all, setAll] = useState<HiddenWait[]>(readHidden);
+  const now = useRef(all);
+  now.current = all;
+  const put = useCallback((next: HiddenWait[]) => { now.current = next; setAll(next); keepHidden(next); }, []);
+  // what no longer waits on this workspace is dropped, so a hidden list doesn't grow for ever
+  useEffect(() => {
+    if (!waits) return;
+    const kept = now.current.filter((h) => !here(h) || waits.some((w) => same(h, w)));
+    if (kept.length !== now.current.length) put(kept);
+  }, [waits, here, put]);
+  const hide = useCallback((w: Pick<Waiting, "id" | "since">) => {
+    if (isHidden(w, now.current.filter(here))) return;
+    put([...now.current, host ? { id: w.id, since: w.since, host } : { id: w.id, since: w.since }]);
+  }, [here, host, put]);
+  const show = useCallback((ids?: readonly string[]) => {
+    const shown = now.current.filter((h) => here(h) && (!ids || ids.includes(h.id)));
+    if (shown.length) put(now.current.filter((h) => !shown.includes(h)));
+    return shown.map((h) => h.id);
+  }, [here, put]);
+  const hidden = useMemo(() => all.filter(here), [all, here]);
+  return useMemo(() => ({ hidden, hide, show }), [hidden, hide, show]);
+}

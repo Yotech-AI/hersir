@@ -43,7 +43,9 @@ vi.mock("./useChat", () => ({
 }));
 // what the Chief asked (waitingItems) and everything that waits (waiting()); the rest of lib/waiting is real
 vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("../../lib/waiting")>()),
-  useWaitingItems: (on: boolean) => (on ? h.items : []), useWaiting: (on: boolean) => (on ? h.waits : []) }));
+  useWaitingItems: (on: boolean) => (on ? h.items : []), useWaiting: (on: boolean) => (on ? h.waits : []),
+  // HT-62: the thread reads the list with useWaitingRead (its last read apart from a failed one)
+  useWaitingRead: (on: boolean) => { const list = on ? h.waits : []; return { list, read: list }; } }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: ({ onEnter }: { onEnter?: (md: string) => void }) => { h.enter = onEnter ?? null; return <div data-editor="" />; } }));
 vi.mock("./Answering", async (orig) => {
   const { Answering } = await orig<typeof import("./Answering")>();

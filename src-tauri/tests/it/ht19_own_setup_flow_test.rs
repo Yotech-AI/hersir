@@ -152,12 +152,13 @@ async fn a_runs_question_waits_in_the_chat_with_agent_and_card_and_allow_lets_it
     let c = w.card.as_ref().unwrap();
     assert_eq!((c.id.as_str(), c.title.as_str()), (t.identifier.as_str(), t.title.as_str()));
     assert_eq!(w.project.as_ref().map(|p| p.name.as_str()), Some("Kade"));
-    // and a desktop notification under the switch for cards on hold, that opens the chat
+    // and a desktop notification under the switch for cards on hold, that opens the chat at its block (HT-62: also when it
+    // was hidden for later, #/chat?item=<its id> shows it again)
     let items = gizai_lib::notifications::run_asks(&st);
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].key, w.id);
     assert_eq!(items[0].notice.title, format!("{}: {agent} asks to run a command", t.identifier));
-    assert_eq!((items[0].notice.body.as_str(), items[0].notice.route.as_str()), ("npm test", "#/chat"));
+    assert_eq!((items[0].notice.body.as_str(), items[0].notice.route.clone()), ("npm test", format!("#/chat?item={}", w.id)));
 
     // a wrong answer or another run's question changes nothing
     assert!(gizai_lib::runs::answer(&st, &run_id, "fake-ask-1", "maybe").unwrap_err().contains("isn't an answer"));
