@@ -52,6 +52,16 @@ Each project has its own Coordinator, which runs that project's board. The Chief
 
 A Coordinator works only on its own project: what the team or another project needs goes back to the Chief, in its answer. What it asks you waits under [Waiting for you](#what-waits-for-you), with its project. Its answer comes into your chat by itself, with the cards it made under it.
 
+## Team rules
+
+Team rules are one short text per team with the working rules every Coordinator follows, such as which column new cards go to. They are at most 3,000 characters: a longer text is refused, with the reason.
+
+- Every Coordinator of the team gets them with each turn, board check and look at an agent's question, under the heading "Team rules", after its role's instructions. The Chief gets every team's.
+- A chat turn gets them in its message only when they changed since its session last had them, so the prompt cache holds.
+- You edit them in Settings → Team, in one text box with its character count. The Chief changes them with `set_team_rules`; a Coordinator is refused, and so is a board check.
+- At the first start with team rules, a team whose rules are empty gets them once: the section "## Team rules" of the first of its Coordinators' instructions that has one, word for word without its heading line; else the notes in `Standards/` (or `Chief/Archive/Standards/`), each under its title, within the limit; else nothing. Hersir changes no agent's instructions.
+- A project's decisions stay in its decision records (`record_decision`), and what its agents need in its AGENTS.md.
+
 ## The chat
 
 - **One chat:** you write in one chat with the Chief, and it goes on where you left it, also after a restart. The first time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. The Chat page shows that chat, with a line where each day starts (**Today**, **Yesterday**, **3 Dec**) and the time with each message. What Claude hands the Chief from Claude Desktop goes in it too, with a small "From Claude Desktop" line over it ([Ask the Chief](claude-desktop.md#ask-the-chief)). Every other chat is an earlier chat, there to read. So are the chats of the Chief in a terminal, "Chief in the terminal", from the terminal app of 0.23.0 and 0.24.0.

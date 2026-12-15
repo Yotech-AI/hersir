@@ -401,6 +401,9 @@ export type MemoryNote = { id: string; path: string; scope: "shared" | "agent"; 
   updatedAt: number; updatedBy?: string | null; chars: number };
 /** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, and the limit (10,000). */
 export type MemorySize = { chars: number; limit: number };
+/** HT-113: a team's rules (Settings → Team, `gizai_core::team_rules::TeamRules`): the text every Coordinator of the team and the
+ *  Chief get, its length in characters and the most it may have (3,000). */
+export type TeamRules = { teamId: string; teamName: string; text: string; chars: number; max: number };
 /** What saving a memory note did. */
 export type MemorySaved = { id: string; path: string; version: number; created: boolean };
 /** A memory search result: the note (without its text) and the line that matched. */

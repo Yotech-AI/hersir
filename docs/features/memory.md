@@ -24,6 +24,10 @@ Notes live in `Chief/`, on the Memory page (sidebar → Memory).
 - An answer to an agent's question stays on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)); it isn't kept in Memory.
 - What the agents kept before, and the shared folders, moved once to `Chief/Archive/` when Hersir started after the update, after a backup.
 
+## Team rules
+
+Working rules every Coordinator follows are no notes: they are the team rules, one short text per team that every Coordinator and the Chief get with each turn ([Team rules](chief.md#team-rules)). You edit them in Settings → Team. At the first start with them, a team without team rules gets the notes in `Standards/` (or `Chief/Archive/Standards/`) once, when no Coordinator's instructions have a team rules section.
+
 ## The Memory page
 
 **Memory**, in the sidebar's foot, says how many characters the Chief's notes use, like 3,114, and opens the Memory page.
