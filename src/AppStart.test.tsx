@@ -51,7 +51,7 @@ const fakeSelftest = () => {
     return { ok: true, moved: true, saved: true, editor_closed: true };
   };
   return Object.fromEntries(["runSteps", "appearanceProbe", "boardSummaryProbe", "changesProbe", "chatArchiveProbe", "chatDraftProbe", "chatProbe", "closeSaveProbe", "coordinatorsProbe", "docProbe", "dragProbe",
-    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe", "waitingHideProbe"]
+    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "reviewBlockProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe", "waitingHideProbe"]
     .map((n) => [n, probe(n)]));
 };
 vi.mock("./lib/appearance", () => ({ appearanceOf: (spec: string) => ({ spec }), setAppearance: (a: unknown) => { h.log.push(`setAppearance ${JSON.stringify(a)}`); }, toggleDensity: () => {}, toggleTheme: () => {} }));
@@ -209,6 +209,8 @@ describe("a test run", () => {
     ["chat", "draft-b", 'chatDraftProbe ["b"]'],
     // HT-73: the summary of the boards in a quiet main chat (prep_board_summary's data), with stills in dark and light
     ["chat", "board-summary", "boardSummaryProbe []"],
+    // HT-84: the cards to review as one block (prep_review_block's data), with stills in dark and light
+    ["chat", "review-block", "reviewBlockProbe []"],
     ["settings/appearance", "appearance-set", 'appearanceProbe ["set"]'],
     ["settings/appearance", "appearance-kept", 'appearanceProbe ["kept"]'],
     ["memory/n1", "memory:a1", 'memoryProbe ["n1","a1"]'],
