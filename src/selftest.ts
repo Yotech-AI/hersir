@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -764,7 +764,7 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   const listed = (await listChatThreads()).map((t) => t.id).join() === main.id && (await chatMessages(main.id)).some((m) => m.role === "user");
   const first = onTeam && name === "Chief" && chatOn && agentPage && !!card && reply && made && thread && listed;
   const layout = await composerLayoutProbe(opened);
-  const runsOn = await runsOnAndQueueProbe();
+  const runsOn = await pillAndQueueProbe();
   const linksAndFiles = await chatPickerAndFilesProbe();
   const ok = first && layout.ok && runsOn.ok && linksAndFiles.ok;
   return { ok, on_team: onTeam, name, chat_on: chatOn, agent_page: agentPage, tool_card: card?.textContent, reply, task_made: made, stays_at_chat: thread,
@@ -773,37 +773,32 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
 
 const rectOf = (el: Element | null | undefined) => el?.getBoundingClientRect();
 const round = (n: number | undefined) => (n === undefined ? undefined : Math.round(n * 10) / 10);
-/** How wide `text` is in `el`'s font (the select's), in px. */
-function textWidth(el: Element, text: string) {
-  const cs = getComputedStyle(el);
-  const ctx = document.createElement("canvas").getContext("2d")!;
-  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  return ctx.measureText(text).width;
-}
 
 /** HT-53: the chat's own box (composer-tall), as tall as it is now. */
 const tallBoxHeight = () => document.querySelector(".composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
 
-/** GA-83, HT-53 (like Claude's), in a chat that has answered once, in the 1280x720 window: the composer is one rounded box
- * (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line height (112 at the
- * chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and under it, at the box's
- * foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its right edge, both 9 px up
- * from its bottom. Under the box, 6 px below it, a quiet 28 px row: the three tips on one line on the left, Runs on as wide
- * as the picked CLI's name (not its longest option) on the right. A press on the tips, the box's edge or the room between +
- * and Send puts the cursor in the text. The empty box has the same height when the chat first showed and a second later
- * (`opened`, measured by chatProbe), now, and back from the board, at once and a second later. */
+/** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
+ * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
+ * height (112 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
+ * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge, a round Send (36) 9 px in from its right
+ * edge, both 9 px up from its bottom, and right before Send the pill with the Chief's line (the CLI's letter, the model and
+ * effort, a caret) and its title. Under the box, 6 px below it, a quiet 28 px row with only the @ hint: no Enter or Shift
+ * Enter tips and no Runs on. A press on the hint, the box's edge or the room between + and the pill puts the cursor in the
+ * text. The empty box has the same height when the chat first showed and a second later (`opened`, measured by chatProbe),
+ * now, and back from the board, at once and a second later. */
 async function composerLayoutProbe(opened: { first: number; later: number }) {
-  const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
+  const pillEl = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
   const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
-  if (!sel || !boxEl || !footEl) return { ok: false, error: "no idle composer with Runs on under it" };
+  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill in its row" };
+  const rowEl = boxEl.querySelector(".composer-actions");
   const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
     && boxEl.classList.contains("composer-tall")
     && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
-    && !boxEl.querySelector(".composer-foot, .composer-hint, .runs-on") && !!footEl.querySelector(".composer-hint") && footEl.contains(sel);
+    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && !!rowEl?.contains(pillEl)
+    && document.querySelectorAll(".runs-on-pill").length === 1 && !footEl.querySelector("select, button") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
-  const rowEl = boxEl.querySelector(".composer-actions");
   const row = rectOf(rowEl)!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
   const line = rectOf(boxEl.querySelector(".cm-line"))!;
@@ -812,7 +807,7 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   const sendEl = boxEl.querySelector('button[aria-label="Send"]') as HTMLElement;
   const send = rectOf(sendEl)!;
   const hint = rectOf(footEl.querySelector(".composer-hint"))!;
-  const pick = rectOf(sel)!;
+  const pillR = rectOf(pillEl)!;
   const mid = (r: DOMRect) => r.top + r.height / 2;
   const size = Math.abs(boxR.width - 760) <= 1 && boxR.height >= 100 && boxR.height <= 125;
   const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
@@ -822,21 +817,21 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   // + and Send in one row at the box's foot, + at the left and Send at the right
   const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
     && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
-  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5 && pick.left > hint.right;
+  // HT-65: the pill right before Send, on Send's middle, far from +
+  const pillBeforeSend = pillR.right <= send.left + 0.5 && send.left - pillR.right <= 12 && Math.abs(mid(pillR) - mid(send)) <= 1 && pillR.left > plus.right + 100;
+  const pillWords = { letter: textOf(pillEl.querySelector(".sb-cli")), line: textOf(pillEl.querySelector(".runs-on-pill-text")), title: pillEl.title };
+  const pillSays = pillWords.letter === "C" && pillWords.line.length > 0 && !!pillEl.querySelector(".lucide-chevron-down")
+    && pillWords.title === "What the Chief answers on. A change applies from the next message";
+  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5;
   const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
-  const shownTips = tips.filter((t) => t.r.top < hint.bottom - 1 && t.r.right <= hint.right + 0.5).map((t) => t.text);
-  const tipsOneLine = shownTips.length === 3 && tips.every((t) => Math.abs(t.r.top - tips[0]!.r.top) <= 0.5);
+  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5
+    && !/Enter|Shift/.test(textOf(footEl));
   // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const cs = getComputedStyle(content);
   const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
   const twoLines = lines > 1.8 && lines < 2.2;
-  // Runs on: the select is its name plus its padding and border (8 + 26 + 2 px), well under its longest option.
-  const options = [...sel.options].map((o) => o.textContent ?? "");
-  const nameW = textWidth(sel, sel.selectedOptions[0]?.textContent ?? "");
-  const widestW = Math.max(...options.map((o) => textWidth(sel, o)));
-  const fitsName = Math.abs(pick.width - (nameW + 36)) <= 3 && pick.width < widestW + 36 - 20;
-  // A press on the first tip, on the box's own edge, then on the room between + and Send, focuses the text and keeps the
+  // A press on the @ hint, on the box's own edge, then on the room between + and the pill, focuses the text and keeps the
   // press from doing anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -857,15 +852,16 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   back.later = tallBoxHeight();
   const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
   const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
-  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && under && tipsOneLine && twoLines && fitsName && tipFocuses && edgeFocuses
-    && rowFocuses && sameHeight;
-  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, row_under_box: under, tips_one_line: tipsOneLine,
-    shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses,
-    same_height: sameHeight, heights: heights.map(round),
+  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && under && onlyAt && pillBeforeSend && pillSays && twoLines && tipFocuses
+    && edgeFocuses && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, row_under_box: under, only_at_hint: onlyAt,
+    hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_before_send: pillBeforeSend, pill_says: pillSays, pill: pillWords,
+    tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
     px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
       first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
       plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
-      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
+      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width),
+      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(send.left - pillR.right)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -1031,35 +1027,98 @@ async function chatPickerAndFilesProbe() {
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
-const picker = () => document.querySelector('.composer-foot select[aria-label="Runs on"]') as HTMLSelectElement | null;
+/** HT-65: the pill with the Chief's line in the text box's row, left of Send, and its popover. */
+const pill = () => document.querySelector(".composer-box .composer-actions .runs-on-pill-btn") as HTMLButtonElement | null;
+const pillPop = () => document.querySelector(".runs-on-pill .runs-on-pop") as HTMLElement | null;
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
-/** GA-50, in a chat that has answered once: Runs on under the text box (right of the hints) lists the Claude Code
- * accounts and shows Codex disabled with why; picking Claude Code 2 saves it on the chat. Then, while a slow answer is
- * written, the picker is disabled and Enter queues a message, which shows as queued and goes by itself afterwards. */
-async function runsOnAndQueueProbe() {
-  // The first answer's text shows before its turn has ended: Runs on can change once it has.
-  const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
-  if (!sel) return { ok: false, error: "no usable Runs on under the text box", disabled: picker()?.disabled };
-  const hints = document.querySelector(".composer-foot .composer-hint")?.getBoundingClientRect();
-  const right = !!hints && sel.getBoundingClientRect().left > hints.right;
-  const options = [...sel.options].map((o) => ({ name: o.textContent ?? "", value: o.value, disabled: o.disabled }));
-  const onLead = sel.value === "claude_code" && !sel.disabled;
-  const cc2 = options.find((o) => o.name === "Claude Code 2" && !o.disabled);
-  const codexOff = options.some((o) => o.name.startsWith("Codex") && o.disabled && o.name.includes("the chat runs on Claude Code only"));
-  const widthBefore = sel.getBoundingClientRect().width;
-  sel.focus();
-  sel.click();
-  if (cc2) pickOption(sel, cc2.value);
-  const threadId = (await mainChat()).id;
-  let saved = false;
-  for (let i = 0; i < 40 && !saved && cc2; i++) { await sleep(100); saved = (await listChatThreads()).find((t) => t.id === threadId)?.cli === cc2.value; }
-  const shows = picker()?.value === cc2?.value;
-  // GA-83: Runs on's width follows the picked name ("Claude Code 2" is wider than "Claude Code" by the " 2").
+/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill left of Send opens a popover upward over the chat:
+ * one button per coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
+ * "Search models…" (it has the focus) and the models in the middle (one ticked; the first four, then Show more; typing
+ * filters them), and Reasoning on the right with the model's name and the efforts, one ticked. ↓ in the search reaches the
+ * first model and the next, ↑ goes back to the search; Esc closes it and gives the pill the focus, and so does a click
+ * outside. On Claude Code 2's rail nothing is ticked, and Medium saves at once: the Chief's line in Settings → Defaults is
+ * Claude Code 2 with Medium, the main chat has no Runs on of its own, the popover closes and the pill says Medium. Then,
+ * while a slow answer is written, the row under the box keeps only the @ hint, Stop shows before Queue, and Enter queues a
+ * message, which shows as queued and goes by itself afterwards; that answer runs on Claude Code 2 ("Now on Claude Code 2."). */
+async function pillAndQueueProbe() {
+  // The first answer's text shows before its turn has ended: wait for the turn to end.
+  const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
+  if (!btn) return { ok: false, error: "no pill in the text box's row" };
+  btn.click();
+  const popEl = await waitFor(pillPop, 3000);
+  if (!popEl) return { ok: false, error: "a click on the pill opened no popover" };
+  const upward = rectOf(popEl)!.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true";
+  const railButtons = () => [...(pillPop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
+  const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled }));
+  const codexOff = rail.some((r) => r.title === "Codex: the chat runs on Claude Code only" && r.letter === "X" && r.disabled);
+  const accounts = rail.filter((r) => !r.disabled).map((r) => r.title);
+  const railOk = codexOff && accounts.includes("Claude Code") && accounts.includes("Claude Code 2");
+  // the models: the account's list (claude_models, from the fake): the first four, then Show more, one ticked
+  const rowsOf = (sel: string) => textsOf(sel, pillPop() ?? document);
+  const listed = !!(await waitFor(() => (rowsOf(".rop-models .rop-opt").length > 1 ? true : null), 8000));
+  const firstFour = rowsOf(".rop-models .rop-opt");
+  const foldedOk = firstFour.length === 5 && firstFour[4] === "Show more";
+  const tickedModel = rowsOf(".rop-models .rop-opt[aria-pressed='true']");
+  const searchEl = pillPop()?.querySelector<HTMLInputElement>(".rop-search input") ?? null;
+  const searchFocused = !!searchEl && document.activeElement === searchEl && searchEl.placeholder === "Search models…";
+  // Reasoning: the model's name, the efforts, one ticked
+  const reasoning = { title: textOf(pillPop()?.querySelector(".rop-title")), model: textOf(pillPop()?.querySelector(".rop-model")),
+    efforts: rowsOf(".rop-effort .rop-opt"), ticked: rowsOf(".rop-effort .rop-opt[aria-pressed='true']") };
+  const reasoningOk = reasoning.title === "Reasoning" && !!reasoning.model && reasoning.ticked.length === 1
+    && ["Low", "Medium", "High", "Extra high", "Max"].every((e) => reasoning.efforts.includes(e));
+  // typing filters the list; Show more shows them all
+  if (searchEl) typeInto(searchEl, "son");
   await sleep(100);
-  const widthAfter = picker()?.getBoundingClientRect().width ?? 0;
-  const grew = textWidth(sel, "Claude Code 2") - textWidth(sel, "Claude Code");
-  const follows = Math.abs(widthAfter - widthBefore - grew) <= 2;
+  const found = rowsOf(".rop-models .rop-opt");
+  if (searchEl) typeInto(searchEl, "");
+  await sleep(100);
+  buttonByText(pillPop() ?? document, "Show more")?.click();
+  await sleep(100);
+  const all = rowsOf(".rop-models .rop-opt");
+  const filters = found.length === 1 && found[0] === "Sonnet 5.5";
+  const showMore = all.length === firstFour.length && !all.includes("Show more");
+  // ↓ in the search reaches the first model and the next, ↑ goes back; Esc closes it and gives the pill the focus
+  const key = (el: Element | null, k: string) => el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  searchEl?.focus();
+  key(searchEl, "ArrowDown");
+  await sleep(50);
+  const modelRows = () => [...(pillPop()?.querySelectorAll(".rop-models [data-nav-item]") ?? [])];
+  const downReaches = !!modelRows()[0] && document.activeElement === modelRows()[0];
+  key(document.activeElement, "ArrowDown");
+  await sleep(50);
+  const downMoves = !!modelRows()[1] && document.activeElement === modelRows()[1];
+  key(document.activeElement, "ArrowUp");
+  key(document.activeElement, "ArrowUp");
+  await sleep(50);
+  const upBack = !!searchEl && document.activeElement === searchEl;
+  key(document.activeElement, "Escape");
+  const escCloses = !!(await waitFor(() => (!pillPop() ? true : null), 2000)) && document.activeElement === btn && btn.getAttribute("aria-expanded") === "false";
+  // a click outside closes it
+  btn.click();
+  const reopened = !!(await waitFor(pillPop, 2000));
+  document.querySelector(".chat-scroll")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  const outsideCloses = reopened && !!(await waitFor(() => (!pillPop() ? true : null), 2000));
+
+  // Claude Code 2's rail, then Medium: the Chief's line, saved at once
+  const cc2 = (await chatClis()).find((c) => c.name === "Claude Code 2");
+  btn.click();
+  await waitFor(pillPop, 2000);
+  railButtons().find((b) => b.title === "Claude Code 2")?.click();
+  const onCc2 = !!(await waitFor(() => (railButtons().find((b) => b.title === "Claude Code 2")?.getAttribute("aria-pressed") === "true"
+    && rowsOf(".rop-models .rop-opt").length > 1 ? true : null), 8000));
+  const noTickThere = rowsOf(".rop-models .rop-opt[aria-pressed='true'], .rop-effort .rop-opt[aria-pressed='true']").length === 0;
+  buttonByText(pillPop()?.querySelector(".rop-effort") ?? document, "Medium")?.click();
+  const mainId = (await mainChat()).id;
+  let saved = false;
+  for (let i = 0; i < 40 && !saved && cc2; i++) {
+    await sleep(100);
+    const chief = (await runsOnDefaults()).chief;
+    saved = chief.cli === cc2.id && chief.effort === "medium";
+  }
+  const chatCleared = !(await listChatThreads()).find((t) => t.id === mainId)?.cli;
+  const closed = !!(await waitFor(() => (!pillPop() ? true : null), 2000));
+  const pillSays = !!(await waitFor(() => (textOf(pill()?.querySelector(".runs-on-pill-text")).endsWith("· Medium") ? true : null), 3000));
 
   const box = composer();
   if (!box) return { ok: false, error: "no composer" };
@@ -1067,13 +1126,9 @@ async function runsOnAndQueueProbe() {
   await sleep(50);
   enter(box);
   const answering = !!(await waitFor(() => document.querySelector(".composer-box .stop-btn"), 4000));
-  const locked = !!picker()?.disabled;
-  // GA-83: while it answers, Runs on is greyed with why, the tip says Enter queues, and Stop shows before Queue (once typed).
-  const lockedSel = picker();
-  const lockedLook = lockedSel ? { title: (lockedSel.closest(".runs-on") as HTMLElement | null)?.title, border: getComputedStyle(lockedSel).borderTopColor,
-    color: getComputedStyle(lockedSel).color } : null;
-  const lockedWhy = !!lockedLook?.title?.startsWith("Runs on can change when this answer is done");
-  const queuesTip = textOf(document.querySelector(".composer-hint > span")) === "Enter queues";
+  // HT-65: while it answers, the row under the box keeps only the @ hint; Stop shows before Queue (once typed)
+  const hintWhile = textsOf(".composer-foot .composer-hint > span");
+  const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
   const box2 = composer();
   let stopFirst = false;
   if (box2) {
@@ -1090,12 +1145,14 @@ async function runsOnAndQueueProbe() {
   const went = !!(await waitFor(() => (!document.querySelector(".chat-queue") && userSaid("and one more thing") ? true : null), 15000));
   const done = !!(await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 10000));
   const note = [...document.querySelectorAll(".chat-note")].some((e) => (e.textContent ?? "").includes("Now on Claude Code 2."));
-  const ok = right && onLead && !!cc2 && codexOff && saved && shows && answering && locked && queued && notYet && went && done && note
-    && follows && lockedWhy && queuesTip && stopFirst;
-  return { ok, right_of_hints: right, on_lead: onLead, options, codex_disabled: codexOff, saved, shows, answering, locked_while_answering: locked,
-    queued, not_sent_yet: notYet, went_after: went, answer_done: done, switch_note: note,
-    width_follows_name: { ok: follows, before: round(widthBefore), after: round(widthAfter), text_grew: round(grew) }, locked_why: lockedWhy, locked_look: lockedLook,
-    enter_queues_tip: queuesTip, stop_before_queue: stopFirst };
+  const ok = upward && railOk && listed && foldedOk && tickedModel.length === 1 && searchFocused && reasoningOk && filters && showMore && downReaches
+    && downMoves && upBack && escCloses && outsideCloses && !!cc2 && onCc2 && noTickThere && saved && chatCleared && closed && pillSays
+    && answering && onlyAtWhile && stopFirst && queued && notYet && went && done && note;
+  return { ok, upward, rail, rail_ok: railOk, listed, first_four: firstFour, folded_ok: foldedOk, ticked_model: tickedModel, search_focused: searchFocused,
+    reasoning, reasoning_ok: reasoningOk, found, filters, all, show_more: showMore, down_reaches: downReaches, down_moves: downMoves, up_back: upBack,
+    esc_closes: escCloses, outside_closes: outsideCloses, cc2: cc2?.id, on_cc2: onCc2, no_tick_there: noTickThere, saved, chat_cleared: chatCleared,
+    closed, pill_says: pillSays, pill: textOf(pill()), answering, only_at_while: onlyAtWhile, hint_while: hintWhile, stop_before_queue: stopFirst, queued,
+    not_sent_yet: notYet, went_after: went, answer_done: done, switch_note: note };
 }
 
 const DAY = 86_400_000;
