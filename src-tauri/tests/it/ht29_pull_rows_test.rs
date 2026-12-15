@@ -14,7 +14,7 @@ use gizai_lib::pulls::{self, PullRow};
 use serde_json::{Value, json};
 
 /// The fields the chat's rows ask gh for, word for word.
-const SUMMARY: &str = "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup";
+const SUMMARY: &str = "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup,mergeable,mergeStateStatus";
 
 /// Writes an executable script through a child `sh`, so this process never holds it open for writing (ETXTBSY).
 fn write_script(path: &Path, script: &str) {
@@ -120,16 +120,16 @@ async fn a_row_has_the_title_number_branch_and_base_qas_verdict_lines_files_chec
     let rows = h.rows(&[&ident]).await;
     assert_eq!(rows, vec![PullRow {
         task_id: id.clone(), identifier: ident.clone(), title: "Retry webhook deliveries with back-off".into(), url: format!("{PR}212"),
-        number: Some(212), branch: "hersir/retry-webhooks".into(), base: "release".into(), state: "open".into(),
-        checks: Some("running".into()), qa: Some("passed".into()), additions: Some(182), deletions: Some(40), files: Some(6),
-    }]);
+        number: Some(212), provider: "github".into(), branch: "hersir/retry-webhooks".into(), base: "release".into(), state: "open".into(),
+        checks: Some("running".into()), conflicts: None, qa: Some("passed".into()), additions: Some(182), deletions: Some(40), files: Some(6),
+    }], "HT-83: gh's answer without mergeable or mergeStateStatus: conflicts not known");
     assert_eq!(h.calls(), vec![format!("pr view 212 --repo acme/shop --json {SUMMARY}")], "one light pr view with the summary's fields");
 
     // the window gets it in camelCase, as src/types.ts's PullRow reads it
     let v = serde_json::to_value(&rows[0]).unwrap();
     let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort();
-    assert_eq!(keys, ["additions", "base", "branch", "checks", "deletions", "files", "identifier", "number", "qa", "state", "taskId", "title", "url"]);
+    assert_eq!(keys, ["additions", "base", "branch", "checks", "conflicts", "deletions", "files", "identifier", "number", "provider", "qa", "state", "taskId", "title", "url"]);
 }
 
 #[tokio::test]
@@ -247,4 +247,101 @@ async fn the_window_and_a_device_ask_for_the_rows_by_the_command_pull_requests_f
     assert!(api.contains(r#"invoke<T.PullRow[]>("pull_requests_for", { cardIds })"#));
     let dispatch = include_str!("../../src/remote/dispatch.rs");
     assert!(dispatch.contains("read pull_requests_for = commands::pull_requests_for [st] (card_ids: Vec<String>);"));
+}
+
+// ---- HT-83: where the pull request is (provider) and whether it has conflicts with its base ----
+
+/// gh's answer with the summary's fields and HT-83's `mergeable` and `mergeStateStatus`.
+fn mergeable(number: u64, state: &str, draft: bool, mergeable: &str, merge_state: &str) -> Value {
+    let mut v = summary(number, state, draft, &format!("hersir/c{number}"), "main", (1, 1, 1), json!([]));
+    v["mergeable"] = json!(mergeable);
+    v["mergeStateStatus"] = json!(merge_state);
+    v
+}
+
+#[tokio::test]
+async fn ht83_conflicts_are_true_from_mergeable_conflicting_or_merge_state_dirty_false_when_mergeable_and_null_while_github_works_it_out() {
+    let h = Hub::new();
+    let p = h.project("SHOP", "https://github.com/acme/shop");
+    let mut cards = vec![];
+    // (number, state, draft, mergeable, mergeStateStatus, conflicts)
+    let cases = [
+        (31, "OPEN", false, "CONFLICTING", "DIRTY", Some(true)),
+        (32, "OPEN", false, "CONFLICTING", "BLOCKED", Some(true)),
+        (33, "OPEN", false, "UNKNOWN", "DIRTY", Some(true)),
+        (34, "OPEN", false, "MERGEABLE", "CLEAN", Some(false)),
+        (35, "OPEN", true, "MERGEABLE", "DRAFT", Some(false)),
+    ];
+    for (n, state, draft, m, ms, _) in cases {
+        let (_, ident) = h.card(&p, &format!("Card {n}"), &format!("hersir/c{n}"), Some((&format!("{PR}{n}"), "open")));
+        h.view(n, mergeable(n, state, draft, m, ms));
+        cards.push(ident);
+    }
+    let refs: Vec<&str> = cards.iter().map(String::as_str).collect();
+    let rows = h.rows(&refs).await;
+    for ((n, _, _, m, ms, want), row) in cases.iter().zip(&rows) {
+        assert_eq!(row.conflicts, *want, "#{n}: mergeable {m}, mergeStateStatus {ms}");
+        assert_eq!(row.provider, "github", "#{n}");
+    }
+    assert_eq!(h.calls().len(), 5, "still one gh call per row: {:?}", h.calls());
+    assert!(h.calls().iter().all(|c| c.ends_with(&format!("--json {SUMMARY}"))), "{:?}", h.calls());
+    assert!(SUMMARY.ends_with(",mergeable,mergeStateStatus"));
+
+    // GitHub still works it out (UNKNOWN), or doesn't say: null
+    let (_, unknown) = h.card(&p, "Unknown", "hersir/u", Some((&format!("{PR}41"), "open")));
+    h.view(41, mergeable(41, "OPEN", false, "UNKNOWN", "UNKNOWN"));
+    let (_, unsaid) = h.card(&p, "Not said", "hersir/n", Some((&format!("{PR}42"), "open")));
+    h.view(42, summary(42, "OPEN", false, "hersir/n", "main", (1, 1, 1), json!([])));
+    let rows = h.rows(&[&unknown, &unsaid]).await;
+    assert_eq!((rows[0].conflicts, rows[1].conflicts), (None, None));
+    let v = serde_json::to_value(&rows[0]).unwrap();
+    assert_eq!((&v["conflicts"], &v["provider"]), (&Value::Null, &json!("github")), "null, not left out, as types.ts reads it");
+    let v = serde_json::to_value(&h.rows(&[&cards[0], &cards[3]]).await).unwrap();
+    assert_eq!((&v[0]["conflicts"], &v[1]["conflicts"]), (&json!(true), &json!(false)), "a boolean in camelCase JSON");
+}
+
+#[tokio::test]
+async fn ht83_a_merged_or_closed_pull_request_has_conflicts_null_also_when_gh_still_says_conflicting() {
+    let h = Hub::new();
+    let p = h.project("SHOP", "https://github.com/acme/shop");
+    let (_, merged) = h.card(&p, "Merged on GitHub", "hersir/m", Some((&format!("{PR}51"), "open")));
+    let (_, closed) = h.card(&p, "Closed", "hersir/c", Some((&format!("{PR}52"), "open")));
+    let (saved_id, saved) = h.card(&p, "Saved as merged", "hersir/s", Some((&format!("{PR}53"), "open")));
+    h.view(51, mergeable(51, "MERGED", false, "CONFLICTING", "DIRTY"));
+    h.view(52, mergeable(52, "CLOSED", false, "CONFLICTING", "DIRTY"));
+    h.view(53, mergeable(53, "OPEN", false, "CONFLICTING", "DIRTY"));
+    let rows = h.rows(&[&merged, &closed, &saved]).await;
+    let got: Vec<(&str, Option<bool>)> = rows.iter().map(|r| (r.state.as_str(), r.conflicts)).collect();
+    assert_eq!(got, [("merged", None), ("closed", None), ("open", Some(true))]);
+    // the PR check saw #53 merged and saved it on the card: the kept answer still says CONFLICTING, the row says null
+    gizai_core::pulls::record(&h.st.db, None, &saved_id, &format!("{PR}53"), "merged", false).unwrap();
+    let rows = h.rows(&[&saved]).await;
+    assert_eq!((rows[0].state.as_str(), rows[0].conflicts), ("merged", None));
+}
+
+#[tokio::test]
+async fn ht83_rows_hersir_didnt_ask_about_have_conflicts_null_and_a_bitbucket_row_without_a_login_says_bitbucket_with_nulls() {
+    let h = Hub::new();
+    let gh = h.project("SHOP", "https://github.com/acme/shop");
+    let bb = h.project("BB", "https://bitbucket.org/acme/shop-bb");
+    let (_, bb_card) = h.card(&bb, "On Bitbucket", "hersir/bb", Some(("https://bitbucket.org/acme/shop-bb/pull-requests/7", "open")));
+    let mut cards = vec![bb_card.clone()];
+    for n in 61..=66u64 {
+        let (_, ident) = h.card(&gh, &format!("Card {n}"), &format!("hersir/c{n}"), Some((&format!("{PR}{n}"), "open")));
+        h.view(n, mergeable(n, "OPEN", false, "CONFLICTING", "DIRTY"));
+        cards.push(ident);
+    }
+    let refs: Vec<&str> = cards.iter().map(String::as_str).collect();
+    let rows = h.rows(&refs).await;
+    assert_eq!(rows.len(), 7);
+    // no Bitbucket login saved: nothing is asked, nothing fails, and what only Bitbucket knows is null
+    let b = &rows[0];
+    assert_eq!((b.provider.as_str(), b.number, b.state.as_str(), b.base.as_str()), ("bitbucket", Some(7), "open", "main"));
+    assert_eq!((b.checks.as_deref(), b.conflicts, b.additions, b.deletions, b.files), (None, None, None, None, None));
+    // GitHub's first four are asked (five rows in all), the last two not: null
+    let conflicts: Vec<Option<bool>> = rows[1..].iter().map(|r| r.conflicts).collect();
+    assert_eq!(conflicts, [Some(true), Some(true), Some(true), Some(true), None, None]);
+    assert!(rows[1..].iter().all(|r| r.provider == "github"));
+    assert_eq!(h.calls().len(), 4, "{:?}", h.calls());
+    assert!(!h.calls().iter().any(|c| c.contains("shop-bb")), "gh isn't asked about Bitbucket");
 }
