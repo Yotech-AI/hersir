@@ -14,6 +14,8 @@
 // by itself when it is done (HT-45), its own conversation shows it working, and so do the side panel and the status bar.
 // HT-85: what you type in the box, and the files you add, stay there until you send them: also on another page and after a
 // restart (the box's draft, lib/drafts.ts).
+// HT-71: the box (Composer.tsx) and the queue (ChatQueue.tsx) are components of their own, which a Coordinator's
+// conversation (CoordinatorChat.tsx) uses too.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
