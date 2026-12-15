@@ -39,7 +39,7 @@ import { PendingActions } from "./PendingActions";
 import { RunsOnPill } from "./RunsOnPill";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { answeringItem, blockAttr, fromCoordinator, isHidden, isChiefItem, nextStep, useHiddenWaits, useWaitingItems, useWaitingRead } from "../../lib/waiting";
+import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
@@ -343,7 +343,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // Hidden ones are dropped only after a read that succeeded, and per workspace (another computer's has its own items).
   const ws = useWorkspace();
   const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingRead, ws.remote ? ws.shown?.id ?? null : null);
-  const shownWaits = useMemo(() => waits.filter((w) => !isHidden(w, hiding.hidden)), [waits, hiding.hidden]);
+  // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once
+  const shownWaits = useMemo(() => shownOf(waits, hiding.hidden), [waits, hiding.hidden]);
+  const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
@@ -373,9 +375,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const paused = agent.status !== "active";
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
-  const waitAt = Math.min(waitStep, Math.max(0, shownWaits.length - 1));
+  const waitAt = Math.min(waitStep, Math.max(0, waitBlockList.length - 1));
   const toWaiting = (to: number) => {
-    const at = nextStep(to, 0, shownWaits.length);
+    const at = nextStep(to, 0, waitBlockList.length);
     setWaitStep(at);
     const block = scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
     if (!block) return;
@@ -617,7 +619,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // the block shows once the render after showing it is done (and the chat's messages are there, so it stays in its place)
   useEffect(() => {
     if (!reveal || !loaded) return;
-    const at = shownWaits.findIndex((w) => w.id === reveal);
+    const at = blockOf(waitBlockList, reveal);
     if (at < 0) {
       if (!waits.some((w) => w.id === reveal)) setReveal(null); // it waits no longer
       return;
@@ -626,7 +628,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     // at the next frame: a scroll in the render that brought the blocks back is undone as the chat settles
     const frame = requestAnimationFrame(() => { setReveal(null); toWaiting(at); });
     return () => cancelAnimationFrame(frame);
-  }, [reveal, loaded, shownWaits]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reveal, loaded, waitBlockList]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
   // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over. HT-28: a search
   // hit can be months back, so it asks for the most a page holds (500) at a time.
@@ -842,7 +844,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            <WaitingPill count={waits.length} shown={shownWaits.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+            <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
               onShowHidden={showHidden} />
             <Composer key={draftKey} box={box} draftKey={draftKey} onCheck={checkAdd} onNote={setFileNote}
               onSend={send} onStop={stop}

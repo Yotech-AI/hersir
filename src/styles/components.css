@@ -803,6 +803,23 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .wf-pull-link { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--text-2); text-decoration: none; white-space: nowrap; }
 .wf-pull-link:hover, .wf-pull-link:focus-visible { color: var(--accent-hover); text-decoration: underline; }
 .chat-msg.agent > .wf-links { margin-top: 8px; }
+/* HT-84: the cards to review as one block: "Ready for review" and, quieter, "3 cards"; a row per card in the look of HT-29's
+   pull request row (the icon, the title and #number, under it the facts), its buttons on the right. The rows sit under a
+   line inside the block, with no box of their own; Send back's comment and a refusal take the row's whole width. */
+.wf-head-count { margin-left: 8px; color: var(--text-3); font-weight: 400; }
+.wf-review-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.wf-review-row { padding: 10px 0; cursor: default; }
+.wf-review-row:hover { background: none; }
+.wf-review-row:last-child { padding-bottom: 0; }
+.pr-row.none .pr-icon { background: var(--selected); color: var(--text-3); }
+.wf-review-row .pr-num { display: inline-flex; align-items: center; gap: 4px; }
+.wf-review-row .pr-end { gap: 6px; }
+.wf-merge { display: inline-flex; }
+.pr-none, .pr-shots { flex: none; white-space: nowrap; }
+.pr-none::before, .pr-shots::before { content: "·"; margin-right: 8px; color: var(--text-3); }
+.wf-row-back, .wf-row-error { flex: 1 1 100%; }
+.note-pull { color: inherit; }
+.note-pull:hover, .note-pull:focus-visible { color: var(--accent-hover); }
 .wf-back { display: flex; flex-direction: column; gap: 6px; }
 .wf-back textarea { resize: vertical; }
 .wf-error { color: var(--danger); }

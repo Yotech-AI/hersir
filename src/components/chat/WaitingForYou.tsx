@@ -8,8 +8,9 @@
 // - run_for_me: the commands with Copy, Open in terminal (in the card's worktree beside the chat, else the folder picker)
 //   and Done, continue, which continues the run as on the card's Run panel;
 // - hold: why, Open card and Clear hold, as on the card's Properties;
-// - review: the pull request, Open card, Send back (a comment, then the card goes back to In progress, as beside the chat)
-//   and Merge (HT-26's mergeCard). HT-93: a card in Deploy has no block (deploying is your own step, on the board).
+// - review: a card to review, Send back (a comment, then the card goes back to In progress, as beside the chat) and Merge
+//   (HT-26's mergeCard); HT-84: all of them are one block, a row per card (below). HT-93: a card in Deploy has no block
+//   (deploying is your own step, on the board).
 // A block that is dealt with leaves on the next read of waiting(); for a card a note line stays in the chat (waitingDone:
 // "You merged API-41"). Above the text box the pill (`WaitingPill`): "3 waiting for you", "1 of 3", up and down.
 // HT-62: Hide for later in each block's head takes it away from the end of the chat; it still waits, and the pill still
@@ -18,26 +19,42 @@
 // chat, and the card's open pull request, which opens on GitHub or Bitbucket; `WaitingLinks`), on the right its actions in
 // one order for every kind (answers, Discard and Approve, Done, continue, Clear hold, Send back, Merge, Open in terminal),
 // the main one last as the primary button. The chips take the place of Open card.
-import { useState, type ReactNode } from "react";
-import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, MessageSquare, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+// HT-84: the cards to review (`review` entries) are one block, "Ready for review" with "3 cards", where the oldest of them
+// would be: a row per card, the oldest first, in the look of HT-29's pull request row (PullRowMain): the card's title
+// (it opens the card beside the chat, Ctrl+click or Cmd+click its page), #459 with GitHub's or Bitbucket's icon (it opens
+// the pull request), the identifier and "branch → base", its checks or QA's verdict, "Conflicts", the lines, files and
+// screenshots, and on the right Send back and Merge (on Bitbucket Open on Bitbucket in Merge's place). Merge is off, with
+// why in its title, with conflicts or failed checks. A card without a pull request has Open card and Send back. The rows
+// come from pullRequestsFor, asked again after each change to a card and every minute while a row's checks run. Up and
+// down step to the block once; Hide for later on it hides each of its cards.
+import { useEffect, useState, type ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, MessageSquare, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
   addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
-  moveTask, updateTask, waitingDone,
+  moveTask, pullRequestsFor, updateTask, waitingDone,
 } from "../../api";
 import { go } from "../../router";
 import { openChatTerminal } from "../../lib/chatTerminal";
 import { keyBetween } from "../../lib/sortKey";
 import { usePending } from "../../lib/usePending";
 import {
-  blockAttr, callIdOf, cardIdOf, isChiefItem, permissionOf, pullLine, reviewLine, runForMeNote, showHidden, waitingCount, waitingStep,
+  blockAttr, callIdOf, cardCount, cardIdOf, isChiefItem, mergeOff, NO_PULL_REQUEST, OPEN_ON_BITBUCKET, permissionOf, READY_FOR_REVIEW,
+  runForMeNote, showHidden, waitBlocks, waitingCount, waitingStep,
 } from "../../lib/waiting";
+import { andMore } from "../../lib/chatOpen";
+import { PULLS_SHOWN } from "../../lib/chatBlocks";
+import { openCardTab } from "../../lib/chatSide";
+import { modClick } from "../../lib/keys";
+import { openItem } from "../../lib/openItem";
 import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
-import type { EditorFolder, PermissionAnswer, Waiting } from "../../types";
+import type { EditorFolder, PermissionAnswer, PullRow, Waiting } from "../../types";
 import { BusyButton } from "../BusyButton";
 import { MarkdownView } from "../MarkdownView";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
+import { ICONS, PullRowMain, useOnCards } from "./ChatBlocks";
 import { WaitingLinks } from "./WaitingLinks";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
@@ -108,14 +125,13 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
   w: Waiting; at: number; current: boolean; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
 }) {
   const [err, setErr] = useState<string | null>(null);
-  const [back, setBack] = useState<string | null>(null);
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
   const pending = usePending<Act>((_, v) => v !== undefined, w.id);
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   const card = cardIdOf(w);
   const call = callIdOf(w);
   const chief = isChiefItem(w);
-  const did = (done: "merged" | "sent_back" | "continued" | "cleared") => (card ? waitingDone(card, done).catch(() => {}) : Promise.resolve());
+  const did = (done: "continued" | "cleared") => (card ? waitingDone(card, done).catch(() => {}) : Promise.resolve());
   const act = (name: Act, run: () => Promise<unknown>) => { setErr(null); pending.act(name, run, fail); };
 
   let body: ReactNode = null;
@@ -197,39 +213,9 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
           onClick={() => act("clear", () => updateTask(card, { hold: "" }).then(() => did("cleared")))}>Clear hold</BusyButton>
       ) : null;
       break;
-    case "review":
-      body = (
-        <>
-          <p className="wf-line">{reviewLine(w)}</p>
-          {w.pullRequest && <p className="wf-line wf-pull">{pullLine(w.pullRequest)}</p>}
-          {w.text && <p className="wf-text">{w.text}</p>}
-          {!!w.screenshots && <p className="wf-quiet">{shotCount(w.screenshots)}</p>}
-        </>
-      );
-      buttons = back !== null && card ? (
-        <div className="wf-back">
-          <textarea className="input" aria-label="What should change" rows={2} autoFocus value={back} placeholder="What should change? The card goes back to In progress with your comment."
-            onChange={(e) => setBack(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBack(null); }} />
-          <div className="wf-buttons">
-            <span className="grow" />
-            <button type="button" className="btn sm ghost" onClick={() => setBack(null)}>Cancel</button>
-            <BusyButton className="btn sm primary" pending={pending} name="back" busyLabel="Sending back…" icon={<Undo2 className="icon" />} disabled={!back.trim()}
-              onClick={() => act("back", () => sendBack(card, back.trim()).then(() => did("sent_back")))}>Send back</BusyButton>
-          </div>
-        </div>
-      ) : card ? (
-        <>
-          <button type="button" className="btn sm" title="Back to In progress with your comment" disabled={!!pending.busy} onClick={() => { setErr(null); setBack(""); }}>
-            <Undo2 className="icon" />Send back</button>
-          <BusyButton className="btn sm primary" pending={pending} name="merge" busyLabel="Merging…" icon={<GitMerge className="icon" />}
-            title={`Merges its pull request on ${w.pullRequest?.provider === "bitbucket" ? "Bitbucket" : "GitHub"}; the card moves on`} onClick={() => act("merge", () => mergeCard(card).then(() => did("merged")))}>Merge</BusyButton>
-        </>
-      ) : null;
-      break;
+    // HT-84: a card to review is a row of ReviewBlock
   }
 
-  // Send back's comment takes the place of the actions, under the links
-  const backForm = back !== null && !!card;
   const links = w.links ?? [];
   return (
     <section className={`waiting-block${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title} aria-current={current || undefined}>
@@ -245,28 +231,153 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
         )}
       </div>
       {body}
-      {(links.length > 0 || (buttons && !backForm)) && (
+      {(links.length > 0 || buttons) && (
         <div className="wf-foot">
           <WaitingLinks links={links} />
-          {buttons && !backForm && <div className="wf-buttons">{buttons}</div>}
+          {buttons && <div className="wf-buttons">{buttons}</div>}
         </div>
       )}
-      {backForm && buttons}
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );
 }
 
+// ---------- HT-84: the cards to review ----------
+
+/** How often the rows are asked again while a row's checks run. */
+const CHECKS_EVERY_MS = 60_000;
+
+/** A card opens beside the chat; Ctrl+click (Cmd+click on macOS) opens its page. */
+function openCard(e: { ctrlKey: boolean; metaKey: boolean }, identifier: string) {
+  if (modClick(e)) openItem("task", identifier).catch(() => {});
+  else openCardTab(identifier);
+}
+
+/** The row of a card to review as a pull request row: its pull request as `pullRequestsFor` gave it, else (not read yet)
+ *  as waiting() gave it, else one without a pull request (no number). The card's own title. */
+function rowOf(w: Waiting, read: PullRow | undefined): { r: PullRow; pull: boolean } {
+  const card = cardIdOf(w) ?? "";
+  const identifier = w.card?.id ?? read?.identifier ?? card;
+  const title = w.card?.title?.trim() || read?.title || identifier;
+  if (read) return { r: { ...read, identifier, title }, pull: read.number != null };
+  const p = w.pullRequest;
+  if (p) {
+    return { pull: true, r: { taskId: card, identifier, title, url: p.url, number: p.number, provider: p.provider, branch: "", base: "", state: "open",
+      checks: null, conflicts: null, qa: p.qa === "passed" || p.qa === "failed" ? p.qa : null, additions: p.added, deletions: p.removed, files: p.files } };
+  }
+  return { pull: false, r: { taskId: card, identifier, title, url: "", number: null, provider: "github", branch: "", base: "", state: "open", checks: null, conflicts: null } };
+}
+
+/** One card's row: what its pull request says, and on the right Send back and Merge (on Bitbucket Open on Bitbucket; without
+ *  a pull request Open card). Send back's comment, and a refusal, show under the row. */
+function ReviewRow({ w, read }: { w: Waiting; read: PullRow | undefined }) {
+  const [err, setErr] = useState<string | null>(null);
+  const [back, setBack] = useState<string | null>(null);
+  const pending = usePending<Act>((_, v) => v !== undefined, w.id);
+  const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
+  const act = (name: Act, run: () => Promise<unknown>) => { setErr(null); pending.act(name, run, fail); };
+  const card = cardIdOf(w);
+  const { r, pull } = rowOf(w, read);
+  const Icon = pull ? ICONS[r.state] ?? GitPullRequest : GitPullRequest;
+  const off = pull ? mergeOff(r) : null;
+  const bitbucket = r.provider === "bitbucket";
+  const did = (done: "merged" | "sent_back") => (card ? waitingDone(card, done).catch(() => {}) : Promise.resolve());
+  const shots = w.screenshots ? <span className="pr-shots">{shotCount(w.screenshots)}</span> : null;
+  return (
+    <li className={`pr-row wf-review-row ${pull ? r.state : "none"}`} aria-label={`${r.identifier} ${r.title}`}>
+      <span className="pr-icon" aria-hidden><Icon className="icon sm" /></span>
+      <PullRowMain r={r} provider onOpen={(e) => openCard(e, r.identifier)}
+        extra={<>{!pull && <span className="pr-none">{NO_PULL_REQUEST}</span>}{shots}</>} />
+      {back === null && card && (
+        <div className="pr-end wf-buttons">
+          {!pull && (
+            <button type="button" className="btn sm" title="Opens the card beside the chat" onClick={(e) => openCard(e, r.identifier)}>
+              <ArrowUpRight className="icon" />Open card</button>
+          )}
+          <button type="button" className={`btn sm${pull ? "" : " primary"}`} title="Back to In progress with your comment" disabled={!!pending.busy}
+            onClick={() => { setErr(null); setBack(""); }}><Undo2 className="icon" />Send back</button>
+          {pull && bitbucket && (
+            <button type="button" className="btn sm primary" title="Hersir merges on GitHub only: merge it on Bitbucket"
+              onClick={() => openUrl(r.url).catch(fail)}><SquareArrowOutUpRight className="icon" />{OPEN_ON_BITBUCKET}</button>
+          )}
+          {pull && !bitbucket && (
+            <span className="wf-merge" title={off ?? undefined}>
+              <BusyButton className="btn sm primary" pending={pending} name="merge" busyLabel="Merging…" icon={<GitMerge className="icon" />} disabled={!!off}
+                title={off ?? "Merges its pull request on GitHub; the card moves on"} onClick={() => act("merge", () => mergeCard(card).then(() => did("merged")))}>Merge</BusyButton>
+            </span>
+          )}
+        </div>
+      )}
+      {back !== null && card && (
+        <div className="wf-back wf-row-back">
+          <textarea className="input" aria-label={`What should change in ${r.identifier}`} rows={2} autoFocus value={back}
+            placeholder="What should change? The card goes back to In progress with your comment."
+            onChange={(e) => setBack(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBack(null); }} />
+          <div className="wf-buttons">
+            <span className="grow" />
+            <button type="button" className="btn sm ghost" onClick={() => setBack(null)}>Cancel</button>
+            <BusyButton className="btn sm primary" pending={pending} name="back" busyLabel="Sending back…" icon={<Undo2 className="icon" />} disabled={!back.trim()}
+              onClick={() => act("back", () => sendBack(card, back.trim()).then(() => did("sent_back")))}>Send back</BusyButton>
+          </div>
+        </div>
+      )}
+      {err && <p className="wf-error wf-row-error" role="alert">{err}</p>}
+    </li>
+  );
+}
+
+const NO_ROWS: PullRow[] | null = null;
+
+/** The block of the cards to review (`items`, the oldest first): "Ready for review" and "3 cards", Hide for later, and a
+ *  row per card, the first five, then "and N more". */
+function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: number; current: boolean; onHide?: () => void }) {
+  const [all, setAll] = useState(false);
+  // asked again after each change to a card (useOnCards), and every minute while a row's checks run (`tick`)
+  const [tick, setTick] = useState(0);
+  const ids = items.map((w) => cardIdOf(w) ?? w.card?.id ?? "").filter(Boolean);
+  const key = ids.length ? `${ids.join(" ")}|${tick}` : "";
+  const rows = useOnCards<PullRow[] | null>(key, () => pullRequestsFor(key.slice(0, key.lastIndexOf("|")).split(" ")), NO_ROWS);
+  const running = !!rows?.some((r) => r.checks === "running" && (r.state === "open" || r.state === "draft"));
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setTick((n) => n + 1), CHECKS_EVERY_MS);
+    return () => clearInterval(t);
+  }, [running]);
+  const shown = all ? items : items.slice(0, PULLS_SHOWN);
+  const readOf = (w: Waiting) => rows?.find((r) => r.taskId === cardIdOf(w) || (!!w.card && r.identifier === w.card.id));
+  return (
+    <section className={`waiting-block wf-reviews${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={READY_FOR_REVIEW} aria-current={current || undefined}>
+      <div className="wf-head">
+        <b>{READY_FOR_REVIEW}<span className="wf-head-count">{cardCount(items.length)}</span></b>
+        {onHide && (
+          <button type="button" className="btn ghost sm" title="Hide for later" aria-label="Hide for later" onClick={onHide}>
+            <EyeOff className="icon sm" />Hide for later</button>
+        )}
+      </div>
+      <ul className="wf-review-rows" aria-label="Cards to review">
+        {shown.map((w) => <ReviewRow key={w.id} w={w} read={readOf(w)} />)}
+      </ul>
+      {items.length > PULLS_SHOWN && !all && (
+        <button type="button" className="btn ghost sm pr-more" onClick={() => setAll(true)}>{andMore(items.length - PULLS_SHOWN)}</button>
+      )}
+    </section>
+  );
+}
+
 /** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
- *  blocks that show (HT-62: not the ones hidden for later). */
+ *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
+ *  block (waitBlocks). */
 export function WaitingForYou({ list, step, you, onAnswer, onHide }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
 }) {
   if (list.length === 0) return null;
+  const blocks = waitBlocks(list);
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
-      {list.map((w, i) => <Block key={w.id} w={w} at={i} current={i === step} you={you} onAnswer={onAnswer} onHide={onHide} />)}
+      {blocks.map((b, i) => (b.reviews
+        ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
+        : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onAnswer={onAnswer} onHide={onHide} />))}
     </section>
   );
 }

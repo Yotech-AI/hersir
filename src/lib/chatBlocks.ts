@@ -107,3 +107,30 @@ export function pullStanding(r: Pick<PullRow, "state" | "checks" | "qa">): { tex
 
 /** "6 files", "1 file". */
 export const filesLabel = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** HT-84: in a pull request's row, when it has conflicts with its base (`conflicts`), in the failed colour. */
+export const CONFLICTS = "Conflicts";
+
+/** HT-84: a part of the main chat's merged line ("HT Coordinator merged HT-61 · #459"): text, the card's identifier (a
+ *  card chip) or the pull request's number (a link). */
+export type MergedPart = { kind: "text" | "card" | "pull"; text: string };
+
+/** HT-84: the merged line's text cut into its parts: the first `identifier` as the card, the last `#number` as the pull
+ *  request; the rest as text. What isn't in the text stays text. */
+export function mergedParts(text: string, identifier?: string | null, number?: number | null): MergedPart[] {
+  const marks: { at: number; len: number; kind: "card" | "pull" }[] = [];
+  const card = identifier ? text.indexOf(identifier) : -1;
+  if (card >= 0) marks.push({ at: card, len: identifier!.length, kind: "card" });
+  const num = number != null ? `#${number}` : "";
+  const pull = num ? text.lastIndexOf(num) : -1;
+  if (pull >= 0 && (card < 0 || pull >= card + identifier!.length)) marks.push({ at: pull, len: num.length, kind: "pull" });
+  const out: MergedPart[] = [];
+  let from = 0;
+  for (const m of marks.sort((a, b) => a.at - b.at)) {
+    if (m.at > from) out.push({ kind: "text", text: text.slice(from, m.at) });
+    out.push({ kind: m.kind, text: text.slice(m.at, m.at + m.len) });
+    from = m.at + m.len;
+  }
+  if (from < text.length) out.push({ kind: "text", text: text.slice(from) });
+  return out;
+}
