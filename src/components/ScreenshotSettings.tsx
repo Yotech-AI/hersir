@@ -1,4 +1,4 @@
-// Settings → Agents and runs → Screenshots (GA-185, from GA-181's design): how many screenshots a run keeps, the largest
+// Settings → Runs → Screenshots (GA-185, from GA-181's design): how many screenshots a run keeps, the largest
 // one, how long a card keeps them and the ports of the projects' previews. Saved with Save settings, which refuses a value
 // outside its range first, with why (lib/screenshotSettings.ts), as Settings → Runs does. The sizes and themes are each
 // project's, in its form → Preview.

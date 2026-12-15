@@ -461,7 +461,7 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   /** Settings → Notifications: a desktop notification per kind, on or off. */
   notifications: NotificationSwitches;
   editorRoots: string[];   // Settings → General → Editor folders; default ["~/Herd"]
-  // Settings → Agents and runs → Screenshots (GA-182, contract CP); save_settings refuses values outside the ranges.
+  // Settings → Runs → Screenshots (GA-182, contract CP); save_settings refuses values outside the ranges.
   screenshotsPerRun: number;          // 12, 1–30                        (SB1)
   screenshotMaxMb: number;            // 10, 1–50                        (SB1)
   screenshotsKeepSets: number;        // 3, 1–20                         (SB3)

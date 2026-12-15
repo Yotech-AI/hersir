@@ -49,7 +49,7 @@ pub struct Cleared {
     pub blobs: usize,
 }
 
-/// Clears old screenshots as Settings → Agents and runs → Screenshots says (`screenshots::limits`): each card keeps its
+/// Clears old screenshots as Settings → Runs → Screenshots says (`screenshots::limits`): each card keeps its
 /// newest Keep per card sets, and a card in Done or Cancelled for longer than Delete after loses all of them (0 keeps
 /// them), what people attached never (`screenshots::prune`). Then the blobs in `data_dir/files` that no row uses any
 /// more go, never one a row still uses (`screenshots::sweep_blobs`).

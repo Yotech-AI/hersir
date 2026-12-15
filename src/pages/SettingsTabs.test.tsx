@@ -52,7 +52,7 @@ vi.mock("../components/BackupSettings", () => ({ BackupSettings: stub("Backups")
 vi.mock("../components/GithubSettings", () => ({ GithubSettings: stub("GitHub") }));
 vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: stub("Bitbucket") }));
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => <i>the CLI list</i> }));
-// HT-22: Settings → Agents and runs → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
+// HT-22: Settings → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
 vi.mock("../components/DefaultsSettings", () => ({ DefaultsSettings: stub("Defaults") }));
 // GA-340: Claude Desktop keeps its own state; ClaudeDesktopSettings.test.tsx tests it. HT-20: it is on General, as the MCP
 // servers tab is gone
@@ -69,6 +69,7 @@ vi.mock("../components/RemoteSettings", () => ({
 }));
 
 const { SettingsPage } = await import("./SettingsPage");
+const { CLIS_TEXT } = await import("../lib/clis");
 const { parseHash, href } = await import("../router");
 const { SETTINGS_ITEMS, WINDOW_GROUPS, itemRoute } = await import("../lib/settingsWindow");
 
@@ -113,8 +114,11 @@ function findAll(node: ReactNode, pred: (p: Record<string, unknown>) => boolean,
 }
 
 // HT-20: no MCP servers tab
-const LABELS = ["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"];
-const KEYS = ["general", "appearance", "notifications", "agents", "github", "cloud"];
+// HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
+/** Coding CLIs' first line, the card's words (HT-32). */
+const CLIS = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
+const LABELS = ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"];
+const KEYS = ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"];
 /** Each panel's label, whether it is hidden, and its HTML. */
 function panels(html: string) {
   const starts = [...html.matchAll(/<div role="tabpanel" class="form settings-panel"( hidden="")? aria-label="([^"]+)">/g)];
@@ -152,6 +156,14 @@ describe("Settings' tabs", () => {
     });
     expect(panels(render(parseHash("#/settings").id)).filter((p) => !p.hidden).map((p) => p.label)).toEqual(["General"]);
   });
+  it("open Runs for #/settings/agents, Agents and runs' old address (HT-32), and no tab is called Agents and runs any more", () => {
+    expect(parseHash("#/settings/agents")).toEqual({ page: "settings", id: "runs" });
+    const html = render(parseHash("#/settings/agents").id);
+    expect(title(html)).toBe("Runs");
+    expect(panels(html).filter((p) => !p.hidden).map((p) => p.label)).toEqual(["Runs"]);
+    expect(SETTINGS_ITEMS.map(([k]) => k)).not.toContain("agents");
+    expect(text(html)).not.toContain("Agents and runs");
+  });
   it("have no MCP servers tab (HT-20): #/settings/mcp, from before, opens General, where Claude Desktop is now", () => {
     expect(SETTINGS_ITEMS.map(([k]) => k)).not.toContain("mcp");
     expect(SETTINGS_ITEMS.map(([, , l]) => l)).not.toContain("MCP servers");
@@ -160,7 +172,8 @@ describe("Settings' tabs", () => {
     const open = panels(html).filter((p) => !p.hidden);
     expect(open.map((p) => p.label)).toEqual(["General"]);
     expect(sections(open[0]?.html ?? "")).toContain("Claude Desktop");
-    expect(text(html)).not.toContain("MCP servers");
+    // HT-32: only Coding CLIs' intro names them, to say the CLI's own are used
+    expect(text(html).replace(CLIS, "")).not.toContain("MCP servers");
   });
   it("the update notice's link (#/settings) opens General, where Updates are", () => {
     const html = render(parseHash(href({ page: "settings" })).id);
@@ -202,18 +215,45 @@ describe("what each tab has", () => {
     expect(sections(of("Notifications"))).toEqual(["Notifications"]);
     expect(of("Notifications").match(/type="checkbox"/g)?.length).toBe(4);
   });
-  it("Agents and runs: Coding CLIs (the Claude Code program and the CLI list), then Defaults (HT-22), then Runs with its limits and Pause all agents", () => {
-    const a = of("Agents and runs");
-    expect(sections(a)).toEqual(["Coding CLIs", "Defaults", "Runs"]);
-    for (const id of ["s-bin", "s-max", "s-usd"]) expect(a).toContain(`id="${id}"`);
+  // HT-32: Agents and runs is split into three tabs, each with its own panel
+  it("Coding CLIs (HT-32): the card's intro line, then the Claude Code program with Detect and Accounts with the CLI list", () => {
+    const a = of("Coding CLIs");
+    expect(sections(a)).toEqual(["Coding CLIs"]);
     const t = text(a);
-    for (const s of ["the CLI list", "Runs at once", "Pause all agents"]) expect(t).toContain(s);
-    expect(t.indexOf("Coding CLIs")).toBeLessThan(t.indexOf("Runs at once"));
+    expect(CLIS_TEXT).toBe(CLIS);
+    expect(t).toContain(`Coding CLIs ${CLIS} Claude Code`);
+    for (const s of ["Detect", "Accounts", "Add an account to run work on a second sign-in of the same CLI.", "the CLI list"]) expect(t).toContain(s);
+    expect(a).toContain('id="s-bin"');
+    for (const id of ["s-max", "s-usd", "s-memory"]) expect(a).not.toContain(`id="${id}"`);
+    for (const s of ["Runs at once", "Pause all agents", "Defaults"]) expect(t).not.toContain(s);
+    // the old line about Runs on is gone with the old tab
+    expect(t).not.toContain("each picks its own under Runs on");
+  });
+  it("Defaults (HT-22, HT-32): only what the Chief, the Coordinators and the agents start on", () => {
+    expect(sections(of("Defaults"))).toEqual(["Defaults"]);
+    const t = text(of("Defaults"));
+    for (const s of ["Claude Code", "Runs at once", "Pause all agents"]) expect(t).not.toContain(s);
+  });
+  it("Runs (HT-32): the limits, Pause all agents, the board watch and the Chief's heartbeat (HT-49), memory, Ask the Chief first and Screenshots", () => {
+    const a = of("Runs");
+    expect(sections(a)).toEqual(["Runs"]);
+    for (const id of ["s-max", "s-memory", "s-memory-run", "s-cpu", "s-usd", "s-min", "s-calls", "s-chat-min", "s-chat-calls"]) expect(a).toContain(`id="${id}"`);
+    expect(a).not.toContain('id="s-bin"');
+    const t = text(a);
+    const at = (s: string) => t.indexOf(s);
+    for (const s of ["Runs at once", "Pause all agents", "Coordinators watch their boards", "The Chief's heartbeat", "Use memory", "Ask the Chief first", "Screenshots per run"]) expect([s, at(s) > -1]).toEqual([s, true]);
+    expect(at("Runs at once")).toBeLessThan(at("Pause all agents"));
+    expect(at("Pause all agents")).toBeLessThan(at("Screenshots per run"));
+    expect(t).not.toContain("the CLI list");
+    // the screenshot settings are on Runs only (Screenshot settings in a card links to #/settings/runs)
+    for (const p of panels(html).filter((p) => p.label !== "Runs")) expect(p.html).not.toContain("Screenshots per run");
   });
   it("no tab has an MCP server list (HT-20), and none a Terminal app (HT-3)", () => {
     expect(panels(html).map((p) => p.label)).not.toContain("MCP servers");
     expect(sections(html)).not.toContain("MCP servers");
-    expect(text(html)).not.toMatch(/MCP server/);
+    // HT-32: only Coding CLIs' intro names them, once, to say the CLI's own are used: no setting about them
+    expect(text(html).split("MCP server")).toHaveLength(2);
+    expect(text(html).replace(CLIS, "")).not.toMatch(/MCP server/);
     // HT-3: there is no terminal app to make a key for, on any tab
     expect(text(html)).not.toMatch(/terminal app|terminal key/i);
   });
@@ -244,15 +284,18 @@ describe("saving across tabs", () => {
   it("keeps every tab on the page, so an edit on a tab that isn't open is still there", () => {
     const edited = { ...SETTINGS, claudeBin: "/opt/claude-next", maxConcurrentRuns: 7 };
     const html = render("appearance", edited, "12.5");
-    const agents = panels(html).find((p) => p.label === "Agents and runs");
-    expect(agents?.hidden).toBe(true);
-    expect(agents?.html).toMatch(/id="s-bin"[^>]*value="\/opt\/claude-next"/);
-    expect(agents?.html).toMatch(/id="s-max"[^>]*value="7"/);
-    expect(agents?.html).toMatch(/id="s-usd"[^>]*value="12.5"/);
+    // HT-32: the program is on Coding CLIs, the limits on Runs; both hidden while Appearance is open
+    const clis = panels(html).find((p) => p.label === "Coding CLIs");
+    const runs = panels(html).find((p) => p.label === "Runs");
+    expect(clis?.hidden).toBe(true);
+    expect(runs?.hidden).toBe(true);
+    expect(clis?.html).toMatch(/id="s-bin"[^>]*value="\/opt\/claude-next"/);
+    expect(runs?.html).toMatch(/id="s-max"[^>]*value="7"/);
+    expect(runs?.html).toMatch(/id="s-usd"[^>]*value="12.5"/);
   });
   it("Save settings in the content's header saves an edit made on another tab", async () => {
-    // edit the Claude Code program on Agents and runs
-    const onAgents = tree("agents");
+    // edit the Claude Code program on Coding CLIs (HT-32)
+    const onAgents = tree("clis");
     const bin = findAll(onAgents.t, (p) => p.id === "s-bin")[0] as { onChange: (e: unknown) => void };
     bin.onChange({ target: { value: "/opt/claude-next" } });
     const edited = onAgents.got[0]?.[0] as Settings;
@@ -275,7 +318,7 @@ describe("saving across tabs", () => {
     });
   });
   it("Pause all agents still saves at once, on its own tab", async () => {
-    const { t } = tree("agents");
+    const { t } = tree("runs");
     // found by its label: GA-19's Use memory switch comes after it in Runs
     const pause = checkboxLabelled(t, "Pause all agents");
     pause.onChange({ target: { checked: true } });
@@ -283,15 +326,15 @@ describe("saving across tabs", () => {
     const saved = calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0] as Settings);
     expect(saved).toEqual([{ ...SETTINGS, agentsPaused: true, maxRunUsd: null }]);
   });
-  it("Use memory (GA-19) is in Runs on Agents and runs, after Pause all agents, and saves on its own, not with Save settings", async () => {
-    const html = render("agents");
-    const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
+  it("Use memory (GA-19) is in Runs on the Runs tab, after Pause all agents, and saves on its own, not with Save settings", async () => {
+    const html = render("runs");
+    const agents = panels(html).find((p) => p.label === "Runs")?.html ?? "";
     const runs = agents.slice(agents.indexOf("<h3>Runs</h3>"));
     expect(text(runs)).toContain("Use memory");
     expect(text(runs).indexOf("Pause all agents")).toBeLessThan(text(runs).indexOf("Use memory"));
     // on no other tab
-    for (const p of panels(html).filter((p) => p.label !== "Agents and runs")) expect(text(p.html)).not.toContain("Use memory");
-    const { t } = tree("agents");
+    for (const p of panels(html).filter((p) => p.label !== "Runs")) expect(text(p.html)).not.toContain("Use memory");
+    const { t } = tree("runs");
     checkboxLabelled(t, "Use memory").onChange({ target: { checked: false } });
     await settle();
     expect(calls.filter(([k]) => k === "setMemoryEnabled").map(([, a]) => a)).toEqual([[false]]);
@@ -301,9 +344,9 @@ describe("saving across tabs", () => {
 
 // GA-94: a Team Lead's answer has limits of its own, Minutes and Tool calls per chat answer, in Runs after the run limits.
 describe("Chat answers in Runs (GA-94)", () => {
-  it("Runs has Minutes and Tool calls per chat answer after the run limits, with their ranges, on Agents and runs only", () => {
-    const html = render("agents", { ...SETTINGS, maxChatMinutes: 120, maxChatToolCalls: 300 });
-    const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
+  it("Runs has Minutes and Tool calls per chat answer after the run limits, with their ranges, on Runs only", () => {
+    const html = render("runs", { ...SETTINGS, maxChatMinutes: 120, maxChatToolCalls: 300 });
+    const agents = panels(html).find((p) => p.label === "Runs")?.html ?? "";
     const runs = agents.slice(agents.indexOf("<h3>Runs</h3>"));
     expect(runs).toMatch(/<label for="s-chat-min">Minutes per chat answer<\/label><input id="s-chat-min" class="input" type="number" min="5" max="240" value="120"\/>/);
     expect(runs).toMatch(/<label for="s-chat-calls">Tool calls per chat answer<\/label><input id="s-chat-calls" class="input" type="number" min="20" max="500" value="300"\/>/);
@@ -314,23 +357,23 @@ describe("Chat answers in Runs (GA-94)", () => {
     expect(at("Tool calls per run")).toBeLessThan(at("Minutes per chat answer"));
     expect(at("Minutes per chat answer")).toBeLessThan(at("Tool calls per chat answer"));
     expect(at("Tool calls per chat answer")).toBeLessThan(at("Pause all agents"));
-    for (const p of panels(html).filter((p) => p.label !== "Agents and runs")) expect(p.html).not.toContain("per chat answer");
+    for (const p of panels(html).filter((p) => p.label !== "Runs")) expect(p.html).not.toContain("per chat answer");
   });
   it("shows 15 and 60 when Settings has today's values", () => {
-    const agents = panels(render("agents")).find((p) => p.label === "Agents and runs")?.html ?? "";
+    const agents = panels(render("runs")).find((p) => p.label === "Runs")?.html ?? "";
     expect(agents).toMatch(/id="s-chat-min"[^>]*value="15"/);
     expect(agents).toMatch(/id="s-chat-calls"[^>]*value="60"/);
   });
   it("Save settings saves both with the rest, as numbers", async () => {
-    const first = tree("agents");
+    const first = tree("runs");
     (findAll(first.t, (p) => p.id === "s-chat-min")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value: "120" } });
     const withMinutes = first.got[0]?.[0] as Settings;
     expect(withMinutes.maxChatMinutes).toBe(120);
-    const second = tree("agents", withMinutes);
+    const second = tree("runs", withMinutes);
     (findAll(second.t, (p) => p.id === "s-chat-calls")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value: "300" } });
     const edited = second.got[0]?.[0] as Settings;
     expect(edited).toEqual({ ...SETTINGS, maxChatMinutes: 120, maxChatToolCalls: 300 });
-    const third = tree("agents", edited);
+    const third = tree("runs", edited);
     const save = findAll(third.t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void; children: unknown };
     expect(save.children).toBe("Save settings");
     save.onClick();
@@ -341,7 +384,7 @@ describe("Chat answers in Runs (GA-94)", () => {
   // GA-99: the run limits and the chat answer limits, all four edited, go in one save
   it("Save settings sends edited run limits and chat answer limits together", async () => {
     const edit = (s: Settings, id: string, value: string) => {
-      const r = tree("agents", s);
+      const r = tree("runs", s);
       (findAll(r.t, (p) => p.id === id)[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
       return r.got[0]?.[0] as Settings;
     };
@@ -349,7 +392,7 @@ describe("Chat answers in Runs (GA-94)", () => {
     for (const [id, value] of [["s-min", "30"], ["s-chat-min", "200"], ["s-calls", "150"], ["s-chat-calls", "450"]]) s = edit(s, id, value);
     const both = { ...SETTINGS, maxRunMinutes: 30, maxRunToolCalls: 150, maxChatMinutes: 200, maxChatToolCalls: 450 };
     expect(s).toEqual(both);
-    const save = findAll(tree("agents", s).t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void };
+    const save = findAll(tree("runs", s).t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void };
     save.onClick();
     await settle();
     const saved = calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0] as Settings);
@@ -362,13 +405,13 @@ describe("Chat answers in Runs (GA-94)", () => {
 describe("Memory for agent runs in Runs (GA-202)", () => {
   const MEM: Settings = { ...SETTINGS, runsMemoryGb: 32, computerMemoryGb: 64, runsMemoryEnforced: true };
   const runsOf = (html: string) => {
-    const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
+    const agents = panels(html).find((p) => p.label === "Runs")?.html ?? "";
     return agents.slice(agents.indexOf("<h3>Runs</h3>"));
   };
   const saveButton = (t: ReactNode) =>
     findAll(t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void; children: unknown };
   it("is right under Runs at once, in GB, with what the backend has (half of the computer's memory until it is set) and the hint", () => {
-    const runs = runsOf(render("agents", MEM));
+    const runs = runsOf(render("runs", MEM));
     expect(runs).toMatch(/<label for="s-memory">Memory for agent runs<\/label>.*<input id="s-memory" class="input" type="number" min="2" max="64" step="1" value="32"\/><span class="faint">GB<\/span>/);
     const t = text(runs);
     expect(t).toContain("Memory for agent runs GB All agent runs together. This computer has 64 GB.");
@@ -377,20 +420,20 @@ describe("Memory for agent runs in Runs (GA-202)", () => {
     expect(at("Runs at once")).toBeLessThan(at("Memory for agent runs"));
     expect(at("Memory for agent runs")).toBeLessThan(at("Spend per run"));
     // on no other tab
-    for (const p of panels(render("agents", MEM)).filter((p) => p.label !== "Agents and runs")) expect(p.html).not.toContain("s-memory");
+    for (const p of panels(render("runs", MEM)).filter((p) => p.label !== "Runs")) expect(p.html).not.toContain("s-memory");
   });
   it("says that Hersir only waits for free memory where the system doesn't enforce the limit", () => {
-    const t = text(runsOf(render("agents", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false })));
-    expect(runsOf(render("agents", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false }))).toMatch(/id="s-memory"[^>]*max="16"[^>]*value="8"/);
+    const t = text(runsOf(render("runs", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false })));
+    expect(runsOf(render("runs", { ...MEM, computerMemoryGb: 16, runsMemoryGb: 8, runsMemoryEnforced: false }))).toMatch(/id="s-memory"[^>]*max="16"[^>]*value="8"/);
     // GA-393: in one line, with this computer's GB
     expect(t).toContain("Memory for agent runs GB This computer has 16 GB; here Hersir only waits for free memory to start a run.");
   });
   it("Save settings saves an edited value with the rest", async () => {
-    const first = tree("agents", MEM);
+    const first = tree("runs", MEM);
     (findAll(first.t, (p) => p.id === "s-memory")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value: "24" } });
     const edited = first.got[0]?.[0] as Settings;
     expect(edited).toEqual({ ...MEM, runsMemoryGb: 24 });
-    saveButton(tree("agents", edited).t).onClick();
+    saveButton(tree("runs", edited).t).onClick();
     await settle();
     const saved = calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0] as Settings);
     expect(saved).toEqual([{ ...MEM, runsMemoryGb: 24, maxRunUsd: null }]);
@@ -398,10 +441,10 @@ describe("Memory for agent runs in Runs (GA-202)", () => {
   it("Save settings refuses an emptied field or less than 2 GB with a message, and doesn't save", async () => {
     for (const value of ["", "1", "2.5"]) {
       calls.length = 0;
-      const first = tree("agents", MEM);
+      const first = tree("runs", MEM);
       (findAll(first.t, (p) => p.id === "s-memory")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
       const edited = first.got[0]?.[0] as Settings;
-      const second = tree("agents", edited);
+      const second = tree("runs", edited);
       saveButton(second.t).onClick();
       await settle();
       expect(calls.filter(([k]) => k === "saveSettings")).toEqual([]);
@@ -411,7 +454,7 @@ describe("Memory for agent runs in Runs (GA-202)", () => {
   });
   it("shows the backend's refusal of more than the computer has", async () => {
     const edited = { ...MEM, runsMemoryGb: 65 };
-    const r = tree("agents", edited);
+    const r = tree("runs", edited);
     const refused = "memory for agent runs may be between 2 and 64 GB: this computer has 64 GB";
     const api = await import("../api");
     const spy = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(refused);
@@ -431,30 +474,30 @@ describe("Memory per run in Runs (GA-277)", () => {
   // GA-393: in one line
   const HINT = "One run and all it starts. Half of Memory for agent runs until you set it.";
   const runsOf = (html: string) => {
-    const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
+    const agents = panels(html).find((p) => p.label === "Runs")?.html ?? "";
     return agents.slice(agents.indexOf("<h3>Runs</h3>"));
   };
   const saveButton = (t: ReactNode) =>
     findAll(t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void; children: unknown };
   /** The settings after typing `value` in Memory per run. */
   const edit = (s: Settings, value: string) => {
-    const first = tree("agents", s);
+    const first = tree("runs", s);
     (findAll(first.t, (p) => p.id === "s-memory-run")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
     return first.got[0]?.[0] as Settings;
   };
   it("is right under Memory for agent runs, in GB, from 2 up to Memory for agent runs, with the backend's value and the hint word for word", () => {
-    const runs = runsOf(render("agents", MEM));
+    const runs = runsOf(render("runs", MEM));
     expect(runs).toMatch(/<label for="s-memory-run">Memory per run<\/label>.*<input id="s-memory-run" class="input" type="number" min="2" max="32" step="1" value="16"\/><span class="faint">GB<\/span>/);
     const t = text(runs);
     expect(t).toContain(`Memory for agent runs GB All agent runs together. This computer has 64 GB. Memory per run GB ${HINT} CPU for agents`);
     // GA-369: CPU for agents comes right after it, then Spend per run
     expect(t.indexOf("CPU for agents")).toBeLessThan(t.indexOf("Spend per run"));
     // on no other tab
-    for (const p of panels(render("agents", MEM)).filter((p) => p.label !== "Agents and runs")) expect(p.html).not.toContain("s-memory-run");
+    for (const p of panels(render("runs", MEM)).filter((p) => p.label !== "Runs")) expect(p.html).not.toContain("s-memory-run");
   });
   it("shows what the backend has: half of Memory for agent runs, rounded down and at least 2, until it is set", () => {
     for (const [runs, half] of [[32, 16], [31, 15], [3, 2]]) {
-      expect(runsOf(render("agents", { ...MEM, runsMemoryGb: runs, runsMemoryPerRunGb: half }))).toMatch(new RegExp(`id="s-memory-run"[^>]*max="${runs}"[^>]*value="${half}"`));
+      expect(runsOf(render("runs", { ...MEM, runsMemoryGb: runs, runsMemoryPerRunGb: half }))).toMatch(new RegExp(`id="s-memory-run"[^>]*max="${runs}"[^>]*value="${half}"`));
     }
   });
   it("Save settings saves an edited value with the rest, then shows what the backend has now", async () => {
@@ -463,7 +506,7 @@ describe("Memory per run in Runs (GA-277)", () => {
     const api = await import("../api");
     const now = { ...MEM, runsMemoryPerRunGb: 8 };
     const read = vi.spyOn(api, "getSettings").mockResolvedValueOnce(now);
-    const r = tree("agents", edited);
+    const r = tree("runs", edited);
     saveButton(r.t).onClick();
     await settle();
     await settle();
@@ -475,12 +518,12 @@ describe("Memory per run in Runs (GA-277)", () => {
   });
   it("sends Memory per run as the backend showed it back as it came, also after an edit, and doesn't show it as a field", async () => {
     const read = { ...MEM, runsMemoryPerRunShownGb: 16 };
-    expect(render("agents", read)).toBe(render("agents", MEM));
+    expect(render("runs", read)).toBe(render("runs", MEM));
     const edited = edit(read, "8");
     expect(edited).toEqual({ ...read, runsMemoryPerRunGb: 8, runsMemoryPerRunShownGb: 16 });
     const api = await import("../api");
     const get = vi.spyOn(api, "getSettings").mockResolvedValueOnce({ ...read, runsMemoryPerRunGb: 8, runsMemoryPerRunShownGb: 8 });
-    const r = tree("agents", edited);
+    const r = tree("runs", edited);
     saveButton(r.t).onClick();
     await settle();
     await settle();
@@ -491,7 +534,7 @@ describe("Memory per run in Runs (GA-277)", () => {
   it("Save settings refuses an emptied field or less than 2 GB with a message, and doesn't save", async () => {
     for (const value of ["", "1", "2.5"]) {
       calls.length = 0;
-      const second = tree("agents", edit(MEM, value));
+      const second = tree("runs", edit(MEM, value));
       saveButton(second.t).onClick();
       await settle();
       expect(calls.filter(([k]) => k === "saveSettings")).toEqual([]);
@@ -500,7 +543,7 @@ describe("Memory per run in Runs (GA-277)", () => {
   });
   it("shows the backend's refusal of more than Memory for agent runs, and keeps what you typed", async () => {
     const edited = { ...MEM, runsMemoryPerRunGb: 40 };
-    const r = tree("agents", edited);
+    const r = tree("runs", edited);
     const refused = "memory per run may be between 2 and 32 GB: memory for agent runs is 32 GB";
     const api = await import("../api");
     const spy = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(refused);
@@ -563,19 +606,19 @@ describe("CPU for agents in Runs (GA-369)", () => {
   const CPU: Settings = { ...SETTINGS, runsMemoryGb: 32, runsMemoryPerRunGb: 16, computerMemoryGb: 64, runsMemoryEnforced: true,
     runsCpuCores: 12, computerCores: 16, runsCpuCap: "slice", runsMissingControllers: [], runsControllersFix: null };
   const runsOf = (html: string) => {
-    const agents = panels(html).find((p) => p.label === "Agents and runs")?.html ?? "";
+    const agents = panels(html).find((p) => p.label === "Runs")?.html ?? "";
     return agents.slice(agents.indexOf("<h3>Runs</h3>"));
   };
   const plain = (html: string) => text(html).replace(/&quot;/g, '"').replace(/&gt;/g, ">");
   const saveButton = (t: ReactNode) =>
     findAll(t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void };
   const edit = (s: Settings, value: string) => {
-    const first = tree("agents", s);
+    const first = tree("runs", s);
     (findAll(first.t, (p) => p.id === "s-cpu")[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
     return first.got[0]?.[0] as Settings;
   };
   it("is right under Memory per run, in cores from 1 up to the computer's, with the backend's value and the hint", () => {
-    const runs = runsOf(render("agents", CPU));
+    const runs = runsOf(render("runs", CPU));
     expect(runs).toMatch(/<label for="s-cpu">CPU for agents<\/label>.*<input id="s-cpu" class="input" type="number" min="1" max="16" step="1" value="12"\/><span class="faint">cores<\/span>/);
     const t = text(runs);
     // GA-393: in one line, with this computer's cores
@@ -585,14 +628,14 @@ describe("CPU for agents in Runs (GA-369)", () => {
     expect(at("CPU for agents")).toBeLessThan(at("Spend per run"));
     expect(t).not.toContain("Run this once");
     expect(runs).not.toContain("run-for-me");
-    for (const p of panels(render("agents", CPU)).filter((p) => p.label !== "Agents and runs")) expect(p.html).not.toContain("s-cpu");
+    for (const p of panels(render("runs", CPU)).filter((p) => p.label !== "Runs")) expect(p.html).not.toContain("s-cpu");
   });
   it("says macOS has no cap", () => {
-    expect(text(runsOf(render("agents", { ...CPU, computerCores: 10, runsCpuCores: 6, runsCpuCap: "macos" }))))
+    expect(text(runsOf(render("runs", { ...CPU, computerCores: 10, runsCpuCores: 6, runsCpuCap: "macos" }))))
       .toContain("CPU for agents cores This computer has 10 cores. Low priority only: macOS has no CPU cap.");
   });
   it("shows what the slice lacks and the one command that turns it on as Run this for me, without Done, continue", () => {
-    const html = runsOf(render("agents", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: FIX }));
+    const html = runsOf(render("runs", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: FIX }));
     const t = plain(html);
     expect(html).toContain('<div class="run-for-me" role="group" aria-label="Run this for me">');
     expect(t).toContain(`CPU and disk priority Agents get no disk priority: your user's systemd doesn't hand Hersir the io controller. Run this once to turn it on: ${FIX} Copy It asks for your password (sudo) and adds one Delegate= line for your user's systemd. It holds once you log out and back in.`);
@@ -602,21 +645,21 @@ describe("CPU for agents in Runs (GA-369)", () => {
     expect(at("CPU for agents")).toBeLessThan(at("CPU and disk priority"));
     expect(at("CPU and disk priority")).toBeLessThan(at("Spend per run"));
     // the cpu controller missing too: the cap doesn't hold, and the note names both
-    const both = plain(runsOf(render("agents", { ...CPU, runsCpuCap: "no_cpu", runsMissingControllers: ["cpu", "io"], runsControllersFix: FIX })));
+    const both = plain(runsOf(render("runs", { ...CPU, runsCpuCap: "no_cpu", runsMissingControllers: ["cpu", "io"], runsControllersFix: FIX })));
     expect(both).toContain("CPU for agents cores This computer has 16 cores. Low priority only: systemd lacks the cpu controller.");
     expect(both).toContain("Agents get no CPU weight, CPU cap or disk priority: your user's systemd doesn't hand Hersir the cpu and io controllers. Run this once to turn them on:");
     // without the command, nothing is shown
-    expect(runsOf(render("agents", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: null }))).not.toContain("run-for-me");
+    expect(runsOf(render("runs", { ...CPU, runsMissingControllers: ["io"], runsControllersFix: null }))).not.toContain("run-for-me");
   });
   it("Save settings saves an edited value with the rest, and refuses an emptied field or less than 1 core with a message", async () => {
     const edited = edit(CPU, "8");
     expect(edited).toEqual({ ...CPU, runsCpuCores: 8 });
-    saveButton(tree("agents", edited).t).onClick();
+    saveButton(tree("runs", edited).t).onClick();
     await settle();
     expect(calls.filter(([k]) => k === "saveSettings").map(([, a]) => a[0])).toEqual([{ ...CPU, runsCpuCores: 8, maxRunUsd: null }]);
     for (const value of ["", "0", "2.5"]) {
       calls.length = 0;
-      const second = tree("agents", edit(CPU, value));
+      const second = tree("runs", edit(CPU, value));
       saveButton(second.t).onClick();
       await settle();
       expect(calls.filter(([k]) => k === "saveSettings")).toEqual([]);
@@ -625,7 +668,7 @@ describe("CPU for agents in Runs (GA-369)", () => {
   });
   it("shows the backend's refusal of more than the computer has", async () => {
     const edited = { ...CPU, runsCpuCores: 17 };
-    const r = tree("agents", edited);
+    const r = tree("runs", edited);
     const refused = "CPU for agents may be between 1 and 16 cores: this computer has 16";
     const api = await import("../api");
     const spy = vi.spyOn(api, "saveSettings").mockRejectedValueOnce(refused);
@@ -648,11 +691,11 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
   const LOCK = '<div class="host-lock" role="note">';
   const locked = (panel: string) => panel.includes(LOCK) && panel.includes('<fieldset class="host-locked" disabled="">') && text(panel).includes("Change this on PC");
 
-  it("General, Agents and runs and GitHub and Bitbucket: Change this on PC at the top, the fields disabled", async () => {
+  it("General, Coding CLIs, Defaults, Runs and GitHub and Bitbucket (HT-32: what Agents and runs was): Change this on PC at the top, the fields disabled", async () => {
     await onPc();
     const html = render();
     const by = (l: string) => panels(html).find((p) => p.label === l)?.html ?? "";
-    for (const l of ["General", "Agents and runs", "GitHub and Bitbucket"]) {
+    for (const l of ["General", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket"]) {
       expect([l, locked(by(l))]).toEqual([l, true]);
       // the note comes first, before the tab's first section
       expect(by(l).indexOf(LOCK)).toBeLessThan(by(l).indexOf('<section class="form-section">'));
@@ -682,7 +725,7 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
   it("Save settings is off on a read-only tab, on for Appearance and Notifications; on this computer nothing is locked", async () => {
     await onPc();
     const save = (tab: string) => /<div class="actions"><button class="btn primary"( disabled="")?>Save settings<\/button>/.exec(render(tab))?.[1] === undefined;
-    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["agents", false], ["github", false], ["cloud", false]]);
+    expect(KEYS.map((k) => [k, save(k)])).toEqual([["general", false], ["appearance", true], ["notifications", true], ["clis", false], ["defaults", false], ["runs", false], ["github", false], ["cloud", false]]);
     hostsStore.resetHosts();
     const html = render();
     expect(html).not.toContain("host-lock");
@@ -703,7 +746,7 @@ describe("a refused Memory or CPU value under its row (GA-393)", () => {
   /** The page as it shows with `runsErr`, the refused value it keeps (its seventh state). */
   const withRefused = (runsErr: unknown, s: Settings = RUNS) => {
     queue.push(...states(s, "", runsErr));
-    try { return renderToStaticMarkup(<SettingsPage tab="agents" />); } finally { queue.length = 0; }
+    try { return renderToStaticMarkup(<SettingsPage tab="runs" />); } finally { queue.length = 0; }
   };
   /** One field's markup, from its label to the next field. */
   const row = (html: string, id: string) => {
@@ -714,7 +757,7 @@ describe("a refused Memory or CPU value under its row (GA-393)", () => {
   const saveButton = (t: ReactNode) =>
     findAll(t, (p) => p.className === "btn primary" && typeof p.onClick === "function")[0] as { onClick: () => void };
   const edit = (id: string, value: string) => {
-    const first = tree("agents", RUNS);
+    const first = tree("runs", RUNS);
     (findAll(first.t, (p) => p.id === id)[0] as { onChange: (e: unknown) => void }).onChange({ target: { value } });
     return first.got[0]?.[0] as Settings;
   };
@@ -722,7 +765,7 @@ describe("a refused Memory or CPU value under its row (GA-393)", () => {
   const save = async (s: Settings, refused?: string) => {
     const api = await import("../api");
     const spy = refused ? vi.spyOn(api, "saveSettings").mockRejectedValueOnce(refused) : null;
-    const r = tree("agents", s);
+    const r = tree("runs", s);
     saveButton(r.t).onClick();
     await settle();
     await settle();

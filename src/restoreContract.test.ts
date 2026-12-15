@@ -210,7 +210,7 @@ describe("the docs describe the restore as built", () => {
   });
   it("settings.md → Backups: Restore, with its steps; and no longer that it can't restore", () => {
     const part = section(settingsMd, "### Restore");
-    for (const words of ["Restore from another folder…", "Cancel changes nothing.", "Restart now", "Cancel restore", "until Dismiss", "Agents are paused: resume them in Settings → Agents and runs."]) expect(part, words).toContain(words);
+    for (const words of ["Restore from another folder…", "Cancel changes nothing.", "Restart now", "Cancel restore", "until Dismiss", "Agents are paused: resume them in Settings → Runs."]) expect(part, words).toContain(words);
     expect(settingsMd).not.toContain("it can't restore one yet");
     expect(settingsMd.lastIndexOf("\n## ", settingsMd.indexOf("### Restore"))).toBe(settingsMd.indexOf("\n## Backups"));
   });

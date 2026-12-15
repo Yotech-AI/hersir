@@ -1,5 +1,5 @@
 // GA-185 QA: the screenshot settings' defaults, ranges and refusals (lib/screenshotSettings.ts) for the project form →
-// Preview, Settings → Agents and runs → Screenshots, the agent's Take screenshots of what it built and the card's
+// Preview, Settings → Runs → Screenshots, the agent's Take screenshots of what it built and the card's
 // Screenshots before Review. Each refusal says why with the backend's own words (check_limits, check_project and
 // check_start_secs in crates/gizai-core/src/screenshots.rs, read here as text), so the form and the backend agree.
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ const backendSays = (message: string | null | undefined) => !!message && rustMes
 
 const defaults = { screenshotsPerRun: 12, screenshotMaxMb: 10, screenshotsKeepSets: 3, screenshotsKeepDays: 30, previewPortFrom: 47100, previewPortTo: 47999, maxConcurrentRuns: 3 };
 
-describe("Settings → Agents and runs → Screenshots", () => {
+describe("Settings → Runs → Screenshots", () => {
   it("takes the defaults, and 0 days (0 keeps them)", () => {
     expect(limitsProblem(defaults)).toBeNull();
     expect(checkLimits({ ...defaults, screenshotsKeepDays: 0 })).toBeNull();

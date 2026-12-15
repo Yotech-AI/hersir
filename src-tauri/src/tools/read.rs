@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Args, Cx, err, resolve, ymd};
 
-/// The run time limit (Settings → Agents and runs) in ms: an interrupted run counts at most this, as on the project's
+/// The run time limit (Settings → Runs) in ms: an interrupted run counts at most this, as on the project's
 /// Time tracking tab (GA-331).
 fn max_run_ms(cx: &Cx) -> i64 {
     i64::try_from(crate::runs::get_settings(cx.st).max_run_minutes).unwrap_or(i64::MAX / 60_000).saturating_mul(60_000)
