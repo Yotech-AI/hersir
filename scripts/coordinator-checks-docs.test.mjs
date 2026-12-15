@@ -4,6 +4,7 @@
 // Coordinator, which answers a fact on the card or asks you ("HT Coordinator escalated to you"). Word for word, and the
 // numbers and texts are the code's. They don't say the Chief no longer looks at the boards (HT-72 keeps its heartbeat).
 // Merged with HT-49: the section ends with Settings → Runs' board watch, the switch and the Chief's heartbeat, as main has them.
+// HT-86: the PR check puts the merge conflict hold too, and the Coordinator sends that card back to QA without asking you.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,8 @@ When a project has something new, Hersir wakes that project's Coordinator for a 
 The Coordinator gets its agents going again (Continue or Run), and asks you what it can't decide, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). A check posts in your chat with the Chief only when it did something or something waits for you. What it asks you waits at the end of the chat too, with its project ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
 
 A merge that GitHub refuses puts the card on hold, with GitHub's words: a merge conflict, or blocked for another refusal, like a branch rule. The hold comes off when the pull request is merged after all.
+
+The pull request check puts a card in Review on hold for a merge conflict too, when its pull request conflicts with the main branch, and takes that hold off once GitHub says the pull request can merge again. The project's Coordinator sends a card held for a merge conflict back to QA without asking you: QA merges the main branch in, fixes the conflicts, runs the tests of the part they touch and pushes. It asks you only when a conflict needs a product choice. Until then the card waits for your review as before, with no notification that it is on hold.
 
 Settings → Runs has the board watch (HT-49):
 
@@ -79,6 +82,20 @@ describe("chief.md: the Coordinators check the boards and take the agents' quest
 
   it("Needs a decision says the card's project's Coordinator looks at the question first", () => {
     expect(chief).toContain("- **Needs a decision:** an agent asked a question, or QA sent the card back three times. When it can, the card's project's Coordinator looks at an agent's question before you and brings you only what it can't answer; otherwise the question comes straight to you ([Agents ask the Chief first](#agents-ask-the-chief-first)).");
+  });
+
+  it("HT-86: the merge conflict paragraph says what the code does", () => {
+    // the PR check's hold and its reason, and its release once GitHub says MERGEABLE
+    const pulls = read("src-tauri/src/pulls.rs");
+    expect(pulls).toContain('let reason = format!("Pull request #{} conflicts with {}: its Coordinator sends it back to QA.", pr.number, card.default_branch);');
+    expect(pulls).toContain("tasks::release_conflict(&st.db, &card.task_id)");
+    // the Coordinator's rule: back to QA without asking you, you only for a product choice
+    const rules = read("src-tauri/src/chat.rs");
+    expect(rules).toContain("A card in Review held merge_conflict: its pull request conflicts with the main branch. Send it back to QA at once, without asking {you}:");
+    expect(rules).toContain("Ask {you} (ask_you, with your recommendation) only when QA says a conflict needs a product choice.");
+    // waits for your review, without an on-hold notification
+    expect(read("src-tauri/src/waiting.rs")).toContain("if t.hold.is_some() && !t.held_for_conflict() {");
+    expect(read("src-tauri/src/notifications.rs")).toContain("!t.with_lead && !t.held_for_conflict()");
   });
 
   it("doesn't say the Chief no longer looks at the boards", () => {

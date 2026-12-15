@@ -82,7 +82,7 @@ fn list(c: &Card, number: u64, state: &str, draft: bool, head: &str) {
 }
 
 /// The light fields Gizai asks gh for (GA-214).
-const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 
 /// GitHub merges the card's pull request: a merge commit of its branch on "GitHub"'s main, made in a clone of its own.
 /// Returns main's new commit.

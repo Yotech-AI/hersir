@@ -688,7 +688,7 @@ async fn without_a_bitbucket_login_open_pull_request_says_to_log_in_and_the_pr_c
     assert_eq!((checked[0].changed, checked[0].pull.clone()), (false, None));
     // GA-214: one light call for the GitHub card's repository (git can't reach it here, so it asks every round)
     let gh_args = std::fs::read_to_string(gh_dir.join("gh-args")).unwrap_or_default();
-    assert_eq!(gh_args.trim(), "pr list --repo acme/hub --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit");
+    assert_eq!(gh_args.trim(), "pr list --repo acme/hub --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus");
     assert!(requests(repo).is_empty(), "{:?}", requests(repo));
 
     // with a login, the next round follows both
@@ -978,4 +978,61 @@ async fn ht83_a_bitbucket_row_has_its_checks_lines_files_and_conflicts_with_your
     // a row of a merged pull request: conflicts null
     let r = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap().remove(0);
     assert_eq!((r.state.as_str(), r.conflicts), ("merged", None));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HT-86: on Bitbucket, a card in Review whose open pull request conflicts goes on hold, from its diffstat
+// ---------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn ht86_on_bitbucket_a_review_cards_diffstat_with_a_conflict_holds_it_and_one_without_takes_the_hold_off() {
+    fakes();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = "acme/shop-conflicts";
+    let st = gizai_lib::test_state(tmp.path());
+    gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
+    let (_bare, local) = bitbucket(tmp.path(), repo);
+    let branch = "hersir/kade-1-conflicts";
+    git(&local, &["checkout", "-q", "-b", branch]);
+    commit(&local, "rows.csv");
+    git(&local, &["checkout", "-q", "master"]);
+    let tip = git(&local, &["rev-parse", branch]);
+    let project = gizai_core::projects::create(&st.db, &st.you_id, gizai_core::model::ProjectInput { name: "Kade".into(), key: "KADE".into(),
+        repo_path: Some(local.to_string_lossy().into()), repo_url: Some(format!("https://bitbucket.org/{repo}")), default_branch: Some("master".into()),
+        ..Default::default() }).unwrap();
+    let card = gizai_core::tasks::create(&st.db, &st.you_id, gizai_core::model::TaskInput { project_id: project, title: "Rows".into(),
+        state_id: Some(state_id(&st, "review")), ..Default::default() }).unwrap();
+    st.db.write(None, |w| { w.conn().execute("UPDATE tasks SET branch=?2 WHERE id=?1", [card.as_str(), branch])?; Ok(()) }).unwrap();
+    gizai_core::pulls::record(&st.db, None, &card, &url(repo, 7), "open", false).unwrap();
+    set_pulls(repo, vec![pr(repo, 7, "OPEN", false, branch, Some(&tip[..12]))]);
+    let diffstat = |status: &str| json!({"pagelen": 500, "page": 1, "size": 2, "values": [
+        {"type": "diffstat", "status": "modified", "lines_added": 3, "lines_removed": 1},
+        {"type": "diffstat", "status": status, "lines_added": 0, "lines_removed": 2}]});
+    api().lock().unwrap().diffstat.insert(format!("{repo}#7"), diffstat("merge conflict"));
+    save_login(&st);
+    let hold = || { let t = gizai_core::tasks::get(&st.db, &card).unwrap(); (t.hold, t.hold_reason, t.hold_kind, t.state_name) };
+    let asked = || requests(repo).iter().filter(|q| q.target == format!("/repositories/{repo}/pullrequests/7/diffstat")).count();
+    let reason = "Pull request #7 conflicts with master: its Coordinator sends it back to QA.";
+    let held = (Some("merge_conflict".to_string()), Some(reason.to_string()), Some(gizai_core::model::HOLD_MERGE_REFUSED.to_string()), "Review".to_string());
+
+    // a conflict in its diffstat: on hold, with the reason that names the pull request and the project's main branch
+    pulls::check(&st, &card).await.unwrap();
+    assert_eq!(hold(), held);
+    assert_eq!(asked(), 1, "its diffstat, asked once: {:?}", requests(repo));
+    // Bitbucket can't say (no diffstat): nothing changes
+    api().lock().unwrap().diffstat.remove(&format!("{repo}#7"));
+    pulls::check(&st, &card).await.unwrap();
+    assert_eq!(hold(), held);
+    // no conflict any more: the hold comes off
+    api().lock().unwrap().diffstat.insert(format!("{repo}#7"), diffstat("modified"));
+    pulls::check(&st, &card).await.unwrap();
+    assert_eq!(hold(), (None, None, None, "Review".to_string()));
+
+    // a card in Testing: no diffstat asked, no hold
+    api().lock().unwrap().diffstat.insert(format!("{repo}#7"), diffstat("merge conflict"));
+    gizai_core::tasks::move_to_held(&st.db, &st.you_id, &card, &state_id(&st, "testing"), "a1", None).unwrap();
+    let before = asked();
+    pulls::check(&st, &card).await.unwrap();
+    assert_eq!(hold(), (None, None, None, "Testing".to_string()));
+    assert_eq!(asked(), before, "nothing more asked of Bitbucket for a card outside Review");
 }

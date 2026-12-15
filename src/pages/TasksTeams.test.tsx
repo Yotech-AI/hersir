@@ -143,15 +143,15 @@ describe("what the Chief asks you (HT-7, HT-13)", () => {
 // HT-31 QA: the Chief's text box (components/BoardAsk.tsx, BoardAsk.test.tsx) is under the board and the list, with the
 // project the page shows (null for all projects), which the chat's Board tab opens on. The board's columns
 // end above it: since HT-42 the lanes fill the board's room (.board-wrap, flex 1) and their cards scroll inside
-// (.col-body), so the old .with-ask height is gone.
+// (.col-body), so the old .with-ask height is gone. HT-78: the box is the Chief chat's (chat/Composer.tsx), whose code
+// loads with import() when the box is first drawn; a render on the server draws the empty box that holds its place.
 describe("the Chief's text box (HT-31)", () => {
   const chief = { a: { name: "Chief", status: "active" } };
   beforeEach(() => { ask.props = []; });
-  it("is under the board, with the placeholder's words in its editor, and the columns end above it", async () => {
+  it("is under the board, holding the chat box's place while its code loads, and the columns end above it", async () => {
     const html = render({ teams, lead: chief });
     expect(html).toContain('class="board-ask"');
-    expect(html).toContain('aria-label="Link a project or a card"');
-    expect(html).toContain('aria-label="Send"');
+    expect(html).toContain('<div class="board-ask-col"><div class="composer-box composer-tall board-ask-wait" aria-hidden="true"></div></div>');
     expect(html).toContain('class="board-wrap"');
     expect(html).not.toContain("with-ask");
     expect(html.indexOf('class="board-ask"')).toBeGreaterThan(html.indexOf('data-card="GA-1"'));

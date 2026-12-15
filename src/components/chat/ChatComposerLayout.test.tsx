@@ -478,8 +478,8 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
 
 // HT-58 (Jefsev's test of 14 Dec: "Remove the scroll bar in the Chat input"): the chat's text box shows no scroll bar. It
 // still grows to 200px and then scrolls with the wheel, the touchpad and the arrow keys (CodeMirror keeps the cursor in
-// view). Other editors keep theirs: a card's description and comments, and the board's Ask the Chief box. Every stylesheet
-// is read, so a rule elsewhere that hides an editor's scroll bar shows up too.
+// view). Other editors keep theirs: a card's description and comments. HT-78: the board's Ask the Chief box is the chat's
+// now, so it shows none either. Every stylesheet is read, so a rule elsewhere that hides an editor's scroll bar shows up too.
 /** Every rule of a stylesheet, comments left out: its selectors and its declarations (a rule inside @media too). */
 function rulesOf(css: string): { selector: string; parts: string[]; decls: Map<string, string> }[] {
   const out: { selector: string; parts: string[]; decls: Map<string, string> }[] = [];
@@ -515,21 +515,22 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
     expect([...webkit[0]!.decls.keys()]).toEqual(["display"]);
   });
 
-  it("on the chat's box only: no other rule in any stylesheet hides an editor's scroll bar, so a card's description, comments and the board's box keep theirs", () => {
+  it("on the chat's box only: no other rule in any stylesheet hides an editor's scroll bar, so a card's description and comments keep theirs", () => {
     const parts = editorHiders.flatMap((r) => r.parts).sort();
     expect(parts).toEqual([...NO_SCROLLBAR, ...NO_WEBKIT_SCROLLBAR].sort());
     expect(editorHiders.every((r) => r.file === "components.css")).toBe(true);
     // every selector that hides it needs the chat's own box (composer-tall) or a Coordinator's (coord-composer) around the
-    // composer's editor: a plain .md-editor (a card's description, a comment), the shared .composer-editor and the board's
-    // .board-ask-box aren't named on their own
+    // composer's editor: a plain .md-editor (a card's description, a comment) and the shared .composer-editor aren't named
+    // on their own (HT-78: the board's box is the chat's, composer-tall, so it has none either)
     for (const p of parts) expect(p).toMatch(/^\.(composer-tall|coord-composer) \.composer-editor \.cm-scroller(::-webkit-scrollbar)?$/);
     // the app's own scroll bar (design/islands) is still there for every other scroller, the editors' too
     const bar = rule("::-webkit-scrollbar");
     expect(bar.get("width")).toBe("10px");
     expect(bar.has("display")).toBe(false);
     expect(rule("::-webkit-scrollbar-thumb").get("background-color")).toBe("var(--scroll-thumb)");
-    // and the board's box keeps the shared rules, with its own lower cap
-    expect(allRules.some((r) => r.parts.includes(".board-ask-box .composer-editor .cm-editor") && r.decls.get("max-height") === "120px")).toBe(true);
+    // HT-78: the board's box has no rules of its own around the editor any more (HT-40's 120px cap is gone): it grows to
+    // 200px as the chat's does
+    expect(allRules.filter((r) => r.parts.some((p) => p.includes("board-ask") && /composer|\.cm-|md-editor/.test(p)))).toEqual([]);
   });
 
   it("still grows to 200px and then scrolls up and down, never sideways: the scroller isn't hidden, only its bar", () => {
@@ -544,7 +545,7 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
     }
   });
 
-  it("is on the boxes the selectors name: the Chief's box is composer-tall and a Coordinator's text sits in coord-composer, while the board's box is neither", () => {
+  it("is on the boxes the selectors name: the Chief's box is composer-tall, a Coordinator's text sits in coord-composer, and the board's box is the Chief's", () => {
     const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
     expect(page).toMatch(/<div class="composer-box composer-tall"><div class="md-editor composer-editor">/);
     // CoordinatorChat.tsx (HT-71): its text box is the Chief's, the shared Composer (Composer.tsx: the tall box with the
@@ -560,10 +561,11 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
     const tall = shared.indexOf("composer-box composer-tall");
     expect(tall).toBeGreaterThan(-1);
     expect(shared.match(/<MarkdownEditor className="composer-editor"/g)).toHaveLength(1);
-    // BoardAsk.tsx: the board's box is the shared composer, so its scroll bar stays
+    // BoardAsk.tsx (HT-78): the board's box is the shared Composer too (loaded with import()), so it is composer-tall and
+    // shows no scroll bar; it has no editor or box of its own
     const board: string = fs.readFileSync(new URL("../BoardAsk.tsx", import.meta.url), "utf8");
-    expect(board).toContain("composer-box board-ask-box");
-    expect(board).not.toMatch(/composer-tall|coord-composer/);
+    expect(board).toContain("<Box.Composer ");
+    expect(board).not.toMatch(/<MarkdownEditor|board-ask-box|coord-composer/);
   });
 });
 

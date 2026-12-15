@@ -86,7 +86,7 @@ use gizai_agents::prompt::{answered_prompt, rules_section, with_rules, RunRules}
 
 // HT-21: RunRules has no allowed commands: Hersir has no tool rules of its own.
 fn rules(kind: Kind, mode: &str) -> RunRules {
-    RunRules { kind, mode: mode.into(), folders: vec!["/home/u/notes".into()], temp_dir: Some("/w/KADE-1/.gizai-tmp".into()) }
+    RunRules { kind, mode: mode.into(), folders: vec!["/home/u/notes".into()], temp_dir: Some("/w/KADE-1/.gizai-tmp".into()), agents_md: None }
 }
 
 fn bullets(s: &str) -> usize {
@@ -423,5 +423,39 @@ fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {
     for (temp, folders) in [(Some(SHORT_TEMP), vec!["/home/u/notes".to_string()]), (Some(SHORT_TEMP), vec![]), (None, vec![])] {
         let s = rules_section(&RunRules { temp_dir: temp.map(String::from), folders, ..rules(Kind::ClaudeCode, "") });
         assert!(!s.contains("Commands and file tools reach only") && s.contains(gizai_agents::prompt::CLAUDE_ASKS), "{s}");
+    }
+}
+
+// HT-88: a card run whose worktree has an AGENTS.md hears it first in "How this run works", with its size, on every CLI; one
+// without hears nothing new.
+#[test]
+fn how_this_run_works_starts_with_the_agents_md_line_on_every_cli_when_the_worktree_has_one_and_says_nothing_without() {
+    let line = "This repository's AGENTS.md has its rules for every coding agent (7,412 of 10,000 characters of its own text). Read it \
+first if your CLI didn't load it. What the next agent here needs to know (a command, a convention, a gotcha) goes in it, in this pull \
+request, in its section and within its limit; never a secret.";
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+        for mode in ["", "acceptEdits", "bypassPermissions", "default"] {
+            let without = rules_section(&rules(kind, mode));
+            assert!(!without.contains("AGENTS.md"), "{kind:?} {mode:?}: nothing new without one: {without}");
+            let with = rules_section(&RunRules { agents_md: Some(7_412), ..rules(kind, mode) });
+            assert!(with.starts_with(&format!("\n## How this run works\n\n- {line}\n- ")), "{kind:?} {mode:?}: the first bullet: {with}");
+            assert_eq!(with.matches("AGENTS.md").count(), 1, "{kind:?} {mode:?}: {with}");
+            // the rest is as it was without one
+            assert_eq!(with.replacen(&format!("- {line}\n"), "", 1), without, "{kind:?} {mode:?}");
+            assert_eq!(bullets(&with), bullets(&without) + 1);
+        }
+    }
+    // its size as counted, with a thousands separator; a short file and one over its limit too
+    for (own, says) in [(0, "(0 of 10,000"), (812, "(812 of 10,000"), (10_000, "(10,000 of 10,000"), (10_001, "(10,001 of 10,000")] {
+        let s = rules_section(&RunRules { agents_md: Some(own), ..rules(Kind::ClaudeCode, "") });
+        assert!(s.contains(&format!("{says} characters of its own text). Read it first")), "{own}: {s}");
+    }
+    // new, continued and answered prompts all end with it, once
+    let r = RunRules { agents_md: Some(7_412), ..rules(Kind::Codex, "") };
+    for p in [build(&ctx(), "You are the Backend Agent."), continue_prompt("stopped at the limit of 200 tool calls per run", None),
+              answered_prompt("Use semicolons.", None)] {
+        let full = with_rules(&p, &r);
+        assert_eq!(full.matches(line).count(), 1, "{full}");
+        assert!(full.find("## How this run works").unwrap() < full.find(line).unwrap(), "{full}");
     }
 }
