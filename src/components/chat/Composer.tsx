@@ -28,18 +28,18 @@ export type ComposerText = { text: () => string; files: () => string[]; set: (te
 
 /** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
  *  while it answers. */
-export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string };
+export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string };
 
 /** The Chief chat's words. `on`: " on <computer>" on another computer's workspace (GA-328), else "". */
 export const chiefWords = (on: string): ComposerWords => ({
   label: "Message the Chief", placeholder: `Ask the Chief${on}. @ names a project`, working: "Message the Chief. It reads it at its next step",
-  phone: `Message the Chief${on}…`, sendWorking: "Send: the Chief reads it at its next step",
+  phone: `Message the Chief${on}…`, sendWorking: "Send: the Chief reads it at its next step", stop: "Stop the answer",
 });
 
 /** HT-71: a Coordinator's words, by its name ("HT Coordinator"). */
 export const coordinatorWords = (name: string): ComposerWords => ({
   label: `Message ${name}`, placeholder: `Write to ${name}`, working: `Message ${name}. It reads it at its next step`,
-  phone: `Message ${name}…`, sendWorking: `Send: ${name} reads it at its next step`,
+  phone: `Message ${name}…`, sendWorking: `Send: ${name} reads it at its next step`, stop: `Stop ${name}'s answer`,
 });
 
 /** HT-85: how long typing waits before the draft is saved. */
@@ -207,7 +207,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
         <div className="phone-composer-foot">
           <PhoneAttach disabled={disabled} onAdd={add} onAdding={setAdding} />
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
-            title="Stop the answer">Stop</BusyButton>}
+            title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
             <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
               aria-label="Send" title={working ? words.sendWorking : "Send"}><ArrowUp className="icon" /></button>
@@ -242,7 +242,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
           {coordinators}
           {picker}
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
-            title="Stop the answer">Stop</BusyButton>}
+            title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
             <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label="Send"
               title={working ? `${words.sendWorking} (Enter)` : "Send (Enter)"}><ArrowUp className="icon" /></button>
