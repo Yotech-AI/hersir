@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The stills for the website's pictures of each feature (GA-148, GA-149, GA-245): ten scenes of Gizai's main features in
-# the website's order, in dark and in light, each scene in a HEADLESS cage (never on your screen) on a fresh copy of fake
-# data (.devdata/tour), made up from start to end (crates/gizai-core/examples/prep_tour.rs). The website's repository
-# makes its pictures from these stills, one per feature in the homepage's slider and above each docs feature page; this
-# repository keeps only the capture, which needs the app. The screen is 1600x1040 CSS pixels at scale 2, so 3200x2080
-# pixels, without the window's title bar: the 13-inch MacBook Air's shape with room for the whole board.
+# The stills for the website's pictures of each feature (GA-148, GA-149, GA-245, HT-33): eleven scenes of Hersir's main
+# features in the website's order, in dark and in light, each scene in a HEADLESS cage (never on your screen) on a fresh
+# copy of fake data (.devdata/tour), made up from start to end (crates/gizai-core/examples/prep_tour.rs). The website's
+# repository makes its pictures from these stills, one per feature in the homepage's slider and above each docs feature
+# page; this repository keeps only the capture, which needs the app. The screen is 1600x1040 CSS pixels at scale 2, so
+# 3200x2080 pixels, without the window's title bar: the 13-inch MacBook Air's shape with room for the whole board.
 # Each scene opens a page and clicks one element per step; every step has a still before its click and one after, and
 # <out>/<theme>/scenes.json lists the scenes in order with their steps, stills and the box of what each step clicked
 # (x, y, width and height in the stills' pixels). Nothing reads your ~/.claude or your Gizai's data: Gizai runs
@@ -169,7 +169,9 @@ scene() {
   for theme in $THEMES; do capture "$theme" "$folder" "$@" || fail=1; done
 }
 
-# The website's eight features as the tour showed them, a few clicks each; then the Team page and Usage per project.
+# The website's eight features as the tour showed them, a few clicks each; then the Team page, Usage per project and the
+# chat's status bar. HT-24: the sidebar starts closed, so a scene that clicks a sidebar row opens it first with the menu
+# button at the top left (a bare click, without stills).
 scene 1 board "The board, and a quick look at a card's live run" board \
   "wait:7000" 'open-card@3000=[data-card="NWS-1"]'
 scene 2 chat "The Chief's chat: a request, the cards it made, Approve" "chat/$THREAD" \
@@ -183,18 +185,19 @@ scene 4 review "Tested before you see it: a card in Review with its pull request
 # `npx vite build` (not npm run build, whose first line shows the package's name and whose tsc -b prints nothing for a
 # long while); once the build is done, a click on the page's folder, which changes nothing, gives the website's Terminal.
 scene 5 editor "The Editor and Terminal: Hersir's own RunForMe.tsx in the Editor, then npx vite build on the Terminal page" board \
-  "wait:1500" 'open-folder=.side [aria-label="Editor"] button.nav-item:text(Open a folder)' \
+  "wait:1500" '.side-tools [data-side-toggle]' 'open-folder=.side [aria-label="Editor"] button.nav-item:text(Open a folder)' \
   'open-project@2000=.ed-picker .opt[title="~/Projects/hersir"]' '.ed-row[data-path="src"]' '.ed-row[data-path="src/components"]' \
   'open-file@2500=.ed-row[data-path="src/components/RunForMe.tsx"]' \
   '.btn.term-btn' "wait:1500" '.term-panel .acts .btn[title$="on its own page"]' "wait:2000" \
   "term:npx vite build" "wait:8000" 'build=.term-page .term-where .path'
 scene 6 memory "Memory: a note with its links, then the graph" "memory/$NOTE" \
   "wait:1000" 'open-link=.mem-note .note-view a.wikilink:text(Deploy steps)' 'graph@4000=.seg.mem-views button:text(Graph)'
-# HT-20: the agent form has no Tools section (an agent's MCP servers and tools are your CLI's own), so scene 7 shows its
-# Permissions: the folders and the monthly budget (HT-21: no permission mode or allowed commands). A click on the section's heading, which changes
-# nothing, brings it into view for the stills. The folder keeps its name, 07-tools, which the website's repository reads.
-scene 7 tools "Tools per agent: an agent's form → Permissions" "agent/$BACKEND" \
-  "wait:1000" 'settings=.entity-head .actions .btn.ghost:text(Settings)' 'permissions=.drawer .form-section h3:text(Permissions)'
+# Scene 7 shows that an agent runs on your own CLI setup: Hersir keeps no tools, permissions or folders of its own for it
+# (HT-20, HT-21), and its form keeps only the basics (HT-49): Agent (Name, Role, Runs on, Model, Effort), Work (Cards at
+# once) and Instructions. Settings opens the form, and its three sections fit on the screen, so one click is enough. The
+# folder keeps its name, 07-tools, which the website's repository reads.
+scene 7 tools "Your own CLI setup: an agent's form keeps only the basics" "agent/$BACKEND" \
+  "wait:1000" 'settings=.entity-head .actions .btn.ghost:text(Settings)'
 # HT-13: what waits for you is at the end of the chat, under Waiting for you: the pill above the text box goes to the first
 # block, then Done, continue on the block of Run this for me.
 scene 8 waiting "Waiting for you in the chat: a question, and Run this for me" chat \
@@ -207,6 +210,10 @@ scene 9 team "The Team page: the organisation chart and the workflow" team \
   "wait:1500" 'organisation=.section-head h3:text(Organisation)' '.page > section:has(> .wf)' 'workflow=.section-head h3:text(Workflow)'
 scene 10 usage "Usage per project" usage \
   "wait:1000" 'projects=.sw-side .sw-item:text(Projects)'
+# HT-25, HT-66: the status bar on top of the chat, one chip per project with its name, time and cards; a click on the
+# first project's chip (one that works or asks comes first) opens it in the side panel's Projects tab beside the chat.
+scene 11 status "The status bar: what runs in each project, and a project opened beside the chat" chat \
+  "wait:2000" 'project@2500=.status-bar button.sb-chip[data-project]'
 
 # --- scenes.json for each theme captured, and the stills' size checked ---
 for theme in $THEMES; do
