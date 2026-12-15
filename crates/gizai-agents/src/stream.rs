@@ -158,3 +158,28 @@ pub fn parse_line(line: &str) -> Vec<RunEvent> {
         other => vec![RunEvent::Other { raw_type: other.into() }],
     }
 }
+
+/// HT-101: a card's run on a new wire (`wires::acp::RunWire`) reads the chat's events (`ChatEvent`) as the Run panel's: the
+/// session, every finished text, a tool call with what it is about, its result's start, the result, a question whether a tool
+/// may run and your plan's limits. What only the chat shows (text as it is written, what the answer does now, how full the
+/// context is) is left out. Claude Code's card runs keep their own parser (`parse_line`).
+pub fn run_events(ev: &crate::chat_stream::ChatEvent) -> Vec<RunEvent> {
+    use crate::chat_stream::ChatEvent as C;
+    match ev {
+        C::Init { session_id, model, .. } => vec![RunEvent::Init { session_id: session_id.clone(), model: model.clone() }],
+        C::Text { text } if !text.trim().is_empty() => vec![RunEvent::Text { text: text.clone() }],
+        C::ToolUse { name, input, .. } => vec![RunEvent::ToolUse { name: name.clone(), summary: summarize(input) }],
+        C::ToolResult { is_error, text, .. } => vec![RunEvent::ToolResult { is_error: *is_error, preview: cut(text, 200) }],
+        C::Result { is_error, subtype, text, cost_usd, input_tokens, output_tokens, num_turns, cache_read_tokens, .. } => vec![RunEvent::Result {
+            is_error: *is_error, subtype: subtype.clone(), text: text.clone(), cost_usd: *cost_usd, input_tokens: *input_tokens,
+            output_tokens: *output_tokens, num_turns: *num_turns, cache_read_tokens: *cache_read_tokens,
+        }],
+        C::Limits { info } => vec![RunEvent::Limits { info: info.clone() }],
+        C::PermissionAsk { request_id, tool, input, suggestions } => vec![RunEvent::PermissionAsk {
+            request_id: request_id.clone(), tool: tool.clone(), input: input.clone(), suggestions: suggestions.clone(),
+        }],
+        C::Other { raw_type } => vec![RunEvent::Other { raw_type: raw_type.clone() }],
+        C::Text { .. } | C::BlockStart | C::Delta { .. } | C::Context { .. } | C::ThinkingStart | C::ToolStart { .. } | C::Compacting
+        | C::Compacted | C::Retrying | C::Replayed { .. } => vec![],
+    }
+}

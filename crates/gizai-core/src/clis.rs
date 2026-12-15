@@ -10,8 +10,9 @@ use crate::{Error, Result, ids, settings};
 
 /// The built-in Claude Code, whose program is the `claude_bin` setting. Agents made before CLIs could be picked run on it.
 pub const CLAUDE_CODE: &str = "claude_code";
-/// The kinds of CLI Gizai knows how to start and read.
-pub const KINDS: [&str; 3] = ["claude_code", "codex", "other"];
+/// The kinds of CLI Gizai knows how to start and read. HT-101: `acp` is an Other that speaks ACP, the Agent Client Protocol,
+/// with the arguments that start that mode (`gizai_agents::kinds::acp`).
+pub const KINDS: [&str; 4] = ["claude_code", "codex", "other", "acp"];
 /// HT-99: the arguments an entry saved as `gemini` (a kind Hersir no longer has) runs with as Other, when it has none of
 /// its own (`as_read`). Without a model, `-m {model}` is left out (`gizai_agents::cli::other_args`).
 pub const GEMINI_AS_OTHER: &str = "-p {prompt} --output-format text -m {model}";
@@ -25,7 +26,7 @@ pub struct Cli {
     /// "claude_code" for the built-in Claude Code; empty for a new one (saving gives it an id).
     pub id: String,
     pub name: String,
-    /// claude_code | codex | other
+    /// claude_code | codex | other | acp (HT-101: an Other that speaks ACP)
     pub kind: String,
     /// The program: a path, or a name found in your login shell's PATH. For the built-in Claude Code, empty = found when needed.
     /// With `shell`: the command you type, as you type it (`claude2`, `~/bin/claude-work`), one line.
@@ -33,6 +34,7 @@ pub struct Cli {
     /// NAME=value, e.g. CLAUDE_CONFIG_DIR=~/.claude-2; `~` and `$HOME` are expanded when it runs.
     pub env: Vec<String>,
     /// Other only: its arguments. `{prompt}` is the prompt (without it, the prompt goes in on stdin), `{model}` the agent's model.
+    /// HT-101: an Other that speaks ACP (`acp`): the arguments that start that mode, like `acp`, `--acp` or `agent stdio`.
     pub args: String,
     /// HT-15: `command` is what you type, started through your own shell, so an alias, a function or a script works
     /// (`gizai_agents::typed`). Settings tries it once before it saves it. False: `command` is a program, started
@@ -132,7 +134,7 @@ fn clean(c: Cli) -> Result<Cli> {
             _ => return Err(Error::Invalid(format!("{name}'s environment takes NAME=value lines, not {line}"))),
         }
     }
-    let args = if kind == "other" { c.args.trim().to_string() } else { String::new() };
+    let args = if kind == "other" || kind == "acp" { c.args.trim().to_string() } else { String::new() };
     let id = if c.id.trim().is_empty() { ids::new_id() } else { c.id.trim().to_string() };
     Ok(Cli { id, name, kind, command, env, args, shell: c.shell })
 }
@@ -228,11 +230,12 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
 
 /// HT-100: the kinds that can run the chat, as their abilities say (`gizai_agents::wire::Abilities::chat`, in the table of
 /// `gizai_agents::kinds`). gizai-core doesn't depend on gizai-agents, so it keeps this list of its own: a kind that comes to
-/// run the chat goes in both.
-pub const CHAT_KINDS: [&str; 1] = ["claude_code"];
+/// run the chat goes in both. HT-101: an Other that speaks ACP (`acp`).
+pub const CHAT_KINDS: [&str; 2] = ["claude_code", "acp"];
 
-/// Why a kind can't run the chat (`chat_problem`): the only kind that can is Claude Code (`CHAT_KINDS`). The screens match
-/// these words (`src/lib/projectPicks.ts`, `agentClis`).
+/// Why a kind can't run the chat (`chat_problem`): the kinds that can are Claude Code and, since HT-101, an Other that speaks ACP
+/// (`CHAT_KINDS`); these words name only the first until the screens say what each CLI can do. The screens match these words
+/// (`src/lib/projectPicks.ts`, `agentClis`).
 pub const NO_CHAT: &str = "the chat runs on Claude Code only";
 
 /// HT-100: whether a CLI of this kind (`Cli::kind`) can run the chat with the Chief and the Coordinators (`CHAT_KINDS`).
@@ -241,8 +244,8 @@ pub fn chats(kind: &str) -> bool {
 }
 
 /// Why a CLI can't run the Chief's chat, or None when it can. HT-100: from its kind's abilities (`chats`): the chat needs a
-/// CLI that streams its answer, takes Hersir's MCP server for one run and resumes a session, which only Claude Code does
-/// (the built-in one and other accounts of it).
+/// CLI that streams its answer, takes Hersir's MCP server for one run and resumes a session, which Claude Code does (the
+/// built-in one and other accounts of it), and HT-101: an Other that speaks ACP.
 pub fn chat_problem(cli: &Cli) -> Option<String> {
     (!chats(&cli.kind)).then(|| NO_CHAT.to_string())
 }

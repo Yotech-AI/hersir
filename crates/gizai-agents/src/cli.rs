@@ -17,6 +17,9 @@ pub enum Kind {
     Codex,
     /// Any other program: the prompt as an argument or on stdin, its output read as plain text.
     Other,
+    /// HT-101: another program that speaks ACP, the Agent Client Protocol, with the arguments that start that mode (`acp`,
+    /// `--acp`, `agent stdio`): read and written through ACP's wire (`wires::acp`).
+    Acp,
 }
 
 impl Kind {
@@ -25,6 +28,7 @@ impl Kind {
             "claude_code" => Some(Kind::ClaudeCode),
             "codex" => Some(Kind::Codex),
             "other" => Some(Kind::Other),
+            "acp" => Some(Kind::Acp),
             _ => None,
         }
     }
@@ -34,6 +38,7 @@ impl Kind {
             Kind::ClaudeCode => "claude_code",
             Kind::Codex => "codex",
             Kind::Other => "other",
+            Kind::Acp => "acp",
         }
     }
 
@@ -52,7 +57,8 @@ pub struct CliSpec {
     pub env: Vec<(String, String)>,
     /// Other only: its arguments. `{prompt}` is replaced by the prompt (else the prompt goes in on stdin) and
     /// `{model}` by the agent's model (without a model, that argument is left out, with the option before it in
-    /// `-m {model}`, alone in `--model={model}`).
+    /// `-m {model}`, alone in `--model={model}`). HT-101: for an Other that speaks ACP, the arguments that start that mode
+    /// (`acp`, `--acp`, `agent stdio`), as they are.
     pub args: String,
 }
 
@@ -144,7 +150,8 @@ fn rule_path(path: &str) -> String {
 pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
     let (left, why) = match kind {
         Kind::Other => (folders.iter().collect::<Vec<_>>(), "this CLI can't be given folders"),
-        Kind::ClaudeCode | Kind::Codex => (vec![], ""),
+        // HT-101: an ACP session gets them as its additional folders
+        Kind::ClaudeCode | Kind::Codex | Kind::Acp => (vec![], ""),
     };
     let paths: Vec<&str> = left.iter().map(|f| f.path.as_str()).collect();
     (!paths.is_empty()).then(|| format!("Left out the folder{} {}: {why}.", if paths.len() == 1 { "" } else { "s" }, paths.join(", ")))
@@ -244,14 +251,29 @@ pub enum Parser {
     Claude(Claude),
     Codex(Codex),
     Text(Text),
+    /// HT-101: a CLI on ACP's wire (`wires::acp::RunWire`), which also writes: the conversation, the answers to its questions,
+    /// Stop's `session/cancel`.
+    Acp(Box<crate::wires::acp::RunWire>),
 }
 
 impl Parser {
+    /// The parser of a kind's output. HT-101: for ACP, one that reads a finished run's log again (`AcpWire::reader`), which
+    /// writes nothing: a live run's comes from `for_run`.
     pub fn new(kind: Kind) -> Parser {
         match kind {
             Kind::ClaudeCode => Parser::Claude(Claude::default()),
             Kind::Codex => Parser::Codex(Codex::default()),
             Kind::Other => Parser::Text(Text::default()),
+            Kind::Acp => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::acp::HABITS)))),
+        }
+    }
+
+    /// HT-101: the parser, as the wire, of a live card's run `run` on `cli` in the worktree `cwd`: for a kind on ACP's wire the
+    /// conversation of that run (`kinds::acp::run_wire`); for the others `new`.
+    pub fn for_run(cli: &CliSpec, run: &TaskRun, cwd: &std::path::Path) -> Parser {
+        match cli.kind {
+            Kind::Acp => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::acp::HABITS))),
+            kind => Parser::new(kind),
         }
     }
 
@@ -260,6 +282,7 @@ impl Parser {
             Parser::Claude(p) => p.line(line),
             Parser::Codex(p) => p.line(line),
             Parser::Text(p) => p.line(line),
+            Parser::Acp(w) => crate::wire::Wire::line(w.as_mut(), line).events,
         }
     }
 
@@ -268,19 +291,26 @@ impl Parser {
             Parser::Claude(_) => vec![],
             Parser::Codex(p) => p.finish(),
             Parser::Text(p) => p.finish(),
+            Parser::Acp(w) => crate::wire::Wire::finish(w.as_mut()),
         }
     }
 }
 
 /// HT-100: a card's run reads its CLI through its parser, as its wire (`process::spawn_exec`): Claude Code's questions are
 /// answered and your messages written as Claude Code's wire does (`wires::claude`); Codex and Other take neither, and none
-/// writes anything as it starts or to stop.
+/// writes anything as it starts or to stop. HT-101: a CLI on ACP's wire talks through it (`Parser::Acp`).
 impl crate::wire::Wire<RunEvent> for Parser {
     fn open(&mut self) -> Vec<String> {
-        vec![]
+        match self {
+            Parser::Acp(w) => w.open(),
+            _ => vec![],
+        }
     }
 
     fn line(&mut self, line: &str) -> crate::wire::Out<RunEvent> {
+        if let Parser::Acp(w) = self {
+            return w.line(line);
+        }
         let events = Parser::line(self, line);
         if let Parser::Claude(c) = self {
             c.questions.asked(&events);
@@ -291,16 +321,24 @@ impl crate::wire::Wire<RunEvent> for Parser {
     fn answer(&mut self, request_id: &str, answer: crate::process::Answer) -> Option<String> {
         match self {
             Parser::Claude(c) => c.questions.answer(request_id, answer),
+            Parser::Acp(w) => w.answer(request_id, answer),
             Parser::Codex(_) | Parser::Text(_) => None,
         }
     }
 
     fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
-        matches!(self, Parser::Claude(_)).then(|| crate::claude::user_line(uuid, text))
+        match self {
+            Parser::Claude(_) => Some(crate::claude::user_line(uuid, text)),
+            Parser::Acp(w) => w.say(uuid, text),
+            Parser::Codex(_) | Parser::Text(_) => None,
+        }
     }
 
     fn stop(&mut self) -> Vec<String> {
-        vec![]
+        match self {
+            Parser::Acp(w) => w.stop(),
+            _ => vec![],
+        }
     }
 
     fn finish(&mut self) -> Vec<RunEvent> {

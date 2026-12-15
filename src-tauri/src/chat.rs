@@ -2471,6 +2471,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // what its init line lists (Read, Glob and Grep are always there).
     let tools: Vec<String> = ["Read", "Glob", "Grep"].iter().map(|s| s.to_string()).collect();
     let mut turn = TurnTools::of(&tools);
+    // HT-101: a CLI on ACP's wire lists no tools as it starts, and its wire gives a tool's use only once the call runs or has
+    // ended (`wires::acp`): each tool from outside Hersir it uses marks the answer
+    let lists_tools = bin.spec.kind == gizai_agents::cli::Kind::ClaudeCode;
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
     // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
     // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
@@ -2496,7 +2499,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let stopped_early = st.chat.stopped.lock().unwrap().contains(&thread.id);
     // HT-63: from now on a message sent in the chat goes into this answer (`save_in_answer`). Not into one that answers Claude
     // Desktop: its token has Claude Desktop's limits (GA-351), so your message waits in the queue and gets the normal rules.
-    let input = (!answers_desktop).then(|| handle.answers.clone());
+    // HT-101: nor into one whose CLI takes no message during an answer (ACP's, `Abilities::says`): it waits in the queue.
+    let input = (!answers_desktop && gizai_agents::kinds::row(bin.spec.kind).can.says).then(|| handle.answers.clone());
     set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; l.input = input; });
     crate::stream::chat_draft(st, &thread.id, Draft::Block);
     if stopped_early {
@@ -2566,7 +2570,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 // HT-18: the answer is marked before the stream is read on, so every call of Hersir's tools after it in this
                 // answer sees the mark (`wait_shown`). GA-289: a tool the turn doesn't have, which Claude Code refuses
                 // without running it, marks nothing; a tool the turn has after it still marks.
-                if turn.marks(&name) {
+                if turn.marks(&name) || (!lists_tools && marks_answer(&name)) {
                     mark_answer(st, &run_id, &name);
                 }
             }
@@ -2625,7 +2629,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         // GA-221: Gizai ended Claude Code after a text with its HERSIR_RESULT line, and no result line came.
         _ => (Totals::default(), after_result && done_text),
     };
-    let own = chat::turn_cost(prev, now_totals);
+    // HT-101: Claude Code reports the session's totals so far; a CLI that speaks ACP the answer's own tokens
+    let (own, after) = if bin.spec.kind == gizai_agents::cli::Kind::Acp { chat::acp_turn_cost(prev, now_totals) }
+        else { (chat::turn_cost(prev, now_totals), now_totals.at_least(prev)) };
     // GA-221: an answer whose Claude Code Gizai ended once it was done has finished, as one whose Claude Code exited.
     let finished = ok && (exit == "exit:0" || after_result);
     // An answer that finished is done, also when Stop was pressed (or Gizai began quitting) just as it ended: Stop
@@ -2634,15 +2640,17 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // logging out sends SIGTERM to the agents as well as to Gizai. It isn't retried in a new session either.
     let quit = crate::runs::is_closing(st) && !finished;
     let status = if finished && capped.is_none() { "succeeded" } else if stopped || quit { "cancelled" } else if capped.is_some() { "timed_out" } else { "failed" };
+    // HT-101: the CLI by its kind for Claude Code, as before; any other by its name in Settings → Coding CLIs
+    let cli_name = if core_clis::kind_as_read(&plan.cli.kind).trim() == "claude_code" { "Claude Code" } else { plan.cli.name.as_str() };
     let error = match status {
         "cancelled" => Some(if quit { crate::runs::STOPPED_BY_QUIT } else { "stopped" }.to_string()),
         "timed_out" => capped.as_deref().map(|c| limit_error(c, caps)),
         "failed" => Some(match &result {
-            Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("Claude Code: {}", cut(text.trim(), 300)),
-            Some(ChatEvent::Result { subtype, .. }) => format!("Claude Code ended with {subtype}"),
+            Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("{cli_name}: {}", cut(text.trim(), 300)),
+            Some(ChatEvent::Result { subtype, .. }) => format!("{cli_name} ended with {subtype}"),
             _ => {
                 let tail = stderr_tail(&log_path);
-                format!("Claude Code exited without an answer ({}){}", exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
+                format!("{cli_name} exited without an answer ({}){}", exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
             }
         }),
         _ => None,
@@ -2656,7 +2664,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // failed included, so the next message continues it. Its cumulative totals move on when it reported them (a total
     // it left out keeps the earlier one).
     if saw_init {
-        let totals = if result.is_some() { now_totals.at_least(prev) } else { prev };
+        let totals = if result.is_some() { after } else { prev };
         let _ = chat::record_session_on(&st.db, &thread.id, &session_seen, &plan.cli.id, totals);
         // HT-11 (A11): when this answer ended, how full the session's context is now (its last call to the model; without
         // one, its result's tokens) and how much room the model has; and that it knows today's date and the Memory as told.
@@ -2855,6 +2863,21 @@ struct Unwatched {
     acted: bool,
     /// HT-47: and one of them asked you something (ask_you)
     asked: bool,
+    /// HT-101: its CLI as its errors name it (`exec_label`)
+    cli: String,
+}
+
+/// HT-101: a turn's CLI as its errors name it: Claude Code as before; any other by the program it starts (an account you type:
+/// its command's first word), like `opencode`.
+fn exec_label(exec: &process::Exec) -> String {
+    if matches!(exec.kind, None | Some(gizai_agents::cli::Kind::ClaudeCode)) {
+        return "Claude Code".into();
+    }
+    let program = match &exec.typed {
+        Some(t) => t.command.split_whitespace().find(|w| !w.contains('=')).map(str::to_string).unwrap_or_default(),
+        None => exec.bin.display().to_string(),
+    };
+    Path::new(&program).file_stem().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Its CLI".into())
 }
 
 impl Unwatched {
@@ -2876,11 +2899,11 @@ impl Unwatched {
             "cancelled" => Some(if quit { crate::runs::STOPPED_BY_QUIT } else { "stopped" }.to_string()),
             "timed_out" => self.capped.as_deref().map(|c| limit_error(c, caps)),
             "failed" => Some(match &self.result {
-                Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("Claude Code: {}", cut(text.trim(), 300)),
-                Some(ChatEvent::Result { subtype, .. }) => format!("Claude Code ended with {subtype}"),
+                Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("{}: {}", self.cli, cut(text.trim(), 300)),
+                Some(ChatEvent::Result { subtype, .. }) => format!("{} ended with {subtype}", self.cli),
                 _ => {
                     let tail = stderr_tail(log_path);
-                    format!("Claude Code exited without an answer ({}){}", self.exit.trim_start_matches("exit:"),
+                    format!("{} exited without an answer ({}){}", self.cli, self.exit.trim_start_matches("exit:"),
                             if tail.is_empty() { String::new() } else { format!(": {tail}") })
                 }
             }),
@@ -2928,7 +2951,7 @@ async fn watch(st: &AppState, (exec, wire): (process::Exec, Box<dyn Wire>), cwd:
         handle.stop.stop();
     }
     (st.notify)(Note::RowsChanged("runs"));
-    let mut u = Unwatched::default();
+    let mut u = Unwatched { cli: exec_label(&exec), ..Unwatched::default() };
     let mut draft = String::new();
     // Per tool use: its message in the thread (when it shows in one) and the tool's name
     let mut uses: HashMap<String, (Option<String>, String)> = HashMap::new();
