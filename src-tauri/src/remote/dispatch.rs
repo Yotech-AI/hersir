@@ -381,6 +381,8 @@ remote_commands! {
     read resolve_runs_on = commands::resolve_runs_on [st] (card_id: String);
     // HT-65: what a chat's next answer runs on (the pill under its text box; changing it is the host's)
     read thread_runs_on = commands::thread_runs_on [st] (thread_id: String);
+    // HT-59: what the Coordinators' next turns run on (their pill under the chat's text box; changing it is the host's)
+    read coordinators_runs_on = commands::coordinators_runs_on [st] ();
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
     // HT-57: your shell's name, so the window wraps the commands it asks you to run in `bash -c` when it isn't bash
@@ -435,6 +437,8 @@ pub const HOST_ONLY: &[&str] = &[
     "set_runs_on_defaults", "set_project_runs_on",
     // HT-65: the pill under the chat's text box (as Settings → Defaults)
     "set_chief_runs_on",
+    // HT-59: the Coordinators' pill beside it
+    "set_coordinators_runs_on",
     "detect_claude", "detect_gh", "check_team_export",
     "save_team_template", "team_templates", "preview_team_template", "import_team_template",
     // Claude Desktop on the host (GA-338)

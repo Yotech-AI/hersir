@@ -1,6 +1,6 @@
 # Onboarding on first start (GA-168)
 
-> **Replaced.** The first start now begins with your projects and has five steps (Welcome, Projects, Team, Access,
+> **Replaced.** The first start now begins with your projects and has four steps (Welcome, Projects, Team,
 > Start): `src/pages/OnboardingPage.tsx`, with its rules in `src/lib/onboarding.ts` and what it does in
 > [docs/install.md](../../docs/install.md#first-start). It was built in code, without a Figma frame. What follows is the
 > design of the four steps it replaced, kept for its Figma links; no test checks the app against it any more.

@@ -743,6 +743,25 @@ pub async fn set_chief_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, Ap
     Ok(())
 }
 
+/// HT-59: what the Coordinators' next turns run on (`runs_on::coordinators`): the line, or None when they differ, and how
+/// many run on each line; for their pill under the chat's text box.
+#[tauri::command]
+pub async fn coordinators_runs_on(st: State<'_, AppState>) -> R<gizai_core::runs_on::CoordinatorsLine> {
+    off(&st, |st| gizai_core::runs_on::coordinators(&st.db).map_err(e)).await
+}
+
+/// HT-59: the Coordinators' pill under the chat's text box: the coordinators line becomes `runs_on`, every Coordinator goes
+/// on Default and each Coordinator's conversation's own Runs on is cleared (`runs_on::set_coordinators`); each Coordinator's
+/// next turn runs on it.
+#[tauri::command]
+pub async fn set_coordinators_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, runs_on: gizai_core::runs_on::RunsOn) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_coordinators(&st.db, &st.you_id, runs_on).map_err(e)).await?;
+    changed(&app, "settings");
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
 /// HT-22: a project's own line (Settings → Defaults → Per project), or None: Default again, the agents' line.
 #[tauri::command]
 pub async fn set_project_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,

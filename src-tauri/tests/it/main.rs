@@ -81,6 +81,7 @@ mod ht47_coordinator_checks_test;
 mod ht56_coordinator_named_flow_test;
 mod ht64_board_watch_test;
 mod ht49_agent_basics_test;
+mod ht59_coordinators_pill_flow_test;
 mod ht65_chief_pill_flow_test;
 mod ht72_heartbeat_test;
 mod ht81_asks_test;

@@ -45,6 +45,8 @@ export type Project = {
 export type RunsOn = { cli: string; model?: string | null; effort?: string | null };
 /** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
 export type RunsOnDefaults = { chief: RunsOn; coordinators: RunsOn; agents: RunsOn };
+/** HT-59: what the Coordinators' next turns run on: the line, or null when they differ, and how many run on each line. */
+export type CoordinatorsRunsOn = { line: RunsOn | null; counts: { line: RunsOn; n: number }[] };
 /** HT-22: the line a card's next run uses, and where it comes from (in this order: the card's own pick, the agent's own, the
  *  project's, the agents' default). */
 export type ResolvedRunsOn = { cli: string; model: string | null; effort: string | null; from: "card" | "agent" | "project" | "default" };
@@ -263,10 +265,6 @@ export type LogsInfo = {
 /** What the first start's onboarding saves (GA-162): your name, the team's, and the id of a CLI in Settings → Coding CLIs
  *  for the Backend, Frontend, QA and DevOps Agents (null: they stay where the seed put them). */
 export type OnboardingInput = { youName: string; teamName: string; agentsCli: string | null;
-  /** A folder the Chief may read besides its copies of the code; null: none. */
-  chiefFolder?: string | null;
-  /** The agents that build run commands without asking: Claude Code's auto mode. */
-  autoMode?: boolean;
   /** The chat's first message instead of the welcome; null: the welcome. */
   firstMessage?: string | null };
 /** A git repository scan_projects_folder found: origin's link written as a project's is, what its top files say it is
