@@ -6,8 +6,9 @@
 //! - HT-45: what a project's Coordinator asks in its own thread (`chat::coordinator_items`) and its calls that wait for Approve
 //!   there, with its project ("HT's Coordinator asks"); an answer or Approve here goes to its thread and continues it there;
 //! - the cards of `tasks::needs_you`: `run_for_me` (on hold, its agent asks you to run commands), `hold` (on hold for
-//!   you), `review` (in Review, assigned to you, to no one or to an agent: HT-83) and `deploy` (in Deploy, assigned to you),
-//!   with the pull request when GitHub or Bitbucket can say.
+//!   you) and `review` (in Review, assigned to you, to no one or to an agent: HT-83; HT-93: while its pull request isn't
+//!   merged or closed), with the pull request when GitHub or Bitbucket can say. HT-93: a card in Deploy has no entry (no
+//!   `deploy` kind): deploying is your own later step, on the board.
 //!
 //! - HT-17: what the CLI of the Chief's or a Coordinator's answer asks before a tool runs that your own CLI settings don't
 //!   allow (`asks::open`): `permission`, "The Chief asks to run a command" with the command (`commands`), or "HT's
@@ -72,7 +73,7 @@ pub struct Link {
 #[serde(rename_all = "camelCase")]
 pub struct Waiting {
     pub id: String,
-    /// question | approval | permission | run_for_me | hold | review | deploy
+    /// question | approval | permission | run_for_me | hold | review
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<Named>,
@@ -98,7 +99,7 @@ pub struct Waiting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screenshots: Option<u64>,
     pub since: i64,
-    /// HT-70: every card the entry is about, each with its open pull request: the card of a hold, review, deploy,
+    /// HT-70: every card the entry is about, each with its open pull request: the card of a hold, review,
     /// run_for_me or permission entry; the cards a question or an approval names. Empty when it is about no card.
     pub links: Vec<Link>,
 }
@@ -166,17 +167,14 @@ pub fn card_title(kind: &str, project: &str, commands: usize) -> String {
         "run_for_me" if commands == 1 => format!("{project} asks you to run a command"),
         "run_for_me" => format!("{project} asks you to run {commands} commands"),
         "review" => format!("{project} is ready for your review"),
-        "deploy" => format!("{project} is ready to deploy"),
         _ => format!("{project} has a card on hold"),
     }
 }
 
-/// A card's entry kind: run_for_me, hold, review or deploy.
+/// A card's entry kind: run_for_me, hold or review (HT-93: `tasks::needs_you` has no card for being in Deploy).
 pub fn card_kind(t: &Task) -> &'static str {
     if t.hold.is_some() {
         if t.run_for_me.is_empty() { "hold" } else { "run_for_me" }
-    } else if t.state_category == "deploy" {
-        "deploy"
     } else {
         "review"
     }
@@ -358,14 +356,14 @@ pub fn count(st: &AppState) -> Result<usize, String> {
     Ok(items + calls + cards + crate::asks::count(st))
 }
 
-/// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub or
-/// Bitbucket asked as the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
-/// HT-70: and each link's open pull request, found the same way in the same call: the cards to review or deploy go first,
-/// so GitHub or Bitbucket is asked about them before the other cards (`pulls::ROWS_ASKED`).
+/// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review (GitHub or Bitbucket
+/// asked as the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
+/// HT-70: and each link's open pull request, found the same way in the same call: the cards to review go first, so GitHub
+/// or Bitbucket is asked about them before the other cards (`pulls::ROWS_ASKED`).
 pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
     let s = st.clone();
     let mut list = tokio::task::spawn_blocking(move || entries(&s, true)).await.map_err(|e| e.to_string())??;
-    let ids: Vec<String> = list.iter().filter(|w| w.kind == "review" || w.kind == "deploy").filter_map(card_id).collect();
+    let ids: Vec<String> = list.iter().filter(|w| w.kind == "review").filter_map(card_id).collect();
     let mut asked = ids.clone();
     for w in &list {
         for l in &w.links {
@@ -392,7 +390,7 @@ pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
         .await.unwrap_or_default();
     for w in &mut list {
         let Some(id) = card_id(w) else { continue };
-        if w.kind != "review" && w.kind != "deploy" {
+        if w.kind != "review" {
             continue;
         }
         // the pull request when GitHub or Bitbucket said its number, lines and files
@@ -410,7 +408,7 @@ pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
 /// The card id of a card's entry (`<kind>:<card id>`).
 fn card_id(w: &Waiting) -> Option<String> {
     match w.kind.as_str() {
-        "run_for_me" | "hold" | "review" | "deploy" => w.id.split_once(':').map(|(_, id)| id.to_string()),
+        "run_for_me" | "hold" | "review" => w.id.split_once(':').map(|(_, id)| id.to_string()),
         _ => None,
     }
 }
@@ -437,7 +435,7 @@ pub fn answer_permission(st: &AppState, run_id: &str, request_id: &str, answer: 
 }
 
 /// The status bar's count per project (HT-12): the entries of `waiting()` of each project, as asks (question, approval,
-/// permission), held (hold, run_for_me) and review (review, deploy).
+/// permission), held (hold, run_for_me) and review.
 pub fn per_project(list: &[Waiting]) -> HashMap<String, Waits> {
     let mut out: HashMap<String, Waits> = HashMap::new();
     for w in list {
@@ -445,7 +443,7 @@ pub fn per_project(list: &[Waiting]) -> HashMap<String, Waits> {
         let n = out.entry(p.id.clone()).or_default();
         match w.kind.as_str() {
             "hold" | "run_for_me" => n.held += 1,
-            "review" | "deploy" => n.review += 1,
+            "review" => n.review += 1,
             _ => n.asks += 1,
         }
     }

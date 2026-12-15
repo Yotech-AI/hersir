@@ -575,7 +575,7 @@ export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
  *  block under its answer in the main chat), with `answer`, `closed` and `recommended`. */
 export const chatItem = (id: string) => invoke<T.ChatItem>("chat_item", { id });
 /** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
- *  on hold, to review or to deploy. The blocks under Waiting for you at the end of the main chat. */
+ *  on hold or to review (HT-93: not those in Deploy). The blocks under Waiting for you at the end of the main chat. */
 export const waiting = () => invoke<T.Waiting[]>("waiting");
 /** HT-12: you dealt with a card's block under Waiting for you: a note line in the main chat says so ("You merged API-41"). */
 export const waitingDone = (cardId: string, done: "merged" | "sent_back" | "continued" | "cleared") => invoke<void>("waiting_done", { cardId, done });
