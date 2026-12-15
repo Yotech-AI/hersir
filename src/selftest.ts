@@ -7646,6 +7646,7 @@ export async function coordinatorsProbe() {
   out.scroll_up = { main: mainFollow, coordinator: coordFollow };
 
   // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
+  await waitFor(() => q(".chat-side-in .coord-chat .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
   const sideBox = coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
   out.side_box = sideBox;
 
@@ -7771,7 +7772,9 @@ async function projectCoordinatorProbe() {
   out.tabs = Object.fromEntries(steps);
   const tabsOk = steps.every(([, ok]) => ok);
 
-  // HT-71: the same text box here, and one scroll bar
+  // HT-71: the same text box here, and one scroll bar. Back from Overview the box's editor loads with import() again: it can
+  // come a moment after the tab, with its placeholder
+  await waitFor(() => q(".main .content.project-coord .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
   const projectBox = coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
   out.box = projectBox;
 
