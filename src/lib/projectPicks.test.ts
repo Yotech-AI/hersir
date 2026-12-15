@@ -5,6 +5,7 @@
 // "Opus 5.5 · High, this card only".
 import { describe, expect, it } from "vitest";
 import type { ChatCli, ModelOption, RunsOn } from "../types";
+import { CAN_NOTHING } from "./clis";
 import {
   agentClis, BACK_TO_DEFAULT, namedProjects, pickNote, picksToSend, projectLine, sameLine, THESE_CARDS_ONLY, THIS_CARD_ONLY, THIS_REQUEST,
 } from "./projectPicks";
@@ -95,9 +96,9 @@ describe("the CLIs a project's pill offers", () => {
   it("are every CLI the chat lists, a Codex one too: only the chat needs Claude Code", () => {
     const NO_CHAT = "the chat runs on Claude Code only";
     const clis: ChatCli[] = [
-      { id: "claude_code", name: "Claude Code", kind: "claude_code" },
-      { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT },
-      { id: "broken", name: "Broken", kind: "claude_code", problem: "not installed" },
+      { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+      { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT, can: CAN_NOTHING },
+      { id: "broken", name: "Broken", kind: "claude_code", problem: "not installed", can: CAN_NOTHING },
     ];
     const offered = agentClis(clis);
     expect(offered.map((c) => [c.id, c.problem ?? null])).toEqual([["claude_code", null], ["codex", null], ["broken", "not installed"]]);

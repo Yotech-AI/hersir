@@ -147,7 +147,8 @@ pub(crate) fn hand_over_in(w: &Writer, run_id: &str, task_id: &str, agent_id: &s
     if lead.actor_id == agent_id || lead.status != "active" {
         return Ok(None);
     }
-    if clis::kind_in(c, lead.adapter.as_deref().unwrap_or_default())?.as_deref() != Some("claude_code") {
+    // HT-100: on a CLI that runs the chat (`clis::chats`), as it looks at the question as a chat turn
+    if !clis::kind_in(c, lead.adapter.as_deref().unwrap_or_default())?.as_deref().is_some_and(clis::chats) {
         return Ok(None);
     }
     // An answer continues the agent's session: an Other CLI can't resume one.

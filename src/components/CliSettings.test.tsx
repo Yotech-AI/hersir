@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Cli, CliStatus } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 
 const queue: unknown[] = [];
 // Direct: components are called as functions; each useState's setter records what it is given, in `sets[i]`.
@@ -43,13 +44,13 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
   .replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 const builtIn: CliStatus = { id: "claude_code", name: "Claude Code", kind: "claude_code", command: "", env: [], args: "", path: "~/.local/bin/claude",
-  problem: null, version: null, chief: true, agents: ["Backend Agent", "QA Agent"] };
+  problem: null, version: null, chief: true, agents: ["Backend Agent", "QA Agent"], can: CAN_NOTHING, login: "unknown", loginHint: null };
 const claude2: CliStatus = { id: "c2", name: "Claude 2", kind: "claude_code", command: "claude2", env: [], args: "", shell: true, path: null,
-  problem: null, version: "2.1.341 (Claude Code)", chief: false, agents: ["Docs Agent"] };
+  problem: null, version: "2.1.341 (Claude Code)", chief: false, agents: ["Docs Agent"], can: CAN_NOTHING, login: "unknown", loginHint: null };
 const before: CliStatus = { id: "c3", name: "Claude Code (2nd account)", kind: "claude_code", command: "claude", env: ["CLAUDE_CONFIG_DIR=~/.claude-2"],
-  args: "", path: "/usr/bin/claude", problem: null, version: null, chief: false, agents: [] };
+  args: "", path: "/usr/bin/claude", problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null };
 const broken: CliStatus = { id: "c4", name: "Claude Work", kind: "claude_code", command: "claude-work", env: [], args: "", shell: true, path: null,
-  problem: "`claude-work` didn't start: bash: line 1: claude-work: command not found", version: null, chief: false, agents: [] };
+  problem: "`claude-work` didn't start: bash: line 1: claude-work: command not found", version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null };
 const codexFound: Cli = { id: "", name: "Codex", kind: "codex", command: "/usr/bin/codex", env: [], args: "" };
 const list = [builtIn, claude2, before, broken];
 
@@ -241,9 +242,9 @@ describe("Add a Claude account (frame 06)", () => {
 describe("A CLI saved as Gemini (HT-99)", () => {
   const AS_TEXT = "-p {prompt} --output-format text -m {model}";
   const asOther: CliStatus = { id: "g1", name: "Gemini", kind: "other", command: "gemini", env: ["GOOGLE_CLOUD_PROJECT=p"], args: AS_TEXT,
-    shell: true, path: null, problem: null, version: null, chief: false, agents: ["Backend Agent"] };
+    shell: true, path: null, problem: null, version: null, chief: false, agents: ["Backend Agent"], can: CAN_NOTHING, login: "unknown", loginHint: null };
   const openCode: CliStatus = { id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run {prompt}", path: "/usr/bin/opencode",
-    problem: null, version: null, chief: false, agents: [] };
+    problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null };
   const withIt = [builtIn, asOther, openCode];
   const form: OtherForm = { id: "g1", name: "Gemini", command: "gemini", env: "GOOGLE_CLOUD_PROJECT=p", args: AS_TEXT };
 
