@@ -143,10 +143,11 @@ Hersir no longer imports Claude Code's memory folders when it starts (HT-90). Wh
 
 ## The Memory page
 
-**Memory**, in the sidebar's foot below Usage, opens it: the folder tree, search (as `memory_search`), a note to read
-or edit with its links, backlinks, outline, properties, tags and history, and **Notes | Graph** for how notes link to
-each other and to cards, projects, clients and agents. A save there is held to the archive's read only and the limit,
-as the Chief's tools are.
+**Memory**, in the sidebar's foot below Usage, shows the characters used (`memory_size`) and opens it: a bar with how
+full Memory is, the folder tree, search (as `memory_search`), a note to read or edit with its links, backlinks, outline,
+properties, tags and history, and **Notes | Graph** for how notes link to each other and to cards, projects, clients and
+agents. New note makes a note of type `note` in `Chief/` or a folder in it; an archived note opens read only, with Edit
+and New note off. A save there is held to the archive's read only and the limit, as the Chief's tools are.
 
 ## Not yet
 
