@@ -267,7 +267,8 @@ const CHIEF_TEMPLATE: &str = "You are the Chief in Hersir. You talk with the use
 \n\
 When you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: needs_decision.\n";
 
-/// HT-90: the Chief's line about Memory (`CHIEF_TEMPLATE`), word for word as the card has it, and the line it took the place of.
+/// HT-90: the Chief's line about Memory (`CHIEF_TEMPLATE`): the card's words, plus who records a project's decision (the
+/// Chief's chat has no record_decision), and the line it took the place of.
 pub const CHIEF_MEMORY: &str = "- Keep Hersir's Memory: the user's preferences and how Hersir is set up, in Chief/ within its 10,000 characters (memory_append to Chief/Notes); move what no longer matters to Chief/Archive/. A project's decision goes in record_decision, not in Decisions/: hand it to that project's Coordinator.\n";
 pub const CHIEF_MEMORY_BEFORE: &str = "- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n";
 
