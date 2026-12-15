@@ -260,6 +260,8 @@ fn reply(st: &AppState, run_id: &str, request_id: &str, reply: Reply) -> Result<
         let ask = t.asks.remove(at);
         (ask, t.answers.clone(), t.thread_id.clone(), t.project.clone())
     };
+    // HT-61: the answer's working line no longer says it waits for this one
+    crate::chat::step(st, &thread_id, run_id, |s, now| s.answered(request_id, now));
     let sent = answers.answer(request_id, match reply {
         Reply::Allow => Answer::Allow { updated_permissions: vec![] },
         Reply::Always => Answer::Allow { updated_permissions: ask.suggestions.clone() },

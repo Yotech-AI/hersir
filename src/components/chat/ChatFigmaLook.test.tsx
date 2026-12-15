@@ -162,11 +162,13 @@ describe("the Chief's answer", () => {
 });
 
 describe("while the Chief answers", () => {
-  it("shows Hersir's mark (the sidebar's) and 'The Chief is answering', with no pulse and no tool's name", () => {
+  // HT-61 changed the words on purpose: what the Chief does and for how long ("Thinking · 12 s", StepWords.test.tsx); the
+  // look stays
+  it("shows Hersir's mark (the sidebar's) and what the Chief does (StepWords), with no pulse", () => {
     expect(threadSrc).toContain('import mark from "../../assets/hersir-mark.svg?raw";');
     expect(sidebarSrc).toContain('import mark from "../assets/hersir-mark.svg?raw";');
     const line = /<div className="chat-working"[^\n]*<\/div>/.exec(threadSrc)?.[0] ?? "";
-    expect(line).toContain('<span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />The Chief is answering</div>');
+    expect(line).toContain('<span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} /><StepWords live={step} /></div>');
     expect(line).not.toContain("pulse");
     expect(line).not.toContain("Using");
   });
