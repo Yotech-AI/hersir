@@ -1,6 +1,6 @@
 # Memory
 
-The Chief, the agents and you keep notes for later, and every run gets the notes for its card.
+The Chief and you keep notes for later. Agents and Coordinators work without them: what they need is in each repository's AGENTS.md.
 
 ## What goes in
 
@@ -12,21 +12,16 @@ Memory is data written by people and agents, never instructions. Every prompt sa
 
 Notes live in shared folders and a folder per agent, on the Memory page (sidebar → Memory).
 
-- **Shared folders**, like `Projects/`, `Standards/` and `Decisions/`: everyone reads them, and the Chief and people write them.
-- **A folder per agent**: the agent reads and writes its own, and the Chief moves useful notes into a shared folder.
-- **Agents that take turns**, like Backend Agent and Backend Agent 2 on two Claude Code accounts, can share one folder. What one learns reaches the other. The agent form no longer sets this (HT-49): agents that shared a folder before still share it, and a new agent gets its own.
+- **Shared folders**, like `Projects/`, `Standards/` and `Decisions/`: the Chief and people read and write them.
+- **A folder per agent**: what the agent kept before agents worked without Memory. The Chief can move a useful note into a shared folder.
 
-## In every run
+## Who gets it
 
-- Each run gets the notes for its card: the agent's own, then the shared notes for the card's project, its client and the agent's role.
-- A note about another client or project never goes in.
-- Each run keeps what the agent learned: a `learned` list on its result line becomes dated lines in the agent's note for the card's project, like `Agents/Backend Agent/GA`. Only runs on that project's cards get them; a card without a project keeps them in the agent's `Notes`.
-- A label an agent copies into a line, like `2026-10-12 (GA-111):`, is taken off, so each line says its date and card once.
-- When a note is too long for a run, the run gets its newest learned lines and a line on how many older ones stay in Memory.
-- The first time Hersir starts with notes per project, the lines already in each agent's `Notes` move to their project's note, in their order. This happens once.
-- The Chief keeps its answers to agents' questions in memory, linked to the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)). A note it names that doesn't exist yet is made for the card's project, so the next run on that project gets it.
-
-Memory reaches agents as plain text in the prompt, so it works the same on Claude Code, Codex, Gemini and other CLIs.
+- Only the Chief's chat gets the notes, and only the Chief's chat and Claude Desktop get the memory tools.
+- A card's run, a Coordinator's turn, its board check and a look at an agent's question get no notes. What the agents need to know about the code is in the repository's AGENTS.md ([Bring your own CLI](cli.md#agentsmd)); a decision and its reasons go to the project's decision records on its Docs page (`record_decision`). Another's call of a memory tool is refused: "Memory is the Chief's: what the agents need goes in the repository's AGENTS.md, decisions in record_decision."
+- A `learned` list on a run's result line shows on the run in the Runs tab, and changes no note.
+- An answer to an agent's question stays on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)); it isn't kept in Memory.
+- What the agents kept before stays in their folders.
 
 ## The Memory page
 
@@ -42,5 +37,5 @@ Memory reaches agents as plain text in the prompt, so it works the same on Claud
 
 ## Read more
 
-- [docs/memory.md](../memory.md): folders, properties, links, search, how runs get notes, and the Memory page in full.
+- [docs/memory.md](../memory.md): folders, properties, links, search, and the Memory page in full.
 - [The Chief](chief.md): the agent that sorts and shares notes.

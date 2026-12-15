@@ -1,11 +1,9 @@
-//! Memory in Gizai's prompts (GA-19): the Memory block of the Chief's chat answers, board checks and task runs and
-//! of every agent's task run (`gizai_core::memory::prompt_block`), and the `learned` lines a run's result adds to its
-//! agent's own notes (its note for the card's project, GA-172). Plain text in the prompt and a list on the result line,
-//! so it works the same on every coding CLI.
+//! Memory in Gizai's prompts (GA-19): the Memory block of the Chief's chat answers (`gizai_core::memory::prompt_block`).
+//! HT-89: only the Chief's: a card's run, a Coordinator's turn, a board check and a look at a question get none, and a run's
+//! `learned` lines are no longer saved (`runs::learned_note` shows them on the run).
 //! At start-up, the notes agents kept in Claude Code's own memory come in (GA-85, `gizai_core::memory_import`).
-use gizai_core::memory::{self, Block, Context, Who};
+use gizai_core::memory::{self, Context, Who};
 use gizai_core::memory_import::{self, Report};
-use gizai_core::model::Project;
 use gizai_core::team::Member;
 
 use crate::AppState;
@@ -15,7 +13,7 @@ fn you(st: &AppState) -> String {
         .unwrap_or_else(|| "the user".into())
 }
 
-/// The Chief's Memory block for a chat answer or a board check: `Chief/Notes` (made the first time) and its other
+/// The Chief's Memory block for a chat answer (HT-89: only the Chief's turns get one): `Chief/Notes` (made the first time) and its other
 /// notes in full, then the paths of the rest. Empty when memory is off (Settings → Runs, or its agent form).
 pub fn lead_block(st: &AppState, agent: &Member) -> String {
     if !memory::agent_uses(&st.db, &agent.actor_id) {
@@ -31,51 +29,6 @@ pub fn lead_block(st: &AppState, agent: &Member) -> String {
             String::new()
         }
     }
-}
-
-/// The Memory block of a new task run of `agent` (role `role`) on a card of `project`: the Chief's as in chat, another
-/// agent's from its own notes (an agent in a group: the group's, GA-96) and the shared notes for this project, its client
-/// and its role. Empty when memory is off.
-pub fn run_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
-    block(st, agent, role, project, memory::prompt_block)
-}
-
-/// HT-56: the Memory block of a project's Coordinator's own conversation (its chat turn and board check): the notes
-/// `run_block` gives, but it says to save what it learned with memory_append in its own folder, as there is no
-/// HERSIR_RESULT line there for a `learned` list. Empty when memory is off.
-pub fn conversation_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
-    block(st, agent, role, project, memory::conversation_block)
-}
-
-/// HT-56: the Memory block of a project's Coordinator's look at an agent's question: the notes `run_block` gives, asking
-/// for neither a `learned` list nor memory_append, as the look only reads. Empty when memory is off.
-pub fn look_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
-    block(st, agent, role, project, memory::look_block)
-}
-
-type BlockFn = fn(&gizai_core::db::Db, &Who, &Context) -> gizai_core::Result<Block>;
-
-fn block(st: &AppState, agent: &Member, role: &str, project: &Project, make: BlockFn) -> Block {
-    if !memory::agent_uses(&st.db, &agent.actor_id) {
-        return Block::default();
-    }
-    let lead = agent.is_lead || gizai_core::team::chat_agent(&st.db).ok().flatten().is_some_and(|a| a.actor_id == agent.actor_id);
-    let who = if lead {
-        Who::Lead(agent.actor_id.clone())
-    } else {
-        match &agent.shares_memory_with {
-            Some(owner) if *owner != agent.actor_id => Who::Shares(agent.actor_id.clone(), owner.clone()),
-            _ => Who::Agent(agent.actor_id.clone()),
-        }
-    };
-    if lead && let Err(e) = memory::ensure_lead_notes(&st.db, &agent.actor_id, &you(st)) {
-        eprintln!("hersir: making Chief/Notes failed: {e}");
-    }
-    let cx = Context { role: role.to_string(), project: Some((project.key.clone(), project.name.clone())), client: project.client_name.clone() };
-    make(&st.db, &who, &cx).unwrap_or_else(|e| {
-        eprintln!("hersir: reading memory for {}'s run failed: {e}", agent.name);
-        Block::default()
-    })
 }
 
 /// Claude Code's own memory notes into Gizai's memory, once per file (GA-85): the Markdown files in `projects/*/memory/`
@@ -104,25 +57,5 @@ paths, with {} notes, were left out)", r.imported.len(), r.skipped.len(), r.left
             eprintln!("hersir: importing Claude Code's own memory notes failed: {e}");
             Report::default()
         }
-    }
-}
-
-/// Saves the `learned` lines on a run's result line (`outcome::learned`) in its agent's own notes, dated and with the card
-/// (`card`, its identifier), the run on the note's version: in its note for the card's project, `Agents/<name>/<KEY>`
-/// (GA-172), else in its `Notes` (an agent in a group: in the group's folder, with its name). Nothing when there are none
-/// or memory is off for the agent. Returns what to note in the run's log (lines left out, a failed save).
-pub fn save_learned(st: &AppState, run_id: &str, agent_id: &str, card: &str, lines: &[String]) -> Vec<String> {
-    if lines.is_empty() || !memory::agent_uses(&st.db, agent_id) {
-        return vec![];
-    }
-    match memory::learned(&st.db, agent_id, card, lines, Some(run_id), &crate::tools::ymd(gizai_core::ids::now_ms())) {
-        Ok((saved, mut notes)) => {
-            if saved.is_some() {
-                (st.notify)(crate::runs::Note::RowsChanged("docs"));
-            }
-            notes.iter_mut().for_each(|n| *n = format!("Memory: {n}."));
-            notes
-        }
-        Err(e) => vec![format!("Memory: saving what this run learned failed: {e}")],
     }
 }

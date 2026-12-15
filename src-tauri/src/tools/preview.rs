@@ -539,8 +539,9 @@ fn record_decision(cx: &Cx, a: &Args) -> Result<Preview, String> {
     if let Some(n) = a.int("supersedes")? {
         fields.push(field("Replaces", format!("{n:04}")));
     }
+    // HT-89: a project whose Docs is off, or hides Decisions, keeps the record too: the page shows it once they are on
     let warning = (!p.dev_docs || p.docs_off.iter().any(|s| s == "decisions"))
-        .then(|| format!("{}'s Docs page doesn't keep decisions, so approving fails.", p.name));
+        .then(|| format!("{}'s Docs page shows decisions only once Docs and its Decisions are on (Edit project → Docs).", p.name));
     Ok(Preview { line: format!("Record the decision {title} for {}", p.key), fields, text: Some(a.req("decision")?), warning, ..Default::default() })
 }
 

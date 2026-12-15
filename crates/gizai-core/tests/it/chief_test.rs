@@ -64,10 +64,14 @@ fn every_role_template_says_the_chief_and_names_team_lead_only_as_the_memory_fol
         assert!(!without_paths.contains("Team Lead"), "{role}'s template still says Team Lead: {t}");
         assert!(!without_paths.to_lowercase().contains("team lead"), "{role}'s template: {t}");
     }
+    // HT-89: the DevOps Agent keeps the repository's deploy doc itself; the Chief no longer folds learned lines into a deploy
+    // note in Memory
     let devops = role_template("devops");
-    assert!(devops.contains("The Chief and the user write it; you report what changed."), "{devops}");
-    assert!(devops.contains("The Chief folds them into the deploy note."), "{devops}");
-    assert!(devops.contains("so the Chief can make Deployments/<KEY> from it."), "{devops}");
+    assert!(devops.contains("You read it, and you keep it right."), "{devops}");
+    for gone in ["The Chief and the user write it; you report what changed.", "The Chief folds them into the deploy note.",
+                 "so the Chief can make Deployments/<KEY> from it."] {
+        assert!(!devops.contains(gone), "{gone}: {devops}");
+    }
 }
 
 #[test]

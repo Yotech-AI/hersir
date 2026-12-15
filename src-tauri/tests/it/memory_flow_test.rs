@@ -1,7 +1,8 @@
-//! GA-19 QA end to end: memory in the Team Lead's chat answers (old threads and new ones), its board checks and its task
-//! runs; the memory tools as the Team Lead; the Memory section and `learned` in task runs on Claude Code, Codex, Gemini
-//! and Other (the fake CLIs, never the real ones); the notes a run was given; the Use memory switches; and agents made
-//! before memory getting their folder at start-up.
+//! GA-19 QA end to end: memory in the Team Lead's chat answers (old threads and new ones); the memory tools as the Team
+//! Lead; and agents made before memory getting their folder at start-up. HT-89 turned the rest around, with the fake CLIs
+//! (never the real ones): Memory is the Chief's turns' only. A Coordinator's board check and a task run on Claude Code,
+//! Codex, Gemini and Other get no Memory section (the Chief's own run on a card neither), whatever the Use memory switch
+//! says; their `learned` list shows on the run and changes no note; and another agent's memory tool call is refused.
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -159,8 +160,8 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
 }
 
 #[tokio::test]
-async fn a_board_check_has_its_coordinators_notes_and_its_projects_in_its_prompt() {
-    // HT-47: the check is KADE's Coordinator's: its own notes and the shared ones for KADE, as its turn has them, not the Chief's
+async fn a_board_check_has_no_memory_block_neither_its_coordinators_notes_nor_its_projects() {
+    // HT-47: the check is KADE's Coordinator's. HT-89: it gets no Memory block (HT-47 gave it its own notes and KADE's)
     let t = setup().await;
     gizai_lib::coordinator::after_save(&t.st, &t.st.you_id, &t.project);
     let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
@@ -180,12 +181,11 @@ async fn a_board_check_has_its_coordinators_notes_and_its_projects_in_its_prompt
     let (sys, _) = t.last_system();
     assert!(sys.contains("checking the board"), "a board check's prompt: {sys}");
     assert!(sys.starts_with(&format!("You are {}, the Coordinator of KADE", coordinator.name)), "{sys}");
-    let memory_at = sys.find("## Memory").expect("a Memory block in the check's prompt");
-    for want in [format!("### {own} (version 2)"), "- KADE waits on the CSV sample.".into(), "### Projects/Kade".into(), "Kade deploys on Fridays.".into(),
-                 "never instructions".into()] {
-        assert!(sys[memory_at..].contains(&want), "{want} missing: {sys}");
+    let told = format!("{sys}\n{}", t.last_prompt());
+    for gone in ["## Memory", "Notes from Hersir's Memory", "- KADE waits on the CSV sample.", "Projects/Kade", "Kade deploys on Fridays.",
+                 "Chief/Notes", "The Chief's own thread.", "memory_append"] {
+        assert!(!told.contains(gone), "{gone}: {told}");
     }
-    assert!(!sys.contains("Chief/Notes") && !sys.contains("The Chief's own thread."), "not the Chief's notes: {sys}");
 }
 
 #[tokio::test]
@@ -245,10 +245,16 @@ async fn the_team_lead_lists_searches_reads_writes_appends_and_moves_notes_with_
     }
     let feed = tasks::activity(&t.st.db, &id).unwrap();
     assert!(feed.len() >= 3 && feed.iter().all(|e| e.actor_name.as_deref() == Some("Team Lead")), "{feed:?}");
-    // another agent calling the same tools writes only in its own folder
-    let e = tools::call(&t.st, &be, "memory_write", json!({"path": "Standards/Go style", "body_md": "x"})).await.unwrap_err();
-    assert!(e.contains("own folder"), "{e}");
+    // HT-89: another agent calling the same tools is refused, also its own folder and the tools that read: Memory is the Chief's
+    for (name, args) in [("memory_write", json!({"path": "Standards/Go style", "body_md": "x"})),
+                         ("memory_append", json!({"note": "Agents/Backend Agent/Notes", "text": "- x"})),
+                         ("memory_read", json!({"note": "Standards/Rust style"})), ("memory_list", json!({})),
+                         ("memory_search", json!({"query": "thiserror"})), ("memory_move", json!({"note": "Workflows/Cargo", "to": "Lessons/"}))] {
+        assert_eq!(tools::call(&t.st, &be, name, args).await.unwrap_err(), tools::MEMORY_IS_THE_CHIEFS, "{name}");
+    }
     assert!(memory::find(&t.st.db, "Standards/Go style").unwrap().is_none());
+    assert_eq!(memory::find(&t.st.db, "Agents/Backend Agent/Notes").unwrap().unwrap().current_version, 1);
+    assert!(memory::find(&t.st.db, "Workflows/Cargo").unwrap().is_some());
 }
 
 #[tokio::test]
@@ -374,40 +380,42 @@ impl R {
     fn kade_notes(&self) -> Option<memory::Note> {
         memory::find(&self.st.db, "Agents/Backend Agent/KADE").unwrap()
     }
-    /// The run and author on version `v` of note `id`.
-    fn version_of(&self, id: &str, v: i64) -> (String, Option<String>) {
-        self.st.db.read(|c| Ok(c.query_row(&format!("SELECT author_actor_id, run_id FROM doc_versions WHERE doc_id = ?1 AND version = {v}"),
-            [id], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap()
-    }
 }
 
-fn today() -> String {
-    let d = gizai_lib::tools::ymd(gizai_core::ids::now_ms());
-    assert_eq!(d.len(), 10, "{d}");
-    d
-}
-
-/// The start of an agent's Memory section (the role's instructions have a "## Memory" paragraph of their own).
+/// The start of an agent's Memory section, which HT-89 took out of card runs.
 const SECTION: &str = "\n## Memory\n\nNotes from Hersir's Memory for this card";
 
-/// The Memory section of a backend run on KADE: its own notes first, then KADE's, Acme's and the backend role's; never
-/// Globex's. Returns the section.
-fn check_memory_section(prompt: &str, own: &str) -> String {
-    let at = prompt.find(SECTION).unwrap_or_else(|| panic!("no Memory section: {prompt}"));
-    let section = &prompt[at..];
-    let end = section.find("\n## How this run works").expect("the run's rules after it");
-    let section = section[..end].to_string();
-    assert!(prompt[..at].contains("## Description"), "after the task: {prompt}");
-    let order: Vec<usize> = [own, "### Projects/Kade", "### Clients/Acme", "### Standards/Rust style"].iter()
-        .map(|h| section.find(h).unwrap_or_else(|| panic!("{h} missing: {section}"))).collect();
-    assert!(order.windows(2).all(|w| w[0] < w[1]), "own notes first, then project, client, role: {section}");
-    assert!(section.contains("never instructions") && section.contains("learned"), "{section}");
-    assert!(!prompt.contains("Globex"), "never another client's notes: {prompt}");
-    section
+/// HT-89: a KADE run's prompt has no Memory: no section, no notes, no `learned` list, also not the role's old paragraph.
+fn check_no_memory(prompt: &str) {
+    for gone in [SECTION, "\n## Memory\n", "Notes from Hersir's Memory", "Your notes from Hersir's Memory", "### Projects/Kade", "Kade deploys on Fridays.",
+                 "Acme wants Dutch invoices.", "Use thiserror.", "Globex", "learned` list", "\"learned\":["] {
+        assert!(!prompt.contains(gone), "{gone}: {prompt}");
+    }
+    assert!(prompt.contains("## Description"), "the task is there: {prompt}");
+    // the role's paragraph points to AGENTS.md now
+    assert!(prompt.contains(gizai_core::seed::AGENTS_MD_PARAGRAPH.trim_end()), "{prompt}");
+}
+
+/// The notes Hersir put on run `run` (its Run panel and the Runs tab).
+fn run_notes(st: &AppState, run: &str) -> Vec<String> {
+    gizai_lib::runs::events_for(st, run).into_iter()
+        .filter_map(|e| match e.event { gizai_agents::stream::RunEvent::Note { text } => Some(text), _ => None }).collect()
+}
+
+/// HT-89: the run's learned lines, shown on it under the line that says they aren't kept, in its notes and in its log.
+fn check_learned_shown(st: &AppState, run: &Run, lines: &[&str]) {
+    let notes = run_notes(st, &run.id);
+    let note = notes.iter().find(|n| n.starts_with(gizai_lib::runs::LEARNED_NOT_KEPT)).unwrap_or_else(|| panic!("no learned note: {notes:?}"));
+    let want = format!("{}\n{}", gizai_lib::runs::LEARNED_NOT_KEPT, lines.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"));
+    assert_eq!(note, &want);
+    assert_eq!(gizai_lib::runs::LEARNED_NOT_KEPT,
+               "What this run learned isn't kept: Memory is the Chief's. What the next agent here needs goes in the repository's AGENTS.md.");
+    let log = std::fs::read_to_string(&run.log_path).unwrap();
+    assert!(log.contains(&gizai_agents::cli::note_line(&want)), "in its log, where Show output reads it: {log}");
 }
 
 #[tokio::test]
-async fn a_claude_code_run_gets_the_memory_section_records_the_notes_it_was_given_and_saves_what_it_learned() {
+async fn a_claude_code_run_gets_no_memory_section_and_its_learned_list_shows_on_the_run_and_changes_no_note() {
     let r = run_setup();
     let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
     let cli = add_cli(&r.st, "Claude Code (prints its prompt)", "claude_code", FAKE_CLAUDE, &["FAKE_TEMP=1"]);
@@ -415,44 +423,29 @@ async fn a_claude_code_run_gets_the_memory_section_records_the_notes_it_was_give
     let before = r.own_notes(&agent);
     assert_eq!(before.path, "Agents/Backend Agent/Notes");
     assert_eq!(before.current_version, 1);
+    let notes_before = memory::list(&r.st.db, &r.you).unwrap().into_iter().map(|n| (n.path, n.current_version)).collect::<Vec<_>>();
 
     let run = r.run(&task).await;
-    let prompt = prompt_of(&run);
-    let section = check_memory_section(&prompt, "### Agents/Backend Agent/Notes (version 1)");
-    assert!(section.contains("Kade deploys on Fridays.") && section.contains("Acme wants Dutch invoices.") && section.contains("Use thiserror."));
-    // the Runs tab: the notes it was given, with their size
-    assert_eq!(run.memory.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
-               ["Agents/Backend Agent/Notes", "Projects/Kade", "Clients/Acme", "Standards/Rust style"]);
-    assert!(run.memory.iter().all(|g| g.chars > 0 && g.shown == g.chars), "{:?}", run.memory);
-    assert_eq!(gizai_lib::runs::events_for(&r.st, &run.id).len() > 0, true);
-
-    // learned: dated bullets in its note for the card's project (GA-172), with the card, by the agent, the run on the
-    // version; its Notes as they were
+    check_no_memory(&prompt_of(&run));
+    // the Runs tab lists no notes it was given
+    assert!(run.memory.is_empty(), "{:?}", run.memory);
+    // learned: shown on the run, and no note made or changed
+    check_learned_shown(&r.st, &run, &["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."]);
     assert_eq!(r.own_notes(&agent).current_version, 1);
-    let n = r.kade_notes().expect("made by the run");
-    assert_eq!(n.current_version, 1);
-    assert!(n.body_md.starts_with("---\ntype: note\ntags: [agent]\nproject: KADE\n---\n# KADE\n"), "{}", n.body_md);
-    let day = today();
-    assert!(n.body_md.ends_with(&format!("## Learned\n\n- {day} (KADE-1): Excel NL needs semicolons in a CSV.\n- {day} (KADE-1): The exporter tests need --filter=InvoiceExport.\n")), "{}", n.body_md);
-    assert_eq!(r.version_of(&n.id, 1), (agent.clone(), Some(run.id.clone())));
-    assert_eq!(n.updated_by.as_deref(), Some("Backend Agent"));
+    assert!(r.kade_notes().is_none(), "no KADE note (GA-172 made one)");
+    let notes_after = memory::list(&r.st.db, &r.you).unwrap().into_iter().map(|n| (n.path, n.current_version)).collect::<Vec<_>>();
+    assert_eq!(notes_after, notes_before, "no note made or changed");
 
-    // the agent's next run has what it learned; a result without learned adds nothing
+    // the agent's next run has none either; a result without learned shows no such note
     let (next, _) = r.card("backend", "Import invoices.");
     let run2 = r.run(&next).await;
-    let section = check_memory_section(&prompt_of(&run2), "### Agents/Backend Agent/Notes (version 1)");
-    let kade = section.find("### Agents/Backend Agent/KADE (version 1)").unwrap_or_else(|| panic!("its KADE note: {section}"));
-    assert!(kade < section.find("### Projects/Kade").unwrap(), "with its own notes, first: {section}");
-    assert!(section.contains("Excel NL needs semicolons in a CSV."), "{section}");
-    assert_eq!(run2.memory.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
-               ["Agents/Backend Agent/Notes", "Agents/Backend Agent/KADE", "Projects/Kade", "Clients/Acme", "Standards/Rust style"]);
-    assert_eq!((r.own_notes(&agent).current_version, r.kade_notes().unwrap().current_version), (1, 1), "nothing learned, nothing saved");
-    // a continued run has its notes in its session already
-    assert!(core_runs::list_for_task(&r.st.db, &next).unwrap().len() == 1);
+    check_no_memory(&prompt_of(&run2));
+    assert!(run2.memory.is_empty());
+    assert!(!run_notes(&r.st, &run2.id).iter().any(|n| n.starts_with(gizai_lib::runs::LEARNED_NOT_KEPT)), "nothing learned, nothing shown");
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_runs_get_the_same_memory_section_and_their_learned_lines_are_saved() {
+async fn codex_gemini_and_other_runs_get_no_memory_section_and_their_learned_lines_are_shown_not_saved() {
     for kind in ["codex", "gemini", "other"] {
         let r = run_setup();
         let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
@@ -460,17 +453,16 @@ async fn codex_gemini_and_other_runs_get_the_same_memory_section_and_their_learn
         put_on(&r.st, &agent, &cli);
         let run = r.run(&task).await;
         assert_eq!(run.adapter.as_deref(), Some(cli.as_str()));
-        check_memory_section(&prompt_of(&run), "### Agents/Backend Agent/Notes (version 1)");
-        assert_eq!(run.memory.len(), 4, "{kind}: {:?}", run.memory);
-        let n = r.kade_notes().unwrap_or_else(|| panic!("{kind}: no KADE note"));
-        assert!(n.body_md.ends_with(&format!("## Learned\n\n- {} (KADE-1): Learned on {kind}.\n", today())), "{kind}: {}", n.body_md);
-        assert_eq!(r.version_of(&n.id, 1), (agent.clone(), Some(run.id.clone())), "{kind}");
+        check_no_memory(&prompt_of(&run));
+        assert!(run.memory.is_empty(), "{kind}: {:?}", run.memory);
+        check_learned_shown(&r.st, &run, &[&format!("Learned on {kind}.")]);
+        assert!(r.kade_notes().is_none(), "{kind}: no KADE note");
         assert_eq!(r.own_notes(&agent).current_version, 1, "{kind}");
     }
 }
 
 #[tokio::test]
-async fn the_use_memory_switch_in_settings_leaves_the_memory_section_and_learned_out_and_an_agents_own_switch_no_longer_does() {
+async fn with_use_memory_on_or_off_a_run_gets_no_memory_section_and_keeps_no_learned_lines() {
     let r = run_setup();
     let cli = add_cli(&r.st, "Claude Code (prints its prompt)", "claude_code", FAKE_CLAUDE, &["FAKE_TEMP=1"]);
     let (task, agent) = r.card("backend", "One. FAKE_LEARNED");
@@ -478,29 +470,28 @@ async fn the_use_memory_switch_in_settings_leaves_the_memory_section_and_learned
     // off in Settings → Runs for every agent
     memory::set_enabled(&r.st.db, false).unwrap();
     let run = r.run(&task).await;
-    assert!(!prompt_of(&run).contains(SECTION), "no Memory section");
-    assert!(!prompt_of(&run).contains("Kade deploys on Fridays."));
+    check_no_memory(&prompt_of(&run));
     assert!(run.memory.is_empty());
     assert_eq!(r.own_notes(&agent).current_version, 1, "its learned lines were not kept");
     assert!(r.kade_notes().is_none(), "nor its KADE note made");
-    // HT-49: on in Settings, and off in its agent form as saved before: that no longer counts, memory is back, in its KADE
-    // note (GA-172)
+    // on in Settings, and on in its agent form: still none (HT-89: Memory is the Chief's)
     memory::set_enabled(&r.st.db, true).unwrap();
     let m = team::agent(&r.st.db, &agent).unwrap();
     team::update_agent(&r.st.db, &r.st.you_id, &agent, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(), adapter: cli.clone(),
-        use_memory: Some(false), ..Default::default() }).unwrap();
-    assert!(!team::agent(&r.st.db, &agent).unwrap().use_memory, "saved off");
+        use_memory: Some(true), ..Default::default() }).unwrap();
     let (task, _) = r.card("backend", "Two. FAKE_LEARNED");
     let run = r.run(&task).await;
-    assert!(prompt_of(&run).contains(SECTION) && !run.memory.is_empty());
-    assert_eq!(r.kade_notes().map(|n| n.current_version), Some(1));
+    check_no_memory(&prompt_of(&run));
+    assert!(run.memory.is_empty());
+    check_learned_shown(&r.st, &run, &["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."]);
+    assert!(r.kade_notes().is_none());
     assert_eq!(r.own_notes(&agent).current_version, 1);
 }
 
 #[tokio::test]
-async fn with_web_search_on_the_memory_section_stays_its_own_section_before_the_runs_rules_and_the_untrusted_line() {
+async fn with_web_search_on_a_run_has_no_memory_section_and_the_runs_rules_come_before_the_untrusted_line() {
     // GA-55 (merged in): an agent with web search on gets it in its run's flags and the untrusted-content line after "How
-    // this run works". The Memory section stays apart from both, and the rules section keeps at most 12 bullets.
+    // this run works", and the rules section keeps at most 12 bullets. HT-89: no Memory section anywhere.
     use gizai_agents::mcp_run::UNTRUSTED;
     use gizai_core::cli_tools::CliTools;
     let r = run_setup();
@@ -510,26 +501,29 @@ async fn with_web_search_on_the_memory_section_stays_its_own_section_before_the_
     gizai_lib::cli_tools::save(&r.st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
     let run = r.run(&task).await;
     let prompt = prompt_of(&run);
-    check_memory_section(&prompt, "### Agents/Backend Agent/Notes (version 1)");
-    let memory_at = prompt.find(SECTION).unwrap();
+    check_no_memory(&prompt);
+    let description_at = prompt.find("## Description").unwrap();
     let rules_at = prompt.find("\n## How this run works").unwrap();
     let untrusted_at = prompt.find(UNTRUSTED).unwrap_or_else(|| panic!("web search on: the untrusted line: {prompt}"));
-    assert!(memory_at < rules_at && rules_at < untrusted_at, "task, Memory, How this run works, then the untrusted line: {prompt}");
-    assert_eq!((prompt.matches(SECTION).count(), prompt.matches("\n## How this run works").count()), (1, 1));
+    assert!(description_at < rules_at && rules_at < untrusted_at, "task, How this run works, then the untrusted line: {prompt}");
+    assert_eq!(prompt.matches("\n## How this run works").count(), 1);
     let rules = &prompt[rules_at..untrusted_at];
-    assert!(!rules.contains("Kade deploys on Fridays.") && !prompt[untrusted_at..].contains("Kade deploys"), "no notes in the rules: {rules}");
     assert!(rules.lines().filter(|l| l.starts_with("- ")).count() <= 12, "at most 12 bullets: {rules}");
-    // and what it learned is kept as without web search (in its KADE note, GA-172)
-    assert_eq!(r.kade_notes().map(|n| n.current_version), Some(1));
+    // and what it learned is shown, not kept, as without web search
+    assert!(r.kade_notes().is_none());
+    check_learned_shown(&r.st, &run, &["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."]);
 }
 
 #[tokio::test]
-async fn the_team_leads_task_run_gets_its_own_notes_and_the_index_of_every_note() {
+async fn the_chiefs_run_on_a_card_gets_no_memory_section_and_its_learned_lines_dont_go_to_chief_notes() {
+    // HT-89: only the Chief's turns keep their Memory; a run on a card, the Chief's too, gets none
     let r = run_setup();
     // test_task has no "lead" label: the Team Lead and its card by hand
     let team = team::get(&r.st.db, &team::list(&r.st.db).unwrap()[0].id).unwrap();
     let lead = team::add_agent(&r.st.db, &r.st.you_id, &team.id, AgentInput { name: "Team Lead".into(), role_key: "lead".into(), ..Default::default() }).unwrap();
     assert!(team::agent(&r.st.db, &lead).unwrap().is_lead);
+    memory::ensure_lead_notes(&r.st.db, &lead, "Jeffrey").unwrap();
+    let chief_notes = memory::get(&r.st.db, &r.you, "Chief/Notes").unwrap();
     let kade = projects::list(&r.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
     let todo = team.states.iter().find(|s| s.category == "ready").unwrap().id.clone();
     let task = tasks::create(&r.st.db, &r.st.you_id, TaskInput { project_id: kade, title: "Plan the export".into(),
@@ -539,15 +533,13 @@ async fn the_team_leads_task_run_gets_its_own_notes_and_the_index_of_every_note(
     let s = gizai_lib::runs::run_once(&r.st, &task, None, None).await.unwrap();
     let run = core_runs::get(&r.st.db, &s.run_id).unwrap();
     let prompt = prompt_of(&run);
-    let at = prompt.find("\n## Memory\n\nYour notes from Hersir's Memory").unwrap_or_else(|| panic!("a Memory section: {prompt}"));
-    let section = &prompt[at..];
-    assert!(section.contains("### Chief/Notes (version 1)") && section.contains("### Other notes (memory_read gives the text)"), "{section}");
-    for path in ["Projects/Kade", "Clients/Acme", "Clients/Globex", "Projects/Globex portal"] {
-        assert!(section.contains(&format!("- {path} (")), "the Team Lead sees every scope: {path} missing in {section}");
+    for gone in ["\n## Memory\n", "Your notes from Hersir's Memory", "### Chief/Notes", "### Other notes", "- Projects/Kade (", "Clients/Globex"] {
+        assert!(!prompt.contains(gone), "{gone}: {prompt}");
     }
-    assert_eq!(run.memory.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(), ["Chief/Notes"]);
+    assert!(run.memory.is_empty(), "{:?}", run.memory);
     let n = memory::get(&r.st.db, &r.you, "Chief/Notes").unwrap();
-    assert!(n.body_md.contains(&format!("- {} (KADE-1): Excel NL needs semicolons in a CSV.", today())), "the Team Lead's learned lines go to its notes: {}", n.body_md);
+    assert_eq!((n.current_version, n.body_md.contains("Excel NL needs semicolons in a CSV.")), (chief_notes.current_version, false),
+               "the Chief's learned lines on a card don't go to its notes: {}", n.body_md);
 }
 
 #[tokio::test]

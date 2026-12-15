@@ -250,9 +250,12 @@ async fn three_cards_made_in_ht_come_into_the_main_chat_under_its_answer_and_its
     t.until("HT's Coordinator's answer", || !t.answers().is_empty()).await;
     t.idle().await;
     let thread = t.thread();
-    // all six rows are in its own thread
-    let own: Vec<String> = t.tool_rows(&thread).into_iter().map(|(n, e)| { assert!(!e, "{n}"); n }).collect();
+    // all six rows are in its own thread. HT-89: its memory_search is refused, as Memory is the Chief's
+    let own: Vec<String> = t.tool_rows(&thread).into_iter().map(|(n, e)| { assert_eq!(e, n == "memory_search", "{n}"); n }).collect();
     assert_eq!(own, vec!["get_project", "create_task", "create_task", "create_task", "list_tasks", "memory_search"]);
+    let refused = chat::messages(&t.st.db, &thread).unwrap().into_iter()
+        .find(|m| m.tool_name.as_deref() == Some("mcp__hersir__memory_search")).and_then(|m| m.tool).expect("its memory_search row");
+    assert!(refused.to_string().contains(tools::MEMORY_IS_THE_CHIEFS), "{refused}");
     // the main chat: its answer, then the three create_task rows right under it, in the order made
     let came = t.from_coordinators();
     assert_eq!(came.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(), vec!["agent", "tool", "tool", "tool"]);

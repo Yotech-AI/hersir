@@ -31,8 +31,8 @@ and `gizai` still starts it.
 
 - **Clients, projects and cards in one app.** Clients with their contacts, projects with their own repository and docs,
   and every card on one board.
-- **Memory kept apart per client.** Agents keep notes as they work, and a note about one client or project never
-  reaches a run for another.
+- **Memory kept apart per client.** What agents need is in each repository's own AGENTS.md, and the Chief's notes
+  never reach an agent's run.
 - **Several accounts per CLI.** Add a second Claude Code or Codex CLI account, see the usage limits of each, and move
   an agent or a chat to another account.
 
@@ -56,7 +56,7 @@ that researches a feature before it's built.
 - **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins and accounts. [Read more](docs/features/cli.md)
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
-- **Memory.** The Chief, the agents and you keep notes for later, and each run gets the notes for its card. [Read more](docs/features/memory.md)
+- **Memory.** The Chief and you keep notes for later; agents read each repository's AGENTS.md. [Read more](docs/features/memory.md)
 - **Tools per agent.** Give each agent only the commands and folders it needs; its MCP servers and tools are your CLI's own. [Read more](docs/features/tools.md)
 - **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
 
@@ -127,7 +127,7 @@ Please send us the file of the start that crashed, and say roughly when it happe
 - [Install](docs/install.md): what each system needs, when macOS or Windows warns, updates, your data and no telemetry.
 - [Settings](docs/settings.md): what each tab holds, how Hersir looks, the tray, and the screenshot settings.
 - Features: [Board](docs/features/board.md) · [Chief](docs/features/chief.md) · [CLIs](docs/features/cli.md) · [Testing](docs/features/testing.md) · [Editor and Terminal](docs/features/editor-and-terminal.md) · [Memory](docs/features/memory.md) · [Tools](docs/features/tools.md) · [Screenshots](docs/features/screenshots.md) · [Claude Desktop](docs/features/claude-desktop.md)
-- [Memory in depth](docs/memory.md): folders, properties, links, search, and how runs get notes.
+- [Memory in depth](docs/memory.md): folders, properties, links and search.
 - [Agent tools in depth](docs/agent-tools.md): MCP servers, the web, the browser and the safety rules.
 - [Linux, macOS and Windows](docs/PLATFORMS.md): what differs on each system.
 - [Releasing](docs/RELEASING.md): how a release is made, and how Hersir updates itself.

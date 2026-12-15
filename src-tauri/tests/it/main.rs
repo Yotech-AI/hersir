@@ -93,6 +93,7 @@ mod ht73_board_summary_test;
 mod ht81_asks_test;
 mod ht83_review_and_merges_test;
 mod ht86_conflict_hold_flow_test;
+mod ht89_no_memory_flow_test;
 mod ht93_deploy_waits_no_more_test;
 mod lead_files_test;
 mod lead_merge_test;

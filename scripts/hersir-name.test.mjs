@@ -102,6 +102,9 @@ const KEPT = [
   /^gizai\{rest\}$/,
   /mcp__gizai__\w*/g,
   /^Stopped because Gizai quit\.$/,
+  // HT-89: the roles' Memory paragraph as Gizai's templates had it (before GA-232), which saved instructions may still have
+  // word for word (seed::MEMORY_PARAGRAPHS): read to give them the AGENTS.md paragraph
+  /^## Memory\\nGizai gives you notes from its Memory /,
   // the data folder of an install from before the rename and the files in it (out of scope), and the bare older names
   // an install, the keychain, the MCP config, the tray and the data folder are still found by
   /\.local\/share\/gizai\b/g,

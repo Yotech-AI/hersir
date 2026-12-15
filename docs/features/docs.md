@@ -115,18 +115,17 @@ notes in Memory about its decisions.
   `adr/`, `decisions/`), the ADR format. Each has its number, its title (front matter, else its first heading), its
   status (proposed, accepted, rejected, superseded or deprecated, from front matter or a `Status:` line), its date, its
   `##` sections, and the files its Related section names. They aren't listed among the guides.
-- **The Chief's records:** the Chief records a decision it makes or puts forward about a project with Docs on with its
-  `record_decision` tool: a title, the decision, its context, consequences and the alternatives weighed, proposed or
+- **The Chief's and the Coordinators' records:** the Chief, or the project's Coordinator, records a decision it makes or
+  puts forward about a project with its `record_decision` tool: a title, the decision, its context, consequences and the alternatives weighed, proposed or
   accepted, and the card it was made for. It is numbered after the project's own records, and one that replaces an older
   record marks it superseded. In an answer that used a tool from outside Hersir, a record waits for your OK, like a Memory
-  note. A project without Docs, or with Decisions switched off, keeps its decisions in Memory.
+  note. A project without Docs, or with Decisions switched off, keeps its records too: the page shows them once both are on.
 - **Memory notes:**
 
   - A note shows here when it is in `Decisions/`, or has `type: decision`, and its `project:` is the project's key or
   name, in any case.
-  - The Chief keeps them. Its answers to the agents' questions go in `Decisions/<project name>` ([Agents ask the Chief
-  first](memory.md)), and its Memory block tells it that a decision about one project goes in `Decisions/` with the
-  project's key as `project:`. The project's agents get those notes in their runs too.
+  - The Chief keeps them. Answers to the agents' questions no longer go there: they stay on the card ([Agents ask the
+  Chief first](memory.md)). The agents' runs get no Memory notes.
   - An agent's own notes and the Chief's own aren't shared, so they never show here.
 
 ## MCP
