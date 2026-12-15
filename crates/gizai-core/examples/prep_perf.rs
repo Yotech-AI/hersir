@@ -14,7 +14,9 @@
 //!   succeeded), 60 chats with the Chief (59 of a few messages, a chat turn per answer; the newest has 1,000
 //!   messages, every tenth a tool call). Their times, and the activity's (`changes`), are set back to when they happened.
 //! - 300 Memory notes that link each other (prep_graph's pattern), in the shared folders and the Chief's; the most
-//!   linked is Projects/Kade portal.
+//!   linked is Projects/Kade portal. HT-90: they are made as an install from before HT-90 had them (the Chief's part in
+//!   the Backend Agent's folder, as the Chief keeps at most 10,000 characters) and moved as Hersir does at start, so they
+//!   are in `Chief/Archive/` (the hub is Chief/Archive/Projects/Kade portal).
 //! - KADE-1's last run, by the Backend Agent, whose log has 5,000 events: <data dir>/runs/<session>.jsonl, stored with
 //!   its absolute path, as the app stores a run's log. A copy of the data dir reads the original's log.
 //! --years <n>: the history over n × 365 days at the same pace (about 8,100 runs a year), and with it more comments and
@@ -26,7 +28,7 @@
 //!   dir, $XDG_DATA_HOME/hersir or …/gizai, ~/.local/share/hersir or …/gizai) is refused, and prep_perf stops with why.
 //! On a data dir it made before, or a copy of one, it makes nothing again: it does --repo and --editor and prints the ids.
 //! Prints one line, progress goes to stderr: card=<KADE-1> run=<its 5,000-event run> chat=<the 1,000-message chat>
-//! note=<Projects/Kade portal> lead=<the Chief> folder=<the Editor's id of <dir>/big, or -> file=big.ts
+//! note=<Chief/Archive/Projects/Kade portal> lead=<the Chief> folder=<the Editor's id of <dir>/big, or -> file=big.ts
 //! usage: cargo run -p gizai-core --example prep_perf -- <data dir> <fake claude> [--years <n>] [--repo <dir>] [--editor <dir>]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,6 +41,9 @@ use gizai_core::memory::{self, Who};
 use gizai_core::seed::{SeedIds, ensure_seed};
 use gizai_core::{clients, comments, db::Db, docs, editor, files, ids, model::*, projects, runs, settings, tasks, team, users};
 use rusqlite::{OptionalExtension, params};
+
+#[path = "common/old_notes.rs"]
+mod old_notes;
 use serde_json::{Value, json};
 
 const MIN: i64 = 60_000;
@@ -56,12 +61,14 @@ const NOTES: usize = 300;
 const LOG_EVENTS: usize = 5_000;
 /// The files of <editor>/big, besides big.ts.
 const BIG_FILES: usize = 20_000;
-/// The most linked Memory note.
-const HUB: &str = "Projects/Kade portal";
+/// The most linked Memory note, in the Chief's archive (HT-90).
+const HUB: &str = "Chief/Archive/Projects/Kade portal";
 /// The coding CLI the Chief's chat turns run on.
 const CHAT_CLI: &str = "Claude Code (chat)";
 
-const FOLDERS: [&str; 9] = ["Decisions", "Workflows", "Standards", "Lessons", "Clients", "Projects", "Deployments", "Dependencies", memory::LEAD];
+/// HT-90: the Chief's own notes stay within 10,000 characters, so the ninth part goes in an agent's folder from before HT-90:
+/// every note made here ends up in `Chief/Archive/`.
+const FOLDERS: [&str; 9] = ["Decisions", "Workflows", "Standards", "Lessons", "Clients", "Projects", "Deployments", "Dependencies", "Agents/Backend Agent"];
 
 // What the cards, comments, chats and notes say, combined by number.
 const SENTENCES: [&str; 32] = [
@@ -593,7 +600,7 @@ fn notes(db: &Db, you: &str, a: &Agents) -> String {
             body += &format!("\n\n#{}", TAGS[i % TAGS.len()]);
         }
         let who = if folder == memory::LEAD || i % 2 == 1 { &as_lead } else { &as_you };
-        let id = memory::write(db, who, &format!("{folder}/{}", title(i)), &body, None, None).unwrap().id;
+        let id = old_notes::old_note(db, who, &format!("{folder}/{}", title(i)), &body);
         if i == 0 {
             hub = id;
         }
@@ -601,6 +608,7 @@ fn notes(db: &Db, you: &str, a: &Agents) -> String {
             eprintln!("prep_perf: notes {}/{NOTES}", i + 1);
         }
     }
+    old_notes::archive(db, you);
     hub
 }
 
