@@ -8,6 +8,8 @@
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
 //!
 //! HT-19: an agent's run that asks you before a tool runs (`run_asks`) notifies too, under the switch for cards on hold.
+//! HT-86: a card in Review on the hold a conflict of its pull request put on it (`Task::held_for_conflict`) doesn't notify as
+//! on hold: its project's Coordinator sends it back to QA.
 //!
 //! The Chief merging a card's pull request (`lead_merged`, GA-86) notifies too, under the switch for cards waiting
 //! for your review.
@@ -183,8 +185,9 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     let mut items = vec![];
     for t in tasks::needs_you(db, you_id).map_err(|e| e.to_string())? {
         let route = format!("#/task/{}", t.id);
-        // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you.
-        if let Some(hold) = t.hold.as_ref().filter(|_| !t.with_lead) {
+        // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you. HT-86: nor
+        // does a card in Review on a conflict's hold: its project's Coordinator sends it back to QA.
+        if let Some(hold) = t.hold.as_ref().filter(|_| !t.with_lead && !t.held_for_conflict()) {
             let why = t.hold_reason.as_deref().map(str::trim).filter(|r| !r.is_empty())
                 .map(|r| short(r, REASON_CHARS)).unwrap_or_else(|| hold_name(hold).into());
             items.push(Item {

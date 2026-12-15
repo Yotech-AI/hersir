@@ -241,7 +241,12 @@ async fn a_second_message_while_working_goes_into_the_answer_and_claude_desktops
     let users = || chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").map(|m| m.body_md.unwrap_or_default()).collect::<Vec<_>>();
     assert_eq!(users(), ["FAKE_CHAT_HANG", "another", "and one more"], "they show in the chat at once");
     assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
-    // HT-8: what Claude Desktop sends goes in that chat too, where it waits in the queue
+    // HT-8: what Claude Desktop sends goes in that chat too, where it waits in the queue. HT-94: written in a later millisecond
+    // than yours, so the queue's order (when written, then rowid) doesn't hang on a tie once yours are put back in it
+    let written = chat::messages(&t.st.db, &thread).unwrap().iter().filter(|m| m.role == "user").map(|m| m.created_at).max().unwrap();
+    while gizai_core::ids::now_ms() <= written {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
     let sent = app_chat::send_from_desktop(&t.st, None, "from Claude Desktop".into()).await.unwrap();
     assert_eq!((sent.thread_id.as_str(), sent.done.await.unwrap().status.as_str()), (thread.as_str(), "queued"));
     assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| (q.body_md.as_str(), chat::from_desktop(q.meta.as_ref()))).collect::<Vec<_>>(),

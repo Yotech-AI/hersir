@@ -19,7 +19,7 @@ import { clearDraft } from "../lib/drafts";
 import { useFileCheck } from "../lib/fileCheck";
 import { CLAUDE_CODE } from "../lib/clis";
 import { isWebApp } from "../lib/webApp";
-import type { RunsOn } from "../types";
+import type { ChatCli, RunsOn } from "../types";
 import type { EditorHandle } from "./MarkdownEditor";
 import type { ComposerText, ComposerWords } from "./chat/Composer";
 
@@ -61,9 +61,28 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
   const { data } = useData(() => chatAgent().then((a) => ({ a })), [], { counts: false });
   const lead = data?.a ?? null;
   const web = isWebApp();
-  // HT-65: what the Chief answers on: the main chat's line (its own, else the Chief's), and the coding CLIs for the pill
-  const line = useData(() => (web ? Promise.resolve(null) : mainChat().then((m) => threadRunsOn(m.id)).catch(() => null)), [web], { counts: false });
-  const clis = useData(() => (web ? Promise.resolve([]) : chatClis().catch(() => [])), [web], { counts: false });
+  // HT-96: the box shows only with a Chief and not in the web app; without it, none of the reads below are made
+  const shown = !!lead && !web;
+  // HT-65: the coding CLIs for the pill, asked once when the board opens, as the Chief chat does: they don't change
+  // with a write, and asking can start the login shell
+  const [clis, setClis] = useState<ChatCli[]>([]);
+  useEffect(() => {
+    if (!shown) return;
+    let alive = true;
+    chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([]));
+    return () => { alive = false; };
+  }, [shown]);
+  // the main chat's id never changes (HT-6): got once, outside the read that reloads
+  const [mainId, setMainId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!shown || mainId) return;
+    let alive = true;
+    mainChat().then((m) => alive && setMainId(m.id)).catch(() => {});
+    return () => { alive = false; };
+  }, [shown, mainId]);
+  // HT-65: what the Chief answers on: the main chat's line (its own, else the Chief's). HT-96: read again only after a
+  // write that can change it (the main chat's Runs on, the Chief's line, Settings → Defaults), as a Coordinator's is
+  const line = useData(() => (mainId ? threadRunsOn(mainId).catch(() => null) : Promise.resolve(null)), [mainId], { counts: false });
   const box = useRef<ComposerText>(null);
   const editor = useRef<EditorHandle | null>(null);
   // a second Enter or click while the first is on its way sends nothing
@@ -87,13 +106,15 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
   const send = async (typed?: string) => {
     const text = (typed ?? box.current?.text() ?? "").trim();
     const files = box.current?.files() ?? [];
+    // HT-23: the picks of the pills for the projects it names, as the Chat page sends them
+    const picks = box.current?.picks() ?? [];
     if ((!text && files.length === 0) || paused || sending.current) return;
     sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      const main = await mainChat();
-      const id = await sendChat(main.id, text, null, files);
+      const chat = mainId ?? (await mainChat()).id;
+      const id = picks.length ? await sendChat(chat, text, null, files, undefined, picks) : await sendChat(chat, text, null, files);
       clearDraft(BOARD_DRAFT);
       setFileNote(null);
       openBoardOn(id, projectId);
@@ -114,8 +135,8 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
         )}
         {Box ? (
           <Box.Composer box={box} draftKey={BOARD_DRAFT} words={boardWords(Box.chiefWords, lead.name, paused)} onCheck={checkAdd} onNote={setFileNote}
-            onSend={(md) => { void send(md); }} working={false} disabled={paused} busy={busy} editor={editor} autoFocus={false}
-            picker={<Box.RunsOnPill who="" value={runsOn} clis={clis.data ?? []} onPick={pickLine} />} />
+            onSend={(md) => { void send(md); }} working={false} disabled={paused} busy={busy} editor={editor} autoFocus={false} picks
+            picker={<Box.RunsOnPill who="" value={runsOn} clis={clis} onPick={pickLine} />} />
         ) : <div className="composer-box composer-tall board-ask-wait" aria-hidden="true" />}
       </div>
     </div>

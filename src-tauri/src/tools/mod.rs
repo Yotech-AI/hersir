@@ -629,6 +629,15 @@ impl Cx<'_> {
         };
         not_run(name, tool, kept)
     }
+    /// HT-23: the pick the answer this call comes from has for the project `project_id` (`chat::turn_pick`): sent with the
+    /// message it answers, or carried by the Chief's hand-over it answers. None for a call no chat answer makes (a board check,
+    /// Claude Desktop itself, a call Hersir makes itself).
+    pub fn turn_pick(&self, project_id: &str) -> Option<gizai_core::runs_on::RunsOn> {
+        if self.check.is_some() || self.desktop == Desktop::Itself {
+            return None;
+        }
+        crate::chat::turn_pick(self.st, self.thread?, project_id)
+    }
     /// HT-7: the run the call comes from: the board check's, or the chat answer's whose Claude Code makes it. None for a call
     /// Hersir makes itself.
     pub fn run(&self) -> Option<&str> {

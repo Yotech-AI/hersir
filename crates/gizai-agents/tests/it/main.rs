@@ -7,6 +7,7 @@
 //! which Linux throttles for a minute or more before it ends it; with all four side by side here, two of them ran past
 //! their runs' 120 s cap.
 
+mod agents_md_test;
 mod behind_test;
 mod bitbucket_prompt_test;
 mod changelog_result_test;

@@ -40,25 +40,29 @@ const command = (name: string) => {
 
 describe("messageCoordinator", () => {
   it("is in src/api.ts as the card gives it, and sends the files with the message", async () => {
-    expect(apiTs).toMatch(/export const messageCoordinator = \(projectId: string, text: string, files\?: string\[\]\): Promise<string> =>/);
+    // HT-23 adds `picks` (the pills of the projects named with @), left out when there are none
+    expect(apiTs).toMatch(/export const messageCoordinator = \(projectId: string, text: string, files\?: string\[\], picks: T\.RunsOnPick\[\] = \[\]\): Promise<string> =>/);
     invoked.length = 0;
     expect(await api.messageCoordinator("p-ht", "See the file", ["/home/you/columns.csv"])).toBe("c-ht");
     expect(await api.messageCoordinator("p-ht", "No file")).toBe("c-ht");
+    const picks = [{ project: "HT", runsOn: { cli: "claude_code", model: "opus", effort: "high" } }];
+    expect(await api.messageCoordinator("p-ht", "On Opus", [], picks)).toBe("c-ht");
     expect(invoked).toEqual([
       ["message_coordinator", { projectId: "p-ht", text: "See the file", files: ["/home/you/columns.csv"] }],
       ["message_coordinator", { projectId: "p-ht", text: "No file", files: [] }],
+      ["message_coordinator", { projectId: "p-ht", text: "On Opus", files: [], picks }],
     ]);
   });
 
-  it("its command takes the files and sends them with the message (send_yours_with)", () => {
+  it("its command takes the files and sends them with the message (HT-23: send_yours_picked, with the picks)", () => {
     const fn = command("message_coordinator");
-    expect(fn).toContain("project_id: String, text: String, files: Option<Vec<String>>) -> R<String>");
-    expect(fn).toContain("send_yours_with(&st, &project_id, &text, files.unwrap_or_default())");
+    expect(fn).toMatch(/project_id: String, text: String, files: Option<Vec<String>>,\s+picks: Option<Vec<gizai_core::runs_on::Pick>>\) -> R<String>/);
+    expect(fn).toContain("send_yours_picked(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default())");
     expect(handler).toMatch(/\bcommands::message_coordinator\b/);
   });
 
   it("is a write on its project for a device, whose files are its uploads, as send_chat's", () => {
-    expect(allowed).toContain("write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>) @ Project(project_id);");
+    expect(allowed).toContain("write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>, picks: Option<Vec<gizai_core::runs_on::Pick>>) @ Project(project_id);");
     expect(hostOnly).not.toMatch(/"message_coordinator"/);
     expect(dispatchRs).toContain('"send_chat" | "message_coordinator" => paths_in(args, "files"),');
     expect(filesRs).toContain('"send_chat" | "message_coordinator" => Some("files"),');

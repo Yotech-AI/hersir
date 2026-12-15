@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 const ID: &[&str] = &["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
 /// The light fields (no `commits`).
-const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 const MIN: Duration = Duration::from_secs(60);
 
 fn git(dir: &Path, args: &[&str]) -> String {

@@ -99,12 +99,18 @@ describe("RunsOn and the pill", () => {
   it("RunsOnPill takes the card's props in src/components/chat/RunsOnPill.tsx", () => {
     // HT-59 adds `counts`, optional, for the Coordinators' title when they differ; the four props stay as HT-65 gave them.
     // HT-71 adds `name` and `byDefault`, optional, for a Coordinator's own pill (its title, and Default as its first choice)
+    // HT-23 adds `changed` and `side`, optional, and `label` and `title` to byDefault, for a project's pill in the text box
+    // ("Back to the project's default" first, the accent colour and "this request" once changed, the popover on its left),
+    // and `title`, optional, the project's pill's own tooltip (the pick holds for this request's cards only)
     expect(pillTsx).toMatch(/type Props = \{\s*who: string; value: RunsOn \| null; clis: ChatCli\[\]; onPick: \(r: RunsOn\) => Promise<void>;/);
     expect(pillTsx).toMatch(/\n\s*counts\?: \{ line: RunsOn; n: number \}\[\];\n/);
     expect(pillTsx).toMatch(/\n\s*name\?: string;\n/);
-    expect(pillTsx).toMatch(/\n\s*byDefault\?: ByDefault;\n\};/);
-    expect(pillTsx).toContain("type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void> };");
-    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault }: Props)");
+    expect(pillTsx).toMatch(/\n\s*byDefault\?: ByDefault;\n/);
+    expect(pillTsx).toMatch(/\n\s*changed\?: boolean;\n/);
+    expect(pillTsx).toMatch(/\n\s*side\?: "left" \| "right";\n/);
+    expect(pillTsx).toMatch(/\n\s*title\?: string;\n\};/);
+    expect(pillTsx).toContain("type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?: string; title?: string };");
+    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, side = \"right\", title: ownTitle }: Props)");
   });
 
   it("the chat's text box gives it the chat's line (threadRunsOn) and saves a pick with setChiefRunsOn; set_chat_cli isn't used there", () => {

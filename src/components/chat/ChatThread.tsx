@@ -233,13 +233,16 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const send = async (typed?: string, ready?: string) => {
     const text = ready ?? (typed ?? box.current?.text() ?? "").trim();
     const added = ready === undefined ? box.current?.files() ?? [] : [];
+    // HT-23: the picks of the pills for the projects it names; a ready answer goes as written, without them
+    const picks = ready === undefined ? box.current?.picks() ?? [] : [];
     if ((!text && added.length === 0) || busy) return;
     // HT-85: the box it was sent from; the chat may have left the page before the send is done (a big file being copied)
     const from = draftKey;
     setBusy(true);
     setSendError(null);
     try {
-      const id = await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
+      const id = picks.length ? await sendChat(threadId, text, null, added, answering?.id, picks)
+        : await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
       if (ready === undefined) {
         // HT-85: and its draft, also when the box went meanwhile (and the box if it is there again); a send that failed
         // keeps both
@@ -592,7 +595,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             {follow.away && <JumpToLatest onJump={follow.jump} />}
             <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
               onShowHidden={showHidden} />
-            <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked
+            <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
               picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />}

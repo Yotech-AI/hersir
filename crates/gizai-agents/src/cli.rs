@@ -328,7 +328,8 @@ fn gemini_system_files(cli_env: &[(String, String)]) -> (PathBuf, PathBuf) {
 
 /// GA-322: the text of a Gemini run's own system settings file (`TaskRun::gemini_settings`): your system settings
 /// (`gemini_system_files`; none is fine), with `advanced.ignoreLocalEnv` on, so Gemini doesn't read the `.env` of the
-/// worktree it works in (`gemini_env`). System settings win over yours and the worktree's. An error says why, in plain
+/// worktree it works in (`gemini_env`). HT-88: and `context.fileName` AGENTS.md and GEMINI.md, plus the names yours had there
+/// (`gemini_context_files`), so the run reads the repository's AGENTS.md. System settings win over yours and the worktree's. An error says why, in plain
 /// words, when yours are there but can't be read or aren't a JSON object, as Gemini itself would refuse them.
 pub fn gemini_settings(cli_env: &[(String, String)]) -> Result<String, String> {
     let (file, _) = gemini_system_files(cli_env);
@@ -346,7 +347,30 @@ pub fn gemini_settings(cli_env: &[(String, String)]) -> Result<String, String> {
         *advanced = Value::Object(Default::default());
     }
     advanced["ignoreLocalEnv"] = Value::Bool(true);
+    // HT-88: Gemini reads AGENTS.md too, besides its own GEMINI.md, and the names your system settings had there
+    let context = all.entry("context").or_insert_with(|| Value::Object(Default::default()));
+    if !context.is_object() {
+        *context = Value::Object(Default::default());
+    }
+    context["fileName"] = Value::Array(gemini_context_files(context.get("fileName")).into_iter().map(Value::String).collect());
     serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
+}
+
+/// HT-88: the context files a Gemini run reads (`context.fileName` in its system settings, `gemini_settings`): AGENTS.md and
+/// GEMINI.md, then the names your system settings had there (one name or a list), each once.
+fn gemini_context_files(yours: Option<&Value>) -> Vec<String> {
+    let yours: Vec<String> = match yours {
+        Some(Value::String(name)) => vec![name.clone()],
+        Some(Value::Array(names)) => names.iter().filter_map(|n| n.as_str().map(String::from)).collect(),
+        _ => vec![],
+    };
+    let mut names: Vec<String> = vec![crate::agents_md::FILE.into(), "GEMINI.md".into()];
+    for name in yours {
+        if !name.trim().is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// `text` without its `//` and `/* */` comments outside strings, as Gemini reads a settings file (strip-json-comments,

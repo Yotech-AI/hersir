@@ -669,6 +669,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    a foot with Show all, how many run at once and Open on the board. */
 .made-line .made-sep { color: var(--text-3); }
 .made-line .made-ids { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* HT-23: the pick the cards were made with ("Opus 5.5 · High, this card only"): it never gives way to the title */
+.made-line .made-pick { flex: none; color: var(--text-2); white-space: nowrap; }
 .made-line .made-id { padding: 0; border: 0; background: none; color: var(--text); font-family: var(--font-mono); font-size: 12px; font-weight: 500; cursor: pointer; }
 .made-line .made-id:hover { color: var(--accent); text-decoration: underline; }
 .made-block { border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); font-size: var(--fs-sm); overflow: hidden; }
@@ -878,6 +880,11 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
+/* HT-23: the pills of the projects named with @ sit after +; what comes after them goes to the right as before */
+.composer-tall > .composer-actions > .pop-wrap + .composer-picks { margin-left: 0; }
+.composer-tall > .composer-actions > .composer-picks + * { margin-left: auto; }
+.composer-picks { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
+.pop.runs-on-pop:not(.right) { left: 0; }
 /* The quiet row under the box: HT-65, only the @ hint, 28px high and 6px under the box. */
 .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
@@ -948,6 +955,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .runs-on-pill-btn .runs-on-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
 .runs-on-pill-btn > .sb-cli { flex: none; }
+/* HT-23: a project's pill picked for this request only: the line in the accent colour, then "this request" */
+.runs-on-pill.changed .runs-on-pill-text { color: var(--accent); }
+.runs-on-pill-once { flex: none; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: 11px; white-space: nowrap; }
 /* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first */
 .runs-on-pill-btn > .runs-on-pill-who { flex: none; white-space: nowrap; }
 /* Its popover opens upward over the chat, on the pill's right edge: the CLIs on a rail on the left, the models in the

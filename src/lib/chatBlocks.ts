@@ -3,11 +3,17 @@
 // - Cards made: create_task calls that follow each other in one answer, in one project, fold into one block ("24 cards made
 //   in shop-web"); up to three stay one line ("2 cards made in shop-api · API-41, API-42"). One call stays a tool card.
 // - Pull requests: a row per pull request of the cards the answer links, at most five, then "and N more".
+// - HT-23: a card made with a pick (a request on another model, `runsOn`) is a line of its own too, and the line ends with the
+//   pick: "SITE-51 made in website · Pricing page with three plans · Opus 5.5 · High, this card only".
 import { isHersirTool, toolName } from "./chat";
-import type { ChatMessage, PullRow, Task } from "../types";
+import type { ChatMessage, PullRow, RunsOn, Task } from "../types";
 
 /** A card one create_task call made, as its result said (`task_done` in src-tauri/src/tools/write.rs). */
-export type MadeCard = { id: string; identifier: string; title: string; column: string; buildsOn: string[]; project?: string };
+export type MadeCard = {
+  id: string; identifier: string; title: string; column: string; buildsOn: string[]; project?: string;
+  /** HT-23: the card's own pick, when it was made from a request on another model. */
+  runsOn?: RunsOn;
+};
 
 /** What an answer's messages show, in order: a message as it is, or a run of create_task calls folded into one block. */
 export type AnswerPart = { kind: "message"; m: ChatMessage } | { kind: "made"; key: string; cards: MadeCard[] };
@@ -38,24 +44,39 @@ export function madeCard(m: ChatMessage): MadeCard | null {
     column: typeof task.column === "string" ? task.column : "",
     buildsOn: Array.isArray(task.builds_on) ? task.builds_on.filter((x): x is string => typeof x === "string") : [],
     project: typeof input.project === "string" && input.project ? input.project : undefined,
+    ...(runsOnOf(task.runs_on) ? { runsOn: runsOnOf(task.runs_on)! } : {}),
   };
 }
+
+/** A line as a tool's result has it (`{cli, model, effort}`), else undefined. */
+function runsOnOf(v: unknown): RunsOn | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const r = v as Record<string, unknown>;
+  if (typeof r.cli !== "string") return undefined;
+  const text = (x: unknown) => (typeof x === "string" && x ? x : null);
+  return { cli: r.cli, model: text(r.model), effort: text(r.effort) };
+}
+
+/** Whether two cards were made on the same pick (or both on none). */
+const samePick = (a: MadeCard, b: MadeCard) => JSON.stringify(a.runsOn ?? null) === JSON.stringify(b.runsOn ?? null);
 
 /** A card's project key, from its identifier: "WEB-52" → "WEB". */
 export const keyOf = (identifier: string) => identifier.slice(0, Math.max(0, identifier.lastIndexOf("-"))).toUpperCase();
 
-/** An answer's messages with each run of two or more create_task calls that follow each other, in one project, folded. */
+/** An answer's messages with each run of two or more create_task calls that follow each other, in one project, folded.
+ *  HT-23: a run of cards made with the same pick folds from one card on, so its line can say the pick; a run doesn't mix
+ *  picks. */
 export function foldCardsMade(items: readonly ChatMessage[]): AnswerPart[] {
   const out: AnswerPart[] = [];
   let run: { m: ChatMessage; c: MadeCard }[] = [];
   const flush = () => {
-    if (run.length >= 2) out.push({ kind: "made", key: run[0]!.m.id, cards: run.map((r) => r.c) });
+    if (run.length >= 2 || run[0]?.c.runsOn) out.push({ kind: "made", key: run[0]!.m.id, cards: run.map((r) => r.c) });
     else run.forEach((r) => out.push({ kind: "message", m: r.m }));
     run = [];
   };
   for (const m of items) {
     const c = madeCard(m);
-    if (c && run.length && keyOf(run[0]!.c.identifier) !== keyOf(c.identifier)) flush();
+    if (c && run.length && (keyOf(run[0]!.c.identifier) !== keyOf(c.identifier) || !samePick(run[0]!.c, c))) flush();
     if (c) { run.push({ m, c }); continue; }
     flush();
     out.push({ kind: "message", m });
@@ -64,6 +85,8 @@ export function foldCardsMade(items: readonly ChatMessage[]): AnswerPart[] {
   return out;
 }
 
+/** HT-23: "SITE-51 made in website": one card made with a pick. */
+export const madeOne = (identifier: string, project: string) => `${identifier} made in ${project}`;
 /** "24 cards made in shop-web". */
 export const madeTitle = (n: number, project: string) => `${n} ${n === 1 ? "card" : "cards"} made in ${project}`;
 /** "Show all 24". */

@@ -175,7 +175,8 @@ fn waiting_items(cx: &Cx) -> Result<Vec<Value>, String> {
 pub(crate) fn waiting(cx: &Cx) -> Result<Value, String> {
     let items: Vec<Value> = tasks::needs_you(cx.db(), &cx.st.you_id).map_err(err)?.iter().map(|t| json!({
         "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name,
-        "why": if t.hold.is_some() && !t.with_lead { "on hold" } else { "waiting for your review" },
+        // HT-86: a card in Review on a conflict's hold waits for review: its Coordinator sends it back to QA
+        "why": if t.hold.is_some() && !t.with_lead && !t.held_for_conflict() { "on hold" } else { "waiting for your review" },
         "hold": t.hold, "reason": t.hold_reason, "assignee": t.assignee_name,
     })).collect();
     Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?}))

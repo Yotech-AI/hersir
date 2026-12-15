@@ -31,6 +31,13 @@ pub struct PullRequest {
     /// the last rebased commit (GA-106 saves the card's range with it).
     #[serde(default)]
     pub merge_commit: Option<Commit>,
+    /// HT-86: MERGEABLE, CONFLICTING or UNKNOWN (GitHub is still working it out), as gh's list gives it (`FIELDS`); "" when
+    /// not said (Bitbucket).
+    #[serde(default)]
+    pub mergeable: String,
+    /// HT-86: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, DRAFT, HAS_HOOKS or UNKNOWN; "" when not said (Bitbucket).
+    #[serde(default)]
+    pub merge_state_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -49,6 +56,13 @@ impl PullRequest {
         }
     }
 
+    /// HT-86: whether it has conflicts with its base, as `PullDetails::conflicts` says it: true when `mergeable` is
+    /// CONFLICTING or `mergeStateStatus` is DIRTY, false when GitHub says MERGEABLE; None while GitHub is still working it
+    /// out (UNKNOWN), when it wasn't said (Bitbucket), or once it is merged or closed.
+    pub fn conflicts(&self) -> Option<bool> {
+        conflicts_of(self.state(), &self.mergeable, &self.merge_state_status)
+    }
+
     /// Whether commit `sha` is in it (its latest commit or an earlier one). A short hash counts when `sha` starts with
     /// it (7 characters or more): Bitbucket gives a pull request's latest commit that way.
     pub fn contains(&self, sha: &str) -> bool {
@@ -59,7 +73,9 @@ impl PullRequest {
 
 /// The fields Gizai asks gh for: no connections (like `commits`) in them, so a list of up to 100 pull requests costs
 /// one point of GitHub's API limit (5,000 an hour, shared with every gh on this computer).
-pub const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+/// HT-86: with `mergeable` and `mergeStateStatus` (plain fields, no connection), so the PR check sees a pull request that
+/// conflicts with its base in the same call (`PullRequest::conflicts`).
+pub const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 /// How many pull requests one look at a repository takes: its newest, in any state.
 pub const REPO_LIMIT: u32 = 100;
 const LIMIT: Duration = Duration::from_secs(60);
@@ -111,21 +127,28 @@ impl PullDetails {
     /// false when GitHub says MERGEABLE; None while GitHub is still working it out (UNKNOWN), when gh didn't say, or once
     /// it is merged or closed.
     pub fn conflicts(&self) -> Option<bool> {
-        if matches!(self.state(), "merged" | "closed") {
-            None
-        } else if self.mergeable == "CONFLICTING" || self.merge_state_status == "DIRTY" {
-            Some(true)
-        } else if self.mergeable == "MERGEABLE" {
-            Some(false)
-        } else {
-            None
-        }
+        conflicts_of(self.state(), &self.mergeable, &self.merge_state_status)
     }
 
     /// Hersir's name for its state: open, draft, merged or closed.
     pub fn state(&self) -> &'static str {
         PullRequest { number: self.number, url: String::new(), state: self.state.clone(), is_draft: self.is_draft, head_ref_name: String::new(),
-                      head_ref_oid: String::new(), commits: vec![], merge_commit: None }.state()
+                      head_ref_oid: String::new(), commits: vec![], merge_commit: None, mergeable: String::new(),
+                      merge_state_status: String::new() }.state()
+    }
+}
+
+/// Whether a pull request in `state` (Hersir's name for it) has conflicts with its base, from GitHub's `mergeable` and
+/// `mergeStateStatus` (`PullDetails::conflicts`, `PullRequest::conflicts`).
+fn conflicts_of(state: &str, mergeable: &str, merge_state_status: &str) -> Option<bool> {
+    if matches!(state, "merged" | "closed") {
+        None
+    } else if mergeable == "CONFLICTING" || merge_state_status == "DIRTY" {
+        Some(true)
+    } else if mergeable == "MERGEABLE" {
+        Some(false)
+    } else {
+        None
     }
 }
 
