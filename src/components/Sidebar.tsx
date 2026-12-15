@@ -21,6 +21,7 @@
 // HT-79: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
 // rest (lib/sidebar's projectRows), with HT-74's dot at the row's right end (orange or green); the project's own colour dot
 // stays on the left.
+// HT-91: the foot's Memory row says how many characters the Chief's notes use, like "3,114" (memory_size).
 import {
   Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
   MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
@@ -33,7 +34,7 @@ import type { Host } from "../types";
 import { HostChip } from "./HostChip";
 import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
-import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, onEditorUpdated } from "../api";
+import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memorySize, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
 import type { EditorFolder, FolderGit, FolderMain, Task, TerminalSession } from "../types";
 import { useData } from "../lib/useData";
@@ -165,13 +166,18 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
 
 /** The foot's rows (HT-41, Figma frame 20; HT-67): Usage, Memory, Users and Settings. Usage, Users and Settings open the
  *  Settings window at that page over the page you were on (GA-389); Settings' tooltip has its shortcut. Memory isn't a
- *  Settings page: it opens the Memory page with every note in the window itself, and is marked on any Memory page. */
+ *  Settings page: it opens the Memory page with every note in the window itself, and is marked on any Memory page. HT-91:
+ *  Memory's row has the characters the Chief's notes use at its right end, and their limit in its tooltip. */
 function SideFootRows({ route }: { route: Route }) {
   const is = (page: Route["page"]) => route.page === page;
+  const size = useData(() => memorySize()).data;
+  const used = size ? size.chars.toLocaleString("en-US") : null;
   return (
     <div className="side-foot-rows">
       <Item to={{ page: "usage" }} icon={ChartColumn} label="Usage" active={is("usage")} />
-      <Item to={{ page: "memory" }} icon={Brain} label="Memory" active={is("memory")} />
+      <Item to={{ page: "memory" }} icon={Brain} label="Memory" active={is("memory")}
+        meta={used !== null ? <span className="side-count">{used}</span> : undefined}
+        title={size ? `Memory: ${used} of ${size.limit.toLocaleString("en-US")} characters` : undefined} />
       <Item to={{ page: "users" }} icon={Users} label="Users" active={is("users")} />
       <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} title={`Settings (${settingsKeyLabel()})`} />
     </div>
