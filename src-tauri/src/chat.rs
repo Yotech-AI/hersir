@@ -1632,6 +1632,10 @@ struct Told {
     agents_md: Option<String>,
 }
 
+/// HT-89: what a Coordinator's session that still had Memory (HT-44 to HT-88) hears once in its next turn: it has none now.
+pub const COORDINATOR_MEMORY_GONE: &str = "[Hersir: Memory is the Chief's now, so you have none: what the agents need goes in the repository's \
+AGENTS.md through a card, decisions in record_decision.]";
+
 /// HT-11: the fingerprint of a Memory block (`chat::SessionState::told_memory`): its SHA-256, in hex; empty for no block.
 fn fingerprint(text: &str) -> String {
     use sha2::Digest;
@@ -1655,7 +1659,8 @@ fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, agents: Opt
             let lead = if fresh { "your Memory, as it is now" } else { "your Memory changed since you last had it; this is it now, in place of what you had" };
             out.push(format!("[Hersir: {lead}:]\n\n{memory}"));
         } else if !fresh && state.told_memory.as_deref().is_some_and(|m| !m.is_empty()) {
-            out.push("[Hersir: your Memory is empty now, or turned off.]".to_string());
+            // HT-89: a Coordinator (it has `agents_md`) whose session still had Memory hears once why it has none now
+            out.push(if told.agents_md.is_some() { COORDINATOR_MEMORY_GONE } else { "[Hersir: your Memory is empty now, or turned off.]" }.to_string());
         }
     }
     if let Some(told_md) = told.agents_md.as_deref()
