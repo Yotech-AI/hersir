@@ -138,7 +138,6 @@ struct Agent {
     name: String,
     status: String,
     max_runs: i64,
-    over_budget: Option<String>,
     /// Its card runs at work now.
     busy: i64,
     /// When its last card run ended (a slot freed up).
@@ -168,24 +167,13 @@ struct Card {
     waits_for_your_ok: bool,
 }
 
-fn usd(micros: i64) -> String {
-    format!("${:.2}", micros as f64 / 1e6)
-}
-
 /// Everything on the board that needs attention now, answered cards first, then held, stopped and waiting ones.
 pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
-    let month = runs::month_start_ms(cx.now);
+    // HT-49: a monthly budget as saved no longer counts
     let mut agents: HashMap<String, Agent> = HashMap::new();
     for (_, m) in team::all_agents(db)? {
-        let over_budget = match m.budget_usd_micros {
-            Some(b) => {
-                let spent = runs::agent_spend_since(db, &m.actor_id, month)?;
-                (spent >= b).then(|| format!("{} has used its monthly budget ({} of {})", m.name, usd(spent), usd(b)))
-            }
-            None => None,
-        };
         agents.insert(m.actor_id.clone(), Agent {
-            name: m.name, status: m.status, max_runs: m.max_runs.max(1), over_budget, busy: 0, free_since: 0,
+            name: m.name, status: m.status, max_runs: m.max_runs.max(1), busy: 0, free_since: 0,
         });
     }
     db.read(|c| {
@@ -373,8 +361,6 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
                     Some(("agents_paused", "Agents are paused in Settings".to_string()))
                 } else if a.status != "active" {
                     Some(("paused", format!("{} is paused", a.name)))
-                } else if let Some(b) = &a.over_budget {
-                    Some(("budget", b.clone()))
                 } else if let Some(why) = cx.pull_paused.get(id) {
                     Some(("pull_paused", format!("{} stopped taking cards: {why}", a.name)))
                 } else {

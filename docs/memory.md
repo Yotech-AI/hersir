@@ -59,9 +59,10 @@ moves useful notes from an agent's folder into a shared one (`memory_move`).
 ### Agents that share a folder (GA-96)
 
 Agents that take turns on the work, like Backend Agent and Backend Agent 2 on two Claude Code accounts, can share one
-folder, so what one learns reaches the other. An agent's **Shares memory with** (agent form → Memory, under Use memory;
-`agent_configs.shares_memory_with`) is *Its own folder* (the default) or another agent, never the Chief (the agent
-with the lead role or Chat). The agents that share one folder are a group, and the agent whose folder it is, the group's
+folder, so what one learns reaches the other. The folder an agent shares (`agent_configs.shares_memory_with`) is its own
+(the default) or another agent's, never the Chief's (the agent with the lead role or Chat). HT-49: the agent form and the
+Chief's create_agent and update_agent no longer set it; sharing saved before stays as it is, and a new agent gets its own
+folder. The agents that share one folder are a group, and the agent whose folder it is, the group's
 owner, keeps *Its own folder*:
 
 - **One folder per group:** the agents in a group use the owner's folder, `Agents/<owner name>/`, as their own: they read
@@ -253,8 +254,7 @@ When a task agent ends its run with `needs_decision`, the Chief looks at the que
 (`gizai_core::questions`, the app's `ask_lead`):
 
 1. **Who gets it.** The Chief takes it when the step is on (Settings → Runs → Ask the Chief first, on by default),
-   agents aren't paused in Settings, the Chief (the agent with Chat on) is active, runs on a Claude Code CLI and is
-   under its monthly budget, the asking agent isn't the Chief and its CLI can continue a session, and the limits allow
+   agents aren't paused in Settings, the Chief (the agent with Chat on) is active, runs on a Claude Code CLI, the asking agent isn't the Chief and its CLI can continue a session, and the limits allow
    it: one try per question, two per card, and the question right after the Chief's answer goes to you (no loops; the
    board check leaves such a question to you as well, and the Runs tab says which limit sent it). Otherwise, and for a
    `run_for_me` request, a gate's hold (QA bounces, an answer the role can't give) or a failed push,
@@ -326,12 +326,9 @@ nor writes its memory folder, whatever its settings say. Codex and Gemini keep n
 
 ## Switches
 
-- **Use memory** in an agent's form (on by default): off, its runs get no Memory section and its `learned` lines are not
-  kept (for the Chief: no notes in chat and board checks either).
-- **Shares memory with** in an agent's form, under Use memory (*Its own folder* by default): the agent whose folder it
-  shares, never the Chief (see Agents that share a folder). For the Chief it is off: it keeps its own notes in
-  `Chief/`.
-- **Settings → Runs → Use memory** (on by default): off for every agent. The Chief's memory tools still work.
+- **Settings → Runs → Use memory** (on by default): off for every agent: runs get no Memory section and their `learned`
+  lines are not kept (for the Chief: no notes in chat and board checks either). The Chief's memory tools still work.
+  HT-49: agents have no Use memory of their own any more; one saved off before is no longer read.
 - **Settings → Runs → Ask the Chief first** (on by default): off, an agent's question comes to you in the chat at once.
 
 ## The Memory page

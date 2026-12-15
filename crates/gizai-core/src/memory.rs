@@ -2409,10 +2409,10 @@ pub fn set_enabled(db: &Db, on: bool) -> Result<()> {
     crate::settings::set(db, "memory_on", &on)
 }
 
-/// Whether agent `agent_id` uses memory (its own *Use memory* switch, and the app-wide one).
-pub fn agent_uses(db: &Db, agent_id: &str) -> bool {
-    enabled(db) && db.read(|c| Ok(c.query_row("SELECT COALESCE(use_memory, 1) FROM agent_configs WHERE actor_id = ?1", [agent_id], |r| r.get::<_, i64>(0))
-        .optional()?.unwrap_or(1) != 0)).unwrap_or(true)
+/// Whether agent `agent_id` uses memory. HT-49: Settings → Runs decides for every agent; an agent's own *Use memory* as
+/// saved is left unread.
+pub fn agent_uses(db: &Db, _agent_id: &str) -> bool {
+    enabled(db)
 }
 
 /// Turns an agent's *Use memory* switch on or off (agent form).

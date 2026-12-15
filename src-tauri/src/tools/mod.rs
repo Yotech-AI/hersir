@@ -490,6 +490,8 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     // once, so they don't wait for the user's Approve after a tool from outside Hersir either.
     if matches!(name, "create_agent" | "update_agent") {
         write::no_tool_rules(&a)?;
+        // HT-49: nor with a setting agents no longer have
+        write::no_gone_fields(name, &a)?;
     }
     let cx = Cx { st, actor, thread, check, from, approved, desktop };
     // GA-351: from the Chief's turn that answers Claude Desktop, attach_file of a file outside the Chief's copies of the code
@@ -688,15 +690,6 @@ impl Args {
             _ => Err(format!("\"{k}\" must be a whole number")),
         }
     }
-    pub fn num(&self, k: &str) -> Result<Option<f64>, String> {
-        match self.0.get(k) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::Number(n)) => Ok(n.as_f64()),
-            Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
-            Some(Value::String(s)) => s.trim().replace(',', ".").parse().map(Some).map_err(|_| format!("\"{k}\" must be a number")),
-            _ => Err(format!("\"{k}\" must be a number")),
-        }
-    }
     pub fn flag(&self, k: &str) -> Option<bool> {
         match self.0.get(k)? {
             Value::Bool(b) => Some(*b),
@@ -778,17 +771,20 @@ const CLIENT_FIELDS: [(&str, &str, &str); 14] = [
 
 /// HT-21: no permission_mode and no allowed_tools: Hersir has no tool rules of its own, and create_agent and update_agent
 /// refuse them (`write::no_tool_rules`).
-const AGENT_FIELDS: [(&str, &str, &str); 9] = [
-    ("board_check_minutes", "integer", "Only for the agent with Chat on (the Chief): check the board every this many minutes (5–1440); 0 = off"),
+/// HT-49: no monthly_budget_usd and no shares_memory_with either (`write::no_gone_fields`); board_check_minutes only on
+/// update_agent (`HEARTBEAT`).
+const AGENT_FIELDS: [(&str, &str, &str); 6] = [
     ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, Gemini, a second account, …), or Default: the account, model and effort of Settings → Defaults (its project's own line, else the agents' line). Omit: Default for a new agent without a model or effort, unchanged on update"),
     ("model", "string", "On Claude Code, a model it offers: an alias (default, opus, sonnet, haiku, fable) or its full id (claude-opus-5-5). On Codex or Gemini, that CLI's model name. Empty = the CLI's default"),
     ("effort", "string", "How hard the model thinks. Claude Code: low, medium, high, xhigh or max. Codex: minimal, low, medium, high or xhigh. Gemini takes none. Empty = the CLI's default; higher costs more"),
     ("instructions_md", "string", "Instructions sent with every run (Markdown). Omit on create to use the role's template; it must end by asking for the HERSIR_RESULT line"),
     ("cards_at_once", "integer", "How many cards it works on at the same time, each in its own git worktree (1–10, default 1)"),
-    ("monthly_budget_usd", "number", "Monthly spending cap in dollars; empty = no cap"),
     ("title", "string", "Job title shown on the team page"),
-    ("shares_memory_with", "string", "Memory: the agent whose memory folder it shares, by name, like Backend Agent for Backend Agent 2 (their runs get that folder's notes and their learned lines go there). An agent that shares a folder itself stands for that folder's owner; never the Chief. \"none\" = its own folder. Joining moves its notes into that folder; leaving gives it a fresh Notes. Omit: its own folder for a new agent, unchanged on update"),
 ];
+
+/// HT-49: the Chief's heartbeat, which only update_agent sets, on the Chief only (HT-72).
+const HEARTBEAT: (&str, &str, &str) = ("board_check_minutes", "integer",
+    "Only the Chief: its heartbeat, a look across all boards for anything stuck every this many minutes (5–1440); 0 = off");
 
 fn with<const N: usize>(head: &[(&'static str, &'static str, &'static str)], rest: [(&'static str, &'static str, &'static str); N]) -> Vec<(&'static str, &'static str, &'static str)> {
     head.iter().copied().chain(rest).collect()
@@ -892,8 +888,8 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("create_agent", "Adds an agent to a team, on Claude Code unless runs_on names another coding CLI. It starts from the role's instructions unless instructions_md is given. Hersir has no tool rules of its own: what an agent may run is set in the user's CLI, never here.",
              &with(&[("name", "string", "Agent name, like Frontend Agent"), ("role", "string", "Role key: lead, frontend, backend, design, qa, devops or your own"), TEAM], AGENT_FIELDS),
              &["name", "role"]),
-        tool("update_agent", "Changes an agent's settings. Only the fields given change. Hersir has no tool rules of its own (no permission mode, no allowed commands): the user sets them in their CLI. An agent's folders (what its file tools may read or change) are set only by the user, in the agent form. Its web search, fetching pages, the browser and its CLI's built-in tools (slash commands and skills among them) can't be changed from chat, and Hersir keeps no MCP servers: they are the user's own CLI's.",
-             &with(&[AGENT, ("name", "string", "New name"), ("role", "string", "Role key")], AGENT_FIELDS), &["agent"]),
+        tool("update_agent", "Changes an agent's settings. Only the fields given change. Hersir has no tool rules of its own (no permission mode, no allowed commands): the user sets them in their CLI. Agents have no folders, monthly budget, Use memory or shared memory folder of Hersir's own any more. Its web search, fetching pages, the browser and its CLI's built-in tools (slash commands and skills among them) can't be changed from chat, and Hersir keeps no MCP servers: they are the user's own CLI's.",
+             &with(&[AGENT, ("name", "string", "New name"), ("role", "string", "Role key"), HEARTBEAT], AGENT_FIELDS), &["agent"]),
         tool("set_agent_status", "Pauses an agent (no new cards; its running cards finish) or makes it active again.", &[AGENT, ("status", "enum:active|paused", "active or paused")], &["agent", "status"]),
         tool("add_column", "Adds a column to a team's board, right after another one, and optionally sets it up. Backlog, review, done and cancelled columns take no agents; an Auto column needs a next column.",
              &[TEAM, ("name", "string", "Column name, unique in the team"), ("after", "string", "The column it goes after, like Review"),
