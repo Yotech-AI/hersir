@@ -243,6 +243,9 @@
 #     board in each foot. In dark and in light the block's colours follow the theme, and a still of the screen in each goes to
 #     .devdata/uitest-shots (board-summary-dark.png, board-summary-light.png). A row opens its card beside the chat, and Open
 #     on the board the Board tab.
+# 30. the Chief chat's text box keeps its draft (HT-85), against prep_chats' data, in two starts on the same WebKit storage:
+#     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
+#     restart the text is back; emptying the box takes its draft away.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -428,6 +431,9 @@ fresh
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-a scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-b scripts/smoke-cage.sh || fail=1
+# HT-85: the Chief chat's text box keeps its draft, on the same data; b is a restart on the same WebKit storage
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=draft-a scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=draft-b scripts/smoke-cage.sh || fail=1
 fresh
 # HT-73: the summary of the boards in the quiet main chat, with prep_board_summary's Chief and summary; stills in dark and light
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_board_summary -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
