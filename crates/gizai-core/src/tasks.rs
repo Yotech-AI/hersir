@@ -415,6 +415,13 @@ pub fn create_held(db: &Db, actor: &str, input: TaskInput, hold: Option<(&str, &
 /// takes it before it waits for them. Refused as `builds_on::set_in` says (more than 20 cards, a card of another
 /// organisation), and then no card is made. `hold` may name its kind (GA-261).
 pub fn create_with(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>, builds_on: &[String]) -> Result<String> {
+    create_picked(db, actor, input, hold, builds_on, None)
+}
+
+/// HT-23: `create_with`, and the card gets the pick `runs_on` (`runs_on::set_card`) in the same write, so no run starts on it
+/// without it: a card made from a request on another model. A pick its CLI or effort can't take refuses the card.
+pub fn create_picked(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>, builds_on: &[String],
+                     runs_on: Option<crate::runs_on::RunsOn>) -> Result<String> {
     let title = check_title(&input.title)?;
     db.write(Some(actor), |w| {
         let c = w.conn();
@@ -456,6 +463,9 @@ pub fn create_with(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>
         }
         if let Some(h) = hold {
             crate::workflow::set_hold_as(w, &id, h.hold, h.reason, h.kind)?;
+        }
+        if let Some(line) = runs_on {
+            crate::runs_on::stamp_in(w, &id, &identifier, line)?;
         }
         Ok(id)
     })

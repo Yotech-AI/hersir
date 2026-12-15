@@ -30,6 +30,10 @@ fn task_done(cx: &Cx, id: &str, what: &str, held_after: Option<&str>) -> Result<
     if !t.waits_for.is_empty() {
         task["waits_for"] = json!(t.waits_for);
     }
+    // HT-23: the card's own pick (a request on another model): the chat's line under the answer ends with it
+    if let Ok(Some(line)) = gizai_core::runs_on::card(cx.db(), &t.id) {
+        task["runs_on"] = json!(line);
+    }
     let mut v = json!({"ok": true, "done": what, "task": task, "link": link("task", &t.id, &format!("{} {}", t.identifier, short(&t.title, 60)))});
     // GA-312: the Chat page lists the card under the answer with an OK, so the user needn't open it; `hold_at`, when this
     // call put it on that hold, so it shows there only while the card is on this hold, not on one another chat put on later.
@@ -487,11 +491,13 @@ pub(crate) async fn create_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> 
         _ => None,
     };
     let reason = held_after.as_deref().map(waiting_for_ok);
-    let id = tasks::create_with(cx.db(), cx.actor, TaskInput {
+    // HT-23: the pick sent with the request this answer reads, for this project: every run of the card uses it
+    let pick = cx.turn_pick(&p.id);
+    let id = tasks::create_picked(cx.db(), cx.actor, TaskInput {
         project_id: p.id.clone(), title, description_md: a.opt("description_md").unwrap_or_default(), acceptance_md: a.opt("acceptance_md"),
         state_id: column.map(|c| c.id), priority: a.int("priority")?.unwrap_or(0), assignee_id, label_ids,
         testing: Some(a.flag("testing").unwrap_or(true)),
-    }, reason.as_deref().map(waiting_hold), &builds_on).map_err(err)?;
+    }, reason.as_deref().map(waiting_hold), &builds_on, pick).map_err(err)?;
     task_done(cx, &id, "created", held_after.as_deref())
 }
 

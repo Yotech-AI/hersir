@@ -248,5 +248,14 @@ pub async fn send_yours(st: &AppState, project_id: &str, text: &str) -> Result<S
 /// HT-71: `send_yours` with the files added in the Coordinator's text box (paths, checked as the main chat's are,
 /// `check_files`): they go to the Coordinator with the message. With files the text may be empty.
 pub async fn send_yours_with(st: &AppState, project_id: &str, text: &str, files: Vec<String>) -> Result<String, String> {
-    Ok(send_with_files(st, project_id, text, &st.you_id, None, files).await?.thread_id)
+    send_yours_picked(st, project_id, text, files, vec![]).await
+}
+
+/// HT-23: `send_yours_with` with the picks of the text box's pills (`runs_on::Pick`), checked first and kept in the message's
+/// meta (`runs_on::PICKS`): the Coordinator's turn on it makes such a project's cards with that pick.
+pub async fn send_yours_picked(st: &AppState, project_id: &str, text: &str, files: Vec<String>, picks: Vec<gizai_core::runs_on::Pick>)
+    -> Result<String, String> {
+    let picks = gizai_core::runs_on::check_picks(&st.db, picks).map_err(|e| e.to_string())?;
+    let meta = gizai_core::runs_on::with_picks(None, &picks);
+    Ok(send_with_files(st, project_id, text, &st.you_id, meta.as_ref(), files).await?.thread_id)
 }

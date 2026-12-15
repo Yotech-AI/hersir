@@ -5,12 +5,16 @@
 // (`takesAsked`), the words (`words`). What only a chat thread has (Stop, the queue's place) is behind props too, so a
 // box with no thread on screen (HT-78: the board's, under the board and the list) can use it: without `onStop` there is no
 // Stop. The board's box loads this module with import(): it holds the Markdown editor, which stays out of the start.
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+// HT-23: with `picks`, a pill per project named with @ after + (ProjectPills): a pick there goes with the message only.
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
 import { addPaths, isUpload } from "../../lib/files";
 import { clearDraft, onDraftCleared, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
 import { clearTyped, peekTyped } from "../../lib/askChief";
+import { namedProjects, picksToSend, type Picks } from "../../lib/projectPicks";
+import type { RunsOn, RunsOnPick } from "../../types";
+import { ProjectPills } from "./ProjectPills";
 import type { Pending } from "../../lib/usePending";
 import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
 import { PendingFileList, pickFiles } from "../FileDrop";
@@ -24,7 +28,11 @@ export type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 
 /** What the thread asks of the composer: it reads the text and the files to send, puts a suggestion in, adds files dropped
  *  on the Chat page, and empties it (and its draft) once sent. */
-export type ComposerText = { text: () => string; files: () => string[]; set: (text: string) => void; add: (paths: string[]) => Promise<string[]>; clear: () => void };
+export type ComposerText = {
+  text: () => string; files: () => string[]; set: (text: string) => void; add: (paths: string[]) => Promise<string[]>; clear: () => void;
+  /** HT-23: the pills' picks for the projects the text still names, to send with it. */
+  picks: () => RunsOnPick[];
+};
 
 /** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
  *  while it answers. */
@@ -72,11 +80,13 @@ export { useFileCheck } from "../../lib/fileCheck";
  *  copied or uploaded again. A draft kept from before a restart has its files checked again first: one that is gone is
  *  dropped, and the banner says which. A `remote:` path (another computer's workspace) is kept as it is. */
 export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker, coordinators,
-  takesAsked = false, autoFocus = true }: {
+  takesAsked = false, autoFocus = true, picks: withPicks = false }: {
   box: React.Ref<ComposerText>; draftKey: string; words: ComposerWords; onCheck: (paths: string[]) => Promise<string[]>;
   onNote: (note: string) => void;
   onSend: (text?: string) => void; onStop?: () => void; working: boolean; disabled: boolean; busy: boolean; pending?: ChatButtons;
   editor: React.MutableRefObject<EditorHandle | null>; picker?: ReactNode; coordinators?: ReactNode; takesAsked?: boolean; autoFocus?: boolean;
+  /** HT-23: a pill per project named with @, whose pick goes with the message (`box.picks`). */
+  picks?: boolean;
 }) {
   // HT-14: Ask the Chief for a card (lib/askChief.ts) opens the chat with `@<project> ` typed, the cursor after it
   const [asked] = useState(() => (takesAsked ? peekTyped() : null));
@@ -94,6 +104,17 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   valueRef.current = value;
   const filesRef = useRef(files);
   filesRef.current = files;
+  // HT-23: the pills' picks, by project key, until the message is sent (the box emptied): the next message has none
+  const [picked, setPicked] = useState<Picks>({});
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  const named = useMemo(() => (withPicks ? namedProjects(value) : []), [withPicks, value]);
+  const pickFor = useCallback((key: string, line: RunsOn | null) => setPicked((p) => {
+    const next = { ...p };
+    if (line) next[key] = line;
+    else delete next[key];
+    return next;
+  }), []);
   // HT-85: the draft as the box holds it now, saved for `draftKey`
   const now = useRef({ key: draftKey, value, files, pasted });
   now.current = { key: draftKey, value, files, pasted };
@@ -139,11 +160,12 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   useImperativeHandle(box, () => ({
     text: () => valueRef.current, files: () => filesRef.current, set: setValue, add,
     clear: () => clearDraft(draftKey),
+    picks: () => picksToSend(valueRef.current, pickedRef.current),
   }));
   // The draft of this key cleared (a send that worked, also one sent before this box was drawn again): the box empties.
   // It may go before it draws again (a new chat's first message opens that chat): what it saves then is empty.
   useEffect(() => onDraftCleared(draftKey, () => {
-    setValue(""); setFiles([]); setPasted([]); editor.current?.clear();
+    setValue(""); setFiles([]); setPasted([]); setPicked({}); editor.current?.clear();
     now.current = { key: draftKey, value: "", files: [], pasted: [] };
   }), [draftKey, editor]);
   // GA-398: the web app on a phone. Opening a chat there doesn't put the keyboard up.
@@ -224,6 +246,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
               </>
             )}
           </Popover>
+          {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
           {coordinators}
           {picker}
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}

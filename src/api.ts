@@ -570,9 +570,12 @@ export const search = (query: string, scope: T.SearchScope = "all", projectId?: 
  *  picked. An earlier chat is refused: "This is an earlier chat. Write in the chat with the Chief." `files`: paths of files
  *  added to the message, which go with it (the text may be empty then); one that can't be read fails the send.
  *  `answersItem` (HT-7): the id of what the Chief asked there (`waitingItems`) that this message answers. The Chief is told
- *  which item and cards it answers, and the item no longer waits; one with an answer is refused: "You answered this already." */
-export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = [], answersItem?: string) =>
-  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
+ *  which item and cards it answers, and the item no longer waits; one with an answer is refused: "You answered this already."
+ *  `picks` (HT-23): the text box's pills changed for projects named with @: the cards the answer makes for such a project
+ *  (also those its Coordinator makes from the Chief's hand-over in that turn) run on that line, and no later ones. A pick
+ *  its CLI or effort can't take is refused before anything is stored. */
+export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = [], answersItem?: string, picks: T.RunsOnPick[] = []) =>
+  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}), ...(picks.length ? { picks } : {}) });
 /** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
 export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
 /** HT-81: one ask, waiting or not, by its id (the message's: ask_you's `item.id`, also in the result of a Coordinator's ask_you
@@ -594,9 +597,10 @@ export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 export const coordinators = () => invoke<T.CoordinatorState[]>("coordinators");
 /** HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
  *  stays in its own thread. Returns that thread's id; refused for an archived project or a Coordinator that can't answer now.
- *  HT-71: `files` (paths, as `sendChat` takes them, checked by `checkFiles`) go to the Coordinator with the message. */
-export const messageCoordinator = (projectId: string, text: string, files?: string[]): Promise<string> =>
-  invoke<string>("message_coordinator", { projectId, text, files: files ?? [] });
+ *  HT-71: `files` (paths, as `sendChat` takes them, checked by `checkFiles`) go to the Coordinator with the message.
+ *  HT-23: `picks`, as `sendChat` takes them. */
+export const messageCoordinator = (projectId: string, text: string, files?: string[], picks: T.RunsOnPick[] = []): Promise<string> =>
+  invoke<string>("message_coordinator", { projectId, text, files: files ?? [], ...(picks.length ? { picks } : {}) });
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may
  *  merge switch; refused with the reason (failing checks, conflicts, QA not on its latest commit). */
 export const mergeCard = (cardId: string) => invoke<Record<string, unknown>>("merge_card", { cardId });

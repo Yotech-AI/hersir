@@ -5,6 +5,8 @@
 //   "after WEB-52" when it builds on cards, its column now as a chip), and its foot (Show all 24, "3 run at once", Open on the
 //   board). Up to three cards are one line: "2 cards made in shop-api · API-41, API-42". The cards are asked again after each
 //   change to a card, so a column follows the card.
+// - HT-23: cards made with a pick (a request on another model) end the line, or the block's quieter head, with it: "SITE-51
+//   made in website · Pricing page with three plans · Opus 5.5 · High, this card only" for one card.
 // - PullRows: a row per pull request of the cards an answer links, at most five, then "and N more": its title and number,
 //   under it the card, "branch → base", its checks or QA's verdict, the lines and files (HT-40, Figma frame 01), at the right
 //   its state as a chip and an arrow. The row opens the card beside the chat; its number opens the pull request.
@@ -13,8 +15,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Check, CircleCheck, CircleX, Columns3, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListChecks, LoaderCircle } from "lucide-react";
 import { getAgent, getSettings, getTask, onRowsChanged, pullRequestsFor } from "../../api";
 import {
-  afterCards, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
+  afterCards, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeOne, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
 } from "../../lib/chatBlocks";
+import { CLAUDE_CODE } from "../../lib/clis";
+import { useModels } from "../../lib/modelList";
+import { pickNote } from "../../lib/projectPicks";
 import { andMore } from "../../lib/chatOpen";
 import { openBoardTab, openCardTab } from "../../lib/chatSide";
 import { pullBadge } from "../../lib/pulls";
@@ -90,24 +95,52 @@ function projectName(cards: readonly MadeCard[], now: ReadonlyMap<string, Task>)
   return cards[0]?.project ?? keyOf(cards[0]?.identifier ?? "");
 }
 
-/** Two or three cards made: one line, its ids each opening the card beside the chat. */
+/** HT-23: "Opus 5.5 · High, this card only" for cards made with a pick (all of them have the same one); null without. */
+function usePickNote(cards: readonly MadeCard[]): string | null {
+  const line = cards[0]?.runsOn;
+  // the model's name as Claude Code's list has it today (every Claude Code account takes the same models); another CLI's
+  // model by its own name
+  const models = useModels(CLAUDE_CODE, !!line);
+  return line ? pickNote(line, models, cards.length) : null;
+}
+
+/** Two or three cards made: one line, its ids each opening the card beside the chat. HT-23: one card made with a pick too:
+ *  its id, then its title, then the pick. */
 function CardsMadeLine({ cards }: { cards: readonly MadeCard[] }) {
   const ids = useMemo(() => cards.map((c) => c.id), [cards]);
-  const project = projectName(cards, useCardsNow(ids));
+  const now = useCardsNow(ids);
+  const project = projectName(cards, now);
+  const pick = usePickNote(cards);
+  const one = cards.length === 1 ? cards[0]! : null;
+  const idButton = (c: MadeCard) => (
+    <button type="button" className="made-id" title={c.title ? `${c.identifier} ${c.title}` : c.identifier} onClick={() => openCardTab(c.identifier)}>{c.identifier}</button>
+  );
   return (
     <div className="tool-card ok made-line">
       <div className="tc-row">
         <span className="tc-state" aria-hidden><Check className="icon sm" /></span>
-        <span className="tc-verb">{madeTitle(cards.length, project)}</span>
-        <span className="made-sep" aria-hidden>·</span>
-        <span className="made-ids">
-          {cards.map((c, i) => (
-            <span key={c.id}>
-              <button type="button" className="made-id" title={c.title ? `${c.identifier} ${c.title}` : c.identifier} onClick={() => openCardTab(c.identifier)}>{c.identifier}</button>
-              {i < cards.length - 1 && ", "}
-            </span>
-          ))}
-        </span>
+        {one ? <>
+          <span className="tc-verb">{idButton(one)}{madeOne(one.identifier, project).slice(one.identifier.length)}</span>
+          {(now.get(one.id)?.title ?? one.title) && <>
+            <span className="made-sep" aria-hidden>·</span>
+            <span className="made-ids">{now.get(one.id)?.title ?? one.title}</span>
+          </>}
+        </> : <>
+          <span className="tc-verb">{madeTitle(cards.length, project)}</span>
+          <span className="made-sep" aria-hidden>·</span>
+          <span className="made-ids">
+            {cards.map((c, i) => (
+              <span key={c.id}>
+                {idButton(c)}
+                {i < cards.length - 1 && ", "}
+              </span>
+            ))}
+          </span>
+        </>}
+        {pick && <>
+          <span className="made-sep" aria-hidden>·</span>
+          <span className="made-pick">{pick}</span>
+        </>}
       </div>
     </div>
   );
@@ -129,6 +162,7 @@ function CardsMadeBlock({ cards }: { cards: readonly MadeCard[] }) {
   const names = useAgentNames([...agentOf.values()]);
   const title = madeTitle(cards.length, projectName(cards, now));
   const counts = madeCounts(cards, now, new Set(agentOf.keys()));
+  const pick = usePickNote(cards);
   const shown = all ? cards : cards.slice(0, MADE_SHOWN);
   return (
     <section className="made-block" aria-label={title}>
@@ -136,6 +170,7 @@ function CardsMadeBlock({ cards }: { cards: readonly MadeCard[] }) {
         <ListChecks className="icon sm" aria-hidden />
         <b>{title}</b>
         {counts && <span className="made-counts">{counts}</span>}
+        {pick && <span className="made-counts made-pick">{pick}</span>}
       </div>
       <ol className="made-rows">
         {shown.map((c, i) => {

@@ -166,6 +166,10 @@ struct LiveTurn {
     /// HT-63: your messages written into the answer (or on their way there), by id, until it has ended; then only those its
     /// CLI didn't take in, which go as the next answer, or back in the queue (`next_turn`).
     said: Vec<String>,
+    /// HT-23: the picks of the messages this answer reads (`runs_on::PICKS`), by project id: the cards it makes for such a
+    /// project run on that line (`turn_pick`), and a hand-over to that project's Coordinator carries it. Set as the turn
+    /// starts, joined by those of a message written into it (`save_in_answer`); gone with the turn.
+    picks: HashMap<String, gizai_core::runs_on::RunsOn>,
 }
 
 impl LiveTurn {
@@ -173,7 +177,7 @@ impl LiveTurn {
     fn new() -> LiveTurn {
         let now = ids::now_ms();
         LiveTurn { run_id: String::new(), stop: None, draft: String::new(), tool: None, seq: 0, started_at: now, steps: Steps::new(now),
-                   input: None, said: vec![] }
+                   input: None, said: vec![], picks: HashMap::new() }
     }
 }
 
@@ -816,6 +820,8 @@ fn save_in_answer(st: &AppState, live: &mut HashMap<String, LiveTurn>, thread_id
     Some(match saved {
         Ok(msg) => {
             l.said.push(msg.id.clone());
+            // HT-23: the answer reads it, so its picks hold for the cards it makes from now on
+            l.picks.extend(gizai_core::runs_on::picks_of(msg.meta.as_ref()));
             Ok((msg, input))
         }
         Err(e) => Err(e.to_string()),
@@ -1057,8 +1063,43 @@ pub async fn send_message(st: &AppState, thread_id: Option<String>, text: String
 #[allow(clippy::too_many_arguments)]
 pub async fn send_answer(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
                          answers_item: Option<String>, bin_override: Option<String>) -> Result<Sent, String> {
+    send_picked(st, thread_id, text, cli, files, answers_item, vec![], bin_override).await
+}
+
+/// HT-23: `send_answer` with the picks of the text box's pills for the projects named with @ (`runs_on::Pick`): checked
+/// first (refused, naming the project, before anything is stored), then kept in the message's meta (`runs_on::PICKS`), sent
+/// or queued. The answer to it makes that project's cards with that pick, and a hand-over to its Coordinator carries it.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_picked(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
+                         answers_item: Option<String>, picks: Vec<gizai_core::runs_on::Pick>, bin_override: Option<String>) -> Result<Sent, String> {
+    let picks = gizai_core::runs_on::check_picks(&st.db, picks).map_err(|e| e.to_string())?;
     let meta = answers_item.filter(|i| !i.trim().is_empty()).map(|i| chat::answer_meta(i.trim()));
-    send_marked(st, thread_id, text, cli, files, bin_override, meta).await
+    send_marked(st, thread_id, text, cli, files, bin_override, gizai_core::runs_on::with_picks(meta, &picks)).await
+}
+
+/// HT-23: `text` (a turn's message) with a line that tells the session about the picks of its messages, by project key: the
+/// cards it makes there, and (`chief`, the Chief's turn) those that project's Coordinator makes from its hand-over, run on
+/// that line by themselves.
+fn with_picks_line(st: &AppState, text: String, picks: &HashMap<String, gizai_core::runs_on::RunsOn>, chief: bool) -> String {
+    let mut named: Vec<String> = picks.iter().map(|(id, l)| {
+        let key = gizai_core::projects::get(&st.db, id).map(|p| p.key).unwrap_or_else(|_| id.clone());
+        let line = [Some(l.cli.as_str()), l.model.as_deref(), l.effort.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        format!("{key} on {line}")
+    }).collect();
+    if named.is_empty() {
+        return text;
+    }
+    named.sort();
+    let also = if chief { ", also by its Coordinator from your hand-over," } else { "" };
+    format!("{text}\n\n[Hersir: for this request the user picked what the cards of a project run on: {}. Cards made for it in this \
+             answer{also} run on that by themselves; you don't set it.]", named.join("; "))
+}
+
+/// HT-23: the pick the answer under way in the chat `thread_id` has for the project `project_id`: the line the cards it makes
+/// there run on, and that a hand-over to its Coordinator carries. None: no answer runs there, or its messages picked none
+/// for that project.
+pub(crate) fn turn_pick(st: &AppState, thread_id: &str, project_id: &str) -> Option<gizai_core::runs_on::RunsOn> {
+    st.chat.live.lock().unwrap().get(thread_id)?.picks.get(project_id).cloned()
 }
 
 /// GA-342: Claude Desktop's ask_chief hands its message on here, as the Chat page's Send hands one on (`send_message`): saved
@@ -1697,6 +1738,11 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         && m.meta.as_ref().and_then(|v| v.get("action")).and_then(|v| v.as_str()).is_some_and(|id| !decided.ids.iter().any(|d| d == id));
     // HT-11: this turn's own messages, and the chat's last `TURN_READ` messages for what came before: never the whole chat.
     let own: Vec<ChatMessage> = chat::messages_by_id(&st.db, thread_id, &new.ids).unwrap_or_default();
+    // HT-23: the picks sent with them hold for the cards this turn makes (`turn_pick`), and for no later turn's
+    let picks: HashMap<String, gizai_core::runs_on::RunsOn> = own.iter().flat_map(|m| gizai_core::runs_on::picks_of(m.meta.as_ref())).collect();
+    if let Some(l) = st.chat.live.lock().unwrap().get_mut(thread_id) {
+        l.picks = picks.clone();
+    }
     let recent = chat::recent(&st.db, thread_id, TURN_READ).unwrap_or_default();
     let read_all = recent.len() < TURN_READ;
     // HT-73: a summary of the boards Hersir posted by itself is only for you: no session hears it, nor does a hand-over
@@ -1725,6 +1771,7 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     let file_dirs = if plan.project.is_some() { coordinator_file_dirs(st, &own, &files) } else { vec![] };
     let chief = plan.project.is_none();
     let text = with_files(&new.text, &files_text(st, &files, &copies, chief));
+    let text = with_picks_line(st, text, &picks, chief);
     let new = &NewTurn { ids: new.ids.clone(), text, desktop: answers_desktop };
     // A session lives in one CLI's account (its CLAUDE_CONFIG_DIR): another one can't resume it, so it doesn't try.
     let resumable = thread.session_id.is_some() && thread.session_cli.as_deref().is_none_or(|c| c == plan.cli.id);

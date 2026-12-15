@@ -77,9 +77,18 @@ pub(crate) async fn hand_to_coordinator(cx: &Cx<'_>, a: &Args) -> Result<Value, 
     let mark = if outside.is_none() && crate::chat::outside_auto(cx.st) { cx.marked() } else { outside };
     let body = request_text(&request, &files);
     let carried = mark.map(|tool| json!({ (gizai_core::coordinator::HANDED_OUTSIDE): tool }));
+    // HT-23: the pick sent with the request for this project goes along: the cards the Coordinator makes in its turn on it
+    // run on that line, and those of its next turn don't
+    let pick = cx.turn_pick(&project.id);
+    let picks: std::collections::HashMap<String, gizai_core::runs_on::RunsOn> = pick.iter().map(|l| (project.id.clone(), l.clone())).collect();
+    let carried = gizai_core::runs_on::with_picks(carried, &picks);
     let meta = gizai_core::coordinator::handed_meta(&files, carried.as_ref());
     let sent = crate::coordinator::send_from_main(cx.st, &project.id, &body, cx.actor, &meta).await?;
-    Ok(json!({"handed": project.key, "thread": sent.thread_id, "queued": sent.queued, "note": handed_line(&project.key)}))
+    let mut out = json!({"handed": project.key, "thread": sent.thread_id, "queued": sent.queued, "note": handed_line(&project.key)});
+    if let Some(line) = pick {
+        out["runs_on"] = json!(line);
+    }
+    Ok(out)
 }
 
 /// The message the Coordinator gets: "From the Chief:", the request, and the files it may read and attach, a path each.
