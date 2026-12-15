@@ -11,7 +11,7 @@ The Chief talks with you and keeps you up to date; each project's Coordinator do
 - set up what belongs to no single project: clients and their contacts, projects, agents, columns, labels and people;
 - read the files you add to a message, and the files on a client, project or card, in a copy of each in its own folder: text, PDFs and images, Word, Excel, PowerPoint, OpenDocument and RTF files through a readable copy of their text, and Pages, Keynote, Numbers, .doc and .ppt files through a PDF copy when LibreOffice is installed ([below](#files-it-reads-as-text)); not a file over 100 MB;
 - ask you for a decision, with its recommendation;
-- read and keep notes in [memory](memory.md): your preferences and how Hersir is set up, within 10,000 characters; a project's decision goes in its decision records (`record_decision`);
+- read and keep notes in [memory](memory.md): your preferences and how Hersir is set up, within 10,000 characters; a project's decision goes to its Coordinator, for its decision records (`record_decision`);
 - update a project's linked folder, after your yes.
 
 Any other of Hersir's tools from the Chief's chat is refused, and nothing changes: `create_task`, say, gets "create_task is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator." That holds whatever its instructions say: a Chief whose instructions you saved keeps them as they are, and a new Chief starts with the new ones. Claude Desktop keeps every tool it had ([Claude Desktop](claude-desktop.md)).

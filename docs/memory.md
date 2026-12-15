@@ -101,8 +101,8 @@ system prompt stays the same and Claude Code's prompt cache holds (HT-11). The b
 `Memory: 3,114 of 10,000 characters.`, then has every note in `Chief/` in full, `Chief/Notes` first: no archived note and
 no list of paths. The Chief's instructions say to keep your preferences and how Hersir is set up there, within the limit,
 to move what no longer matters to `Chief/Archive/`, and that a project's decision goes in `record_decision`, not in
-`Decisions/`. A Chief whose saved instructions had the line from before word for word gets the new one once, when Hersir
-starts.
+`Decisions/`: the Chief hands it to that project's Coordinator, which records it. A Chief whose saved instructions had
+the line from before word for word gets the new one once, when Hersir starts.
 
 ## Agents and Coordinators
 
