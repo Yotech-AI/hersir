@@ -256,7 +256,8 @@ When you are started on a card instead of in a conversation, plan it. Allowed ou
 /// HT-46: the Chief's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT lines. A lean
 /// Chief: it chats, and hands a project's work to that project's Coordinator. A Chief's saved instructions stay as the user
 /// saved them; HT-81: but for the old template word for word, once (`asks_in_instructions`). With its line about asks
-/// (`CHIEF_ASKS`).
+/// (`CHIEF_ASKS`). HT-90: with its line about Memory (`CHIEF_MEMORY`), which a saved Chief gets once in place of the line from
+/// before (`chief_memory_in_instructions`).
 const CHIEF_TEMPLATE: &str = "You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's Coordinator does the work.\n\
 - Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n\
 - Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you handed on, and don't wait for it.\n\

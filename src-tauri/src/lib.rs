@@ -399,15 +399,11 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: gave {n} Chiefs the new line about Memory (they had the old one word for word)"),
         Err(e) => eprintln!("hersir: giving the Chief the new line about Memory failed: {e}"),
     }
-    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent.
+    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent. HT-90: only the
+    // agents' setting changes; agents have no folders any more, so no note moves. (GA-172's move of the agents' learned lines
+    // into notes per project no longer runs at start: their notes are in Chief/Archive/.)
     if let Err(e) = gizai_core::memory::ensure_groups(&db, &seed.you_id) {
         eprintln!("hersir: handing shared memory folders on failed: {e}");
-    }
-    // Memory (GA-172): once, the learned lines in the agents' Notes move to their notes per project, Agents/<name>/<KEY>.
-    match gizai_core::memory::learned_to_projects(&db, &seed.you_id) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("hersir: moved {n} learned lines from the agents' Notes to their notes per project"),
-        Err(e) => eprintln!("hersir: moving the agents' learned lines to their notes per project failed: {e}"),
     }
     // HT-44: every project that isn't archived has its own Coordinator (once on upgrade: a second start makes none).
     coordinator::at_start(&db, &seed.you_id);
