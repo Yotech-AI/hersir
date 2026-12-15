@@ -99,9 +99,8 @@ Usage (in the Settings window: Usage at the bottom of the sidebar) shows the age
 
 Usage → Subscription, the tab the page opens on, has a block per coding CLI in Settings, so two accounts of one CLI show apart.
 
-- A Claude Code account shows its session, weekly and Fable limits; a Codex account its plan's two windows (usually 5 hours and a week).
+- A Claude Code account shows its weekly and Fable limits; a Codex account its plan's two windows (usually 5 hours and a week).
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
-- Each lists the agents on it and the chats that run there, so you see whom to move to another account.
 - Gemini and other CLIs say Hersir can't read their limits yet.
 
 The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (`$CODEX_HOME/sessions`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
