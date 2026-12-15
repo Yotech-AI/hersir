@@ -1968,9 +1968,9 @@ fn archive_path(path: &str) -> Option<String> {
 /// `Chief/Archive/<its path>` (`Projects/HT` to `Chief/Archive/Projects/HT`, `Agents/QA Agent/Notes` to
 /// `Chief/Archive/Agents/QA Agent/Notes`), and `Chief/Imported/` to `Chief/Archive/Imported/`, each keeping its text,
 /// properties and versions; a path in the archive that another note has already gets where it came from after its title
-/// (`… (moved)`). Every link to a moved note, in every note and doc, follows it as memory_move rewrites them, and a link
-/// into one of the moved folders that finds no note points into the archive. Nothing is deleted. Everything happens in one
-/// write as `actor` (you), so when anything fails nothing moves, and the next start tries again. When there are notes to
+/// (`… (moved)`). Every link to a moved note, in every note and doc, keeps finding it, rewritten as memory_move rewrites
+/// them where it has to be. Nothing is deleted. Everything happens in one write as `actor` (you), so when anything fails
+/// nothing moves, and the next start tries again. When there are notes to
 /// move, `backup` runs first (the app backs up the database, `backups/hersir-before-chief-memory-<time>.db`); when it fails,
 /// nothing moves. While a note is still in `Team Lead/` (`lead_folder_to_chief` failed) nothing moves either. A setting
 /// (`memory_chief_only`) records that the move ran, so later starts change nothing: then None.
@@ -2011,12 +2011,9 @@ fn chief_only_in(w: &Writer, who: &Who) -> Result<ChiefOnly> {
         return Ok(ChiefOnly::default());
     }
     let mut taken: HashSet<String> = notes.iter().filter(|n| archive_path(&n.path).is_none()).map(|n| n.path.to_lowercase()).collect();
-    // A link into a folder that moved finds its note in the archive: the old shared folders, the agents' folders and the
-    // imported notes.
-    let mut folders: Vec<(String, String)> = SHARED_FOLDERS.iter().chain([AGENTS].iter())
-        .map(|f| (f.to_string(), format!("{ARCHIVE}/{f}"))).collect();
-    folders.push((format!("{LEAD}/{IMPORTED}"), format!("{ARCHIVE}/{IMPORTED}")));
-    let mut plan = Plan { folders, ..Plan::default() };
+    // A link by path (`[[Projects/HT]]`) still finds its note by the end of its path (`resolve`), so most links stay as they are;
+    // one that finds no note stays as it is too.
+    let mut plan = Plan::default();
     // Each note to its own path in the archive first; then the notes whose path another note had, each to a name of its own.
     let mut clashes = vec![];
     for (n, dest) in &moving {
