@@ -246,6 +246,12 @@
 # 30. the Chief chat's text box keeps its draft (HT-85), against prep_chats' data, in two starts on the same WebKit storage:
 #     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
 #     restart the text is back; emptying the box takes its draft away.
+# 31. the cards to review (HT-84), against prep_review_block's SHOP-1 (#88) and SHOP-2 (#91) in Review, their pull requests
+#     from its fake gh (SHOP-2 has conflicts with its base): one block at the end of the main chat, "Ready for review" with
+#     "2 cards", a row per card (the title, #number with GitHub's icon, the identifier, "branch → base", QA passed, the lines
+#     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
+#     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to
+#     .devdata/uitest-shots (review-block-dark.png, review-block-light.png).
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -441,4 +447,10 @@ rm -rf .devdata/uitest-shots && mkdir -p .devdata/uitest-shots
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=board-summary GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 [ -s .devdata/uitest-shots/board-summary-dark.png ] || { echo "UI FAIL: no still of the summary of the boards in dark"; fail=1; }
 [ -s .devdata/uitest-shots/board-summary-light.png ] || { echo "UI FAIL: no still of the summary of the boards in light"; fail=1; }
+fresh
+# HT-84: the cards to review as one block, with prep_review_block's two cards in Review and its fake gh; stills in dark and light
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_review_block -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=review-block GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/review-block-dark.png ] || { echo "UI FAIL: no still of the cards to review in dark"; fail=1; }
+[ -s .devdata/uitest-shots/review-block-light.png ] || { echo "UI FAIL: no still of the cards to review in light"; fail=1; }
 exit $fail
