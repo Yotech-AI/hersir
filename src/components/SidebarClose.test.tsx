@@ -36,7 +36,9 @@ vi.mock("../api", async (orig) => {
   const as = (key: string) => () => { const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"),
     // HT-52: the Coordinators' states, which Agents reads (lib/coordinators' useCoordinators); none here
-    coordinators: as("coordinators") };
+    coordinators: as("coordinators"),
+    // HT-91: how full Memory is, at the foot's Memory row; not known here
+    memorySize: as("size") };
 });
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key: string }) => ({ data: state.data[fetch().key] ?? null, error: null, reload: () => {}, setData: () => {} }),
