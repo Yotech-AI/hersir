@@ -236,7 +236,9 @@ When a project has something new, Hersir wakes that project's Coordinator for a 
 
 CI that still runs wakes no one. While the checks on a card's pull request in Review run, the pull request check follows them, and the card isn't offered for a merge. Once they have ended, passed, failed or cancelled, the card's activity says so, and the Coordinator gets one check that says how they ended and which check failed. A check's message starts with what changed since the Coordinator's last check, and says the rest of the board is as it was.
 
-When a project has open findings and its Coordinator has had no check for 2 hours, it gets one quiet safety check. Saying nothing is fine there.
+What goes on by itself wakes no one: a run that moves a card on, QA sending a card back to its builder, a merge on GitHub, a hold taken off, a card moved to another column. The next check lists these with what changed.
+
+When a project has open findings, or a card QA passed whose CI has run for 2 hours, and its Coordinator has had no check for 2 hours, it gets one quiet safety check. A job that waits for a runner counts as running until GitHub cancels it. Saying nothing is fine there.
 
 The Coordinator gets its agents going again (Continue or Run), and asks you what it can't decide, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). A check posts in your chat with the Chief only when it did something or something waits for you. What it asks you waits at the end of the chat too, with its project ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
 
