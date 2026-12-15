@@ -62,6 +62,7 @@ mod ht89_without_memory_test;
 mod ht90_chief_memory_test;
 mod ht93_deploy_and_merged_core_test;
 mod ht99_gemini_as_other_test;
+mod ht113_team_rules_test;
 mod ht101_acp_turn_cost_test;
 mod housekeeping_test;
 mod indexes_test;
