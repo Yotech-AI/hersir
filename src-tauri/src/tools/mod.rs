@@ -119,12 +119,15 @@ impl gizai_mcp::Tools for GizaiTools {
         // A run on a question only reads: it isn't offered the rest. HT-45: only the Chief's own chat turns are offered
         // hand_to_coordinator. HT-46: and they are offered only the Chief's own tools (`CHIEF_TOOLS`). HT-72: so is the Chief's
         // heartbeat, without what a board check may never do (`NOT_IN_A_CHECK`).
+        // HT-89: the memory tools only to the Chief's turns (and its heartbeat's): not to a Coordinator, a board check or a look at a
+        // question (`MEMORY_TOOLS`).
         let heartbeat = self.chiefs_heartbeat();
         let chief = self.chiefs_turn() || heartbeat;
         catalog().into_iter().filter(|t| t.read_only || self.question.is_none())
             .filter(|t| t.name != HAND_TO_COORDINATOR || chief)
             .filter(|t| !chief || CHIEF_TOOLS.contains(&t.name.as_str()))
-            .filter(|t| !heartbeat || !NOT_IN_A_CHECK.contains(&t.name.as_str())).collect()
+            .filter(|t| !heartbeat || !NOT_IN_A_CHECK.contains(&t.name.as_str()))
+            .filter(|t| chief || !MEMORY_TOOLS.contains(&t.name.as_str())).collect()
     }
     async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
         self.call_with_meta(name, args, &Value::Null).await
@@ -140,6 +143,10 @@ impl gizai_mcp::Tools for GizaiTools {
             }
             let r = apps::reply(&self.desktop_cx(), name, &args_of(args)?)?;
             return Ok(r.structured.unwrap_or(Value::String(r.text)));
+        }
+        // HT-89: the memory tools are the Chief's, also the ones that read: a look at a question is refused them first
+        if self.question.is_some() && MEMORY_TOOLS.contains(&name) {
+            return Err(MEMORY_IS_THE_CHIEFS.to_string());
         }
         if self.question.is_some() && !reads_only(name) {
             return Err(IN_A_QUESTION.replace("{tool}", name));
@@ -179,8 +186,8 @@ impl gizai_mcp::Tools for GizaiTools {
 
 /// Why a Chief's run on a question (GA-70) can't use a tool that changes something: Gizai does what its result line
 /// says (answers on the card and continues the agent, or asks the user).
-const IN_A_QUESTION: &str = "{tool} can't be used while you look at an agent's question: you only look things up (memory, the card, \
-    docs, your copies of the code). End with your HERSIR_RESULT line: Hersir answers on the card and continues the agent, or asks the user.";
+const IN_A_QUESTION: &str = "{tool} can't be used while you look at an agent's question: you only look things up (the card, docs, \
+    your copies of the code). End with your HERSIR_RESULT line: Hersir answers on the card and continues the agent, or asks the user.";
 
 /// GA-344: a tool only Claude Desktop is offered, not the Chief's own turns: what changed on the board since a change
 /// counter (`gizai_core::feed`), for a view in its chat that asks again and again, as Claude doesn't tell it. Answered
@@ -357,6 +364,15 @@ pub(crate) async fn call_approved(st: &AppState, actor: &str, thread: &str, name
     call_scoped(st, actor, Some(thread), None, None, name, args, true, Desktop::No, None).await
 }
 
+/// HT-89: the memory tools. Memory is the Chief's: they are offered only to the Chief's turns (`GizaiTools::list`) and Claude
+/// Desktop (`desktop_catalog`), and a call from anyone else is refused with `MEMORY_IS_THE_CHIEFS` (`call_scoped`).
+pub const MEMORY_TOOLS: [&str; 6] = ["memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move"];
+
+/// HT-89: why a memory tool (`MEMORY_TOOLS`) is refused to a Coordinator, a board check, a look at an agent's question or an agent,
+/// word for word as the card has it.
+pub const MEMORY_IS_THE_CHIEFS: &str = "Memory is the Chief's: what the agents need goes in the repository's AGENTS.md, decisions in \
+    record_decision.";
+
 /// What a board check may not do, whatever it is asked: attach a file nobody named, change an agent's settings, set up
 /// the board's columns, or archive or restore cards (GA-307) (the check asks you instead).
 const NOT_IN_A_CHECK: [&str; 8] = ["attach_file", "create_agent", "update_agent", "set_agent_status", "add_column", "set_column",
@@ -472,6 +488,13 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if from.is_some() && (chiefs_turn || chiefs_heartbeat) && !approved && desktop != Desktop::Itself
         && !chief_may(name) && catalog().iter().any(|t| t.name == name) {
         return Err(coordinators(name));
+    }
+    // HT-89: Memory is the Chief's. Its tools work from the Chief's turns (its chat, its heartbeat, a call approved there), from
+    // Claude Desktop, and in a call Hersir makes directly as the Chief or a person; a Coordinator's (in its turn, board check or
+    // look at a question), the Chief's look at a question and an agent's are refused at once, and nothing changes.
+    if MEMORY_TOOLS.contains(&name) && !(chiefs_turn || chiefs_heartbeat || desktop.limits()
+        || (from.is_none() && thread.is_none() && check.is_none() && memory::chiefs(st, actor))) {
+        return Err(MEMORY_IS_THE_CHIEFS.to_string());
     }
     let a = args_of(args)?;
     if let Some(p) = &project {
@@ -929,8 +952,8 @@ pub fn catalog() -> Vec<ToolDef> {
              &[TASK, ("agent", "string", "Agent name; omit to use the assigned agent or the column's first agent")], &["task"]),
         tool("stop_agent_run", "Stops the agent working on a task right now.", &[TASK], &["task"]),
         tool("create_doc", "Adds a doc to a project, optionally with its first text.", &[PROJECT, ("title", "string", "Doc title"), ("body_md", "string", "Text (Markdown)")], &["project", "title"]),
-        tool("record_decision", "Records a decision about a project with Docs on, numbered after its own decision records, on its Docs page \
-(Decisions): the title, the decision, its context, consequences and the alternatives weighed. Accepted unless proposed. One that \
+        tool("record_decision", "Records a decision about a project, numbered after its own decision records, on its Docs page \
+(Decisions; shown once its Docs and Decisions are on): the title, the decision, its context, consequences and the alternatives weighed. Accepted unless proposed. One that \
 replaces an older record names its number in supersedes. For decisions made or put forward, not for every answer.",
              &[("project", "string", "The project's key or name"), ("title", "string", "A short title, like \"Use Postgres, not MySQL\""),
                ("decision", "string", "What was decided (Markdown)"), ("context", "string", "What led to it (Markdown)"),

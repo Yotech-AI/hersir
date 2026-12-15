@@ -51,7 +51,7 @@ Each project has its own Coordinator, which runs that project's board. The Chief
 - it moves cards, comments on them, archives and restores them ([below](#archiving-cards-in-done)), and keeps the project's docs and decisions;
 - it starts and continues the agents' runs, answers an agent's question when it is a fact it can check, and merges a pull request that QA passed, in a project where you allow it ([The Chief may merge](testing.md#the-chief-may-merge));
 - it reads the files you added, and attaches one to a card or the project;
-- it keeps the project's notes in [memory](memory.md), under \`Projects/\`.
+- it records a decision and its reasons on the project's Docs page (\`record_decision\`), and plans a card when the repository's AGENTS.md needs a line; it has no [memory](memory.md) of its own.
 
 A Coordinator works only on its own project: what the team or another project needs goes back to the Chief, in its answer. What it asks you waits under [Waiting for you](#what-waits-for-you), with its project. Its answer comes into your chat by itself, with the cards it made under it.
 

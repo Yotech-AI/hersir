@@ -679,8 +679,8 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   const checks: Record<string, boolean> = {
     design_first: (out.branches as string[]).slice(0, 4).join(",") === "Design,Development,Quality,Operations",
     one_spot_each: !!out.one_spot_each,
-    // GA-19 adds the Memory section (Use memory) after Chat.
-    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Chat,Memory,Work,Permissions,Instructions",
+    // HT-49: the form keeps only the basics: no Chat, Memory or Permissions (folders and budget) section any more
+    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Work,Instructions",
     agent: a.role === "frontend" && a.wakeup !== "heartbeat" && !!a.agent_page && a.model === "opus" && a.effort === "xhigh" && a.columns?.join(",") === "To do,In progress"
       && !!a.added_once && !!a.tools,
     role_fills: Object.values(out.role_fills as Record<string, boolean>).every(Boolean),
@@ -729,8 +729,8 @@ export async function runProbe(taskId: string, api: {
   return { ok, live_panel: !!live, stream_started: started, stopped, state, result_shown: shown };
 }
 
-/** Chat page against the fake Claude Code: the setup panel opens the agent form with Chat on, saving it
- * makes the Chief, then a message streams an answer whose tool card links the task it created. */
+/** Chat page against the fake Claude Code: the setup panel opens the Chief's form (HT-49: only the basics), saving it
+ * makes the Chief, then a message streams an answer whose tool card shows its create_task, refused since HT-46. */
 export async function chatProbe(listTitles: () => Promise<string[]>) {
   const setup = await waitFor(() => document.querySelector(".chat-setup .btn.primary") as HTMLButtonElement | null, 6000);
   if (!setup) return { ok: false, error: "no setup panel" };
@@ -738,15 +738,15 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   const dialog = await waitFor(() => document.querySelector("[role=dialog]") as HTMLElement | null);
   if (!dialog) return { ok: false, error: "the agent form did not open" };
   const onTeam = window.location.hash.startsWith("#/team");
-  const name = (dialog.querySelector("#a-name") as HTMLInputElement | null)?.value;
-  const chatOn = !!(dialog.querySelector("#a-chat") as HTMLInputElement | null)?.checked;
+  // HT-49: the Chief's form keeps only the basics (Runs on, Model, Effort and Instructions): no Name, Role or Chat to set
+  const basics = !dialog.querySelector("#a-name") && !dialog.querySelector("#a-role") && !dialog.querySelector("#a-chat");
   await waitFor(() => (dialog.querySelector(".cm-content")?.textContent ?? "").includes("Chat page") || null, 3000);
   buttonByText(dialog, "Add agent")?.click();
   const agentPage = !!(await waitFor(() => (document.querySelector(".entity-head h1")?.textContent ?? "") === "Chief" || null, 4000));
   window.location.hash = "#/chat";
   // GA-41: the text box is a Markdown editor without a toolbar.
   const box = await waitFor(composer, 4000);
-  if (!box) return { ok: false, error: "no composer", name, chatOn, onTeam, agentPage };
+  if (!box) return { ok: false, error: "no composer", basics, onTeam, agentPage };
   // HT-53: the empty box's height as the chat first shows, and a second later (Jefsev's odd space: taller at one open)
   const opened = { first: tallBoxHeight(), later: NaN };
   await sleep(1000);
@@ -754,30 +754,38 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   typeIn(box, "create task Chat probe task in KADE");
   await sleep(50);
   enter(box);
-  const card = await waitFor(() => document.querySelector('.tool-card a[href^="#/task/"]') as HTMLAnchorElement | null, 15000);
-  const reply = !!(await waitFor(() => [...document.querySelectorAll(".chat-msg.agent")].some((e) => (e.textContent ?? "").includes("Done:")) || null, 15000));
+  // HT-46: making a card is a project's Coordinator's work now, so the Chief's create_task (through the real hersir-mcp shim
+  // and socket) is refused with the card's words, the answer says so ("Here is the overview.": no card made) and no card is made
+  const card = await waitFor(() => [...document.querySelectorAll(".tool-card")].find((e) => (e.textContent ?? "").includes("create_task")) ?? null, 15000);
+  const reply = !!(await waitFor(() => [...document.querySelectorAll(".chat-msg.agent")].some((e) => (e.textContent ?? "").includes("Here is the overview.")) || null, 15000));
   // Without this answer the start has failed, and each check after it would wait for an answer too, past the start's 40 s:
   // report now, with what the chat says went wrong.
-  if (!card || !reply) return { ok: false, error: "no first answer from the Chief with the card it made", notes: textsOf(".chat-note"), tool_card: card?.textContent, reply };
+  if (!card || !reply) return { ok: false, error: "no first answer from the Chief to its create_task", notes: textsOf(".chat-note"), tool_card: card?.textContent, reply };
   const made = (await listTitles()).includes("Chat probe task");
   // HT-9: the first message goes in the one chat you write in: the address stays #/chat, and there is no list of chats
   const thread = window.location.hash === "#/chat" && !document.querySelector(".chat-threads, .chat-read-only");
   const main = await mainChat();
-  const listed = (await listChatThreads()).map((t) => t.id).join() === main.id && (await chatMessages(main.id)).some((m) => m.role === "user");
-  const first = onTeam && name === "Chief" && chatOn && agentPage && !!card && reply && made && thread && listed;
+  const mainMessages = await chatMessages(main.id);
+  const refusedCall = mainMessages.find((m) => m.toolName === "mcp__hersir__create_task")?.tool ?? null;
+  const refused = refusedCall?.isError === true
+    && String(refusedCall.result ?? "") === "create_task is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator.";
+  const threads = (await listChatThreads()).map((t) => t.id);
+  const listed = threads.join() === main.id && mainMessages.some((m) => m.role === "user");
+  const first = onTeam && basics && agentPage && !!card && reply && refused && !made && thread && listed;
   const layout = await composerLayoutProbe(opened);
   const runsOn = await pillAndQueueProbe();
   const linksAndFiles = await chatPickerAndFilesProbe();
   const ok = first && layout.ok && runsOn.ok && linksAndFiles.ok;
-  return { ok, on_team: onTeam, name, chat_on: chatOn, agent_page: agentPage, tool_card: card?.textContent, reply, task_made: made, stays_at_chat: thread,
-    in_main_chat: listed, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
+  return { ok, on_team: onTeam, basics, agent_page: agentPage, tool_card: card?.textContent, reply, refused, refused_call: refusedCall, task_made: made,
+    stays_at_chat: thread, in_main_chat: listed, threads: threads.length, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
 }
 
 const rectOf = (el: Element | null | undefined) => el?.getBoundingClientRect();
 const round = (n: number | undefined) => (n === undefined ? undefined : Math.round(n * 10) / 10);
 
-/** HT-53: the chat's own box (composer-tall), as tall as it is now. */
-const tallBoxHeight = () => document.querySelector(".composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
+/** HT-53: the chat's own box (composer-tall), as tall as it is now. HT-78: the board's text box is the same box, so the chat's
+ *  is the one in .chat-composer. */
+const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
 
 /** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
  * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
@@ -798,7 +806,10 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
     && boxEl.classList.contains("composer-tall")
     && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
     && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && !!rowEl?.contains(pillEl)
-    && document.querySelectorAll(".runs-on-pill").length === 1 && !footEl.querySelector("select, button") && !document.querySelector('select[aria-label="Runs on"]');
+    // HT-59: the Chief's pill, and the Coordinators' beside it before it
+    && document.querySelectorAll('.runs-on-pill[data-who="chief"]').length === 1 && document.querySelectorAll(".runs-on-pill").length === 2
+    && !!rowEl?.querySelector('.runs-on-pill[data-who="Coordinators"]')
+    && !footEl.querySelector("select, button") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
   const row = rectOf(rowEl)!;
@@ -843,12 +854,12 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
   const rowFocuses = !!rowEl && pressFocuses(rowEl);
-  // Back from the board: the empty box opens at the same height, and a second later it still is. (The board's own text box
-  // is a .composer-box too, so the chat's is waited for by its own class.)
+  // Back from the board: the empty box opens at the same height, and a second later it still is. (HT-78: the board's own text
+  // box is the Chief chat's box too, composer-tall and all, so the chat's is waited for in .chat-composer.)
   window.location.hash = "#/board";
-  const left = !!(await waitFor(() => (document.querySelector(".composer-tall") ? null : true), 4000));
+  const left = !!(await waitFor(() => (document.querySelector(".chat-composer .composer-tall") ? null : true), 4000));
   window.location.hash = "#/chat";
-  const backAgain = await waitFor(() => document.querySelector(".composer-tall .cm-content"), 5000);
+  const backAgain = await waitFor(() => document.querySelector(".chat-composer .composer-tall .cm-content"), 5000);
   const back = { first: backAgain ? tallBoxHeight() : NaN, later: NaN };
   await sleep(1000);
   back.later = tallBoxHeight();
@@ -1030,8 +1041,9 @@ async function chatPickerAndFilesProbe() {
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
 /** HT-65: the pill with the Chief's line in the text box's row, left of Send, and its popover. */
-const pill = () => document.querySelector(".composer-box .composer-actions .runs-on-pill-btn") as HTMLButtonElement | null;
-const pillPop = () => document.querySelector(".runs-on-pill .runs-on-pop") as HTMLElement | null;
+// HT-59: the Coordinators' pill comes first in that row (the demo data's projects have Coordinators): this is the Chief's
+const pill = () => document.querySelector('.composer-box .composer-actions .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
+const pillPop = () => document.querySelector('.runs-on-pill[data-who="chief"] .runs-on-pop') as HTMLElement | null;
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
 /** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill left of Send opens a popover upward over the chat:
@@ -1271,7 +1283,8 @@ export async function usageProbe() {
     && asOf(subscription.claude2[0]) && asOf(subscription.claude2[1])
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
     && subscription.gemini.includes("Hersir can't read Gemini's limits yet.") && subscription.gemini_tables === 0
-    && same(subscription.agents, [["Backend Agent (paused)"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
+    // HT-44: each project has a Coordinator, on the default line (Claude Code)
+    && same(subscription.agents, [["Backend Agent (paused)", "KADE Coordinator", "GFW Coordinator"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
     && subscription.chats.includes("The Chief's chat runs here.")
     && same(subscription.states, [["limit-ok", "limit-near", "limit-unread"], ["limit-reached", "limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
     && subscription.clipped.length === 0 && subscription.foot.includes("it never asks Anthropic or OpenAI");
@@ -1346,7 +1359,8 @@ export async function usageProbe() {
   const sort1 = await sorted(), sort2 = await sorted();
   const sortOk = sort1.ok && sort2.ok && sort1.arrow !== sort2.arrow;
 
-  const menuOk = same(viaMenu.items, ["Usage", "Users", "Settings"]) && viaMenu.chose && usageOn;
+  // HT-67: Memory is at the sidebar's foot too, after Usage
+  const menuOk = same(viaMenu.items, ["Usage", "Memory", "Users", "Settings"]) && viaMenu.chose && usageOn;
   const firstOk = same(tabs, ["Subscription", "Total", "Agents", "Projects"]) && same(chips, ["Today", "7 days", "30 days", "This month"])
     && toTotal && first.tab === "Total" && first.period === "This month" && first.days === first.want_days && first.bars === first.want_bars;
   const ok = menuOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
@@ -1450,8 +1464,12 @@ export async function chatArchiveProbe() {
   answer?.click();
   const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
   await sleep(300);
-  const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1") };
-  const itemOk = inboxGone && atIt && waiting.title === "Waiting for you" && waiting.blocks === 1 && waiting.head === "The Chief asks"
+  const sc = q(".chat-scroll"), ar = asked()?.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
+  const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1"),
+    // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
+    at: ar && sr ? [Math.round(ar.top - sr.top), Math.round(ar.bottom - sr.top), Math.round(sr.height), sc!.scrollTop, sc!.scrollHeight] : null };
+  // HT-83: the demo data's GFW-2, in Review, waits for your review too
+  const itemOk = inboxGone && atIt && waiting.title === "Waiting for you" && waiting.blocks === 2 && waiting.head === "The Chief asks"
     && waiting.text === "Postgres or SQLite for the portal?" && waiting.answer && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main;
 
   const ok = mainOk && opened && allOk && rowOk && listCrumbs === "Chat/Earlier chats" && focused && chatNavOn && listNoBox && searchOnTop && hitOk && percentOk && none
@@ -1461,15 +1479,17 @@ export async function chatArchiveProbe() {
     earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item };
 }
 
-/** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1). Phase a:
- * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "1 waiting for you"
+/** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
+ * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. Phase a:
+ * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "2 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
 export async function waitingHideProbe(phase: "a" | "b") {
   const question = "Postgres or SQLite for the portal?";
   const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => textOf(b).includes(question)) ?? null;
-  const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")) });
+  const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")),
+    blocks: [...document.querySelectorAll(".waiting-for-you .waiting-block")].map((x) => textOf(x).slice(0, 80)) });
   const kept = () => { try { return localStorage.getItem("hersir.waiting.hidden"); } catch { return null; } };
   const inView = (el: Element | null) => {
     const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
@@ -1491,7 +1511,7 @@ export async function waitingHideProbe(phase: "a" | "b") {
     const after = { ...pill(), block: !!block(), kept: kept() };
     const keptOk = !!after.kept && after.kept.includes('"since"');
     const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.before_dismiss
-      && before.count === "1 waiting for you" && before.show === "" && gone && after.count === "1 waiting for you" && !after.block && keptOk;
+      && before.count === "2 waiting for you" && before.show === "" && gone && after.count === "2 waiting for you" && !after.block && keptOk;
     return { ok, phase, button, before, gone, after, kept_ok: keptOk };
   }
   // b: after a restart
@@ -1502,17 +1522,18 @@ export async function waitingHideProbe(phase: "a" | "b") {
   const back = await waitFor(block, 4000);
   await sleep(1000); // the scroll is smooth
   const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
-  const ok = still && before.count === "1 waiting for you" && !before.block && !!before.kept
-    && after.block && after.current && after.in_view && after.show === "" && after.count === "1 waiting for you" && after.kept === null;
+  const ok = still && before.count === "2 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "2 waiting for you" && after.kept === null;
   return { ok, phase, still, before, after };
 }
 
-/** HT-85, against prep_chats' data (route chat): the Chief chat's text box keeps its draft. Phase a: text typed in the box is
+/** HT-85, against prep_chats' data (route chat), with its paused Chief resumed: the Chief chat's text box keeps its draft. Phase a: text typed in the box is
  * still there after the board and back, and localStorage (hersir.chat.drafts) keeps it. Phase b, a restart on the same
  * WebKit storage: the text is back; then the box is emptied, and its draft goes (the later starts share this storage). */
 export async function chatDraftProbe(phase: "a" | "b") {
   const TEXT = "Draft kept while I look at the board";
-  const box = () => q(".composer-tall .cm-content");
+  // HT-78: the board has the same text box (with a draft of its own), so the chat's is the one in .chat-composer
+  const box = () => q(".chat-composer .composer-tall .cm-content");
   // the box's text, without its placeholder
   const text = () => [...(box()?.querySelectorAll(".cm-line") ?? [])]
     .map((l) => [...l.childNodes].filter((n) => !(n instanceof Element && n.classList.contains("cm-placeholder"))).map((n) => n.textContent ?? "").join(""))
@@ -1530,6 +1551,12 @@ export async function chatDraftProbe(phase: "a" | "b") {
     return !!(await waitFor(() => (text() === "" ? true : null), 2000));
   };
   if (!(await waitFor(box, 8000))) return { ok: false, phase, error: "the chat's text box did not show", hash: location.hash };
+  // prep_chats' Chief is paused, and a paused Chief's text box takes no typing: Resume first (it stays resumed for phase b)
+  const resume = await waitFor(() => [...document.querySelectorAll<HTMLButtonElement>(".chat-composer .chat-banner .btn")].find((x) => textOf(x) === "Resume") ?? null, 2000);
+  resume?.click();
+  if (!(await waitFor(() => q(".chat-composer .composer-box.composer-tall:not(.disabled)"), 6000))) {
+    return { ok: false, phase, error: "the chat's text box stayed off (the Chief not resumed?)", resume: !!resume };
+  }
   await sleep(300);
   if (phase === "a") {
     // a draft an earlier run of this script left (its phase b failed) goes first
@@ -2323,7 +2350,10 @@ export async function memoryEmptyProbe() {
   const navOk = JSON.stringify(nav) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
     && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]');
   const folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
-  const folderOk = JSON.stringify(folder.options) === JSON.stringify([":All notes", "shared:Shared"]) && folder.value === "shared";
+  // HT-44: the demo data's projects have their Coordinators, agents with a folder of their own
+  const folderNames = folder.options.map((o) => o.slice(o.indexOf(":") + 1));
+  const folderOk = JSON.stringify(folder.options.slice(0, 2)) === JSON.stringify([":All notes", "shared:Shared"])
+    && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "GFW Coordinator", "KADE Coordinator"]) && folder.value === "shared";
   const empty = await waitFor(() => q(".mem-empty"), 5000);
   const emptyText = textOf(empty);
   const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief and the agents keep for later")
@@ -2405,7 +2435,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const folderNames = memFolderOptions().map((o) => o.slice(o.indexOf(":") + 1));
     const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
       && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
-      && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "Backend Agent", "Backend Agent 2"])
+      && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "Backend Agent", "Backend Agent 2", "GFW Coordinator", "KADE Coordinator"])
       && memFolderOptions()[2] === `${agentId}:Backend Agent` && memFolder()?.value === "";
     // the list's last sections: Agents, then Docs right under it
     const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
@@ -2617,8 +2647,12 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.foot_opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" ? true : null), 5000));
     const toAgent = memFolder();
     if (toAgent) pickOption(toAgent, agentId);
-    await waitFor(() => (location.hash === `#/memory/agent/${encodeURIComponent(agentId)}` && treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
+    // the page follows the address in a transition: until it has, the page of every note shows (and has notes and changes too)
+    await waitFor(() => (location.hash === `#/memory/agent/${encodeURIComponent(agentId)}` && memFolder()?.value === agentId
+      && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent" && treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 8000);
     out.agent_hash = location.hash;
+    out.agent_page = { crumbs: textOf(q(".topbar .crumbs")), folder: memFolder()?.value ?? null,
+      top: [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label")) };
     out.agent_tree = treeNotes();
     out.agent_recent = textsOf(".mem-change");
     const agentOk = JSON.stringify(sorted(out.agent_tree as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
@@ -2637,14 +2671,15 @@ export async function memoryProbe(noteId: string, agentId: string) {
     if (agentSearch) typeInto(agentSearch, "");
     // the foot's Memory, from the agent's folder: every note again
     q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
-    await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 9 ? true : null), 5000);
+    await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 11 ? true : null), 5000);
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
     await sleep(200);
     out.recent = { everyone, agents: textsOf(".mem-change") };
-    // by agents: the Backend Agent's KADE note (in a run) and Notes, Backend Agent 2's and the Chief's in Chief/ (each made its own)
+    // by agents: the Backend Agent's KADE note (in a run) and Notes, Backend Agent 2's and the Chief's in Chief/ (each made its own),
+    // and (HT-44) the Notes of the projects' two Coordinators
     const byAgents = textsOf(".mem-change");
-    const recentOk = everyone === 9 && byAgents.length === 4 && byAgents.some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
+    const recentOk = everyone === 11 && byAgents.length === 6 && byAgents.some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
       && byAgents.some((t) => t.startsWith("NotesAgents/Backend AgentBackend Agent")) && byAgents.some((t) => t.startsWith("NotesChiefChief"));
 
     // The Team Lead's page searches every note: both agents' notes say "learned"; path:"Chief" keeps to its folder.
@@ -2656,12 +2691,13 @@ export async function memoryProbe(noteId: string, agentId: string) {
       await sleep(400);
       return { hits: hitPaths(), count: resultsCount() };
     };
-    const leadLearned = await searchFor("learned", () => hitPaths().length >= 3);
+    const leadLearned = await searchFor("learned", () => hitPaths().length >= 5);
     const leadPath = await searchFor('path:"Chief" data', () => hitPaths().length === 1 && hitPaths()[0] === "Chief/Notes");
     const leadData = await searchFor("data", () => hitPaths().length >= 5);
     out.lead_search = { learned: leadLearned, team_lead: leadPath, data: leadData };
-    const leadSearchOk = JSON.stringify(sorted(leadLearned.hits)) === JSON.stringify(["Agents/Backend Agent 2/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && leadLearned.count === "3 notes"
+    const leadSearchOk = JSON.stringify(sorted(leadLearned.hits)) === JSON.stringify(["Agents/Backend Agent 2/Notes", "Agents/Backend Agent/KADE",
+      "Agents/Backend Agent/Notes", "Agents/GFW Coordinator/Notes", "Agents/KADE Coordinator/Notes"])
+      && leadLearned.count === "5 notes"
       && JSON.stringify(leadPath.hits) === JSON.stringify(["Chief/Notes"]) && leadPath.count === "1 note"
       && ["Decisions/Use SQLite", "Chief/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes", "Agents/Backend Agent 2/Notes"].every((p) => leadData.hits.includes(p));
     const typed = q<HTMLInputElement>('input[aria-label="Search notes"]');
@@ -3470,7 +3506,8 @@ async function graphPartD(agentId: string) {
   out.tag = { hash: location.hash, filter: textOf(filtered), tree: document.querySelectorAll(".mem-tree .mem-item.note").length };
   const tagOk = !!filtered && textOf(filtered?.querySelector(".mem-tag.on")) === "topic1" && textOf(filtered?.querySelector(".faint")) === "20 notes" && !location.hash.endsWith("/graph");
 
-  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && notes0.startsWith("502 notes");
+  // HT-44: 502 and the Notes of the projects' two Coordinators
+  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && notes0.startsWith("504 notes");
   return { ok, part: "d", missing_ok: missingOk, card, agent, tag_ok: tagOk, notes0, ...out };
 }
 
@@ -5641,12 +5678,15 @@ async function chatRunProbe() {
     dot.style.color = "var(--accent)";
     const accent = getComputedStyle(dot).color;
     dot.remove();
-    const bd = { shown: shownSide(), name: textOf(boardTab?.querySelector(".name")), title: boardTab?.getAttribute("title"), head: textOf(q(".chat-side .chat-board-head")),
+    // HT-26: the head picks the project (the select's chosen one here) and counts the open cards, and Open the board
+    const headParts = [...(q(".chat-side .chat-board-head")?.children ?? [])]
+      .map((c) => (c.classList.contains("board-pick-box") ? textOf(c.querySelector("select")?.selectedOptions[0] ?? null) : textOf(c)));
+    const bd = { shown: shownSide(), name: textOf(boardTab?.querySelector(".name")), title: boardTab?.getAttribute("title"), head: headParts.join("|"),
       marked: marked.map((c) => c.dataset.card).sort(), k1: k1 ? [k1.getAttribute("aria-label"), !!k1.querySelector("svg.lucide-messages-square")] : null,
       // the 1.5px accent border: WebKit draws it as a whole device pixel at 1x; its colour the accent
       border: k1 ? [getComputedStyle(k1).borderTopWidth, getComputedStyle(k1).borderTopColor, accent] : null };
     out.board = bd;
-    check(board && JSON.stringify(bd) === JSON.stringify({ shown: "board:board", name: "Kade portal", title: "Board of Kade portal", head: "Kade portalthe chat's projectIn this chat",
+    check(board && JSON.stringify(bd) === JSON.stringify({ shown: "board:board", name: "Kade portal", title: "Board of Kade portal", head: "Kade portal|the chat's project|4 cards open|In this chat|Open the board",
       marked: ["KADE-1", "KADE-2", "KADE-3"], k1: ["KADE-1, in this chat", true], border: bd.border }), `the Board tab: Kade portal, its cards, the chat's marked (${JSON.stringify(bd)})`);
     check(bd.border && ["1px", "1.5px", "2px"].includes(bd.border[0]!) && bd.border[1] === bd.border[2], `a marked card's border is the accent (${JSON.stringify(bd.border)})`);
     k1?.click();
@@ -5782,7 +5822,8 @@ async function chatCardsProbe(phase: "a" | "b") {
   check(JSON.stringify(out.head) === JSON.stringify({ id: "KADE-1", project: "Kade portal", title: "Export invoices as CSV from the portal" }), `the head and title (${JSON.stringify(out.head)})`);
   check(!q('.chat-side section[aria-label="Pull request"]') && !sec("QA's verdict"), "no pull request or verdict on a card that isn't in Review");
   out.props = [...document.querySelectorAll(".chat-side .chat-card-props dt")].map((d) => textOf(d));
-  check(same2(out.props as string[], ["Column", "Hold", "Assignee", "Labels"]), `the fields Column, Hold, Assignee, Labels (${JSON.stringify(out.props)})`);
+  // HT-26: Ran on and Time (its runs' CLI and model, their time and tokens) after Assignee
+  check(same2(out.props as string[], ["Column", "Hold", "Assignee", "Ran on", "Time", "Labels"]), `the fields Column, Hold, Assignee, Ran on, Time, Labels (${JSON.stringify(out.props)})`);
   const hold = prop("Hold");
   out.fields = { column: plain(prop("Column")), badge: textOf(hold?.querySelector(".badge")), reason: textOf(hold?.querySelector(".reason")),
     readIn: !!linkIn(hold, "Read in comments"), assignee: textOf(prop("Assignee")), labels: prop("Labels")?.querySelectorAll(".label-pill").length ?? 0 };
@@ -5868,7 +5909,8 @@ async function chatCardsProbe(phase: "a" | "b") {
   check(textOf(pr?.querySelector("a")) === "#231", `the pull request #231 (${JSON.stringify(out.review)})`);
   check(verdict?.querySelector("svg.lucide-circle-check") && textOf(verdict?.querySelector(".badge")) === "QA passed" && textOf(verdict?.querySelector(".right")).startsWith("Run 1 · ")
     && textOf(verdict?.querySelector(".handover")).startsWith("QA passed: the slider"), `QA's verdict: QA passed, Run 1, the hand-over (${JSON.stringify(out.review)})`);
-  check(same2(footButtons(), ["Comment", "Move to"]), `no Run or Continue in Review (${JSON.stringify(out.review)})`);
+  // HT-26: in Review the foot has Send back and Merge
+  check(same2(footButtons(), ["Comment", "Send back", "Move to", "Merge"]), `no Run or Continue in Review, but Send back and Merge (${JSON.stringify(out.review)})`);
 
   // 3b. GA-314 QA: GFW-2 put on a hold whose reason is in none of its comments. Read in comments opens its page on the
   // Comments tab at the top of its comments (the tabs row, card-thread, the focus on Comments); back in the chat its tab is
@@ -5902,7 +5944,7 @@ async function chatCardsProbe(phase: "a" | "b") {
   out.g2Clear = { found: !!g2Clear, rowGone: !!cleared, props: [...document.querySelectorAll(".chat-side .chat-card-props dt")].map((d) => textOf(d)), db: g2Db.hold ?? null,
     alert: textOf(q('.chat-side [role="alert"]')), foot: footButtons() };
   check(g2Clear && cleared && !g2Db.hold && !q('.chat-side [role="alert"]'), `Clear hold takes GFW-2's hold off: the Hold row goes without a reload, the database agrees (${JSON.stringify(out.g2Clear)})`);
-  check(same2(footButtons(), ["Comment", "Move to"]), `GFW-2's foot is as before, in Review (${JSON.stringify(out.g2Clear)})`);
+  check(same2(footButtons(), ["Comment", "Send back", "Move to", "Merge"]), `GFW-2's foot is as before, in Review (${JSON.stringify(out.g2Clear)})`);
 
   // 4. Comment from the tab (KADE-1): the box, no formatting bar; it posts, and the tab shows it
   q<HTMLElement>('.chat-side .card-tab[data-tab="card:KADE-1"]')?.click();
@@ -6935,7 +6977,7 @@ export async function perfProbe(spec: string): Promise<PerfResult> {
 }
 
 /** GA-222 (Linux): the paste guard's step (scripts/ui-test.sh, in a cage of its own, whose clipboard and primary selection
- *  start empty), in the agent form's folder field, where Jefsev's paste crashed Gizai. WebKit pastes through the backend
+ *  start empty), in the agent form's Name field (its folder field, where Jefsev's paste crashed Gizai, went with HT-49). WebKit pastes through the backend
  *  (selftest_paste) the way Ctrl+V does ("Paste") and middle-click does ("PasteGlobalSelection"); after each paste Gizai
  *  still answers (appInfo) and the field holds what it should. With nothing copied the guard's count rises and the
  *  field is unchanged; text selected in it is replaced by nothing, WebKit's own paste of an empty clipboard, as before
@@ -6947,9 +6989,9 @@ export async function pasteProbe() {
   const steps: Record<string, unknown>[] = [];
   await goTo("#/team", ".topbar .actions");
   buttonByText(document, "Add agent")?.click();
-  (await waitFor(() => buttonByText(q(".drawer") ?? document.createDocumentFragment(), "Add folder"), 6000))?.click();
-  const field = await waitFor(() => q<HTMLInputElement>('.drawer input[aria-label="Folder 1"]'), 4000);
-  if (!field) return { ok: false, error: "no folder field in the agent form", steps };
+  // HT-49: the agent form has no folders any more; its Name is a plain text field as well
+  const field = await waitFor(() => q<HTMLInputElement>(".drawer input#a-name"), 6000);
+  if (!field) return { ok: false, error: "no Name field in the agent form", steps };
   const answers = async () => { try { return !!(await appInfo()).version; } catch { return false; } };
   const paste = async (name: string, command: "Paste" | "PasteGlobalSelection", o: { value: string; select?: boolean; clipboard?: string; want: string; guarded: boolean }) => {
     typeInto(field, o.value);
@@ -7606,6 +7648,7 @@ export async function coordinatorsProbe() {
   out.scroll_up = { main: mainFollow, coordinator: coordFollow };
 
   // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
+  await waitFor(() => q(".chat-side-in .coord-chat .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
   const sideBox = coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
   out.side_box = sideBox;
 
@@ -7687,7 +7730,8 @@ async function projectCoordinatorProbe() {
   // a message written there goes to KADE's Coordinator, and its answer shows there
   const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
   const had = answers();
-  const box = q(".main .content.project-coord .coord-composer .cm-content");
+  // the text box loads with import() (it is shared with the chat's), so it may come a moment after the conversation
+  const box = await waitFor(() => q<HTMLElement>(".main .content.project-coord .coord-composer .cm-content"), 5000);
   if (!box) return fail("no text box on the Coordinator tab");
   typeIn(box, "Hello from Kade portal's page");
   enter(box);
@@ -7730,7 +7774,9 @@ async function projectCoordinatorProbe() {
   out.tabs = Object.fromEntries(steps);
   const tabsOk = steps.every(([, ok]) => ok);
 
-  // HT-71: the same text box here, and one scroll bar
+  // HT-71: the same text box here, and one scroll bar. Back from Overview the box's editor loads with import() again: it can
+  // come a moment after the tab, with its placeholder
+  await waitFor(() => q(".main .content.project-coord .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
   const projectBox = coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
   out.box = projectBox;
 
@@ -7855,6 +7901,104 @@ export async function boardSummaryProbe() {
   const boardOk = boardOpened && window.location.hash === hash;
 
   const checks = { line: lineOk, heads: headsOk, rows: rowsOk, feet: feetOk, themes: themesOk, show_all: showAllOk, row: rowOk, board: boardOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
+ *  their pull requests from its fake gh: one block at the end of the main chat, "Ready for review" with "2 cards", a row
+ *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
+ *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
+ *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS
+ *  (review-block-dark.png, review-block-light.png). */
+export async function reviewBlockProbe() {
+  const out: Record<string, unknown> = {};
+  const block = () => q<HTMLElement>(".chat-main .waiting-for-you .wf-reviews");
+  const rowEls = () => [...(block()?.querySelectorAll<HTMLElement>(".wf-review-row") ?? [])];
+  const rowOf = (id: string) => rowEls().find((r) => textOf(r.querySelector(".pr-sub .id")) === id) ?? null;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
+  // the rows are read from gh: wait until SHOP-2's conflicts show
+  if (!(await waitFor(() => (rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null), 20000))) {
+    out.rows_seen = rowEls().map((r) => textOf(r));
+    return fail("the main chat shows no block of 2 cards to review with SHOP-2's conflicts");
+  }
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  // 1. one block, its head
+  const blocks = document.querySelectorAll(".chat-main .waiting-for-you .wf-reviews").length;
+  const head = block()?.querySelector(".wf-head b");
+  const label = block()?.getAttribute("aria-label") ?? null, count = textOf(head?.querySelector(".wf-head-count"));
+  out.head = { blocks, label, text: textOf(head), count };
+  const headOk = blocks === 1 && label === "Ready for review" && textOf(head).startsWith("Ready for review") && count === "2 cards";
+
+  // 2. the rows: title, #number with GitHub's icon, identifier, branch → base, QA passed, lines and files
+  const read = (r: HTMLElement | null) => ({
+    title: textOf(r?.querySelector(".pr-title")), num: textOf(r?.querySelector(".pr-num")), icon: !!r?.querySelector(".pr-num svg"),
+    numTitle: r?.querySelector(".pr-num")?.getAttribute("title") ?? null, branch: textOf(r?.querySelector(".pr-branch")),
+    standing: [...(r?.querySelectorAll(".pr-standing") ?? [])].map((e) => textOf(e)), files: textOf(r?.querySelector(".pr-files")),
+    diffstat: textOf(r?.querySelector(".diffstat")), buttons: [...(r?.querySelectorAll(".pr-end button") ?? [])].map((b) => textOf(b)) });
+  const one = read(rowOf("SHOP-1")), two = read(rowOf("SHOP-2"));
+  out.rows = { order: rowEls().map((r) => textOf(r.querySelector(".pr-sub .id"))), one, two };
+  // both reached Review in the same second or so: which one is older isn't pinned here (the vitest tests pin the order)
+  const rowsOk = same([...(out.rows as { order: string[] }).order].sort(), ["SHOP-1", "SHOP-2"])
+    && one.title === "Checkout: pay with iDEAL" && one.num === "#88" && one.icon && one.numTitle === "Open pull request #88 on GitHub"
+    && one.branch === "hersir/shop-1-ideal → main" && same(one.standing, ["QA passed"]) && one.files === "9 files" && /214/.test(one.diffstat) && /37/.test(one.diffstat)
+    && two.title === "Order mails in Dutch and English" && two.num === "#91" && two.icon && two.branch === "hersir/shop-2-order-mails → main"
+    && same(two.standing, ["QA passed", "Conflicts"]) && two.files === "4 files"
+    && same(one.buttons, ["Send back", "Merge"]) && same(two.buttons, ["Send back", "Merge"]);
+
+  // 3. Merge: on for SHOP-1, off for SHOP-2 with why
+  const merge = (r: HTMLElement | null) => [...(r?.querySelectorAll<HTMLButtonElement>(".pr-end button") ?? [])].find((b) => textOf(b) === "Merge") ?? null;
+  const m1 = merge(rowOf("SHOP-1")), m2 = merge(rowOf("SHOP-2"));
+  out.merge = { one: { disabled: m1?.disabled ?? null, primary: !!m1?.classList.contains("primary") },
+    two: { disabled: m2?.disabled ?? null, title: m2?.getAttribute("title") ?? null, wrap: m2?.closest(".wf-merge")?.getAttribute("title") ?? null } };
+  const why = "It has conflicts with its base: send it back, or fix them first";
+  const mergeOk = m1?.disabled === false && !!m1?.classList.contains("primary") && m2?.disabled === true
+    && m2.getAttribute("title") === why && m2.closest(".wf-merge")?.getAttribute("title") === why;
+
+  // 4. the pill counts each card and steps to the block once
+  const pill = { count: textOf(q(".waiting-pill .wf-count")), step: textOf(q(".waiting-pill .wf-step")),
+    next: q<HTMLButtonElement>('.waiting-pill button[aria-label="Next"]')?.disabled ?? null };
+  out.pill = pill;
+  const pillOk = pill.count === "2 waiting for you" && pill.step === "1 of 1" && pill.next === true;
+
+  // 5. dark and light: the block's colours follow the theme, Conflicts in --danger; a still of each
+  const scroller = q<HTMLElement>(".chat-main .chat-scroll");
+  const resolved = (name: string) => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  };
+  const colours = () => {
+    const b = block()!, conflicts = rowOf("SHOP-2")?.querySelector(".pr-conflicts");
+    return { theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color,
+      title: getComputedStyle(rowOf("SHOP-1")!.querySelector(".pr-title")!).color, conflicts: conflicts ? getComputedStyle(conflicts).color : null,
+      danger: resolved("--danger") };
+  };
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light") => {
+    setAppearance({ theme }, false);
+    block()?.scrollIntoView({ block: "start" });
+    await nextFrame(); await nextFrame(); await sleep(500);
+    const c = colours();
+    const top = Math.round(block()?.getBoundingClientRect().top ?? -1), view = scroller?.getBoundingClientRect();
+    try { await tourStill(`review-block-${theme}`); stills[theme] = "taken"; } catch (e) { stills[theme] = String(e); }
+    return { ...c, top, shown: !!view && top >= Math.round(view.top) - 1 };
+  };
+  const dark = await still("dark");
+  const light = await still("light");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame();
+  out.themes = { dark, light, stills };
+  const themeOk = (t: typeof dark, name: string) => t.theme === name && t.shown && !!t.conflicts && t.conflicts === t.danger && t.text !== t.background;
+  const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.title !== light.title;
+
+  const checks = { head: headOk, rows: rowsOk, merge: mergeOk, pill: pillOk, themes: themesOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

@@ -10,7 +10,7 @@ A card's run on Claude Code loads your own Claude Code settings and the project'
 - **The project's local settings.** A new card's worktree gets the linked folder's `.claude/settings.local.json`, like its `vendor/` and `node_modules/`. Hersir adds `/.claude/settings.local.json` to the repository's `.git/info/exclude`, so the file is in none of the card's commits.
 - **What your settings don't allow asks.** The question waits in the chat under Waiting for you, with the agent, the card and the command: **Allow** lets the run go on, **Always allow** also asks no more for what Claude Code suggests, and **Deny** makes the agent go on without it. With no answer by the run's time limit, the run ends with `needs_decision` and the question in its summary, and the card goes on hold.
 - **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: `"permissions": {"allow": ["Bash(gh pr view:*)", "Bash(gh pr list:*)"]}`.
-- Claude Code's own memory stays off: agents keep their notes in Hersir's Memory.
+- Claude Code's own memory stays off: what agents need to know goes in the repository's AGENTS.md.
 
 Codex and Gemini runs get no tool rules of Hersir's either: [What Hersir still sets for a run](#what-hersir-still-sets-for-a-run) lists what they get.
 
@@ -25,7 +25,7 @@ Hersir still sets a few things for a run, each for a reason:
   - The permission mode you set for the project, else `acceptEdits`, so a file edit never asks.
   - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.
   - `--add-dir` for the agent's folders and the run's temp folder, and deny rules for `Edit` and `Write` in each read folder, so that folder stays read only.
-  - Claude Code's own memory off: agents keep their notes in Hersir's Memory.
+  - Claude Code's own memory off: what agents need to know goes in the repository's AGENTS.md.
 - **Codex**, as a Codex run can't ask anyone:
   - `approval_policy="never"`, so nothing waits for an answer nobody gives.
   - The `workspace-write` sandbox with the network on. It writes the worktree, the agent's read and change folders, the temp folder and what a commit writes in the repository's git folder, never its config or hooks.

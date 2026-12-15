@@ -1057,14 +1057,11 @@ pub(crate) fn stop_run(cx: &Cx, a: &Args) -> Result<Value, String> {
 
 // ---- docs, files, people ----
 
-/// record_decision: a numbered decision record on a project's Docs page, after the project's own records. Only for a
-/// project with Docs on and its Decisions shown: elsewhere the decision belongs in Memory.
+/// record_decision: a numbered decision record on a project's Docs page, after the project's own records. HT-89: also for a
+/// project whose Docs is off, or hides Decisions (Edit project → Docs): the record is kept all the same, and its
+/// Docs page shows it once Docs and its Decisions are on (`shows` says so). Before, it was refused and sent to Memory.
 pub(crate) fn record_decision(cx: &Cx, a: &Args) -> Result<Value, String> {
     let project = resolve::project(cx, &a.req("project")?)?;
-    if !project.dev_docs || project.docs_off.iter().any(|s| s == "decisions") {
-        return Err(format!("{}'s Docs page doesn't keep decisions (Edit project → Docs): save the decision in Memory instead, \
-                            in Decisions/ with project: {}.", project.name, project.key));
-    }
     let task_id = match a.text("task").filter(|t| !t.trim().is_empty()) {
         Some(t) => Some(resolve::task(cx, &t)?.id),
         None => None,
@@ -1082,7 +1079,13 @@ pub(crate) fn record_decision(cx: &Cx, a: &Args) -> Result<Value, String> {
     };
     let by = crate::runs::actor_name(cx.st, cx.actor);
     let record = gizai_core::devdocs::record_decision(cx.db(), cx.actor, &by, &project.id, own_records(&project), input).map_err(err)?;
-    Ok(json!({ "decision": record, "shows": format!("{}'s Docs page, Decisions {:04}", project.name, record.number) }))
+    let page = format!("{}'s Docs page, Decisions {:04}", project.name, record.number);
+    let shows = if !project.dev_docs || project.docs_off.iter().any(|s| s == "decisions") {
+        format!("{page}, once Docs and its Decisions are on (Edit project → Docs); kept until then")
+    } else {
+        page
+    };
+    Ok(json!({ "decision": record, "shows": shows }))
 }
 
 /// The highest number among the project's own decision records (docs/decisions and the like, as its Docs page reads

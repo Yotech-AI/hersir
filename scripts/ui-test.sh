@@ -14,8 +14,9 @@
 #     its grip; the bins of the last Backlog and Done; the removal confirm and removing a column; a new label, a name in use
 #     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties.
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
-#  6. chat: set up the Team Lead from the Chat page, send a message; the fake Claude Code calls Gizai's tools
-#     through the real gizai-mcp shim and socket, and the answer links the task it created. Then HT-65's pill left of
+#  6. chat: set up the Chief from the Chat page (HT-49: its form has only the basics), send a message; the fake Claude Code
+#     calls Hersir's create_task through the real hersir-mcp shim and socket, which the Chief may no longer call (HT-46: a
+#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill left of
 #     Send: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
 #     Medium on Claude Code 2 saves the Chief's line there; while a slow answer is written, Enter queues a message, which
 #     shows as queued and goes by itself when the answer is done, on Claude Code 2.
@@ -26,7 +27,8 @@
 #     reopening the chat the chip and the file are still there; the chip opens the task in a Card tab beside the chat
 #     (GA-297), and Ctrl+click (Cmd+click on macOS) opens its page.
 #  7. usage (GA-33): Usage in the sidebar's Company section above Team. GA-62: it opens on the Subscription tab, a block
-#     per coding CLI entry (Claude Code, Claude Code 2, Codex, Gemini) with prep_usage's limits and the agents on each.
+#     per coding CLI entry (Claude Code, Claude Code 2, Codex, Gemini) with prep_usage's limits and the agents on each
+#     (HT-44: the projects' Coordinators on Claude Code; HT-67: the sidebar's foot has Memory after Usage).
 #     Then the Total, Agents and Projects tabs and the period
 #     switch against prep_usage's runs (an unknown cost, a chat turn, a run 20 days ago), and the tabs agree; then the
 #     Projects list's AI usage column, sorted by its header.
@@ -151,7 +153,7 @@
 #     (C) side by side and with the slider, Unchanged and New, Open; Esc closes it and the focus goes back to the picture.
 #     Leaving the tab frees every blob: URL; the board's sign (only on GFW-2 in Review: 6) opens the tab.
 # 21. paste guard (GA-222, Linux), in a cage of its own, whose clipboard and primary selection start empty: in the agent
-#     form's folder field (Team → Add agent → Add folder) WebKit pastes the way Ctrl+V does ("Paste") and middle-click does
+#     form's Name field (Team → Add agent; HT-49 took its folder field, where the crash was) WebKit pastes the way Ctrl+V does ("Paste") and middle-click does
 #     ("PasteGlobalSelection"); Gizai still answers after each; with nothing copied the guard's count (selftest_paste) rises
 #     and the field is unchanged, but text selected in it is replaced by nothing (WebKit's own paste of an empty clipboard,
 #     as before 2.54.1); with "GA-222 text" on the clipboard the same paste puts exactly that in the field.
@@ -246,6 +248,12 @@
 # 30. the Chief chat's text box keeps its draft (HT-85), against prep_chats' data, in two starts on the same WebKit storage:
 #     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
 #     restart the text is back; emptying the box takes its draft away.
+# 31. the cards to review (HT-84), against prep_review_block's SHOP-1 (#88) and SHOP-2 (#91) in Review, their pull requests
+#     from its fake gh (SHOP-2 has conflicts with its base): one block at the end of the main chat, "Ready for review" with
+#     "2 cards", a row per card (the title, #number with GitHub's icon, the identifier, "branch → base", QA passed, the lines
+#     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
+#     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to
+#     .devdata/uitest-shots (review-block-dark.png, review-block-light.png).
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -441,4 +449,10 @@ rm -rf .devdata/uitest-shots && mkdir -p .devdata/uitest-shots
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=board-summary GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 [ -s .devdata/uitest-shots/board-summary-dark.png ] || { echo "UI FAIL: no still of the summary of the boards in dark"; fail=1; }
 [ -s .devdata/uitest-shots/board-summary-light.png ] || { echo "UI FAIL: no still of the summary of the boards in light"; fail=1; }
+fresh
+# HT-84: the cards to review as one block, with prep_review_block's two cards in Review and its fake gh; stills in dark and light
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_review_block -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=review-block GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/review-block-dark.png ] || { echo "UI FAIL: no still of the cards to review in dark"; fail=1; }
+[ -s .devdata/uitest-shots/review-block-light.png ] || { echo "UI FAIL: no still of the cards to review in light"; fail=1; }
 exit $fail

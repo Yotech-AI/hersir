@@ -15,7 +15,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Check, CircleCheck, CircleX, Columns3, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListChecks, LoaderCircle } from "lucide-react";
 import { getAgent, getSettings, getTask, onRowsChanged, pullRequestsFor } from "../../api";
 import {
-  afterCards, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeOne, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
+  afterCards, CONFLICTS, filesLabel, keyOf, MADE_LINE_MAX, MADE_SHOWN, madeCounts, madeOne, madeTitle, PULLS_SHOWN, pullStanding, runAtOnce, showAll, type MadeCard,
 } from "../../lib/chatBlocks";
 import { CLAUDE_CODE } from "../../lib/clis";
 import { useModels } from "../../lib/modelList";
@@ -28,6 +28,7 @@ import { whenShown } from "../../lib/windowFocus";
 import type { PullRow, Task } from "../../types";
 import { Avatar } from "../Avatar";
 import { Diffstat } from "../changes/Diffstat";
+import { ProviderIcon } from "./ProviderIcon";
 
 /** `load`, now and again after each change to a card (while the window is hidden, once it shows again); a later answer wins.
  *  HT-70: the links under a question in the chat use it too. */
@@ -207,34 +208,49 @@ function CardsMadeBlock({ cards }: { cards: readonly MadeCard[] }) {
 // ---------- pull requests ----------
 
 const NO_PULLS: PullRow[] = [];
-const ICONS = { open: GitPullRequest, draft: GitPullRequestDraft, merged: GitMerge, closed: GitPullRequestClosed };
+export const ICONS = { open: GitPullRequest, draft: GitPullRequestDraft, merged: GitMerge, closed: GitPullRequestClosed };
 const STANDING_ICONS = { running: LoaderCircle, failed: CircleX, passed: CircleCheck };
+
+/** HT-84: what a pull request row says, shared by HT-29's rows under an answer and the rows of the cards to review: the
+ *  title (`onOpen`: it opens the card) and its number (which opens the pull request in the browser; `provider`: with
+ *  GitHub's or Bitbucket's icon), and under them the card, "branch → base", its checks or QA's verdict, "Conflicts" when it
+ *  has conflicts with its base, the lines and files, then `extra`. */
+export function PullRowMain({ r, onOpen, provider, extra }: {
+  r: PullRow; onOpen: (e: React.MouseEvent) => void; provider?: boolean; extra?: React.ReactNode;
+}) {
+  const standing = pullStanding(r);
+  const StandingIcon = standing ? STANDING_ICONS[standing.kind] : null;
+  return (
+    <div className="pr-main">
+      <div className="pr-line">
+        <button type="button" className="pr-title" title={`Open ${r.identifier} beside the chat`}
+          onClick={(e) => { e.stopPropagation(); onOpen(e); }}>{r.title}</button>
+        {r.number != null && (
+          <a className="pr-num" href={r.url} title={`Open pull request #${r.number}${provider ? ` on ${r.provider === "bitbucket" ? "Bitbucket" : "GitHub"}` : ""}`}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(r.url).catch(() => {}); }}>
+            {provider && <ProviderIcon provider={r.provider} className="icon sm" />}#{r.number}</a>
+        )}
+      </div>
+      <div className="pr-sub">
+        <span className="id">{r.identifier}</span>
+        {r.branch && <span className="pr-branch">{r.branch} → {r.base}</span>}
+        {standing && StandingIcon && <span className={`pr-standing ${standing.kind}`}><StandingIcon className={`icon sm${standing.kind === "running" ? " spin" : ""}`} aria-hidden />{standing.text}</span>}
+        {r.conflicts === true && <span className="pr-standing failed pr-conflicts"><CircleX className="icon sm" aria-hidden />{CONFLICTS}</span>}
+        {r.additions != null && r.deletions != null && <Diffstat add={r.additions} del={r.deletions} />}
+        {r.files != null && <span className="pr-files">{filesLabel(r.files)}</span>}
+        {extra}
+      </div>
+    </div>
+  );
+}
 
 function PullRowView({ r }: { r: PullRow }) {
   const Icon = ICONS[r.state] ?? GitPullRequest;
   const chip = pullBadge(r.state);
-  const standing = pullStanding(r);
-  const StandingIcon = standing ? STANDING_ICONS[standing.kind] : null;
   return (
     <li className={`pr-row ${r.state}`} onClick={() => openCardTab(r.identifier)}>
       <span className="pr-icon" aria-hidden><Icon className="icon sm" /></span>
-      <div className="pr-main">
-        <div className="pr-line">
-          <button type="button" className="pr-title" title={`Open ${r.identifier} beside the chat`}
-            onClick={(e) => { e.stopPropagation(); openCardTab(r.identifier); }}>{r.title}</button>
-          {r.number != null && (
-            <a className="pr-num" href={r.url} title={`Open pull request #${r.number}`}
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(r.url).catch(() => {}); }}>#{r.number}</a>
-          )}
-        </div>
-        <div className="pr-sub">
-          <span className="id">{r.identifier}</span>
-          <span className="pr-branch">{r.branch} → {r.base}</span>
-          {standing && StandingIcon && <span className={`pr-standing ${standing.kind}`}><StandingIcon className={`icon sm${standing.kind === "running" ? " spin" : ""}`} aria-hidden />{standing.text}</span>}
-          {r.additions != null && r.deletions != null && <Diffstat add={r.additions} del={r.deletions} />}
-          {r.files != null && <span className="pr-files">{filesLabel(r.files)}</span>}
-        </div>
-      </div>
+      <PullRowMain r={r} onOpen={() => openCardTab(r.identifier)} />
       <div className="pr-end">
         <span className={`badge ${chip.cls}`}>{chip.text}</span>
         <ArrowUpRight className="icon pr-go" aria-hidden />

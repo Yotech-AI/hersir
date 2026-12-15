@@ -1,7 +1,8 @@
 //! GA-96 QA end to end: agents that share one memory folder. The Team Lead's get_agent shows the folder an agent's notes
 //! are in; HT-49: create_agent and update_agent refuse shares_memory_with, and sharing saved before stays as it is. And
-//! task runs on the fake Claude Code: a Backend Agent 2 run sharing the Backend Agent's folder gets its notes and saves
-//! what it learned there with its name, and the Backend Agent's next run gets it.
+//! task runs on the fake Claude Code: HT-89, a Backend Agent 2 run sharing the Backend Agent's folder gets no Memory section
+//! (GA-96 gave it the group's notes) and what it learned is shown on the run, not saved there; nor does the Backend Agent's
+//! next run get any.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 #[path = "../support/data_lock.rs"]
@@ -178,19 +179,12 @@ fn prompt_of(run: &Run) -> String {
     err[start..end].to_string()
 }
 
-/// The Memory section of an agent's run prompt, up to the run's rules.
-fn section_of(prompt: &str) -> String {
-    let at = prompt.find("\n## Memory\n\nNotes from Hersir's Memory for this card").unwrap_or_else(|| panic!("no Memory section: {prompt}"));
-    let end = prompt[at..].find("\n## How this run works").expect("the run's rules after it") + at;
-    prompt[at..end].to_string()
-}
-
 fn today() -> String {
     gizai_lib::tools::ymd(gizai_core::ids::now_ms())
 }
 
 #[tokio::test]
-async fn a_backend_agent_2_run_gets_the_backend_agents_notes_saves_what_it_learned_there_with_its_name_and_the_backend_agents_next_run_gets_it() {
+async fn ht89_a_backend_agent_2_run_sharing_the_backend_agents_folder_gets_no_memory_and_saves_nothing_it_learned() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -229,41 +223,29 @@ async fn a_backend_agent_2_run_gets_the_backend_agents_notes_saves_what_it_learn
     let notes = || memory::find(&st.db, "Agents/Backend Agent/Notes").unwrap().unwrap();
     let before = notes();
 
-    // the Backend Agent 2's run: the Backend Agent's notes are its own, first
+    // HT-89: the Backend Agent 2's run gets no Memory section, not the group's notes either: Memory is the Chief's
     let task = card("Export invoices as CSV", "Export invoices as CSV. FAKE_LEARNED", &be2);
-    let id = tasks::get(&st.db, &task).unwrap().identifier;
     let r2 = run(task).await;
     assert_eq!(r2.agent_id, be2);
     let prompt = prompt_of(&r2);
-    let section = section_of(&prompt);
-    assert!(section.contains(&format!("### Agents/Backend Agent/Notes (version {})", before.current_version)), "{section}");
-    assert!(section.contains("The Backend Agent's own lesson."), "{section}");
-    assert!(!prompt.contains("Globex"), "never another client's note, also not from the group's folder: {prompt}");
-    assert_eq!(r2.memory.first().map(|g| g.path.as_str()), Some("Agents/Backend Agent/Notes"), "{:?}", r2.memory);
-    // what it learned is in the Backend Agent's note for KADE (GA-172), with its name, written by it on that run; the
-    // Backend Agent's Notes as they were
+    assert!(!prompt.contains("\n## Memory\n") && !prompt.contains("Notes from Hersir's Memory"), "no Memory section: {prompt}");
+    assert!(!prompt.contains("The Backend Agent's own lesson.") && !prompt.contains("Globex"), "no notes: {prompt}");
+    assert!(r2.memory.is_empty(), "{:?}", r2.memory);
+    // what it learned shows on the run and is saved nowhere: not in the owner's folder, not in one of its own
+    let said: Vec<String> = gizai_lib::runs::events_for(&st, &r2.id).into_iter()
+        .filter_map(|e| match e.event { gizai_agents::stream::RunEvent::Note { text } => Some(text), _ => None }).collect();
+    assert!(said.iter().any(|n| n.starts_with(gizai_lib::runs::LEARNED_NOT_KEPT) && n.contains("- Excel NL needs semicolons in a CSV.")), "{said:?}");
     assert_eq!(notes().current_version, before.current_version);
-    let n = memory::find(&st.db, "Agents/Backend Agent/KADE").unwrap().expect("in the owner's folder");
-    let day = today();
-    assert!(n.body_md.ends_with(&format!("- {day} ({id}, Backend Agent 2): Excel NL needs semicolons in a CSV.\n\
-        - {day} ({id}, Backend Agent 2): The exporter tests need --filter=InvoiceExport.\n")), "{}", n.body_md);
-    assert!(n.body_md.contains("What Backend Agent learned on KADE's cards"), "{}", n.body_md);
-    assert_eq!((n.current_version, n.owner_id.as_deref()), (1, Some(be.as_str())));
-    let (author, run_on): (String, Option<String>) = st.db.read(|c| Ok(c.query_row(
-        &format!("SELECT author_actor_id, run_id FROM doc_versions WHERE doc_id = ?1 AND version = {}", n.current_version), [&n.id],
-        |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
-    assert_eq!((author, run_on), (be2.clone(), Some(r2.id.clone())));
+    assert!(memory::find(&st.db, "Agents/Backend Agent/KADE").unwrap().is_none(), "not in the owner's folder");
     assert!(memory::find(&st.db, "Agents/Backend Agent 2/Notes").unwrap().is_none(), "no folder of its own");
     assert!(memory::find(&st.db, "Agents/Backend Agent 2/KADE").unwrap().is_none());
 
-    // the Backend Agent's next run gets those lines
+    // the Backend Agent's next run: no Memory section either
     let r1 = run(card("Import invoices", "Import invoices.", &be)).await;
     assert_eq!(r1.agent_id, be);
-    let section = section_of(&prompt_of(&r1));
-    assert!(section.contains(&format!("### Agents/Backend Agent/Notes (version {})", before.current_version)), "{section}");
-    assert!(section.contains(&format!("### Agents/Backend Agent/KADE (version {})", n.current_version)), "{section}");
-    assert!(section.contains(&format!("({id}, Backend Agent 2): Excel NL needs semicolons in a CSV.")), "{section}");
-    assert!(!section.contains("Globex"), "{section}");
+    let prompt = prompt_of(&r1);
+    assert!(!prompt.contains("\n## Memory\n") && !prompt.contains("The Backend Agent's own lesson."), "{prompt}");
+    assert!(r1.memory.is_empty());
 }
 
 #[tokio::test]

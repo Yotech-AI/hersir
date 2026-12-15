@@ -1432,9 +1432,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             Err(e) => eprintln!("hersir: saving the note for run {run_id} as a comment failed: {e}"),
         }
     }
-    // GA-70: the card's last question went to you from the Chief, and you answered on the card: the Chief keeps
-    // your answer in memory, linked to the card.
-    crate::ask_lead::learn(st, task_id, &run_id);
+    // HT-89: your answer on the card to a question that went to you is no longer kept in Memory (GA-70 kept it there): it
+    // stays on the card.
 
     let head = { let dir = wt.path.clone(); tokio::task::spawn_blocking(move || worktree::rev_parse(&dir, "HEAD").ok()).await.ok().flatten() };
     if let Some(sha) = head {
@@ -1550,12 +1549,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // tools come from your settings (HT-19).
     let untrusted = claude || web.search || web.fetch || gizai_agents::tool_catalog::web_in_every_run(spec.kind);
     let note = resume.as_ref().and_then(|r| r.note.as_ref()).map(|n| prompt::Note { from: n.by_name.clone(), text: n.text.clone() });
-    // Memory (GA-19): the agent's own notes and the shared notes for this card, as a section after the task; the Runs tab
-    // lists them. A continued run has them in its session already.
-    let memory = if resume.is_none() { crate::memory::run_block(st, &agent, &role, &project) } else { Default::default() };
-    if !memory.given.is_empty() && let Err(e) = gizai_core::memory::record_given(&st.db, &run_id, &memory.given) {
-        eprintln!("hersir: saving which notes run {run_id} was given failed: {e}");
-    }
+    // HT-89: a card's run gets no Memory section: Memory is the Chief's. What the agents need is in the repository's
+    // AGENTS.md, which "How this run works" names (HT-88).
     // Screenshots (GA-182): a run whose agent has the browser and takes screenshots, on a card (or project) with them on,
     // in a project with a Preview command, gets the Screenshots section, and its preview is served first. Any other run
     // starts as before.
@@ -1573,7 +1568,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         Some(Resume { nudge: true, .. }) => prompt::nudge_prompt(Some(limits)),
         Some(Resume { answer: Some(a), .. }) => prompt::answered_prompt_with(a, note.as_ref(), Some(limits)),
         Some(r) => prompt::continue_prompt_with(&r.reason, note.as_ref(), Some(limits)),
-        None => prompt::with_memory(&prompt::build_from(&ctx, &instructions, fetched_from(&project)), &memory.text),
+        None => prompt::build_from(&ctx, &instructions, fetched_from(&project)),
     }, shots.as_ref().map(|s| &s.section)), changelog), &rules);
     // GA-322: a Gemini run reads its own system settings file, yours with the worktree's .env off
     // (`agent_cli::gemini_settings`), so it doesn't load the .env's variables; it goes when the run ends. Without it the
@@ -1972,7 +1967,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         _ => (0, 0, 0, String::new(), false),
     };
     let parsed = outcome::parse(&text);
-    // Memory (GA-19): what the agent wants kept for its next runs, saved below once the run has ended.
+    // Memory (GA-19): what the agent wants kept for its next runs. HT-89: shown on the run below, no longer saved in Memory.
     let learned = outcome::learned(&text);
     // Docs: the card's changelog line, from the agent that built it
     let changelog = outcome::changelog(&text);
@@ -2039,11 +2034,9 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     if let Some(RunEvent::Result { input_tokens, cache_read_tokens, .. }) = &result && *cache_read_tokens > 0 {
         let _ = core_runs::set_cache_reads(&st.db, run_id, crate::chat::cache_share(input, *cache_read_tokens, *input_tokens));
     }
-    if verdict.is_some() && !learned.is_empty() {
-        let card = gizai_core::tasks::get(&st.db, task_id).map(|t| t.identifier).unwrap_or_default();
-        for text in crate::memory::save_learned(st, run_id, &agent, &card, &learned) {
-            note_run(st, run_id, &text);
-        }
+    // HT-89: a `learned` list shows on the run (its log, in the Runs tab) and changes no note: Memory is the Chief's.
+    if verdict.is_some() && let Some(text) = learned_note(&learned) {
+        note_run(st, run_id, &text);
     }
     if status == "succeeded" && verdict.as_ref().is_some_and(|v| v.outcome == "ready_for_testing")
         && let Some((kind, line)) = &changelog
@@ -2254,6 +2247,24 @@ fn after_result_note(cli: &str) -> String {
     format!("{cli} hadn't exited {minutes} minutes after the agent's final message, so Hersir ended it and kept the result. \
              Something the run started was probably still running in the background, such as a server.")
 }
+
+/// HT-89: the note on a run whose result line has a `learned` list (`outcome::learned`): the lines as the agent wrote them, under
+/// a line that says they aren't kept, as Memory is the Chief's. A line that looks like a secret (`memory::secret_in`) isn't shown.
+/// None without lines.
+pub fn learned_note(lines: &[String]) -> Option<String> {
+    if lines.is_empty() {
+        return None;
+    }
+    let listed: Vec<String> = lines.iter().map(|l| match gizai_core::memory::secret_in(l) {
+        Some(_) => "- (a line that looks like a secret, not shown)".to_string(),
+        None => format!("- {l}"),
+    }).collect();
+    Some(format!("{LEARNED_NOT_KEPT}\n{}", listed.join("\n")))
+}
+
+/// HT-89: the first line of `learned_note`.
+pub const LEARNED_NOT_KEPT: &str = "What this run learned isn't kept: Memory is the Chief's. What the next agent here needs goes in the \
+repository's AGENTS.md.";
 
 /// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
 fn note_run(st: &AppState, run_id: &str, text: &str) {

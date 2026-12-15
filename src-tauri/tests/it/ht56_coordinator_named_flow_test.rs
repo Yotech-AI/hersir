@@ -1,14 +1,13 @@
 // Linux and macOS only: the Coordinators' turns, checks and looks run a Python or a shell script as a fake Claude Code.
 #![cfg(unix)]
 //! HT-56 QA, end to end with fake Claude Codes (never the real one): where HT's Coordinator has the work HT-47 moved to it,
-//! Hersir names it, and its Memory block fits where it runs.
+//! Hersir names it. HT-89 turned its Memory blocks around: Memory is the Chief's turns' only.
 //! - An agent's question that HT's Coordinator escalates holds the card with "HT Coordinator escalated to you: <reason>", and
 //!   the agent's run names HT Coordinator as the one that looked (the Runs tab). The Chief's CLI never runs.
-//! - The Backend Agent's run on the card keeps the `learned` list in its Memory block.
-//! - HT Coordinator's chat turn and its board check get a Memory block without the `learned` list: save with memory_append in
-//!   `Agents/HT Coordinator/`.
-//! - HT Coordinator's look at an agent's question is told neither: it has no HERSIR_RESULT `learned` field, and it can't write
-//!   memory there (its rules say so, and its token is offered only the tools that read).
+//! - The Backend Agent's run on the card has no Memory block and no `learned` list.
+//! - HT Coordinator's chat turn and its board check get no Memory block, not its own notes nor HT's; a session that had one
+//!   (before HT-89) hears once that Memory is the Chief's now.
+//! - HT Coordinator's look at an agent's question gets no Memory block and is told nothing of Memory or its tools.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -64,11 +63,12 @@ fn told(call: &Value) -> String {
     format!("{}\n\n{}", flag(call, "--append-system-prompt"), call["prompt"].as_str().unwrap_or_default())
 }
 
-/// The Memory block a Coordinator's conversation gets: the save line, no `learned` list.
-fn assert_conversation_memory(what: &str, text: &str) {
-    assert!(text.contains("## Memory\n\nNotes from Hersir's Memory: your own notes first"), "{what}: its Memory block: {text}");
-    assert!(text.contains(SAVE_LINE), "{what}: memory_append in its own folder: {text}");
-    assert!(!text.contains("learned` list") && !text.contains("\"learned\":["), "{what}: no learned list: {text}");
+/// HT-89: a Coordinator's conversation gets no Memory block: not the save line, no notes, no `learned` list.
+fn assert_no_memory(what: &str, text: &str) {
+    for gone in ["## Memory", "Notes from Hersir's Memory", SAVE_LINE, "memory_append", "learned` list", "\"learned\":[",
+                 "HT waits on the CSV sample.", "HT deploys on Fridays.", "Agents/HT Coordinator/", "Projects/HT"] {
+        assert!(!text.contains(gone), "{what}: {gone}: {text}");
+    }
 }
 
 // ---- HT Coordinator's chat turn and board check ----
@@ -105,16 +105,41 @@ impl T {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hts_coordinators_chat_turn_and_board_check_get_a_memory_block_that_says_memory_append_not_a_learned_list() {
+async fn hts_coordinators_chat_turn_and_board_check_get_no_memory_block() {
     let t = setup().await;
     assert_eq!(coordinator::of(&t.st.db, &t.ht).unwrap().unwrap().name, "HT Coordinator");
+    // its own notes and HT's, which HT-44 to HT-88 gave its turns
+    let you = gizai_core::memory::Who::Person(t.st.you_id.clone());
+    gizai_core::memory::append(&t.st.db, &you, "Agents/HT Coordinator/Notes", Some("Learned"), "- HT waits on the CSV sample.", None).unwrap();
+    gizai_core::memory::write(&t.st.db, &you, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
     // its chat turn
     let sent = gizai_lib::coordinator::send(&t.st, &t.ht, "What is on HT's board?", &t.chief).await.unwrap();
     let s = tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
     assert_eq!(s.status, "succeeded", "{s:?}");
     let turn = t.calls().pop().expect("HT Coordinator's turn started Claude Code");
-    assert_conversation_memory("its chat turn", &told(&turn));
+    assert_no_memory("its chat turn", &told(&turn));
+    assert!(!told(&turn).contains(gizai_lib::chat::COORDINATOR_MEMORY_GONE), "a new session had no Memory to lose");
     until("HT's thread is free", || gizai_lib::status_bar::status_bar(&t.st).unwrap().iter().all(|p| p.state != "working")).await;
+
+    // a session that had Memory before HT-89 (its fingerprint kept): its next turn hears once that it has none now
+    let mut state = gizai_core::chat::session_state(&t.st.db, &sent.thread_id).unwrap();
+    assert_eq!(state.told_memory.as_deref(), Some(""), "HT-89: no Memory told");
+    state.told_memory = Some("4f1c0ffee".into());
+    gizai_core::chat::record_session_state(&t.st.db, &sent.thread_id, &state).unwrap();
+    for (n, text) in ["Anything new on HT?", "And now?"].into_iter().enumerate() {
+        let sent = gizai_lib::coordinator::send(&t.st, &t.ht, text, &t.chief).await.unwrap();
+        let s = tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
+        assert_eq!(s.status, "succeeded", "{s:?}");
+        let turn = t.calls().pop().unwrap();
+        assert!(flag(&turn, "--resume").len() > 0, "the same session: {turn}");
+        let prompt = turn["prompt"].as_str().unwrap().to_string();
+        assert_eq!(prompt.matches(gizai_lib::chat::COORDINATOR_MEMORY_GONE).count(), if n == 0 { 1 } else { 0 }, "turn {n}: {prompt}");
+        assert!(!prompt.contains("[Hersir: your Memory is empty now, or turned off.]"), "the Chief's line isn't a Coordinator's: {prompt}");
+        assert_no_memory("a resumed turn", &told(&turn));
+        until("HT's thread is free", || gizai_lib::status_bar::status_bar(&t.st).unwrap().iter().all(|p| p.state != "working")).await;
+    }
+    assert_eq!(gizai_lib::chat::COORDINATOR_MEMORY_GONE, "[Hersir: Memory is the Chief's now, so you have none: what the agents need goes in the \
+repository's AGENTS.md through a card, decisions in record_decision.]");
 
     // its board check: a card in To do that no agent will start, two quiet minutes later
     let team = team::get(&t.st.db, &team::list(&t.st.db).unwrap()[0].id).unwrap();
@@ -128,10 +153,10 @@ async fn hts_coordinators_chat_turn_and_board_check_get_a_memory_block_that_says
     let check = tokio::time::timeout(Duration::from_secs(30), started.remove(0)).await.expect("the check finished").unwrap();
     assert_eq!((check.project.as_str(), check.status.as_str()), ("HT", "succeeded"), "{check:?}");
     let calls = t.calls();
-    assert_eq!(calls.len(), 2, "the turn and the check");
-    let told_check = told(&calls[1]);
+    assert_eq!(calls.len(), 4, "the three turns and the check");
+    let told_check = told(&calls[3]);
     assert!(told_check.contains("Never write a HERSIR_RESULT line"), "a check's rules: {told_check}");
-    assert_conversation_memory("its board check", &told_check);
+    assert_no_memory("its board check", &told_check);
 }
 
 // ---- an agent's question, which HT Coordinator looks at ----
@@ -253,12 +278,12 @@ fn prompt_of(run: &Run) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_question_hts_coordinator_escalates_holds_the_card_with_hts_coordinators_name_and_the_card_run_keeps_its_learned_list() {
+async fn a_question_hts_coordinator_escalates_holds_the_card_with_hts_coordinators_name_and_the_card_run_has_no_memory() {
     let q = question_setup("Export the invoices. FAKE_ASKS LEAD_ESCALATE");
     let (asked, s) = q.asked_and_looked().await;
-    // the run on the card keeps the learned list
+    // HT-89: the run on the card has no Memory block and no learned list
     let prompt = prompt_of(&asked);
-    assert!(prompt.contains(LEARNED_LINE) && !prompt.contains("memory_append in your own folder"), "{prompt}");
+    assert!(!prompt.contains(LEARNED_LINE) && !prompt.contains("\n## Memory\n") && !prompt.contains("memory_append"), "{prompt}");
     // HT Coordinator escalated: the hold names it, word for word, and the card is yours now
     assert_eq!((s.state.as_str(), s.reason.as_deref()), ("escalated", Some("the client pays per export, so it is about money")));
     let card = tasks::get(&q.st.db, &q.task).unwrap();
@@ -274,18 +299,20 @@ async fn a_question_hts_coordinator_escalates_holds_the_card_with_hts_coordinato
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hts_coordinators_look_at_a_question_is_told_neither_a_learned_list_nor_memory_append_which_it_cant_use_there() {
+async fn hts_coordinators_look_at_a_question_gets_no_memory_block_and_no_word_of_memory_or_its_tools() {
     let q = question_setup("Export the invoices. FAKE_ASKS LEAD_ESCALATE");
+    // HT's notes, which HT-56's look had in its Memory block
+    let you = gizai_core::memory::Who::Person(q.st.you_id.clone());
+    gizai_core::memory::write(&q.st.db, &you, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
     let (_, s) = q.asked_and_looked().await;
     assert_eq!(s.state, "escalated");
     let log = q.look_log();
     assert!(log.contains("You are HT Coordinator, the Coordinator of HT (Hersir trimmed)"), "HT Coordinator's look: {log}");
-    // its rules: it only looks things up, and Hersir keeps its answer from its result line
-    assert!(log.contains("You only look things up: you can't change cards, start runs or write memory here."), "{log}");
-    assert!(log.contains("## Memory\n\n"), "its Memory block: {log}");
-    // so its Memory block asks for no learned list (its result line has none) ...
-    assert!(!log.contains("learned` list") && !log.contains("\"learned\":["), "no learned list: {log}");
-    // ... and doesn't tell it to save with memory_append: a look's token isn't offered that tool (tools::GizaiTools, only the
-    // tools that read), and its rules above say it can't write memory here
-    assert!(!log.contains("memory_append"), "a look can't write memory, so its Memory block mustn't ask for memory_append: {log}");
+    // its rules: it only looks things up, at the card, the docs and its copy of the code; nothing of Memory
+    assert!(log.contains("You only look things up: you can't change cards or start runs here."), "{log}");
+    assert!(log.contains("- Look at the card first (get_task), then the project's docs (list_docs, read_doc; its decision records too)"), "{log}");
+    for gone in ["## Memory", "memory_search", "memory_read", "memory_append", "Look in memory", "write memory", "learned` list", "\"learned\":[",
+                 "HT deploys on Fridays.", "\"memory\":{"] {
+        assert!(!log.contains(gone), "{gone}: {log}");
+    }
 }

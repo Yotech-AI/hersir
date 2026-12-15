@@ -188,7 +188,7 @@ fn cli_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
         // own, only the deny rules that keep the agent's read folders read only, and no MCP config. What your settings
         // don't allow asks (`permission_prompt`): the question waits in the chat for your answer. The permission mode is
         // the one you set for the project (`claude_settings::permission_mode`), else acceptEdits, so a file edit never
-        // asks. Claude Code's own memory stays off: agents keep their notes in Hersir's.
+        // asks. Claude Code's own memory stays off (A7): what agents need goes in the repository's AGENTS.md (HT-89).
         Kind::ClaudeCode => ClaudeArgs {
             bin: cli.bin.clone(), prompt: run.prompt.clone(), session_id: run.session_id.clone(), resume: run.resume,
             permission_mode: if run.permission_mode.is_empty() { crate::claude_settings::NO_MODE.into() } else { run.permission_mode.clone() },

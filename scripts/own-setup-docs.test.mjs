@@ -104,7 +104,7 @@ describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
         "card goes on hold.\n",
       "- **QA needs `gh pr view` and `gh pr list` allowed in your CLI, or it asks.** For example, in `~/.claude/settings.json`: " +
         "`\"permissions\": {\"allow\": [\"Bash(gh pr view:*)\", \"Bash(gh pr list:*)\"]}`.\n",
-      "- Claude Code's own memory stays off: agents keep their notes in Hersir's Memory.\n",
+      "- Claude Code's own memory stays off: what agents need to know goes in the repository's AGENTS.md.\n",
     ]) expect(doc).toContain(line);
   });
 
@@ -164,7 +164,7 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
       "- **Claude Code**\n",
       "  - The permission mode you set for the project, else `acceptEdits`, so a file edit never asks.\n",
       "  - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.\n",
-      "  - Claude Code's own memory off: agents keep their notes in Hersir's Memory.\n",
+      "  - Claude Code's own memory off: what agents need to know goes in the repository's AGENTS.md.\n",
       "- **Codex**, as a Codex run can't ask anyone:\n",
       "  - `approval_policy=\"never\"`, so nothing waits for an answer nobody gives.\n",
       "  - The `workspace-write` sandbox with the network on.",

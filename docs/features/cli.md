@@ -78,7 +78,7 @@ The Chief's chat runs on Claude Code. The pill left of Send in the chat's text b
 - **Gemini** fetches pages, and searches the web by its own policy.
 - **Other CLIs** run with their output read as text.
 
-Memory works the same on every CLI. Which tools each CLI can use: [Tools per agent](tools.md).
+Which tools each CLI can use: [Tools per agent](tools.md).
 
 ## AGENTS.md
 

@@ -5,30 +5,19 @@
 // agent wrote.
 import { memo } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Github } from "lucide-react";
 import { getTask, pullRequestsFor } from "../../api";
 import { cardChip, pullLink, pullLinkTitle } from "../../lib/waiting";
 import type { CardRef, ChatAsk, PullRequest, PullRow, WaitingLink } from "../../types";
 import { ItemChip } from "../MarkdownView";
 import { useOnCards } from "./ChatBlocks";
-
-/** Bitbucket's bucket, drawn as Lucide draws its icons (Lucide has none for Bitbucket). */
-function BitbucketIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3 4h18l-2.6 16H5.6z" />
-      <path d="M9 9h6l-.9 6H9.9z" />
-    </svg>
-  );
-}
+import { ProviderIcon } from "./ProviderIcon";
 
 /** A pull request's link: its provider's icon and "Pull request #316"; a click opens it in the browser. */
 function PullLink({ p }: { p: PullRequest }) {
-  const Icon = p.provider === "bitbucket" ? BitbucketIcon : Github;
   return (
     <a className="wf-pull-link" href={p.url} title={pullLinkTitle(p.number, p.provider)}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(p.url).catch(() => {}); }}>
-      <Icon className="icon sm" />{pullLink(p.number)}
+      <ProviderIcon provider={p.provider} className="icon sm" />{pullLink(p.number)}
     </a>
   );
 }
