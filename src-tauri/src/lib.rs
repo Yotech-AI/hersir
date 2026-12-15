@@ -939,9 +939,10 @@ pub fn run(background: bool) {
                     }
                 });
             }
-            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and the
-            // board is checked when the Chief's interval has passed; only new findings start a project's Coordinator on it
-            // (HT-47). The cards start on their own (GA-191): the board check doesn't wait for a card's fetch and install.
+            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and Hersir
+            // looks at the boards (HT-64: every minute, in code); only new findings wake a project's Coordinator, once they
+            // have settled (HT-47, HT-64). The cards start on their own (GA-191): the board check doesn't wait for a card's
+            // fetch and install.
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
@@ -984,7 +985,7 @@ pub fn run(background: bool) {
             commands::detect_claude, commands::get_settings, commands::save_settings, commands::start_run, commands::continue_run,
             commands::continue_after_run_for_me, commands::stop_run,
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
-            commands::usage_summary, commands::you_id, commands::project_time, commands::subscription_limits,
+            commands::usage_summary, commands::you_id, commands::user_shell, commands::project_time, commands::subscription_limits,
             commands::list_chat_threads, commands::get_chat_thread, commands::main_chat,
             commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,

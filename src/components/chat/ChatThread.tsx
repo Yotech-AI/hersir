@@ -1,8 +1,9 @@
 // The conversation in one thread, the live answer, the messages queued meanwhile, and the composer. A line with the day starts
 // each day (HT-9). An earlier chat is there to read: it says so above the conversation, and has no composer. The composer is
-// one box with one row (HT-40): + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
-// pasted into the text), a Markdown editor without a toolbar (@ links an item), and Send, or Stop and Queue while the Chief
-// answers. Under the box a quiet row with the tips and Runs on (the coding CLI the chat's answers run on).
+// one box, taller while empty like Claude's (HT-53): a Markdown editor without a toolbar (@ links an item) across its width,
+// and under the text a row with + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
+// pasted into the text) on the left and Send, or Stop and Queue while the Chief answers, on the right. Under the box a quiet
+// row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx).
 // HT-39: while the Chief answers, under the last message Hersir's mark and a quiet line, with no pulse. HT-61: the line says what
@@ -36,6 +37,8 @@ import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
 import { StepWords } from "./StepWords";
+import { FOLLOW_NEAR, useFollow } from "./useFollow";
+import { JumpToLatest } from "./JumpToLatest";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
@@ -49,8 +52,8 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The box: + on the left, the text, and Send (Stop, and Queue once there is text, while the Team Lead answers) on the
- *  right; files added sit above that row. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
+/** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Queue once there is
+ *  text, while the Team Lead answers) on the right. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
@@ -123,13 +126,16 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
       </>
     );
   }
-  // HT-40 (Figma frame 01): the box is one row, + on the left, the text, and Send on the right (Stop and Queue in its place
-  // while the Chief answers); files you add sit above that row in the box. The tips and Runs on are a quiet row under it.
+  // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
+  // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
+  // right (Stop and Queue in Send's place while the Chief answers). The tips and Runs on are a quiet row under the box.
+  // The board's and a Coordinator's box keep HT-40's one row: this box has a class of its own (.composer-tall).
   return (
     <>
-      <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+      <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
         {chips}
-        <div className="composer-input">
+        {text}
+        <div className="composer-input composer-actions">
           <Popover up label="Add to this message" disabled={disabled} button={(open) => (
             <button type="button" className={`btn ghost icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
               aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
@@ -143,7 +149,6 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
               </>
             )}
           </Popover>
-          {text}
           {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title="Stop the answer">Stop</BusyButton>}
           {(!working || ready) && (
@@ -237,6 +242,13 @@ function groupHeight(g: Group): number {
   return g.items.reduce((h, m) => h + 30 + 22 * Math.ceil(Math.max(1, (m.bodyMd ?? "").length) / 90), g.side === "agent" ? 46 : 18);
 }
 
+/** HT-60: when following put the view at the end before a group grew, the virtualizer (@tanstack/virtual-core 3.17)
+ *  keeps the scroll correction the end cut short (`_clampedAdjustment`) and makes it on its next measure. After a scroll
+ *  up of yours that correction would put the view back at the end, so it goes when you scroll up. */
+function forgetCorrection(v: object) {
+  if ("_clampedAdjustment" in v) (v as { _clampedAdjustment: unknown })._clampedAdjustment = null;
+}
+
 /** `youId`: you, for the folder picker of Open in terminal under the Chief's messages (GA-279). `threadId` null and
  *  `onCreated`: the phone's New chat, and where it goes once its first message is sent (GA-398). `item`: what the Chief asked
  *  that the address names (#/chat?item=<id>, HT-7): while it waits, the next message answers it. HT-9: `readOnly`, an earlier
@@ -280,7 +292,10 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // Runs on picked for a new chat, before its first message (null: the Team Lead's).
   const [newCli, setNewCli] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  // HT-60: whether the chat follows its end, and your own scroll told apart from Hersir's. When you scroll up, the list
+  // forgets a correction it still waits to make (below: `virt`, declared further down, is there by the time you scroll).
+  const follow = useFollow(scroller, () => forgetCorrection(virt));
+  const pinned = follow.pinned;
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
@@ -294,7 +309,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     setWaitStep(at);
     const block = scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
     if (!block) return;
-    pinned.current = false;
+    follow.unpin();
     if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
@@ -303,13 +318,14 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   useEffect(() => { setSendError(null); setNewCli(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)
-  useLayoutEffect(() => { pinned.current = true; }, [threadId]);
+  useLayoutEffect(() => { follow.pin(); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Follow the answer while you are at the bottom; leave the view alone when you scrolled up to read.
   useLayoutEffect(() => {
     const s = scroller.current;
     if (!s) return;
-    if (pinned.current) s.scrollTop = s.scrollHeight;
+    follow.follow();
     seen.current = s.scrollHeight;
+    follow.sync();
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
@@ -318,18 +334,19 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     const s = scroller.current, c = content.current;
     if (!s || !c || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      if (pinned.current) s.scrollTop = s.scrollHeight;
+      follow.follow();
       seen.current = s.scrollHeight;
+      follow.sync();
     });
     watch.observe(c);
     return () => watch.disconnect();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
   const phone = usePhoneLayout();
   useEffect(() => {
     const s = scroller.current;
     if (!phone || !s || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => { if (pinned.current) s.scrollTop = s.scrollHeight; });
+    const watch = new ResizeObserver(() => follow.follow());
     watch.observe(s);
     return () => watch.disconnect();
   }, [phone]);
@@ -382,7 +399,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
       if (!working && !answering?.coordinator) setWorking(true);
-      pinned.current = true;
+      follow.pin();
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
       setSendError(String(e));
@@ -398,7 +415,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     if (!threadId) return;
     await sendChat(threadId, text, null, [], itemId);
     if (!working && !fromCoordinator(itemId, asked)) setWorking(true);
-    pinned.current = true;
+    follow.pin();
   };
 
   // In an earlier chat only Claude Desktop's messages can still go: it writes in a chat of its own.
@@ -428,7 +445,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     if (others.length === 0) return <span className="faint small">Add another Claude Code account in Settings → Coding CLIs to answer on it.</span>;
     return others.map((c) => (
       <BusyButton key={c.id} className="btn sm" pending={pending} name={`answer:${c.id}`} busyLabel="Starting…"
-        onClick={() => { pinned.current = true; pending.act(`answer:${c.id}`, () => answerChatOn(threadId, c.id, m.id), fail); }}>
+        onClick={() => { follow.pin(); pending.act(`answer:${c.id}`, () => answerChatOn(threadId, c.id, m.id), fail); }}>
         Answer on {c.name}</BusyButton>
     ));
   }, [lastId, working, threadId, clis, pending.busy, canAnswerOn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -486,7 +503,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     openedAt.current = target;
     if (at === groups.length - 1 && !shownAt) return; // the chat opens at its end
     anchor.current = null;
-    pinned.current = false;
+    follow.unpin();
     virt.scrollToIndex(at, { align: "start" });
   }, [target, groups, again]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
@@ -630,10 +647,14 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
         const s = e.currentTarget;
         const tall = s.scrollHeight, moved = seen.current >= 0 && tall !== seen.current;
         seen.current = tall;
-        const near = tall - s.scrollTop - s.clientHeight < 80;
-        // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
-        if (pinned.current && moved && !near) s.scrollTop = tall;
-        else pinned.current = near;
+        const near = tall - s.scrollTop - s.clientHeight < FOLLOW_NEAR;
+        // HT-60: your own scroll (wheel, keys, the scroll bar) decides by itself: up stops following at once
+        if (!follow.onYourScroll(s)) {
+          // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
+          if (pinned.current && moved && !near) s.scrollTop = tall;
+          else pinned.current = near;
+        }
+        follow.sync();
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
         keepAnchor();
@@ -699,6 +720,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
                 <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
+            {follow.away && <JumpToLatest onJump={follow.jump} />}
             <WaitingPill count={waits.length} step={waitAt} onStep={toWaiting} />
             <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
               onSend={send} onStop={stop}

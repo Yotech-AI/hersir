@@ -25,6 +25,7 @@ import { ColumnEditor, type ColumnDrag, type ColumnError } from "../components/C
 import { LabelsEditor } from "../components/LabelsEditor";
 import { ExportWarnings, TemplateCheck, baseName, templateFileName } from "../components/TeamTemplate";
 import { useChatLive } from "../components/chat/useChat";
+import { useCoordinators } from "../lib/coordinators";
 
 function PersonCard({ m }: { m: Member }) {
   return (
@@ -171,6 +172,9 @@ export function TeamPage() {
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); }, [toast]);
   const exportBtn = useRef<HTMLButtonElement>(null);
+  // HT-54: the org chart's Coordinators node shows how many work now, and takes you to the Coordinators heading
+  const coordinatorStates = useCoordinators(!!team?.members.some((m) => m.coordinatorOf));
+  const coordinatorsHead = useRef<HTMLHeadingElement>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -179,10 +183,21 @@ export function TeamPage() {
   if (!team) return null;
   const agents = team.members.filter((m) => m.kind === "agent");
   const people = team.members.filter((m) => m.kind !== "agent");
-  // HT-44: each project's Coordinator works on no column: it is listed under Coordinators, not on the organisation chart
+  // HT-44: each project's Coordinator works on no column: it is listed under Coordinators, and the organisation chart
+  // shows them all as one node (HT-54)
   const coordinators = agents.filter((m) => m.coordinatorOf);
   const boardMembers = team.members.filter((m) => !m.coordinatorOf);
   const projectKey = (id?: string | null) => projects?.find((p) => p.id === id)?.key;
+  const coordinatorWorks = (m: Member) => live.some((r) => r.agentId === m.actorId)
+    || !!coordinatorStates?.some((c) => c.projectId === m.coordinatorOf && c.working);
+  // Focused from code only: the heading takes focus without a tab stop of its own.
+  const showCoordinators = () => {
+    const h = coordinatorsHead.current;
+    if (!h) return;
+    h.tabIndex = -1;
+    h.scrollIntoView({ block: "start" });
+    h.focus({ preventScroll: true });
+  };
 
   const onDragStart = ({ active }: DragStartEvent) => { setDragging((active.data.current as AgentDrag | ColumnDrag) ?? null); setColErr(null); };
   const onDragOver = ({ active, over }: DragOverEvent) => {
@@ -258,12 +273,13 @@ export function TeamPage() {
                   : "Click an agent to open it, an empty spot to add one; drag an agent onto a column below to put it there"}</span></div>
               <div className="panel org-panel">
                 <OrgChart members={boardMembers} teamId={team.id} branches={team.branches} onError={setErr}
+                  coordinators={{ count: coordinators.length, working: coordinators.filter(coordinatorWorks).length, onShow: showCoordinators }}
                   working={(id) => live.some((r) => r.agentId === id) || (chatLive.length > 0 && !!agents.find((a) => a.actorId === id)?.chatEnabled)} />
               </div>
             </section>
             {coordinators.length > 0 && (
               <section>
-                <div className="section-head"><h3>Coordinators</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>
+                <div className="section-head"><h3 ref={coordinatorsHead}>Coordinators</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>
                   Each project has its own: it plans the project's cards and runs its board</span></div>
                 <div className="members">
                   {coordinators.map((m) => <CoordinatorCard key={m.actorId} m={m} project={projectKey(m.coordinatorOf)} />)}

@@ -172,6 +172,9 @@ pub struct ChatManager {
     /// HT-47: the board checks running, by project (one per project at a time, each in its Coordinator's thread), each with
     /// its Claude Code once it has started.
     checks: Mutex<HashMap<String, Option<StopHandle>>>,
+    /// HT-64: by project, its new findings that wait for its Coordinator's check (`board::tick_all`), so a burst of changes goes
+    /// in one check.
+    pub(crate) bursts: Mutex<HashMap<String, gizai_core::board::Burst>>,
     /// HT-18: the answers (by run) that used a tool from outside Hersir (an MCP server, the web, the browser), with the first
     /// one: from then on in that answer Hersir's tools that act keep their calls for your Approve (`tools::NOT_AFTER_OUTSIDE`).
     /// The next answer starts clean, as it is another run. A mark stays a while after its answer ended (`OutsideMark`).
@@ -2487,6 +2490,8 @@ fn check_system_prompt(st: &AppState, agent: &Member, project: &gizai_core::mode
          - held, no answer: answer it yourself only when it is a fact you can check (the repository, docs, other cards), and say so in a comment \
          before you release it. Scope, product choices, money, keys and passwords, deploys and deleting go to {you} (ask_you), with \
          your recommendation. Holds blocked and stalled: find the cause in the card's runs and clear the hold only when the cause is gone; otherwise ask. \
+         A card in Review held merge_conflict or blocked: GitHub refused its merge, in the words of the hold's reason. It needs {you}: ask them \
+         (ask_you) with your recommendation, unless you already did, and leave that hold to them. \
          A held card with run_for_me waits for {you} to run those commands: Hersir shows them with Done, continue, so leave it and don't ask about it.\n\
          - waiting: an agent with a free slot: start it on the card (start_agent_run). No agent is on its column: assign the agent the card \
          clearly calls for (update_task), otherwise ask. A paused agent, a used budget, a paused pull or a full \"Runs at once\": ask. \

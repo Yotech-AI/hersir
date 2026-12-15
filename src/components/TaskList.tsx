@@ -7,6 +7,7 @@ import { href, go } from "../router";
 import { relTime } from "../lib/format";
 import { StatusIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
+import { WorkDot } from "./WorkDot";
 
 const WEEK = 7 * 24 * 3600 * 1000;
 export function shortDate(ms: number, now = Date.now()): string {
@@ -59,7 +60,7 @@ export function TaskList({ groups, showHeads, live, empty }: {
           {!(showHeads && collapsed.has(g.key)) && g.tasks.map((t) => (
             <a key={t.id} id={`row-${t.id}`} className={`task-row${focus === t.id ? " focus" : ""}`} href={href({ page: "task", id: t.id })} onMouseEnter={() => setFocus(t.id)}>
               <StatusIcon category={t.stateCategory} hold={t.hold} />
-              <span className="id">{t.identifier}</span>
+              <span className="id">{t.identifier}<WorkDot task={t} working={live.get(t.id)} /></span>
               <span className="title"><span>{t.title}</span></span>
               <span className="labels">{t.labels.map((l) => <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>)}</span>
               {t.assigneeName ? <span className="who"><Avatar name={t.assigneeName} kind={t.assigneeKind} size="sm" /><span className="ellipsis">{t.assigneeName}</span></span>

@@ -236,7 +236,8 @@ mod with_the_fake {
         assert!(matches!(before.first(), Some(RunEvent::Init { .. })), "{before:?}");
         let (id, tool, input, suggestions) = ask(&q);
         assert_eq!((id.as_str(), tool.as_str()), ("fake-ask-1", "Write"));
-        assert_eq!(input["file_path"].as_str().map(Path::new), Some(tmp.path().join("fake-ask.txt").as_path()));
+        // the CLI's own folder, as it sees it: on macOS the temp folder /var/… is a link to /private/var/…
+        assert_eq!(input["file_path"].as_str().map(Path::new), Some(tmp.path().canonicalize().unwrap().join("fake-ask.txt").as_path()));
         assert!(!suggestions.is_empty());
         assert_eq!(h.answers.waiting(), vec!["fake-ask-1".to_string()]);
         assert!(!tmp.path().join("fake-ask.txt").exists(), "the tool waits for the answer");

@@ -438,7 +438,8 @@ async fn the_prompt_of_hts_turn_names_ht_and_holds_hts_code_copy_and_no_other_pr
         std::fs::write(d.join("README.md"), format!("{name}\n")).unwrap();
         git(&d, &["add", "."]);
         git(&d, &["commit", "-q", "-m", "init"]);
-        d
+        // as create_project keeps it (`checked_repo`): on disk, so /private/var/… on macOS, where /var is a link
+        d.canonicalize().unwrap()
     };
     let (ht_repo, ga_repo) = (repo("ht-repo"), repo("ga-repo"));
     let ht = t.project("HT", json!({"repo_path": ht_repo.display().to_string(), "goal_md": "Make Hersir smaller."})).await;

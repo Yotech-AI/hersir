@@ -19,6 +19,8 @@ import { MarkdownView } from "../MarkdownView";
 import { MessageGroup, UserBubble } from "./ChatMessage";
 import { useChat } from "./useChat";
 import { StepWords } from "./StepWords";
+import { FOLLOW_NEAR, useFollow } from "./useFollow";
+import { JumpToLatest } from "./JumpToLatest";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
@@ -66,13 +68,15 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   useEffect(() => { if (!working) setStopping(false); }, [working]);
   useEffect(() => { setSendError(null); setText(""); }, [projectKey]);
 
-  // at the end it follows what comes in; scrolled up to read, it stays where you are
+  // at the end it follows what comes in; scrolled up to read, it stays where you are (HT-60: your own scroll up stops it at
+  // once, also while the answer streams, and Jump to the latest shows)
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const follow = useFollow(scroller);
   useLayoutEffect(() => {
-    const s = scroller.current;
-    if (s && pinned.current) s.scrollTop = s.scrollHeight;
-  }, [messages, draft, working, queue]);
+    follow.follow();
+    follow.sync();
+  }, [messages, draft, working, queue]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { follow.pin(); }, [projectKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async (typed?: string) => {
     const body = (typed ?? text).trim();
@@ -84,7 +88,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
       setText("");
       editor.current?.clear();
       if (!working && threadId) setWorking(true);
-      pinned.current = true;
+      follow.pin();
     } catch (e) {
       setSendError(why(e));
     } finally {
@@ -111,7 +115,11 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   return (
     <div className="coord-chat" aria-label={`${name}'s conversation`}>
       <div className="coord-scroll" ref={scroller}
-        onScroll={(e) => { const s = e.currentTarget; pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
+        onScroll={(e) => {
+          const s = e.currentTarget;
+          if (!follow.onYourScroll(s)) follow.pinned.current = s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR;
+          follow.sync();
+        }}>
         {error && <div className="error-banner" role="alert">{error}</div>}
         {hasEarlier && messages.length > 0 && (
           <div className="chat-earlier">
@@ -142,6 +150,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
         )}
       </div>
       <div className="coord-composer">
+        {follow.away && <JumpToLatest onJump={follow.jump} />}
         {sendError && <div className="chat-banner bad" role="alert">{sendError}</div>}
         <div className={`composer-box${gone ? " disabled" : ""}`}>
           <div className="composer-input">
