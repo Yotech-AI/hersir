@@ -783,8 +783,9 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
 const rectOf = (el: Element | null | undefined) => el?.getBoundingClientRect();
 const round = (n: number | undefined) => (n === undefined ? undefined : Math.round(n * 10) / 10);
 
-/** HT-53: the chat's own box (composer-tall), as tall as it is now. */
-const tallBoxHeight = () => document.querySelector(".composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
+/** HT-53: the chat's own box (composer-tall), as tall as it is now. HT-78: the board's text box is the same box, so the chat's
+ *  is the one in .chat-composer. */
+const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
 
 /** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
  * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
@@ -853,12 +854,12 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
   const rowFocuses = !!rowEl && pressFocuses(rowEl);
-  // Back from the board: the empty box opens at the same height, and a second later it still is. (The board's own text box
-  // is a .composer-box too, so the chat's is waited for by its own class.)
+  // Back from the board: the empty box opens at the same height, and a second later it still is. (HT-78: the board's own text
+  // box is the Chief chat's box too, composer-tall and all, so the chat's is waited for in .chat-composer.)
   window.location.hash = "#/board";
-  const left = !!(await waitFor(() => (document.querySelector(".composer-tall") ? null : true), 4000));
+  const left = !!(await waitFor(() => (document.querySelector(".chat-composer .composer-tall") ? null : true), 4000));
   window.location.hash = "#/chat";
-  const backAgain = await waitFor(() => document.querySelector(".composer-tall .cm-content"), 5000);
+  const backAgain = await waitFor(() => document.querySelector(".chat-composer .composer-tall .cm-content"), 5000);
   const back = { first: backAgain ? tallBoxHeight() : NaN, later: NaN };
   await sleep(1000);
   back.later = tallBoxHeight();
@@ -1531,7 +1532,8 @@ export async function waitingHideProbe(phase: "a" | "b") {
  * WebKit storage: the text is back; then the box is emptied, and its draft goes (the later starts share this storage). */
 export async function chatDraftProbe(phase: "a" | "b") {
   const TEXT = "Draft kept while I look at the board";
-  const box = () => q(".composer-tall .cm-content");
+  // HT-78: the board has the same text box (with a draft of its own), so the chat's is the one in .chat-composer
+  const box = () => q(".chat-composer .composer-tall .cm-content");
   // the box's text, without its placeholder
   const text = () => [...(box()?.querySelectorAll(".cm-line") ?? [])]
     .map((l) => [...l.childNodes].filter((n) => !(n instanceof Element && n.classList.contains("cm-placeholder"))).map((n) => n.textContent ?? "").join(""))
@@ -1552,7 +1554,7 @@ export async function chatDraftProbe(phase: "a" | "b") {
   // prep_chats' Chief is paused, and a paused Chief's text box takes no typing: Resume first (it stays resumed for phase b)
   const resume = await waitFor(() => [...document.querySelectorAll<HTMLButtonElement>(".chat-composer .chat-banner .btn")].find((x) => textOf(x) === "Resume") ?? null, 2000);
   resume?.click();
-  if (!(await waitFor(() => q(".composer-box.composer-tall:not(.disabled)"), 6000))) {
+  if (!(await waitFor(() => q(".chat-composer .composer-box.composer-tall:not(.disabled)"), 6000))) {
     return { ok: false, phase, error: "the chat's text box stayed off (the Chief not resumed?)", resume: !!resume };
   }
   await sleep(300);
