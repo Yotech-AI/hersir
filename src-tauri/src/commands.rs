@@ -941,11 +941,13 @@ pub async fn search(st: State<'_, AppState>, query: String, scope: Option<String
 /// picked with it), with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it
 /// is answering in the thread, the message is queued with its files. An earlier chat is refused (`chat::EARLIER_CHAT`).
 /// `answers_item` (HT-7): what the Chief asked there that the message answers (`waiting_items`); None: nothing it asked.
+/// HT-23: `picks`, the text box's pills changed for projects named with @: the cards the answer makes for such a project
+/// (also those its Coordinator makes from the Chief's hand-over in that turn) run on that line; none after it.
 /// Returns the thread id.
 #[tauri::command]
 pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>,
-                       answers_item: Option<String>) -> R<String> {
-    Ok(chat::send_answer(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, None).await?.thread_id)
+                       answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
+    Ok(chat::send_picked(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, picks.unwrap_or_default(), None).await?.thread_id)
 }
 /// HT-7: what the Chief asked you in the main chat that still waits for you, the newest first.
 #[tauri::command]
@@ -989,10 +991,12 @@ pub async fn coordinators(st: State<'_, AppState>) -> R<Vec<crate::coordinator::
 }
 /// HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
 /// stays in its own thread (`coordinator::send_yours`). Returns the thread's id. HT-71: `files`, as `send_chat` takes them
-/// (checked by `check_files`), go to the Coordinator with the message.
+/// (checked by `check_files`), go to the Coordinator with the message. HT-23: `picks`, as `send_chat` takes them: the cards its
+/// turn on this message makes for such a project run on that line.
 #[tauri::command]
-pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String, files: Option<Vec<String>>) -> R<String> {
-    crate::coordinator::send_yours_with(&st, &project_id, &text, files.unwrap_or_default()).await
+pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String, files: Option<Vec<String>>,
+                                 picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
+    crate::coordinator::send_yours_picked(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default()).await
 }
 /// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
 /// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and

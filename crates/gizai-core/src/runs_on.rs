@@ -614,3 +614,68 @@ pub(crate) fn upgrade(tx: &rusqlite::Transaction) -> rusqlite_migration::HookRes
     }
     Ok(())
 }
+
+// ---------- HT-23: another model for one request ----------
+
+/// HT-23: the key in a chat message's meta that holds the picks sent with it: for each project named with @ whose pill was
+/// changed, the line its cards run on (`{"runs_on_picks": {"<project id>": {"cli": …, "model": …, "effort": …}}}`). The
+/// answer to that message (its turn) stamps it on the cards it makes for that project (`tasks::create_picked`), and a
+/// hand-over to that project's Coordinator carries it to the Coordinator's turn. The next message has none.
+pub const PICKS: &str = "runs_on_picks";
+
+/// A pick as the text box sends it: the project, by its key (as an @ link names it) or its id, and the line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pick {
+    pub project: String,
+    pub runs_on: RunsOn,
+}
+
+/// The picks a message's `meta` carries (`PICKS`), by project id; none for a message without them. A line that can't be
+/// read is left out.
+pub fn picks_of(meta: Option<&serde_json::Value>) -> std::collections::HashMap<String, RunsOn> {
+    meta.and_then(|m| m.get(PICKS)).and_then(serde_json::Value::as_object).map(|o| {
+        o.iter().filter_map(|(p, v)| serde_json::from_value::<RunsOn>(v.clone()).ok().map(|l| (p.clone(), l.tidy()))).collect()
+    }).unwrap_or_default()
+}
+
+/// `meta` with `picks` (by project id) under `PICKS`; `meta` as it is when there are none. A meta that isn't an object
+/// becomes one.
+pub fn with_picks(meta: Option<serde_json::Value>, picks: &std::collections::HashMap<String, RunsOn>) -> Option<serde_json::Value> {
+    if picks.is_empty() {
+        return meta;
+    }
+    let mut o = meta.and_then(|m| m.as_object().cloned()).unwrap_or_default();
+    o.insert(PICKS.into(), serde_json::to_value(picks).unwrap_or_default());
+    Some(serde_json::Value::Object(o))
+}
+
+/// The picks sent with a message, checked before anything is saved: each project named by its key or id (an archived one
+/// too, which refuses work later itself), its line one `set_card` takes (a CLI in Settings → Coding CLIs, an effort that CLI
+/// takes). By project id; a project picked twice keeps the last. Refused, naming the project, when one isn't right.
+pub fn check_picks(db: &Db, picks: Vec<Pick>) -> Result<std::collections::HashMap<String, RunsOn>> {
+    if picks.is_empty() {
+        return Ok(Default::default());
+    }
+    db.read(|c| {
+        let mut out = std::collections::HashMap::new();
+        for p in picks {
+            let name = p.project.trim();
+            let (id, key): (String, String) = c.query_row(
+                "SELECT id, key FROM projects WHERE (id=?1 OR key=upper(?1)) AND deleted_at IS NULL ORDER BY id=?1 DESC LIMIT 1", [name],
+                |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?.ok_or_else(|| Error::NotFound(format!("project {name}")))?;
+            out.insert(id, clean_in(c, p.runs_on, &key, false)?);
+        }
+        Ok(out)
+    })
+}
+
+/// HT-23: gives the card `task_id` the pick `line` in the write `w` under way, as `set_card` does: the card made with it
+/// (`tasks::create_picked`) never runs without it. `ident` names the card in a refusal.
+pub(crate) fn stamp_in(w: &crate::db::Writer, task_id: &str, ident: &str, line: RunsOn) -> Result<RunsOn> {
+    let line = clean_in(w.conn(), line, ident, false)?;
+    w.conn().execute("UPDATE tasks SET runs_on_json=?2 WHERE id=?1", rusqlite::params![task_id, serde_json::to_string(&line)?])?;
+    w.update("tasks", task_id, serde_json::json!({"runs_on": line}))?;
+    Ok(line)
+}
