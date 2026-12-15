@@ -104,6 +104,7 @@ vi.stubGlobal("window", { devicePixelRatio: 1, addEventListener: () => {}, remov
 
 const { ChatThread } = await import("./ChatThread");
 const { fileFolder } = await import("../../lib/files");
+const { resetDrafts } = await import("../../lib/drafts");
 
 const lead = (status = "active") => ({ actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status, isLead: false,
   allowedTools: [], chatEnabled: true }) as Member;
@@ -204,6 +205,8 @@ let clipboard: (string | null)[] = [];
 beforeEach(() => {
   for (const [, inst] of insts) unmount(inst);
   insts.clear();
+  // HT-85: the box saved what it held when it went (its draft): each test starts with an empty one
+  resetDrafts();
   h.calls.length = 0;
   h.editor = null;
   h.chat = { ...h.chat, working: false, queue: [] };

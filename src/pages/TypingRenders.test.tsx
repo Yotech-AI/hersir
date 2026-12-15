@@ -265,6 +265,7 @@ vi.mock("../components/terminal/TerminalView", () => ({ TerminalView: () => null
 
 const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("../components/chat/ChatThread");
+const { readDraft, resetDrafts, saveDraft } = await import("../lib/drafts");
 const { SUGGESTIONS } = await import("../lib/chat");
 const { TaskPage } = await import("./TaskPage");
 const { EditorPage } = await import("./EditorPage");
@@ -296,6 +297,8 @@ beforeEach(() => {
   h.holdLanguage = null;
   h.views.length = 0;
   store.clear();
+  // HT-85: the chat's box keeps what it held when it went (its draft): each test starts with an empty one
+  resetDrafts();
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -395,6 +398,84 @@ describe("a keystroke in the chat redraws the composer only (GA-190)", () => {
     expect(composer().value).toBe("Keep me");
     expect(h.cleared).toBe(0);
     expect(byClass(container, "chat-banner").map((n) => n.textContent)).toEqual(["Error: offline"]);
+  });
+
+  // HT-85 QA: with React's own refs. A send that worked clears the box's draft, also when you went to another page before it
+  // was done (its files are copied into the file store first, which takes a while for a big file): coming back, the box
+  // doesn't hold the message that went.
+  it("a send that worked after you went to another page doesn't come back in the box (HT-85)", async () => {
+    h.chat = chatState({ messages: conversation() });
+    let done: (id: string) => void = () => {};
+    h.api.sendChat = () => new Promise<string>((r) => { done = r; });
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    await typeInChat("Sent while I looked at the board");
+    await click(sendButton());
+    await flush();
+    expect(h.apiCalls.filter(([k]) => k === "sendChat")).toHaveLength(1);
+    await show(<div />);
+    await act(async () => { done("c1"); });
+    await flush();
+    await show(<ChatThread threadId="c1" agent={lead} />);
+    expect(composer().value).toBe("");
+  });
+
+  // HT-85 QA (fix round): the box came back while the send was still on its way: it shows the message (its draft), and
+  // empties when the send works, with its draft.
+  it("a box drawn again while its send was on its way empties once the send worked (HT-85)", async () => {
+    h.chat = chatState({ messages: conversation() });
+    let done: (id: string) => void = () => {};
+    h.api.sendChat = () => new Promise<string>((r) => { done = r; });
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    await typeInChat("Sent while I looked at the board");
+    await click(sendButton());
+    await flush();
+    await show(<div />);
+    await show(<ChatThread threadId="c1" agent={lead} />);
+    // back before the send was done: the box still holds the message
+    expect(composer().value).toBe("Sent while I looked at the board");
+    expect(readDraft("c1")?.text).toBe("Sent while I looked at the board");
+    await act(async () => { done("c1"); });
+    await flush();
+    expect(composer().value).toBe("");
+    expect(readDraft("c1")).toBeNull();
+    expect(h.apiCalls.filter(([k]) => k === "sendChat")).toHaveLength(1);
+  });
+
+  // HT-85 QA (fix round): a send that failed after you went to another page keeps the message: it is in the box when you
+  // come back, to send again.
+  it("a send that failed after you went to another page is still in the box when you come back (HT-85)", async () => {
+    h.chat = chatState({ messages: conversation() });
+    let fail: (e: Error) => void = () => {};
+    h.api.sendChat = () => new Promise<string>((_, no) => { fail = no; });
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    await typeInChat("Keep me when it fails");
+    await click(sendButton());
+    await flush();
+    await show(<div />);
+    await act(async () => { fail(new Error("offline")); });
+    await flush();
+    expect(readDraft("c1")?.text).toBe("Keep me when it fails");
+    await show(<ChatThread threadId="c1" agent={lead} />);
+    expect(composer().value).toBe("Keep me when it fails");
+  });
+
+  // HT-85 QA (fix round): a send from another chat's box clears only that chat's draft.
+  it("a send that worked clears only the draft of the chat it was sent from (HT-85)", async () => {
+    h.chat = chatState({ messages: conversation() });
+    let done: (id: string) => void = () => {};
+    h.api.sendChat = () => new Promise<string>((r) => { done = r; });
+    saveDraft("c2", { text: "Another chat's draft", files: [], pasted: [] });
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    await typeInChat("Sent from c1");
+    await click(sendButton());
+    await flush();
+    await show(<ChatThread key="c2" threadId="c2" agent={lead} />);
+    expect(composer().value).toBe("Another chat's draft");
+    await act(async () => { done("c1"); });
+    await flush();
+    expect(readDraft("c1")).toBeNull();
+    expect(readDraft("c2")?.text).toBe("Another chat's draft");
+    expect(composer().value).toBe("Another chat's draft");
   });
 
   it("a suggestion puts its text in the box (the composer redraws, not the thread), and Send sends it", async () => {

@@ -105,9 +105,11 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // tell that notifications are off), all new with the PWA.
     // HT-24: the open sidebar's key is new (the sidebar starts closed) and is called hersir.sidebar.open by its card.
     // HT-62: the key of the blocks hidden for later under Waiting for you is new, and is called hersir.waiting.hidden by its card.
+    // HT-85: the key of the chat text boxes' drafts is new, and is called hersir.chat.drafts by its card.
     const session: Record<string, string[]> = {
       "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
       "src/lib/waiting.ts": ['"hersir.waiting.hidden"'],
+      "src/lib/drafts.ts": ['"hersir.chat.drafts"'],
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
       "src/web/pairing.ts": ['"hersir-pair-1"'],
