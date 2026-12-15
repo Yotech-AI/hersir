@@ -267,6 +267,26 @@ fn the_shell_is_your_shell_a_login_shell_on_macos_and_on_windows_powershell_7_el
     assert_eq!(args, login, "an interactive shell; on macOS a login shell");
 }
 
+/// HT-57 QA: the window's `user_shell` answers your shell's file name, the program a terminal starts, so it wraps the
+/// commands Hersir asks you to run in `bash -c` for fish and not for bash, zsh, sh or Windows' shells.
+#[test]
+fn user_shell_name_is_the_file_name_of_your_shells_program_with_no_folder() {
+    use gizai_agents::os;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let (shell, _) = os::user_shell(&path);
+    let name = os::user_shell_name(&path);
+    assert_eq!(name, shell.file_name().unwrap().to_string_lossy(), "{}", shell.display());
+    assert!(!name.is_empty() && !name.contains('/') && !name.contains('\\'), "{name}");
+    if cfg!(windows) {
+        assert!(["pwsh.exe", "powershell.exe", "cmd.exe"].contains(&name.to_ascii_lowercase().as_str()), "{name}");
+    } else if let Some(yours) = std::env::var_os("SHELL").filter(|s| !s.is_empty()).and_then(|s| os::find_in(&s.to_string_lossy(), &path)) {
+        assert_eq!(name, yours.file_name().unwrap().to_string_lossy(), "$SHELL");
+    }
+    // a PATH without your shell's folder changes nothing on Linux and macOS: $SHELL is a full path, else the password database's
+    #[cfg(unix)]
+    assert_eq!(os::user_shell_name(OsStr::new("")), os::user_shell(OsStr::new("")).0.file_name().unwrap().to_string_lossy());
+}
+
 #[test]
 fn default_names_take_the_lowest_free_number_and_a_rename_keeps_40_characters_or_gives_the_default_back() {
     let (_tmp, dir) = folder();

@@ -210,7 +210,7 @@ export function RunPanel({ task, team }: { task: Task; team: Team }) {
             {run.summaryMd ? <MarkdownView md={run.summaryMd} /> : <span className="run-reason">{runReason(run) ?? "No summary."}</span>}
             {run.summaryMd && run.error && <div className="warn" style={{ color: "var(--warning)", fontSize: "var(--fs-sm)" }}>{run.error}</div>}
             {!!run.refused?.length && <Refused list={run.refused} />}
-            {asks.length > 0 && <RunForMe commands={asks} agent={run.agentName}
+            {asks.length > 0 && <RunForMe commands={asks} agent={run.agentName} wrap
               action={<BusyButton className="btn sm primary" pending={pending} name="ranForMe" busyLabel="Continuing…" icon={<StepForward className="icon" />}
                 onClick={ranForMe}>Done, continue</BusyButton>} />}
             <div style={{ display: "flex", gap: 14, marginTop: 8, color: "var(--text-3)", fontSize: "var(--fs-sm)" }}>

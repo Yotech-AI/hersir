@@ -411,6 +411,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .run-for-me li { display: flex; align-items: center; gap: 8px; }
 .run-for-me li code { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised);
   font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-for-me .rfm-wrapped { margin: -2px 0 8px; color: var(--text-3); font-size: var(--fs-sm); }
 .run-for-me .rfm-foot { display: flex; align-items: center; gap: 10px; }
 .run-for-me .rfm-foot .grow { flex: 1; color: var(--text-3); font-size: var(--fs-sm); }
 .run-foot { display: flex; gap: 16px; flex-wrap: wrap; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
