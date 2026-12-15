@@ -20,17 +20,19 @@ const BOOST_OPEN: &str = "<laravel-boost-guidelines>";
 const BOOST_CLOSE: &str = "</laravel-boost-guidelines>";
 
 /// The characters (Unicode scalar values) of `text` outside its `<laravel-boost-guidelines>` … `</laravel-boost-guidelines>`
-/// blocks, tags included. An opening tag without its closing one isn't a block: it and what follows count.
+/// blocks, tags included. An opening tag without its closing one isn't a block: it and what follows count. A Windows line
+/// end (CRLF) counts as one, so a checkout on Windows has the same size as one on Linux or macOS.
 pub fn own_chars(text: &str) -> usize {
+    let count = |s: &str| s.chars().count() - s.matches("\r\n").count();
     let mut own = 0;
     let mut rest = text;
     while let Some(start) = rest.find(BOOST_OPEN) {
         let after = &rest[start + BOOST_OPEN.len()..];
         let Some(end) = after.find(BOOST_CLOSE) else { break };
-        own += rest[..start].chars().count();
+        own += count(&rest[..start]);
         rest = &after[end + BOOST_CLOSE.len()..];
     }
-    own + rest.chars().count()
+    own + count(rest)
 }
 
 /// A folder's AGENTS.md as it is now: its text, and how many characters of it are the project's own (`own_chars`).
