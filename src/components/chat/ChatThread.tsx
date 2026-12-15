@@ -32,7 +32,7 @@ import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { answeringItem, blockAttr, fromCoordinator, isHidden, nextStep, useHiddenWaits, useWaiting, useWaitingItems } from "../../lib/waiting";
+import { answeringItem, blockAttr, fromCoordinator, isHidden, isChiefItem, nextStep, useHiddenWaits, useWaitingItems, useWaitingRead } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
@@ -270,10 +270,12 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const held = useMemo(() => heldCards(chatHolds(holds ?? null, messages)), [holds, messages]);
   const heldNow = useHeldCards(useMemo(() => held.map((c) => c.id), [held]));
   // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one)
-  const waitingList = useWaiting(!readOnly && !!threadId);
+  const { list: waitingList, read: waitingRead } = useWaitingRead(!readOnly && !!threadId);
   const waits = readOnly || !threadId ? [] : waitingList ?? [];
-  // HT-62: the blocks hidden for later still wait and count in the pill; the others show, and up and down go through those
-  const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingList);
+  // HT-62: the blocks hidden for later still wait and count in the pill; the others show, and up and down go through those.
+  // Hidden ones are dropped only after a read that succeeded, and per workspace (another computer's has its own items).
+  const ws = useWorkspace();
+  const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingRead, ws.remote ? ws.shown?.id ?? null : null);
   const shownWaits = useMemo(() => waits.filter((w) => !isHidden(w, hiding.hidden)), [waits, hiding.hidden]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
@@ -304,7 +306,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
   const paused = agent.status !== "active";
-  const ws = useWorkspace();
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, shownWaits.length - 1));
@@ -518,15 +519,20 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     virt.scrollToIndex(at, { align: "start" });
   }, [target, groups, again]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-62: an address naming an item hidden for later (its notification, #/chat?item=<id>) shows it again and goes to its
-  // block, not to the message it was asked in: once for each address, so hiding it again keeps it hidden.
+  // block, not to the message it was asked in: once for each address, so hiding it again keeps it hidden. An agent run's
+  // question has no message in the chat: its address goes to its block, hidden or not.
   const revealedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!item || revealedFor.current === item || !waitingList) return;
     revealedFor.current = item;
-    if (!hiding.hidden.some((h) => h.id === item)) return;
-    hiding.show([item]);
-    if (target) openedAt.current = target;
-    setReveal(item);
+    if (hiding.hidden.some((h) => h.id === item)) {
+      hiding.show([item]);
+      if (target) openedAt.current = target;
+      setReveal(item);
+      return;
+    }
+    const w = waits.find((x) => x.id === item);
+    if (w && !isChiefItem(w)) setReveal(item);
   }, [item, waitingList]); // eslint-disable-line react-hooks/exhaustive-deps
   // the block shows once the render after showing it is done (and the chat's messages are there, so it stays in its place)
   useEffect(() => {
