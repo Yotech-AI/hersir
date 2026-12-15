@@ -224,11 +224,50 @@ async fn a_review_card_held_after_a_refused_merge_wakes_its_coordinator_with_git
     assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-1 (held)."), "{}", t.request(&t.ht));
     let prompt = t.prompt();
     assert!(prompt.contains(&format!("- HT-1 (Review): On hold (merge_conflict): {words}")), "{prompt}");
+    // HT-86: a merge_conflict goes back to QA without asking you; only blocked still asks you
     let sys = t.system_prompt();
-    assert!(sys.contains("A card in Review held merge_conflict or blocked: GitHub refused its merge, in the words of the hold's reason.")
-            && sys.contains("and leave that hold to them."), "{sys}");
-    // the Coordinator only read: the hold stays for you
+    assert!(sys.contains(&ht86_rule(&sys)), "{sys}");
+    assert!(!sys.contains("A card in Review held merge_conflict or blocked"), "the old rule is gone: {sys}");
+    // the fake Coordinator only read: the hold stays
     assert_eq!(tasks::get(&t.st.db, &card).unwrap().hold.as_deref(), Some("merge_conflict"));
+}
+
+/// HT-86: the Coordinator's rule for a card in Review held merge_conflict or blocked, word for word as the card gives it, with
+/// `{you}` the name the check's rules use (`sys`).
+fn ht86_rule(sys: &str) -> String {
+    let you = sys.split("in Hersir: ").nth(1).and_then(|s| s.split("'s desktop app").next()).expect("the rules name you");
+    "A card in Review held merge_conflict: its pull request conflicts with the main branch. Send it back to QA at once, without asking {you}: \
+     assign it to the QA agent on its team's Testing column (update_task), take the hold off (update_task with clear_hold), move it to Testing \
+     (move_task), and say in a comment that QA merges the main branch in, fixes the conflicts, runs the tests of the part they touch and pushes. \
+     Ask {you} (ask_you, with your recommendation) only when QA says a conflict needs a product choice. A card in Review held blocked: GitHub \
+     refused its merge for another reason, in the words of the hold's reason. It needs {you}: ask them (ask_you) with your recommendation, \
+     unless you already did, and leave that hold to them.".replace("{you}", you)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht86_a_review_card_the_pr_check_held_for_a_conflict_wakes_its_coordinator_with_the_reason_and_the_rule_to_send_it_back_to_qa() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "review", "Export invoices");
+    assert!(t.beat(ids::now_ms() + 2 * MIN).await.is_empty(), "a free card in Review is no finding");
+    let reason = "Pull request #463 conflicts with main: its Coordinator sends it back to QA.";
+    assert!(tasks::hold_conflicting_pull(&t.st.db, &card, reason).unwrap());
+    let s = t.beat(ids::now_ms() + 2 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    assert_eq!(t.checks(&t.coordinator(&t.ht).actor_id).len(), 1, "HT's Coordinator, not the Chief");
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-1 (held)."), "{}", t.request(&t.ht));
+    let prompt = t.prompt();
+    assert!(prompt.contains(&format!("- HT-1 (Review): On hold (merge_conflict): {reason}")), "{prompt}");
+    let sys = t.system_prompt();
+    assert!(sys.contains(&ht86_rule(&sys)), "{sys}");
+    // the review rule points a conflict at that hold's rule, and no longer sends conflicts to you
+    assert!(sys.contains("Failed checks or a merge GitHub blocks need") && sys.contains("A conflict puts the card on hold merge_conflict: send it back to QA as that hold's rule says."),
+            "{sys}");
+    assert!(!sys.contains("Failed checks, conflicts or a merge GitHub blocks"), "{sys}");
+    // blocked and stalled holds are cleared by their cause only outside Review
+    assert!(sys.contains("Holds blocked and stalled outside Review: find the cause in the card's runs and clear the hold only when the cause is gone; otherwise ask."),
+            "{sys}");
+    // seen once: the next beat starts no second check for it
+    assert!(t.beat(ids::now_ms() + 4 * MIN).await.is_empty());
 }
 
 // ---- criterion 4 ----

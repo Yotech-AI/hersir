@@ -688,7 +688,7 @@ async fn without_a_bitbucket_login_open_pull_request_says_to_log_in_and_the_pr_c
     assert_eq!((checked[0].changed, checked[0].pull.clone()), (false, None));
     // GA-214: one light call for the GitHub card's repository (git can't reach it here, so it asks every round)
     let gh_args = std::fs::read_to_string(gh_dir.join("gh-args")).unwrap_or_default();
-    assert_eq!(gh_args.trim(), "pr list --repo acme/hub --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit");
+    assert_eq!(gh_args.trim(), "pr list --repo acme/hub --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus");
     assert!(requests(repo).is_empty(), "{:?}", requests(repo));
 
     // with a login, the next round follows both

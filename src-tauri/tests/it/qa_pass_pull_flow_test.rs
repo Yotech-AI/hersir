@@ -105,7 +105,7 @@ fn gh_calls(dir: &Path) -> Vec<String> {
 }
 
 /// The light fields Gizai asks gh for (GA-214).
-const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 
 struct Card { st: gizai_lib::AppState, task: String, bare: PathBuf, wt: PathBuf, branch: String, gh: PathBuf, qa: String, qa_fake: String, tmp: PathBuf }
 
