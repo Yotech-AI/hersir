@@ -1,7 +1,7 @@
 // GA-90 QA: which of the sidebar's Agents and Memory are folded, as kept in localStorage, and the live runs folded
 // Agents shows on its heading.
 import { describe, expect, it } from "vitest";
-import { agentRows, cardWaits, FOLDED_KEY, foldedOf, isSidebarKey, liveTotal, menuTip, OLD_CLOSED_KEY, OPEN_KEY, openOf, sidebarKeyName, toggleFold, type SideCard, type SideCoordinator } from "./sidebar";
+import { agentRows, cardWaits, coordinatorDot, FOLDED_KEY, foldedOf, isSidebarKey, liveTotal, menuTip, OLD_CLOSED_KEY, OPEN_KEY, openOf, projectRows, sidebarKeyName, toggleFold, type ProjectCoordinator, type SideCard, type SideCoordinator } from "./sidebar";
 
 describe("the sidebar's folded sections in localStorage (GA-90)", () => {
   it("is kept under gizai.sidebar.folded", () => {
@@ -169,6 +169,72 @@ describe("who Agents lists, and what each row says (HT-52)", () => {
   it("hands back the members as they are, for their names, links and icons", () => {
     const [row] = agentRows(team, [{ agentId: "fe" }], [], idle);
     expect(row!.agent).toBe(fe);
+  });
+});
+
+// HT-79 QA: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
+// rest, each group in the list's own order, sorted before the cut at 12. Its row gets HT-74's dot at its right end: hold
+// (orange) "HT Coordinator waits for you", live (green) "HT Coordinator is working", none while idle or not known yet.
+describe("the order of Projects and its Coordinators' dots (HT-79)", () => {
+  const p = (id: string, status = "active") => ({ id, status, name: `Project ${id}` });
+  const c = (projectId: string, state: "idle" | "working" | "waits", name = `${projectId.toUpperCase()} Coordinator`): ProjectCoordinator =>
+    ({ projectId, name, state });
+  /** The rows as "<id>" with ":live" or ":hold" when the row has a dot. */
+  const ids = (rows: ReturnType<typeof projectRows>) => rows.map((r) => `${r.project.id}${r.dot ? `:${r.dot.kind}` : ""}`);
+  const list = ["a", "b", "c", "d", "e"].map((id) => p(id));
+
+  it("waits first, then working, then the rest, each group in the list's order", () => {
+    const coordinators = [c("a", "idle"), c("b", "working"), c("c", "waits"), c("d", "working"), c("e", "waits")];
+    expect(ids(projectRows(list, coordinators))).toEqual(["c:hold", "e:hold", "b:live", "d:live", "a"]);
+  });
+  it("with nobody working or waiting, the list's own order and no dots", () => {
+    const rows = projectRows(list, list.map((x) => c(x.id, "idle")));
+    expect(ids(rows)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(rows.every((r) => r.dot === null)).toBe(true);
+  });
+  it("before the Coordinators are read (null or undefined), the list's own order and no dots", () => {
+    expect(ids(projectRows(list, null))).toEqual(["a", "b", "c", "d", "e"]);
+    expect(ids(projectRows(list, undefined))).toEqual(["a", "b", "c", "d", "e"]);
+    expect(ids(projectRows(list, []))).toEqual(["a", "b", "c", "d", "e"]);
+  });
+  it("sorts before the cut at 12: a project 15th in the list whose Coordinator works or waits still shows", () => {
+    const many = Array.from({ length: 20 }, (_, i) => p(`p${i + 1}`));
+    const working = projectRows(many, [c("p15", "working")]);
+    expect(working).toHaveLength(12);
+    expect(ids(working)).toEqual(["p15:live", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11"]);
+    const both = projectRows(many, [c("p15", "working"), c("p20", "waits"), c("p13", "idle")]);
+    expect(ids(both)).toEqual(["p20:hold", "p15:live", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"]);
+    // idle again: back to the first 12 of the list, p15 left out
+    expect(ids(projectRows(many, [c("p15", "idle")]))).toEqual(many.slice(0, 12).map((x) => x.id));
+  });
+  it("shows only active projects, also when an archived project's Coordinator works", () => {
+    const mixed = [p("a"), p("old", "archived"), p("b"), p("done", "done")];
+    expect(ids(projectRows(mixed, [c("old", "working"), c("done", "waits"), c("b", "working")]))).toEqual(["b:live", "a"]);
+  });
+  it("a state for a project that isn't listed changes nothing", () => {
+    expect(ids(projectRows(list, [c("elsewhere", "waits")]))).toEqual(["a", "b", "c", "d", "e"]);
+  });
+  it("takes another limit, and hands back the projects as they are (for their names, colours and links)", () => {
+    expect(ids(projectRows(list, [c("e", "waits")], 2))).toEqual(["e:hold", "a"]);
+    const [row] = projectRows(list, [c("c", "working")]);
+    expect(row!.project).toBe(list[2]);
+  });
+  it("the dot: orange (hold) while it waits for you, green (live) while it works, in the Coordinator's own name", () => {
+    expect(coordinatorDot(c("p-ht", "waits", "HT Coordinator"))).toEqual({ kind: "hold", label: "HT Coordinator waits for you" });
+    expect(coordinatorDot(c("p-ht", "working", "HT Coordinator"))).toEqual({ kind: "live", label: "HT Coordinator is working" });
+    expect(coordinatorDot(c("p-ga", "working", "GA Coordinator"))).toEqual({ kind: "live", label: "GA Coordinator is working" });
+  });
+  it("no dot while it is idle, or without a Coordinator", () => {
+    expect(coordinatorDot(c("p-ht", "idle", "HT Coordinator"))).toBeNull();
+    expect(coordinatorDot(undefined)).toBeNull();
+    expect(coordinatorDot(null)).toBeNull();
+  });
+  it("a row's dot is its own Coordinator's", () => {
+    const rows = projectRows([p("p-ht"), p("p-ga")], [c("p-ht", "waits", "HT Coordinator"), c("p-ga", "working", "GA Coordinator")]);
+    expect(rows.map((r) => [r.project.id, r.dot])).toEqual([
+      ["p-ht", { kind: "hold", label: "HT Coordinator waits for you" }],
+      ["p-ga", { kind: "live", label: "GA Coordinator is working" }],
+    ]);
   });
 });
 
