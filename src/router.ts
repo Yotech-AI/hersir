@@ -44,7 +44,8 @@ export const inWindow = (r: Route) => (WINDOW_PAGES as readonly string[]).includ
 // Lead yet) and #/memory/agent/<agent id> one agent's own folder. A note's id after any of them opens that note there:
 // #/memory/<note>, #/memory/shared/<note>, #/memory/agent/<agent id>/<note>. The scope is "shared" or the agent's id.
 // GA-69: "graph" in the note's place shows the graph of those notes: #/memory/graph, #/memory/shared/graph,
-// #/memory/agent/<agent id>/graph (a note's id is never "graph").
+// #/memory/agent/<agent id>/graph (a note's id is never "graph"). HT-90: Memory is the Chief's, so the page shows every
+// note whatever the scope; the old routes still open.
 function memoryRoute(rest: string[]): Route {
   const [a, b, c] = rest.map((p) => decodeURIComponent(p));
   const at = (scope: string | undefined, id: string | undefined): Route =>

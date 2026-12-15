@@ -472,9 +472,12 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
     let coord = gizai_core::seed::role_template("coordinator");
     assert!(lead.contains(CHIEF_NOW) && coord.contains(COORDINATOR_NOW), "the templates have the card's lines");
     // HT-89: a Coordinator's template from before HT-81 had its line about notes in Memory too
-    let (old_lead, old_coord) = (lead.replacen(CHIEF_NOW, CHIEF_BEFORE, 1), coord.replacen(COORDINATOR_NOW, COORDINATOR_BEFORE, 1)
+    // HT-90: and the Chief's had its line about Memory from before HT-90
+    let (old_lead, old_coord) = (lead.replacen(CHIEF_NOW, CHIEF_BEFORE, 1)
+        .replacen(gizai_core::seed::CHIEF_MEMORY, gizai_core::seed::CHIEF_MEMORY_BEFORE, 1), coord.replacen(COORDINATOR_NOW, COORDINATOR_BEFORE, 1)
         .replacen(gizai_core::seed::COORDINATOR_DECISIONS, gizai_core::seed::COORDINATOR_NOTES_BEFORE, 1));
     assert!(old_coord.contains("Keep your project's notes in Memory under Projects/"), "{old_coord}");
+    assert!(old_lead.contains(gizai_core::seed::CHIEF_MEMORY_BEFORE) && !old_lead.contains(gizai_core::seed::CHIEF_MEMORY), "{old_lead}");
     let edited = old_coord.replace("Read the project's code", "Read all of the project's code");
     // a Hersir from before HT-81: its Chief, HT's Coordinator and GA's, with the old texts; the step hasn't run on it
     let (chief, ht, ga) = {
@@ -493,7 +496,8 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
         save(&st, &ga, &edited);
         // HT-89: a Hersir from before HT-81 is from before HT-89 too, so neither step has run on it
         st.db.write(None, |w| {
-            w.conn().execute("DELETE FROM settings WHERE key IN ('asks_in_instructions', 'agents_md_in_instructions')", [])?;
+            // HT-90: nor HT-90's
+            w.conn().execute("DELETE FROM settings WHERE key IN ('asks_in_instructions', 'agents_md_in_instructions', 'chief_memory_in_instructions')", [])?;
             Ok(())
         }).unwrap();
         (chief, ht, ga)

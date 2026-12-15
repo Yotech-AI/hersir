@@ -317,26 +317,22 @@ pub async fn rename_doc<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>
 }
 
 // ---- memory (GA-19; the Memory page is GA-68) ----
-/// An agent's own notes in Memory: the Chief's `Chief/Notes` (made the first time), another agent's
-/// `Agents/<name>/Notes`, or for an agent that shares another agent's folder (GA-96) that folder's; None when it has none.
+/// The Chief's own notes in Memory, `Chief/Notes` (made the first time). HT-90: None for an agent that isn't the Chief: Memory
+/// is the Chief's, and agents' old notes are in `Chief/Archive/`.
 #[tauri::command]
 pub async fn agent_notes<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String) -> R<Option<gizai_core::memory::Note>> {
     use gizai_core::memory::{self, Who};
     let (note, made) = off(&st, move |st| {
         let agent = gizai_core::team::agent(&st.db, &agent_id).map_err(e)?;
-        let you = Who::Person(st.you_id.clone());
-        if agent.is_lead || agent.chat_enabled {
-            let you_name = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
-                .unwrap_or_else(|| "the user".into());
-            let made = memory::find(&st.db, &memory::lead_notes_path()).map_err(e)?.is_none();
-            let id = memory::ensure_lead_notes(&st.db, &agent_id, &you_name).map_err(e)?;
-            return Ok((Some(memory::get(&st.db, &you, &id).map_err(e)?), made));
+        if !agent.is_lead && !agent.chat_enabled {
+            return Ok((None, false));
         }
-        let owner = agent.shares_memory_with.unwrap_or(agent_id);
-        let notes: Vec<memory::Note> = memory::list(&st.db, &you).map_err(e)?.into_iter()
-            .filter(|n| n.owner_id.as_deref() == Some(owner.as_str()) && n.title().eq_ignore_ascii_case(memory::NOTES)).collect();
-        // The one right in its folder first.
-        Ok((notes.iter().find(|n| n.path.split('/').count() == 3).or(notes.first()).cloned(), false))
+        let you = Who::Person(st.you_id.clone());
+        let you_name = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
+            .unwrap_or_else(|| "the user".into());
+        let made = memory::find(&st.db, &memory::lead_notes_path()).map_err(e)?.is_none();
+        let id = memory::ensure_lead_notes(&st.db, &agent_id, &you_name).map_err(e)?;
+        Ok((Some(memory::get(&st.db, &you, &id).map_err(e)?), made))
     }).await?;
     if made {
         changed(&app, "docs");
@@ -383,6 +379,17 @@ pub async fn memory_search(st: State<'_, AppState>, query: String, limit: Option
 #[tauri::command]
 pub async fn memory_recent(st: State<'_, AppState>, limit: Option<usize>) -> R<Vec<gizai_core::memory::Change>> {
     off(&st, move |st| gizai_core::memory::recent(&st.db, &as_you(st), limit.unwrap_or(30)).map_err(e)).await
+}
+/// HT-90: how full Memory is: the characters of the Chief's notes in `Chief/` outside `Chief/Archive/`, and the limit they
+/// stay within (`memory::LIMIT`), as `{ "chars": <number>, "limit": 10000 }`.
+#[derive(serde::Serialize)]
+pub struct MemorySize {
+    pub chars: usize,
+    pub limit: usize,
+}
+#[tauri::command]
+pub async fn memory_size(st: State<'_, AppState>) -> R<MemorySize> {
+    off(&st, |st| Ok(MemorySize { chars: gizai_core::memory::size(&st.db).map_err(e)?, limit: gizai_core::memory::LIMIT })).await
 }
 /// Memory for every agent (Settings → Runs): on unless switched off.
 #[tauri::command]

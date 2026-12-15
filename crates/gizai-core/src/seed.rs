@@ -256,15 +256,21 @@ When you are started on a card instead of in a conversation, plan it. Allowed ou
 /// HT-46: the Chief's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT lines. A lean
 /// Chief: it chats, and hands a project's work to that project's Coordinator. A Chief's saved instructions stay as the user
 /// saved them; HT-81: but for the old template word for word, once (`asks_in_instructions`). With its line about asks
-/// (`CHIEF_ASKS`).
+/// (`CHIEF_ASKS`). HT-90: with its line about Memory (`CHIEF_MEMORY`), which a saved Chief gets once in place of the line from
+/// before (`chief_memory_in_instructions`).
 const CHIEF_TEMPLATE: &str = "You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's Coordinator does the work.\n\
 - Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n\
 - Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you handed on, and don't wait for it.\n\
 - Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n\
-- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n\
+- Keep Hersir's Memory: the user's preferences and how Hersir is set up, in Chief/ within its 10,000 characters (memory_append to Chief/Notes); move what no longer matters to Chief/Archive/. A project's decision goes in record_decision, not in Decisions/: hand it to that project's Coordinator.\n\
 - When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close it with close_ask and say why. Releases and deploys stay the user's.\n\
 \n\
 When you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: needs_decision.\n";
+
+/// HT-90: the Chief's line about Memory (`CHIEF_TEMPLATE`): the card's words, plus who records a project's decision (the
+/// Chief's chat has no record_decision), and the line it took the place of.
+pub const CHIEF_MEMORY: &str = "- Keep Hersir's Memory: the user's preferences and how Hersir is set up, in Chief/ within its 10,000 characters (memory_append to Chief/Notes); move what no longer matters to Chief/Archive/. A project's decision goes in record_decision, not in Decisions/: hand it to that project's Coordinator.\n";
+pub const CHIEF_MEMORY_BEFORE: &str = "- Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n";
 
 /// HT-81: the lines about asks in the Coordinator's instructions (`COORDINATOR`), and the one they took the place of.
 const COORDINATOR_ASKS: &str = "- End every answer with a few lines for the user: what you did, with card identifiers. The cards, pull requests and your asks show beside it as blocks, so don't repeat their details.\n\
@@ -277,14 +283,15 @@ const CHIEF_ASKS_BEFORE: &str = "- When you need a decision, ask the user with a
 
 /// HT-81: the Chief's (`lead`) or a Coordinator's (`coordinator`) template from before HT-81, word for word as `role_template`
 /// gave it: its lines about asks as they were. None for any other role. HT-89: a Coordinator's with its line about notes in
-/// Memory too (`COORDINATOR_NOTES_BEFORE`), as it was then.
+/// Memory too (`COORDINATOR_NOTES_BEFORE`), as it was then. HT-90: the Chief's with its line about Memory as it was then
+/// (`CHIEF_MEMORY_BEFORE`).
 fn template_before_asks(role: &str) -> Option<String> {
     let (now, before) = match role {
         "lead" => (CHIEF_ASKS, CHIEF_ASKS_BEFORE),
         crate::coordinator::ROLE => (COORDINATOR_ASKS, COORDINATOR_ASKS_BEFORE),
         _ => return None,
     };
-    let text = role_template(role).replacen(COORDINATOR_DECISIONS, COORDINATOR_NOTES_BEFORE, 1);
+    let text = role_template(role).replacen(COORDINATOR_DECISIONS, COORDINATOR_NOTES_BEFORE, 1).replacen(CHIEF_MEMORY, CHIEF_MEMORY_BEFORE, 1);
     text.contains(now).then(|| text.replacen(now, before, 1))
 }
 
@@ -455,6 +462,50 @@ need to know about the code goes in the repository's AGENTS.md, a decision and i
         }
         crate::settings::set_in(w, AGENTS_MD_IN_INSTRUCTIONS, &json!({"at": now, "changed": done.changed, "listed": done.listed}))?;
         Ok(Some(done))
+    })
+}
+
+/// HT-90: set once `chief_memory_in_instructions` ran on this database: when, and how many agents' instructions it changed.
+const CHIEF_MEMORY_IN_INSTRUCTIONS: &str = "chief_memory_in_instructions";
+
+/// HT-90, once per database: Memory is the Chief's, with a limit. A Chief (role lead, or the agent with Chat on) whose saved
+/// instructions have its line about Memory word for word as it was (`CHIEF_MEMORY_BEFORE`) gets the new line in its place
+/// (`CHIEF_MEMORY`), as `actor` (you); the rest of its text stays as the user saved it, and so does a Chief whose line was
+/// written in other words. Everything happens in one write: when anything fails nothing changes, and the next start tries
+/// again. Returns how many agents' instructions it changed.
+pub fn chief_memory_in_instructions(db: &Db, actor: &str) -> Result<usize> {
+    if crate::settings::get::<serde_json::Value>(db, CHIEF_MEMORY_IN_INSTRUCTIONS)?.is_some() {
+        return Ok(0);
+    }
+    let chief = crate::team::chat_agent(db)?.map(|m| m.actor_id);
+    db.write(Some(actor), |w| {
+        if crate::settings::get_in::<serde_json::Value>(w.conn(), CHIEF_MEMORY_IN_INSTRUCTIONS)?.is_some() {
+            return Ok(0);
+        }
+        let c = w.conn();
+        let agents: Vec<(String, String, bool)> = {
+            let mut st = c.prepare(
+                "SELECT g.actor_id, g.instructions_md,
+                        EXISTS (SELECT 1 FROM team_members m WHERE m.actor_id = g.actor_id AND m.deleted_at IS NULL
+                                  AND (m.is_lead != 0 OR m.role_key = 'lead'))
+                   FROM agent_configs g JOIN actors a ON a.id = g.actor_id AND a.kind = 'agent' AND a.deleted_at IS NULL
+                  WHERE g.instructions_md IS NOT NULL AND instr(g.instructions_md, ?1) > 0
+                  ORDER BY g.actor_id")?;
+            st.query_map([CHIEF_MEMORY_BEFORE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        let now = ids::now_ms();
+        let mut changed = 0;
+        for (id, text, lead) in agents {
+            if !lead && chief.as_deref() != Some(id.as_str()) {
+                continue;
+            }
+            c.execute("UPDATE agent_configs SET instructions_md = ?2, updated_at = ?3, version = version + 1 WHERE actor_id = ?1",
+                      rusqlite::params![id, text.replace(CHIEF_MEMORY_BEFORE, CHIEF_MEMORY), now])?;
+            w.update("agent_configs", &id, json!({"instructions_changed": true}))?;
+            changed += 1;
+        }
+        crate::settings::set_in(w, CHIEF_MEMORY_IN_INSTRUCTIONS, &json!({"at": now, "changed": changed}))?;
+        Ok(changed)
     })
 }
 

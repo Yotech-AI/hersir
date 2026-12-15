@@ -1,5 +1,5 @@
 //! GA-96 QA end to end: agents that share one memory folder. The Team Lead's get_agent shows the folder an agent's notes
-//! are in; HT-49: create_agent and update_agent refuse shares_memory_with, and sharing saved before stays as it is. And
+//! are in (HT-90: none for an agent, Chief/ for the Chief, as Memory is the Chief's); HT-49: create_agent and update_agent refuse shares_memory_with, and sharing saved before stays as it is. And
 //! task runs on the fake Claude Code: HT-89, a Backend Agent 2 run sharing the Backend Agent's folder gets no Memory section
 //! (GA-96 gave it the group's notes) and what it learned is shown on the run, not saved there; nor does the Backend Agent's
 //! next run get any.
@@ -73,7 +73,8 @@ async fn get_agent_shows_the_memory_folder_and_create_agent_and_update_agent_ref
     }
     t.ok("create_agent", json!({"name": "Backend Agent", "role": "backend"})).await;
     let be = t.agent("Backend Agent").await;
-    assert_eq!(be["memory_folder"], json!("Agents/Backend Agent/"), "{be}");
+    // HT-90: Memory is the Chief's: an agent has no memory folder
+    assert_eq!(be["memory_folder"], json!(null), "{be}");
     for k in ["shares_memory_with", "shared_by", "use_memory"] {
         assert!(be.get(k).is_none(), "{k}: {be}");
     }
@@ -85,10 +86,10 @@ async fn get_agent_shows_the_memory_folder_and_create_agent_and_update_agent_ref
     }
     assert!(!team::all_agents(&t.st.db).unwrap().into_iter().any(|(_, m)| m.name == "Backend Agent 2"));
 
-    // sharing saved before stays: its notes are the owner's folder
+    // sharing saved before stays (HT-90: and does nothing: no folder)
     saved_sharing(&t, "Backend Agent 2", "Backend Agent");
     assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
-    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!("Agents/Backend Agent/"));
+    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!(null));
     // update_agent: refused, and nothing changes, not even the other fields given
     for owner in ["none", "Backend Agent", "Nobody", "Team Lead"] {
         let e = t.call("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account", "shares_memory_with": owner})).await.unwrap_err();
@@ -102,11 +103,13 @@ async fn get_agent_shows_the_memory_folder_and_create_agent_and_update_agent_ref
     // a change to another field keeps it
     t.ok("update_agent", json!({"agent": "Backend Agent 2", "title": "Second account"})).await;
     assert_eq!(t.shares("Backend Agent 2"), Some(t.id("Backend Agent")));
-    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!("Agents/Backend Agent/"));
-    // and a new agent gets its own folder
+    assert_eq!(t.agent("Backend Agent 2").await["memory_folder"], json!(null));
+    // and a new agent gets no folder either (HT-90)
     t.ok("create_agent", json!({"name": "Backend Agent 3", "role": "backend"})).await;
     assert_eq!(t.shares("Backend Agent 3"), None);
-    assert_eq!(t.agent("Backend Agent 3").await["memory_folder"], json!("Agents/Backend Agent 3/"));
+    assert_eq!(t.agent("Backend Agent 3").await["memory_folder"], json!(null));
+    let paths: Vec<String> = memory::list(&t.st.db, &Who::Person(t.st.you_id.clone())).unwrap().into_iter().map(|n| n.path).collect();
+    assert!(paths.iter().all(|p| !p.starts_with("Agents/")), "{paths:?}");
 }
 
 /// GA-99, where GA-93 meets GA-96: get_agent shows Slash commands and skills; update_agent still refuses slash_commands,
@@ -120,11 +123,11 @@ async fn slash_commands_and_saved_sharing_side_by_side_in_get_agent_update_agent
     let be = t.id("Backend Agent");
     let both = |v: &Value| (v["slash_commands"].clone(), v["memory_folder"].clone());
     let slash = || core_tools::agent_cli_tools(&t.st.db, &be2).unwrap().slash_commands;
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Agents/Backend Agent/")));
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!(null)));
 
     // you switch it on in its form → Tools (saved as it was)
     gizai_lib::cli_tools::save(&t.st, &be2, CliTools { slash_commands: true, ..Default::default() }).unwrap();
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Agents/Backend Agent/")));
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!(null)));
 
     // slash_commands and shares_memory_with are refused, alone or together, and neither changes
     for args in [json!({"agent": "Backend Agent 2", "slash_commands": false}),
@@ -132,7 +135,7 @@ async fn slash_commands_and_saved_sharing_side_by_side_in_get_agent_update_agent
                  json!({"agent": "Backend Agent 2", "shares_memory_with": "none", "slash_commands": false})] {
         let e = t.call("update_agent", args.clone()).await.unwrap_err();
         assert!(e.contains("can't be switched from chat") || e == "Hersir's agents have no shares_memory_with any more.", "{args}: {e}");
-        assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!("Agents/Backend Agent/")), "{args}");
+        assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(true), json!(null)), "{args}");
         assert_eq!(t.shares("Backend Agent 2"), Some(be.clone()));
     }
 
@@ -144,7 +147,7 @@ async fn slash_commands_and_saved_sharing_side_by_side_in_get_agent_update_agent
     // ... and saving its Tools with the switch off keeps the sharing
     gizai_lib::cli_tools::save(&t.st, &be2, CliTools::default()).unwrap();
     assert_eq!((t.shares("Backend Agent 2"), slash()), (Some(be.clone()), false));
-    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!("Agents/Backend Agent/")));
+    assert_eq!(both(&t.agent("Backend Agent 2").await), (json!(false), json!(null)));
 }
 
 // ---- Task runs ----
@@ -205,10 +208,15 @@ async fn ht89_a_backend_agent_2_run_sharing_the_backend_agents_folder_gets_no_me
     put_on(&st, &be, &cli);
     put_on(&st, &be2, &cli);
     assert_eq!(team::agent(&st.db, &be2).unwrap().shares_memory_with, Some(be.clone()), "putting it on a CLI kept the setting");
-    memory::learned(&st.db, &be, "KADE-0", &["The Backend Agent's own lesson.".into()], None, &today()).unwrap();
-    // a note about another client in the group's folder never reaches a KADE run
+    // HT-90: what the group kept before is in the Chief's archive: its notes and a note about another client
     let you = Who::Person(st.you_id.clone());
-    memory::write(&st.db, &you, "Agents/Backend Agent/Globex gotchas", "---\nclient: Globex\n---\nGlobex needs a VPN.", None, None).unwrap();
+    let archived = |path: &str, body: &str| {
+        let at = format!("Chief/Archiving {}", path.replace('/', " - "));
+        memory::write(&st.db, &you, &at, body, None, None).unwrap();
+        memory::move_note(&st.db, &you, &at, &format!("Chief/Archive/{path}"), false).unwrap();
+    };
+    archived("Agents/Backend Agent/Notes", &format!("# Notes\n\n## Learned\n\n- {} (KADE-0): The Backend Agent's own lesson.\n", today()));
+    archived("Agents/Backend Agent/Globex gotchas", "---\nclient: Globex\n---\nGlobex needs a VPN.");
     let todo = team.states.iter().find(|s| s.category == "ready").unwrap().id.clone();
     let card = |title: &str, description: &str, agent: &str| tasks::create(&st.db, &st.you_id, TaskInput { project_id: kade.clone(), title: title.into(),
         description_md: description.into(), state_id: Some(todo.clone()), assignee_id: Some(agent.to_string()), ..Default::default() }).unwrap();
@@ -220,7 +228,7 @@ async fn ht89_a_backend_agent_2_run_sharing_the_backend_agents_folder_gets_no_me
             core_runs::get(&st.db, &s.run_id).unwrap()
         }
     };
-    let notes = || memory::find(&st.db, "Agents/Backend Agent/Notes").unwrap().unwrap();
+    let notes = || memory::find(&st.db, "Chief/Archive/Agents/Backend Agent/Notes").unwrap().unwrap();
     let before = notes();
 
     // HT-89: the Backend Agent 2's run gets no Memory section, not the group's notes either: Memory is the Chief's
@@ -257,7 +265,6 @@ async fn when_gizai_starts_a_group_whose_owner_was_removed_goes_on_with_its_next
         let be = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Backend Agent".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
         let be2 = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Backend Agent 2".into(), role_key: "backend".into(),
             shares_memory_with: Some(be.clone()), ..Default::default() }).unwrap();
-        memory::learned(&st.db, &be2, "KADE-1", &["Kept for the group.".into()], None, &today()).unwrap();
         // removed (as another device's sync or an older Gizai might leave it)
         st.db.write(None, |w| { w.conn().execute("UPDATE actors SET deleted_at = 5 WHERE id = ?1", [&be])?; Ok(()) }).unwrap();
         assert_eq!(team::agent(&st.db, &be2).unwrap().shares_memory_with.as_deref(), Some(be.as_str()));
@@ -267,9 +274,10 @@ async fn when_gizai_starts_a_group_whose_owner_was_removed_goes_on_with_its_next
     let st = gizai_lib::test_state(tmp.path());
     assert_eq!(team::agent(&st.db, &be2).unwrap().shares_memory_with, None, "the Backend Agent 2 owns the folder now");
     assert_eq!(Who::of(&st.db, &be2).unwrap(), Who::Agent(be2.clone()));
-    let n = memory::find(&st.db, "Agents/Backend Agent 2/Notes").unwrap().expect("the group's notes, in a folder with its name");
-    assert_eq!(n.owner_id.as_deref(), Some(be2.as_str()));
-    assert!(n.body_md.contains("(KADE-1, Backend Agent 2): Kept for the group."), "{}", n.body_md);
+    // HT-90: only the setting changes: agents have no folders, so no note is made or moved
+    assert!(memory::find(&st.db, "Agents/Backend Agent 2/Notes").unwrap().is_none());
     assert!(memory::find(&st.db, "Agents/Backend Agent/Notes").unwrap().is_none());
+    let paths: Vec<String> = memory::list(&st.db, &Who::Person(st.you_id.clone())).unwrap().into_iter().map(|n| n.path).collect();
+    assert!(paths.iter().all(|p| p.starts_with("Chief/")), "{paths:?}");
     assert_ne!(be, be2);
 }

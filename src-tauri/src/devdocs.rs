@@ -5,17 +5,18 @@
 //!   parses only the files whose text changed since its last view (`KEPT`).
 //! - Commits: main's newest, as a card's changes measure from it.
 //! - Changelog: the project's merged cards (`gizai_core::devdocs::changelog`), by month.
-//! - Decisions: the shared Memory notes about the project's decisions (`gizai_core::devdocs::decisions`).
+//! - Decisions: the project's own decision records and those kept in Hersir (`gizai_core::devdocs::decision_records`); HT-90:
+//!   no Memory notes.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gizai_agents::worktree;
-use gizai_core::devdocs::{self, Baseline, ChangelogEntry, DecisionNote, DecisionRecord};
+use gizai_core::devdocs::{self, Baseline, ChangelogEntry, DecisionRecord};
 use gizai_core::model::Project;
 use gizai_docs::index::{self, Change, CommitPatches, Decision, DocChanges, Index, Input, Problem, Release, Section, Since, SourceFile};
-use gizai_docs::{content, markdown, Kept, Reference};
+use gizai_docs::{markdown, Kept, Reference};
 
 use crate::AppState;
 
@@ -74,9 +75,8 @@ pub fn index_of(st: &AppState, project: &Project) -> Result<Index, String> {
     };
     input.changelog.extend(merged);
     input.changelog.sort_by(|a, b| b.unreleased.cmp(&a.unreleased).then_with(|| b.date.cmp(&a.date)));
-    // the project's own records, the Chief's, and the decisions noted in Memory as one log, the latest first
+    // the project's own records and those kept in Hersir as one log, the latest first (HT-90: no notes from Memory)
     input.decisions.extend(devdocs::decision_records(&st.db, &project.id).map_err(|e| e.to_string())?.iter().map(record));
-    input.decisions.extend(devdocs::decisions(&st.db, project).map_err(|e| e.to_string())?.iter().flat_map(decisions_of));
     newest_first(&mut input.decisions);
     input.built_at = iso(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64));
     input.duration_ms = started.elapsed().as_millis() as u64;
@@ -155,33 +155,6 @@ fn releases(merged: &[ChangelogEntry]) -> Vec<Release> {
     out
 }
 
-/// A decision note's decisions: the Chief made them, so they count as accepted. A log (`- 2026-11-03: …` a line,
-/// `content::log_entries`) is a decision a line, the note's last line first, each with an id that stays as the note
-/// grows; any other note is one decision, without its heading when it repeats the title (the page shows the title).
-fn decisions_of(note: &DecisionNote) -> Vec<Decision> {
-    let heading = format!("# {}", note.title);
-    let body = note.body_md.trim_start().strip_prefix(heading.as_str()).filter(|rest| rest.is_empty() || rest.starts_with('\n'))
-        .unwrap_or(&note.body_md);
-    let today = crate::tools::ymd(note.updated_at);
-    let one = |id: String, title: String, date: String, md: &str| {
-        let rendered = markdown::render(md);
-        Decision { id, number: String::new(), title, date, status: "accepted".into(), sections: vec![], related_files: vec![],
-            file: note.path.clone(), html: rendered.html, headings: rendered.headings }
-    };
-    let entries = content::log_entries(body, &today);
-    if entries.is_empty() {
-        return vec![one(note.id.clone(), note.title.clone(), today, body)];
-    }
-    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut out: Vec<Decision> = entries.iter().map(|e| {
-        let n = seen.entry(e.date.as_str()).or_default();
-        *n += 1;
-        one(format!("{}-{}-{n}", note.id, e.date.replace('-', "")), e.title.clone(), e.date.clone(), &e.body)
-    }).collect();
-    out.reverse();
-    out
-}
-
 /// Every decision the latest first: by date, then by number; undated ones last. Equal ones keep their order.
 fn newest_first(decisions: &mut [Decision]) {
     decisions.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.number.parse::<u64>().unwrap_or(0).cmp(&a.number.parse::<u64>().unwrap_or(0))));
@@ -242,7 +215,7 @@ fn iso(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gizai_core::devdocs::{ChangelogEntry, DecisionNote};
+    use gizai_core::devdocs::ChangelogEntry;
 
     const DAY: i64 = 86_400_000;
     /// 2026-11-21, 10:00 UTC.
@@ -265,32 +238,16 @@ mod tests {
         assert_eq!(change.html, "<span class=\"mono\">PEAR-4</span> Search finds &lt;names&gt;");
     }
 
+    /// HT-90: Docs → Decisions lists the decision records only (no Memory notes, so `decisions_of` went): the latest first, by
+    /// date, then by number; undated last.
     #[test]
-    fn a_decision_note_without_its_title_twice() {
-        let note = |body: &str| DecisionNote { id: "n1".into(), path: "Decisions/Pearl".into(), title: "Pearl".into(), body_md: body.into(), updated_at: NOV_21 };
-        let d = &super::decisions_of(&note("# Pearl\n\nUse Postgres, not MySQL.\n"))[..];
-        assert_eq!(d.iter().map(|d| (d.id.as_str(), d.title.as_str(), d.date.as_str(), d.status.as_str(), d.file.as_str())).collect::<Vec<_>>(),
-                   [("n1", "Pearl", "2026-11-21", "accepted", "Decisions/Pearl")]);
-        assert_eq!(d[0].html, "<p>Use Postgres, not MySQL.</p>\n");
-        assert!(super::decisions_of(&note("# Pearl harbour\n"))[0].html.contains("<h1"), "another heading stays");
-    }
-
-    #[test]
-    fn a_decision_log_is_a_decision_a_line_the_latest_first() {
-        let note = DecisionNote { id: "n1".into(), path: "Decisions/Pearl".into(), title: "Pearl".into(), updated_at: NOV_21,
-            body_md: "# Pearl\n\n- 2026-11-03: Search first: A before B.\n- 2026-11-20 (PEAR-3): Postgres, not MySQL.\n- 2026-11-20: Two hosts.\n".into() };
-        let d = super::decisions_of(&note);
-        assert_eq!(d.iter().map(|d| (d.id.as_str(), d.title.as_str(), d.date.as_str(), d.number.as_str())).collect::<Vec<_>>(), [
-            ("n1-20261120-2", "Two hosts.", "2026-11-20", ""), ("n1-20261120-1", "Postgres, not MySQL.", "2026-11-20", ""),
-            ("n1-20261103-1", "Search first", "2026-11-03", "")], "the note's last line first; an id that stays as the note grows");
-        assert_eq!(d[1].html, "<p>Postgres, not MySQL. (PEAR-3)</p>\n");
-        assert_eq!((d[0].file.as_str(), d[0].status.as_str()), ("Decisions/Pearl", "accepted"));
-
-        let record = |number: &str, date: &str| gizai_docs::index::Decision { id: number.into(), number: number.into(), date: date.into(), ..d[0].clone() };
-        let mut all = vec![record("0001", "2026-10-01"), record("0002", "2026-11-20"), record("", ""), d[2].clone(), d[0].clone(), d[1].clone()];
+    fn the_decision_records_the_latest_first() {
+        let record = |number: &str, date: &str| gizai_docs::index::Decision { id: number.into(), number: number.into(), title: format!("Record {number}"),
+            date: date.into(), status: "accepted".into(), sections: vec![], related_files: vec![], file: String::new(), html: String::new(),
+            headings: vec![] };
+        let mut all = vec![record("0001", "2026-10-01"), record("0002", "2026-11-20"), record("", ""), record("0003", "2026-11-20"), record("0004", "2026-11-03")];
         super::newest_first(&mut all);
-        assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
-                   ["0002", "n1-20261120-2", "n1-20261120-1", "n1-20261103-1", "0001", ""], "by date, then number; undated last");
+        assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["0003", "0002", "0004", "0001", ""], "by date, then number; undated last");
     }
 
     #[test]

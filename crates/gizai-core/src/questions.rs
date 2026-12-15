@@ -18,7 +18,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{Db, Writer};
-use crate::memory::{self, Saved, Who};
 use crate::{Error, Result, clis, comments, ids, settings, team, util};
 
 /// The Chief takes at most this many questions per card.
@@ -62,11 +61,11 @@ pub struct LeadAnswer {
     pub reason: Option<String>,
     /// Answered: what it answered (the start; the comment has it all).
     pub answer: Option<String>,
-    /// The memory note the answer was saved in.
+    /// The memory note the answer was saved in (before HT-90; Hersir no longer keeps answers in Memory).
     pub note: Option<String>,
     /// What the Chief's run on the question cost.
     pub cost_usd_micros: i64,
-    /// You answered after it escalated, and Gizai saved your answer in memory.
+    /// You answered after it escalated, and Gizai saved your answer in memory (before HT-90; it no longer does).
     pub learned: bool,
     /// Escalated: the Chief's comment that asks you ("Needs <you>: …"). It is no answer to the question
     /// (`runs::continue_answered` doesn't count it as one).
@@ -397,107 +396,6 @@ pub fn escalate(db: &Db, asked_run_id: &str, lead_run_id: Option<&str>, reason: 
         save_stored(w, asked_run_id, &s)?;
         Ok(true)
     })
-}
-
-/// A title as a note's title can have it: without `* " \ / < > : | ? # ^ [ ]`, on one line, at most 80 characters.
-fn note_title(s: &str) -> String {
-    let t: String = s.chars().map(|ch| if "*\"\\/<>:|?#^[]".contains(ch) || ch.is_control() { ' ' } else { ch }).collect();
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    let t: String = t.chars().take(80).collect();
-    if t.trim().is_empty() { "General".into() } else { t.trim().to_string() }
-}
-
-/// Where answers to a project's questions go when the Chief names no note: `Decisions/<project name>` (`General`
-/// without a project), with properties that give it to the agents on that project's cards.
-pub fn decisions_path(project_name: Option<&str>) -> String {
-    format!("Decisions/{}", note_title(project_name.unwrap_or("General")))
-}
-
-/// Saves an answer to the question `asked_run_id` in memory as the Chief, linked to the card (its identifier is in
-/// the text): `text` in the note at `path` when the Chief named one (a shared folder, like `Decisions/Exports` or
-/// `Standards/CSV`), as `- <day>: <text>`, without the labels it may start with (`memory::unlabelled`); a note that isn't
-/// there yet is made with `type:` after its folder and the card's `project:`, so the runs on that project's cards get it
-/// (GA-172). Else, or when that can't be saved, a dated line in the project's decisions note (`decisions_path`):
-/// `- 2026-10-10 (KADE-12, answered by <by>): <the question> → <the answer>`. `run_id`: the run kept on the note's
-/// version. `day`: today, like 2026-10-10.
-#[allow(clippy::too_many_arguments)]
-pub fn remember(db: &Db, lead_id: &str, asked_run_id: &str, run_id: Option<&str>, by: &str, answer: &str, path: Option<&str>, text: Option<&str>,
-                day: &str) -> Result<Saved> {
-    let q = question(db, asked_run_id)?;
-    let who = Who::Lead(lead_id.to_string());
-    if let (Some(path), Some(text)) = (path.map(str::trim).filter(|p| !p.is_empty()), text.map(|t| memory::unlabelled(t.trim())).filter(|t| !t.is_empty()))
-        && let Some(kind) = path.split('/').next().and_then(memory::folder_type)
-    {
-        let line = if text.contains(&q.identifier) { text.to_string() } else { format!("{text} ({})", q.identifier) };
-        let mut props = vec![("type", kind)];
-        if let Some(key) = &q.project_key {
-            props.push(("project", key));
-        }
-        if let Ok(saved) = memory::append_or_make(db, &who, path, &format!("- {day}: {line}"), &props, run_id) {
-            return Ok(saved);
-        }
-    }
-    let asked = cut(&q.text.lines().find(|l| !l.trim().is_empty()).unwrap_or(&q.title).replace('\n', " "), 200);
-    let line = format!("- {day} ({}, answered by {by}): {asked} → {}", q.identifier, cut(&answer.split_whitespace().collect::<Vec<_>>().join(" "), 400));
-    let path = decisions_path(q.project_name.as_deref());
-    match memory::find(db, &path)? {
-        Some(_) => memory::append(db, &who, &path, None, &line, run_id),
-        None => {
-            let mut props = String::from("---\ntype: decision\n");
-            if let Some(key) = &q.project_key {
-                props.push_str(&format!("project: {key}\n"));
-            }
-            let what = q.project_name.as_deref().unwrap_or("cards without a project");
-            let body = format!("{props}---\n# {}\n\nAnswers to the agents' questions on {what}, kept by the Chief.\n\n{line}\n", memory::title_of(&path));
-            memory::write(db, &who, &path, &body, None, run_id)
-        }
-    }
-}
-
-/// Records where the answer to the question `asked_run_id` was saved (`remember`).
-pub fn noted(db: &Db, asked_run_id: &str, note: &str) -> Result<()> {
-    db.write(None, |w| {
-        let Some(mut s) = stored_in(w.conn(), asked_run_id)? else { return Ok(()) };
-        s.note = Some(note.to_string());
-        save_stored(w, asked_run_id, &s)
-    })
-}
-
-/// Learn from your answer: a run `new_run_id` starts on the card after its last run's question was escalated to you, and
-/// people wrote on the card since. What they wrote is saved in memory as the Chief (`remember`), linked to the card,
-/// once per question. Returns the note it went to; None when there was nothing to learn.
-pub fn learn_from_person(db: &Db, task_id: &str, new_run_id: &str, day: &str) -> Result<Option<Saved>> {
-    let found: Option<(String, Option<String>)> = db.read(|c| Ok(c.query_row(
-        "SELECT id, json_extract(outcome_json, '$.lead') FROM runs WHERE task_id=?1 AND id<>?2 AND deleted_at IS NULL
-         ORDER BY created_at DESC, id DESC LIMIT 1", rusqlite::params![task_id, new_run_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
-    let Some((asked, Some(json))) = found else { return Ok(None) };
-    let Ok(s) = serde_json::from_str::<Stored>(&json) else { return Ok(None) };
-    if s.state != "escalated" || s.learned {
-        return Ok(None);
-    }
-    let since = s.escalated_at.unwrap_or(s.at);
-    let said: Vec<crate::model::Comment> = comments::list(db, task_id)?.into_iter()
-        .filter(|c| c.author_kind == "person" && c.created_at >= since && !c.body_md.trim().is_empty()).collect();
-    if said.is_empty() {
-        return Ok(None);
-    }
-    let lead = match s.lead.clone().filter(|l| team::agent(db, l).is_ok()) {
-        Some(l) => l,
-        None => match team::chat_agent(db)? {
-            Some(m) => m.actor_id,
-            None => return Ok(None),
-        },
-    };
-    let by = said.last().map(|c| c.author_name.clone()).unwrap_or_default();
-    let answer = said.iter().map(|c| c.body_md.trim().to_string()).collect::<Vec<_>>().join(" / ");
-    let saved = remember(db, &lead, &asked, None, &by, &answer, None, None, day)?;
-    db.write(None, |w| {
-        let Some(mut s) = stored_in(w.conn(), &asked)? else { return Ok(()) };
-        s.learned = true;
-        s.note = Some(saved.path.clone());
-        save_stored(w, &asked, &s)
-    })?;
-    Ok(Some(saved))
 }
 
 /// The questions that waited for the Chief when Gizai stopped (its run is gone with it): each goes to you, with a

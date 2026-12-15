@@ -776,19 +776,6 @@ fn agents_of(c: &FileColumn) -> impl Iterator<Item = &str> {
     c.agents.iter().map(|a| a.trim()).filter(|a| !a.is_empty())
 }
 
-/// 120345 → "120,345".
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out
-}
-
 /// Refuses a template a team can't be made from, saying why: no columns, more than 50 agents or 30 columns,
 /// instructions over 100,000 characters, an unknown kind, two columns or agents with one name (ignoring case), a next
 /// column or a column's agent that isn't in it, agents or Auto on a backlog, review, done or cancelled column, an Auto
@@ -811,8 +798,8 @@ fn check(f: &TemplateFile) -> Result<()> {
     for a in &f.agents {
         let n = a.instructions_md.as_deref().map_or(0, |t| t.chars().count());
         if n > MAX_INSTRUCTIONS {
-            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), thousands(n),
-                              thousands(MAX_INSTRUCTIONS)));
+            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), crate::util::thousands(n),
+                              crate::util::thousands(MAX_INSTRUCTIONS)));
         }
     }
     for (i, c) in f.columns.iter().enumerate() {
@@ -1149,17 +1136,18 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         });
     }
 
-    // Memory folders: an agent shares the folder of the agent it names, as long as both are in the template and neither is
-    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent with a folder of its own.
+    // Shares memory with (GA-96): an agent shares with the agent it names, as long as both are in the template and neither is
+    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent that shares with none. HT-90: Memory is the
+    // Chief's, so agents keep no notes and this only sets the column; the notes name no memory folder.
     let lead: Vec<bool> = agents.iter().map(|a| a.input.role_key == "lead" || a.input.chat_enabled == Some(true)).collect();
     let mut shares: Vec<Option<usize>> = vec![None; f.agents.len()];
     for (i, a) in f.agents.iter().enumerate() {
         let Some(target) = a.shares_memory_with.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
         match agent_index(target) {
-            None => notes.push(format!("{target} isn't in this team template: {} gets its own memory folder.", names[i])),
+            None => notes.push(format!("{target} isn't in this team template: {} shares memory with no agent.", names[i])),
             Some(j) if j == i => {}
-            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares no memory folder.", names[i])),
-            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} gets its own memory folder.",
+            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares memory with no agent.", names[i])),
+            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} shares memory with no agent.",
                                                      names[j], names[i])),
             Some(j) => shares[i] = Some(j),
         }
@@ -1170,7 +1158,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
             match shares[j] {
                 None => break,
                 Some(k) if seen.contains(&k) => {
-                    notes.push(format!("{}'s Shares memory with goes round in a circle: it gets its own memory folder.", names[i]));
+                    notes.push(format!("{}'s Shares memory with goes round in a circle: it shares memory with no agent.", names[i]));
                     shares[i] = None;
                 }
                 Some(k) => {
@@ -1311,7 +1299,7 @@ fn make_in(w: &Writer, actor: &str, m: &Made) -> Result<String> {
     // The agents, then the folders they share (each one's owner is there by then).
     let mut agent_ids: Vec<String> = vec![];
     for (a, p) in m.agents.iter().zip(&m.plan.agents) {
-        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref(), a.shares.is_none())?);
+        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref())?);
     }
     for (a, id) in m.agents.iter().zip(&agent_ids) {
         if let Some(owner) = a.shares {

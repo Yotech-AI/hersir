@@ -1,6 +1,7 @@
-//! GA-172 QA end to end: when Gizai starts on data from before the notes per project, the learned lines in the agents'
-//! Notes move to their notes per project, once: after a group whose owner was removed is handed on, so its lines move
-//! too. A second start changes no note.
+//! GA-172 QA end to end: when Gizai started on data from before the notes per project, the learned lines in the agents'
+//! Notes moved to their notes per project, once. HT-90 turned that off: Memory is the Chief's, so at the first start the
+//! agents' notes move to the Chief's archive as they are (`Chief/Archive/Agents/<name>/…`), no learned line moves to a note
+//! per project, and a second start changes no note.
 #[path = "../support/data_lock.rs"]
 mod data_lock;
 
@@ -17,13 +18,27 @@ fn versions(st: &AppState) -> Vec<(String, i64)> {
     v
 }
 
+/// A note in agent `agent`'s folder as a Hersir from before HT-90 kept it (`Agents/<name>/<title>`): new notes go in Chief/ only
+/// now, so it is written there and put in place by SQL.
+fn old_agent_note(db: &gizai_core::db::Db, you: &str, agent: &str, path: &str, body: &str) -> String {
+    let id = memory::write(db, &Who::Person(you.into()), &format!("Chief/Old {}", path.replace('/', " - ")), body, None, None).unwrap().id;
+    db.write(None, |w| {
+        w.conn().execute("UPDATE docs SET path = ?2, title = ?3, scope = 'agent', owner_actor_id = ?4 WHERE id = ?1",
+                         rusqlite::params![id, path, memory::title_of(path), agent])?;
+        Ok(())
+    }).unwrap();
+    id
+}
+
 #[tokio::test]
-async fn the_first_start_moves_the_agents_learned_lines_to_their_notes_per_project_and_a_second_start_changes_no_note() {
+async fn ht90_the_first_start_archives_the_agents_notes_as_they_are_moves_no_learned_line_per_project_and_a_second_start_changes_no_note() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     let head = memory::agent_template("Backend Agent");
-    let builder_head = memory::agent_template("Builder");
+    let notes = format!("{head}\n- 2026-10-11 (GA-99): 2026-10-11 (GA-99): A GA line.\n- 2026-10-11 (MN-3): An MN line.\n\
+- 2026-10-12 (ZZ-1): Of no project.\n- 2026-10-12 (GA-111): GA-111: Another GA line.\n");
+    let group = format!("{}\n- 2026-10-12 (GA-12, Builder 2): The group's GA line.\n", memory::agent_template("Builder"));
     {
         // the data as Gizai 0.11.0 left it: one Notes per agent with the lines of every project, and no setting yet
         let db = gizai_core::db::Db::open(&data.join("gizai.db")).unwrap();
@@ -34,37 +49,29 @@ async fn the_first_start_moves_the_agents_learned_lines_to_their_notes_per_proje
         for (name, key) in [("Gizai", "GA"), ("Mono", "MN")] {
             projects::create(&db, &s.you_id, ProjectInput { name: name.into(), key: key.into(), ..Default::default() }).unwrap();
         }
-        let notes = format!("{head}\n- 2026-10-11 (GA-99): 2026-10-11 (GA-99): A GA line.\n- 2026-10-11 (MN-3): An MN line.\n\
-- 2026-10-12 (ZZ-1): Of no project.\n- 2026-10-12 (GA-111): GA-111: Another GA line.\n");
-        memory::write(&db, &Who::Agent(be), "Agents/Backend Agent/Notes", &notes, Some(1), None).unwrap();
-        // a group whose owner was removed: its folder goes to Builder 2 at start, and its lines move from there
+        old_agent_note(&db, &s.you_id, &be, "Agents/Backend Agent/Notes", &notes);
+        // a group whose owner was removed: at start its folder went to Builder 2 (GA-96); since HT-90 only the setting changes
         let builder = add("Builder", None);
-        let builder2 = add("Builder 2", Some(builder.clone()));
-        memory::learned(&db, &builder2, "GA-12", &["The group's GA line.".into()], None, "2026-10-12").unwrap();
-        assert!(memory::find(&db, "Agents/Builder/Notes").unwrap().unwrap().body_md.contains("(GA-12, Builder 2): The group's GA line."),
-                "GA-12 is no card here, so in Notes as before");
+        add("Builder 2", Some(builder.clone()));
+        old_agent_note(&db, &s.you_id, &builder, "Agents/Builder/Notes", &group);
         db.write(None, |w| { w.conn().execute("UPDATE actors SET deleted_at = 5 WHERE id = ?1", [&builder])?; Ok(()) }).unwrap();
         assert!(settings::get::<serde_json::Value>(&db, "learned_by_project").unwrap().is_none());
+        assert!(settings::get::<serde_json::Value>(&db, "memory_chief_only").unwrap().is_none());
     }
 
     let st = gizai_lib::test_state(tmp.path());
     let note = |st: &AppState, path: &str| memory::find(&st.db, path).unwrap().unwrap_or_else(|| panic!("{path} missing"));
-    assert_eq!(note(&st, "Agents/Backend Agent/Notes").body_md, format!("{head}\n- 2026-10-12 (ZZ-1): Of no project.\n"));
-    assert_eq!(note(&st, "Agents/Backend Agent/Notes").current_version, 3, "one new version");
-    assert_eq!(note(&st, "Agents/Backend Agent/GA").body_md, format!("{}\n## Learned\n\n- 2026-10-11 (GA-99): A GA line.\n\
-- 2026-10-12 (GA-111): Another GA line.\n", memory::project_template("Backend Agent", "GA")));
-    assert_eq!(note(&st, "Agents/Backend Agent/MN").body_md, format!("{}\n## Learned\n\n- 2026-10-11 (MN-3): An MN line.\n",
-                                                                     memory::project_template("Backend Agent", "MN")));
-    // the group handed on first, then its lines moved
-    assert!(memory::find(&st.db, "Agents/Builder/Notes").unwrap().is_none(), "handed on to Builder 2");
-    let left = note(&st, "Agents/Builder 2/Notes").body_md;
-    assert!(left.trim_end().ends_with("## Learned") && !left.contains("The group's GA line."), "only the text around the list stays: {left}");
-    assert_eq!(left.split("## Learned").next(), builder_head.split("## Learned").next(), "{left}");
-    let group = note(&st, "Agents/Builder 2/GA");
-    assert!(group.body_md.ends_with("## Learned\n\n- 2026-10-12 (GA-12, Builder 2): The group's GA line.\n"), "{}", group.body_md);
-    assert!(group.body_md.starts_with("---\ntype: note\ntags: [agent]\nproject: GA\n---\n# GA\n"), "{}", group.body_md);
-    let set = settings::get::<serde_json::Value>(&st.db, "learned_by_project").unwrap().expect("recorded");
-    assert_eq!(set.get("moved"), Some(&serde_json::json!(4)), "{set}");
+    // HT-90: the agents' notes are in the Chief's archive, as they were: every line, in one note, no new version
+    let be = note(&st, "Chief/Archive/Agents/Backend Agent/Notes");
+    assert_eq!((be.body_md.as_str(), be.current_version), (notes.as_str(), 1));
+    let builder = note(&st, "Chief/Archive/Agents/Builder/Notes");
+    assert_eq!((builder.body_md.as_str(), builder.current_version), (group.as_str(), 1));
+    // no learned line moved to a note per project, and GA-172's step didn't run
+    let paths: Vec<String> = versions(&st).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(paths, ["Chief/Archive/Agents/Backend Agent/Notes", "Chief/Archive/Agents/Builder/Notes"]);
+    assert!(settings::get::<serde_json::Value>(&st.db, "learned_by_project").unwrap().is_none());
+    let set = settings::get::<serde_json::Value>(&st.db, "memory_chief_only").unwrap().expect("HT-90's move recorded");
+    assert_eq!(set.get("moved"), Some(&serde_json::json!(2)), "{set}");
     let first = versions(&st);
 
     // a second start changes no note
@@ -72,5 +79,5 @@ async fn the_first_start_moves_the_agents_learned_lines_to_their_notes_per_proje
     data_lock::released(&data).await;
     let st = gizai_lib::test_state(tmp.path());
     assert_eq!(versions(&st), first);
-    assert_eq!(settings::get::<serde_json::Value>(&st.db, "learned_by_project").unwrap(), Some(set));
+    assert_eq!(settings::get::<serde_json::Value>(&st.db, "memory_chief_only").unwrap(), Some(set));
 }

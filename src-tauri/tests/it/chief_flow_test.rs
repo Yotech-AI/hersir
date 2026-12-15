@@ -108,7 +108,9 @@ fn the_mcp_tools_descriptions_say_the_chief_and_chief_for_the_memory_folder() {
     let search = all.iter().find(|t| t.name == "memory_search").unwrap();
     assert!(search.description.contains("path:\"Chief\""), "the Memory path is Chief/ (GA-258): {}", search.description);
     let list = all.iter().find(|t| t.name == "memory_list").unwrap();
-    assert!(list.description.contains("and you have Chief/."), "{}", list.description);
+    // HT-90: Memory is the Chief's: Chief/, and its archive Chief/Archive/
+    assert!(list.description.contains("Your notes are in Chief/") && list.description.contains("Chief/Archive/ keeps the rest, read only"),
+            "{}", list.description);
     let append = all.iter().find(|t| t.name == "memory_append").unwrap();
     assert!(append.input_schema.to_string().contains("like Chief/Notes"), "{}", append.input_schema);
     for t in &all {

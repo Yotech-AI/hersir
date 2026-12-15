@@ -64,12 +64,12 @@ async fn create_agent_refuses_a_setting_agents_no_longer_have_and_nothing_change
         assert_eq!(t.agents().len(), before, "{field}: no agent added");
         assert!(t.agents().iter().all(|m| m.name != "Docs Agent"), "{field}");
     }
-    // without them it works, and the new agent has its own memory folder
+    // without them it works; HT-90: Memory is the Chief's, so the new agent has no memory folder
     t.ok("create_agent", json!({"name": "Docs Agent", "role": "docs"})).await;
     let docs = t.named("Docs Agent");
     assert_eq!((docs.shares_memory_with.as_deref(), docs.budget_usd_micros, docs.board_check_minutes), (None, None, None));
     let v = t.ok("get_agent", json!({"agent": "Docs Agent"})).await;
-    assert_eq!(v["agent"]["memory_folder"], json!("Agents/Docs Agent/"), "{v}");
+    assert_eq!(v["agent"]["memory_folder"], json!(null), "{v}");
 }
 
 #[tokio::test]
@@ -158,8 +158,9 @@ async fn an_agent_that_shared_memory_before_still_shares_it_after_update_agent_a
         use_memory: None, shares_memory_with: None, runs_on_default: Some(false), ..Default::default() }).unwrap();
     let m = team::agent(&t.st.db, &be2).unwrap();
     assert_eq!((m.shares_memory_with.as_deref(), m.max_runs), (Some(be.as_str()), 3));
+    // HT-90: Memory is the Chief's: no memory folder for an agent, sharing or not
     let v = t.ok("get_agent", json!({"agent": "Backend Agent 2"})).await["agent"].clone();
-    assert_eq!(v["memory_folder"], json!("Agents/Backend Agent/"), "{v}");
+    assert_eq!(v["memory_folder"], json!(null), "{v}");
 }
 
 #[tokio::test]

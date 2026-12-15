@@ -108,8 +108,7 @@ The project's own changelog, then its merged cards, newest first, with a filter 
 
 ## Decisions
 
-The project's own decision records and the Chief's, as one numbered log, the highest number first, then the shared
-notes in Memory about its decisions.
+The project's own decision records and the Chief's, as one numbered log, the highest number first.
 
 - **Decision records:** `NNNN-title.md` files in `docs/decisions/` (or `docs/adr/`, `docs/decision-records/`,
   `adr/`, `decisions/`), the ADR format. Each has its number, its title (front matter, else its first heading), its
@@ -120,13 +119,10 @@ notes in Memory about its decisions.
   accepted, and the card it was made for. It is numbered after the project's own records, and one that replaces an older
   record marks it superseded. In an answer that used a tool from outside Hersir, a record waits for your OK, like a Memory
   note. A project without Docs, or with Decisions switched off, keeps its records too: the page shows them once both are on.
-- **Memory notes:**
-
-  - A note shows here when it is in `Decisions/`, or has `type: decision`, and its `project:` is the project's key or
-  name, in any case.
-  - The Chief keeps them. Answers to the agents' questions no longer go there: they stay on the card ([Agents ask the
-  Chief first](memory.md)). The agents' runs get no Memory notes.
-  - An agent's own notes and the Chief's own aren't shared, so they never show here.
+- **No Memory notes:** Memory keeps your preferences and how Hersir is set up, so no note shows here (HT-90). The notes
+  that were in `Decisions/` are in `Chief/Archive/Decisions/`, where Memory's search finds them. Answers to the agents'
+  questions stay on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)), and the agents' runs get
+  no Memory notes.
 
 ## MCP
 

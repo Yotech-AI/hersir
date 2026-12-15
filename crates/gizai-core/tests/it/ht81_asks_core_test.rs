@@ -416,11 +416,12 @@ fn a_new_chief_and_a_new_coordinator_get_the_cards_lines_word_for_word() {
 }
 
 /// The role's template from before HT-81, word for word: the template now with the card's old lines back. HT-89: a
-/// Coordinator's had its line about notes in Memory then too.
+/// Coordinator's had its line about notes in Memory then too. HT-90: and a Chief's its line about Memory from before.
 fn before(role: &str) -> String {
     let now = seed::role_template(role);
     let old = match role {
-        "lead" => now.replacen(&format!("{CHIEF_NOW}\n"), &format!("{CHIEF_BEFORE}\n"), 1),
+        "lead" => now.replacen(&format!("{CHIEF_NOW}\n"), &format!("{CHIEF_BEFORE}\n"), 1)
+            .replacen(seed::CHIEF_MEMORY, seed::CHIEF_MEMORY_BEFORE, 1),
         _ => now.replacen(&format!("{COORDINATOR_END}\n{COORDINATOR_ASK}\n"), &format!("{COORDINATOR_BEFORE}\n"), 1)
             .replacen(seed::COORDINATOR_DECISIONS, seed::COORDINATOR_NOTES_BEFORE, 1),
     };

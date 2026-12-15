@@ -1,5 +1,5 @@
 //! GA-19 QA end to end: memory in the Team Lead's chat answers (old threads and new ones); the memory tools as the Team
-//! Lead; and agents made before memory getting their folder at start-up. HT-89 turned the rest around, with the fake CLIs
+//! Lead; and (HT-90) no agent getting a memory folder, at start-up or when made: Memory is the Chief's. HT-89 turned the rest around, with the fake CLIs
 //! (never the real ones): Memory is the Chief's turns' only. A Coordinator's board check and a task run on Claude Code,
 //! Codex, Gemini and Other get no Memory section (the Chief's own run on a card neither), whatever the Use memory switch
 //! says; their `learned` list shows on the run and changes no note; and another agent's memory tool call is refused.
@@ -33,6 +33,15 @@ fn shim() -> PathBuf {
         assert!(ok && path.is_file(), "could not build hersir-mcp (the crate gizai-mcp)");
     });
     path
+}
+
+/// HT-90: a note from before HT-90 as the move at start left it: in the Chief's archive, under its old path (`Projects/Kade` at
+/// `Chief/Archive/Projects/Kade`). New notes go in Chief/ only, so it is written there and moved in.
+fn archived(st: &AppState, path: &str, body: &str) -> String {
+    let you = Who::Person(st.you_id.clone());
+    let at = format!("Chief/Archiving {}", path.replace('/', " - "));
+    memory::write(&st.db, &you, &at, body, None, None).unwrap();
+    memory::move_note(&st.db, &you, &at, &format!("Chief/Archive/{path}"), false).unwrap().id
 }
 
 // ---- The Team Lead: chat, board check, tools ----
@@ -167,9 +176,9 @@ async fn a_board_check_has_no_memory_block_neither_its_coordinators_notes_nor_it
     let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
     memory::ensure_lead_notes(&t.st.db, &t.lead, "Jeffrey").unwrap();
     memory::append(&t.st.db, &t.lead(), "Chief/Notes", Some("Open threads"), "- The Chief's own thread.", None).unwrap();
-    let own = memory::agent_notes_path(&coordinator.name);
-    memory::append(&t.st.db, &t.lead(), &own, Some("Learned"), "- KADE waits on the CSV sample.", None).unwrap();
-    memory::write(&t.st.db, &t.lead(), "Projects/Kade", "---\ntype: project\nproject: KADE\n---\nKade deploys on Fridays.", None, None).unwrap();
+    // HT-90: what the Coordinator and the project had in Memory before is in the Chief's archive
+    archived(&t.st, &memory::agent_notes_path(&coordinator.name), "# Notes\n\n## Learned\n\n- KADE waits on the CSV sample.\n");
+    archived(&t.st, "Projects/Kade", "---\ntype: project\nproject: KADE\n---\nKade deploys on Fridays.");
     let t0 = gizai_core::ids::now_ms();
     assert!(board::tick(&t.st, t0).await.is_none(), "an empty board starts nothing");
     let team = team::get(&t.st.db, &team::list(&t.st.db).unwrap()[0].id).unwrap();
@@ -190,82 +199,95 @@ async fn a_board_check_has_no_memory_block_neither_its_coordinators_notes_nor_it
 
 #[tokio::test]
 async fn the_team_lead_lists_searches_reads_writes_appends_and_moves_notes_with_its_tools_as_itself() {
+    // HT-90: Memory is the Chief's: its notes are in Chief/, and Chief/Archive/ keeps the rest, read only
     let t = setup().await;
-    let w = t.tool("memory_write", json!({"path": "standards/Rust style", "body_md": "---\ntags: [rust]\n---\nUse thiserror. See [[Chief/Notes]]."})).await.unwrap();
+    let w = t.tool("memory_write", json!({"path": "chief/Rust style", "body_md": "---\ntags: [rust]\n---\nUse thiserror. See [[Chief/Notes]]."})).await.unwrap();
     assert_eq!((w["ok"].as_bool(), w["created"].as_bool(), w["note"]["path"].as_str(), w["note"]["version"].as_i64()),
-               (Some(true), Some(true), Some("Standards/Rust style"), Some(1)), "{w}");
+               (Some(true), Some(true), Some("Chief/Rust style"), Some(1)), "{w}");
     assert_eq!(w["link"]["page"], "doc", "{w}");
     let id = w["note"]["id"].as_str().unwrap().to_string();
     memory::ensure_lead_notes(&t.st.db, &t.lead, "Jeffrey").unwrap();
-    // the Team Lead sees every scope
+    archived(&t.st, "Lessons/Old", "An old lesson.");
+    // the Team Lead sees every note, the archive's too; a new agent has no folder (HT-90)
     let be = team::add_agent(&t.st.db, &t.st.you_id, &team::list(&t.st.db).unwrap()[0].id, AgentInput { name: "Backend Agent".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     let list = t.tool("memory_list", json!({})).await.unwrap();
     let paths: Vec<&str> = list["notes"].as_array().unwrap().iter().map(|n| n["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, ["Agents/Backend Agent/Notes", "Chief/Notes", "Standards/Rust style"]);
-    let only = t.tool("memory_list", json!({"folder": "Standards"})).await.unwrap();
-    assert_eq!(only["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(paths, ["Chief/Archive/Lessons/Old", "Chief/Notes", "Chief/Rust style"]);
+    // HT-90: with its folder, its archive and how full Memory is
+    let chars = memory::size(&t.st.db).unwrap();
+    assert_eq!((list["folder"].as_str(), list["archive"].as_str(), list["chars"].as_u64(), list["limit"].as_u64()),
+               (Some("Chief/"), Some("Chief/Archive/"), Some(chars as u64), Some(10_000)), "{list}");
+    assert!(list.get("shared_folders").is_none() && list.get("own_folders").is_none(), "{list}");
+    let only = t.tool("memory_list", json!({"folder": "Chief/Archive"})).await.unwrap();
+    assert_eq!(only["notes"].as_array().unwrap().len(), 1, "{only}");
     // search
     let found = t.tool("memory_search", json!({"query": "tag:rust thiserror"})).await.unwrap();
-    assert_eq!(found["notes"][0]["path"], "Standards/Rust style", "{found}");
+    assert_eq!(found["notes"][0]["path"], "Chief/Rust style", "{found}");
     assert!(found["notes"][0]["line"].as_str().unwrap().contains("Use thiserror."));
     assert!(t.tool("memory_search", json!({"query": ""})).await.is_err());
     // read, with the notes that link to it
     let r = t.tool("memory_read", json!({"note": "Chief/Notes"})).await.unwrap();
-    assert_eq!(r["note"]["linked_from"], json!(["Standards/Rust style"]), "{r}");
+    assert_eq!(r["note"]["linked_from"], json!(["Chief/Rust style"]), "{r}");
     let r = t.tool("memory_read", json!({"note": "rust style"})).await.unwrap();
     assert_eq!((r["note"]["version"].as_i64(), r["note"]["body_md"].as_str().map(|b| b.contains("Use thiserror."))), (Some(1), Some(true)), "by its title");
     assert!(t.tool("memory_read", json!({"note": "Nowhere/Nothing"})).await.unwrap_err().contains("not found"));
     // append under a heading
-    let a = t.tool("memory_append", json!({"note": "Standards/Rust style", "heading": "Errors", "text": "- No unwrap in library code."})).await.unwrap();
+    let a = t.tool("memory_append", json!({"note": "Chief/Rust style", "heading": "Errors", "text": "- No unwrap in library code."})).await.unwrap();
     assert_eq!(a["note"]["version"], 2);
     assert!(memory::get(&t.st.db, &t.lead(), &id).unwrap().body_md.ends_with("## Errors\n\n- No unwrap in library code.\n"));
     // write needs the version it read
-    let e = t.tool("memory_write", json!({"path": "Standards/Rust style", "body_md": "new"})).await.unwrap_err();
+    let e = t.tool("memory_write", json!({"path": "Chief/Rust style", "body_md": "new"})).await.unwrap_err();
     assert!(e.contains("exists (version 2)"), "{e}");
-    let e = t.tool("memory_write", json!({"path": "Standards/Rust style", "body_md": "new", "version": 1})).await.unwrap_err();
+    let e = t.tool("memory_write", json!({"path": "Chief/Rust style", "body_md": "new", "version": 1})).await.unwrap_err();
     assert!(e.contains("changed since it was read"), "{e}");
-    let w = t.tool("memory_write", json!({"path": "Standards/Rust style", "body_md": "Use thiserror. See [[Chief/Notes]].", "version": 2})).await.unwrap();
+    let w = t.tool("memory_write", json!({"path": "Chief/Rust style", "body_md": "Use thiserror. See [[Chief/Notes]].", "version": 2})).await.unwrap();
     assert_eq!((w["created"].as_bool(), w["note"]["version"].as_i64()), (Some(false), Some(3)));
     // a secret is refused, with what to do
-    let e = t.tool("memory_write", json!({"path": "Deployments/Acme", "body_md": "token ghp_abcdefghijklmnopqrstuvwxyz0123456789"})).await.unwrap_err();
+    let e = t.tool("memory_write", json!({"path": "Chief/Acme", "body_md": "token ghp_abcdefghijklmnopqrstuvwxyz0123456789"})).await.unwrap_err();
     assert!(e.contains("Memory doesn't keep secrets") && e.contains("Take the secret out"), "{e}");
-    assert!(memory::find(&t.st.db, "Deployments/Acme").unwrap().is_none());
-    // move (promote an agent's note into a shared folder) and copy
-    memory::write(&t.st.db, &Who::Agent(be.clone()), "Agents/Backend Agent/Cargo", "Use -j 8.", None, None).unwrap();
-    let m = t.tool("memory_move", json!({"note": "Agents/Backend Agent/Cargo", "to": "Lessons/"})).await.unwrap();
-    assert_eq!((m["note"]["path"].as_str(), m["note"]["scope"].as_str(), m["copied"].as_bool()), (Some("Lessons/Cargo"), Some("shared"), Some(false)), "{m}");
-    let c = t.tool("memory_move", json!({"note": "Lessons/Cargo", "to": "Workflows/Cargo", "copy": true})).await.unwrap();
-    assert_eq!((c["note"]["path"].as_str(), c["note"]["version"].as_i64()), (Some("Workflows/Cargo"), Some(1)));
-    assert!(memory::find(&t.st.db, "Lessons/Cargo").unwrap().is_some());
+    assert!(memory::find(&t.st.db, "Chief/Acme").unwrap().is_none());
+    // HT-90: a shared folder is no place for a note any more
+    let e = t.tool("memory_write", json!({"path": "Deployments/Acme", "body_md": "Deploys with Kamal."})).await.unwrap_err();
+    assert!(e.contains("Deployments/ is not a memory folder"), "{e}");
+    // move into the archive, copy out of it, and the archive is read only
+    t.tool("memory_write", json!({"path": "Chief/Cargo", "body_md": "Use -j 8."})).await.unwrap();
+    let m = t.tool("memory_move", json!({"note": "Chief/Cargo", "to": "Chief/Archive/"})).await.unwrap();
+    assert_eq!((m["note"]["path"].as_str(), m["copied"].as_bool()), (Some("Chief/Archive/Cargo"), Some(false)), "{m}");
+    let c = t.tool("memory_move", json!({"note": "Chief/Archive/Cargo", "to": "Chief/Cargo again", "copy": true})).await.unwrap();
+    assert_eq!((c["note"]["path"].as_str(), c["note"]["version"].as_i64()), (Some("Chief/Cargo again"), Some(1)));
+    assert!(memory::find(&t.st.db, "Chief/Archive/Cargo").unwrap().is_some());
+    let e = t.tool("memory_append", json!({"note": "Chief/Archive/Cargo", "text": "- And -j 4 on a laptop."})).await.unwrap_err();
+    assert!(e.contains("read only"), "{e}");
 
     // everything the tools changed says Team Lead
-    for note in ["Standards/Rust style", "Lessons/Cargo", "Workflows/Cargo"] {
+    for note in ["Chief/Rust style", "Chief/Archive/Cargo", "Chief/Cargo again"] {
         let n = memory::get(&t.st.db, &t.lead(), note).unwrap();
         assert_eq!(n.updated_by.as_deref(), Some("Team Lead"), "{note}");
     }
     let feed = tasks::activity(&t.st.db, &id).unwrap();
     assert!(feed.len() >= 3 && feed.iter().all(|e| e.actor_name.as_deref() == Some("Team Lead")), "{feed:?}");
-    // HT-89: another agent calling the same tools is refused, also its own folder and the tools that read: Memory is the Chief's
-    for (name, args) in [("memory_write", json!({"path": "Standards/Go style", "body_md": "x"})),
-                         ("memory_append", json!({"note": "Agents/Backend Agent/Notes", "text": "- x"})),
-                         ("memory_read", json!({"note": "Standards/Rust style"})), ("memory_list", json!({})),
-                         ("memory_search", json!({"query": "thiserror"})), ("memory_move", json!({"note": "Workflows/Cargo", "to": "Lessons/"}))] {
+    // HT-89: another agent calling the same tools is refused, also the tools that read: Memory is the Chief's
+    let notes_version = memory::find(&t.st.db, "Chief/Notes").unwrap().unwrap().current_version;
+    for (name, args) in [("memory_write", json!({"path": "Chief/Go style", "body_md": "x"})),
+                         ("memory_append", json!({"note": "Chief/Notes", "text": "- x"})),
+                         ("memory_read", json!({"note": "Chief/Rust style"})), ("memory_list", json!({})),
+                         ("memory_search", json!({"query": "thiserror"})), ("memory_move", json!({"note": "Chief/Cargo again", "to": "Chief/Archive/"}))] {
         assert_eq!(tools::call(&t.st, &be, name, args).await.unwrap_err(), tools::MEMORY_IS_THE_CHIEFS, "{name}");
     }
-    assert!(memory::find(&t.st.db, "Standards/Go style").unwrap().is_none());
-    assert_eq!(memory::find(&t.st.db, "Agents/Backend Agent/Notes").unwrap().unwrap().current_version, 1);
-    assert!(memory::find(&t.st.db, "Workflows/Cargo").unwrap().is_some());
+    assert!(memory::find(&t.st.db, "Chief/Go style").unwrap().is_none());
+    assert_eq!(memory::find(&t.st.db, "Chief/Notes").unwrap().unwrap().current_version, notes_version);
+    assert!(memory::find(&t.st.db, "Chief/Cargo again").unwrap().is_some());
 }
 
 #[tokio::test]
 async fn the_memory_append_tool_takes_a_notes_title_as_its_parameter_says_and_an_unknown_title_says_what_to_give() {
     // QA round 2 (fix 482cc60): memory_append's note parameter is "The note's path, title or id".
     let t = setup().await;
-    let w = t.tool("memory_write", json!({"path": "Standards/Rust style", "body_md": "# Rust style\n"})).await.unwrap();
+    let w = t.tool("memory_write", json!({"path": "Chief/Rust style", "body_md": "# Rust style\n"})).await.unwrap();
     let id = w["note"]["id"].as_str().unwrap().to_string();
     let a = t.tool("memory_append", json!({"note": "Rust style", "heading": "Errors", "text": "- No unwrap in library code."})).await.unwrap();
     assert_eq!((a["ok"].as_bool(), a["created"].as_bool(), a["note"]["path"].as_str(), a["note"]["version"].as_i64(), a["note"]["id"].as_str()),
-               (Some(true), Some(false), Some("Standards/Rust style"), Some(2), Some(id.as_str())), "{a}");
+               (Some(true), Some(false), Some("Chief/Rust style"), Some(2), Some(id.as_str())), "{a}");
     assert_eq!(memory::get(&t.st.db, &t.lead(), &id).unwrap().body_md, "# Rust style\n\n## Errors\n\n- No unwrap in library code.\n");
     // by id too
     let a = t.tool("memory_append", json!({"note": id, "text": "- And no panics."})).await.unwrap();
@@ -276,8 +298,11 @@ async fn the_memory_append_tool_takes_a_notes_title_as_its_parameter_says_and_an
     assert!(e.contains("no note is called Go style") && e.contains("memory_list") && e.contains("a folder and a title"), "{e}");
     assert_eq!(t.tool("memory_list", json!({})).await.unwrap()["notes"].as_array().unwrap().len(), before);
     // a folder and a title still make the note
-    let a = t.tool("memory_append", json!({"note": "Lessons/Go style", "heading": "Format", "text": "- gofmt."})).await.unwrap();
-    assert_eq!((a["created"].as_bool(), a["note"]["path"].as_str(), a["note"]["version"].as_i64()), (Some(true), Some("Lessons/Go style"), Some(1)), "{a}");
+    let a = t.tool("memory_append", json!({"note": "Chief/Go style", "heading": "Format", "text": "- gofmt."})).await.unwrap();
+    assert_eq!((a["created"].as_bool(), a["note"]["path"].as_str(), a["note"]["version"].as_i64()), (Some(true), Some("Chief/Go style"), Some(1)), "{a}");
+    // HT-90: in a folder that isn't the Chief's, refused, with the folder named
+    let e = t.tool("memory_append", json!({"note": "Lessons/Go style", "text": "- gofmt."})).await.unwrap_err();
+    assert!(e.contains("Lessons/ is not a memory folder"), "{e}");
     // the Team Lead's own notes by their title, made on first use
     memory::ensure_lead_notes(&t.st.db, &t.lead, "Jeffrey").unwrap();
     let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
@@ -342,6 +367,7 @@ fn run_setup() -> R {
         repo_path: Some(repo.to_string_lossy().into()), ..Default::default() }).unwrap();
     projects::create(&st.db, &st.you_id, ProjectInput { name: "Globex portal".into(), key: "GX".into(), client_id: Some(globex), ..Default::default() }).unwrap();
     let you = Who::Person(st.you_id.clone());
+    // HT-90: the team's notes from before are in the Chief's archive
     for (path, body) in [
         ("Projects/Kade", "---\ntype: project\nproject: KADE\nclient: Acme\n---\nKade deploys on Fridays."),
         ("Clients/Acme", "---\ntype: client\nclient: Acme\n---\nAcme wants Dutch invoices."),
@@ -349,7 +375,7 @@ fn run_setup() -> R {
         ("Projects/Globex portal", "---\nproject: GX\nclient: Globex\n---\nGlobex launches in May."),
         ("Clients/Globex", "---\nclient: Globex\napplies_to: all\n---\nGlobex pays in dollars."),
     ] {
-        memory::write(&st.db, &you, path, body, None, None).unwrap();
+        archived(&st, path, body);
     }
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     for s in team::get(&st.db, &team_id).unwrap().states {
@@ -371,9 +397,9 @@ impl R {
         assert_eq!((s.status.as_str(), s.outcome.as_deref(), s.error.as_deref()), ("succeeded", Some("ready_for_testing"), None));
         core_runs::get(&self.st.db, &s.run_id).unwrap()
     }
-    fn own_notes(&self, agent: &str) -> memory::Note {
-        memory::list(&self.st.db, &self.you).unwrap().into_iter().find(|n| n.owner_id.as_deref() == Some(agent) && n.title() == "Notes")
-            .map(|n| memory::get(&self.st.db, &self.you, &n.id).unwrap()).expect("its own notes")
+    /// HT-90: an agent has no notes of its own: none of its, and no note in Agents/.
+    fn has_no_notes(&self, agent: &str) -> bool {
+        memory::list(&self.st.db, &self.you).unwrap().iter().all(|n| n.owner_id.as_deref() != Some(agent) && !n.path.starts_with("Agents/"))
     }
     /// The Backend Agent's note for KADE's cards, where its runs on them save what they learned (GA-172); None before the
     /// first.
@@ -420,9 +446,7 @@ async fn a_claude_code_run_gets_no_memory_section_and_its_learned_list_shows_on_
     let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
     let cli = add_cli(&r.st, "Claude Code (prints its prompt)", "claude_code", FAKE_CLAUDE, &["FAKE_TEMP=1"]);
     put_on(&r.st, &agent, &cli);
-    let before = r.own_notes(&agent);
-    assert_eq!(before.path, "Agents/Backend Agent/Notes");
-    assert_eq!(before.current_version, 1);
+    assert!(r.has_no_notes(&agent), "HT-90: no memory folder of its own");
     let notes_before = memory::list(&r.st.db, &r.you).unwrap().into_iter().map(|n| (n.path, n.current_version)).collect::<Vec<_>>();
 
     let run = r.run(&task).await;
@@ -431,7 +455,7 @@ async fn a_claude_code_run_gets_no_memory_section_and_its_learned_list_shows_on_
     assert!(run.memory.is_empty(), "{:?}", run.memory);
     // learned: shown on the run, and no note made or changed
     check_learned_shown(&r.st, &run, &["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."]);
-    assert_eq!(r.own_notes(&agent).current_version, 1);
+    assert!(r.has_no_notes(&agent));
     assert!(r.kade_notes().is_none(), "no KADE note (GA-172 made one)");
     let notes_after = memory::list(&r.st.db, &r.you).unwrap().into_iter().map(|n| (n.path, n.current_version)).collect::<Vec<_>>();
     assert_eq!(notes_after, notes_before, "no note made or changed");
@@ -457,7 +481,7 @@ async fn codex_gemini_and_other_runs_get_no_memory_section_and_their_learned_lin
         assert!(run.memory.is_empty(), "{kind}: {:?}", run.memory);
         check_learned_shown(&r.st, &run, &[&format!("Learned on {kind}.")]);
         assert!(r.kade_notes().is_none(), "{kind}: no KADE note");
-        assert_eq!(r.own_notes(&agent).current_version, 1, "{kind}");
+        assert!(r.has_no_notes(&agent), "{kind}");
     }
 }
 
@@ -472,7 +496,7 @@ async fn with_use_memory_on_or_off_a_run_gets_no_memory_section_and_keeps_no_lea
     let run = r.run(&task).await;
     check_no_memory(&prompt_of(&run));
     assert!(run.memory.is_empty());
-    assert_eq!(r.own_notes(&agent).current_version, 1, "its learned lines were not kept");
+    assert!(r.has_no_notes(&agent), "its learned lines were not kept");
     assert!(r.kade_notes().is_none(), "nor its KADE note made");
     // on in Settings, and on in its agent form: still none (HT-89: Memory is the Chief's)
     memory::set_enabled(&r.st.db, true).unwrap();
@@ -485,7 +509,7 @@ async fn with_use_memory_on_or_off_a_run_gets_no_memory_section_and_keeps_no_lea
     assert!(run.memory.is_empty());
     check_learned_shown(&r.st, &run, &["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."]);
     assert!(r.kade_notes().is_none());
-    assert_eq!(r.own_notes(&agent).current_version, 1);
+    assert!(r.has_no_notes(&agent));
 }
 
 #[tokio::test]
@@ -543,7 +567,7 @@ async fn the_chiefs_run_on_a_card_gets_no_memory_section_and_its_learned_lines_d
 }
 
 #[tokio::test]
-async fn agents_made_before_memory_get_their_folder_at_start_up() {
+async fn ht90_agents_made_before_memory_get_no_folder_at_start_up_and_a_new_agent_none_either() {
     let tmp = tempfile::tempdir().unwrap();
     {
         std::fs::create_dir_all(tmp.path().join("data")).unwrap();
@@ -561,12 +585,11 @@ async fn agents_made_before_memory_get_their_folder_at_start_up() {
         assert!(memory::find(&db, "Agents/Old Builder/Notes").unwrap().is_none());
     }
     let st = gizai_lib::test_state(tmp.path());
-    let n = memory::find(&st.db, "Agents/Old Builder/Notes").unwrap().expect("made at start-up");
-    assert_eq!((n.owner_id.as_deref(), n.scope.as_str()), (Some("old"), "agent"));
-    // a new agent gets one with the agent
-    let (_, agent) = {
-        let team_id = team::list(&st.db).unwrap()[0].id.clone();
-        ((), team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "New QA".into(), role_key: "qa".into(), ..Default::default() }).unwrap())
-    };
-    assert_eq!(memory::find(&st.db, "Agents/New QA/Notes").unwrap().unwrap().owner_id.as_deref(), Some(agent.as_str()));
+    // HT-90: Memory is the Chief's: start-up makes no agent a folder any more (GA-19 did)
+    assert!(memory::find(&st.db, "Agents/Old Builder/Notes").unwrap().is_none());
+    let team_id = team::list(&st.db).unwrap()[0].id.clone();
+    team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "New QA".into(), role_key: "qa".into(), ..Default::default() }).unwrap();
+    assert!(memory::find(&st.db, "Agents/New QA/Notes").unwrap().is_none());
+    let paths: Vec<String> = memory::list(&st.db, &Who::Person(st.you_id.clone())).unwrap().into_iter().map(|n| n.path).collect();
+    assert!(paths.iter().all(|p| p.starts_with("Chief/")), "{paths:?}");
 }

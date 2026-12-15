@@ -28,7 +28,7 @@ const WHO = `
 - A card's run, a Coordinator's turn, its board check and a look at an agent's question get no notes. What the agents need to know about the code is in the repository's AGENTS.md ([Bring your own CLI](cli.md#agentsmd)); a decision and its reasons go to the project's decision records on its Docs page (\`record_decision\`). Another's call of a memory tool is refused: "${SENTENCE}"
 - A \`learned\` list on a run's result line shows on the run in the Runs tab, and changes no note.
 - An answer to an agent's question stays on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)); it isn't kept in Memory.
-- What the agents kept before stays in their folders.
+- What the agents kept before, and the shared folders, moved once to \`Chief/Archive/\` when Hersir started after the update, after a backup.
 `;
 
 describe("memory.md: agents and Coordinators work without Memory (HT-89)", () => {
@@ -49,8 +49,10 @@ describe("memory.md: agents and Coordinators work without Memory (HT-89)", () =>
     expect(read("src-tauri/src/runs.rs")).toContain("pub const LEARNED_NOT_KEPT: &str = \"What this run learned isn't kept: Memory is the Chief's. What the next agent here needs goes in the \\\nrepository's AGENTS.md.\";");
   });
 
+  // HT-90 QA: since HT-90 the agents' folders and the shared ones are in Chief/Archive/ (ht90-memory-docs.test.mjs pins
+  // Where notes live); what stays of HT-89 here: no folder per agent, and no agents that take turns.
   it("the agents' folders: what they kept before, and the agent form no longer shares one", () => {
-    expect(memory).toContain("- **A folder per agent**: what the agent kept before agents worked without Memory. The Chief can move a useful note into a shared folder.\n");
+    expect(memory).not.toContain("**A folder per agent**");
     expect(memory).not.toContain("Agents that take turns");
   });
 });
@@ -62,8 +64,10 @@ describe("docs.md: decision records with Docs off (HT-89)", () => {
     expect(docs).not.toContain("keeps its decisions in Memory");
   });
 
+  // HT-90 QA: Decisions shows no Memory note any more (ht90-memory-docs.test.mjs pins its line); what stays of HT-89: the
+  // answers stay on the card, and the agents' runs get no notes.
   it("answers to the agents' questions no longer go to Decisions/, and the agents' runs get no notes", () => {
-    expect(docs).toContain("Answers to the agents' questions no longer go there: they stay on the card ([Agents ask the\n  Chief first](memory.md)). The agents' runs get no Memory notes.");
+    expect(docs).toContain("Answers to the agents'\n  questions stay on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)), and the agents' runs get\n  no Memory notes.");
     expect(docs).not.toContain("The project's agents get those notes in their runs too.");
   });
 });

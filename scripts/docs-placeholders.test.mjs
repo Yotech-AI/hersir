@@ -58,7 +58,9 @@ describe("the lines that had one show their word, in code", () => {
     ["docs/features/testing.md", '"Hersir pushed <code>&lt;branch&gt;</code> (3 commits)"'],
     ["docs/features/chief.md", '"Needs <code>&lt;you&gt;</code>: why, the options, my advice"'],
     ["docs/memory.md", '"Needs <code>&lt;you&gt;</code>: why"'],
-    ["docs/memory.md", '" (<code>&lt;agent name&gt;</code>)" added'],
+    // HT-90: the groups' line with " (<agent name>)" went with the agents' folders; the archive's path shows its word instead
+    ["docs/memory.md", "to <code>Chief/Archive/&lt;its path&gt;</code>"],
+    ["docs/memory.md", "(<code>backups/hersir-before-chief-memory-&lt;time&gt;.db</code>)"],
     ["docs/settings.md", "once set, Follow <code>&lt;project&gt;</code> under it goes back to that."],
     ["docs/agent-tools.md", `"<code>&lt;tool&gt;</code> wasn't run: this answer used <code>&lt;outside tool&gt;</code>, a tool from outside Hersir.`],
     ["docs/agent-tools.md", '"Approved: <code>&lt;what&gt;</code>. <code>&lt;what happened&gt;</code>" (or "It failed: <code>&lt;the error&gt;</code>", in red) or "Discarded: <code>&lt;what&gt;</code>."'],
@@ -82,7 +84,7 @@ describe("docs/memory.md's kept names and lists, and docs/settings.md's table", 
     // GA-434: the helper is named as its program is, hersir-mcp
     "(no <code>hersir-mcp</code> helper, its CLI not found)",
     '"Needs <code>&lt;you&gt;</code>: why"',
-    '" (<code>&lt;agent name&gt;</code>)" added',
+    // HT-90: '" (<code>&lt;agent name&gt;</code>)" added' went with the agents' folders and groups
   ];
   it.each(LINES)("%s stays inside its list item", (line) => {
     const at = memory.indexOf(line);

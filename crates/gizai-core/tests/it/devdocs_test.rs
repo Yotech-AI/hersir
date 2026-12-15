@@ -1,7 +1,6 @@
 //! Docs in core: Changelog, a project's merged cards (in a Deploy or Done column, archived ones too) newest first, by when
-//! they reached Done; Decisions, the shared memory notes about the project's decisions (in `Decisions/`, or of type
-//! decision) whose `project:` is its key or name, newest first, without their properties; and the Chief's Memory block,
-//! which says where a decision about a project goes.
+//! they reached Done; and the Chief's Memory block, which says where a decision about a project goes. HT-90: Docs →
+//! Decisions shows the decision records only (`devdocs::decision_records`), no Memory notes.
 use gizai_core::db::Db;
 use gizai_core::memory::{self, Context, Who};
 use gizai_core::{devdocs, model::*, projects, seed, tasks};
@@ -57,30 +56,12 @@ fn the_changelog_is_the_projects_merged_cards_newest_first() {
 }
 
 #[test]
-fn decisions_are_the_shared_decision_notes_about_the_project() {
-    let s = set_up();
-    s.note("Decisions/Kade portal", "---\ntype: decision\nproject: KADE\n---\n# Kade portal\n\n- 2026-11-20 (KADE-3): Postgres, not MySQL.\n");
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    s.note("Standards/Exports", "---\ntype: decision\nproject: kade portal\n---\n# Exports\n\nCSV with a header row.\n");
-    s.note("Decisions/Shop", "---\ntype: decision\nproject: SHOP\n---\n# Shop\n\nStripe.\n");
-    s.note("Standards/Rust style", "---\ntype: standard\nproject: KADE\n---\n# Rust style\n\nrustfmt.\n");
-    s.note("Decisions/Without a project", "# Without a project\n\nNothing about Kade.\n");
-    s.note("Chief/Kade decisions", "---\ntype: decision\nproject: KADE\n---\n# Kade decisions\n\nThe Chief's own note.\n");
-
-    let kade = projects::get(&s.db, &s.kade).unwrap();
-    let notes = devdocs::decisions(&s.db, &kade).unwrap();
-    assert_eq!(notes.iter().map(|n| n.path.as_str()).collect::<Vec<_>>(), ["Standards/Exports", "Decisions/Kade portal"],
-               "by key or name in any case, in Decisions/ or of type decision, shared notes only, newest first");
-    assert_eq!(notes[1].title, "Kade portal");
-    assert_eq!(notes[1].body_md, "# Kade portal\n\n- 2026-11-20 (KADE-3): Postgres, not MySQL.\n", "without its properties");
-}
-
-#[test]
 fn the_chiefs_memory_block_says_where_a_decision_about_a_project_goes() {
     let s = set_up();
-    s.note("Standards/Rust style", "# Rust style\n\nrustfmt.\n");
+    s.note("Chief/Rust style", "# Rust style\n\nrustfmt.\n");
     let block = memory::prompt_block(&s.db, &Who::Person(s.you.clone()), &Context::default()).unwrap();
-    assert!(block.text.contains("A decision about one project goes in `Decisions/`, with that project's key as `project:`: its agents get it, \
-and its Docs page shows it. For a project with Docs on, also record a decision you make or put forward with record_decision: it shows \
-there, numbered, with its context."), "{}", block.text);
+    // HT-90: a project's decision goes in record_decision, by that project's Coordinator, not in Decisions/.
+    assert!(block.text.contains("A project's decision goes in record_decision, not in `Decisions/`: hand it to that project's Coordinator, \
+which records it on the project's Docs → Decisions, numbered, with its context."), "{}", block.text);
+    assert!(!block.text.contains("with that project's key as `project:`"), "{}", block.text);
 }

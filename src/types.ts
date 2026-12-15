@@ -385,6 +385,8 @@ export type GivenNote = { path: string; chars: number; shown: number };
 /** A note in Gizai's Memory (GA-19): a doc of kind memory, with a path like "Chief/Notes". */
 export type MemoryNote = { id: string; path: string; scope: "shared" | "agent"; ownerId?: string | null; bodyMd: string; currentVersion: number;
   updatedAt: number; updatedBy?: string | null; chars: number };
+/** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, and the limit (10,000). */
+export type MemorySize = { chars: number; limit: number };
 /** What saving a memory note did. */
 export type MemorySaved = { id: string; path: string; version: number; created: boolean };
 /** A memory search result: the note (without its text) and the line that matched. */

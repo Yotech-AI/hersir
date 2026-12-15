@@ -382,19 +382,28 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(_) => {}
         Err(e) => eprintln!("hersir: moving the Chief's notes from Team Lead/ to Chief/ failed, so they stay where they are: {e}"),
     }
-    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent.
+    // HT-90, once: Memory is the Chief's. Every note outside Chief/, and Chief/Imported/, moves to Chief/Archive/ and the links to
+    // them follow, after a backup of the database (backups/hersir-before-chief-memory-<time>.db). When it fails, nothing moves:
+    // the next start tries again.
+    match gizai_core::memory::chief_only(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-memory").map(|_| ())) {
+        Ok(Some(m)) if m.moved + m.relinked > 0 => {
+            eprintln!("hersir: moved {} notes to Chief/Archive/ ({} with a new name, as the archive had their name already); rewrote the \
+                       links in {} notes and docs", m.moved, m.renamed.len(), m.relinked);
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: moving the notes that aren't the Chief's to Chief/Archive/ failed, so they stay where they are: {e}"),
+    }
+    // HT-90, once: a Chief whose saved instructions have its old line about Memory word for word gets the new one.
+    match gizai_core::seed::chief_memory_in_instructions(&db, &seed.you_id) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: gave {n} Chiefs the new line about Memory (they had the old one word for word)"),
+        Err(e) => eprintln!("hersir: giving the Chief the new line about Memory failed: {e}"),
+    }
+    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent. HT-90: only the
+    // agents' setting changes; agents have no folders any more, so no note moves. (GA-172's move of the agents' learned lines
+    // into notes per project no longer runs at start: their notes are in Chief/Archive/.)
     if let Err(e) = gizai_core::memory::ensure_groups(&db, &seed.you_id) {
         eprintln!("hersir: handing shared memory folders on failed: {e}");
-    }
-    // Memory (GA-172): once, the learned lines in the agents' Notes move to their notes per project, Agents/<name>/<KEY>.
-    match gizai_core::memory::learned_to_projects(&db, &seed.you_id) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("hersir: moved {n} learned lines from the agents' Notes to their notes per project"),
-        Err(e) => eprintln!("hersir: moving the agents' learned lines to their notes per project failed: {e}"),
-    }
-    // Memory (GA-19): agents made before it get their own folder, Agents/<name>/, with a Notes note.
-    if let Err(e) = gizai_core::memory::ensure_agent_folders(&db) {
-        eprintln!("hersir: making the agents' memory folders failed: {e}");
     }
     // HT-44: every project that isn't archived has its own Coordinator (once on upgrade: a second start makes none).
     coordinator::at_start(&db, &seed.you_id);
@@ -823,12 +832,6 @@ pub fn run(background: bool) {
             if !test_run {
                 state.run_memory.watch_cpu();
             }
-            // Memory (GA-85): the notes agents kept in Claude Code's own memory come into Gizai's, each file once. Not in
-            // headless test and screenshot runs: they run in your own home folder, with your Claude Code accounts.
-            if !test_run {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || memory::import_claude(&st));
-            }
             // Every minute Hersir's log says it is alive, with its runs at work and memory (GA-281).
             logs::watch(state.clone());
             // After manage: quitting reads the state.
@@ -998,7 +1001,7 @@ pub fn run(background: bool) {
             commands::list_teams, commands::get_team, commands::check_repo,
             commands::list_docs, commands::get_doc, commands::create_doc, commands::save_doc, commands::rename_doc,
             commands::doc_versions, commands::doc_version_body, commands::agent_notes, commands::memory_enabled, commands::set_memory_enabled,
-            commands::memory_notes, commands::memory_create, commands::memory_move, commands::memory_search, commands::memory_recent,
+            commands::memory_notes, commands::memory_create, commands::memory_move, commands::memory_search, commands::memory_recent, commands::memory_size,
             commands::ask_lead_enabled, commands::set_ask_lead_enabled,
             commands::add_files, commands::list_files, commands::remove_file, commands::open_file,
             commands::add_team, commands::add_agent, commands::update_agent, commands::set_agent_status, commands::check_agent_folders,

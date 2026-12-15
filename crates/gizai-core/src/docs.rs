@@ -69,9 +69,13 @@ pub fn create(db: &Db, actor: &str, project_id: &str, title: &str) -> Result<Str
 }
 
 /// Saves a new version. `base_version` is the version the editor started from; if someone saved in
-/// between, nothing is written and the caller gets an error. Returns the new version number.
+/// between, nothing is written and the caller gets an error. Returns the new version number. HT-90: a memory note (the
+/// Memory page) isn't saved in the Chief's archive, which is read only, nor when the Chief's notes would pass Memory's limit.
 pub fn save(db: &Db, actor: &str, id: &str, body_md: &str, base_version: i64) -> Result<i64> {
-    db.write(Some(actor), |w| save_in(w, actor, id, body_md, base_version, None))
+    db.write(Some(actor), |w| {
+        crate::memory::may_save_in(w.conn(), id, body_md)?;
+        save_in(w, actor, id, body_md, base_version, None)
+    })
 }
 
 /// `save` inside a write that is open. `run_id`: the agent run that wrote it, kept on the version. Every save rebuilds

@@ -63,6 +63,16 @@ fn told(call: &Value) -> String {
     format!("{}\n\n{}", flag(call, "--append-system-prompt"), call["prompt"].as_str().unwrap_or_default())
 }
 
+/// HT-90: a note from before HT-90, as the move at start left it: in the Chief's archive under its old path. New notes go in
+/// Chief/ only, so it is written there and moved in.
+fn archived(db: &gizai_core::db::Db, you: &str, path: &str, body: &str) {
+    use gizai_core::memory::{self, Who};
+    let who = Who::Person(you.into());
+    let at = format!("Chief/Archiving {}", path.replace('/', " - "));
+    memory::write(db, &who, &at, body, None, None).unwrap();
+    memory::move_note(db, &who, &at, &format!("Chief/Archive/{path}"), false).unwrap();
+}
+
 /// HT-89: a Coordinator's conversation gets no Memory block: not the save line, no notes, no `learned` list.
 fn assert_no_memory(what: &str, text: &str) {
     for gone in ["## Memory", "Notes from Hersir's Memory", SAVE_LINE, "memory_append", "learned` list", "\"learned\":[",
@@ -108,10 +118,9 @@ impl T {
 async fn hts_coordinators_chat_turn_and_board_check_get_no_memory_block() {
     let t = setup().await;
     assert_eq!(coordinator::of(&t.st.db, &t.ht).unwrap().unwrap().name, "HT Coordinator");
-    // its own notes and HT's, which HT-44 to HT-88 gave its turns
-    let you = gizai_core::memory::Who::Person(t.st.you_id.clone());
-    gizai_core::memory::append(&t.st.db, &you, "Agents/HT Coordinator/Notes", Some("Learned"), "- HT waits on the CSV sample.", None).unwrap();
-    gizai_core::memory::write(&t.st.db, &you, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
+    // its own notes and HT's, which HT-44 to HT-88 gave its turns (HT-90: in the Chief's archive now)
+    archived(&t.st.db, &t.st.you_id, "Agents/HT Coordinator/Notes", "# Notes\n\n## Learned\n\n- HT waits on the CSV sample.\n");
+    archived(&t.st.db, &t.st.you_id, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.");
     // its chat turn
     let sent = gizai_lib::coordinator::send(&t.st, &t.ht, "What is on HT's board?", &t.chief).await.unwrap();
     let s = tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("turn finished").unwrap();
@@ -301,9 +310,8 @@ async fn a_question_hts_coordinator_escalates_holds_the_card_with_hts_coordinato
 #[tokio::test(flavor = "multi_thread")]
 async fn hts_coordinators_look_at_a_question_gets_no_memory_block_and_no_word_of_memory_or_its_tools() {
     let q = question_setup("Export the invoices. FAKE_ASKS LEAD_ESCALATE");
-    // HT's notes, which HT-56's look had in its Memory block
-    let you = gizai_core::memory::Who::Person(q.st.you_id.clone());
-    gizai_core::memory::write(&q.st.db, &you, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.", None, None).unwrap();
+    // HT's notes, which HT-56's look had in its Memory block (HT-90: in the Chief's archive now)
+    archived(&q.st.db, &q.st.you_id, "Projects/HT", "---\ntype: project\nproject: HT\n---\nHT deploys on Fridays.");
     let (_, s) = q.asked_and_looked().await;
     assert_eq!(s.state, "escalated");
     let log = q.look_log();

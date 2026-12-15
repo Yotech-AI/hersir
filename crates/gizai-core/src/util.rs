@@ -20,3 +20,16 @@ pub fn unique_handle(c: &Connection, base: &str) -> Result<String> {
     }
     Ok(handle)
 }
+
+/// 120345 → "120,345".
+pub fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}
