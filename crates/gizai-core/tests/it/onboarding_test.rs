@@ -6,7 +6,7 @@ use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
 use gizai_core::onboarding::{self, OnboardingInput, WELCOME};
 use gizai_core::seed::{SeedIds, ensure_seed, ensure_seed_with_agents};
-use gizai_core::{folders, settings, team, users};
+use gizai_core::{settings, team, users};
 use std::path::Path;
 
 /// A new install, as `open_state` seeds it: five agents on Claude Code, the onboarding waiting.
@@ -146,10 +146,24 @@ fn the_input_is_camel_case_over_ipc() {
     assert_eq!(i.agents_cli, None);
     let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech"}"#).unwrap();
     assert_eq!(i.agents_cli, None, "agentsCli may be left out");
-    assert_eq!((i.chief_folder, i.auto_mode, i.first_message), (None, false, None), "and so may the first start's own");
-    let i: OnboardingInput =
+    assert_eq!(i.first_message, None, "and so may the first message");
+    let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","firstMessage":"Set it up."}"#).unwrap();
+    assert_eq!(i.first_message.as_deref(), Some("Set it up."));
+}
+
+// HT-51: the input is your name, the team's, the agents' CLI and the first message, nothing else: no chief_folder and no
+// auto_mode (this struct literal, without `..`, doesn't build with a field more). An older window that still sends
+// chiefFolder or autoMode has them ignored.
+#[test]
+fn the_input_has_no_chief_folder_or_auto_mode_and_an_older_window_s_are_ignored() {
+    let all = OnboardingInput { you_name: "Jeffrey".into(), team_name: "YoTech".into(), agents_cli: None, first_message: Some("Set it up.".into()) };
+    let old: OnboardingInput =
         serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","chiefFolder":"~/projects","autoMode":true,"firstMessage":"Set it up."}"#).unwrap();
-    assert_eq!((i.chief_folder.as_deref(), i.auto_mode, i.first_message.as_deref()), (Some("~/projects"), true, Some("Set it up.")));
+    assert_eq!(old, all);
+    let json = serde_json::to_value(&all).unwrap();
+    let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["agentsCli", "firstMessage", "teamName", "youName"]);
 }
 
 #[test]
@@ -308,71 +322,80 @@ fn skipping_only_ends_the_onboarding() {
     assert_eq!(snapshot(&db), snap);
 }
 
-// ---- the first start's own: the Chief's folder, auto mode and the chat's first message ----
+// ---- HT-51: finishing gives the Chief no folder and sets no mode on any agent ----
 
-fn with_folder(folder: &str) -> OnboardingInput {
-    OnboardingInput { chief_folder: Some(folder.into()), ..input("Jeffrey", "Software team", None) }
+/// Every agent's folders, permission mode and allowed commands, as they are in the database.
+fn folders_and_modes(db: &Db) -> Vec<(String, String, Option<String>, String)> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT actor_id, folders_json, permission_mode, allowed_tools_json FROM agent_configs ORDER BY actor_id")?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }).unwrap()
+}
+
+/// The changes finishing logged on agent_configs, as their diffs.
+fn agent_changes(db: &Db) -> Vec<String> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT COALESCE(diff_json, '') FROM changes WHERE table_name='agent_configs' ORDER BY seq")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }).unwrap()
+}
+
+/// What an older window sends with a projects folder picked and Full speed on: chiefFolder and autoMode, now ignored.
+fn from_an_older_window(folder: &Path, cli: Option<&str>) -> OnboardingInput {
+    serde_json::from_value(serde_json::json!({
+        "youName": "Jeffrey", "teamName": "Software team", "agentsCli": cli, "chiefFolder": folder.display().to_string(), "autoMode": true,
+        "firstMessage": "Hi! I just installed Hersir. It added these projects from ~/code:\n- api (API)",
+    })).unwrap()
 }
 
 #[test]
-fn a_chief_folder_is_one_more_folder_the_chief_may_read_and_no_other_agent_gets_it() {
-    let (db, s) = new_install();
+fn finishing_gives_the_chief_no_folder_and_no_agent_a_folder_or_a_mode() {
     let dir = tempfile::tempdir().unwrap();
-    onboarding::finish(&db, &s.you_id, &with_folder(&format!(" {} ", dir.path().display()))).unwrap();
-    let chief = team::chat_agent(&db).unwrap().unwrap();
-    let got: Vec<_> = chief.folders.iter().map(|f| (folders::on_disk(Path::new(&f.path)), f.access.as_str())).collect();
-    assert_eq!(got, [(folders::on_disk(dir.path()), "read")]);
-    let others = team::get(&db, &s.team_id).unwrap().members.into_iter().filter(|m| m.actor_id != chief.actor_id);
-    assert!(others.flat_map(|m| m.folders).next().is_none(), "the agents that build keep to their worktree");
-    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE), "and nothing else about them changes");
-}
-
-#[test]
-fn a_chief_folder_the_agent_form_would_refuse_fails_and_changes_nothing() {
     let (db, s) = new_install();
-    let before = snapshot(&db);
-    let e = onboarding::finish(&db, &s.you_id, &with_folder("projects")).unwrap_err().to_string();
-    assert!(e.starts_with("Folders: projects can't be used: give the full path"), "{e}");
-    assert_eq!(snapshot(&db), before);
-    assert!(onboarding::pending(&db).unwrap(), "the onboarding still waits");
-
-    onboarding::finish(&db, &s.you_id, &with_folder("  ")).unwrap();
-    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "a blank one is none");
-}
-
-fn auto(cli: Option<&str>) -> OnboardingInput {
-    OnboardingInput { auto_mode: true, ..input("Jeffrey", "Software team", cli) }
-}
-
-// HT-21: auto mode saves nothing: Hersir has no tool rules of its own, and a Claude Code run takes the permission mode of
-// your own settings (HT-19). The agents move to the CLI picked as without it, and no permission mode is written.
-#[test]
-fn auto_mode_writes_no_permission_mode() {
-    let (db, s) = new_install();
-    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
+    let before = folders_and_modes(&db);
+    let changes = agent_changes(&db).len();
+    onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), None)).unwrap();
+    assert_eq!(folders_and_modes(&db), before, "no agent's folders, mode or commands change");
+    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "the Chief has no folder of the onboarding's");
+    assert!(team::get(&db, &s.team_id).unwrap().members.iter().all(|m| m.folders.is_empty()), "nor does any other agent");
+    assert_eq!(agent_changes(&db).len(), changes, "and finishing logs no change on an agent when they stay on their CLI");
     assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE));
     no_tool_rules(&db);
-    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "no agent gets a folder");
-
-    let (db, s) = new_install();
-    let codex = id_of(&add_clis(&db), "Codex");
-    onboarding::finish(&db, &s.you_id, &auto(Some(&codex))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(&codex));
-    no_tool_rules(&db);
-
-    let (db, s) = new_install();
-    let second = id_of(&add_clis(&db), "Claude Code (2nd account)");
-    onboarding::finish(&db, &s.you_id, &auto(Some(&second))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(&second));
-    no_tool_rules(&db);
+    assert!(!onboarding::pending(&db).unwrap(), "the onboarding is done");
 }
 
 #[test]
-fn auto_mode_leaves_a_team_made_from_a_template_alone_too() {
+fn moving_the_agents_to_another_cli_moves_only_the_cli_model_and_effort() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["Codex", "Gemini", "Claude Code (2nd account)"] {
+        let (db, s) = new_install();
+        let to = id_of(&add_clis(&db), name);
+        let before = folders_and_modes(&db);
+        let changes = agent_changes(&db).len();
+        onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), Some(&to))).unwrap();
+        assert_eq!(agents(&db, &s), four_on(&to), "{name}");
+        assert_eq!(folders_and_modes(&db), before, "{name}: no folders or modes");
+        no_tool_rules(&db);
+        let logged = agent_changes(&db);
+        assert_eq!(logged.len(), changes + 4, "{name}: one change per agent that moved");
+        for diff in &logged[changes..] {
+            let diff: serde_json::Value = serde_json::from_str(diff).unwrap();
+            let mut keys: Vec<_> = diff.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            assert_eq!(keys, ["adapter", "effort", "model"], "{name}: {diff}");
+        }
+    }
+}
+
+#[test]
+fn a_team_made_from_a_template_gets_no_folder_or_mode_either() {
+    let dir = tempfile::tempdir().unwrap();
     let (db, s) = new_install();
     let other = team::add_team(&db, &s.you_id, "Agency").unwrap();
     team::add_agent(&db, &s.you_id, &other, gizai_core::model::AgentInput { name: "Builder".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
-    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
+    let before = folders_and_modes(&db);
+    onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), None)).unwrap();
+    assert_eq!(folders_and_modes(&db), before);
     no_tool_rules(&db);
 }
 
