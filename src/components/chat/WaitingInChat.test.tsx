@@ -61,7 +61,8 @@ const { ChatThread } = await import("./ChatThread");
 
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false, allowedTools: [], chatEnabled: true } as Member;
 const entry = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `hold:t${n}`, kind: "hold", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: "billing has a card on hold", text: `Why ${n}`, since: n, ...o });
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: "billing has a card on hold", text: `Why ${n}`, since: n,
+  links: [{ card: { id: `BILL-${n}`, title: `Card ${n}` }, pullRequest: null }], ...o });
 const thread = (o: { readOnly?: boolean; threadId?: string | null } = {}) =>
   renderToStaticMarkup(<ChatThread threadId={o.threadId === undefined ? "c1" : o.threadId} agent={lead} readOnly={o.readOnly} />).replace(/<!-- -->/g, "");
 const blocks = (html: string) => html.split('<section class="waiting-block').length - 1;

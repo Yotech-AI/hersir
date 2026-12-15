@@ -5,6 +5,7 @@
 // indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
 // HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
 // conversation beside the chat. The Chief's own answers have none.
+// HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
 // HT-73: a summary of the boards Hersir posted by itself is a group of its own: the Chief's line and a block per project.
 import { memo, useMemo, useState } from "react";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
@@ -20,6 +21,7 @@ import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
+import { AskLinks } from "./WaitingLinks";
 import { ProgressBlock } from "./ProgressBlock";
 import { BoardSummaryBlocks } from "./BoardSummaryBlock";
 import { summaryOf } from "../../lib/boardSummary";
@@ -92,12 +94,14 @@ export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
 });
 
 /** The Chief's text. HT-7: with what it asks you, when it does (`item`), on a line above it: a question or an approval, in a few
- *  words, and the cards it is about. */
+ *  words, and the cards it is about. HT-70: under it the same links as its block under Waiting for you: each card it names as
+ *  a chip, with its open pull request. */
 function AgentText({ md, item }: { md: string; item?: ChatAsk | null }) {
   return (
     <div className="chat-msg agent">
       {item && <div className="msg-ask"><span className="badge outline">{askLabel(item)}</span><b>{item.title}</b>{item.tasks.map((t) => <span key={t} className="id">{t}</span>)}</div>}
       <MarkdownView md={md} />
+      {item && <AskLinks ask={item} />}
     </div>
   );
 }

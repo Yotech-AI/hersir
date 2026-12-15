@@ -75,7 +75,9 @@ Everything that needs you waits at the end of your chat with the Chief, under **
 
 1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)). And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).
 2. **Run this for me:** a card whose agent asks you to run commands for it, with the commands, Copy, Open in terminal and Done, continue.
-3. **Cards that need you:** a card on hold, with why, Open card and Clear hold; a card waiting for your review, with its pull request, Open card, Send back and Merge; a card waiting for your deploy, with Open card. A card in Review waits for you unless another person reviews it, so a card the Chief or a Coordinator made waits for you too.
+3. **Cards that need you:** a card on hold, with why and Clear hold; a card waiting for your review, with its pull request, Send back and Merge; a card waiting for your deploy. A card in Review waits for you unless another person reviews it, so a card the Chief or a Coordinator made waits for you too.
+
+Under its text each block has one row. On the left are the cards it is about, each as a chip with its open pull request: a click on a chip opens the card beside the chat, Ctrl+click (Cmd+click on macOS) its page, and **Pull request #316** opens it on GitHub or Bitbucket. Hersir fills these in from the cards themselves, whoever asks. On the right are its buttons, the main one last. A question or an approval in the chat has the same links under it.
 
 A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41". A merge by the Chief or a Coordinator leaves a line too, such as "HT Coordinator merged HT-61 · #459", and so does one made on GitHub or Bitbucket: "HT-61 was merged on GitHub · #459".
 

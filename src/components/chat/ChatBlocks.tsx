@@ -24,8 +24,9 @@ import type { PullRow, Task } from "../../types";
 import { Avatar } from "../Avatar";
 import { Diffstat } from "../changes/Diffstat";
 
-/** `load`, now and again after each change to a card (while the window is hidden, once it shows again); a later answer wins. */
-function useOnCards<T>(key: string, load: () => Promise<T>, none: T): T {
+/** `load`, now and again after each change to a card (while the window is hidden, once it shows again); a later answer wins.
+ *  HT-70: the links under a question in the chat use it too. */
+export function useOnCards<T>(key: string, load: () => Promise<T>, none: T): T {
   const [value, setValue] = useState<T>(none);
   useEffect(() => {
     if (!key) { setValue(none); return; }

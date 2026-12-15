@@ -52,6 +52,19 @@ pub struct PullRequest {
     /// QA's latest verdict on the card: passed or failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub qa: Option<String>,
+    /// HT-70: its link on GitHub or Bitbucket, which opens it in the browser.
+    pub url: String,
+    /// HT-70: where it is: github or bitbucket (`PullRow::provider`, HT-83).
+    pub provider: String,
+}
+
+/// HT-70: a card an entry is about, with its open pull request (open or draft) when it has one; None otherwise. Under
+/// each block as a row: the card as a chip, its pull request as a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub card: CardRef,
+    pub pull_request: Option<PullRequest>,
 }
 
 /// One entry of `waiting()` (contract HT-12).
@@ -85,6 +98,38 @@ pub struct Waiting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screenshots: Option<u64>,
     pub since: i64,
+    /// HT-70: every card the entry is about, each with its open pull request: the card of a hold, review, deploy,
+    /// run_for_me or permission entry; the cards a question or an approval names. Empty when it is about no card.
+    pub links: Vec<Link>,
+}
+
+/// HT-70: the links of an entry about `cards`, each without its pull request yet (`waiting` adds it).
+pub fn links_of<'a>(cards: impl IntoIterator<Item = &'a CardRef>) -> Vec<Link> {
+    cards.into_iter().map(|c| Link { card: c.clone(), pull_request: None }).collect()
+}
+
+/// HT-70: the cards a question or an approval names, in its order: each card that is still there, by its id
+/// (`task_ids`); without ids, its identifiers (`tasks`) with no title.
+fn asked_cards(ask: &core_chat::Ask, cards: &mut HashMap<String, Option<Task>>, st: &AppState) -> Vec<CardRef> {
+    if ask.task_ids.is_empty() {
+        return ask.tasks.iter().map(|id| CardRef { id: id.clone(), title: String::new() }).collect();
+    }
+    ask.task_ids.iter()
+        .filter_map(|id| cards.entry(id.clone()).or_insert_with(|| tasks::get(&st.db, id).ok()).clone())
+        .map(|t| CardRef { id: t.identifier, title: t.title })
+        .collect()
+}
+
+/// HT-70: the pull request of a link, from a row of `pulls::rows_for`: only an open one (open or draft) with a number.
+/// The lines and files GitHub or Bitbucket didn't say are 0 (a link shows only its number).
+pub fn link_pull(r: &crate::pulls::PullRow) -> Option<PullRequest> {
+    if !matches!(r.state.as_str(), "open" | "draft") {
+        return None;
+    }
+    Some(PullRequest {
+        number: r.number?, title: r.title.clone(), added: r.additions.unwrap_or(0), removed: r.deletions.unwrap_or(0),
+        files: r.files.unwrap_or(0), qa: r.qa.clone(), url: r.url.clone(), provider: r.provider.clone(),
+    })
 }
 
 /// At most this many ready answers show on a block.
@@ -143,12 +188,14 @@ pub fn card_entry(t: &Task) -> Waiting {
     let project = t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() });
     let name = project.as_ref().map(|p| p.name.as_str()).filter(|n| !n.is_empty()).unwrap_or("A project");
     let held = kind == "hold" || kind == "run_for_me";
+    let card = CardRef { id: t.identifier.clone(), title: t.title.clone() };
     Waiting {
         id: format!("{kind}:{}", t.id),
         kind: kind.into(),
         title: card_title(kind, name, t.run_for_me.len()),
         project,
-        card: Some(CardRef { id: t.identifier.clone(), title: t.title.clone() }),
+        links: links_of([&card]),
+        card: Some(card),
         text: if held { t.hold_reason.clone().filter(|r| !r.trim().is_empty()) } else { None },
         answers: None,
         recommended: None,
@@ -176,6 +223,7 @@ pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
         pull_request: None,
         screenshots: None,
         since: a.ask.since,
+        links: vec![],
     }
 }
 
@@ -183,11 +231,13 @@ pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
 /// to run a command" with the command, or "QA Agent asks to use Write" with what for.
 pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waiting {
     let command = a.ask.command();
+    let card_ref = card.map(|t| CardRef { id: t.identifier.clone(), title: t.title.clone() });
     Waiting {
         id: format!("permission:{}:{}", a.run_id, a.ask.request_id),
         kind: "permission".into(),
+        links: links_of(card_ref.iter()),
         project: card.and_then(|t| t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() })),
-        card: card.map(|t| CardRef { id: t.identifier.clone(), title: t.title.clone() }),
+        card: card_ref,
         title: a.ask.title(&a.agent_name),
         text: if command.is_some() { None } else { Some(a.ask.what()) },
         answers: None,
@@ -211,6 +261,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
         let project = first.as_ref().and_then(|t| t.project_id.clone().map(|id| Named { id, name: t.project_name.clone().unwrap_or_default() }));
         let kind = if i.ask.kind == "approval" { "approval" } else { "question" };
         let answers: Vec<String> = i.ask.answers.iter().take(ANSWERS_SHOWN).cloned().collect();
+        let named = asked_cards(&i.ask, &mut cards, st);
         out.push(Waiting {
             id: i.id.clone(),
             kind: kind.into(),
@@ -225,6 +276,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             pull_request: None,
             screenshots: None,
             since: i.created_at,
+            links: links_of(&named),
         });
     }
     // HT-45: what a project's Coordinator asked in its own thread, with its project: your answer here goes there
@@ -234,6 +286,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
         let first = i.ask.task_ids.first().and_then(|id| cards.entry(id.clone()).or_insert_with(|| tasks::get(&st.db, id).ok()).clone());
         let kind = if i.ask.kind == "approval" { "approval" } else { "question" };
         let answers: Vec<String> = i.ask.answers.iter().take(ANSWERS_SHOWN).cloned().collect();
+        let named = asked_cards(&i.ask, &mut cards, st);
         out.push(Waiting {
             id: i.id.clone(),
             kind: kind.into(),
@@ -248,6 +301,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             pull_request: None,
             screenshots: None,
             since: i.created_at,
+            links: links_of(&named),
         });
     }
     // the calls that wait for Approve, one entry each. HT-45: a Coordinator's, kept in its own thread, with its project.
@@ -272,6 +326,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 pull_request: None,
                 screenshots: None,
                 since: a.created_at,
+                links: vec![],
             });
         }
     }
@@ -305,14 +360,32 @@ pub fn count(st: &AppState) -> Result<usize, String> {
 
 /// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub or
 /// Bitbucket asked as the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
+/// HT-70: and each link's open pull request, found the same way in the same call: the cards to review or deploy go first,
+/// so GitHub or Bitbucket is asked about them before the other cards (`pulls::ROWS_ASKED`).
 pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
     let s = st.clone();
     let mut list = tokio::task::spawn_blocking(move || entries(&s, true)).await.map_err(|e| e.to_string())??;
     let ids: Vec<String> = list.iter().filter(|w| w.kind == "review" || w.kind == "deploy").filter_map(card_id).collect();
+    let mut asked = ids.clone();
+    for w in &list {
+        for l in &w.links {
+            if !asked.contains(&l.card.id) {
+                asked.push(l.card.id.clone());
+            }
+        }
+    }
+    if asked.is_empty() {
+        return Ok(list);
+    }
+    let rows = crate::pulls::rows_for(st, &asked).await.unwrap_or_default();
+    for w in &mut list {
+        for l in &mut w.links {
+            l.pull_request = rows.iter().find(|r| r.identifier == l.card.id).and_then(link_pull);
+        }
+    }
     if ids.is_empty() {
         return Ok(list);
     }
-    let rows = crate::pulls::rows_for(st, &ids).await.unwrap_or_default();
     let s = st.clone();
     let shots: HashMap<String, u64> = tokio::task::spawn_blocking(move || ids.iter()
         .map(|id| (id.clone(), gizai_core::screenshots::sets(&s.db, id).map(|sets| round_count(&sets)).unwrap_or(0))).collect())
@@ -325,7 +398,9 @@ pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
         // the pull request when GitHub or Bitbucket said its number, lines and files
         if let Some(r) = rows.iter().find(|r| r.task_id == id)
             && let (Some(number), Some(added), Some(removed), Some(files)) = (r.number, r.additions, r.deletions, r.files) {
-            w.pull_request = Some(PullRequest { number, title: r.title.clone(), added, removed, files, qa: r.qa.clone() });
+            w.pull_request = Some(PullRequest {
+                number, title: r.title.clone(), added, removed, files, qa: r.qa.clone(), url: r.url.clone(), provider: r.provider.clone(),
+            });
         }
         w.screenshots = shots.get(&id).copied().filter(|n| *n > 0);
     }

@@ -76,7 +76,9 @@ async fn a_card_the_ht_coordinator_made_reaches_review_and_waiting_lists_it_the_
     let got = waiting::waiting(&st).await.unwrap();
     let v = serde_json::to_value(&got).unwrap();
     assert_eq!(v, json!([{"id": format!("review:{card}"), "kind": "review", "project": {"id": ht, "name": "Hersir trimmed"},
-        "card": {"id": t.identifier, "title": "Pull request rows get conflicts"}, "title": "Hersir trimmed is ready for your review", "since": t.updated_at}]),
+        "card": {"id": t.identifier, "title": "Pull request rows get conflicts"}, "title": "Hersir trimmed is ready for your review", "since": t.updated_at,
+        // HT-70: its card as a link, without a pull request (the project has no repository)
+        "links": [{"card": {"id": t.identifier, "title": "Pull request rows get conflicts"}, "pullRequest": null}]}]),
         "listed as review, and only it");
 
     let bar = status_bar(&st).unwrap();
