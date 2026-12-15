@@ -7,6 +7,10 @@
 // theirs differ: "Coordinators · mixed", and its title says how many run on which, from `counts`). HT-71: a Coordinator's
 // own pill, under its text box, has a first choice above the rest: "Default · Opus 5.5 · Max" (`byDefault`, the
 // coordinators line), which puts that Coordinator back on Default.
+// HT-23: a project's pill, for a project named with @ in the text box (`who` its name): its first choice is "Back to the
+// project's default" (`byDefault` with its own `label` and `title`), and a pick that differs from that default
+// (`changed`) puts the pill in the accent colour, ending with "this request". Its popover opens on the pill's left edge
+// (`side` "left"), as the pill sits at the row's start.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
@@ -16,6 +20,7 @@ import {
   railTitle, startsFolded,
 } from "../../lib/runsOnPill";
 import { cliLetter, effortLabel } from "../../lib/statusBar";
+import { THIS_REQUEST } from "../../lib/projectPicks";
 import type { ChatCli, ModelOption, RunsOn } from "../../types";
 
 type Props = {
@@ -28,14 +33,19 @@ type Props = {
   /** HT-71: the first choice, "Default · <line>": `line` the default line, `on` whether it runs on Default now, `pick` puts
    *  it back on Default. */
   byDefault?: ByDefault;
+  /** HT-23: the pick differs from the default: the accent colour, and "this request" at the end. */
+  changed?: boolean;
+  /** HT-23: the edge of the pill the popover opens on; "right" when absent. */
+  side?: "left" | "right";
 };
 
-type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void> };
+/** HT-71: the first choice. HT-23: `label` its words (else "Default · <line>"), `title` its tooltip. */
+type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?: string; title?: string };
 
 /** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
 const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
 
-export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault }: Props) {
+export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, side = "right" }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
@@ -80,16 +90,18 @@ export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault }
     },
   };
   return (
-    <div className="runs-on-pill" data-who={who || name || "chief"} ref={wrap}>
+    <div className={`runs-on-pill${changed ? " changed" : ""}`} data-who={who || name || "chief"} ref={wrap}>
       <button ref={button} type="button" className={`btn ghost runs-on-pill-btn${open ? " on" : ""}`} title={title}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={`${who ? `${who}: ` : ""}${line ? `${cli?.name ?? KIND_LABEL[kind]}, ${text}` : text}`}
+        aria-haspopup="dialog" aria-expanded={open}
+        aria-label={`${who ? `${who}: ` : ""}${line ? `${cli?.name ?? KIND_LABEL[kind]}, ${text}` : text}${changed ? `, ${THIS_REQUEST}` : ""}`}
         onClick={() => setOpen((o) => !o)}>
         {who && <span className="runs-on-pill-who">{who} ·</span>}
         {line && <span className="sb-cli" aria-hidden>{cliLetter(kind, cli?.name)}</span>}
         <span className="runs-on-pill-text">{text}</span>
+        {changed && <span className="runs-on-pill-once">{THIS_REQUEST}</span>}
         <ChevronDown className="icon sm" aria-hidden />
       </button>
-      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} byDefault={back || undefined} />}
+      {open && <RunsOnPopover value={line} clis={clis} onPick={pick} onClose={close} byDefault={back || undefined} side={side} />}
     </div>
   );
 }
@@ -106,8 +118,8 @@ function stepIn(el: HTMLElement, by: number): boolean {
   return true;
 }
 
-function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
-  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void; byDefault?: ByDefault;
+function RunsOnPopover({ value, clis, onPick, onClose, byDefault, side }: {
+  value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; onClose: () => void; byDefault?: ByDefault; side: "left" | "right";
 }) {
   const usable = clis.filter((c) => !c.problem);
   const [rail, setRail] = useState(() => value?.cli || usable[0]?.id || CLAUDE_CODE);
@@ -157,12 +169,12 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
     }
   };
   return (
-    <div className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
+    <div className={`pop up${side === "right" ? " right" : ""} runs-on-pop`} role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
       {byDefault && (
         <div className="rop-default">
-          <button type="button" className="rop-opt" aria-pressed={byDefault.on} title="The coordinators line of Settings → Defaults"
+          <button type="button" className="rop-opt" aria-pressed={byDefault.on} title={byDefault.title ?? "The coordinators line of Settings → Defaults"}
             onClick={() => { setError(null); byDefault.pick().then(onClose).catch((e) => setError(String(e))); }}>
-            <span className="rop-name">Default · {pillText(byDefault.line, defaultModels)}</span>
+            <span className="rop-name">{byDefault.label ?? `Default · ${pillText(byDefault.line, defaultModels)}`}</span>
             {byDefault.on && <Check className="icon sm check" aria-hidden />}
           </button>
         </div>

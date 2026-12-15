@@ -11,7 +11,8 @@
 // - a foot: Comment (the foot becomes the comment box), Run or Continue where the card's page allows it (not in Review or
 //   Done), and Move to (the board's columns). Own page is the island header's.
 // - HT-26 (Figma frame 22): the fields Ran on (the CLI, model and effort of the card's last run: "C · Claude 2 · Opus 5.5
-//   · High") and Time (all its runs: "38 min · 212k tokens"); in Review the foot has Send back (the foot becomes the comment
+//   · High") and Time (all its runs: "38 min · 212k tokens"); HT-23: a card made from a request on another model shows its
+//   own pick there, with "this card only" (before its first run as Runs on); in Review the foot has Send back (the foot becomes the comment
 //   box: your comment, then the card goes back to In progress, as dragging it there does) and Merge, the primary button
 //   (mergeCard: the Chief's merge rules but its Chief may merge switch; refused with the reason, shown in the foot).
 // It reloads as the card's page does (useData: a write to the card, its comments or its runs). A card that is gone, or
@@ -20,10 +21,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Check, ChevronDown, CircleCheck, CircleX, GitMerge, MessageSquare, Play, SquareKanban, StepForward, Undo2, X } from "lucide-react";
 import {
   addComment, cardChanges, continueRun, getProject, getTask, getTeam, itemId, listClis, listComments, listRuns, listTasks, mergeCard, moveTask, onRunsChanged,
-  startRun, suggestAgent, updateTask,
+  resolveRunsOn, startRun, suggestAgent, updateTask,
 } from "../../api";
 import type { CardChanges, Comment, Member, Run, Task, Team } from "../../types";
 import { cliLetter, effortLabel, modelLabel } from "../../lib/statusBar";
+import { THIS_CARD_ONLY } from "../../lib/projectPicks";
 import { formatTokens } from "../../lib/runs";
 import { spanText } from "../../lib/chatProjects";
 import { useData } from "../../lib/useData";
@@ -172,7 +174,7 @@ function CardView({ id }: { id: string }) {
           <div><dt>Assignee</dt><dd>{task.assigneeName
             ? <><Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />{task.assigneeName}</>
             : <span className="none">Not assigned</span>}</dd></div>
-          {runList.length > 0 && <RanOn run={runList[0]} members={team?.members ?? []} />}
+          <RanOn taskId={task.id} run={runList[0] ?? null} members={team?.members ?? []} />
           {runList.length > 0 && <div><dt>Time</dt><dd>{timeText(runList)}</dd></div>}
           {task.labels.length > 0 && (
             <div><dt>Labels</dt><dd className="labels">{task.labels.map((l) => (
@@ -227,16 +229,24 @@ function CardView({ id }: { id: string }) {
 }
 
 /** The Ran on row: the CLI's letter and name, the model and the effort of the card's last run ("C · Claude 2 · Opus 5.5 ·
- *  High"). The effort is its agent's as set now: a run doesn't keep its own. */
-function RanOn({ run, members }: { run: Run; members: Member[] }) {
+ *  High"). The effort is its agent's as set now: a run doesn't keep its own. HT-23: a card with its own pick (made from a
+ *  request on another model) runs on that, so the effort is the pick's, and the row ends with "this card only"; before its
+ *  first run such a card shows Runs on with its pick. A card without a pick and without runs has no row. */
+function RanOn({ taskId, run, members }: { taskId: string; run: Run | null; members: Member[] }) {
   const { data: clis } = useData(() => listClis(), [], { counts: false });
-  const cli = clis?.find((c) => c.id === run.adapter) ?? (run.adapter ? null : clis?.find((c) => c.kind === "claude_code")) ?? null;
-  const agent = members.find((m) => m.actorId === run.agentId);
-  const parts = [cli?.name ?? run.adapter ?? "", modelLabel(run.model), effortLabel(agent?.runsOnDefault ? null : agent?.effort)].filter(Boolean);
+  const { data: line } = useData(() => resolveRunsOn(taskId), [taskId], { counts: false });
+  const own = line?.from === "card" ? line : null;
+  if (!run && !own) return null;
+  const adapter = run ? run.adapter : own!.cli;
+  const cli = clis?.find((c) => c.id === adapter) ?? (adapter ? null : clis?.find((c) => c.kind === "claude_code")) ?? null;
+  const agent = run ? members.find((m) => m.actorId === run.agentId) : undefined;
+  const effort = own ? own.effort : agent?.runsOnDefault ? null : agent?.effort;
+  const parts = [cli?.name ?? adapter ?? "", modelLabel(run ? run.model : own!.model), effortLabel(effort)].filter(Boolean);
+  const text = parts.join(" · ") || "Not known";
   return (
-    <div><dt>Ran on</dt><dd>
+    <div><dt>{run ? "Ran on" : "Runs on"}</dt><dd>
       {cli && <span className="sb-cli" aria-hidden>{cliLetter(cli.kind, cli.name)}</span>}
-      <span>{parts.join(" · ") || "Not known"}</span>
+      <span>{own ? `${text}, ${THIS_CARD_ONLY}` : text}</span>
     </dd></div>
   );
 }

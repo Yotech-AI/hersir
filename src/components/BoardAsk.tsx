@@ -87,13 +87,15 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
   const send = async (typed?: string) => {
     const text = (typed ?? box.current?.text() ?? "").trim();
     const files = box.current?.files() ?? [];
+    // HT-23: the picks of the pills for the projects it names, as the Chat page sends them
+    const picks = box.current?.picks() ?? [];
     if ((!text && files.length === 0) || paused || sending.current) return;
     sending.current = true;
     setBusy(true);
     setError(null);
     try {
       const main = await mainChat();
-      const id = await sendChat(main.id, text, null, files);
+      const id = picks.length ? await sendChat(main.id, text, null, files, undefined, picks) : await sendChat(main.id, text, null, files);
       clearDraft(BOARD_DRAFT);
       setFileNote(null);
       openBoardOn(id, projectId);
@@ -114,7 +116,7 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
         )}
         {Box ? (
           <Box.Composer box={box} draftKey={BOARD_DRAFT} words={boardWords(Box.chiefWords, lead.name, paused)} onCheck={checkAdd} onNote={setFileNote}
-            onSend={(md) => { void send(md); }} working={false} disabled={paused} busy={busy} editor={editor} autoFocus={false}
+            onSend={(md) => { void send(md); }} working={false} disabled={paused} busy={busy} editor={editor} autoFocus={false} picks
             picker={<Box.RunsOnPill who="" value={runsOn} clis={clis.data ?? []} onPick={pickLine} />} />
         ) : <div className="composer-box composer-tall board-ask-wait" aria-hidden="true" />}
       </div>
