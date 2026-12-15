@@ -70,6 +70,10 @@ pub struct ClaudeArgs {
     /// `--setting-sources` and `--strict-mcp-config`; `mcp_config` only adds its servers to yours. Off: as before.
     /// `restricted` wins over it.
     pub cli_setup: bool,
+    /// HT-63: Claude Code echoes each user line it reads on stdin back on stdout once it has taken it (`--replay-user-messages`,
+    /// a `user` line with `isReplay` true and the line's `uuid`), so a message written during an answer (`process::Answers::say`)
+    /// is known to be taken in. Only with `permission_prompt` (stream-json in and out).
+    pub replay_user_messages: bool,
 }
 
 /// HT-16: the prompt as Claude Code's stream-json input takes it: one line,
@@ -77,6 +81,13 @@ pub struct ClaudeArgs {
 pub fn user_message(prompt: &str) -> String {
     let text = serde_json::to_string(prompt).unwrap_or_else(|_| "\"\"".into());
     format!(r#"{{"type":"user","message":{{"role":"user","content":[{{"type":"text","text":{text}}}]}}}}"#) + "\n"
+}
+
+/// HT-63: a message written on stdin during an answer (`process::Answers::say`): `user_message` with the line's `uuid` (the
+/// Hersir message's id, a UUID), which Claude Code's echo of it carries back (`replay_user_messages`).
+pub fn user_line(uuid: &str, text: &str) -> String {
+    let line = serde_json::json!({"type": "user", "uuid": uuid, "message": {"role": "user", "content": [{"type": "text", "text": text}]}});
+    format!("{line}\n")
 }
 
 impl ClaudeArgs {
@@ -98,7 +109,8 @@ impl ClaudeArgs {
 
     /// Arguments after the binary. The prompt is not among them: it goes in on stdin (`claude -p` reads it
     /// there), because Linux caps one argument at 128 KiB and a task with a long description would not start.
-    /// HT-16: with `permission_prompt`, `--input-format stream-json --permission-prompt-tool stdio` follow `--verbose`.
+    /// HT-16: with `permission_prompt`, `--input-format stream-json --permission-prompt-tool stdio` follow `--verbose`; HT-63:
+    /// `--replay-user-messages` after `--include-partial-messages`, with `replay_user_messages`.
     /// Other runs load only user settings (no project hooks or MCP servers from the repo) and only the MCP servers of
     /// their own config; restricted runs load no settings files at all. HT-19: a card's run (`own_setup`) loads user,
     /// project and local settings, and the MCP servers they name, with the permission mode it is given. HT-17: a turn on
@@ -111,6 +123,9 @@ impl ClaudeArgs {
         }
         if self.partial_messages {
             a.push("--include-partial-messages".into());
+        }
+        if self.permission_prompt && self.replay_user_messages {
+            a.push("--replay-user-messages".into());
         }
         a.extend([if self.resume { "--resume" } else { "--session-id" }.into(), self.session_id.clone()]);
         let own = self.cli_setup && !self.restricted;
