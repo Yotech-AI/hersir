@@ -58,9 +58,11 @@ describe("the composer", () => {
     expect(html).toContain('class="md-editor composer-editor"');
     expect(html).not.toContain("md-toolbar");
   });
-  it("says what @ does next to the Enter and Shift Enter tips, in the same style", () => {
+  it("says only what @ does under the box: the Enter and Shift Enter tips are gone (HT-65)", () => {
     const hint = html.slice(html.indexOf('class="composer-hint"'));
-    expect(hint).toMatch(/<span class="kbd">Enter<\/span> sends<\/span>.*<span class="kbd">Shift<\/span> <span class="kbd">Enter<\/span> new line<\/span><span><span class="kbd">@<\/span> links a task, project, client or agent<\/span>/);
+    expect(hint).toMatch(/^class="composer-hint"><span><span class="kbd">@<\/span> links a task, project, client or agent<\/span><\/div>/);
+    expect(html).not.toContain('<span class="kbd">Enter</span>');
+    expect(html).not.toContain('<span class="kbd">Shift</span>');
   });
   it("is off while the Team Lead is paused: the + button too", () => {
     const off = render("paused");
