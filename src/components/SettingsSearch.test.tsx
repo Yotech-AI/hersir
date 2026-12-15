@@ -321,7 +321,9 @@ async function open(hash = "#/settings/general") {
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement);
   await act(async () => { root!.render(<Host start={parseHash(hash)} />); });
-  await tick(); // the lazy page arrives
+  // the lazy page arrives: beside other test files that takes longer than a few milliseconds at times (HT-94)
+  await until(() => container.querySelector(".sw-main .page") !== null, 3000);
+  await tick();
 }
 const text = (n: FakeNode | null | undefined) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
 const side = () => container.querySelector("nav.sw-side")!;

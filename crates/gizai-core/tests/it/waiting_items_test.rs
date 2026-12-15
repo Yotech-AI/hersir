@@ -8,6 +8,7 @@
 // - A message of yours with `answer_meta` answers it, saved or queued, once; one that answers nothing leaves it waiting; taken
 //   out of the queue, it waits again. Dismissed, it waits no longer and stays to read.
 // - The chats the Chief started that still wait become one item each, once, and the main chat keeps its place in the list.
+//   HT-94: two that last asked in the same millisecond keep the order they were started in.
 use std::path::Path;
 
 use gizai_core::chat::{self, ChatItem, NewItem, NewMessage};
@@ -372,4 +373,31 @@ fn each_chat_the_chief_started_that_still_waits_becomes_one_item_once_and_the_ma
     assert_eq!(chat::lead_chats_to_items(&db, &you).unwrap(), 0);
     assert_eq!(chat::messages(&db, &main).unwrap().len(), said + 1);
     assert_eq!(chat::waiting_items(&db).unwrap().len(), 1);
+}
+
+#[test]
+fn chief_chats_last_changed_in_the_same_millisecond_become_items_in_the_order_they_were_started() {
+    // HT-94: two such chats became items in reverse when both last asked in the same millisecond (CI, now and then)
+    let t = setup();
+    let start = |title: &str, kind: &str, card: usize, body: &str| {
+        chat::start_lead_chat(&t.db, &t.lead, title, kind, &t.cards[card..=card], body, None).unwrap().0
+    };
+    let csv = start("CSV or JSON?", "question", 0, "The agent asks CSV or JSON.");
+    let assign = start("May I assign it?", "approval", 1, "Nobody is on KADE-2.");
+    // started last, but it last asked before the other two
+    let invoices = start("Which invoices?", "question", 2, "All or only this year's?");
+    let tie = at(&t.db, &csv).max(at(&t.db, &assign));
+    t.db.write(None, |w| {
+        w.conn().execute("UPDATE chat_threads SET updated_at=?1 WHERE id IN (?2, ?3)", rusqlite::params![tie, csv, assign])?;
+        Ok(w.conn().execute("UPDATE chat_threads SET updated_at=?1 WHERE id=?2", rusqlite::params![tie - 10, invoices])?)
+    }).unwrap();
+
+    assert_eq!(chat::lead_chats_to_items(&t.db, &t.you).unwrap(), 3);
+    assert_eq!(t.waits(), ["May I assign it?", "CSV or JSON?", "Which invoices?"],
+               "the newest first; of the two from the same millisecond the last one started first, as without a tie");
+    let when: Vec<i64> = chat::waiting_items(&t.db).unwrap().into_iter().map(|i| i.created_at).collect();
+    assert_eq!(when, [tie, tie, tie - 10], "each when it last asked");
+    // the next start adds none
+    assert_eq!(chat::lead_chats_to_items(&t.db, &t.you).unwrap(), 0);
+    assert_eq!(t.waits().len(), 3);
 }

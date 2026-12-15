@@ -243,7 +243,8 @@ fn against_the_fake_sign_in_make_the_key_confirm_the_code_and_back_up_now_puts_t
     for step in ["copying", "chunking", "uploading", "registering"] {
         assert!(steps.iter().any(|s| s == step), "cloud-changed said {step}: {steps:?}");
     }
-    assert_eq!(heard.lock().unwrap().last().unwrap().backup.running, None);
+    // HT-94: the backup's end clears its slot a moment before that last cloud-changed is sent (`Slot::drop`)
+    until("the last cloud-changed says the backup ended", || heard.lock().unwrap().last().filter(|s| s.backup.running.is_none()).map(drop));
     // the page-for-page copy is gone from the data folder
     let left: Vec<String> = fs::read_dir(st.data_dir.join("backups")).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with(".cloud-")).collect()).unwrap_or_default();
