@@ -8,6 +8,8 @@
 //! - A check's message lists the cards that reached Review, Deploy or Done since the Coordinator's last check; those alone
 //!   start no check.
 //! - Settings → Runs → watch the boards is on by default; off, no check starts.
+//! - HT-110: a project with open findings whose Coordinator had no check for 2 hours gets one quiet safety check, and not before;
+//!   your answer to a question and a failed run each wake the Coordinator once.
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -350,4 +352,93 @@ async fn watching_the_boards_is_on_by_default_and_off_starts_no_checks() {
     set.watch_boards = true;
     runs::save_settings(&t.st, &set).unwrap();
     assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["GA", "HT"]);
+}
+
+// ---- HT-110: a safety check, and each change wakes the Coordinator once ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_a_project_with_open_findings_and_no_check_for_2_hours_gets_one_quiet_safety_check_and_not_before() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "ready", "Export invoices");
+    t.hold(&card, "The API key is missing");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"], "its first check");
+    let agent = t.coordinator(&t.ht).actor_id;
+    let first = t.checks(&agent)[0].created_at;
+    let n = t.calls().len();
+    // nothing new: no check before 2 hours, and nothing spent
+    for m in [5, 60, 119] {
+        assert!(t.beat(first + m * MIN).await.is_empty(), "{m} min");
+    }
+    assert_eq!(t.calls().len(), n);
+    // 2 hours after its last check: one quiet safety check, which says so
+    let s = t.beat(first + 120 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    assert_eq!(t.calls().len(), n + 1);
+    let request = t.request(&t.ht);
+    assert!(request.starts_with("Safety check of HT, ") && request.ends_with(": nothing new for 2 h, 1 finding still open."), "{request}");
+    let prompt = t.prompt();
+    assert!(prompt.starts_with("Safety check, ") && prompt.contains("Nothing changed on the board since your last check ("), "{prompt}");
+    assert!(prompt.contains("This is only a safety check") && prompt.contains("saying nothing is fine"), "{prompt}");
+    assert!(prompt.contains("\"task\": \"HT-1\"") && prompt.contains("The API key is missing"), "{prompt}");
+    // once per quiet spell: no second safety check while nothing changes
+    for m in [121, 241, 600, 1440] {
+        assert!(t.beat(first + m * MIN).await.is_empty(), "{m} min");
+    }
+    assert_eq!(t.calls().len(), n + 1);
+    // GA has no open findings: never a safety check
+    assert!(t.checks(&t.coordinator(&t.ga).actor_id).is_empty());
+    // something new: an ordinary check; 2 hours after it, one more safety check
+    t.hold(&card, "The API key is still missing");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    assert!(t.request(&t.ht).starts_with("Board check of HT, "), "{}", t.request(&t.ht));
+    let last = t.checks(&agent).iter().map(|r| r.created_at).max().unwrap();
+    assert!(t.beat(last + 119 * MIN).await.is_empty());
+    assert_eq!(T::projects(&t.beat(last + 120 * MIN).await), ["HT"]);
+    assert!(t.request(&t.ht).starts_with("Safety check of HT, "), "{}", t.request(&t.ht));
+}
+
+#[test]
+fn ht110_safety_due_needs_a_last_check_two_hours_old_that_was_not_a_safety_check() {
+    use gizai_core::board::{SAFETY_CHECK_MS, safety_due};
+    assert_eq!(SAFETY_CHECK_MS, 2 * 60 * MIN);
+    let now = 1_000_000_000;
+    assert!(!safety_due(None, now), "no check yet: its findings are new anyway");
+    assert!(!safety_due(Some((now - 119 * MIN, false)), now));
+    assert!(safety_due(Some((now - 120 * MIN, false)), now));
+    assert!(safety_due(Some((now - 120 * MIN + 3_000, false)), now), "a beat a few seconds short counts");
+    assert!(!safety_due(Some((now - 600 * MIN, true)), now), "the last one was a safety check");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_your_answer_to_a_question_wakes_the_coordinator_once() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "ready", "Date format");
+    tasks::update(&t.st.db, &t.st.you_id, &card, TaskPatch { hold: Some("needs_decision".into()),
+        hold_reason: Some("Which date format?".into()), ..Default::default() }).unwrap();
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    assert!(t.beat(ids::now_ms() + 4 * MIN).await.is_empty());
+    std::thread::sleep(Duration::from_millis(3));
+    gizai_core::comments::add(&t.st.db, &t.st.you_id, &card, "ISO dates, please", None).unwrap();
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-1 (answered)."), "{}", t.request(&t.ht));
+    assert!(t.prompt().contains("- HT-1 (To do): A person answered after the card was put on hold"), "{}", t.prompt());
+    for m in [4, 30] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "once: {m}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_an_agent_run_that_failed_wakes_the_coordinator_once() {
+    let t = setup().await;
+    let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
+    let dev = team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: "Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
+    let card = t.card(&t.ht, "in_progress", "Export invoices");
+    let run = core_runs::create(&t.st.db, &dev, &card, "manual", "S", "/tmp", "/tmp", "gizai/x", "/tmp/r.jsonl").unwrap();
+    assert!(t.beat(ids::now_ms() + 2 * MIN).await.is_empty(), "a run at work is no finding");
+    core_runs::finish(&t.st.db, &run, "failed", None, 1, 0, 0, Some("claude exited with 1")).unwrap();
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    assert!(t.prompt().contains("- HT-1 (In progress): Its run failed: claude exited with 1"), "{}", t.prompt());
+    for m in [4, 30] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "once: {m}");
+    }
 }

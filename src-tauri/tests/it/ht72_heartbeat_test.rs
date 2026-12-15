@@ -405,7 +405,13 @@ async fn a_question_for_you_a_card_in_review_and_a_card_waiting_for_its_builds_o
     t.coordinator_saw(&t.ht, 120 * MIN);
     team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator(&t.ga).actor_id, "paused").unwrap();
     let t0 = ids::now_ms();
-    assert!(board::tick_all(&t.st, t0).await.is_empty());
+    // HT-110: nothing new, but HT's Coordinator has had no check for 2 hours: one quiet safety check, and no more after it
+    let safety = board::tick_all(&t.st, t0).await;
+    assert_eq!(safety.len(), 1, "HT's safety check");
+    for h in safety {
+        let s = tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap();
+        assert_eq!(s.project, "HT", "{s:?}");
+    }
     assert!(board::tick_all(&t.st, t0 + 31 * MIN).await.is_empty());
 
     let items = heartbeat::look(&t.st, t0 + 31 * MIN).unwrap();
