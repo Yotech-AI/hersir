@@ -99,7 +99,10 @@ fn the_mcp_tools_descriptions_say_the_chief_and_chief_for_the_memory_folder() {
     }
     assert!(chief > 0, "some descriptions name the Chief");
     let update_agent = all.iter().find(|t| t.name == "update_agent").expect("update_agent");
-    assert!(update_agent.input_schema.to_string().contains("Only for the agent with Chat on (the Chief)"), "{}", update_agent.input_schema);
+    // HT-49: board_check_minutes is the Chief's heartbeat, on update_agent only
+    assert!(update_agent.input_schema.to_string().contains("Only the Chief: its heartbeat, a look across all boards for anything stuck"), "{}", update_agent.input_schema);
+    let create_agent = all.iter().find(|t| t.name == "create_agent").expect("create_agent");
+    assert!(create_agent.input_schema["properties"].get("board_check_minutes").is_none(), "{}", create_agent.input_schema);
     let merge = all.iter().find(|t| t.name == "merge_pull_request").unwrap();
     assert!(merge.description.contains("its project's Chief may merge switch is on"), "{}", merge.description);
     let search = all.iter().find(|t| t.name == "memory_search").unwrap();

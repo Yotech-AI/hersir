@@ -169,15 +169,15 @@ fn a_paused_team_lead_paused_agents_or_no_team_lead_send_the_question_to_the_inb
 }
 
 #[test]
-fn a_team_lead_over_its_budget_or_not_on_claude_code_leaves_the_question_to_you() {
-    // over its monthly budget (its own runs count)
+fn a_team_lead_not_on_claude_code_leaves_the_question_to_you_and_a_used_up_budget_no_longer_does() {
+    // HT-49: at its monthly budget as saved (its own runs spent it): that no longer counts, the Chief takes the question
     let q = setup();
     let m = team::agent(&q.db, &q.lead).unwrap();
     team::update_agent(&q.db, &q.you, &q.lead, AgentInput { name: m.name, role_key: m.role_key, budget_usd_micros: Some(100_000), ..Default::default() }).unwrap();
     let r = runs::create_with_trigger(&q.db, &q.lead, &q.task, "lead", "manual", "S0", "/tmp", "/tmp", "gizai/kade-1", "/tmp/l.jsonl").unwrap();
     runs::finish(&q.db, &r, "succeeded", None, 100_000, 0, 0, None).unwrap();
     let (_, g) = q.ask();
-    assert!(g.lead.is_none() && q.in_inbox(), "at its budget");
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()), "at its budget as saved");
     // its CLI changed to Codex in Settings after it got Chat (an agent with Chat on can't be put on Codex itself): the
     // question needs a Claude Code CLI
     let q = setup();
@@ -197,7 +197,8 @@ fn a_team_lead_over_its_budget_or_not_on_claude_code_leaves_the_question_to_you(
 }
 
 #[test]
-fn the_team_leads_run_on_a_question_counts_toward_its_budget() {
+fn the_team_leads_run_on_a_question_no_longer_counts_toward_a_budget() {
+    // HT-49: a monthly budget as saved no longer counts
     let q = setup();
     let m = team::agent(&q.db, &q.lead).unwrap();
     team::update_agent(&q.db, &q.you, &q.lead, AgentInput { name: m.name, role_key: m.role_key, budget_usd_micros: Some(150_000), ..Default::default() }).unwrap();
@@ -205,11 +206,11 @@ fn the_team_leads_run_on_a_question_counts_toward_its_budget() {
     assert!(g.lead.is_some());
     q.lead_run(&r1, 150_000);
     assert!(questions::escalate(&q.db, &r1, None, "the budget is yours", "Needs Jeffrey: the budget.").unwrap());
-    // the second question on the card would be allowed by the limits, but the Team Lead's look used its budget
+    // the second question on the card is allowed by the limits, and the Team Lead's look that used its budget no longer
+    // stops it
     q.person_says("Go with CSV.");
     let (r2, g) = q.ask();
-    assert_eq!(g.lead, None, "{:?}", q.lead_of(&r2));
-    assert!(q.in_inbox());
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()), "{:?}", q.lead_of(&r2));
 }
 
 #[test]

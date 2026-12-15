@@ -146,19 +146,16 @@ async fn team_lead_notes_exist_after_the_first_answer_and_a_fact_saved_in_one_th
     t.turn(Some(second), "Anything else?").await;
     assert!(t.last_prompt().contains("Edited by hand: invoices on the 1st."), "{}", t.last_prompt());
 
-    // the switches: off for every agent, or off for the Team Lead, the answers get no notes
+    // the switch: off for every agent, the answers get no notes
     memory::set_enabled(&t.st.db, false).unwrap();
     t.turn(None, "Hello again").await;
     let said = format!("{}\n{}", t.last_system().0, t.last_prompt());
     assert!(!said.contains("Your notes from Hersir's Memory") && !said.contains("invoices in euros"), "off in Settings: {said}");
     memory::set_enabled(&t.st.db, true).unwrap();
+    // HT-49: the Chief's own Use memory, saved off before, no longer counts: Settings → Runs decides
     memory::set_agent_uses(&t.st.db, &t.st.you_id, &t.lead, false).unwrap();
     t.turn(None, "Hello once more").await;
-    let said = format!("{}\n{}", t.last_system().0, t.last_prompt());
-    assert!(!said.contains("Your notes from Hersir's Memory") && !said.contains("invoices in euros"), "off in its agent form: {said}");
-    memory::set_agent_uses(&t.st.db, &t.st.you_id, &t.lead, true).unwrap();
-    t.turn(None, "Back on?").await;
-    assert!(t.last_prompt().contains("Jeffrey wants invoices in euros"));
+    assert!(t.last_prompt().contains("Jeffrey wants invoices in euros"), "its own switch saved off: {}", t.last_prompt());
 }
 
 #[tokio::test]
@@ -473,33 +470,27 @@ async fn codex_gemini_and_other_runs_get_the_same_memory_section_and_their_learn
 }
 
 #[tokio::test]
-async fn the_use_memory_switches_leave_the_memory_section_and_learned_out() {
+async fn the_use_memory_switch_in_settings_leaves_the_memory_section_and_learned_out_and_an_agents_own_switch_no_longer_does() {
     let r = run_setup();
     let cli = add_cli(&r.st, "Claude Code (prints its prompt)", "claude_code", FAKE_CLAUDE, &["FAKE_TEMP=1"]);
     let (task, agent) = r.card("backend", "One. FAKE_LEARNED");
     put_on(&r.st, &agent, &cli);
-    // off in its agent form
-    let m = team::agent(&r.st.db, &agent).unwrap();
-    team::update_agent(&r.st.db, &r.st.you_id, &agent, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(), adapter: cli.clone(),
-        use_memory: Some(false), ..Default::default() }).unwrap();
-    assert!(!team::agent(&r.st.db, &agent).unwrap().use_memory);
+    // off in Settings → Runs for every agent
+    memory::set_enabled(&r.st.db, false).unwrap();
     let run = r.run(&task).await;
     assert!(!prompt_of(&run).contains(SECTION), "no Memory section");
     assert!(!prompt_of(&run).contains("Kade deploys on Fridays."));
     assert!(run.memory.is_empty());
     assert_eq!(r.own_notes(&agent).current_version, 1, "its learned lines were not kept");
     assert!(r.kade_notes().is_none(), "nor its KADE note made");
-    // on again, but off in Settings → Runs for every agent
-    memory::set_agent_uses(&r.st.db, &r.st.you_id, &agent, true).unwrap();
-    memory::set_enabled(&r.st.db, false).unwrap();
-    let (task, _) = r.card("backend", "Two. FAKE_LEARNED");
-    let run = r.run(&task).await;
-    assert!(!prompt_of(&run).contains(SECTION) && run.memory.is_empty());
-    assert_eq!(r.own_notes(&agent).current_version, 1);
-    assert!(r.kade_notes().is_none());
-    // both on: back, in its KADE note (GA-172)
+    // HT-49: on in Settings, and off in its agent form as saved before: that no longer counts, memory is back, in its KADE
+    // note (GA-172)
     memory::set_enabled(&r.st.db, true).unwrap();
-    let (task, _) = r.card("backend", "Three. FAKE_LEARNED");
+    let m = team::agent(&r.st.db, &agent).unwrap();
+    team::update_agent(&r.st.db, &r.st.you_id, &agent, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(), adapter: cli.clone(),
+        use_memory: Some(false), ..Default::default() }).unwrap();
+    assert!(!team::agent(&r.st.db, &agent).unwrap().use_memory, "saved off");
+    let (task, _) = r.card("backend", "Two. FAKE_LEARNED");
     let run = r.run(&task).await;
     assert!(prompt_of(&run).contains(SECTION) && !run.memory.is_empty());
     assert_eq!(r.kade_notes().map(|n| n.current_version), Some(1));
