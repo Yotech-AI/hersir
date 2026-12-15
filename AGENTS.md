@@ -54,7 +54,7 @@ Background, only when the card needs it:
   - `docs/features` texts are pinned word for word by `scripts/*-docs.test.mjs`: change a doc and its test together. `scripts/chief-docs.test.mjs` fails on a new lower-case `chief` code span until its allowed list has it.
   - Settings texts are one line of about 80 characters (`src/pages/SettingsTexts.test.ts`).
   - Every localStorage key is in `src/rebrand.test.ts`; that storage survives restarts and updates.
-- **Migrations:** a new one takes the next number in `crates/gizai-core/migrations` and raises `SCHEMA_VERSION` in `crates/gizai-core/src/db.rs`; about 20 core tests pin it or the `gizai-before-vNN` names.
+- **Migrations:** a new one takes the next number in `crates/gizai-core/migrations` and raises `SCHEMA_VERSION` in `crates/gizai-core/src/db.rs`; about 20 core tests pin it or the `hersir-before-vNN` names.
 - **Agent instructions:** saved ones don't follow the seed. A changed instruction line needs a step at start that replaces the old text, word for word, with the new.
 - **Release build:** always use `npm run tauri build -- --no-bundle`. A plain `cargo build --release -p gizai` can produce a binary that loads the dev URL.
 - **Linux, macOS and Windows:** Hersir builds and runs on all three, and CI (`.github/workflows/ci.yml`) builds and tests each pull request on each. `docs/PLATFORMS.md` lists what differs.

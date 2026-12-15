@@ -222,15 +222,19 @@ fn a_gemini_runs_own_system_settings_are_yours_with_ignore_local_env_on() {
   "proxy": "http://proxy.example//a/*b*/"
 }"#).unwrap();
     let v = parse(cli::gemini_settings(&at(&file)).unwrap());
+    // HT-88: and Gemini reads AGENTS.md besides its GEMINI.md
     assert_eq!(v, serde_json::json!({"general": {"vimMode": true}, "advanced": {"excludedEnvVars": ["DEBUG"], "ignoreLocalEnv": true},
-                                     "proxy": "http://proxy.example//a/*b*/"}), "comments go, strings stay whole");
+                                     "proxy": "http://proxy.example//a/*b*/", "context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}),
+               "comments go, strings stay whole");
 
-    // none: just the one setting
+    // none: just the one setting, and (HT-88) the two context files
     let none = tmp.path().join("missing.json");
-    assert_eq!(parse(cli::gemini_settings(&at(&none)).unwrap()), serde_json::json!({"advanced": {"ignoreLocalEnv": true}}));
+    assert_eq!(parse(cli::gemini_settings(&at(&none)).unwrap()),
+               serde_json::json!({"advanced": {"ignoreLocalEnv": true}, "context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}));
     // an `advanced` that isn't an object is replaced
     std::fs::write(&file, r#"{"advanced": 5, "ui": {"theme": "x"}}"#).unwrap();
-    assert_eq!(parse(cli::gemini_settings(&at(&file)).unwrap()), serde_json::json!({"advanced": {"ignoreLocalEnv": true}, "ui": {"theme": "x"}}));
+    assert_eq!(parse(cli::gemini_settings(&at(&file)).unwrap()),
+               serde_json::json!({"advanced": {"ignoreLocalEnv": true}, "ui": {"theme": "x"}, "context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}));
 
     // settings Gemini would refuse: the run doesn't start, with why
     std::fs::write(&file, "{ not json").unwrap();
@@ -240,6 +244,46 @@ fn a_gemini_runs_own_system_settings_are_yours_with_ignore_local_env_on() {
     assert!(cli::gemini_settings(&at(&file)).unwrap_err().contains("aren't a JSON object"));
     let e = cli::gemini_settings(&at(tmp.path())).unwrap_err();
     assert!(e.starts_with("Hersir can't read Gemini's system settings"), "a folder by that name: {e}");
+}
+
+/// HT-88: a Gemini run's own system settings name AGENTS.md and GEMINI.md as its context files, then the names your system
+/// settings had there (one name or a list), each once; the rest of your `context` stays, and `advanced.ignoreLocalEnv` stays on.
+#[test]
+fn a_gemini_runs_settings_name_agents_md_and_gemini_md_and_keep_your_own_context_file_names_without_doubles() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("settings.json");
+    let at = |p: &std::path::Path| vec![("GEMINI_CLI_SYSTEM_SETTINGS_PATH".to_string(), p.display().to_string())];
+    let settings = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        serde_json::from_str::<serde_json::Value>(&cli::gemini_settings(&at(&file)).unwrap()).unwrap()
+    };
+    let names = |v: &serde_json::Value| v["context"]["fileName"].clone();
+
+    // one name of yours: after the two
+    let v = settings(r#"{"context": {"fileName": "CONTEXT.md"}}"#);
+    assert_eq!(names(&v), serde_json::json!(["AGENTS.md", "GEMINI.md", "CONTEXT.md"]));
+    assert_eq!(v["advanced"]["ignoreLocalEnv"], serde_json::json!(true));
+
+    // a list of yours, in its order, without doubles of the two or of each other, and no blank names
+    let v = settings(r#"// yours
+{"context": {"fileName": ["GEMINI.md", "TEAM.md", "AGENTS.md", "TEAM.md", "", "docs/RULES.md"], "includeDirectories": ["../shared"],
+             "loadMemoryFromIncludeDirectories": true},
+ "advanced": {"ignoreLocalEnv": false}}"#);
+    assert_eq!(v, serde_json::json!({
+        "context": {"fileName": ["AGENTS.md", "GEMINI.md", "TEAM.md", "docs/RULES.md"], "includeDirectories": ["../shared"],
+                    "loadMemoryFromIncludeDirectories": true},
+        "advanced": {"ignoreLocalEnv": true}}), "the rest of your context stays");
+
+    // already the two: once each
+    assert_eq!(names(&settings(r#"{"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}"#)), serde_json::json!(["AGENTS.md", "GEMINI.md"]));
+    // a context without names, or with names that aren't text: the two
+    assert_eq!(settings(r#"{"context": {"discoveryMaxDirs": 50}}"#)["context"],
+               serde_json::json!({"discoveryMaxDirs": 50, "fileName": ["AGENTS.md", "GEMINI.md"]}));
+    assert_eq!(names(&settings(r#"{"context": {"fileName": 7}}"#)), serde_json::json!(["AGENTS.md", "GEMINI.md"]));
+    assert_eq!(names(&settings(r#"{"context": {"fileName": [1, "MINE.md", null]}}"#)), serde_json::json!(["AGENTS.md", "GEMINI.md", "MINE.md"]));
+    // a `context` that isn't an object is replaced
+    assert_eq!(settings(r#"{"context": "AGENTS.md", "ui": {"theme": "x"}}"#),
+               serde_json::json!({"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}, "ui": {"theme": "x"}, "advanced": {"ignoreLocalEnv": true}}));
 }
 
 #[test]
