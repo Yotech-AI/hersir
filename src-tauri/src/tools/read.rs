@@ -408,15 +408,9 @@ pub(crate) fn get_agent(cx: &Cx, a: &Args) -> Result<Value, String> {
     v["fetch_domains"] = json!(c.fetch_domains);
     v["builtin_tools_on"] = json!(c.builtin);
     v["slash_commands"] = json!(c.slash_commands);
-    // Memory: the folder its notes are in (GA-96): its own, or the one it shared with another agent before HT-49, which stays.
-    // HT-49: no Use memory and no Shares memory with any more: Settings → Runs decides memory for every agent.
-    let owner = m.shares_memory_with.as_ref()
-        .map(|id| team::agent(cx.db(), id).map(|x| x.name).unwrap_or_else(|_| id.clone()));
-    v["memory_folder"] = json!(if m.is_lead || m.chat_enabled {
-        format!("{}/", gizai_core::memory::LEAD)
-    } else {
-        format!("{}/{}/", gizai_core::memory::AGENTS, gizai_core::memory::folder_name(owner.as_deref().unwrap_or(&m.name)))
-    });
+    // Memory: the folder its notes are in. HT-90: Memory is the Chief's, so only the Chief has one, Chief/; another agent has none
+    // (null), and what it kept before is in Chief/Archive/Agents/. HT-49: no Use memory and no Shares memory with any more.
+    v["memory_folder"] = if m.is_lead || m.chat_enabled { json!(format!("{}/", gizai_core::memory::LEAD)) } else { Value::Null };
     v["instructions_md"] = json!(m.instructions_md);
     let recent: Vec<Value> = runs::list_for_agent(cx.db(), &m.actor_id, 10).map_err(err)?.into_iter().map(|r| json!({
         "status": r.status, "outcome": r.outcome, "trigger": r.trigger, "at": ymd(r.created_at), "cost_usd": usd(r.cost_usd_micros), "error": r.error,
