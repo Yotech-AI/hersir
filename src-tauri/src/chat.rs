@@ -1197,7 +1197,7 @@ async fn answer_coordinator(st: &AppState, main: Option<String>, own: &str, item
 
 /// Copies the files of a message into Gizai's file store, off the async threads. Fails on the first that can't be
 /// added (gone, a folder, larger than 1 GB), naming it.
-async fn store_files(st: &AppState, paths: Vec<String>) -> Result<Vec<Blob>, String> {
+pub(crate) async fn store_files(st: &AppState, paths: Vec<String>) -> Result<Vec<Blob>, String> {
     if paths.is_empty() {
         return Ok(vec![]);
     }

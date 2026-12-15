@@ -445,6 +445,45 @@ pub fn set_coordinators(db: &Db, actor: &str, line: RunsOn) -> Result<RunsOn> {
     })
 }
 
+/// HT-71: the pill under a Coordinator's text box. In one write, as `actor`: the Coordinator of `project_id` gets `line` as
+/// its own line (its Runs on, Model and Effort, off Default), or with None goes on Default (the coordinators line); its
+/// conversation's own Runs on is cleared. Refuses, changing nothing, as `set_chief` does (a CLI not in Settings → Coding
+/// CLIs or not Claude Code, an effort its CLI doesn't take), and a project without a Coordinator. Returns its line now.
+pub fn set_coordinator(db: &Db, actor: &str, project_id: &str, line: Option<RunsOn>) -> Result<RunsOn> {
+    db.write(Some(actor), |w| {
+        let c = w.conn();
+        let key: String = c.query_row("SELECT key FROM projects WHERE id=?1 AND deleted_at IS NULL", [project_id], |r| r.get(0))
+            .optional()?.ok_or_else(|| Error::NotFound(format!("project {project_id}")))?;
+        let m = crate::coordinator::member_in(c, project_id)?
+            .ok_or_else(|| Error::NotFound(format!("{key} has no Coordinator")))?;
+        let now = ids::now_ms();
+        let saved = match line {
+            Some(l) => {
+                let l = clean_in(c, l, &format!("{key} Coordinator"), true)?;
+                w.conn().execute("UPDATE agent_configs SET adapter=?2, model=?3, effort=?4, runs_on_default=0, updated_at=?5, version=version+1 WHERE actor_id=?1",
+                                 rusqlite::params![m.actor_id, l.cli, l.model, l.effort, now])?;
+                w.update("agent_configs", &m.actor_id, serde_json::json!({"adapter": l.cli, "model": l.model, "effort": l.effort, "runs_on_default": false}))?;
+                l
+            }
+            None => {
+                w.conn().execute("UPDATE agent_configs SET runs_on_default=1, updated_at=?2, version=version+1 WHERE actor_id=?1",
+                                 rusqlite::params![m.actor_id, now])?;
+                w.update("agent_configs", &m.actor_id, serde_json::json!({"runs_on_default": true}))?;
+                defaults_in(w.conn())?.coordinators
+            }
+        };
+        let threads: Vec<String> = {
+            let mut st = w.conn().prepare("SELECT id FROM chat_threads WHERE coordinator_of=?1 AND cli IS NOT NULL")?;
+            st.query_map([project_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for id in threads {
+            w.conn().execute("UPDATE chat_threads SET cli=NULL WHERE id=?1", [&id])?;
+            w.update("chat_threads", &id, serde_json::json!({"cli": null}))?;
+        }
+        Ok(saved)
+    })
+}
+
 /// HT-65: the pill under the chat's text box. In one write, as `actor`: the chief line becomes `line`, the Chief goes on
 /// Default, and the main chat's own Runs on is cleared, so the Chief's next answer runs on `line`. Refuses, changing
 /// nothing, a CLI that isn't in Settings → Coding CLIs, one that can't run the chat (`clis::chat_problem`'s words) and an
