@@ -333,9 +333,9 @@ nor writes its memory folder, whatever its settings say. Codex and Gemini keep n
 
 ## The Memory page
 
-The sidebar's **Memory** section, under Agents, opens it: the Chief first (by its name; it opens every note: its own,
-the shared folders and every agent's folder), then each other agent (only its own folder; an agent in a group the
-group's folder, titled like "Shares Backend Agent's folder"), each with how many notes it opens. With no Chief yet it
+**Memory**, in the sidebar's foot below Usage, opens it on every note (HT-67). The top bar's **Folder** picks which
+notes it shows: All notes (the Chief's view: its own, the shared folders and every agent's folder), Shared, then each
+other agent (only its own folder; an agent in a group the group's folder, titled like "Shares Backend Agent's folder"). With no Chief yet it
 shows **Shared notes** and *Set up the Chief*. Routes: `#/memory` (every note), `#/memory/shared`,
 `#/memory/agent/<agent id>` (every agent in a group opens the group's folder), each with a note's id after it to open
 that note.

@@ -231,7 +231,7 @@ Connect is the way to set it up: there is no Desktop Extension (`.mcpb`) for Her
 
 ## Updates
 
-Hersir asks GitHub for the latest release 20 seconds after it starts, then every six hours. When a newer one is out and signed, **Update to X.Y.Z** shows above Company in the sidebar. Click it and Hersir:
+Hersir asks GitHub for the latest release 20 seconds after it starts, then every six hours. When a newer one is out and signed, **Update to X.Y.Z** shows in the sidebar's foot, above Usage. Click it and Hersir:
 
 1. gets the release's source and checks its signature against Hersir's own release keys, which are built into Hersir: a release that isn't signed, or whose signature doesn't check, is never installed;
 2. downloads the release's ready-made build for your system in the background, while you keep working, and checks it against the release's signed checksums. On a system without one (an Intel Mac, Linux on arm64), or when the download or its checksum fails, it builds the new version from source with your system's install script instead, and Settings → Updates says why;
