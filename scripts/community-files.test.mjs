@@ -377,6 +377,57 @@ describe("the community files", () => {
   });
 });
 
+// HT-87: the rules for working in this repository are in AGENTS.md, which every coding CLI reads (Codex by itself, Claude
+// Code through CLAUDE.md's import), so there is one copy. It stays within 10,000 characters as `wc -m` counts them and
+// ends with the section every project's AGENTS.md gets. Read with LF line ends: a checkout on Windows can have CRLF.
+describe("AGENTS.md has the rules for working in this repository, and CLAUDE.md imports it (HT-87)", () => {
+  const text = (path) => read(path).replaceAll("\r\n", "\n");
+  const agents = text("AGENTS.md");
+  const KEEPING = [
+    "## Keeping this file",
+    "",
+    "- For every coding agent and person: how to set up, run, test and build; the layout; conventions; gotchas; what never to do.",
+    "- Not here: history, decisions and their reasons (Docs → Decisions), long how-tos (docs/), anything about one card, secrets.",
+    "- At most 10,000 characters of this project's own text. Add a line in its section in the pull request that needs it; make room by cutting what is no longer true.",
+    "",
+  ].join("\n");
+
+  it("CLAUDE.md is the short file that imports AGENTS.md, and both are in git", () => {
+    expect(git("ls-files", "--error-unmatch", "AGENTS.md", "CLAUDE.md").status).toBe(0);
+    expect(text("CLAUDE.md")).toBe(
+      "# Hersir\n\nClaude Code reads this file; the rules for every coding agent are in AGENTS.md, imported here so there is one copy.\n\n@AGENTS.md\n",
+    );
+  });
+
+  it("AGENTS.md is at most 10,000 characters", () => {
+    expect([...agents].length).toBeLessThanOrEqual(10000);
+  });
+
+  it("AGENTS.md ends with the Keeping this file section, word for word, and has it once", () => {
+    expect(agents.endsWith(`\n${KEEPING}`)).toBe(true);
+    expect(agents.split("\n## Keeping this file\n")).toHaveLength(2);
+  });
+
+  it("AGENTS.md has CLAUDE.md's sections: Start here, Never, Working rules, and GUI and browser tests", () => {
+    const headings = withoutCode(agents).split("\n").filter((l) => /^## /.test(l));
+    for (const h of ["## Start here", "## Never", "## Working rules", "## GUI and browser tests"]) expect(headings.some((l) => l.startsWith(h)), h).toBe(true);
+    expect(headings.at(-1)).toBe("## Keeping this file");
+  });
+
+  it("every file and folder of this repository that AGENTS.md names in backticks is there", () => {
+    const named = [...withoutCode(agents).matchAll(/`([^`]+)`/g)].map((m) => m[1])
+      .filter((p) => /^(\.github|crates|design|docs|scripts|src|src-tauri)\/|^[A-Z]+\.md$/.test(p) && !/[*{ ]/.test(p));
+    expect(named.length).toBeGreaterThan(10);
+    expect(named.filter((p) => !existsSync(join(ROOT, p)))).toEqual([]);
+  });
+
+  it("README.md and CONTRIBUTING.md name AGENTS.md as the rules for working in this repository, not CLAUDE.md", () => {
+    expect(text("README.md")).toContain("[AGENTS.md](AGENTS.md) has the rules for working in this repository");
+    expect(text("CONTRIBUTING.md")).toContain("[AGENTS.md](AGENTS.md), the rules for working in this repository");
+    for (const doc of ["README.md", "CONTRIBUTING.md"]) expect(text(doc), doc).not.toContain("(CLAUDE.md)");
+  });
+});
+
 describe("docs/RELEASING.md", () => {
   const releasing = read("docs/RELEASING.md");
   const commands = (cmd) => releasing.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(cmd));
@@ -412,11 +463,11 @@ describe("docs/RELEASING.md", () => {
   });
 });
 
-// The docs that say Hersir (GA-234): the README, CLAUDE.md, NOTICE, the community files and the issue forms, every
-// Markdown file in docs/, and design's READMEs and notes. Not the records of their day, which keep the name they had:
-// the past release notes, the dated plans, and one morning's notes and open items.
+// The docs that say Hersir (GA-234): the README, CLAUDE.md and AGENTS.md (HT-87), NOTICE, the community files and the
+// issue forms, every Markdown file in docs/, and design's READMEs and notes. Not the records of their day, which keep the
+// name they had: the past release notes, the dated plans, and one morning's notes and open items.
 const DATED = /^docs\/superpowers\/plans\/|^docs\/(MORNING-2026-10-07|OPEN-ITEMS|v0\.1-notes|v0\.3-notes)\.md$/;
-const NAMED_DOCS = git("ls-files", "README.md", "CLAUDE.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/ISSUE_TEMPLATE", ".github/pull_request_template.md", "docs/*.md", "design/*.md")
+const NAMED_DOCS = git("ls-files", "README.md", "CLAUDE.md", "AGENTS.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/ISSUE_TEMPLATE", ".github/pull_request_template.md", "docs/*.md", "design/*.md")
   .stdout.split("\n").filter((p) => p && !DATED.test(p));
 // The one line for people who knew the old name, word for word.
 const OLD_NAME = "Hersir was called GizAi until version 0.14.";
@@ -478,7 +529,7 @@ const RENAMED = /\bhersir(-backups|\.db|\.lock)\b|ai\.hersir|\.hersir-tmp/;
 
 describe("one name: Hersir in the docs, and Gizai only in the names the code keeps (GA-234)", () => {
   it("the docs it covers include the README, NOTICE, the community files, every doc in docs/ and design's READMEs, but not the records of their day", () => {
-    for (const doc of ["README.md", "CLAUDE.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
+    for (const doc of ["README.md", "CLAUDE.md", "AGENTS.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
       "docs/install.md", "docs/settings.md", "docs/memory.md", "docs/agent-tools.md", "docs/RELEASING.md", "docs/PLATFORMS.md", "docs/PAID-FEATURES.md", "docs/backup-format.md",
       "docs/team-template-format.md", "docs/HANDOFF-2026-10-07.md", "docs/features/board.md", "docs/research/packaging.md", "docs/superpowers/specs/2026-10-06-gizai-chat-design.md",
       "design/README.md", "design/SOURCES.md", "design/brand/README.md", "design/website/feature-page.md"])
