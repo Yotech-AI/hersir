@@ -400,7 +400,7 @@ fn starts_on_default(input: &AgentInput) -> bool {
 }
 
 /// HT-44: a project's new Coordinator (`coordinator::ensure_in`), on `cli`, inside the write that links it to its project:
-/// made as `add_agent_in` makes an agent (its role puts it on no column), with its own memory folder.
+/// made as `add_agent_in` makes an agent (its role puts it on no column), sharing memory with no agent.
 pub(crate) fn add_coordinator_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput) -> Result<String> {
     let a = clean_agent_on(cli, input, None)?;
     insert_agent(w, actor, team_id, &a, input)

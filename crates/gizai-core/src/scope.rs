@@ -23,6 +23,7 @@ pub const THIS_COMPUTER: &[&str] = &[
     "cli_tools_asked",
     "editor_roots",
     "github_push_over",
+    // HT-90: Claude Code's memory is no longer imported; an older snapshot may still have this.
     "claude_memory_imports",
     // its capacity and state
     "runs_memory_gb",

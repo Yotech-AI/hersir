@@ -1136,17 +1136,18 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         });
     }
 
-    // Memory folders: an agent shares the folder of the agent it names, as long as both are in the template and neither is
-    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent with a folder of its own.
+    // Shares memory with (GA-96): an agent shares with the agent it names, as long as both are in the template and neither is
+    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent that shares with none. HT-90: Memory is the
+    // Chief's, so agents keep no notes and this only sets the column; the notes name no memory folder.
     let lead: Vec<bool> = agents.iter().map(|a| a.input.role_key == "lead" || a.input.chat_enabled == Some(true)).collect();
     let mut shares: Vec<Option<usize>> = vec![None; f.agents.len()];
     for (i, a) in f.agents.iter().enumerate() {
         let Some(target) = a.shares_memory_with.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
         match agent_index(target) {
-            None => notes.push(format!("{target} isn't in this team template: {} gets its own memory folder.", names[i])),
+            None => notes.push(format!("{target} isn't in this team template: {} shares memory with no agent.", names[i])),
             Some(j) if j == i => {}
-            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares no memory folder.", names[i])),
-            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} gets its own memory folder.",
+            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares memory with no agent.", names[i])),
+            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} shares memory with no agent.",
                                                      names[j], names[i])),
             Some(j) => shares[i] = Some(j),
         }
@@ -1157,7 +1158,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
             match shares[j] {
                 None => break,
                 Some(k) if seen.contains(&k) => {
-                    notes.push(format!("{}'s Shares memory with goes round in a circle: it gets its own memory folder.", names[i]));
+                    notes.push(format!("{}'s Shares memory with goes round in a circle: it shares memory with no agent.", names[i]));
                     shares[i] = None;
                 }
                 Some(k) => {
