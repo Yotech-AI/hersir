@@ -817,7 +817,7 @@ pub async fn usage_summary(st: State<'_, AppState>, period: String) -> R<gizai_c
 
 /// A project's Time tracking tab (GA-331, GA-354): per card its runs, agent time, tokens and API cost, and the UTC days for
 /// the charts, for the runs that started from `since` up to (not including) `until`, Unix ms, or for all of them without a
-/// period. An interrupted run counts at most the run time limit (Settings → Agents and runs), read as `get_settings` reads it.
+/// period. An interrupted run counts at most the run time limit (Settings → Runs), read as `get_settings` reads it.
 #[tauri::command]
 pub async fn project_time(st: State<'_, AppState>, id: String, since: Option<i64>, until: Option<i64>) -> R<gizai_core::usage::ProjectTime> {
     off(&st, move |st| {

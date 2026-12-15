@@ -1,6 +1,6 @@
 // Screenshots (GA-185, from GA-181's design and GA-182's backend): the defaults, ranges and messages of the screenshot
 // and preview settings, for the project form → Preview, the agent form's Take screenshots of what it built, Settings →
-// Agents and runs → Screenshots and the card's Properties. The messages are the backend's (check_project,
+// Runs → Screenshots and the card's Properties. The messages are the backend's (check_project,
 // check_start_secs and check_limits in crates/gizai-core/src/screenshots.rs), so a form refuses a value before saving
 // with the same why the backend would give.
 import type { ProjectInput, ProjectScreenshots, Settings } from "../types";
@@ -92,9 +92,9 @@ export function projectShotsProblem(v: Pick<ProjectInput, "screenshots" | "previ
 /** Why the project form can't save its Preview as it is (the first problem's message), or null. */
 export const checkProjectShots = (v: Pick<ProjectInput, "screenshots" | "previewStartSecs">): string | null => projectShotsProblem(v)?.message ?? null;
 
-/** Settings → Agents and runs → Screenshots, by their names in Settings. */
+/** Settings → Runs → Screenshots, by their names in Settings. */
 export type LimitKey = "screenshotsPerRun" | "screenshotMaxMb" | "screenshotsKeepSets" | "screenshotsKeepDays" | "previewPortFrom" | "previewPortTo";
-/** Each value of Settings → Agents and runs → Screenshots in the section's order: its default and range, and how a
+/** Each value of Settings → Runs → Screenshots in the section's order: its default and range, and how a
  *  message names it (its name, and the unit after the highest number), as the backend's `Setting`s do. */
 export const LIMITS: Record<LimitKey, Range & { default: number; name: string; unit: string }> = {
   screenshotsPerRun: { default: 12, low: 1, high: 30, name: "Screenshots per run", unit: "" },
@@ -115,7 +115,7 @@ export const portBlocks = (from: number, to: number) => (to < from ? 0 : Math.fl
 /** Which value Save settings refuses, and why. */
 export type LimitsProblem = { key: LimitKey; message: string };
 
-/** The first value of Settings → Agents and runs → Screenshots outside its range, then whether the preview ports go up
+/** The first value of Settings → Runs → Screenshots outside its range, then whether the preview ports go up
  *  and hold ten ports for each run at once (Runs at once, Settings → Runs), or null. A value the backend didn't send
  *  isn't checked: saving keeps what it has. */
 export function limitsProblem(s: Partial<Pick<Settings, LimitKey | "maxConcurrentRuns">>): LimitsProblem | null {
@@ -140,7 +140,7 @@ export function limitsProblem(s: Partial<Pick<Settings, LimitKey | "maxConcurren
   return null;
 }
 
-/** Why Save settings can't save Settings → Agents and runs → Screenshots as they are (the first problem's message), or null. */
+/** Why Save settings can't save Settings → Runs → Screenshots as they are (the first problem's message), or null. */
 export const checkLimits = (s: Partial<Pick<Settings, LimitKey | "maxConcurrentRuns">>): string | null => limitsProblem(s)?.message ?? null;
 
 /** Take screenshots of what it built, for an agent that never set it: on for the frontend, design and qa roles, off for

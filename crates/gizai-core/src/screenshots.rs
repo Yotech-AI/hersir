@@ -1,7 +1,7 @@
 //! Screenshots (GA-182, from GA-173's research: `docs/research/screenshots.md`). An agent that builds something with a
 //! screen saves screenshots of it in its run's `.gizai-tmp/screenshots/`; at the run's end Gizai checks them
 //! (`gizai_agents::screenshots::collect`) and keeps them on the card, each with the run's id (`files::insert_evidence`).
-//! Here: the settings (the project's, the card's and Settings → Agents and runs → Screenshots) with their defaults and
+//! Here: the settings (the project's, the card's and Settings → Runs → Screenshots) with their defaults and
 //! ranges, a card's sets for its Screenshots tab (contract CS), and the clearing of old ones in housekeeping (`prune`,
 //! then `sweep_blobs`).
 use std::collections::HashSet;
@@ -16,7 +16,7 @@ use crate::db::Db;
 use crate::model::{FileRow, Project, Task};
 use crate::{Error, Result, files, settings};
 
-/// One value of Settings → Agents and runs → Screenshots: its settings key, default and range, and how messages name it.
+/// One value of Settings → Runs → Screenshots: its settings key, default and range, and how messages name it.
 #[derive(Debug, Clone)]
 pub struct Setting {
     pub key: &'static str,
@@ -39,7 +39,7 @@ pub const PORT_TO: Setting = Setting { key: "preview_port_to", default: 47999, r
 /// A run's preview gets a block of this many ports: its own and the nine after it (for a second server, an API or Vite).
 pub const PORTS_PER_RUN: u32 = 10;
 
-/// Settings → Agents and runs → Screenshots, as saved; each value its default until it is set.
+/// Settings → Runs → Screenshots, as saved; each value its default until it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Screenshots per run: Gizai keeps the first ones by file name.
@@ -69,7 +69,7 @@ impl Limits {
     }
 }
 
-/// The values saved in Settings → Agents and runs → Screenshots; a value missing or outside its range is its default.
+/// The values saved in Settings → Runs → Screenshots; a value missing or outside its range is its default.
 pub fn limits(db: &Db) -> Limits {
     let get = |s: &Setting| settings::get::<u32>(db, s.key).ok().flatten().filter(|v| s.range.contains(v)).unwrap_or(s.default);
     let (port_from, port_to) = (get(&PORT_FROM), get(&PORT_TO));
@@ -102,7 +102,7 @@ once (Settings → Runs) is {runs_at_once}.", l.port_from, l.port_to, if room ==
     Ok(())
 }
 
-/// Saves Settings → Agents and runs → Screenshots, checked as `check_limits` does.
+/// Saves Settings → Runs → Screenshots, checked as `check_limits` does.
 pub fn save_limits(db: &Db, l: &Limits, runs_at_once: u32) -> Result<()> {
     check_limits(l, runs_at_once).map_err(Error::Invalid)?;
     db.write(None, |w| {

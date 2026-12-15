@@ -25,7 +25,8 @@ export const PROJECT_PAGES = ["tasks", "board"] as const;
 const scoped = (page: Page) => (PROJECT_PAGES as readonly string[]).includes(page);
 // Settings' tabs (GA-42): #/settings/<tab> opens one; #/settings, or a tab it doesn't know, opens General. Hersir Cloud
 // (GA-360) is #/settings/cloud. HT-20: no MCP servers tab, so #/settings/mcp opens General, with Claude Desktop.
-export const SETTINGS_TABS = ["general", "appearance", "notifications", "agents", "github", "cloud"] as const;
+// HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs; #/settings/agents, its old address, opens Runs.
+export const SETTINGS_TABS = ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 // Usage's tabs (GA-389): #/usage/<tab>; #/usage, or a tab it doesn't know, opens Subscription.
 export const USAGE_TABS = ["subscription", "total", "agents", "projects"] as const;

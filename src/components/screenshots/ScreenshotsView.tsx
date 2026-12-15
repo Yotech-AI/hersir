@@ -98,7 +98,7 @@ function EmptyTab({ task, project, agent, onShowProps }: { task: Task; project: 
       ? null
       : reason.kind === "card-off"
         ? <button type="button" className="btn" onClick={onShowProps}><PanelRight className="icon" />Show properties</button>
-        : <a className="link accent" href={href({ page: "settings", id: "agents" })} onClick={() => reveal("settings-screenshots")}>Screenshot settings</a>;
+        : <a className="link accent" href={href({ page: "settings", id: "runs" })} onClick={() => reveal("settings-screenshots")}>Screenshot settings</a>;
   return (
     <div className="empty shot-empty" data-reason={reason.kind}>
       <Images className="icon" aria-hidden />

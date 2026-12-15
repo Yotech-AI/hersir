@@ -1,16 +1,21 @@
 // The Settings window's sidebar (GA-389): a group per page, its icon the one the sidebar's Company section had, with the
 // page's tabs as its items, word for word and in this order. A group's row opens its first item; Users has no items, so its
 // row opens it. Team comes between Usage and Users (GA-390).
-import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Settings, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Play, Settings, SlidersHorizontal, SquareTerminal, Users, type LucideIcon } from "lucide-react";
 import { SETTINGS_TABS, USAGE_TABS, type Route, type SettingsTab, type UsageTab } from "../router";
 import type { TabDef } from "../components/Tabs";
 
-/** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. */
+/** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. HT-32: Agents and runs is split into
+ *  Coding CLIs (the accounts, HT-15), Defaults (HT-22) and Runs (the limits, Pause all agents, Ask the Chief first, screenshots). */
 export const SETTINGS_ITEMS: readonly TabDef<SettingsTab>[] = [
   ["general", SlidersHorizontal, "General"], ["appearance", Palette, "Appearance"], ["notifications", Bell, "Notifications"],
-  ["agents", Bot, "Agents and runs"], ["github", GitPullRequest, "GitHub and Bitbucket"],
-  ["cloud", Cloud, "Hersir Cloud"],
+  ["clis", SquareTerminal, "Coding CLIs"], ["defaults", Bot, "Defaults"], ["runs", Play, "Runs"],
+  ["github", GitPullRequest, "GitHub and Bitbucket"], ["cloud", Cloud, "Hersir Cloud"],
 ];
+
+/** Addresses of tabs that are gone, and the tab each opens now: Agents and runs' (#/settings/agents) opens Runs, where Pause
+ *  all agents and the screenshot settings are (HT-32). */
+const OLD_TABS: ReadonlyMap<string, SettingsTab> = new Map([["agents", "runs"]]);
 
 /** Usage's tabs (GA-33, GA-62), in the address as #/usage/<tab>; Subscription opens first. */
 export const USAGE_ITEMS: readonly TabDef<UsageTab>[] = [
@@ -26,7 +31,7 @@ export const WINDOW_GROUPS: readonly WindowGroup[] = [
   { page: "settings", icon: Settings, label: "Settings", items: SETTINGS_ITEMS },
 ];
 
-export const settingsTab = (tab?: string): SettingsTab => SETTINGS_TABS.find((t) => t === tab) ?? "general";
+export const settingsTab = (tab?: string): SettingsTab => SETTINGS_TABS.find((t) => t === tab) ?? OLD_TABS.get(tab ?? "") ?? "general";
 export const usageTab = (tab?: string): UsageTab => USAGE_TABS.find((t) => t === tab) ?? "subscription";
 
 /** The window's open item for an address of it: its page, and its tab (none on Users). */
