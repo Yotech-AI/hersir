@@ -2,25 +2,30 @@
 // ("C Opus 5.5 · High") and a caret. It opens a popover upward over the chat: a rail of the coding CLIs on the left (one
 // that can't run the chat disabled, its title says why), the picked CLI's models in the middle (a search, the first four,
 // then Show more) and Reasoning on the right (the efforts that CLI takes for the model), the current ones ticked. A pick
-// saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside closes. HT-59 puts the same pill under
-// the Coordinators' box (`who` "Coordinators", `value` null when theirs differ: "mixed").
+// saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside closes. HT-59 puts the same pill beside
+// it for the Coordinators (`who` "Coordinators", before the line: "Coordinators · C Opus 5.5 · Max"; `value` null when
+// theirs differ: "Coordinators · mixed", and its title says how many run on which, from `counts`).
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
 import { useModels } from "../../lib/modelList";
 import {
-  cliOf, defaultEffort, effortsFor, FIRST_MODELS, isModel, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
+  cliOf, countsTitle, defaultEffort, effortsFor, FIRST_MODELS, isModel, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
   railTitle, startsFolded,
 } from "../../lib/runsOnPill";
 import { cliLetter, effortLabel } from "../../lib/statusBar";
 import type { ChatCli, ModelOption, RunsOn } from "../../types";
 
-type Props = { who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void> };
+type Props = {
+  who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>;
+  /** HT-59: how many run on each line, for the title while `value` is null ("mixed"). */
+  counts?: { line: RunsOn; n: number }[];
+};
 
 /** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
 const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
 
-export function RunsOnPill({ who, value, clis, onPick }: Props) {
+export function RunsOnPill({ who, value, clis, onPick, counts }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
@@ -40,6 +45,7 @@ export function RunsOnPill({ who, value, clis, onPick }: Props) {
   }, [open]);
   const cli = cliOf(cliId, clis);
   const text = line ? pillText(line, models) : "mixed";
+  const title = !line && counts && counts.length > 1 ? countsTitle(counts, models, clis) : pillTitle(who);
   const close = () => { setOpen(false); button.current?.focus(); };
   const pick = async (r: RunsOn) => {
     setPicked(r);
@@ -51,12 +57,12 @@ export function RunsOnPill({ who, value, clis, onPick }: Props) {
     }
   };
   return (
-    <div className="runs-on-pill" ref={wrap}>
-      <button ref={button} type="button" className={`btn ghost runs-on-pill-btn${open ? " on" : ""}`} title={pillTitle(who)}
+    <div className="runs-on-pill" data-who={who || "chief"} ref={wrap}>
+      <button ref={button} type="button" className={`btn ghost runs-on-pill-btn${open ? " on" : ""}`} title={title}
         aria-haspopup="dialog" aria-expanded={open} aria-label={`${who ? `${who}: ` : ""}${line ? `${cli?.name ?? KIND_LABEL[kind]}, ${text}` : text}`}
         onClick={() => setOpen((o) => !o)}>
+        {who && <span className="runs-on-pill-who">{who} ·</span>}
         {line && <span className="sb-cli" aria-hidden>{cliLetter(kind, cli?.name)}</span>}
-        {who && <span className="runs-on-pill-who">{who}</span>}
         <span className="runs-on-pill-text">{text}</span>
         <ChevronDown className="icon sm" aria-hidden />
       </button>

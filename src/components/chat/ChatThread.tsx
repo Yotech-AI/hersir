@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChiefRunsOn, stopChat, threadRunsOn } from "../../api";
+import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { go, href } from "../../router";
 import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
@@ -46,6 +46,7 @@ import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { clearTyped, peekTyped } from "../../lib/askChief";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
+import { isWebApp } from "../../lib/webApp";
 import { PhoneAttach } from "../phone/PhoneAttach";
 import mark from "../../assets/hersir-mark.svg?raw";
 
@@ -55,16 +56,17 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The box: files added at the top, the text, and under it a row with + on the left and `picker` (HT-65: the pill with the
+/** The box: files added at the top, the text, and under it a row with + on the left, `coordinators` (HT-59: the
+ *  Coordinators' pill, beside the Chief's) and `picker` (HT-65: the pill with the
  *  Chief's model and effort), then Send (Stop, and Queue once there is text, while the Team Lead answers) on the right. Under
  *  the box only the @ hint. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
-function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
+function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker, coordinators }: {
   box: React.Ref<ComposerText>; files: string[]; onAddFiles: (paths: string[]) => void | Promise<string[]>; onRemoveFile: (path: string) => void;
   onNote: (note: string) => void;
   onSend: (text?: string) => void; onStop: () => void; working: boolean; disabled: boolean; busy: boolean; pending: ChatButtons;
-  editor: React.MutableRefObject<EditorHandle | null>; picker: ReactNode;
+  editor: React.MutableRefObject<EditorHandle | null>; picker: ReactNode; coordinators?: ReactNode;
 }) {
   // HT-14: Ask the Chief for a card (lib/askChief.ts) opens the chat with `@<project> ` typed, the cursor after it
   const [asked] = useState(peekTyped);
@@ -154,6 +156,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
               </>
             )}
           </Popover>
+          {coordinators}
           {picker}
           {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title="Stop the answer">Stop</BusyButton>}
@@ -343,6 +346,15 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const pickLine = async (r: RunsOn) => {
     await setChiefRunsOn(r);
     if (threadId) threadLine.setData(r);
+  };
+  // HT-59: beside it, what the Coordinators' next turns run on ("mixed" when they differ), on this computer only (not in
+  // the phone app) and once there is a Coordinator. A pick puts every Coordinator on that line from its next turn.
+  const web = isWebApp();
+  const coordLine = useData(() => (web ? Promise.resolve(null) : coordinatorsRunsOn()), [web], { counts: false });
+  const coordCount = (coordLine.data?.counts ?? []).reduce((n, c) => n + c.n, 0);
+  const pickCoordinators = async (r: RunsOn) => {
+    await setCoordinatorsRunsOn(r);
+    coordLine.setData({ line: r, counts: [{ line: r, n: coordCount }] });
   };
 
   // A folder or a file over 1 GB is refused with why; the other files of the same pick or drop are added: their paths
@@ -707,7 +719,10 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
               onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
-              picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />} />
+              picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />}
+              coordinators={!web && coordCount > 0 && coordLine.data
+                ? <RunsOnPill who="Coordinators" value={coordLine.data.line} counts={coordLine.data.counts} clis={clis ?? []} onPick={pickCoordinators} />
+                : null} />
           </div>
         </div>
       )}

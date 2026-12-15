@@ -914,6 +914,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .runs-on-pill-btn .runs-on-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
 .runs-on-pill-btn > .sb-cli { flex: none; }
+/* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first */
+.runs-on-pill-btn > .runs-on-pill-who { flex: none; white-space: nowrap; }
 /* Its popover opens upward over the chat, on the pill's right edge: the CLIs on a rail on the left, the models in the
    middle, Reasoning on the right. */
 .pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
