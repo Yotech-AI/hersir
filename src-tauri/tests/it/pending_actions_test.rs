@@ -1301,3 +1301,143 @@ fn update_checkout_takes_stash_in_the_cards_words() {
     let docs = include_str!("../../../docs/agent-tools.md");
     assert!(docs.contains("- `update_checkout`: the project, the folder, and whether it stashes first;"), "docs/agent-tools.md");
 }
+
+// ---- HT-111: a batch's calls, kept for your Approve ----
+
+/// HT-111 QA: runs git in `dir`; fails the test when it fails.
+fn batch_git(dir: &Path, args: &[&str]) -> String {
+    let o = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
+    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8(o.stdout).unwrap().trim().to_string()
+}
+
+/// HT-111 QA: KADE linked to https://github.com/acme/shop, with "GitHub" a local bare repository (its local clone sends
+/// github.com/acme/ there and allows no transport but local files). Returns the bare repository.
+fn link_kade_to_github(t: &T) -> PathBuf {
+    let tmp = t.dir.path().canonicalize().unwrap();
+    let src = tmp.join("src");
+    std::fs::create_dir(&src).unwrap();
+    batch_git(&src, &["init", "-q", "-b", "main"]);
+    batch_git(&src, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    let bare = tmp.join("github/acme/shop");
+    batch_git(&tmp, &["clone", "-q", "--bare", src.to_str().unwrap(), bare.to_str().unwrap()]);
+    let local = tmp.join("local");
+    let rewrite = format!("url.{}/.insteadOf=https://github.com/acme/", tmp.join("github/acme").display());
+    batch_git(&tmp, &["clone", "-q", "-c", &rewrite, "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
+                      "-c", "user.email=t@t", "-c", "user.name=t", "https://github.com/acme/shop", local.to_str().unwrap()]);
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    projects::update(&t.st.db, &t.st.you_id, &p.id, ProjectInput { name: p.name.clone(), key: p.key.clone(),
+        repo_path: Some(local.display().to_string()), repo_url: Some("https://github.com/acme/shop".into()),
+        default_branch: Some("main".into()), dev_docs: Some(true), ..Default::default() }).unwrap();
+    bare
+}
+
+/// HT-111 QA: a new card of KADE named `title`, in KADE-1's column; returns its identifier.
+fn kade_card(t: &T, title: &str) -> String {
+    let p = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    let id = gizai_core::tasks::create(&t.st.db, &t.st.you_id, TaskInput { project_id: p.id, title: title.into(), ..Default::default() }).unwrap();
+    gizai_core::tasks::get(&t.st.db, &id).unwrap().identifier
+}
+
+/// HT-111 QA (the fix round's list, items 2 and 4): each batch call kept after an outside tool has its own plain line, its
+/// fields and, when approving would fail as things are now, why. Here KADE has no GitHub link and no batch.
+#[tokio::test]
+async fn a_kept_batch_call_says_what_it_does_and_why_approving_would_fail_now() {
+    let t = setup();
+    let coordinator = t.coordinator_marked("Look up the redesign in Otus and batch it");
+    let calls = [
+        ("create_batch", json!({"project": "KADE", "name": "Website", "cards": ["KADE-1"]})),
+        ("add_to_batch", json!({"batch": "Website", "task": "KADE-1"})),
+        ("remove_from_batch", json!({"task": "KADE-1"})),
+        ("create_batch", json!({"project": "KADE", "name": "Site", "cards": ["KADE-1", "KADE-99"]})),
+    ];
+    let mut v = vec![];
+    for (name, args) in &calls {
+        let id = t.keep(&coordinator, name, args.clone()).await;
+        v.push(t.view(&coordinator, &id));
+    }
+    let line = |i: usize| v[i]["preview"]["line"].as_str().unwrap().to_string();
+    let warning = |i: usize| v[i]["preview"]["warning"].as_str().unwrap_or("").to_string();
+    assert_eq!([line(0), line(1), line(2), line(3)],
+               ["Make the batch Website for KADE", "Add KADE-1 to the batch Website", "Take KADE-1 out of its batch", "Make the batch Site for KADE"]);
+    assert_eq!(warning(0), "KADE isn't linked to a GitHub repository with a local folder: Hersir merges each card of a batch into its feature \
+                            branch on GitHub, so approving fails.");
+    assert_eq!(warning(1), "KADE-1's project has no batch Website, so approving fails.");
+    assert_eq!(warning(2), "KADE-1 is in no batch, so approving fails.");
+    assert_eq!(warning(3), "There is no card KADE-99, so approving fails.");
+    let f0 = fields(&v[0]);
+    assert_eq!(f0.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Project", "Name", "Feature branch", "Made from", "Cards, in order"]);
+    assert_eq!((field(&f0, "Project").2.as_str(), field(&f0, "Feature branch").2.as_str(), field(&f0, "Cards, in order").2.as_str()),
+               ("Kade portal (KADE)", "hersir/batch-website", "KADE-1 Export"));
+    assert_eq!((field(&fields(&v[1]), "Card").2.as_str(), field(&fields(&v[1]), "Batch").2.as_str()), ("KADE-1 Export", "Website"));
+    assert_eq!(field(&fields(&v[2]), "Batch").2, "none");
+    assert_eq!(field(&fields(&v[3]), "Cards, in order").2, "KADE-1 Export and KADE-99");
+    // nothing was made
+    assert!(gizai_core::batches::list(&t.st.db, None).unwrap().is_empty());
+}
+
+/// HT-111 QA (the fix round's list, item 4, and the Approved sentences): on a project linked to GitHub, a batch of 3 allowed
+/// cards shows no warning and its branch, main and its cards in order; Approve makes it and pushes the branch. Then a devops
+/// card's add_to_batch warns with its reason, a clean card's shows its place and the card it builds on, and a card taken out
+/// shows the next card's new builds_on; each Approve says in a sentence what it did.
+#[tokio::test]
+async fn on_a_github_project_a_kept_batch_call_shows_its_branch_and_cards_and_approve_says_what_it_did() {
+    let t = setup();
+    let bare = link_kade_to_github(&t);
+    let (k2, k3) = (kade_card(&t, "Footer"), kade_card(&t, "Pricing page"));
+    let coordinator = t.coordinator_marked("Look up the redesign in Otus and batch it");
+    let id = t.keep(&coordinator, "create_batch", json!({"project": "KADE", "name": "Website", "cards": ["KADE-1", k2, k3]})).await;
+    let v = t.view(&coordinator, &id);
+    assert_eq!(v["preview"]["line"], "Make the batch Website for KADE");
+    assert!(v["preview"]["warning"].is_null(), "no warning: {v}");
+    let f = fields(&v);
+    assert_eq!(f.iter().map(|f| (f.0.as_str(), f.2.as_str())).collect::<Vec<_>>(), [
+        ("Project", "Kade portal (KADE)"), ("Name", "Website"), ("Feature branch", "hersir/batch-website"), ("Made from", "main"),
+        ("Cards, in order", &*format!("KADE-1 Export, {k2} Footer and {k3} Pricing page")),
+    ]);
+    let done = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!((done.status.as_str(), done.result_md.as_deref()), ("approved",
+        Some("Approved: make the batch Website for KADE. The batch Website is on hersir/batch-website, and KADE-1 starts from it.")), "{done:?}");
+    assert!(batch_git(&bare, &["branch", "--list", "hersir/batch-website"]).contains("hersir/batch-website"), "the feature branch is on GitHub");
+
+    // a devops card: its reason, and approving would fail
+    let k4 = kade_card(&t, "Deploy script");
+    let label = gizai_core::labels::save(&t.st.db, &t.st.you_id, None, "devops", None).unwrap();
+    let k4_id = t.ok(None, "get_task", json!({"task": k4})).await["task"]["id"].as_str().unwrap().to_string();
+    gizai_core::tasks::set_labels(&t.st.db, &t.st.you_id, &k4_id, vec![label]).unwrap();
+    let id = t.keep(&coordinator, "add_to_batch", json!({"batch": "Website", "task": k4})).await;
+    let v = t.view(&coordinator, &id);
+    assert_eq!(v["preview"]["line"], format!("Add {k4} to the batch Website"));
+    assert_eq!(v["preview"]["warning"], format!("{k4} has the label devops: deploy work never goes in a batch, it keeps its own QA round, so approving fails."));
+    let done = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!(done.status, "failed", "{done:?}");
+    assert!(done.result_md.as_deref().unwrap().contains(&format!("{k4} has the label devops")), "{done:?}");
+
+    // a card that may join: its place and the card it builds on
+    let k5 = kade_card(&t, "Contact page");
+    let id = t.keep(&coordinator, "add_to_batch", json!({"batch": "Website", "task": k5})).await;
+    let v = t.view(&coordinator, &id);
+    assert!(v["preview"]["warning"].is_null(), "{v}");
+    let f = fields(&v);
+    assert_eq!(f.iter().map(|f| (f.0.as_str(), f.2.as_str())).collect::<Vec<_>>(), [
+        ("Card", &*format!("{k5} Contact page")), ("Batch", "Website"), ("Feature branch", "hersir/batch-website"), ("Place", "card 4 of 4"),
+        ("Builds on", &*k3),
+    ]);
+    let done = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!(done.result_md.as_deref(), Some(&*format!("Approved: add {k5} to the batch Website. {k5} is card 4 of the batch Website.")), "{done:?}");
+
+    // the second card taken out: the third then builds on the first
+    let id = t.keep(&coordinator, "remove_from_batch", json!({"task": k2})).await;
+    let v = t.view(&coordinator, &id);
+    assert_eq!(v["preview"]["line"], format!("Take {k2} out of the batch Website"));
+    assert!(v["preview"]["warning"].is_null(), "{v}");
+    let f = fields(&v);
+    let next = field(&f, &format!("{k3} builds on"));
+    assert_eq!((next.1.as_deref(), next.2.as_str()), (Some(&*k2), "KADE-1"));
+    assert_eq!(field(&f, "Afterwards").2, format!("{k2} goes through QA and its own pull request into main, as usual"));
+    let done = pending::approve(&t.st, &id).await.unwrap();
+    assert_eq!(done.result_md.as_deref(), Some(&*format!(
+        "Approved: take {k2} out of the batch Website. {k2} is out of the batch Website: it goes through QA and its own pull request into main.")), "{done:?}");
+    let b = &gizai_core::batches::list(&t.st.db, None).unwrap()[0];
+    assert_eq!(b.cards.iter().map(|c| c.identifier.clone()).collect::<Vec<_>>(), ["KADE-1".to_string(), k3, k5]);
+}
