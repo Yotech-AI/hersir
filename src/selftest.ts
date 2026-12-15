@@ -1465,6 +1465,7 @@ export async function chatArchiveProbe() {
   await sleep(300);
   const sc = q(".chat-scroll"), ar = asked()?.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
   const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1"),
+    // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
     at: ar && sr ? [Math.round(ar.top - sr.top), Math.round(ar.bottom - sr.top), Math.round(sr.height), sc!.scrollTop, sc!.scrollHeight] : null };
   // HT-83: the demo data's GFW-2, in Review, waits for your review too
   const itemOk = inboxGone && atIt && waiting.title === "Waiting for you" && waiting.blocks === 2 && waiting.head === "The Chief asks"
