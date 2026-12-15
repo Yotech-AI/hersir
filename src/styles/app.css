@@ -873,8 +873,12 @@ a.member:hover { border-color: var(--line-2); }
    "needs you". ---- */
 .split.memory { min-height: 0; }
 /* Notes, an island of its own (design/islands-settings: Memory): its header is the scope's name with New note and New
-   folder (.island-head), then the search box 8px in, then the tree or the search results */
+   folder (.island-head), then how full Memory is (HT-91), the search box 8px in, then the tree or the search results */
 .mem-files { display: flex; flex-direction: column; flex: none; width: 260px; min-height: 0; }
+/* HT-91: "3,114 of 10,000 characters" and its bar in the accent colour, flat, the full width of the search box */
+.mem-size { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mem-size-bar { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line); }
+.mem-size-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
 .mem-search { position: relative; display: flex; align-items: center; padding: 0 8px 6px; }
 .mem-search > .icon { position: absolute; left: 18px; color: var(--text-3); pointer-events: none; }
 .mem-search .input { height: calc(30px + var(--ui-box, 0px)); padding-left: 30px; font-size: var(--fs-sm); }
@@ -963,7 +967,10 @@ span.mem-row:hover { background: none; }
 .mem-context { padding: 0 6px 0 26px; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
 .mem-props { display: flex; flex-direction: column; gap: 6px; }
 .mem-prop { display: grid; grid-template-columns: 88px minmax(0, 1fr) 26px; align-items: center; gap: 6px; }
-.mem-prop label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.mem-prop label, .mem-prop-key { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
+/* HT-91: an archived note's properties, read only: each value as text where the field would be */
+.mem-prop.read { grid-template-columns: 88px minmax(0, 1fr); min-height: 28px; }
+.mem-prop.read > .ellipsis { padding: 0 9px; font-size: var(--fs-sm); }
 .mem-prop .input, .mem-prop .select { height: 28px; font-size: var(--fs-sm); padding: 0 8px; }
 .mem-prop.add { margin-top: 4px; }
 .mem-prop.add .input { font-family: inherit; }
@@ -994,8 +1001,6 @@ span.mem-tag { cursor: default; }
 .mem-change-who { color: var(--text-2); white-space: nowrap; }
 .mem-change-who a { color: var(--text-2); }
 .mem-agent { color: var(--text); font-weight: 500; }
-.mem-template { margin-top: 18px; }
-.mem-template pre { margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); font-size: var(--fs-xs); white-space: pre-wrap; }
 .btn.mem-toggle.on { background: var(--selected); color: var(--text); }
 /* pressed in the top bar too, over its "no fill on the background" rule (design/islands-settings: Memory) */
 .main .topbar .btn.mem-toggle.on { background-color: var(--selected); }
