@@ -166,7 +166,7 @@ pub fn forward(st: &AppState, host: &str, cmd: &str, args: &Value) -> Result<Val
             }
             call_logged(st, host, cmd, &args).map(|answer| files::own_check(&answer, &sent, failed))
         }
-        "send_chat" | "add_files" => {
+        "send_chat" | "message_coordinator" | "add_files" => {
             files::only_uploaded(cmd, args)?;
             call_logged(st, host, cmd, args)
         }

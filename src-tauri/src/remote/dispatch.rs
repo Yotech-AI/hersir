@@ -16,7 +16,7 @@
 //! (`run`). Every other command is on `HOST_ONLY`; a test lists every `#[tauri::command]` and fails on one that is on
 //! neither list. The writes a device made are kept for 30 days in `remote_log` (`remote_device_log` lists them).
 //!
-//! GA-374: files. A device names files in `add_files`, `check_files` and `send_chat` by the `remote:` paths of its
+//! GA-374: files. A device names files in `add_files`, `check_files`, `send_chat` and `message_coordinator` (HT-71) by the `remote:` paths of its
 //! uploads (`files`), which the host reads from its uploads folder; `open_file` and `screenshot_bytes` are answered with
 //! the file as a blob (`files::file_out`, sent by `files::reply`). The session's own commands, beyond the window's
 //! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload`, `remote_file` and
@@ -345,7 +345,7 @@ remote_commands! {
     read work_between = commands::work_between [st] (since: i64, until: i64);
     // HT-48: the Coordinators beside the chat: what each does, and your message in its conversation
     read coordinators = commands::coordinators [st] ();
-    write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String) @ Project(project_id);
+    write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>) @ Project(project_id);
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
     write waiting_done = commands::waiting_done [st] (card_id: String, done: String) @ Task(card_id);
     // HT-17 (HT-19): a question whether a tool may run (not for a device with *Board and chat only*, `BOARD_REFUSED`)
@@ -439,6 +439,8 @@ pub const HOST_ONLY: &[&str] = &[
     "set_chief_runs_on",
     // HT-59: the Coordinators' pill beside it
     "set_coordinators_runs_on",
+    // HT-71: a Coordinator's own pill, under its text box
+    "set_coordinator_runs_on",
     "detect_claude", "detect_gh", "check_team_export",
     "save_team_template", "team_templates", "preview_team_template", "import_team_template",
     // Claude Desktop on the host (GA-338)
@@ -499,7 +501,7 @@ pub fn check(st: &AppState, caller: &Caller, cmd: &str, args: &Value) -> Result<
     match cmd {
         "save_project" => project_fields(st, &host, args),
         "save_settings" => settings_fields(st, &host, args),
-        "send_chat" => paths_in(args, "files"),
+        "send_chat" | "message_coordinator" => paths_in(args, "files"),
         "add_files" | "check_files" => paths_in(args, "paths"),
         // it would read the host's own clipboard: a device pastes its own image and uploads it
         "paste_clipboard_image" => no(UPLOAD_FIRST.into(), "refused"),

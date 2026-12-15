@@ -1197,7 +1197,7 @@ async fn answer_coordinator(st: &AppState, main: Option<String>, own: &str, item
 
 /// Copies the files of a message into Gizai's file store, off the async threads. Fails on the first that can't be
 /// added (gone, a folder, larger than 1 GB), naming it.
-async fn store_files(st: &AppState, paths: Vec<String>) -> Result<Vec<Blob>, String> {
+pub(crate) async fn store_files(st: &AppState, paths: Vec<String>) -> Result<Vec<Blob>, String> {
     if paths.is_empty() {
         return Ok(vec![]);
     }
@@ -1342,9 +1342,12 @@ pub fn remove_queued(st: &AppState, id: &str) -> Result<(), String> {
 
 /// Send now on a chat's queue: every queued message goes, together in one turn and in the order written, on the chat's
 /// Runs on as it is now. While the Chief is answering, they go when that answer is done instead (status "queued").
-/// HT-6: refused in an earlier chat, as a message is (`not_earlier`).
+/// HT-6: refused in an earlier chat, as a message is (`not_earlier`). HT-71: a Coordinator's own conversation has the same
+/// queue in its text box, so Send now there goes on its thread too.
 pub async fn send_queue(st: &AppState, thread_id: &str, bin_override: Option<String>) -> Result<tokio::task::JoinHandle<TurnSummary>, String> {
-    not_earlier(st, thread_id)?;
+    if gizai_core::coordinator::thread_project(&st.db, thread_id).map_err(|e| e.to_string())?.is_none() {
+        not_earlier(st, thread_id)?;
+    }
     if crate::runs::is_closing(st) {
         return Err("Hersir is quitting".into());
     }

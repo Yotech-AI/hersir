@@ -62,8 +62,15 @@ pub async fn send_from_main(st: &AppState, project_id: &str, body_md: &str, from
 
 async fn send_marked(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: Option<&serde_json::Value>)
     -> Result<SentToCoordinator, String> {
+    send_with_files(st, project_id, body_md, from_actor, meta, vec![]).await
+}
+
+/// `send_marked` with the files added to the message (paths, as the main chat's send takes them): copied into Hersir's file
+/// store first, so the Coordinator reads them as the Chief reads a message's files. With files the text may be empty.
+async fn send_with_files(st: &AppState, project_id: &str, body_md: &str, from_actor: &str, meta: Option<&serde_json::Value>,
+                         files: Vec<String>) -> Result<SentToCoordinator, String> {
     let text = body_md.trim();
-    if text.is_empty() {
+    if text.is_empty() && files.is_empty() {
         return Err("Write the message first".into());
     }
     if crate::runs::is_closing(st) {
@@ -78,7 +85,8 @@ async fn send_marked(st: &AppState, project_id: &str, body_md: &str, from_actor:
         (st.notify)(Note::RowsChanged("actors"));
     }
     let thread_id = coordinator::thread(&st.db, from_actor, &project.id).map_err(|e| e.to_string())?;
-    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor, &[], meta)
+    let blobs = crate::chat::store_files(st, files).await?;
+    crate::chat::send_to_coordinator(st, &thread_id, text, from_actor, &blobs, meta)
 }
 
 /// What a turn in the Coordinator's thread `thread` of the project `project_id` runs with (`chat::prepare`): the Coordinator
@@ -234,5 +242,11 @@ pub fn states(st: &AppState) -> Result<Vec<CoordinatorState>, String> {
 /// HT-48: your message in the Coordinator's conversation beside the chat: it goes to the Coordinator of `project_id` (`send`,
 /// from you, not marked as from the main chat), so its answer stays in its own thread. Its thread's id.
 pub async fn send_yours(st: &AppState, project_id: &str, text: &str) -> Result<String, String> {
-    Ok(send(st, project_id, text, &st.you_id).await?.thread_id)
+    send_yours_with(st, project_id, text, vec![]).await
+}
+
+/// HT-71: `send_yours` with the files added in the Coordinator's text box (paths, checked as the main chat's are,
+/// `check_files`): they go to the Coordinator with the message. With files the text may be empty.
+pub async fn send_yours_with(st: &AppState, project_id: &str, text: &str, files: Vec<String>) -> Result<String, String> {
+    Ok(send_with_files(st, project_id, text, &st.you_id, None, files).await?.thread_id)
 }
