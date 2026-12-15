@@ -218,7 +218,7 @@ fn a_card_in_a_column_without_agents_or_assigned_to_a_person_there_is_waiting_wi
 }
 
 #[test]
-fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_with_why_and_a_manual_column_is_no_finding() {
+fn a_card_whose_agent_is_paused_or_has_its_pull_paused_is_waiting_with_why_a_used_up_budget_no_longer_counts_and_a_manual_column_is_no_finding() {
     let b = board_();
     let t = b.card("To do");
     let now = ids::now_ms();
@@ -243,7 +243,8 @@ fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_wi
     columns::set_column(&b.db, &b.you, &b.state("To do"), ColumnInput { auto: Some(false), ..Default::default() }).unwrap();
     assert!(code(&b.cx_at(now + 3 * 60_000)).is_empty());
     columns::set_column(&b.db, &b.you, &b.state("To do"), ColumnInput { auto: Some(true), ..Default::default() }).unwrap();
-    // over its budget: it spent $0.05 of $0.01 this month
+    // HT-49: over its budget as saved (it spent $0.05 of $0.01 this month) no longer counts: no "budget" finding, and once
+    // its slot stays free the card is a free_slot finding as for any agent
     let mut i = b.agent_input(&b.be);
     i.wakeup = "on_assign".into();
     i.budget_usd_micros = Some(10_000);
@@ -251,7 +252,9 @@ fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_wi
     let other = b.card("Backlog");
     let r = b.run(&b.be, &other);
     runs::finish(&b.db, &r, "succeeded", None, 50_000, 0, 0, None).unwrap();
-    assert_eq!(code(&b.cx_at(ids::now_ms())), w("budget"));
+    let ended = ids::now_ms();
+    assert!(code(&b.cx_at(ended)).is_empty(), "no budget finding");
+    assert_eq!(code(&b.cx_at(ended + 3 * 60_000)), w("free_slot"));
     // paused
     team::set_agent_status(&b.db, &b.you, &b.be, "paused").unwrap();
     let all = b.check();

@@ -138,11 +138,37 @@ pub(crate) fn no_tool_rules(a: &Args) -> Result<(), String> {
     }
 }
 
+/// HT-49: the agent settings that went from the agent form, and from create_agent and update_agent: Chat (the Chief is the
+/// agent with role lead), Use memory (Settings → Runs decides for every agent), Shares memory with, Folders (your CLI's own
+/// settings give extra folders) and Monthly budget.
+const GONE_AGENT_FIELDS: [&str; 6] = ["chat", "chat_enabled", "use_memory", "shares_memory_with", "folders", "monthly_budget_usd"];
+
+/// HT-49: refuses create_agent and update_agent with a setting agents no longer have (`GONE_AGENT_FIELDS`), and
+/// create_agent with `board_check_minutes` too: only the Chief has a heartbeat, and update_agent still sets it. Nothing
+/// changes, and such a call is refused before it would wait for the user's Approve (`tools::call_scoped`).
+pub(crate) fn no_gone_fields(name: &str, a: &Args) -> Result<(), String> {
+    let creates = name == "create_agent";
+    let gone = GONE_AGENT_FIELDS.iter().copied().chain(creates.then_some("board_check_minutes"));
+    for k in gone {
+        if a.0.get(k).is_some_and(|v| !v.is_null()) {
+            return Err(gone_field(k));
+        }
+    }
+    Ok(())
+}
+
+/// HT-49: why a setting agents no longer have is refused, word for word as the card asks.
+pub(crate) fn gone_field(field: &str) -> String {
+    format!("Hersir's agents have no {field} any more.")
+}
+
 /// The Chief reads text other people and agents wrote, so it can't hand an agent powers: no tool rules at all (HT-21:
-/// Hersir has none of its own), no MCP servers, web or built-in tools, no Auto for tools from outside Hersir and no folders.
-/// People set what is left of those in the agent form, and the rest in their CLI.
-fn guard_agent_powers(a: &Args) -> Result<(), String> {
+/// Hersir has none of its own), no MCP servers, web or built-in tools and no Auto for tools from outside Hersir. HT-49: nor
+/// a setting agents no longer have (`no_gone_fields`). People set what is left of those in the agent form, and the rest in
+/// their CLI.
+fn guard_agent_powers(name: &str, a: &Args) -> Result<(), String> {
     no_tool_rules(a)?;
+    no_gone_fields(name, a)?;
     // MCP servers and their tools: HT-20: Hersir keeps none; an agent has the ones of your own CLI settings. GA-271: so no
     // After the Chief uses it (`trusted`) either.
     for k in ["mcp_servers", "mcp", "tools", "mcp_tools", "trusted"] {
@@ -167,10 +193,6 @@ fn guard_agent_powers(a: &Args) -> Result<(), String> {
             return Err("After the Chief uses a tool from outside Hersir (Ask for my OK or Auto) can't be switched from chat: only the user \
                         does that, in the Chief's agent form → Permissions. Nothing changed.".into());
         }
-    }
-    // The folders an agent may read or change: only the user sets them, in the agent form.
-    if a.0.get("folders").is_some_and(|v| !v.is_null()) {
-        return Err("an agent's folders can't be changed from chat: the user sets them in the agent form (Team page → the agent → Permissions → Folders). Nothing changed.".into());
     }
     Ok(())
 }
@@ -713,14 +735,6 @@ pub(crate) fn restore_tasks(cx: &Cx, a: &Args) -> Result<Value, String> {
 
 // ---- agents ----
 
-fn budget(a: &Args, cur: Option<i64>) -> Result<Option<i64>, String> {
-    match a.text("monthly_budget_usd") {
-        Some(s) if s.is_empty() => Ok(None),
-        Some(_) => Ok(a.num("monthly_budget_usd")?.map(|d| (d * 1_000_000.0).round() as i64)),
-        None => Ok(cur),
-    }
-}
-
 fn agent_result(cx: &Cx, id: &str, what: &str) -> Result<Value, String> {
     cx.changed("actors");
     // A new name, or joining or leaving a shared memory folder (GA-96), moves notes.
@@ -751,16 +765,6 @@ pub(crate) fn runs_on(cx: &Cx<'_>, a: &Args) -> Result<Option<gizai_core::clis::
     Ok(Some(c.clone()))
 }
 
-/// Memory (GA-96): `shares_memory_with` as the agent's id; Some("") for its own folder ("none" or empty); None when not
-/// given. A name no agent has is refused, so nothing changes.
-fn shares_memory_with(cx: &Cx<'_>, a: &Args) -> Result<Option<String>, String> {
-    let Some(want) = a.text("shares_memory_with") else { return Ok(None) };
-    if want.is_empty() || ["none", "own", "own folder", "its own folder"].contains(&want.to_lowercase().as_str()) {
-        return Ok(Some(String::new()));
-    }
-    Ok(Some(resolve::agent(cx, &want)?.actor_id))
-}
-
 /// HT-22: with runs_on "Default", a model or an effort is refused: on Default the agent takes those of its default line.
 fn default_alone(a: &Args) -> Result<(), String> {
     if wants_default(a) && (a.text("model").is_some_and(|m| !m.is_empty()) || a.text("effort").is_some_and(|e| !e.is_empty())) {
@@ -773,11 +777,10 @@ fn default_alone(a: &Args) -> Result<(), String> {
 /// the agent may do, so nothing of the call waits for the user's Approve for that. HT-22: without runs_on, model and effort,
 /// or with runs_on Default, the new agent runs on Default (Settings → Defaults).
 pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
-    guard_agent_powers(a)?;
+    guard_agent_powers("create_agent", a)?;
     default_alone(a)?;
     // GA-225: the team it joins; with more than one team it must be named.
     let team_id = resolve::team_arg(cx, a)?.id;
-    let shares = shares_memory_with(cx, a)?;
     let cli = runs_on(cx, a)?;
     // Only Claude Code has a model list to check against; Codex and Gemini take their own model names.
     if cli.as_ref().is_none_or(|c| c.kind == "claude_code") {
@@ -787,9 +790,10 @@ pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
     let input = AgentInput {
         name: name.clone(), role_key: role, title: a.opt("title"), adapter: cli.map(|c| c.id).unwrap_or_default(), model: a.opt("model"),
         instructions_md: a.opt("instructions_md"), wakeup: String::new(),
-        heartbeat_minutes: None, budget_usd_micros: budget(a, None)?, chat_enabled: None, effort: a.opt("effort"),
-        max_runs: a.int("cards_at_once")?, board_check_minutes: a.int("board_check_minutes")?, folders: None, use_memory: None,
-        shares_memory_with: shares, runs_on_default: wants_default(a).then_some(true),
+        heartbeat_minutes: None, budget_usd_micros: None, chat_enabled: None, effort: a.opt("effort"),
+        max_runs: a.int("cards_at_once")?, board_check_minutes: None, folders: None, use_memory: None,
+        // HT-49: a new agent gets its own memory folder
+        shares_memory_with: None, runs_on_default: wants_default(a).then_some(true),
     };
     let id = team::add_agent(cx.db(), cx.actor, &team_id, input).map_err(err)?;
     agent_result(cx, &id, "created")
@@ -798,10 +802,13 @@ pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
 /// HT-21: as `create_agent`, no permission mode and no allowed commands. HT-22: runs_on Default puts the agent on Default;
 /// a runs_on, model or effort of its own takes it off, starting from the line it ran on.
 pub(crate) async fn update_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
-    guard_agent_powers(a)?;
+    guard_agent_powers("update_agent", a)?;
     default_alone(a)?;
     let m = resolve::agent(cx, &a.req("agent")?)?;
-    let shares = shares_memory_with(cx, a)?;
+    // HT-49: board_check_minutes is the Chief's heartbeat; no other agent has one
+    if a.0.get("board_check_minutes").is_some_and(|v| !v.is_null()) && !m.chat_enabled {
+        return Err(gone_field("board_check_minutes"));
+    }
     let own = !wants_default(a) && (a.text("runs_on").is_some() || a.text("model").is_some() || a.text("effort").is_some());
     let runs_on_default = if wants_default(a) { Some(true) } else if own { Some(false) } else { None };
     // An agent on Default that gets a line of its own starts from its default line
@@ -824,8 +831,9 @@ pub(crate) async fn update_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
         instructions_md: a.opt("instructions_md"),
         wakeup: m.wakeup.clone().unwrap_or_default(),
         heartbeat_minutes: m.heartbeat_minutes,
-        budget_usd_micros: budget(a, m.budget_usd_micros)?, chat_enabled: None, effort, max_runs: a.int("cards_at_once")?,
-        board_check_minutes: a.int("board_check_minutes")?, folders: None, use_memory: None, shares_memory_with: shares,
+        // HT-49: the budget, the folders, Use memory and the memory folder it shares, as saved
+        budget_usd_micros: m.budget_usd_micros, chat_enabled: None, effort, max_runs: a.int("cards_at_once")?,
+        board_check_minutes: a.int("board_check_minutes")?, folders: None, use_memory: None, shares_memory_with: None,
         runs_on_default,
     };
     team::update_agent(cx.db(), cx.actor, &m.actor_id, input).map_err(err)?;

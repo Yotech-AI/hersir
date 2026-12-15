@@ -616,11 +616,14 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .caret { display: inline-block; width: 7px; height: calc(15px + var(--chat-grow, 0px)); margin-bottom: 3px; background: var(--live); border-radius: 1px; animation: gz-blink 1s steps(2, start) infinite; flex: none; }
 @keyframes gz-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
-/* HT-39: while the Chief answers, under the last message: Hersir's mark (14, --accent), then "The Chief is answering" in
-   --text-3, 13. No pulse and no live colour. */
+/* HT-39: while the Chief answers, under the last message: Hersir's mark (14, --accent), then the line's words in --text-3, 13.
+   No pulse and no live colour. HT-61: the words say what it does and for how long ("Thinking · 12 s"); a Coordinator's
+   conversation has the same line. */
 .chat-working { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; line-height: 19px; }
 .chat-working-mark { display: flex; flex: none; color: var(--accent); }
 .chat-working-mark svg { display: block; width: 14px; height: 14px; }
+/* HT-61: the whole answer's time after the step's, in the line's quieter tone */
+.chat-working-total { opacity: 0.7; }
 /* HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator", quiet, a
    button that opens its conversation beside the chat */
 .coord-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; margin: 0 0 -2px -6px; padding: 2px 6px; border: 0;
@@ -833,6 +836,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    layout left it 10px taller than its text until something else moved: the empty box opened taller at one open than at
    another, the text higher than the middle of + and Send (Jefsev's odd space, HT-53). */
 .composer-tall .composer-editor .cm-scroller { overflow-x: hidden; }
+/* HT-58: the chat's text box (the Chief's and a Coordinator's) shows no scroll bar. It still scrolls once the text passes
+   its height, with the wheel, the touchpad and the arrow keys, and CodeMirror keeps the cursor in view. Other editors (a
+   card's description, comments, the board's box) keep theirs. scrollbar-width for Firefox and newer WebKit, the
+   ::-webkit-scrollbar rule for WebKitGTK and macOS's WebKit. */
+.composer-tall .composer-editor .cm-scroller, .coord-composer .composer-editor .cm-scroller { scrollbar-width: none; }
+.composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
 /* The quiet row under the box: the tips on the left, Runs on on the right, 28px high and 6px under the box. */

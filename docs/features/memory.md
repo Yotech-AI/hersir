@@ -14,7 +14,7 @@ Notes live in shared folders and a folder per agent, on the Memory page (sidebar
 
 - **Shared folders**, like `Projects/`, `Standards/` and `Decisions/`: everyone reads them, and the Chief and people write them.
 - **A folder per agent**: the agent reads and writes its own, and the Chief moves useful notes into a shared folder.
-- **Agents that take turns**, like Backend Agent and Backend Agent 2 on two Claude Code accounts, can share one folder (agent form → Memory → Shares memory with). What one learns reaches the other.
+- **Agents that take turns**, like Backend Agent and Backend Agent 2 on two Claude Code accounts, can share one folder. What one learns reaches the other. The agent form no longer sets this (HT-49): agents that shared a folder before still share it, and a new agent gets its own.
 
 ## In every run
 
@@ -38,8 +38,7 @@ Memory reaches agents as plain text in the prompt, so it works the same on Claud
 ## Safety and switches
 
 - A note with an obvious secret, like a private key or an API token, is refused.
-- **Use memory** in an agent's form (on by default) switches memory off for that agent.
-- **Settings → Runs → Use memory** (on by default) switches it off for every agent.
+- **Settings → Runs → Use memory** (on by default) switches it off for every agent. Agents have no switch of their own any more (HT-49).
 
 ## Read more
 

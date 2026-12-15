@@ -40,8 +40,8 @@ describe("docs/agent-tools.md: what is left of MCP servers in Hersir (HT-20)", (
     // the code: a config holds the servers it is given and nothing else, and every chat config gets only Hersir's
     expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain("pub fn config(servers: Vec<(String, Value)>) -> Value {");
     const chat = read("src-tauri/src/chat.rs");
-    // HT-47: the board check takes the helper from its Coordinator's plan (`&plan.shim`)
-    expect(chat.match(/mcp_run::config\(vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\)/g)).toHaveLength(3);
+    // HT-47: the board check takes the helper from its Coordinator's plan (`&plan.shim`). HT-72: the Chief's heartbeat is the fourth.
+    expect(chat.match(/mcp_run::config\(vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\)/g)).toHaveLength(4);
     expect(chat).not.toMatch(/mcp_run::config\((?!vec!\[hersir_server\(st, (?:shim|&plan\.shim), &token\)\]\))/);
     expect(read("src-tauri/src/runs.rs")).toContain("let mcp_config: Option<PathBuf> = None;");
   });
@@ -94,10 +94,11 @@ describe("docs/features/tools.md and docs/settings.md say the same, in short (HT
     expect(mcp).toContain("](../agent-tools.md#mcp-servers)");
   });
 
-  it("settings.md: no MCP servers tab, Claude Desktop under General, and the Chief's one setting in its form → Permissions", () => {
+  it("settings.md: no MCP servers tab, Claude Desktop under General, and the Chief's one setting in its agent form (HT-49: no Permissions section)", () => {
     const tabs = section(settings, "The tabs");
     expect(tabs).toContain("Hersir has no MCP servers tab: the Chief and the agents use your CLI's own MCP servers, tools and logins ([Agent tools](agent-tools.md#mcp-servers)).");
-    expect(tabs).toContain("the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its form → Permissions.");
+    expect(tabs).toContain("the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its agent form.");
+    expect(tabs).not.toContain("form → Permissions");
     expect(tabs).toMatch(/^\| General \| Quit, Updates, the Editor's folders, \[Claude Desktop\]\(features\/claude-desktop\.md\), Data/m);
     expect(tabs).not.toMatch(/^\| MCP servers \|/m);
   });
