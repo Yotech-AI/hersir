@@ -362,7 +362,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : page.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={page.id} youId={you} />)
               : page.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={page.id} youId={you} />)
               : page.page === "projects" ? <ProjectsPage />
-              : page.page === "project" && page.id ? <ProjectPage key={page.id} id={page.id} view={page.view === "time" ? "time" : "overview"} />
+              : page.page === "project" && page.id ? <ProjectPage key={page.id} id={page.id} view={page.view === "time" || page.view === "overview" ? page.view : undefined} />
               : page.page === "devdocs" && page.id ? <DocsPage key={page.id} id={page.id} docs={page.docs} />
               : <Placeholder route={page} info={info} />}
           </Suspense>
