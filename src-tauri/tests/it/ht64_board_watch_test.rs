@@ -10,6 +10,9 @@
 //! - Settings → Runs → watch the boards is on by default; off, no check starts.
 //! - HT-110: a project with open findings whose Coordinator had no check for 2 hours gets one quiet safety check, and not before;
 //!   your answer to a question and a failed run each wake the Coordinator once.
+//! - HT-110: a new hold, a run that stopped or hit a limit, and an agent's question the Coordinator can't take in its own
+//!   conversation each wake it once; a question it takes there starts no board check. A run that moves a card on, QA's fail,
+//!   a hold taken off, a person's column move and a merge wake no one, and the next check lists them; its own moves it doesn't.
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -24,7 +27,7 @@ const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const MIN: i64 = 60_000;
 
 /// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
-fn shim() -> PathBuf {
+pub(crate) fn shim() -> PathBuf {
     static BUILT: std::sync::Once = std::sync::Once::new();
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/debug/hersir-mcp"));
     BUILT.call_once(|| {
@@ -441,4 +444,165 @@ async fn ht110_an_agent_run_that_failed_wakes_the_coordinator_once() {
     for m in [4, 30] {
         assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "once: {m}");
     }
+}
+
+// ---- HT-110, QA's second round: each change that needs the Coordinator wakes it once; what goes on by itself wakes no one ----
+
+impl T {
+    fn agent(&self, name: &str, role: &str) -> String {
+        let team_id = team::list(&self.st.db).unwrap()[0].id.clone();
+        team::add_agent(&self.st.db, &self.st.you_id, &team_id, AgentInput { name: name.into(), role_key: role.into(), ..Default::default() }).unwrap()
+    }
+    /// A run of `agent` on `task`, at work (queued).
+    fn run(&self, agent: &str, task: &str, role: &str) -> String {
+        std::thread::sleep(Duration::from_millis(3));
+        core_runs::create(&self.st.db, agent, task, role, "S", "/tmp", "/tmp", "gizai/x", "/tmp/r.jsonl").unwrap()
+    }
+    /// Run `run` ends `status` with `outcome`, and Hersir applies its verdict to the card, as a card's run does.
+    fn verdict(&self, run: &str, status: &str, outcome: &str, summary: &str) -> gizai_core::workflow::GateResult {
+        self.verdict_with(run, status, outcome, summary, &[])
+    }
+    /// `verdict`, with commands the agent asks you to run for it (`run_for_me`).
+    fn verdict_with(&self, run: &str, status: &str, outcome: &str, summary: &str, run_for_me: &[String]) -> gizai_core::workflow::GateResult {
+        std::thread::sleep(Duration::from_millis(3));
+        let o = Outcome { outcome: outcome.into(), summary: summary.into(), issues: vec![] };
+        core_runs::finish(&self.st.db, run, status, Some(&o), 1, 0, 0, None).unwrap();
+        gizai_core::workflow::apply_outcome_with(&self.st.db, run, Some(&o), run_for_me).unwrap()
+    }
+    fn column(&self, task: &str) -> String {
+        tasks::get(&self.st.db, task).unwrap().state_name
+    }
+    /// The change wakes the Coordinator of HT once: one check two quiet minutes on, and none at the next looks.
+    async fn wakes_once(&self, what: &str) -> String {
+        let n = self.checks(&self.coordinator(&self.ht).actor_id).len();
+        let s = self.beat(ids::now_ms() + 2 * MIN).await;
+        assert_eq!(T::projects(&s), ["HT"], "{what}: {s:?}");
+        assert_eq!(self.checks(&self.coordinator(&self.ht).actor_id).len(), n + 1, "{what}");
+        let prompt = self.prompt();
+        for m in [4, 30, 90] {
+            assert!(self.beat(ids::now_ms() + m * MIN).await.is_empty(), "{what}: once, nothing at {m} min");
+        }
+        assert_eq!(self.checks(&self.coordinator(&self.ht).actor_id).len(), n + 1, "{what}");
+        prompt
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_a_new_hold_an_agents_question_and_a_run_that_stopped_or_timed_out_each_wake_the_coordinator_once() {
+    let t = setup().await;
+    let dev = t.agent("Backend", "backend");
+    // four cards Backend works on (a run at work is no finding), and one in To do that waits for Backend's free slot
+    let cards: Vec<(String, String)> = ["Export invoices", "Date format", "Import contacts", "Invoice PDF"].iter()
+        .map(|title| { let c = t.card(&t.ht, "in_progress", title); let r = t.run(&dev, &c, "manual"); (c, r) }).collect();
+    let waiting = t.card(&t.ht, "ready", "Readme"); // HT-5
+    assert!(t.beat(ids::now_ms() + 2 * MIN).await.is_empty(), "nothing to do yet");
+
+    // a new hold, put on by a person
+    t.hold(&waiting, "The licence isn't clear");
+    let p = t.wakes_once("a new hold").await;
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-5 (held)."), "{}", t.request(&t.ht));
+    assert!(p.contains("- HT-5 (To do): On hold (blocked): The licence isn't clear"), "{p}");
+
+    // an agent's question: its run ends needs_decision, and HT's Coordinator takes it in its own conversation (GA-70,
+    // `ask_lead::start` at the run's end, once): the board check doesn't wake it for it a second time
+    let g = t.verdict(&cards[1].1, "succeeded", "needs_decision", "Which date format, ISO or the user's own?");
+    assert_eq!(g.lead.as_deref(), Some(t.coordinator(&t.ht).actor_id.as_str()), "handed to HT's Coordinator");
+    assert_eq!(tasks::get(&t.st.db, &cards[1].0).unwrap().hold.as_deref(), Some("needs_decision"));
+    let n = t.calls().len();
+    for m in [2, 4, 30] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "with the Coordinator: no board check, {m} min");
+    }
+    assert_eq!(t.calls().len(), n);
+    // a question the Coordinator can't take in its conversation (the agent asks you to run a command): the board check
+    // wakes it once
+    let asks = t.card(&t.ht, "in_progress", "Install a package"); // HT-6
+    let run = t.run(&dev, &asks, "manual");
+    let g = t.verdict_with(&run, "succeeded", "needs_decision", "I need libfoo", &["sudo pacman -S libfoo".to_string()]);
+    assert_eq!(g.lead, None);
+    let p = t.wakes_once("an agent's question").await;
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-6 (held)."), "{}", t.request(&t.ht));
+    assert!(p.contains("- HT-6 (In progress): On hold (needs_decision): I need libfoo"), "{p}");
+
+    // a run a person stopped
+    std::thread::sleep(Duration::from_millis(3));
+    core_runs::finish(&t.st.db, &cards[2].1, "cancelled", None, 1, 0, 0, None).unwrap();
+    let p = t.wakes_once("a stopped run").await;
+    assert!(p.contains("- HT-3 (In progress): A person stopped its run"), "{p}");
+
+    // a run that hit a limit
+    std::thread::sleep(Duration::from_millis(3));
+    core_runs::finish(&t.st.db, &cards[3].1, "timed_out", None, 1, 0, 0, Some("it ran for 45 min")).unwrap();
+    let p = t.wakes_once("a run that timed out").await;
+    assert!(p.contains("- HT-4 (In progress): Its run stopped at a limit: it ran for 45 min"), "{p}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_what_goes_on_by_itself_wakes_no_one_and_the_next_check_lists_it() {
+    let t = setup().await;
+    let (dev, qa) = (t.agent("Backend", "backend"), t.agent("QA Agent", "qa"));
+    let anchor = t.card(&t.ht, "ready", "Anchor"); // HT-1, waiting: no agent will start it
+    let built = t.card(&t.ht, "in_progress", "Export invoices"); // HT-2
+    let build_run = t.run(&dev, &built, "manual");
+    let tested = t.card(&t.ht, "in_progress", "Import contacts"); // HT-3
+    t.move_to(&tested, "testing");
+    let qa_run = t.run(&qa, &tested, "qa");
+    let held = t.card(&t.ht, "in_progress", "Invoice PDF"); // HT-4
+    t.hold(&held, "Wait for the designer");
+    let moved = t.card(&t.ht, "review", "Readme"); // HT-5
+    let merged = t.card(&t.ht, "review", "Changelog"); // HT-6
+    let own = t.card(&t.ht, "review", "Licence"); // HT-7
+    // the Coordinator's check sees HT-1 waiting and HT-4's hold
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    let n = t.calls().len();
+    let you: String = t.st.db.read(|c| Ok(c.query_row("SELECT name FROM actors WHERE id=?1", [&t.st.you_id], |r| r.get(0))?)).unwrap();
+
+    // a successful run moves HT-2 on to Testing, and QA's run starts on it
+    t.verdict(&build_run, "succeeded", "ready_for_testing", "Built it");
+    assert_eq!(t.column(&built), "Testing");
+    t.run(&qa, &built, "qa");
+    // QA fails HT-3: back to its builder in In progress, whose run starts again
+    t.verdict(&qa_run, "succeeded", "qa_fail", "The totals are wrong");
+    assert_eq!(t.column(&tested), "In progress");
+    t.run(&dev, &tested, "manual");
+    // a person takes HT-4's hold off
+    std::thread::sleep(Duration::from_millis(3));
+    tasks::update(&t.st.db, &t.st.you_id, &held, TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
+    assert_eq!(tasks::get(&t.st.db, &held).unwrap().hold, None);
+    t.run(&dev, &held, "manual");
+    // a person moves HT-5 back to Backlog
+    t.move_to(&moved, "backlog");
+    // HT-6 is merged on GitHub: to Deploy
+    std::thread::sleep(Duration::from_millis(3));
+    assert_eq!(pulls::merged(&t.st.db, &t.st.you_id, &merged, "https://github.com/acme/shop/pull/6").unwrap().as_deref(), Some("Deploy"));
+    // the Coordinator itself moves HT-7: it knows what it did
+    std::thread::sleep(Duration::from_millis(3));
+    let coord = t.coordinator(&t.ht).actor_id;
+    tasks::move_to(&t.st.db, &coord, &own, &t.state("backlog"), "a1").unwrap();
+
+    // none of these wakes anyone, and nothing is spent
+    for m in [2, 3, 5, 15, 60] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "{m} min");
+    }
+    assert_eq!(t.calls().len(), n);
+
+    // the next change that needs the Coordinator: its check lists them all, one line each, the earliest first
+    t.hold(&anchor, "The API key is missing");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    assert_eq!(t.calls().len(), n + 1);
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-1 (held)."), "{}", t.request(&t.ht));
+    let prompt = t.prompt();
+    let lines = format!("- HT-1 (To do): On hold (blocked): The API key is missing\n\
+                         - HT-2 moved from In progress to Testing after Backend's run\n\
+                         - HT-3 failed QA: back in In progress\n\
+                         - HT-4 came off hold: taken off by {you}\n\
+                         - HT-5 moved from Review to Backlog by {you}\n\
+                         - HT-6 merged: waits in Deploy\n\n");
+    assert!(prompt.contains(&lines), "{prompt}");
+    assert!(!prompt.contains("HT-7"), "the Coordinator's own move isn't listed: {prompt}");
+    assert!(prompt.contains("Everything else on the board is as it was at your last check"), "{prompt}");
+    // the check after it lists only what came since
+    t.hold(&anchor, "The API key is still missing");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    let prompt = t.prompt();
+    assert!(prompt.contains("- HT-1 (To do): On hold (blocked): The API key is still missing\n\n") && !prompt.contains("HT-2 "), "{prompt}");
 }

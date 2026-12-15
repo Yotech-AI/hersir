@@ -1151,3 +1151,101 @@ async fn ht110_the_pr_checks_rounds_follow_running_ci_although_nothing_moved_in_
     assert_eq!(views(&t), n + 1, "{:?}", t.gh_calls());
     assert!(t.new_keys().is_empty());
 }
+
+// ---- HT-110, QA's second round: CI that has run for 2 hours on a QA-passed card gets one quiet safety check ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ht110_ci_running_for_2_hours_on_a_qa_passed_card_gets_one_quiet_safety_check_and_not_before() {
+    let mut t = setup().await;
+    // the board checks run the fake Claude Code for chats, with Hersir's MCP helper
+    t.st.mcp_shim = Some(crate::ht64_board_watch_test::shim());
+    let chat_fake = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
+    settings::set(&t.st.db, "claude_bin", &chat_fake.to_string()).unwrap();
+    let _server = gizai_lib::mcp::start(&t.st).unwrap();
+    // agents may work again (setup paused them, and a pause stops every board check); KADE-1 is the only card
+    settings::set(&t.st.db, "agents_paused", &false).unwrap();
+    let calls = |t: &T| std::fs::read_to_string(t.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default().lines().count();
+    let checks = |t: &T| -> i64 {
+        t.st.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM runs WHERE trigger='board_check'", [], |r| r.get(0))?)).unwrap()
+    };
+    let beat = |now: i64| { let st = &t.st; async move {
+        let mut out = vec![];
+        for h in gizai_lib::board::tick_all(st, now).await {
+            out.push(tokio::time::timeout(std::time::Duration::from_secs(30), h).await.expect("the check finished").unwrap());
+        }
+        out
+    }};
+    // CI starts on pull request #7 (a macOS job waits for a runner): the PR check follows it, and the card isn't offered
+    t.view(|v| v["statusCheckRollup"][1] = job("macos-15", "QUEUED", Value::Null));
+    gizai_lib::pulls::check(&t.st, &t.task).await.unwrap();
+    let t0 = gizai_core::ids::now_ms();
+    let since = gizai_lib::pulls::ci_states(&t.st)[&t.task].running_since.expect("since when CI runs");
+    assert!((since - t0).abs() < 5_000, "{since} {t0}");
+    const MIN: i64 = 60_000;
+    // nothing wakes the Coordinator while CI runs, for 2 hours
+    for m in [2, 30, 60, 119] {
+        assert!(beat(t0 + m * MIN).await.is_empty(), "{m} min");
+        let cx = gizai_lib::board::context(&t.st, t0 + m * MIN);
+        assert!(core_board::long_ci(&t.st.db, &cx).unwrap().is_empty(), "{m} min");
+    }
+    assert_eq!((checks(&t), calls(&t)), (0, 0), "nothing spent");
+    // 2 hours on: one quiet safety check, which names the card and says saying nothing is fine
+    let cx = gizai_lib::board::context(&t.st, t0 + 120 * MIN);
+    let long = core_board::long_ci(&t.st.db, &cx).unwrap();
+    assert_eq!(long.iter().map(|c| (c.task.as_str(), c.number)).collect::<Vec<_>>(), [("KADE-1", 7)]);
+    let s = beat(t0 + 120 * MIN).await;
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!((checks(&t), calls(&t)), (1, 1));
+    let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
+    let run = core_runs::list_for_agent(&t.st.db, &coordinator.actor_id, 10).unwrap().into_iter().find(|r| r.trigger == "board_check")
+        .expect("by KADE's Coordinator");
+    assert_ne!(run.agent_id, t.lead, "not the Chief");
+    let thread = gizai_core::coordinator::thread_id(&t.st.db, &t.project).unwrap().expect("its thread");
+    let request = gizai_core::chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").last()
+        .and_then(|m| m.body_md).unwrap_or_default();
+    assert!(request.starts_with("Safety check of KADE, ") && request.ends_with(": no check yet, CI still runs on KADE-1 after 2 h."), "{request}");
+    let call: Value = serde_json::from_str(std::fs::read_to_string(t.st.data_dir.join("chat/fake-calls.jsonl")).unwrap().lines().last().unwrap()).unwrap();
+    let prompt = call["prompt"].as_str().unwrap();
+    assert!(prompt.starts_with("Safety check, ") && prompt.contains("CI on 1 card(s) QA passed has run for 2 h or longer"), "{prompt}");
+    // the prompt reads the wall clock for how long (the beat's time here lies 2 hours ahead of it)
+    assert!(prompt.contains("- KADE-1 (Review): QA passed it, but CI on pull request #7 has run for ")
+            && prompt.contains(" and hasn't ended (a job may still wait for a runner)"), "{prompt}");
+    assert_eq!(long[0].line(t0 + 120 * MIN),
+               "KADE-1 (Review): QA passed it, but CI on pull request #7 has run for 2 h and hasn't ended (a job may still wait for a runner)");
+    assert!(prompt.contains("saying nothing is fine") && !prompt.contains("The open findings:"), "{prompt}");
+    // once per quiet spell: no second safety check while CI still runs
+    gizai_lib::pulls::check(&t.st, &t.task).await.unwrap();
+    for m in [121, 240, 600] {
+        assert!(beat(t0 + m * MIN).await.is_empty(), "{m} min");
+    }
+    assert_eq!(checks(&t), 1);
+    // CI ends (GitHub cancelled the job no runner took): that wakes the Coordinator once, as an ordinary check
+    t.view(|v| v["statusCheckRollup"][1] = job("macos-15", "COMPLETED", json!("CANCELLED")));
+    gizai_lib::pulls::check(&t.st, &t.task).await.unwrap();
+    let cx = gizai_lib::board::context(&t.st, t0 + 600 * MIN);
+    assert!(core_board::long_ci(&t.st.db, &cx).unwrap().is_empty(), "ended");
+    let s = beat(gizai_core::ids::now_ms() + 2 * MIN).await;
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!(checks(&t), 2);
+    let request = gizai_core::chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").last()
+        .and_then(|m| m.body_md).unwrap_or_default();
+    assert!(request.starts_with("Board check of KADE, ") && request.contains("KADE-1"), "{request}");
+    assert!(beat(gizai_core::ids::now_ms() + 4 * MIN).await.is_empty(), "once");
+}
+
+#[tokio::test]
+async fn ht110_no_safety_check_for_running_ci_when_the_coordinator_had_a_check_in_the_last_2_hours_and_none_for_a_card_it_may_not_merge() {
+    use gizai_core::board::{safety_due_for_ci, SAFETY_CHECK_MS};
+    let now = 1_000_000_000_000;
+    assert!(safety_due_for_ci(None, now), "no check yet: CI running is no finding, so its first check is a safety check");
+    assert!(!safety_due_for_ci(Some((now - SAFETY_CHECK_MS + 60_000, false)), now));
+    assert!(safety_due_for_ci(Some((now - SAFETY_CHECK_MS, false)), now));
+    assert!(!safety_due_for_ci(Some((now - 10 * SAFETY_CHECK_MS, true)), now), "the last one was a safety check");
+    // a card its Coordinator may not merge: the PR check doesn't follow its CI, so it never counts as long
+    let t = setup().await;
+    t.set_switch(false);
+    t.view(|v| v["statusCheckRollup"][1] = job("macos-15", "QUEUED", Value::Null));
+    gizai_lib::pulls::check(&t.st, &t.task).await.unwrap();
+    let cx = gizai_lib::board::context(&t.st, gizai_core::ids::now_ms() + 3 * SAFETY_CHECK_MS);
+    assert!(core_board::long_ci(&t.st.db, &cx).unwrap().is_empty());
+}
