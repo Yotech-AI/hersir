@@ -40,6 +40,8 @@ import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
+import { AskContext, type AskPlaces } from "./AskBlock";
+import { FOCUS_BOX_EVENT, lastAnswerAsks } from "../../lib/asks";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
 import { useChat } from "./useChat";
@@ -136,6 +138,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // forgets a correction it still waits to make (below: `virt`, declared further down, is there by the time you scroll).
   const follow = useFollow(scroller, () => forgetCorrection(virt));
   const pinned = follow.pinned;
+  // HT-82: the chat's last message, asked in, that an address names (#/chat?item=<id>): it stays in view while what is under
+  // it (Waiting for you, the bar above the box) grows, until you scroll, send or go to a block. Null: none.
+  const keptAt = useRef<string | null>(null);
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
@@ -146,8 +151,17 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const toWaiting = (to: number) => {
     const at = nextStep(to, 0, waitBlockList.length);
     setWaitStep(at);
-    const block = scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
-    if (!block) return;
+    const find = () => scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
+    const block = find();
+    keptAt.current = null;
+    if (!block) {
+      // HT-82: an ask under the chat's last answer, which isn't drawn while the view is far above it: there first
+      if (!skipAsks.has(waitBlockList[at]?.id ?? "") || groups.length === 0) return;
+      follow.unpin();
+      virt.scrollToIndex(groups.length - 1, { align: "start" });
+      requestAnimationFrame(() => { const b = find(); if (b && typeof b.scrollIntoView === "function") b.scrollIntoView({ block: "nearest" }); });
+      return;
+    }
     follow.unpin();
     if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
@@ -170,9 +184,26 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const s = scroller.current;
     if (!s) return;
     follow.follow();
+    keepInView();
     seen.current = s.scrollHeight;
     follow.sync();
   }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length]);
+  // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view puts it at the top,
+  // with the room the column has above its first message, and stops following the end.
+  // (the resize watcher below keeps the first render's function: what it reads is in refs)
+  function keepInView() {
+    const s = scroller.current, id = keptAt.current;
+    if (!s || !id || typeof s.getBoundingClientRect !== "function") return;
+    const at = groupsNow.current.findIndex((g) => g.items.some((m) => m.id === id));
+    if (at < 0) return;
+    const row = s.querySelector<HTMLElement>(`.chat-row[data-index="${at}"]`);
+    follow.unpin();
+    if (!row) { virtNow.current?.scrollToIndex(at, { align: "start" }); return; }
+    const r = row.getBoundingClientRect(), v = s.getBoundingClientRect();
+    if (v.height <= 0) return; // not laid out (hidden, or a test's DOM)
+    if (r.top >= v.top && r.top < v.bottom - 40) { if (s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR) follow.pin(); return; }
+    s.scrollTop = Math.max(0, s.scrollTop + r.top - v.top - 24);
+  }
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
   const content = useRef<HTMLDivElement>(null);
@@ -181,6 +212,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (!s || !c || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
       follow.follow();
+      keepInView();
       seen.current = s.scrollHeight;
       follow.sync();
     });
@@ -251,6 +283,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
       if (!working && !answering?.coordinator) setWorking(true);
+      keptAt.current = null;
       follow.pin();
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
@@ -267,6 +300,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (!threadId) return;
     await sendChat(threadId, text, null, [], itemId);
     if (!working && !fromCoordinator(itemId, asked)) setWorking(true);
+    keptAt.current = null;
     follow.pin();
   };
 
@@ -295,6 +329,24 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
 
   // Worked out again only when the messages or the waiting calls change, not for each streamed piece (GA-176).
   const groups = useMemo(() => groupMessages(messages), [messages]);
+  const groupsNow = useRef(groups);
+  groupsNow.current = groups;
+  // HT-82: the asks whose blocks are under the chat's last answer, right above Waiting for you, which leaves them out; the
+  // pill still counts them, and its up and down go to their blocks there (AskContext's `place`)
+  const lastAsks = useMemo(() => (readOnly ? [] : lastAnswerAsks(groups)), [groups, readOnly]);
+  const skipAsks = useMemo(() => new Set(lastAsks.filter((id) => waitBlockList.some((b) => b.id === id))), [lastAsks, waitBlockList]);
+  const answerNow = useRef(answerItem);
+  answerNow.current = answerItem;
+  // a ready answer on a block in this chat goes as answerItem sends it; in an earlier chat the block sends it in the chat
+  // with the Chief itself
+  const askPlaces = useMemo<AskPlaces>(() => ({
+    ...(readOnly ? {} : { onAnswer: (id: string, text: string) => answerNow.current(id, text) }),
+    place: (id: string) => {
+      if (!skipAsks.has(id)) return undefined;
+      const at = blockOf(waitBlockList, id);
+      return at < 0 ? undefined : { at, current: at === waitAt };
+    },
+  }), [readOnly, skipAsks, waitBlockList, waitAt]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
   // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
   // `linkedCards`), and those linked since.
@@ -317,6 +369,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     // and a half of groups
     initialOffset: Number.MAX_SAFE_INTEGER, initialRect: { width: 0, height: 1200 },
   });
+  const virtNow = useRef<typeof virt | null>(null);
+  virtNow.current = virt;
   useLayoutEffect(() => {
     const s = scroller.current, l = list.current;
     if (!s || !l || typeof l.getBoundingClientRect !== "function") return;
@@ -340,11 +394,19 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     return () => window.removeEventListener(SHOW_MESSAGE_EVENT, on);
   }, [shownAt]);
   useLayoutEffect(() => {
+    if (!target) keptAt.current = null;
     if (!target || openedAt.current === target) return;
     const at = groups.findIndex((g) => g.items.some((m) => m.id === target));
     if (at < 0) return;
     openedAt.current = target;
-    if (at === groups.length - 1 && !shownAt) return; // the chat opens at its end
+    if (at === groups.length - 1 && !shownAt) {
+      // the chat opens at its end while the message is in view there; HT-82: once what is under it (Waiting for you, the
+      // bar above the box) would push it out of view, it shows at the top instead (keepInView)
+      keptAt.current = target;
+      keepInView();
+      return;
+    }
+    keptAt.current = null;
     anchor.current = null;
     follow.unpin();
     virt.scrollToIndex(at, { align: "start" });
@@ -389,6 +451,12 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     lookedFrom.current = firstId;
     showEarlier(shownAt ? LOOK_PAGE : undefined);
   }, [target, firstId, hasEarlier, loadingEarlier]); // eslint-disable-line react-hooks/exhaustive-deps
+  // HT-82: Type your own answer on an ask's block puts the cursor in the text box
+  useEffect(() => {
+    const on = () => editor.current?.focus();
+    window.addEventListener(FOCUS_BOX_EVENT, on);
+    return () => window.removeEventListener(FOCUS_BOX_EVENT, on);
+  }, []);
   // HT-9: an earlier chat has no text box to take the focus: its conversation does, so the keys scroll it
   useEffect(() => { if (readOnly && !phone) scroller.current?.focus({ preventScroll: true }); }, [readOnly, phone, threadId]);
   // GA-420: a long chat shows its newest messages; Show earlier messages, or scrolling up to the top, puts the ones before
@@ -523,9 +591,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         // HT-60: your own scroll (wheel, keys, the scroll bar) decides by itself: up stops following at once
         if (!follow.onYourScroll(s)) {
           // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
-          if (pinned.current && moved && !near) s.scrollTop = tall;
-          else pinned.current = near;
-        }
+          if (pinned.current && moved && !near && !keptAt.current) s.scrollTop = tall;
+          // HT-82: while a message an address names is held in view, a scroll of the page's doesn't make the chat follow
+          else if (!keptAt.current || !near) pinned.current = near;
+          keepInView();
+        } else keptAt.current = null;
         follow.sync();
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
@@ -552,6 +622,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 {loadingEarlier ? "Loading earlier messages…" : "Show earlier messages"}</button>
             </div>
           )}
+          <AskContext.Provider value={askPlaces}>
           <div ref={list}>
             {rows.length > 0 && rows[0]!.start > above && <div aria-hidden style={{ height: rows[0]!.start - above }} />}
             {rows.map((r) => {
@@ -571,9 +642,10 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           {working && last?.side !== "agent" && (
             <MessageGroup g={{ side: "agent", key: "live", at: Date.now(), author: agent.name, items: [] }} agentRole={agent.roleKey} live={liveBits} />
           )}
+          </AskContext.Provider>
           {callsUnder("")}
           {queueBits}
-          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} />
+          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
         </div>
       </div>
       {readOnly && sendError && (
