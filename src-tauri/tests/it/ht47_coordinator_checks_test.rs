@@ -592,7 +592,9 @@ async fn an_agents_question_on_an_ht_card_goes_to_hts_coordinator_which_answers_
     let log = q.coordinator_log();
     assert!(log.contains(&format!("You are {}, the Coordinator of HT (Hersir trimmed)", coordinator.name)), "{log}");
     assert!(log.contains("You only look things up") && log.contains("your read-only copy of HT's code"), "{log}");
-    assert!(log.contains(&format!("cwd>>{}<<cwd", q.st.data_dir.join("coordinators/HT").display())), "{log}");
+    // the folder as the CLI's shell sees it: on macOS the temp folder /var/… is a link to /private/var/…
+    let folder = q.st.data_dir.join("coordinators/HT").canonicalize().unwrap();
+    assert!(log.contains(&format!("cwd>>{}<<cwd", folder.display())), "{log}");
     assert!(!q.chief_dir.join("fake-lead.log").exists(), "the Chief didn't look");
     // the thread shows it as a turn and is free again
     let said: Vec<ChatMessage> = chat::messages(&q.st.db, &q.thread()).unwrap().into_iter().filter(|m| m.role == "agent").collect();
