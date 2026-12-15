@@ -15,8 +15,10 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
 
 const HEADLINE = "**Your coding agents need a chief, not a babysitter.**";
-const OPENING = "Talk to one Chief instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: it " +
-  "turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review. " +
+// HT-33: one chat with the Chief, and each project's Coordinator makes the cards
+const OPENING = "Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or " +
+  "codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and " +
+  "puts only tested work in your review. " +
   "Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several " +
   "clients and projects.";
 // The card's list: the README, the docs hersir.dev shows, the other docs, SECURITY.md and the feature form.

@@ -269,7 +269,8 @@ describe("the README's first screen (the research's section 3.3)", () => {
       "",
       "**Your coding agents need a chief, not a babysitter.**",
       "",
-      "Talk to one Chief instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: it turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.",
+      // HT-33: one chat with the Chief, and each project's Coordinator makes the cards
+      "Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.",
       "Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several clients and projects.",
       "",
     ]);
@@ -279,13 +280,36 @@ describe("the README's first screen (the research's section 3.3)", () => {
   it("What it is, Made for work with several clients and The team come before Features, and Install after", () => {
     const headings = lines.filter((l) => l.startsWith("## ")).slice(0, 5);
     expect(headings).toEqual(["## What it is", "## Made for work with several clients", "## The team", "## Features", "## Install"]);
-    expect(section("What it is")).toMatch(/^\nHersir is an Agentic Development Application \(ADA\)\. You write the cards;/);
+    // HT-33: you tell the Chief what you need, and the project's Coordinator makes the cards
+    expect(section("What it is")).toMatch(/^\nHersir is an Agentic Development Application \(ADA\)\. You tell the Chief what you need; each project's Coordinator turns\nit into cards;/);
     expect(section("Made for work with several clients").match(/^- \*\*[^*]+\*\*/gm)).toEqual([
       "- **Clients, projects and cards in one app.**", "- **Memory kept apart per client.**", "- **Several accounts per CLI.**",
     ]);
     const team = section("The team");
     expect(team).toMatch(/A new install starts with five agents\./);
     for (const agent of ["**Chief:**", "**Backend and Frontend Agents**", "**QA Agent**", "**DevOps Agent**", "**Design Agent**", "**R&D Agent**"]) expect(team).toContain(agent);
+    // HT-33: a Coordinator per project, under the Chief
+    expect(team).toMatch(/A new install starts with five agents\. Each project also gets a Coordinator of its own\./);
+    expect(team).toContain("- **A Coordinator per project** does the research, reads the code and uses your MCP servers, makes the cards, runs the\n  board and its checks, and answers the agents' questions before they reach you.");
+    expect(team.indexOf("**Chief:**")).toBeLessThan(team.indexOf("**A Coordinator per project**"));
+  });
+
+  // HT-33: the README says what Hersir is now: one chat with the Chief, the board, a team of agents on your own CLI setup,
+  // and where to find what left Hersir
+  it("What it is names the three things Hersir is, and links to what left Hersir (HT-33)", () => {
+    const what = section("What it is");
+    expect(what.match(/^- \*\*[^*]+\*\*/gm)).toEqual([
+      "- **One chat with the Chief.**", "- **The board.**", "- **A team of agents on your own CLI setup.**",
+    ]);
+    expect(what).toContain("Hersir is three things:");
+    expect(what).toContain("Earlier chats stay to read, and search finds them.");
+    expect(what).toContain("Hersir adds no tool rules of its own.");
+    expect(what).toContain("[docs/install.md](docs/install.md#what-left-hersir-and-where-to-find-it-now)");
+    expect(read("docs/install.md")).toContain("\n### What left Hersir, and where to find it now\n");
+    // the Getting started steps send you to the Chief, not to a card you make yourself
+    const start = section("Getting started");
+    expect(start).toContain("4. Add a project with its git repository, and ask the Chief for what you need: the project's Coordinator turns it into\n   cards on the board.");
+    expect(start).not.toMatch(/put a card in To do|Chat page/);
   });
 
   it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI and Gemini CLI", () => {
