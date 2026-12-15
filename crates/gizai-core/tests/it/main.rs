@@ -58,6 +58,7 @@ mod ht81_asks_core_test;
 mod ht83_review_waits_core_test;
 mod ht86_conflict_hold_core_test;
 mod ht88_told_agents_md_test;
+mod ht89_without_memory_test;
 mod ht93_deploy_and_merged_core_test;
 mod housekeeping_test;
 mod indexes_test;
