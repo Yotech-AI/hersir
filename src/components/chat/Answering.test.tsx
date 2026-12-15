@@ -1,7 +1,7 @@
 // HT-7 QA: answering what the Chief asked, in the chat at #/chat?item=<id>. Above the text box a bar says what your next message
 // answers, with its cards and its ready answers. A ready answer goes as the Chief wrote it and leaves what you typed and the
 // files you added; what you type goes as the answer too. Once the item no longer waits, the bar is gone and a message answers
-// nothing. Above the Chief's message: what it asks and the cards.
+// nothing. Above the Chief's message: what it asks and the cards; HT-82: its ask block, with the message's text inside.
 // Rendered to HTML on the server; the clicks and Enter are the handlers the bar and the text box were given.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
@@ -186,13 +186,23 @@ describe("sending the answer", () => {
 describe("the Chief's message in the chat", () => {
   const message = (o: Partial<ChatMessage>): ChatMessage => ({ id: "m1", threadId: "c1", role: "agent", authorId: "lead", authorName: "Chief", bodyMd: "I recommend CSV.", createdAt: 0, ...o });
   const render = (m: ChatMessage) => renderToStaticMarkup(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "Chief", items: [m] }} agentRole="lead" />);
-  it("has what it asks and the cards above its text, also after your answer; any other message has no such line", () => {
+  // HT-82 changed this on purpose: what it asks is its ask block (AskBlock) in place of the line above its text: its head with
+  // the title, "Approval · The Chief asks" and the cards, then its text inside the block. Once answered it folds to one line.
+  it("is its ask block: the title, what it asks, the cards, then its text; after your answer one folded line; any other message has none", () => {
     const { id: _id, threadId: _thread, bodyMd: _body, createdAt: _at, ...ask } = item({ kind: "approval" });
-    const line = '<div class="msg-ask"><span class="badge outline">Approval</span><b>CSV or JSON?</b><span class="id">KADE-1</span><span class="id">KADE-2</span></div>';
     const html = render(message({ item: ask }));
-    expect(html).toContain(line);
-    expect(html.indexOf("msg-ask")).toBeLessThan(html.indexOf("I recommend CSV."));
-    expect(render(message({ item: { ...ask, waiting: false, answeredAt: 5 } }))).toContain(line);
-    for (const none of [null, undefined]) expect(render(message({ item: none }))).not.toContain("msg-ask");
+    expect(html).not.toContain("msg-ask");
+    expect(html).toContain('<section class="ask-block" aria-label="CSV or JSON?">');
+    expect(html).toContain('<b class="ask-title">CSV or JSON?</b><span class="ask-who">Approval · The Chief asks</span>');
+    expect(html).toContain("lucide-shield-check");
+    // its cards are chips in its head once they are read (HT-70's links, WaitingLinks.test.tsx)
+    expect(html.indexOf("ask-head")).toBeLessThan(html.indexOf("I recommend CSV."));
+    expect(html).toMatch(/<div class="ask-text"><div class="prose"><p>I recommend CSV.<\/p><\/div><\/div>/);
+    // answered (until chatItem says with what): one line that opens it again
+    const done = render(message({ item: { ...ask, waiting: false, answeredAt: 5 } }));
+    expect(done).toContain('<section class="ask-block folded" aria-label="CSV or JSON?"><button type="button" class="ask-fold" aria-expanded="false" title="Show what was asked">');
+    expect(done).toContain('<span class="ask-fold-line">You answered it</span>');
+    expect(done).not.toContain("I recommend CSV.");
+    for (const none of [null, undefined]) expect(render(message({ item: none }))).not.toContain("ask-block");
   });
 });

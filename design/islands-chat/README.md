@@ -9,6 +9,20 @@ components. Its rules stay true here; this card replaces the right-hand side of 
 with one **side island** that holds four kinds of tabs, and today's terminal rail with a **tool strip** along the
 window's right edge, as JetBrains' Islands do.
 
+## Now (HT-33)
+
+These notes are GA-285's design, kept for its history. The app has moved on since, and where they differ this holds:
+
+- **One chat** (HT-6, HT-9): no chat list and no New chat. The Chat page shows your one chat with the Chief; earlier chats
+  open from search, to read. So the chat list island below is gone, and the side island's tabs belong to the one chat.
+- **The top bar** (HT-25, HT-39): search, the status bar (a chip per project) with the side-panel button at its end, and
+  the gear, with **Chief paused** while the Chief is. The top bar's **Open** is gone: the side-panel button shows the
+  side island on its last tab, or hides it.
+- **The side island** is the side panel (HT-26, HT-41): its first tab is **Projects**; the others are Terminal, Card,
+  Board, Editor and a Coordinator's conversation (HT-48). Its header's + has New terminal, Open a file… and Board; on its
+  right are Own page, Hide and the gear.
+- The window is flat since HT-38 (`design/islands/README.md`): no island gaps or radius.
+
 ## The frames
 
 Open a frame with `https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=<id with - for :>`.
@@ -242,10 +256,10 @@ hidden (none selected).
   (or shows its tab). **Ctrl+click** (Cmd+click on macOS, `keys.ts`) opens the card's page and leaves the chat, as a
   click does today. The hover card's last line becomes **Click to open beside the chat** on the Chat page.
 - **The top bar.** Open terminal becomes **Open** (`panel-right`, `chevron-down` after), one button for the side
-  island, before New chat: a menu **New terminal**, **Open a file…**, **Board**, the same as the header's +.
-- **Where tabs live.** The side island's tabs belong to the chat they were opened in and are kept while Hersir runs;
-  switching chats shows that chat's tabs (terminals keep running in the background). New chat (no chat yet) has its own
-  until the first message makes the chat.
+  island: a menu **New terminal**, **Open a file…**, **Board**, the same as the header's +. (HT-39 took Open away again:
+  the side-panel button at the status bar's end shows or hides the side island.)
+- **Where tabs live.** The side island's tabs belong to the chat they were opened in and are kept while Hersir runs
+  (terminals keep running in the background). Since HT-9 there is one chat, so they are that chat's.
 
 ## Every text, word for word
 

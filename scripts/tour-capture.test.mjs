@@ -1,8 +1,8 @@
 // Tests for the product tour's capture (GA-149, round 3). This repository keeps only the capture, which needs the app:
 // scripts/tour-capture.sh writes its stills and scenes.json to --out <folder>, or to .devdata/tour/capture, which git
 // ignores; the website's repository makes hersir.dev's pictures from those stills. The screen is
-// 1600 × 1040 CSS pixels at scale 2, so every still is 3200 × 2080; the ten scenes are the website's eight in its order,
-// then the Team page and Usage per project (GA-245); and
+// 1600 × 1040 CSS pixels at scale 2, so every still is 3200 × 2080; the eleven scenes are the website's eight in its
+// order, then the Team page and Usage per project (GA-245), then the chat's status bar (HT-33); and
 // the capture uses made-up data only, in a fake home, so no real project, client, folder or user name and no real home
 // folder can show. The capture itself runs in a headless cage (cage, grim, wlr-randr), so it is run by hand, not here:
 // these tests read the script, and run its argument handling on Linux. The last two parts (from tour-renders.test.mjs,
@@ -135,15 +135,15 @@ describe("where the stills go: --out <folder>, or .devdata/tour/capture", () => 
 describe("the scenes: the website's eight in their order, as in round 2, then the Team page and Usage per project (GA-245)", () => {
   const list = scenes();
 
-  it("numbered 1 to 10: the website's eight in its order, then 09-team and 10-usage, each with at least one named click", () => {
-    expect(list.map((s) => s.folder)).toEqual([...WEBSITE_ORDER, "09-team", "10-usage"]);
-    expect(list.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  it("numbered 1 to 11: the website's eight in its order, then 09-team, 10-usage and 11-status (HT-33), each with at least one named click", () => {
+    expect(list.map((s) => s.folder)).toEqual([...WEBSITE_ORDER, "09-team", "10-usage", "11-status"]);
+    expect(list.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     for (const s of list) {
       expect(s.steps.some((step) => /^[a-z0-9][a-z0-9-]*(@\d+)?=/.test(step))).toBe(true);
     }
   });
 
-  it("the named clicks are round 2's, with scene 5's open-file and build in place of terminal (GA-250), then GA-245's three", () => {
+  it("the named clicks are round 2's, with scene 5's open-file and build in place of terminal (GA-250), then GA-245's three and HT-33's status bar", () => {
     const named = list.map((s) => [s.folder, s.steps.filter((st) => /^[a-z-]+(@\d+)?=/.test(st)).map((st) => st.split(/[@=]/)[0])]);
     expect(named).toEqual([
       ["01-board", ["open-card"]],
@@ -152,16 +152,19 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
       ["04-review", ["open-card", "runs"]],
       ["05-editor", ["open-folder", "open-project", "open-file", "build"]],
       ["06-memory", ["open-link", "graph"]],
-      // HT-20: the agent form has no Tools section, so scene 7 brings its Permissions into view
-      ["07-tools", ["settings", "permissions"]],
+      // HT-20: the agent form has no Tools section; HT-49 took its Permissions away too, so scene 7 only opens the form,
+      // whose basics fit on the screen (HT-33)
+      ["07-tools", ["settings"]],
       // HT-13: scene 8 shows Waiting for you in the chat instead of the Inbox
       ["08-waiting", ["waiting", "done-continue"]],
       ["09-team", ["organisation", "workflow"]],
       ["10-usage", ["projects"]],
+      // HT-33: the chat's status bar, and a project's chip opened beside the chat
+      ["11-status", ["project"]],
     ]);
   });
 
-  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13; scene 7 shows the agent form's Permissions since HT-20, as the Tools section is gone; scene 3 clicks Coding CLIs since HT-32)", () => {
+  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13; scene 7 shows the agent form's basics since HT-33, as HT-49 took its Permissions away; scene 3 clicks Coding CLIs since HT-32)", () => {
     expect(list.slice(0, 8).filter((s) => s.n !== 5).map(({ n, name, title, route, steps }) => ({ n, name, title, route, steps }))).toEqual([
       { n: 1, name: "board", title: "The board, and a quick look at a card's live run", route: "board",
         steps: ["wait:7000", 'open-card@3000=[data-card="NWS-1"]'] },
@@ -173,8 +176,8 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
         steps: ["wait:2000", 'open-card=[data-card="NWS-2"]', "scroll:.tabs button.tab:text(Runs)", "runs=.tabs button.tab:text(Runs)"] },
       { n: 6, name: "memory", title: "Memory: a note with its links, then the graph", route: '"memory/$NOTE"',
         steps: ["wait:1000", "open-link=.mem-note .note-view a.wikilink:text(Deploy steps)", "graph@4000=.seg.mem-views button:text(Graph)"] },
-      { n: 7, name: "tools", title: "Tools per agent: an agent's form → Permissions", route: '"agent/$BACKEND"',
-        steps: ["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)", "permissions=.drawer .form-section h3:text(Permissions)"] },
+      { n: 7, name: "tools", title: "Your own CLI setup: an agent's form keeps only the basics", route: '"agent/$BACKEND"',
+        steps: ["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)"] },
       { n: 8, name: "waiting", title: "Waiting for you in the chat: a question, and Run this for me", route: "chat",
         steps: ["wait:1500", "waiting=.wf-count", "scroll:.waiting-block:has(.wf-commands)",
           "done-continue@2500=.waiting-block:has(.wf-commands) .wf-buttons .btn.sm.primary"] },
@@ -192,6 +195,8 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
       title: "The Editor and Terminal: Hersir's own RunForMe.tsx in the Editor, then npx vite build on the Terminal page" });
     expect(editor.steps).toEqual([
       "wait:1500",
+      // HT-24: the sidebar starts closed, so the menu button at the top left opens it first (a bare click, HT-33)
+      ".side-tools [data-side-toggle]",
       'open-folder=.side [aria-label="Editor"] button.nav-item:text(Open a folder)',
       'open-project@2000=.ed-picker .opt[title="~/Projects/hersir"]',
       '.ed-row[data-path="src"]',
@@ -230,8 +235,8 @@ describe("GA-245: stills of the Team page and of Usage per project, for the webs
   /** runSteps' named step, as src/selftest.ts has it: only such a step gives stills. */
   const STEP_NAME = new RegExp(selftest.match(/^const STEP_NAME = \/(.+)\/;$/m)[1]);
 
-  it("the header says the stills are for the website's pictures of each feature, ten scenes, and names no video or GIF", () => {
-    expect(header).toMatch(/^The stills for the website's pictures of each feature \(GA-148, GA-149, GA-245\): ten scenes of Gizai's main features/);
+  it("the header says the stills are for the website's pictures of each feature, eleven scenes, and names no video or GIF", () => {
+    expect(header).toMatch(/^The stills for the website's pictures of each feature \(GA-148, GA-149, GA-245, HT-33\): eleven scenes of Hersir's main features/);
     expect(header).toMatch(/one per feature in the homepage's slider and above each docs feature page/);
     expect(header).not.toMatch(/video|\bGIFs?\b|Remotion|product tour/i);
   });
@@ -266,6 +271,60 @@ describe("GA-245: stills of the Team page and of Usage per project, for the webs
     expect(waiting).toMatch(/className="btn sm primary"[^>]*name="continue"[\s\S]*?Done, continue<\/BusyButton>/);
     const eight = sh.slice(sh.indexOf("scene 8 waiting"), sh.indexOf("scene 9 team"));
     expect(eight).not.toMatch(/Inbox|inbox|run-for-me-card|nav-item/);
+  });
+
+  // HT-33 QA: the tour describes the trimmed Hersir. It has no Inbox scene, the sidebar that starts closed (HT-24) is
+  // opened before a scene clicks one of its rows, scene 7 shows the agent form's basics (HT-49) and scene 11 the chat's
+  // status bar (HT-25, HT-66).
+  it("no scene, step or comment names the Inbox, New task or New chat (HT-33)", () => {
+    expect(sh).not.toMatch(/inbox|new task|new chat/i);
+    expect(list.map((s) => s.name)).not.toContain("inbox");
+  });
+
+  it("every step that clicks a sidebar row comes after the closed sidebar's menu button, which only the Editor scene needs (HT-24, HT-33)", () => {
+    const toggle = ".side-tools [data-side-toggle]";
+    for (const s of list) {
+      const row = s.steps.findIndex((st) => /(^|=)\.side(?![\w-])/.test(st));
+      if (row === -1) continue;
+      expect(s.steps.indexOf(toggle), s.folder).toBeGreaterThan(-1);
+      expect(s.steps.indexOf(toggle), s.folder).toBeLessThan(row);
+    }
+    expect(list.filter((s) => s.steps.includes(toggle)).map((s) => s.folder)).toEqual(["05-editor"]);
+    // a bare click without stills: only a named step (name=selector) gives stills
+    expect(toggle).not.toMatch(STEP_NAME);
+    // the selector is the closed sidebar's menu button; the open sidebar (.side) isn't on the page until it is clicked,
+    // so the Editor's Open a folder, a named step, fails with "nothing to click" when the sidebar stayed closed
+    const tools = read("src", "components", "SidebarToolbar.tsx");
+    expect(tools).toContain('<div ref={ref} className="side-tools" role="group" aria-label="Sidebar actions">');
+    expect(tools).toMatch(/<button type="button" className="tool" data-side-toggle aria-label=\{tip\.label\} aria-expanded="false"[\s\S]*?onClick=\{onShow\}>/);
+    expect(read("src", "App.tsx")).toMatch(/\? <SidebarToolbar [^\n]*\n\s*: <Sidebar /);
+    expect(selftest).toMatch(/if \(!el\) \{ errors\.push\(`\$\{name\}: nothing to click at \$\{selector\}`\); continue; \}/);
+    expect(selftest).toMatch(/return r\.width > 0 && r\.height > 0 &&/);
+  });
+
+  it("scene 7 opens the agent form, whose sections are Agent, Work and Instructions, with no Permissions (HT-49, HT-33)", () => {
+    const seven = list.find((s) => s.folder === "07-tools");
+    expect(seven.steps).toEqual(["wait:1000", "settings=.entity-head .actions .btn.ghost:text(Settings)"]);
+    const form = read("src", "components", "AgentForm.tsx");
+    expect([...form.matchAll(/<FormSection title="([^"]+)"/g)].map((m) => m[1])).toEqual(["Agent", "Work", "Instructions"]);
+    expect(form).not.toMatch(/title="Permissions"|>Permissions</);
+    const comment = sh.slice(sh.indexOf("scene 6 memory"), sh.indexOf("scene 7 tools")).split("\n").filter((l) => l.startsWith("#"))
+      .map((l) => l.replace(/^# ?/, "")).join(" ");
+    expect(comment).toMatch(/its form keeps only the basics \(HT-49\)/);
+    expect(comment).toMatch(/The folder keeps its name, 07-tools, which the website's repository reads\./);
+  });
+
+  it("scene 11 opens the chat and clicks a project's chip on the status bar, which the chat makes a button (HT-25, HT-66, HT-33)", () => {
+    const status = list.find((s) => s.folder === "11-status");
+    expect(status).toEqual({ n: 11, name: "status", folder: "11-status", route: "chat",
+      title: "The status bar: what runs in each project, and a project opened beside the chat",
+      steps: ["wait:2000", "project@2500=.status-bar button.sb-chip[data-project]"] });
+    const bar = read("src", "components", "chat", "StatusBar.tsx");
+    expect(bar).toContain('const Tag = onOpen ? "button" : "span";');
+    expect(bar).toContain("<Tag type={onOpen ? \"button\" : undefined} className={`sb-chip ${s.state}`} title={chipTitle(s, now)} data-project={s.project.id}");
+    expect(bar).toContain('<div className="status-bar" aria-label="Projects">');
+    // the chat gives the status bar its onOpen, so the chips are buttons there, and a click opens the Projects tab
+    expect(read("src", "pages", "ChatPage.tsx")).toMatch(/<StatusBar compact=\{sideOpen\} onOpen=\{lead && !web \? openProjectsTab : undefined\}/);
   });
 
 

@@ -10,7 +10,7 @@
 
 **Your coding agents need a chief, not a babysitter.**
 
-Talk to one Chief instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: it turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.
+Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.
 Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several clients and projects.
 
 [Website](https://hersir.dev) · [Install](#install) · [Docs](#documentation) · [Releases](https://github.com/Yotech-AI/hersir/releases) · [Licence](LICENSE)
@@ -19,9 +19,19 @@ Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelanc
 
 ## What it is
 
-Hersir is an Agentic Development Application (ADA). You write the cards; agents build them side by side, each card in
-its own git worktree and branch; a QA agent tests each card before Hersir opens its pull request; and you review and
-merge. Everything runs on your own computer, with your own git repositories, logins and coding CLIs.
+Hersir is an Agentic Development Application (ADA). You tell the Chief what you need; each project's Coordinator turns
+it into cards; agents build them side by side, each card in its own git worktree and branch; a QA agent tests each card
+before Hersir opens its pull request; and you review and merge. Hersir is three things:
+
+- **One chat with the Chief.** You ask there, and you see there what runs and answer what waits: a status bar on top
+  with a chip per project, and Waiting for you at the end. Earlier chats stay to read, and search finds them.
+- **The board.** Its columns decide which agent works on a card, so cards move from builder to tester to you by
+  themselves.
+- **A team of agents on your own CLI setup.** The Chief, the Coordinators and the agents run on Claude Code, Codex CLI
+  or Gemini CLI, with your own logins, settings, MCP servers, hooks and skills. Hersir adds no tool rules of its own.
+
+Everything runs on your own computer, with your own git repositories, logins and coding CLIs. What left Hersir as it got
+smaller, and where to find it now, is in [docs/install.md](docs/install.md#what-left-hersir-and-where-to-find-it-now).
 
 Hersir was called GizAi until version 0.14.
 From 0.17.0 its programs and command are `hersir` too. An install from before 0.17.0 keeps its folders when it updates,
@@ -38,10 +48,13 @@ and `gizai` still starts it.
 
 ## The team
 
-A new install starts with five agents. Each runs on the CLI you pick, with its own model, instructions and tools:
+A new install starts with five agents. Each project also gets a Coordinator of its own. Each runs on the CLI you pick,
+with its own model and instructions, and your CLI's own settings:
 
-- **Chief:** you chat with it (its chat runs on Claude Code). It turns requests into cards, starts agents and
-  answers their questions before they reach you.
+- **Chief:** you chat with it (its chat runs on Claude Code). It keeps you up to date, sets up clients, projects and
+  agents, and hands each project's work to that project's Coordinator.
+- **A Coordinator per project** does the research, reads the code and uses your MCP servers, makes the cards, runs the
+  board and its checks, and answers the agents' questions before they reach you.
 - **Backend and Frontend Agents** build the cards in To do.
 - **QA Agent** tests the cards and adds missing tests. When it passes a card, Hersir opens the pull request.
 - **DevOps Agent** releases what you merged, when you ask.
@@ -52,12 +65,12 @@ that researches a feature before it's built.
 ## Features
 
 - **The board decides who works.** Each column holds the agents that work its cards, so cards move from builder to tester to you by themselves. [Read more](docs/features/board.md)
-- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, and Approve with one click (or Approve all) the steps that wait for your OK. [Read more](docs/features/chief.md)
-- **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins and accounts. [Read more](docs/features/cli.md)
+- **A Chief you talk to.** Ask the Chief in chat to plan work, make cards or start agents, see in the same chat what runs in each project, and Approve with one click (or Approve all) the steps that wait for your OK. [Read more](docs/features/chief.md)
+- **Bring your own CLI.** Each agent runs on the coding CLI you pick, like Claude Code, Codex CLI or Gemini CLI, on your own machine with your own logins, settings and accounts. [Read more](docs/features/cli.md)
 - **Tested before you see it.** A QA agent tests a card before it reaches your Review, and Hersir opens its pull request on GitHub or Bitbucket. [Read more](docs/features/testing.md)
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief and you keep notes for later; agents read each repository's AGENTS.md. [Read more](docs/features/memory.md)
-- **Tools per agent.** Give each agent only the commands and folders it needs; its MCP servers and tools are your CLI's own. [Read more](docs/features/tools.md)
+- **Your own CLI setup.** What an agent may run, its MCP servers, hooks and skills are your CLI's own settings: Hersir keeps no tool rules, server list or logins of its own. [Read more](docs/features/tools.md)
 - **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
 
 ## Install
@@ -104,9 +117,10 @@ The details are in [docs/install.md](docs/install.md): what each system needs, u
 
 1. Install Claude Code or Codex and log in to it. The Chief's chat needs Claude Code.
 2. For projects on GitHub, install gh and log in (`gh auth login`, or Settings → GitHub): Hersir opens the pull requests with it.
-3. Open Hersir: the workflow and five agents are ready. Talk to the Chief on the Chat page.
-4. Add a project with its git repository, and put a card in To do.
-5. The Backend or Frontend Agent builds it, the QA Agent tests it, and it lands in your Review.
+3. Open Hersir: the workflow and five agents are ready. Talk to the Chief in the chat.
+4. Add a project with its git repository, and ask the Chief for what you need: the project's Coordinator turns it into
+   cards on the board.
+5. Once a card is in To do, the Backend or Frontend Agent builds it, the QA Agent tests it, and it lands in your Review.
 
 ## When Hersir crashed
 

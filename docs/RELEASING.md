@@ -2,7 +2,7 @@
 
 This is how a new version of Hersir reaches the people who use it. It is for people and for agents (the DevOps Agent releases when a card asks for it and names the version).
 
-In short: a release is a GitHub Release with a version tag, `vX.Y.Z`, on the `production` branch, which Jeffrey signs on their own computer with Hersir's release key ([step 5](#making-a-release)). Every installed Hersir asks GitHub for the latest release. When it finds a newer one that is signed, the sidebar shows **Update to X.Y.Z** above Company. Hersir updates from Releases only, never from `main`: a merge into `main` reaches people with the next release.
+In short: a release is a GitHub Release with a version tag, `vX.Y.Z`, on the `production` branch, which Jeffrey signs on their own computer with Hersir's release key ([step 5](#making-a-release)). Every installed Hersir asks GitHub for the latest release. When it finds a newer one that is signed, the sidebar's foot shows **Update to X.Y.Z** above Usage. Hersir updates from Releases only, never from `main`: a merge into `main` reaches people with the next release.
 
 ## Branches
 
@@ -228,6 +228,8 @@ Hersir 0.11.0 installs with one line on Linux, macOS and Windows, and is now ope
 2. **Jeffrey edits them, or leaves them as they are, and starts the DevOps Agent.** Starting it is his OK to release, as always.
 3. **The DevOps Agent** copies the notes from the card into `<notes.md>` (step 3), outside the repository's files, adds the format's Update line and All changes heading when they're missing, and publishes. When the card has no "What's new", it writes one from the merged pull requests and stops with `needs_decision`, so no notes go out unread.
 
+**A release that takes something away** says where to find it now, in a section after What's new. The first release after 0.24.0 takes the Inbox, New task, the list of chats, Hersir's own MCP servers and tool rules, and the terminal app away (the plan "Hersir, trimmed"): its notes get the section **What left Hersir, and where to find it now**, with the table in [docs/install.md](install.md#what-left-hersir-and-where-to-find-it-now).
+
 ## Never
 
 - **Never move or delete a released tag, and never reuse a version.** An installed Hersir may have fetched it already. A mistake gets fixed with the next patch version.
@@ -246,7 +248,7 @@ Every release must keep this working, because the Hersir that updates runs the *
   - It reads `https://api.github.com/repos/Yotech-AI/hersir/releases/latest` with curl, without a login. GitHub allows 60 such requests an hour per network, which is plenty.
   - GitHub's answer lists the files attached to the release (`assets`, each with its `name` and `browser_download_url`). Only a release that has its signature, `hersir-X.Y.Z.sig`, is offered. One without it isn't, and Settings → Updates says `vX.Y.Z is out, but not signed yet.` until Jeffrey has signed it ([Making a release](#making-a-release), step 5) and a check finds it signed.
   - Nothing about the person or their work is sent.
-- **The notice.** When the latest release is newer than the Hersir that runs, and signed, the sidebar shows "Update to X.Y.Z" above Company. Settings → Updates shows the same, with the release notes.
+- **The notice.** When the latest release is newer than the Hersir that runs, and signed, the sidebar's foot shows "Update to X.Y.Z" above Usage. Settings → Updates shows the same, with the release notes.
 - **The update.** Pressing it runs these steps. Every command's output, and each check, goes to `<data folder>/update/update.log`.
   1. **Get the source:** a shallow fetch of the tag `vX.Y.Z` only, into `<data folder>/update/source`. git works only in that folder's own repository. The folder is kept with its `target/`, so a later build from source is faster.
   2. **Check the signature,** before anything of the release runs: its installer, a build or its ready-made build. Hersir downloads `hersir-X.Y.Z.sig` and `SHA256SUMS` with curl into `<data folder>/update/`, and checks in Hersir itself (the `ssh-key` crate, never a program from PATH) that one of the keys built into Hersir from `release-signers` signed the release's message ([Making a release](#making-a-release), step 5): the line `hersir vX.Y.Z <commit>` and a newline, then `SHA256SUMS`, where `<commit>` is the commit of the tag as fetched (`refs/tags/vX.Y.Z^{commit}`, which the source must be at). No `.sig`, a signature that doesn't check (a changed `SHA256SUMS`, a tag on another commit) or one by another key: nothing builds or installs, the installed Hersir stays as it is, and Settings → Updates says why in one line.

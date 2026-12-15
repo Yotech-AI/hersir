@@ -5,9 +5,11 @@
 // StreamParses.test.tsx (copied: there is no DOM library in the project): blocks stack, text takes lines, the boxes that
 // scroll have their CSS heights; scroll boxes clamp and fire their scroll event; there is a ResizeObserver and the window's
 // timers; settle() lets the page settle as a browser does. useChat is a store the test changes; the api is a fake.
+// HT-82 QA: the asks under the chat's last answer are left out of Waiting for you, the pill counts them and goes to their
+// blocks in the chat; an ask's address keeps the chat's last message in view when Waiting for you under it fills the view.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage, Host, LiveRun, Member, Run, SeqEvent, Task, Team } from "../types";
+import type { ChatMessage, Host, LiveRun, Member, Run, SeqEvent, Task, Team, Waiting } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM and the virtualizer use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -166,6 +168,13 @@ class FakeNode {
     return null;
   }
   scrollIntoView() {}
+  /** HT-82 QA: as Element.querySelector, for `[attribute="value"]` and `.class[attribute="value"]`: the chat finds a group's
+   *  row by its index and a block by its place among what waits. */
+  querySelector(sel: string): FakeNode | null {
+    const m = /^(?:\.([\w-]+))?\[([\w-]+)="([^"]*)"\]$/.exec(sel);
+    if (!m) throw new Error(`the stand-in DOM can't select ${sel}`);
+    return this.all().slice(1).find((n) => n.nodeType === 1 && (!m[1] || cls(n).includes(m[1])) && n.getAttribute(m[2]!) === m[3]) ?? null;
+  }
   focus() { doc.activeElement = this; }
   blur() {}
   getBoundingClientRect() {
@@ -243,6 +252,8 @@ const h = vi.hoisted(() => ({
   real: false,
   /** HT-60 QA: the text boxes' props, by their label ("Message the Chief", "Message HT Coordinator"). */
   editors: new Map<string, Record<string, unknown>>(),
+  /** HT-82 QA: what a read answers, by its fetch's source and deps; undefined: `runs`. */
+  reads: null as null | ((fetch: string, deps: unknown[]) => unknown),
 }));
 
 vi.mock("react-markdown", async (orig) => {
@@ -275,7 +286,8 @@ vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: (p: Record<string, unknown>
 vi.mock("../lib/useDropZone", () => ({ useDropZone: () => false }));
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => h.live }));
 // onWrites: GA-298's chat project (components/chat/useChatProject.ts) listens for written projects
-vi.mock("../lib/useData", () => ({ useData: () => ({ data: h.runs, error: null, reload: () => {}, setData: () => {} }), onWrites: () => () => {} }));
+vi.mock("../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => ({ data: h.reads?.(String(fetch), deps) ?? h.runs, error: null,
+  reload: () => {}, setData: () => {} }), onWrites: () => () => {} }));
 
 const { createRoot } = await import("react-dom/client");
 const { ChatThread } = await import("./chat/ChatThread");
@@ -310,6 +322,7 @@ beforeEach(() => {
   h.real = false;
   h.runs = [];
   h.editors.clear();
+  h.reads = null;
 });
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -1679,5 +1692,88 @@ describe("your own scroll up while the answer streams stays where you put it (HT
     expect(jumpButtons()).toHaveLength(0);
     await chat({ draft: lines(9) });
     expect(s.scrollTop).toBe(end(s));
+  });
+});
+
+// ---- HT-82 QA: an ask under the chat's last answer, and its address ----
+describe("the asks under the chat's last answer (HT-82)", () => {
+  const ask = (title: string): ChatMessage["item"] => ({ kind: "question", title, taskIds: [], tasks: [], answers: ["Postgres", "SQLite"], recommended: 1,
+    waiting: true });
+  /** Ten messages, the Chief's at m4 asking "Which format?", then its last answer m10 asking "Which database?". */
+  const asking = () => [...conversation(10).map((m) => (m.id === "m4" ? { ...m, item: ask("Which format?") } : m)),
+    message(10, "agent", "Postgres or SQLite for the portal?", { item: ask("Which database?") })];
+  const asked = (id: string, title: string, since: number): Waiting => ({ id, kind: "question", title: "The Chief asks", text: title, answers: ["Postgres", "SQLite"],
+    recommended: 1, since, links: [] });
+  /** Card 1 on hold, its why `lines` lines long. */
+  const hold = (lines: number): Waiting => ({ id: "hold:t1", kind: "hold", project: { id: "p1", name: "billing" }, card: { id: "BILL-1", title: "Card 1" },
+    title: "BILL-1 is on hold", text: "x".repeat(CHARS * lines), since: 5, links: [] });
+  /** What waits, as waiting() and waitingItems() give it, and each ask as chatItem reads it: it waits. */
+  const waits = (list: Waiting[]) => {
+    const items = list.filter((w) => w.kind === "question").map((w) => ({ id: w.id, threadId: "c1", kind: "question", title: w.text, taskIds: [], tasks: [],
+      answers: w.answers, recommended: 1, waiting: true, bodyMd: w.text, createdAt: 0 }));
+    h.reads = (fetch, deps) => /chatItem/.test(fetch) ? items.find((i) => i.id === deps[0]) ?? null : /\bwaits\(/.test(fetch) ? items
+      : /\bwaiting\b/.test(fetch) ? list : undefined;
+  };
+  const section = () => byClass(container, "waiting-for-you")[0];
+  const askBlocks = (root: FakeNode) => root.all().filter((n) => n.nodeName === "SECTION" && cls(n).includes("ask-block"));
+  const labels = (ns: FakeNode[]) => ns.map((n) => n.getAttribute("aria-label"));
+  const rowOf = (id: string) => rows().find((r) => r.all().some((n) => n.nodeName === "SECTION" && n.getAttribute("aria-label") === id));
+  const pillButton = (label: string) => byClass(container, "waiting-pill")[0]!.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === label)!;
+
+  it("Waiting for you leaves out the last answer's ask; the pill still counts it, and its up and down go to its block in the chat", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([asked("m4", "Which format?", 1), hold(2), asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    // the older ask stays under Waiting for you, as now; the last answer's is only in the chat
+    expect(labels(askBlocks(section()!))).toEqual(["Which format?"]);
+    expect(section()!.all().some((n) => n.getAttribute("aria-label") === "BILL-1 is on hold")).toBe(true);
+    expect(labels(askBlocks(rowOf("Which database?")!))).toEqual(["Which database?"]);
+    expect(byClass(container, "wf-count")[0]!.textContent).toBe("3 waiting for you");
+    // its block in the chat has its place among what waits: the third
+    const inChat = askBlocks(rowOf("Which database?")!)[0]!;
+    expect(inChat.getAttribute("data-waiting")).toBe("2");
+    // the block of the older ask in the chat has none: its place is its block under Waiting for you
+    expect(askBlocks(rowOf("Which format?")!)[0]!.getAttribute("data-waiting")).toBeNull();
+    await click(pillButton("Next"));
+    await click(pillButton("Next"));
+    expect(byClass(container, "wf-step")[0]!.textContent).toBe("3 of 3");
+    const now = askBlocks(rowOf("Which database?")!)[0]!;
+    expect(now.getAttribute("aria-current")).toBe("true");
+    expect(cls(now)).toContain("current");
+    expect(inView(scroller()!)).toContain(rowOf("Which database?"));
+  });
+
+  it("with nothing else waiting, no section at all; the pill counts the ask in the chat", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(section()).toBeUndefined();
+    expect(byClass(container, "wf-count")[0]!.textContent).toBe("1 waiting for you");
+  });
+
+  it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    // the hold's why is 60 lines: 1,200px, more than the 800px view
+    waits([hold(60), asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} item="m10" />);
+    const s = scroller()!;
+    const it = rowOf("Which database?")!;
+    expect(it, "the message is in the page").toBeDefined();
+    expect(inView(s), "and in sight").toContain(it);
+    expect(rect(it).top - view(s).top, "at the top of the view").toBeGreaterThanOrEqual(0);
+    expect(rect(it).top - view(s).top).toBeLessThanOrEqual(2 * PAD + 36);
+    expect(s.scrollTop, "not at the chat's end").toBeLessThan(end(s));
+    // what loads under it later doesn't push it out
+    await chat({ messages: asking() });
+    expect(inView(s)).toContain(rowOf("Which database?"));
+  });
+
+  it("its address still opens the chat at its end when the message is in view there", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([hold(2), asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} item="m10" />);
+    const s = scroller()!;
+    expect(s.scrollTop).toBe(end(s));
+    expect(inView(s)).toContain(rowOf("Which database?"));
   });
 });
