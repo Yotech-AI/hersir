@@ -215,7 +215,7 @@ fn iso(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gizai_core::devdocs::{ChangelogEntry, DecisionNote};
+    use gizai_core::devdocs::ChangelogEntry;
 
     const DAY: i64 = 86_400_000;
     /// 2026-11-21, 10:00 UTC.
@@ -238,32 +238,16 @@ mod tests {
         assert_eq!(change.html, "<span class=\"mono\">PEAR-4</span> Search finds &lt;names&gt;");
     }
 
+    /// HT-90: Docs → Decisions lists the decision records only (no Memory notes, so `decisions_of` went): the latest first, by
+    /// date, then by number; undated last.
     #[test]
-    fn a_decision_note_without_its_title_twice() {
-        let note = |body: &str| DecisionNote { id: "n1".into(), path: "Decisions/Pearl".into(), title: "Pearl".into(), body_md: body.into(), updated_at: NOV_21 };
-        let d = &super::decisions_of(&note("# Pearl\n\nUse Postgres, not MySQL.\n"))[..];
-        assert_eq!(d.iter().map(|d| (d.id.as_str(), d.title.as_str(), d.date.as_str(), d.status.as_str(), d.file.as_str())).collect::<Vec<_>>(),
-                   [("n1", "Pearl", "2026-11-21", "accepted", "Decisions/Pearl")]);
-        assert_eq!(d[0].html, "<p>Use Postgres, not MySQL.</p>\n");
-        assert!(super::decisions_of(&note("# Pearl harbour\n"))[0].html.contains("<h1"), "another heading stays");
-    }
-
-    #[test]
-    fn a_decision_log_is_a_decision_a_line_the_latest_first() {
-        let note = DecisionNote { id: "n1".into(), path: "Decisions/Pearl".into(), title: "Pearl".into(), updated_at: NOV_21,
-            body_md: "# Pearl\n\n- 2026-11-03: Search first: A before B.\n- 2026-11-20 (PEAR-3): Postgres, not MySQL.\n- 2026-11-20: Two hosts.\n".into() };
-        let d = super::decisions_of(&note);
-        assert_eq!(d.iter().map(|d| (d.id.as_str(), d.title.as_str(), d.date.as_str(), d.number.as_str())).collect::<Vec<_>>(), [
-            ("n1-20261120-2", "Two hosts.", "2026-11-20", ""), ("n1-20261120-1", "Postgres, not MySQL.", "2026-11-20", ""),
-            ("n1-20261103-1", "Search first", "2026-11-03", "")], "the note's last line first; an id that stays as the note grows");
-        assert_eq!(d[1].html, "<p>Postgres, not MySQL. (PEAR-3)</p>\n");
-        assert_eq!((d[0].file.as_str(), d[0].status.as_str()), ("Decisions/Pearl", "accepted"));
-
-        let record = |number: &str, date: &str| gizai_docs::index::Decision { id: number.into(), number: number.into(), date: date.into(), ..d[0].clone() };
-        let mut all = vec![record("0001", "2026-10-01"), record("0002", "2026-11-20"), record("", ""), d[2].clone(), d[0].clone(), d[1].clone()];
+    fn the_decision_records_the_latest_first() {
+        let record = |number: &str, date: &str| gizai_docs::index::Decision { id: number.into(), number: number.into(), title: format!("Record {number}"),
+            date: date.into(), status: "accepted".into(), sections: vec![], related_files: vec![], file: String::new(), html: String::new(),
+            headings: vec![] };
+        let mut all = vec![record("0001", "2026-10-01"), record("0002", "2026-11-20"), record("", ""), record("0003", "2026-11-20"), record("0004", "2026-11-03")];
         super::newest_first(&mut all);
-        assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
-                   ["0002", "n1-20261120-2", "n1-20261120-1", "n1-20261103-1", "0001", ""], "by date, then number; undated last");
+        assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["0003", "0002", "0004", "0001", ""], "by date, then number; undated last");
     }
 
     #[test]

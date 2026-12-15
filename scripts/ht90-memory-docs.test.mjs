@@ -84,3 +84,30 @@ describe("docs/memory.md: Memory is the Chief's, with a limit (HT-90)", () => {
       "project's Coordinator, which records it.");
   });
 });
+
+// HT-90 QA: what Hersir does at start, read in its code: the import of Claude Code's own memory is gone, and the one-time
+// move to Chief/Archive/ runs after GA-258's move, after a backup named before-chief-memory, then the Chief's new line.
+describe("start-up: no import of Claude Code's memory, the move to the archive once (HT-90)", () => {
+  const lib = read("src-tauri/src/lib.rs");
+  const appMemory = read("src-tauri/src/memory.rs");
+
+  it("no longer imports Claude Code's memory at start, nor anywhere in the app", () => {
+    expect(lib).not.toMatch(/import_claude/);
+    expect(appMemory).not.toMatch(/fn import_claude|memory_import::import\(/);
+    const callers = ["src-tauri/src/lib.rs", "src-tauri/src/memory.rs", "src-tauri/src/commands.rs"].filter((f) => /memory_import::/.test(read(f)));
+    expect(callers).toEqual([]);
+  });
+
+  it("moves the notes to Chief/Archive/ after a backup named before-chief-memory, after the Chief's folder move", () => {
+    const folder = lib.indexOf("gizai_core::memory::lead_folder_to_chief(");
+    const archive = lib.indexOf("gizai_core::memory::chief_only(&db, &seed.you_id, || backup_data_dir(&dir, \"before-chief-memory\")");
+    const line = lib.indexOf("gizai_core::seed::chief_memory_in_instructions(&db, &seed.you_id)");
+    expect(folder).toBeGreaterThan(0);
+    expect(archive).toBeGreaterThan(folder);
+    expect(line).toBeGreaterThan(archive);
+  });
+
+  it("no longer gives agents folders or moves their learned lines at start", () => {
+    expect(lib).not.toMatch(/ensure_agent_folders|learned_to_projects/);
+  });
+});
