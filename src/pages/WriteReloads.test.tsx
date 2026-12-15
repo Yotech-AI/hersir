@@ -7,6 +7,7 @@
 // again after a write to the cards, runs, projects or chats (lib/tables.ts), one call each time.
 // HT-52: the sidebar's Agents shows what each Coordinator does (it works, or it waits for you), so it reads coordinators
 // again after a write to the chats or the projects (lib/tables.ts), one call each time; a card's write doesn't read it.
+// HT-67: the sidebar has no Memory section any more, so it reads no memory notes: a doc's write reads nothing on the board.
 //
 // The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
@@ -288,9 +289,10 @@ describe("writes the board doesn't show", () => {
     expect(sorted(await callsAfterWrite("chat_threads"))).toEqual(["coordinators", "status_bar"]);
   });
 
-  it("a doc's write: only the sidebar's memory notes", async () => {
+  it("a doc's write: no backend call on the board (HT-67: the sidebar reads no memory notes any more)", async () => {
     await mount(<Board />);
-    expect(await callsAfterWrite("docs")).toEqual(["memory_notes"]);
+    expect(await callsAfterWrite("docs")).toEqual([]);
+    expect(h.calls.map((c) => c.cmd)).not.toContain("memory_notes");
   });
 
   it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them, the status bar and the sidebar's Coordinators (HT-52)", async () => {
@@ -315,6 +317,7 @@ describe("a window out of sight", () => {
     // at once: the reads started in the visibilitychange itself, before any frame
     expect(cmds).toContain("list_tasks");
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "memory_notes", "status_bar"]);
+    // HT-67: no memory_notes, the sidebar reads none any more
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "status_bar"]);
   });
 });

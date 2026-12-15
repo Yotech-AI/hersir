@@ -67,9 +67,10 @@
 #     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search with it
 #     closed and N opens nothing (HT-14); Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
 #     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
-# 12. memory (GA-68), against prep_memory's notes: the sidebar's Memory lists the Team Lead first with every note (8) and the
-#     Backend Agent with its own folder's (2: its Notes and, since GA-172, Agents/Backend Agent/KADE, its note for project
-#     KADE with the line it learned in a run on KADE-1). Decisions/Use SQLite reads with its wikilinks (one to a heading,
+# 12. memory (GA-68), against prep_memory's notes: HT-67: the sidebar has no Memory section; its foot reads Usage, Memory,
+#     Users, Settings, Memory marked, and the Memory page's Folder lists All notes, Shared, the Backend Agent and Backend
+#     Agent 2 (not the Chief); the Backend Agent's folder, opened from Folder, has its own two notes (its Notes and, since
+#     GA-172, Agents/Backend Agent/KADE, its note for project KADE with the line it learned in a run on KADE-1). Decisions/Use SQLite reads with its wikilinks (one to a heading,
 #     by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a card chip; the panel has its outgoing links,
 #     outline, properties and tags. Resting on a link previews the note (or offers to make it), which closes when the
 #     mouse leaves the link and stays while it moves into the preview; clicking it opens Deploy
@@ -78,8 +79,8 @@
 #     it; in its editor [[ lists notes and [[Note# their headings, and Ctrl+click on a link opens its note; KADE-1 opens
 #     the card; the agent's page shows only its folder (its search too, not Backend Agent 2's), and Recently changed says
 #     who wrote what; the Team Lead's page searches every note (path:"Chief" its own), the shared page none of theirs.
-#     Then on the demo data (no agents, no notes): Shared notes and Set up the Team Lead in the sidebar, the page says
-#     what memory is, the tree has only the shared folders, and Set up the Team Lead opens the agent form.
+#     Then on the demo data (no agents, no notes): Folder has All notes and Shared, the page says what memory is, the tree
+#     has only the shared folders, and from the board the foot's Memory opens #/memory in the window, no Settings window.
 # 13. memory graph (GA-69), against prep_graph's 500 notes, in four starts on the same data: (a) #/memory/graph loads and
 #     settles quickly, a dot's size follows its links, missing notes are dim dots; pointing at a dot lights it and its lines
 #     in the accent and dims the rest, a click opens the note, Notes | Graph and Back, dragging a dot (the layout follows),
