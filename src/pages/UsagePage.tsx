@@ -267,7 +267,7 @@ export function UsagePage({ tab: asked }: { tab?: string } = {}) {
           </div>
         )}
         <p className="usage-foot faint">{limits ? LIMITS_NOTE
-          : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex, Gemini and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
+          : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
       </div>
     </WindowPane>
   );

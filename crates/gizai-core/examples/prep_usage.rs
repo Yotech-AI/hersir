@@ -3,7 +3,7 @@
 //! and GFW ($0.15), a Codex run on KADE with tokens but no cost (unknown), and a chat turn of the Chief ($0.03);
 //! 20 days ago: the Backend Agent on KADE ($1.00).
 //! GA-62, the Subscription tab: Settings → Coding CLIs also has Claude Code 2 (with the Chief on it), Codex (with the
-//! Codex Agent) and Gemini, and the limits their runs reported: Claude Code's session 42% and weekly 85% (no Fable number),
+//! Codex Agent) and OpenCode (an Other CLI), and the limits their runs reported: Claude Code's session 42% and weekly 85% (no Fable number),
 //! Claude Code 2's session limit reached (in words) and weekly 35%, Codex's 5-hour 23.5% and weekly 41%.
 //! usage: cargo run -p gizai-core --example prep_usage -- <data dir> <fake claude>
 use gizai_core::clis::{self, Cli};
@@ -49,7 +49,7 @@ fn main() {
     let all = clis::save(&db, vec![
         Cli { name: "Claude Code 2".into(), kind: "claude_code".into(), command: fake.clone(), env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..Default::default() },
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), env: vec!["CODEX_HOME=~/.codex-work".into()], ..Default::default() },
-        Cli { name: "Gemini".into(), kind: "gemini".into(), command: "gemini".into(), ..Default::default() },
+        Cli { name: "OpenCode".into(), kind: "other".into(), command: "opencode".into(), args: "run -m {model} {prompt}".into(), ..Default::default() },
     ]).unwrap();
     let id = |n: &str| all.iter().find(|c| c.name == n).unwrap().id.clone();
     let (cc2, codex_cli) = (id("Claude Code 2"), id("Codex"));

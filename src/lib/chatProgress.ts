@@ -128,11 +128,10 @@ export function effortLabel(effort: string | null | undefined): string {
 /** "Opus 5.5 · High": the runs' model and effort, either left out when unknown. */
 export const modelText = (p: Pick<Progress, "model" | "effort">) => [modelLabel(p.model), effortLabel(p.effort)].filter(Boolean).join(" · ");
 
-/** The letter in the CLI's badge: C for Claude Code, X for Codex, G for Gemini, else the first letter of its name. */
+/** The letter in the CLI's badge: C for Claude Code, X for Codex, else the first letter of its name. */
 export function cliLetter(kind: string | null | undefined, name: string | null | undefined): string {
   if (kind === "claude_code") return "C";
   if (kind === "codex") return "X";
-  if (kind === "gemini") return "G";
   return (name ?? "").trim().charAt(0).toUpperCase() || "?";
 }
 

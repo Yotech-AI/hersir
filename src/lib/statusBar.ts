@@ -26,11 +26,10 @@ export function effortLabel(effort: string | null | undefined): string {
   return e[0].toUpperCase() + e.slice(1);
 }
 
-/** The letter in the CLI's badge: C for Claude Code, X for Codex, G for Gemini, else the first letter of its name. */
+/** The letter in the CLI's badge: C for Claude Code, X for Codex, else the first letter of its name. */
 export function cliLetter(kind: string | null | undefined, account: string | null | undefined): string {
   if (kind === "claude_code") return "C";
   if (kind === "codex") return "X";
-  if (kind === "gemini") return "G";
   return (account ?? "").trim().charAt(0).toUpperCase() || "?";
 }
 

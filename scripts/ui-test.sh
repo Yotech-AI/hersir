@@ -27,7 +27,7 @@
 #     reopening the chat the chip and the file are still there; the chip opens the task in a Card tab beside the chat
 #     (GA-297), and Ctrl+click (Cmd+click on macOS) opens its page.
 #  7. usage (GA-33): Usage in the sidebar's Company section above Team. GA-62: it opens on the Subscription tab, a block
-#     per coding CLI entry (Claude Code, Claude Code 2, Codex, Gemini) with prep_usage's limits and the agents on each
+#     per coding CLI entry (Claude Code, Claude Code 2, Codex, OpenCode) with prep_usage's limits and the agents on each
 #     (HT-44: the projects' Coordinators on Claude Code; HT-67: the sidebar's foot has Memory after Usage).
 #     Then the Total, Agents and Projects tabs and the period
 #     switch against prep_usage's runs (an unknown cost, a chat turn, a run 20 days ago), and the tabs agree; then the

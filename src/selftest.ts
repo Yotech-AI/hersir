@@ -1225,7 +1225,7 @@ async function viaSideFoot(item: string) {
  * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391, HT-41: the sidebar's foot
  * lists Usage, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
  * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
- * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * Codex, and OpenCode, an Other CLI whose limits can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
  * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
  * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
@@ -1267,7 +1267,7 @@ export async function usageProbe() {
     tab: selectedTab(), chips: document.querySelectorAll('[aria-label="Period"]').length, days: shownDays(),
     blocks: blocks.map((b) => b.getAttribute("aria-label")),
     claude: limitRows("Claude Code"), claude2: limitRows("Claude Code 2"), codex: limitRows("Codex"),
-    gemini: textOf(blockOf("Gemini")), gemini_tables: blockOf("Gemini")?.querySelectorAll("table").length,
+    other: textOf(blockOf("OpenCode")), other_tables: blockOf("OpenCode")?.querySelectorAll("table").length,
     agents: blocks.map((b) => textsOf(".limits-agent", b)),
     chats: textsOf(".limits-note", blockOf("Claude Code 2") ?? document),
     states: blocks.map((b) => [...b.querySelectorAll("tbody tr")].map((tr) => tr.className)),
@@ -1276,13 +1276,13 @@ export async function usageProbe() {
   };
   const asOf = (r: string[] | undefined) => !!r && r[3]?.startsWith("as of ") === true;
   const subscriptionOk = subscription.tab === "Subscription" && subscription.chips === 0 && subscription.days === ""
-    && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "Gemini"])
+    && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "OpenCode"])
     && same(subscription.claude.map((r) => r.slice(0, 2)), [["Session limit", "42%"], ["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
     && asOf(subscription.claude[0]) && asOf(subscription.claude[1]) && subscription.claude[0]?.[2] !== "" && subscription.claude[2]?.[3] === ""
     && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Session limit", "Limit reached", "3pm (Europe/Amsterdam)"], ["Weekly limit", "35%", subscription.claude2[1]?.[2]], ["Fable limit", "Not reported yet", ""]])
     && asOf(subscription.claude2[0]) && asOf(subscription.claude2[1])
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
-    && subscription.gemini.includes("Hersir can't read Gemini's limits yet.") && subscription.gemini_tables === 0
+    && subscription.other.includes("Hersir can't read the limits of OpenCode yet: it reads Claude Code's and Codex's.") && subscription.other_tables === 0
     // HT-44: each project has a Coordinator, on the default line (Claude Code)
     && same(subscription.agents, [["Backend Agent (paused)", "KADE Coordinator", "GFW Coordinator"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
     && subscription.chats.includes("The Chief's chat runs here.")

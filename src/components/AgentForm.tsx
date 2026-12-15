@@ -21,7 +21,7 @@ import { useWorkspace } from "../lib/hosts";
 /** HT-22: the choice "Default" in Runs on, Model and Effort. */
 const DEFAULT = "__default";
 const EFFORT_LABEL: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
-const MODEL_EXAMPLE: Record<string, string> = { codex: "gpt-5-codex", gemini: "gemini-2.5-pro", other: "provider/model" };
+const MODEL_EXAMPLE: Record<string, string> = { codex: "gpt-5-codex", other: "provider/model" };
 
 /** The model picker: Claude Code's own list, an "Other model id…" escape, and a refresh. */
 function ModelField({ value, onChange, models, error, onRefresh }: {
@@ -167,7 +167,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
               {custom && <input className="input" aria-label="Custom role" value={d.role} onChange={(e) => set("role", e.target.value)} placeholder="docs" />}
             </div></Field>
           </>}
-          <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : d.runsOnDefault ? follows : "Settings → Coding CLIs adds Codex, Gemini, other CLIs and more accounts"}
+          <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : d.runsOnDefault ? follows : "Settings → Coding CLIs adds Codex, other CLIs and more accounts"}
             warn={clis && !cli ? "This CLI is no longer in Settings: pick another" : cli?.problem
               ?? (d.chat && clis && kind !== "claude_code" ? "The Chief's chat runs on Claude Code: pick a Claude Code account" : null)}>
             <select id="a-cli" className="select" value={d.runsOnDefault ? DEFAULT : d.cli} disabled={!clis} onChange={(e) => pickCli(e.target.value)}>

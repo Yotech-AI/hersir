@@ -50,8 +50,8 @@ export function unknownCostLine(t: Pick<UsageTotals, "costUsdMicros" | "unknownC
 export function unknownCostNote(n: number): string | undefined {
   if (n <= 0) return undefined;
   return n === 1
-    ? "1 run reported no cost (Codex, Gemini and other CLIs don't): its tokens count, its cost is unknown."
-    : `${n} runs reported no cost (Codex, Gemini and other CLIs don't): their tokens count, their cost is unknown.`;
+    ? "1 run reported no cost (Codex and other CLIs don't): its tokens count, its cost is unknown."
+    : `${n} runs reported no cost (Codex and other CLIs don't): their tokens count, their cost is unknown.`;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
