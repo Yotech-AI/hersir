@@ -1401,8 +1401,9 @@ const islandsState = () => {
     corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? (e.closest(".side") ? "side" : `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`) : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
-/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38). */
-const ISLANDS = { dark: { island: "rgb(26, 27, 30)", side: "rgb(20, 21, 24)", line: "rgb(46, 48, 54)" },
+/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38);
+ *  dark's darker since HT-68. */
+const ISLANDS = { dark: { island: "rgb(20, 21, 24)", side: "rgb(15, 16, 18)", line: "rgb(40, 42, 47)" },
   light: { island: "rgb(252, 252, 253)", side: "rgb(243, 244, 247)", line: "rgb(229, 231, 235)" } };
 /** The flat window in `theme`, with a top bar `bar` px high (52 at the defaults, 57 at the largest interface size). */
 const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
@@ -4209,9 +4210,9 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   const isl = { files: filesIsland, code: codeIsland, term: termIsland, gap, status, rest: { bg: gap?.bg, line: restLine }, page: pageIsland ? getComputedStyle(pageIsland).backgroundColor : null,
     tab: selTab ? { bg: getComputedStyle(selTab).backgroundColor, radius: getComputedStyle(selTab).borderRadius, shadow: getComputedStyle(selTab).boxShadow, h: ht(selTab) } : null };
   out.islands = isl;
-  // HT-38: the three panes are one surface on bg (dark: rgb(26, 27, 30)), square, no shadow; the files a 1px line (dark:
-  // rgb(46, 48, 54)) on their right, the code and the panel none of their own (the handle is the line between them)
-  const BG = "rgb(26, 27, 30)", LINE = "rgb(46, 48, 54)";
+  // HT-38: the three panes are one surface on bg (dark since HT-68: rgb(20, 21, 24)), square, no shadow; the files a 1px
+  // line (dark: rgb(40, 42, 47)) on their right, the code and the panel none of their own (the handle is the line between them)
+  const BG = "rgb(20, 21, 24)", LINE = "rgb(40, 42, 47)";
   const flat = (b: ReturnType<typeof islandBox>, border: string) => !!b && b.bg === BG && b.radius === "0px" && b.border === border && b.shadow === "none";
   check(flat(filesIsland, "0px 1px 0px 0px") && filesIsland?.line === LINE && flat(codeIsland, "0px 0px 0px 0px") && flat(termIsland, "0px 0px 0px 0px"),
     `the files panel, the code and the terminal panel are flat on bg, square, no shadow, the files with a 1px line on their right (${JSON.stringify(out.islands)})`);
@@ -4221,7 +4222,7 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   check(isl.page === BG && isl.rest.bg === LINE && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
     `the page is solid bg and the handle at rest is the 1px line (${JSON.stringify(isl.rest)}, page ${isl.page})`);
   check(!!status && !!codeIsland && Math.abs(status.bottom - codeIsland.bottom) <= 0.6, `the status bar is at the code island's bottom, above the terminal panel (${JSON.stringify(status)})`);
-  check(isl.tab?.bg === "rgb(46, 49, 56)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
+  check(isl.tab?.bg === "rgb(41, 44, 50)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
     `the open file's tab is a pill in selected, 28px high, radius 6, without the accent line (${JSON.stringify(isl.tab)})`);
   // dragging (HT-38): the line in accent, 2px with its shadow above it, the pointer kept
   {
@@ -4543,8 +4544,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
-  const ISLAND_DARK = "rgb(26, 27, 30)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37
-  const LINE_DARK = "rgb(46, 48, 54)", SELECTED_DARK = "rgb(46, 49, 56)", SELECTED_LIGHT = "rgb(230, 233, 240)";
+  const ISLAND_DARK = "rgb(20, 21, 24)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37, dark's darker since HT-68
+  const LINE_DARK = "rgb(40, 42, 47)", SELECTED_DARK = "rgb(41, 44, 50)", SELECTED_LIGHT = "rgb(230, 233, 240)";
   // HT-38: one flat surface: bg, square corners, no border of its own (the 1px lines are the handle and the strip's)
   const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "0px" && l.border === "0px 0px 0px 0px";
   // the tool strip: the line on its left (1px), 6px either side of its 28px buttons (HT-38)
