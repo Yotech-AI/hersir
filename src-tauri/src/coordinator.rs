@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use gizai_core::chat::ChatThread;
 use gizai_core::model::Project;
 use gizai_core::team::Member;
-use gizai_core::{clis as core_clis, coordinator, projects};
+use gizai_core::{coordinator, projects};
 
 use crate::AppState;
 use crate::chat::{Plan, SentToCoordinator};
@@ -100,8 +100,9 @@ pub(crate) fn prepare(st: &AppState, thread: &ChatThread, project_id: &str, bin_
     }
     let agent = crate::chat::ready(st, agent)?;
     let cli = gizai_core::chat::runs_on(&st.db, thread, agent.adapter.as_deref()).map_err(|e| e.to_string())?;
-    if core_clis::chat_problem(&cli).is_some() {
-        return Err(format!("{} runs on {}: a Coordinator needs a Claude Code CLI (agent settings → Runs on, or Settings → Defaults)", agent.name, cli.name));
+    // HT-100: as its kind's abilities say
+    if let Some(why) = crate::clis::chat_problem(&cli) {
+        return Err(format!("{} runs on {}: {why} (agent settings → Runs on, or Settings → Defaults)", agent.name, cli.name));
     }
     let bin = crate::clis::launch(st, &cli, bin_override)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file())

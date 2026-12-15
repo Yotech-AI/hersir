@@ -566,8 +566,9 @@ pub fn spawn<E: StreamEvent>(args: &ClaudeArgs, cwd: &Path, log_path: &Path, cap
 /// Any CLI, talked to through its `wire` (HT-100): after `exec.stdin` its `open` lines go in, after each line of its output
 /// what the wire's `Out` says (lines to write, stdin to close), and on Stop (or a cap) its `stop` lines before the signals.
 /// stdin stays open after that when the run asks (`Exec::answers`) or the wire wrote `open` lines (it talks), until the
-/// CLI's result line or an `Out` that closes it; else it closes once `exec.stdin` is in. Must be called inside a Tokio runtime. With `exec.slice` it starts in a scope
-/// of its own in that slice (with the slice's limit per run, if it has one), the events get an `OOM_KILL` marker each
+/// CLI's result line or an `Out` that closes it; else it closes once `exec.stdin` is in. Must be called inside a Tokio
+/// runtime. With `exec.slice` it starts in a scope of its own in that slice (with the slice's limit per run, if it has
+/// one), the events get an `OOM_KILL` marker each
 /// time Linux ends a process in it at a limit, and at its end what it left in its scope ends too, each process with a
 /// `LEFTOVER` marker. GA-266: it gets Gizai's environment without the variables with a secret's name, but for its
 /// CLI's own and those `exec.env` sets (`run_env::left_out`); its MCP config (`exec.mcp_config`) is deleted once its

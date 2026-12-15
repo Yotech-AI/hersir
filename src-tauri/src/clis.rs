@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use gizai_agents::cli::{CliSpec, Kind};
+use gizai_agents::kinds;
+use gizai_agents::wire::Abilities;
 use gizai_agents::typed::Typed;
 use gizai_core::clis::{self as core_clis, Cli};
 use serde::Serialize;
@@ -30,6 +32,25 @@ pub struct CliStatus {
     pub chief: bool,
     /// ... and the other agents, by name.
     pub agents: Vec<String>,
+    /// HT-100: what its kind can do as Hersir drives it (`gizai_agents::wire::Abilities`); a kind Hersir doesn't know, nothing.
+    pub can: Abilities,
+    /// HT-100: whether you are signed in to it: "yes", "no", or "unknown" (it has no way to tell, or wasn't asked yet). Hersir
+    /// asks none of its kinds yet (`kinds::Row::login_check`), so "unknown".
+    pub login: &'static str,
+    /// HT-100: what to type in a terminal to sign in, like `codex login` (`kinds::Row::login_hint`); None for a kind without one.
+    pub login_hint: Option<&'static str>,
+}
+
+/// HT-100: why `cli` can't run the chat with the Chief and the Coordinators, as its kind's abilities say
+/// (`gizai_agents::wire::Abilities::chat`), in `gizai_core::clis::chat_problem`'s words; None: it can.
+pub fn chat_problem(cli: &Cli) -> Option<String> {
+    (!kinds::can(&cli.kind).chat).then(|| core_clis::NO_CHAT.to_string())
+}
+
+/// HT-100: a CLI's status with what its kind can do and how you sign in to it.
+fn with_kind(cli: Cli, path: Option<String>, problem: Option<String>, version: Option<String>, chief: bool, agents: Vec<String>) -> CliStatus {
+    let row = kinds::of_key(&cli.kind);
+    CliStatus { path, problem, version, chief, agents, can: kinds::can(&cli.kind), login: "unknown", login_hint: row.and_then(|r| r.login_hint), cli }
 }
 
 fn home() -> String {
@@ -61,7 +82,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
             Ok(v) => (Some(v).filter(|v| !v.is_empty()), git_bash_problem(&cli, path)),
             Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
         };
-        return CliStatus { path: None, problem, version, chief, agents, cli };
+        return with_kind(cli, None, problem, version, chief, agents);
     }
     let found = if cli.id == core_clis::CLAUDE_CODE {
         crate::runs::claude_bin(st, None).ok()
@@ -73,7 +94,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
         None if cli.command.trim().is_empty() => Some(format!("{} not found: set its program", cli.name)),
         None => Some(format!("{} not found", cli.command.trim())),
     };
-    CliStatus { path: found.map(|p| shown(&p, &home())), problem, version: None, chief, agents, cli }
+    with_kind(cli, found.map(|p| shown(&p, &home())), problem, None, chief, agents)
 }
 
 /// What runs on each CLI: the chat with the Chief and the other agents (`CliStatus::chief`, `agents`).
