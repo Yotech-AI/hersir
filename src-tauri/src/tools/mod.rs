@@ -4,6 +4,7 @@
 pub mod apps;
 mod coordinate;
 mod coordinated;
+mod batch;
 pub mod desktop;
 mod memory;
 mod merge;
@@ -399,10 +400,10 @@ pub(crate) fn heartbeat(st: &AppState, check: Option<&str>, project: Option<&str
 /// runs too, and the Coordinator's answer to it starts marked with the same tool (`coordinate::hand_to_coordinator`).
 /// GA-418: none of this while the Chief has After the Chief uses a tool from outside Hersir on Auto (`Cx::outside` finds no
 /// tool then): such calls run at once, with every other rule in force. Calls kept before stay kept, and only the user takes a
-/// card's hold off.
-pub const NOT_AFTER_OUTSIDE: [&str; 16] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
+/// card's hold off. HT-111: a batch's tools too: a card in a batch is merged into its feature branch without its own QA.
+pub const NOT_AFTER_OUTSIDE: [&str; 19] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
     "set_column", "attach_file", "update_checkout", "memory_write", "memory_append", "memory_move", "merge_pull_request", "archive_tasks",
-    "comment_on_task", "record_decision"];
+    "comment_on_task", "record_decision", "create_batch", "add_to_batch", "remove_from_batch"];
 
 /// GA-261: the tools that keep some of their calls for the user's Approve after a tool from outside Hersir in the answer, as
 /// `NOT_AFTER_OUTSIDE` keeps all of theirs (`Cx::keep`): `update_project` one that changes a project's repository, folder,
@@ -587,6 +588,9 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         "add_person" => write::add_person(&cx, &a),
         "update_checkout" => write::update_checkout(&cx, &a).await,
         "merge_pull_request" => merge::merge_pull_request(&cx, &a).await,
+        "create_batch" => batch::create_batch(&cx, &a).await,
+        "add_to_batch" => batch::add_to_batch(&cx, &a),
+        "remove_from_batch" => batch::remove_from_batch(&cx, &a),
         other => Err(format!("unknown tool {other}")),
     };
     // GA-102: the same call made and run here (in a later answer, say after the user said yes in a message) no longer
@@ -929,6 +933,15 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("restore_tasks", "Puts archived cards back at the bottom of their Done column, as they were.",
              &[("tasks", "string[]", "The archived cards' identifiers, like [\"GA-12\"]")], &["tasks"]),
         tool("comment_on_task", "Adds a comment to a task, as you.", &[TASK, ("body_md", "string", "The comment (Markdown)")], &["task", "body_md"]),
+        // HT-111: a Coordinator's feature batches, its own project's only (`coordinated::touches`)
+        tool("create_batch", "Puts related cards of one project in a batch, in order: Hersir pushes its feature branch hersir/batch-<name> from main to GitHub, each card starts from that branch after the card before it, skips Testing, and Hersir merges it into the branch when its builder is done (no QA, no CI). Once every card is in, Hersir makes one QA card \"Batch: <name>\" in Testing; its pass opens one pull request into main, and that merge moves every card to Deploy. Only for small related cards: never payments, sign-in, migrations, security or deploy work. Refused, and nothing changes, for a card with the label devops, one whose title or description names a migration, one in Testing or later, one an agent works on, and a project without a GitHub link.",
+             &[PROJECT, ("name", "string", "A short name, like Website redesign (at most 80 characters): the branch is hersir/batch-website-redesign"),
+               ("cards", "string[]", "Its cards' identifiers in the order they are built, like [\"GA-12\", \"GA-13\"]: each builds on the one before it. 2 to 20")],
+             &["project", "name", "cards"]),
+        tool("add_to_batch", "Adds a card at the end of a batch of its project: it starts from the feature branch after the batch's last card. Refused, and nothing changes, for the cards create_batch refuses and a batch already merged into main.",
+             &[("batch", "string", "The batch's name or feature branch"), TASK], &["batch", "task"]),
+        tool("remove_from_batch", "Takes a card out of its batch, before Hersir merged it into the feature branch: it goes back to the usual flow (QA, its own pull request into main), and the card after it builds on the card before it.",
+             &[TASK], &["task"]),
         tool("create_agent", "Adds an agent to a team, on Claude Code unless runs_on names another coding CLI. It starts from the role's instructions unless instructions_md is given. Hersir has no tool rules of its own: what an agent may run is set in the user's CLI, never here.",
              &with(&[("name", "string", "Agent name, like Frontend Agent"), ("role", "string", "Role key: lead, frontend, backend, design, qa, devops or your own"), TEAM], AGENT_FIELDS),
              &["name", "role"]),
