@@ -44,6 +44,7 @@ pub const DEVOPS_LABEL: &str = "devops";
 pub const QA_TITLE: &str = "Batch: ";
 
 /// SQL: the batch of the card `{t}` (an alias of `tasks`): the one it is in, or the one whose QA card it is; NULL for none.
+/// `builds_on::WAITS` and `WAITS_FOR_JSON` write it out, as they are constants.
 const BATCH_OF: &str = "coalesce((SELECT bc.batch_id FROM batch_cards bc WHERE bc.task_id = {t}.id),
       (SELECT b.id FROM batches b WHERE b.qa_task_id = {t}.id))";
 
