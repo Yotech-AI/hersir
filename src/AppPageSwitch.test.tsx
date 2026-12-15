@@ -381,8 +381,10 @@ describe("opening a page the first time (GA-178, HT-35)", () => {
     ["#/clients", "ClientsPage", "ClientsPage"],
     ["#/client/k1", "ClientPage", "ClientPage k1"],
     ["#/projects", "ProjectsPage", "ProjectsPage"],
-    // a project's Overview, then its Time tracking tab (GA-331): the page already loaded, it opens at once
-    ["#/project/p1", "ProjectPage", "ProjectPage p1 overview"],
+    // a project's first tab (HT-80: its Coordinator's, no view in the address), then its Overview and its Time tracking tab
+    // (GA-331): the page already loaded, they open at once
+    ["#/project/p1", "ProjectPage", "ProjectPage p1"],
+    ["#/project/p1/overview", "", "ProjectPage p1 overview"],
     ["#/project/p1/time", "", "ProjectPage p1 time"],
     ["#/doc/d1", "DocPage", "DocPage d1"],
     ["#/task/t1", "TaskPage", "TaskPage t1 card"],
