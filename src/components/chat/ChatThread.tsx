@@ -2,7 +2,8 @@
 // each day (HT-9). An earlier chat is there to read: it says so above the conversation, and has no composer. The composer is
 // one box, taller while empty like Claude's (HT-53): a Markdown editor without a toolbar (@ links an item) across its width,
 // and under the text a row with + (add files, or link an item; a drop on the Chat page adds files too, and so does an image
-// pasted into the text) on the left and Send, or Stop and Queue while the Chief answers, on the right. Under the box a quiet
+// pasted into the text) on the left and Send, or Stop and Send while the Chief answers (HT-63: the message goes into that
+// answer), on the right. Under the box a quiet
 // row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx). HT-62: a block hidden for later leaves the
@@ -59,7 +60,7 @@ type ComposerText = { text: () => string; set: (text: string) => void; clear: ()
 
 /** The box: files added at the top, the text, and under it a row with + on the left, `coordinators` (HT-59: the
  *  Coordinators' pill, beside the Chief's) and `picker` (HT-65: the pill with the
- *  Chief's model and effort), then Send (Stop, and Queue once there is text, while the Team Lead answers) on the right. Under
+ *  Chief's model and effort), then Send (Stop, and Send once there is text, while the Chief answers) on the right. Under
  *  the box only the @ hint. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
@@ -107,13 +108,13 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
     <PendingFileList paths={files} onRemove={onRemoveFile} disabled={disabled} compact
       under={(p) => (pasted.current.has(p) ? "Pasted from the clipboard" : undefined)} />
   );
-  // While the Team Lead answers, Enter queues the message: it goes when the answer is done. On a phone's keyboard Enter
-  // makes a new line, and the message goes with Send.
+  // While the Chief answers, Enter sends the message into that answer (HT-63): it reads it at its next step. On a phone's
+  // keyboard Enter makes a new line, and the message goes with Send.
   const text = (
     <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
       onPasteNoText={disabled ? undefined : pasteImage}
       pickerUp handle={editor} ariaLabel="Message the Chief" autoFocus={asked !== null && !disabled && !phone}
-      placeholder={working ? "Queue a message for when this answer is done…" : phone ? `Message the Chief${on}…` : `Ask the Chief${on}. @ names a project`} />
+      placeholder={working ? "Message the Chief. It reads it at its next step" : phone ? `Message the Chief${on}…` : `Ask the Chief${on}. @ names a project`} />
   );
   // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add
   // photos and Add files, and a round Send (Stop beside it while the Chief answers), each 44px for a thumb.
@@ -127,7 +128,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
             title="Stop the answer">Stop</BusyButton>}
           {(!working || ready) && (
             <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
-              aria-label={working ? "Queue" : "Send"} title={working ? "Queue: it goes when this answer is done" : "Send"}><ArrowUp className="icon" /></button>
+              aria-label="Send" title={working ? "Send: the Chief reads it at its next step" : "Send"}><ArrowUp className="icon" /></button>
           )}
         </div>
       </>
@@ -135,7 +136,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   }
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
-  // right (Stop and Queue in Send's place while the Chief answers). HT-65: the pill with the Chief's model and effort left of
+  // right (Stop beside Send while the Chief answers). HT-65: the pill with the Chief's model and effort left of
   // Send, as T3 Code has it; under the box only the @ hint.
   // The board's and a Coordinator's box keep HT-40's one row: this box has a class of its own (.composer-tall).
   return (
@@ -162,8 +163,8 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
           {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title="Stop the answer">Stop</BusyButton>}
           {(!working || ready) && (
-            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label={working ? "Queue" : "Send"}
-              title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
+            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label="Send"
+              title={working ? "Send: the Chief reads it at its next step (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
           )}
         </div>
       </div>
