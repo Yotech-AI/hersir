@@ -471,7 +471,7 @@ a.member:hover { border-color: var(--line-2); }
 .board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
 .board-ask-col { width: min(760px, 100%); }
 /* while the box's code loads: the empty box's height (112 at 16px) and the hint's row (34), so the board doesn't move */
-.board-ask-wait { height: calc(3em + 76px); margin-bottom: 34px; cursor: default; }
+.board-ask-wait { height: calc(3em + 64px); margin-bottom: 34px; font-size: var(--fs-chat, var(--fs)); cursor: default; }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
 /* HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page's controls are in its top bar; the island toolbar of GA-293 is
    gone. Left to right: the page's name (14, semibold), the project select (28 high, a 1px line-2, radius 8, a chevron),
