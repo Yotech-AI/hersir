@@ -13,10 +13,6 @@ export const SETTINGS_ITEMS: readonly TabDef<SettingsTab>[] = [
   ["github", GitPullRequest, "GitHub and Bitbucket"], ["cloud", Cloud, "Hersir Cloud"],
 ];
 
-/** Addresses of tabs that are gone, and the tab each opens now: Agents and runs' (#/settings/agents) opens Runs, where Pause
- *  all agents and the screenshot settings are (HT-32). */
-const OLD_TABS: ReadonlyMap<string, SettingsTab> = new Map([["agents", "runs"]]);
-
 /** Usage's tabs (GA-33, GA-62), in the address as #/usage/<tab>; Subscription opens first. */
 export const USAGE_ITEMS: readonly TabDef<UsageTab>[] = [
   ["subscription", Gauge, "Subscription"], ["total", ChartColumn, "Total"], ["agents", Users, "Agents"], ["projects", FolderKanban, "Projects"],
@@ -31,7 +27,7 @@ export const WINDOW_GROUPS: readonly WindowGroup[] = [
   { page: "settings", icon: Settings, label: "Settings", items: SETTINGS_ITEMS },
 ];
 
-export const settingsTab = (tab?: string): SettingsTab => SETTINGS_TABS.find((t) => t === tab) ?? OLD_TABS.get(tab ?? "") ?? "general";
+export const settingsTab = (tab?: string): SettingsTab => SETTINGS_TABS.find((t) => t === tab) ?? "general";
 export const usageTab = (tab?: string): UsageTab => USAGE_TABS.find((t) => t === tab) ?? "subscription";
 
 /** The window's open item for an address of it: its page, and its tab (none on Users). */

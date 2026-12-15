@@ -28,6 +28,9 @@ const scoped = (page: Page) => (PROJECT_PAGES as readonly string[]).includes(pag
 // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs; #/settings/agents, its old address, opens Runs.
 export const SETTINGS_TABS = ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+/** Addresses of Settings' tabs that are gone, and the tab each opens now (HT-32): Agents and runs' opens Runs, where Pause
+ *  all agents and the screenshot settings are. */
+const OLD_SETTINGS_TABS: ReadonlyMap<string, SettingsTab> = new Map([["agents", "runs"]]);
 // Usage's tabs (GA-389): #/usage/<tab>; #/usage, or a tab it doesn't know, opens Subscription.
 export const USAGE_TABS = ["subscription", "total", "agents", "projects"] as const;
 export type UsageTab = (typeof USAGE_TABS)[number];
@@ -68,7 +71,10 @@ export function parseHash(hash: string): Route {
   // chat; #/tasks and #/board are the board. HT-13: the Inbox is gone, and #/inbox (an old link, a bookmark) opens the chat,
   // where what waits for you is now.
   if (!PAGES.includes(page)) return { page: "chat" };
-  if (page === "settings") return (SETTINGS_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
+  if (page === "settings") {
+    const tab = OLD_SETTINGS_TABS.get(parts[1] ?? "") ?? parts[1] ?? "";
+    return (SETTINGS_TABS as readonly string[]).includes(tab) ? { page, id: tab } : { page };
+  }
   if (page === "usage") return (USAGE_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "memory") return memoryRoute(parts.slice(1));
   if (scoped(page)) return parts[1] === "project" && parts[2] ? { page, project: decodeURIComponent(parts[2]) } : { page };
