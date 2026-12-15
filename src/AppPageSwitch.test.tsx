@@ -462,7 +462,7 @@ describe("the Settings window (GA-389)", () => {
       ["Usage", "#/usage/subscription"], ["Subscription", "#/usage/subscription"], ["Total", "#/usage/total"], ["Agents", "#/usage/agents"], ["Projects", "#/usage/projects"],
       ["Users", "#/users"],
       ["Settings", "#/settings/general"], ["General", "#/settings/general"], ["Appearance", "#/settings/appearance"], ["Notifications", "#/settings/notifications"],
-      ["Coding CLIs", "#/settings/clis"], ["Defaults", "#/settings/defaults"], ["Runs", "#/settings/runs"],
+      ["Coding CLIs", "#/settings/clis"], ["Defaults", "#/settings/defaults"], ["Runs", "#/settings/runs"], ["Team", "#/settings/team"],
       ["GitHub and Bitbucket", "#/settings/github"], ["Hersir Cloud", "#/settings/cloud"],
     ]);
     // a link sets the address, as a click on it does

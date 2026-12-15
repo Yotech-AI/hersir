@@ -1680,23 +1680,43 @@ pub struct SessionState {
     /// when it was told there is none, None when it wasn't told (the Chief, a session from before HT-88). Kept in the
     /// `told_memory` column after a line break (`told_column`), so it needs no migration.
     pub told_agents_md: Option<String>,
+    /// HT-113: the fingerprint of the team rules a message last gave it (`team_rules`); empty when it was told there are none,
+    /// None when it wasn't told (a session from before HT-113). Kept in the `told_memory` column too, on a line of its own
+    /// after `TOLD_TEAM_RULES` (`told_column`), so it needs no migration.
+    pub told_team_rules: Option<String>,
 }
+
+/// HT-113: what the line of the team rules' fingerprint starts with in `told_memory`'s column (`told_column`).
+const TOLD_TEAM_RULES: &str = "team:";
 
 /// HT-88: what `told_memory`'s column holds: the Memory's fingerprint, and the AGENTS.md's after a line break when there is
-/// one. Neither has a line break (they are hex).
-fn told_column(memory: Option<&str>, agents_md: Option<&str>) -> Option<String> {
-    match agents_md {
+/// one. Neither has a line break (they are hex). HT-113: then the team rules' after a line break and `TOLD_TEAM_RULES`, when
+/// there is one.
+fn told_column(memory: Option<&str>, agents_md: Option<&str>, team_rules: Option<&str>) -> Option<String> {
+    let mut column = match agents_md {
         Some(a) => Some(format!("{}\n{a}", memory.unwrap_or_default())),
         None => memory.map(String::from),
+    };
+    if let Some(t) = team_rules {
+        column = Some(format!("{}\n{TOLD_TEAM_RULES}{t}", column.unwrap_or_default()));
     }
+    column
 }
 
-/// HT-88: `told_column` read back: (told_memory, told_agents_md).
-fn split_told(column: Option<String>) -> (Option<String>, Option<String>) {
-    match column.as_deref().and_then(|c| c.split_once('\n')) {
-        Some((memory, agents_md)) => (Some(memory.to_string()), Some(agents_md.to_string())),
-        None => (column, None),
+/// HT-88: `told_column` read back: (told_memory, told_agents_md, told_team_rules).
+fn split_told(column: Option<String>) -> (Option<String>, Option<String>, Option<String>) {
+    let Some(c) = column else { return (None, None, None) };
+    let mut parts = c.split('\n');
+    let memory = parts.next().map(String::from);
+    let (mut agents_md, mut team_rules) = (None, None);
+    for p in parts {
+        match p.strip_prefix(TOLD_TEAM_RULES) {
+            Some(t) => team_rules = Some(t.to_string()),
+            None if agents_md.is_none() => agents_md = Some(p.to_string()),
+            None => {}
+        }
     }
+    (memory, agents_md, team_rules)
 }
 
 /// HT-11: after this long without an answer, the next message starts a new session (A11): 12 hours.
@@ -1731,9 +1751,9 @@ impl SessionState {
 pub fn session_state(db: &Db, thread_id: &str) -> Result<SessionState> {
     db.read(|c| Ok(c.query_row("SELECT session_at, session_context, session_window, told_day, told_memory FROM chat_threads WHERE id=?1", [thread_id],
                                |r| {
-                                   let (told_memory, told_agents_md) = split_told(r.get(4)?);
+                                   let (told_memory, told_agents_md, told_team_rules) = split_told(r.get(4)?);
                                    Ok(SessionState { at: r.get(0)?, context_tokens: r.get(1)?, window: r.get(2)?, told_day: r.get(3)?, told_memory,
-                                                     told_agents_md })
+                                                     told_agents_md, told_team_rules })
                                })
         .optional()?.unwrap_or_default()))
 }
@@ -1745,7 +1765,8 @@ pub fn record_session_state(db: &Db, thread_id: &str, state: &SessionState) -> R
         w.conn().execute("UPDATE chat_threads SET session_at=?2, session_context=?3, session_window=?4,
                           told_day=?5, told_memory=?6 WHERE id=?1",
                          rusqlite::params![thread_id, state.at, state.context_tokens, state.window, state.told_day,
-                                           told_column(state.told_memory.as_deref(), state.told_agents_md.as_deref())])?;
+                                           told_column(state.told_memory.as_deref(), state.told_agents_md.as_deref(),
+                                                       state.told_team_rules.as_deref())])?;
         Ok(())
     })
 }

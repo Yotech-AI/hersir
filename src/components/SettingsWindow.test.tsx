@@ -42,6 +42,8 @@ const SIDEBAR = [
   // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
   ["item", "Notifications", "#/settings/notifications"], ["item", "Coding CLIs", "#/settings/clis"], ["item", "Defaults", "#/settings/defaults"],
   ["item", "Runs", "#/settings/runs"],
+  // HT-113: Team, with the team rules, after Runs
+  ["item", "Team", "#/settings/team"],
   ["item", "GitHub and Bitbucket", "#/settings/github"], ["item", "Hersir Cloud", "#/settings/cloud"],
 ];
 
@@ -60,7 +62,7 @@ describe("the Settings window", () => {
     expect(WINDOW_GROUPS.map((g) => [g.page, g.label, g.items.map(([, , l]) => l)])).toEqual([
       ["usage", "Usage", ["Subscription", "Total", "Agents", "Projects"]],
       ["users", "Users", []],
-      ["settings", "Settings", ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"]],
+      ["settings", "Settings", ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "Team", "GitHub and Bitbucket", "Hersir Cloud"]],
     ]);
   });
 

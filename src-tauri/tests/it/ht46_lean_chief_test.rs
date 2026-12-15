@@ -50,12 +50,14 @@ const RESULT_LINES: &str = "When you finish, end your final message with exactly
 
 /// The Hersir tools the card lists for the Chief: reading (read_inbox is read_waiting since HT-13), working with the user, and
 /// what belongs to no single project. HT-81: close_ask, wherever ask_you is.
-const CARD_TOOLS: [&str; 38] = [
+const CARD_TOOLS: [&str; 39] = [
     "get_overview", "read_waiting", "check_board", "show_progress", "list_clients", "get_client", "list_projects", "get_project",
     "list_tasks", "get_task", "list_agents", "get_agent", "list_docs", "read_doc", "list_people", "get_workflow",
     "ask_you", "close_ask", "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", "hand_to_coordinator",
     "create_client", "update_client", "save_contact", "create_project", "update_project", "create_agent", "update_agent",
     "set_agent_status", "add_column", "set_column", "save_label", "add_person", "update_checkout",
+    // HT-113: the team rules
+    "set_team_rules",
 ];
 
 /// The refusal of `tool` from a Chief's chat turn, word for word as the card has it.
@@ -310,9 +312,10 @@ async fn the_chiefs_chat_token_is_offered_only_the_cards_tools_and_a_coordinator
     let sent = gizai_lib::coordinator::send(&t.st, &t.ht, "Hello HT", &t.chief).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), sent.done).await.unwrap().unwrap();
     let coord = coordinator::of(&t.st.db, &t.ht).unwrap().unwrap();
-    let not_hand: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && !tools::MEMORY_TOOLS.contains(&n.as_str()))
-        .cloned().collect();
-    assert_eq!(not_hand.len() + 1 + tools::MEMORY_TOOLS.len(), catalog.len());
+    // HT-113: and but set_team_rules, which is the Chief's
+    let not_hand: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && *n != "set_team_rules"
+        && !tools::MEMORY_TOOLS.contains(&n.as_str())).cloned().collect();
+    assert_eq!(not_hand.len() + 2 + tools::MEMORY_TOOLS.len(), catalog.len());
     assert_eq!(t.offered(&coord.actor_id, json!({"chat": sent.thread_id, "project": t.ht})).await, not_hand);
     // a board check: the same
     assert_eq!(t.offered(&t.chief, json!({"check": "R1"})).await, not_hand);

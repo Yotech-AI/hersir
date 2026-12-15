@@ -272,6 +272,12 @@ fn all_in(c: &Connection, with_body: bool) -> Result<Vec<Note>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// HT-113: the notes in `Standards/` and `Chief/Archive/Standards/` (`team_rules::is_standard`), with their text, by path: the
+/// team rules' first text when no Coordinator has a section of its own (`team_rules::first_text`).
+pub(crate) fn standards_in(c: &Connection) -> Result<Vec<Note>> {
+    Ok(all_in(c, true)?.into_iter().filter(|n| crate::team_rules::is_standard(&n.path)).collect())
+}
+
 fn by_id_in(c: &Connection, id: &str) -> Result<Option<Note>> {
     Ok(c.query_row(&format!("SELECT {COLS} {FROM} AND d.id = ?1"), [id], |r| note_row(r, true)).optional()?)
 }

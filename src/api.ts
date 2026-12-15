@@ -164,6 +164,10 @@ export const memorySize = (): Promise<T.MemorySize> => invoke<T.MemorySize>("mem
 /** Memory for every agent (Settings → Runs). */
 export const memoryEnabled = () => invoke<boolean>("memory_enabled");
 export const setMemoryEnabled = (on: boolean) => invoke<void>("set_memory_enabled", { on });
+/** HT-113: every team's rules (Settings → Team), in the order the teams were made. */
+export const teamRules = () => invoke<T.TeamRules[]>("team_rules");
+/** HT-113: saves a team's rules; over 3,000 characters it is refused with the reason. Only on the host itself. */
+export const setTeamRules = (teamId: string, text: string) => invoke<T.TeamRules>("set_team_rules", { teamId, text });
 /** Agents ask the Team Lead before you (Settings → Runs, GA-70). */
 export const askLeadEnabled = () => invoke<boolean>("ask_lead_enabled");
 export const setAskLeadEnabled = (on: boolean) => invoke<void>("set_ask_lead_enabled", { on });

@@ -400,6 +400,19 @@ pub async fn set_memory_enabled<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, A
     changed(&app, "settings");
     Ok(())
 }
+/// HT-113: Settings → Team: every team's rules, in the order the teams were made.
+#[tauri::command]
+pub async fn team_rules(st: State<'_, AppState>) -> R<Vec<gizai_core::team_rules::TeamRules>> {
+    off(&st, |st| gizai_core::team_rules::list(&st.db).map_err(e)).await
+}
+/// HT-113: saves a team's rules as you (Settings → Team); over 3,000 characters it is refused with the reason.
+#[tauri::command]
+pub async fn set_team_rules<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, text: String)
+    -> R<gizai_core::team_rules::TeamRules> {
+    let saved = off(&st, move |st| gizai_core::team_rules::set(&st.db, &st.you_id, &team_id, &text).map_err(e)).await?;
+    changed(&app, "settings");
+    Ok(saved)
+}
 /// Agents ask the Chief before you (Settings → Runs, GA-70): on unless switched off.
 #[tauri::command]
 pub async fn ask_lead_enabled(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(gizai_core::questions::enabled(&st.db))).await }
