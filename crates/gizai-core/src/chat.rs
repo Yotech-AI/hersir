@@ -938,7 +938,11 @@ fn mark_answered(w: &Writer, thread_id: &str, meta: Option<&Value>) -> Result<()
 /// waits and stays to read. HT-18: the main chat isn't marked when the old chat used a tool from outside Hersir, as a chat carries
 /// no such mark any more. Returns how many there were; none the next time, as none waits any more.
 pub fn lead_chats_to_items(db: &Db, you: &str) -> Result<usize> {
+    // HT-94: `waiting_lead_chats` gives them newest first (updated_at DESC, rowid DESC). Its reverse is the oldest first and, for
+    // chats last changed in the same millisecond, the order they were started in, so their items, read newest first
+    // (created_at DESC, rowid DESC), keep that order too.
     let mut chats = waiting_lead_chats(db)?;
+    chats.reverse();
     chats.sort_by_key(|t| t.updated_at);
     for t in &chats {
         let (main, _) = main_thread(db, you, &t.agent_id)?;

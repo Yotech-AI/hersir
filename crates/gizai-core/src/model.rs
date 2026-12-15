@@ -206,7 +206,9 @@ pub const HOLD_WAITING_FOR_OK: &str = "waiting_for_ok";
 
 /// HT-64: the kind of the hold a refused merge puts on a card (`tasks::hold_refused_merge`): GitHub or Bitbucket didn't merge
 /// its pull request (`merge_conflict` for a conflict, else `blocked`). The board check counts it also in Review, where the
-/// merge happens, so the card's project's Coordinator hears of it.
+/// merge happens, so the card's project's Coordinator hears of it. HT-86: the PR check puts the same `merge_conflict` hold on a
+/// card in Review whose open pull request conflicts with its base (`tasks::hold_conflicting_pull`), and takes it off once
+/// GitHub says the pull request can merge again (`tasks::release_conflict`).
 pub const HOLD_MERGE_REFUSED: &str = "merge_refused";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -296,6 +298,14 @@ impl Task {
     /// and only you take it off.
     pub fn waits_for_your_ok(&self) -> bool {
         self.hold.is_some() && self.hold_kind.as_deref() == Some(HOLD_WAITING_FOR_OK)
+    }
+
+    /// HT-86: a card in Review on the hold a conflict of its pull request puts on it (`merge_conflict` of the kind
+    /// `HOLD_MERGE_REFUSED`, from the PR check or a refused merge). Its project's Coordinator sends it back to QA, so for you
+    /// it stays a card to review (`waiting::card_kind`), and its hold sends no "on hold" notification.
+    pub fn held_for_conflict(&self) -> bool {
+        self.state_category == "review" && self.hold.as_deref() == Some("merge_conflict")
+            && self.hold_kind.as_deref() == Some(HOLD_MERGE_REFUSED)
     }
 }
 

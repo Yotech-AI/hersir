@@ -171,9 +171,11 @@ pub fn card_title(kind: &str, project: &str, commands: usize) -> String {
     }
 }
 
-/// A card's entry kind: run_for_me, hold or review (HT-93: `tasks::needs_you` has no card for being in Deploy).
+/// A card's entry kind: run_for_me, hold or review (HT-93: `tasks::needs_you` has no card for being in Deploy). HT-86: a card
+/// in Review on the hold a conflict of its pull request put on it (`Task::held_for_conflict`) stays a review entry: its
+/// project's Coordinator sends it back to QA, so it doesn't wait for you as a hold.
 pub fn card_kind(t: &Task) -> &'static str {
-    if t.hold.is_some() {
+    if t.hold.is_some() && !t.held_for_conflict() {
         if t.run_for_me.is_empty() { "hold" } else { "run_for_me" }
     } else {
         "review"

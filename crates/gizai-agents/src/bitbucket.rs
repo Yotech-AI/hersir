@@ -139,8 +139,9 @@ fn pull(v: &Value) -> Option<PullRequest> {
     };
     let head = v.pointer("/source/commit/hash").and_then(Value::as_str).unwrap_or_default().to_string();
     let branch = v.pointer("/source/branch/name").and_then(Value::as_str).unwrap_or_default().to_string();
+    // whether it conflicts comes from its diffstat (`pull_diffstat`), not from this list
     Some(PullRequest { number, url, state: state.into(), is_draft, head_ref_name: branch, head_ref_oid: head, commits: vec![],
-                       merge_commit: merge_commit_of(v) })
+                       merge_commit: merge_commit_of(v), mergeable: String::new(), merge_state_status: String::new() })
 }
 
 /// The commit that merged a pull request (`merge_commit.hash`, often a short hash), once merged.

@@ -561,14 +561,35 @@ describe("sending", () => {
     expect(a.went).toEqual([{ page: "chat" }]);
   });
 
+  // HT-96: the main chat's id is asked once, when the board opens (it never changes, HT-6); a send asks it again only when
+  // that ask failed
   it("when the main chat can't be had, nothing is sent and it says why", async () => {
-    await show();
     a.answers.mainChat = () => { throw new Error("no database"); };
+    await show();
+    expect(called("mainChat")).toHaveLength(1);
     enter("Hello");
     await settle();
+    expect(called("mainChat")).toHaveLength(2);
     expect(called("sendChat")).toEqual([]);
     expect(alertText()).toBe("Couldn't send it: no database");
     expect(a.went).toEqual([]);
+  });
+
+  it("HT-96: the main chat is asked once when the board opens, not again for each send", async () => {
+    a.answers.sendChat = () => { throw new Error("The Chief can't be reached"); };
+    await show();
+    expect(called("mainChat")).toHaveLength(1);
+    enter("One");
+    await settle();
+    a.answers.sendChat = (id) => id;
+    enter("Two");
+    await settle();
+    expect(called("mainChat")).toHaveLength(1);
+    expect(called("sendChat").map(([id, text]) => [id, text])).toEqual([["main", "One"], ["main", "Two"]]);
+    expect(a.went).toEqual([{ page: "chat" }]);
+    // another page and back: the board opens again and asks once more
+    await awayAndBack();
+    expect(called("mainChat")).toHaveLength(2);
   });
 });
 
