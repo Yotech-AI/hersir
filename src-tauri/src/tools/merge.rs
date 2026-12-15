@@ -13,6 +13,9 @@
 //! with GitHub's answer), the card goes on hold with GitHub's words: `merge_conflict` for a conflict, else `blocked`. A card
 //! already on hold keeps its hold. That makes it a held finding, so the project's Coordinator gets it in its next board
 //! check. Hersir's own rules that refuse a merge (not in Review, QA hasn't passed it, …) still change nothing.
+//!
+//! HT-86: a conflict's hold is the Coordinator's: it sends the card back to QA without asking you. The PR check puts the same
+//! hold on a card in Review whose pull request conflicts, and takes it off once the pull request can merge (`pulls`).
 use std::path::{Path, PathBuf};
 
 use gizai_agents::github::{self, CheckState, PullDetails};
@@ -239,6 +242,11 @@ fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     if let Some(hold) = why.forge.and_then(|h| hold_refused(cx, &r.task, h, &why.why)) {
         if by_you {
             return format!("{id} isn't merged: {}. Hersir put it on hold ({hold}) with GitHub's words.", why.why);
+        }
+        // HT-86: a conflict is its project's Coordinator's to send back to QA (its rule for a card in Review held merge_conflict)
+        if hold == "merge_conflict" {
+            return format!("{id} isn't merged: {}. Hersir put it on hold ({hold}) with GitHub's words, and its project's Coordinator sends it \
+                            back to QA: don't work around this (no other tool merges it); say what waits and why.", why.why);
         }
         return format!("{id} isn't merged: {}. Hersir put it on hold ({hold}) with GitHub's words, so it waits for a person: don't work \
                         around this (no other tool merges or moves it); say what waits and why.", why.why);
