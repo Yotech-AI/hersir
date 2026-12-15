@@ -50,7 +50,7 @@ const fakeSelftest = () => {
     h.log.push(`${name} ${JSON.stringify(args.filter((a) => typeof a === "string" || Array.isArray(a)))}`);
     return { ok: true, moved: true, saved: true, editor_closed: true };
   };
-  return Object.fromEntries(["runSteps", "appearanceProbe", "boardSummaryProbe", "changesProbe", "chatArchiveProbe", "chatProbe", "closeSaveProbe", "coordinatorsProbe", "docProbe", "dragProbe",
+  return Object.fromEntries(["runSteps", "appearanceProbe", "boardSummaryProbe", "changesProbe", "chatArchiveProbe", "chatDraftProbe", "chatProbe", "closeSaveProbe", "coordinatorsProbe", "docProbe", "dragProbe",
     "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe", "waitingHideProbe"]
     .map((n) => [n, probe(n)]));
 };
@@ -204,6 +204,9 @@ describe("a test run", () => {
     // HT-62: Hide for later (prep_chats' data), then a restart on the same WebKit storage
     ["chat", "waiting-hide-a", 'waitingHideProbe ["a"]'],
     ["chat", "waiting-hide-b", 'waitingHideProbe ["b"]'],
+    // HT-85: the Chief chat's text box keeps its draft (prep_chats' data), then a restart on the same WebKit storage
+    ["chat", "draft-a", 'chatDraftProbe ["a"]'],
+    ["chat", "draft-b", 'chatDraftProbe ["b"]'],
     // HT-73: the summary of the boards in a quiet main chat (prep_board_summary's data), with stills in dark and light
     ["chat", "board-summary", "boardSummaryProbe []"],
     ["settings/appearance", "appearance-set", 'appearanceProbe ["set"]'],

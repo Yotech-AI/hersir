@@ -14,10 +14,11 @@ const h = vi.hoisted(() => ({ calls: [] as [string, unknown[]][], items: [] as u
   bar: null as null | { onAnswer: (t: string) => void }, section: null as null | { onAnswer: (item: string, text: string) => Promise<void> } }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
-  // the composer's text, as the thread reaches it; its files are the composer's own (HT-85: from its draft, see `thread`)
+  // the composer's text, as the thread reaches it; its files are the composer's own (HT-85: from its draft, see `thread`).
+  // HT-85: a send that worked empties the box by clearing its draft, which tells the box (`h.cleared`, see beforeEach)
   const useImperativeHandle = ((ref: { current: unknown } | null, make: () => object) => {
     const box = make();
-    if (ref && "clear" in box) ref.current = { ...box, text: () => h.typed, set: () => {}, clear: () => { h.cleared++; } };
+    if (ref && "clear" in box) ref.current = { ...box, text: () => h.typed, set: () => {} };
   }) as typeof R.useImperativeHandle;
   return { ...R, useImperativeHandle, default: { ...R, useImperativeHandle } };
 });
@@ -53,7 +54,9 @@ vi.mock("./WaitingForYou", async (orig) => {
 });
 
 const { ChatThread } = await import("./ChatThread");
-const { resetDrafts, saveDraft } = await import("../../lib/drafts");
+const { onDraftCleared, readDraft, resetDrafts, saveDraft } = await import("../../lib/drafts");
+// HT-85: the box of the chat c1 is told when its draft is cleared (a send that worked): it empties
+let stopCleared: () => void = () => {};
 
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false, allowedTools: [], chatEnabled: true } as Member;
 /** HT's Coordinator's question, as Waiting for you lists it (waiting()). */
@@ -74,6 +77,8 @@ const BAR = 'aria-label="What you answer"';
 
 beforeEach(() => {
   resetDrafts();
+  stopCleared();
+  stopCleared = onDraftCleared("c1", () => { h.cleared++; });
   Object.assign(h, { calls: [], items: [], waits: [asks()], set: [], files: [], cleared: 0, typed: "", enter: null, working: false, bar: null, section: null });
 });
 
@@ -93,6 +98,8 @@ describe("Answer on HT's Coordinator's question, in the main chat", () => {
     await settled();
     expect(h.calls).toEqual([["sendChat", ["c1", "These three, see the file", null, ["/tmp/columns.txt"], "q1"]]]);
     expect(h.cleared).toBe(1);
+    // HT-85: and its draft
+    expect(readDraft("c1")).toBeNull();
     expect(h.set).toEqual([]);
   });
 

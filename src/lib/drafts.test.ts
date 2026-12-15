@@ -4,7 +4,7 @@
 // draft with no text and no files clears it; a broken stored value reads as no draft. A restart is resetDrafts(): the
 // module's memory goes, localStorage stays (GA-248 keeps the page's localStorage over a restart).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearDraft, DRAFTS_KEY, readDraft, resetDrafts, saveDraft, savedThisRun, type Draft } from "./drafts";
+import { clearDraft, DRAFTS_KEY, onDraftCleared, readDraft, resetDrafts, saveDraft, savedThisRun, type Draft } from "./drafts";
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -179,5 +179,64 @@ describe("without localStorage (private mode, a full store)", () => {
         removeItem: (k: string) => { store.delete(k); },
       });
     }
+  });
+});
+
+// HT-85 QA (fix round): a send that worked clears its box's draft by key, also after the box went; a box drawn for that key
+// (drawn again before the send was done) is told, and empties.
+describe("onDraftCleared: the box of a key is told when its draft is cleared", () => {
+  it("clearDraft tells every box of that key, and no box of another key", () => {
+    const told: string[] = [];
+    const stops = [
+      onDraftCleared("c1", () => told.push("c1 a")),
+      onDraftCleared("c1", () => told.push("c1 b")),
+      onDraftCleared("c2", () => told.push("c2")),
+    ];
+    saveDraft("c1", { text: "sent", files: [SPEC], pasted: [] });
+    clearDraft("c1");
+    expect(told).toEqual(["c1 a", "c1 b"]);
+    expect(readDraft("c1")).toBeNull();
+    for (const stop of stops) stop();
+  });
+
+  it("is told also when there was no draft to clear (the box holds what wasn't saved yet)", () => {
+    const told: string[] = [];
+    const stop = onDraftCleared("c1", () => told.push("c1"));
+    clearDraft("c1");
+    expect(told).toEqual(["c1"]);
+    stop();
+  });
+
+  it("saving an empty draft clears it without telling the box (the box emptied itself)", () => {
+    const told: string[] = [];
+    const stop = onDraftCleared("c1", () => told.push("c1"));
+    saveDraft("c1", { text: "typed", files: [], pasted: [] });
+    saveDraft("c1", { text: "", files: [], pasted: [] });
+    expect(readDraft("c1")).toBeNull();
+    expect(told).toEqual([]);
+    stop();
+  });
+
+  it("what it gives stops it: a box that went is not told, the others still are", () => {
+    const told: string[] = [];
+    const stopA = onDraftCleared("c1", () => told.push("a"));
+    const stopB = onDraftCleared("c1", () => told.push("b"));
+    stopA();
+    clearDraft("c1");
+    expect(told).toEqual(["b"]);
+    stopB();
+    stopB();
+    clearDraft("c1");
+    expect(told).toEqual(["b"]);
+  });
+
+  it("a box that stops while it is told doesn't keep another box of the key from being told", () => {
+    const told: string[] = [];
+    let stopB: () => void = () => {};
+    const stopA = onDraftCleared("c1", () => { told.push("a"); stopB(); });
+    stopB = onDraftCleared("c1", () => told.push("b"));
+    clearDraft("c1");
+    expect(told).toEqual(["a", "b"]);
+    stopA();
   });
 });
