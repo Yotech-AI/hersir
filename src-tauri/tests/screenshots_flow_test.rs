@@ -771,8 +771,8 @@ async fn without_a_free_block_of_ports_the_run_starts_without_a_preview_and_says
     let task = t.task("");
     let (s, g) = t.run(&task).await;
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
-    let why = "There was no free block of ten ports for it in 49200 to 49229 (Settings → Agents and runs → Screenshots → Preview ports)";
-    let lower = "there was no free block of ten ports for it in 49200 to 49229 (Settings → Agents and runs → Screenshots → Preview ports)";
+    let why = "There was no free block of ten ports for it in 49200 to 49229 (Settings → Runs → Screenshots → Preview ports)";
+    let lower = "there was no free block of ten ports for it in 49200 to 49229 (Settings → Runs → Screenshots → Preview ports)";
     assert!(g.prompt.contains(&format!("The project's preview didn't start, so take no screenshots in this run: {lower}.")), "{}", g.prompt);
     assert!(!g.env.contains_key("GIZAI_PREVIEW_PORT"), "{:?}", g.env);
     assert!(t.infos().is_empty(), "no preview started: {:?}", t.infos());

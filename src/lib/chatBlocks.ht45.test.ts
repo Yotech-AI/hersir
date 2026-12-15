@@ -62,9 +62,9 @@ describe("a Coordinator's answer in the main chat (HT-45)", () => {
     expect(kinds(groups[1]!.items)).toEqual(["agent", "made:HT-1,HT-2,HT-3"]);
   });
 
-  it("copies only the rows that make a block: create_task and show_progress (src-tauri/src/chat.rs, makes_block)", () => {
+  it("copies only the rows that make a block: create_task, show_progress and (HT-81) ask_you by either name (src-tauri/src/chat.rs, makes_block)", () => {
     const body = chatRs.slice(chatRs.indexOf("fn makes_block"), chatRs.indexOf("fn hand_back"));
-    expect(body).toContain('matches!(tool, Some("create_task") | Some(crate::tools::SHOW_PROGRESS))');
+    expect(body).toContain('matches!(tool, Some("create_task") | Some(crate::tools::SHOW_PROGRESS) | Some(crate::tools::ASK_YOU) | Some(crate::tools::START_CHAT))');
     expect(body).toContain('!t["isError"].as_bool().unwrap_or(false)');
   });
 });

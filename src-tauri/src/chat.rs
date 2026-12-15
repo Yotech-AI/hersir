@@ -608,6 +608,17 @@ pub(crate) fn ask_in(st: &AppState, chief: &str, thread: &str, new: &chat::NewIt
     Ok(added)
 }
 
+/// HT-81: the one who asked (`asker`, the Chief or a Coordinator, with its close_ask tool) closes its ask `id`, which no longer
+/// matters, with why (`chat::close_item`): it no longer waits, and open chats show its message closed, with the reason
+/// (`show_again`).
+pub(crate) fn close_ask(st: &AppState, asker: &str, id: &str, reason: &str) -> Result<chat::ChatItem, String> {
+    let item = chat::close_item(&st.db, asker, id, reason).map_err(|e| e.to_string())?;
+    show_again(st, &item.id);
+    (st.notify)(Note::RowsChanged("chat_threads"));
+    (st.notify)(Note::ChatChanged);
+    Ok(item)
+}
+
 /// HT-7: you dismissed what the Chief asked: it no longer waits, and stays in the chat to read.
 pub fn dismiss_item(st: &AppState, id: &str) -> Result<(), String> {
     let item = chat::dismiss_item(&st.db, &st.you_id, id).map_err(|e| e.to_string())?;
@@ -1781,18 +1792,22 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
 pub const COORDINATOR_KIND: &str = gizai_core::coordinator::MAIN_CHAT_KIND;
 
 /// HT-45: a Coordinator's tool messages that make a block in the chat, as under a Chief's answer: a create_task (the cards
-/// made, HT-29) or a show_progress (the progress block, HT-30) of Hersir's that ended well. Its other tool rows (code reading,
-/// MCP calls, a call kept for your Approve) stay in its own thread; the pull requests come from the cards its text links.
+/// made, HT-29) or a show_progress (the progress block, HT-30) of Hersir's that ended well. HT-81: and an ask_you (also by its
+/// other name, start_chat) that ended well: its result names the ask (`item.id`), which `chat_item` reads. Its other tool rows
+/// (code reading, MCP calls, a call kept for your Approve) stay in its own thread; the pull requests come from the cards its
+/// text links.
 fn makes_block(m: &ChatMessage) -> bool {
     let tool = m.tool_name.as_deref().and_then(gizai_agents::mcp_run::hersir_tool);
     let ok = m.tool.as_ref().is_some_and(|t| t.get("result").is_some() && !t["isError"].as_bool().unwrap_or(false));
-    m.role == "tool" && ok && matches!(tool, Some("create_task") | Some(crate::tools::SHOW_PROGRESS))
+    m.role == "tool" && ok
+        && matches!(tool, Some("create_task") | Some(crate::tools::SHOW_PROGRESS) | Some(crate::tools::ASK_YOU) | Some(crate::tools::START_CHAT))
 }
 
 /// HT-45: a Coordinator's turn on a message from the main chat has ended (`turn`, with its last attempt `a`): what it says goes
 /// into the main chat by itself, marked with its project (`COORDINATOR_KIND`). An answer is one message of the Coordinator's
-/// (its texts, without what it asked: that waits under Waiting for you), and under it, copied, the tool messages of its blocks
-/// (`makes_block`), saved together so nothing comes between them. A turn that failed, was stopped or hit a usage limit leaves a
+/// (its texts, without the messages of what it asked: those stay in its thread, and Waiting for you lists them), and under it,
+/// copied, the tool messages of its blocks (`makes_block`; HT-81: its ask_you calls too, each naming its ask), saved together
+/// so nothing comes between them. A turn that failed, was stopped or hit a usage limit leaves a
 /// note naming the project's Coordinator, as a failed answer of the Chief does. Nothing without a main chat.
 fn hand_back(st: &AppState, thread_id: &str, plan: &Plan, a: &Attempt) {
     let Some(project) = &plan.project else { return };

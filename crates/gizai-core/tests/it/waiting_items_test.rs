@@ -44,7 +44,7 @@ fn setup() -> T {
 /// A question about `cards`, asked by `run`.
 fn question(title: &str, cards: &[&String], run: Option<&str>) -> NewItem {
     NewItem { title: title.into(), kind: "question".into(), task_ids: cards.iter().map(|c| c.to_string()).collect(),
-              body_md: format!("{title} I recommend the first."), answers: vec![], run_id: run.map(str::to_string) }
+              body_md: format!("{title} I recommend the first."), answers: vec![], run_id: run.map(str::to_string), recommended: None }
 }
 
 impl T {
@@ -150,14 +150,16 @@ fn an_item_is_the_chiefs_message_with_its_title_kind_cards_and_ready_answers() {
     let run = t.check();
     let asked = t.ask(NewItem { title: "Pick the export format".into(), kind: "approval".into(), task_ids: vec![t.cards[1].clone(), t.cards[0].clone()],
         body_md: "  The agent asks **CSV or JSON**.\n\nI recommend JSON.  ".into(), answers: vec!["Use CSV, now".into(), " Wait\n until  Monday ".into(), "".into(), "Use CSV, now".into()],
-        run_id: Some(run.clone()) });
+        run_id: Some(run.clone()), recommended: None });
     let m = chat::message(&t.db, &asked.id).unwrap();
     assert_eq!((m.role.as_str(), m.author_id.as_deref(), m.thread_id.as_str(), m.run_id.as_deref()), ("agent", Some(t.lead.as_str()), t.main.as_str(), Some(run.as_str())));
     assert_eq!(m.body_md.as_deref(), Some("The agent asks **CSV or JSON**.\n\nI recommend JSON."));
     // as the window gets it: flat, each ready answer on one line and once
     let want = json!({"id": asked.id, "threadId": t.main, "bodyMd": "The agent asks **CSV or JSON**.\n\nI recommend JSON.", "createdAt": m.created_at, "kind": "approval",
         "title": "Pick the export format", "taskIds": [t.cards[1], t.cards[0]], "tasks": ["KADE-2", "KADE-1"], "answers": ["Use CSV, now", "Wait until Monday"],
-        "answeredAt": null, "dismissedAt": null, "waiting": true});
+        "answeredAt": null, "dismissedAt": null, "waiting": true,
+        // HT-81: no recommendation, not closed, and no answer in a list of what waits
+        "recommended": null, "closed": null, "answer": null});
     assert_eq!(serde_json::to_value(chat::waiting_items(&t.db).unwrap()).unwrap(), json!([want]));
     // the message carries it too in every read of the chat, and a message that asks nothing has no such key
     chat::add_message(&t.db, NewMessage { thread_id: t.main.clone(), role: "agent".into(), author_id: Some(t.lead.clone()), body_md: Some("Hello".into()), ..Default::default() }).unwrap();

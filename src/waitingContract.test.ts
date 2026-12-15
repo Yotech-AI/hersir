@@ -40,6 +40,8 @@ describe("waiting()", () => {
       "title: string;",
       "text?: string;",
       "answers?: string[];",
+      // HT-81: an ask's ready answer recommended, 1 for the first, null when none
+      "recommended?: number | null;",
       "commands?: string[];",
       "pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };",
       "screenshots?: number;",
@@ -52,10 +54,12 @@ describe("waiting()", () => {
     expect(waitingRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\npub struct Waiting \{/);
     for (const field of ["pub id: String", "pub kind: String", "pub project: Option<Named>", "pub card: Option<CardRef>", "pub title: String",
       "pub text: Option<String>", "pub answers: Option<Vec<String>>", "pub commands: Option<Vec<String>>", "pub pull_request: Option<PullRequest>",
+      // HT-81: Some(None) for an ask without one (null), None (left out) for every other entry
+      "pub recommended: Option<Option<i64>>",
       "pub screenshots: Option<u64>", "pub since: i64"]) expect(waitingRs).toContain(field);
     for (const field of ["pub number: u64", "pub title: String", "pub added: u64", "pub removed: u64", "pub files: u64", "pub qa: Option<String>"])
       expect(waitingRs).toContain(field);
-    expect(waitingRs.match(/#\[serde\(skip_serializing_if = "Option::is_none"\)\]/g)?.length).toBe(8);
+    expect(waitingRs.match(/#\[serde\(skip_serializing_if = "Option::is_none"\)\]/g)?.length).toBe(9);
   });
 
   it("lives in waiting.rs, out of chat.rs", () => {

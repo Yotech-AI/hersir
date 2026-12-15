@@ -127,7 +127,7 @@ describe("the board with one team", () => {
 // HT-7 put what the Chief asks you at the top of the Inbox. HT-13: the Inbox is gone, and it is under Waiting for you in the
 // chat (HT-12); the board and the list never showed it, and still don't, whatever waits.
 describe("what the Chief asks you (HT-7, HT-13)", () => {
-  const item = (id: string, o: Partial<ChatItem>): ChatItem => ({ id, threadId: "c1", bodyMd: "", createdAt: Date.now(), kind: "question", title: id, taskIds: [], tasks: [], answers: [], waiting: true, ...o });
+  const item = (id: string, o: Partial<ChatItem>): ChatItem => ({ id, threadId: "c1", bodyMd: "", createdAt: Date.now(), kind: "question", title: id, taskIds: [], tasks: [], answers: [], waiting: true, answer: null, closed: null, recommended: null, ...o });
   const items = [item("m2", { kind: "approval", title: "Merge the pull request?", tasks: ["GA-2"] }), item("m1", { title: "CSV or JSON?", tasks: ["GA-1", "OLD-1"] })];
   const waiting = { id: "c9", title: "From before", kind: "question", waiting: true, updatedAt: Date.now(), tasks: [] } as unknown as ChatThread;
   it("isn't on the board nor on the list, and no page says Inbox", () => {

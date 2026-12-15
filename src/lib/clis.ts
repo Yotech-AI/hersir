@@ -4,6 +4,9 @@ import type { Cli, CliKind } from "../types";
 
 export const CLAUDE_CODE = "claude_code";
 
+/** Settings → Coding CLIs' first line (HT-32, Figma frame 05): Hersir has no settings of its own for what a CLI settles. */
+export const CLIS_TEXT = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
+
 export const KIND_LABEL: Record<CliKind, string> = { claude_code: "Claude Code", codex: "Codex", gemini: "Gemini", other: "Other" };
 export const KINDS: CliKind[] = ["claude_code", "codex", "gemini", "other"];
 

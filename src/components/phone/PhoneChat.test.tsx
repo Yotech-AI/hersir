@@ -84,7 +84,7 @@ const top = (html: string) => {
 };
 const asked = (name: string) => calls.filter(([k]) => k === name).map(([, a]) => a);
 const item = (threadId: string): ChatItem => ({ id: "ask-1", threadId, kind: "question", title: "CSV or JSON?", taskIds: ["t1"], tasks: ["KADE-1"], answers: [],
-  waiting: true, bodyMd: "CSV or JSON?", createdAt: now });
+  waiting: true, bodyMd: "CSV or JSON?", createdAt: now, answer: null, closed: null, recommended: null });
 
 beforeEach(() => {
   for (const k of Object.keys(answers)) delete answers[k];

@@ -55,7 +55,7 @@ const { MessageGroup } = await import("./ChatMessage");
 const lead = (status = "active") => ({ actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status, isLead: false, allowedTools: [], chatEnabled: true }) as Member;
 const READY = "Use *CSV*,  \"now\"";
 const item = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
-  taskIds: ["t1", "t2"], tasks: ["KADE-1", "KADE-2"], answers: [READY, "Wait"], waiting: true, ...o });
+  taskIds: ["t1", "t2"], tasks: ["KADE-1", "KADE-2"], answers: [READY, "Wait"], waiting: true, answer: null, closed: null, recommended: null, ...o });
 const thread = (at: string | undefined = "m1", status?: string) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead(status)} item={at} />);
 const settled = () => new Promise((r) => setTimeout(r, 0));
 

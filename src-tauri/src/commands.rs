@@ -853,7 +853,7 @@ pub async fn usage_summary(st: State<'_, AppState>, period: String) -> R<gizai_c
 
 /// A project's Time tracking tab (GA-331, GA-354): per card its runs, agent time, tokens and API cost, and the UTC days for
 /// the charts, for the runs that started from `since` up to (not including) `until`, Unix ms, or for all of them without a
-/// period. An interrupted run counts at most the run time limit (Settings → Agents and runs), read as `get_settings` reads it.
+/// period. An interrupted run counts at most the run time limit (Settings → Runs), read as `get_settings` reads it.
 #[tauri::command]
 pub async fn project_time(st: State<'_, AppState>, id: String, since: Option<i64>, until: Option<i64>) -> R<gizai_core::usage::ProjectTime> {
     off(&st, move |st| {
@@ -939,6 +939,12 @@ pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text:
 #[tauri::command]
 pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>> {
     off(&st, |st| gizai_core::chat::waiting_items(&st.db).map_err(e)).await
+}
+/// HT-81: one ask, waiting or not, by its message's id: with the first line of your answer (`answer`), who closed it and why
+/// (`closed`) and the ready answer recommended (`recommended`).
+#[tauri::command]
+pub async fn chat_item(st: State<'_, AppState>, id: String) -> R<gizai_core::chat::ChatItem> {
+    off(&st, move |st| gizai_core::chat::item(&st.db, &id).map_err(e)).await
 }
 /// HT-12: everything that waits for you, the oldest first: the blocks under Waiting for you at the end of the main chat
 /// (`waiting.rs`).
