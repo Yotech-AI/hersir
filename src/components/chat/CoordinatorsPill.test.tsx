@@ -1,5 +1,6 @@
-// HT-59 QA: the Coordinators' pill in the chat's text box. In the box's bottom row, beside the Chief's pill (left of it, and
-// both before Send), a second RunsOnPill with who "Coordinators", showing coordinatorsRunsOn().line:
+// HT-59 QA: the Coordinators' pill in the chat's text box. Beside the Chief's pill (left of it; HT-97: both under the box, on
+// the right of the row with the @ hint, none in the box's row with + and Send), a second RunsOnPill with who "Coordinators",
+// showing coordinatorsRunsOn().line:
 // "Coordinators · C Opus 5.5 · Max", or "Coordinators · mixed" when they differ, its title then how many run on which. A pick
 // saves with setCoordinatorsRunsOn (not setChiefRunsOn) and shows at once; the Chief's pick doesn't touch the Coordinators.
 // Not in the phone app (isWebApp), where coordinators_runs_on isn't even asked, and not without a Coordinator. It follows a
@@ -66,6 +67,7 @@ const MODELS = [
   { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", description: "", supportsEffort: true, effortLevels: E },
   { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "", supportsEffort: true, effortLevels: E },
   { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", description: "", supportsEffort: true, effortLevels: E },
+  { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "", supportsEffort: true, effortLevels: ["low", "medium", "high"] },
 ];
 
 const { ChatThread } = await import("./ChatThread");
@@ -111,7 +113,7 @@ function page(c: El): string {
 }
 
 describe("the Coordinators' pill in the chat's text box (HT-59)", () => {
-  it("reads Coordinators · C Opus 5.5 · Max with every Coordinator on one line, left of the Chief's pill, both before Send", () => {
+  it("reads Coordinators · C Opus 5.5 · Max with every Coordinator on one line, left of the Chief's pill, both under the box right of the @ hint (HT-97)", () => {
     const c = composerFor({ line: OPUS_MAX, counts: [{ line: OPUS_MAX, n: 30 }] });
     expect(state.asked).toEqual(["coordinators_runs_on"]);
     const pill = c.props.coordinators as El;
@@ -126,13 +128,42 @@ describe("the Coordinators' pill in the chat's text box (HT-59)", () => {
     const coords = h.indexOf('<div class="runs-on-pill" data-who="Coordinators">');
     const chief = h.indexOf('<div class="runs-on-pill" data-who="chief">');
     const send = h.indexOf('aria-label="Send"');
-    expect(coords).toBeGreaterThan(h.indexOf('aria-label="Add files or link an item"'));
+    const foot = h.indexOf('<div class="composer-foot">');
+    const hint = h.indexOf('<div class="composer-hint">');
+    const pills = h.indexOf('<div class="composer-pills">');
+    expect(send).toBeLessThan(foot);
+    expect(hint).toBeGreaterThan(foot);
+    expect(pills).toBeGreaterThan(hint);
+    expect(coords).toBeGreaterThan(pills);
     expect(chief).toBeGreaterThan(coords);
-    expect(send).toBeGreaterThan(chief);
     expect(h.match(/class="runs-on-pill"/g)).toHaveLength(2);
-    // in the box's row, not in the quiet row under it
-    const foot = h.slice(h.indexOf('<div class="composer-foot">'));
-    expect(foot).not.toContain("runs-on");
+    // under the box, not in the box's row with + and Send
+    const row = h.slice(h.indexOf('<div class="composer-input composer-actions">'), foot);
+    expect(row).not.toContain("runs-on");
+  });
+
+  it("reads Extra high for xhigh, as every Coordinator runs on Opus 5.5 at xhigh since HT-97", () => {
+    const xhigh: RunsOn = { cli: "claude_code", model: "claude-opus-5-5", effort: "xhigh" };
+    const c = composerFor({ line: xhigh, counts: [{ line: xhigh, n: 30 }] });
+    expect(text(render(c.props.coordinators as El))).toBe("Coordinators · C Opus 5.5 · Extra high");
+    // the alias reads the same
+    const alias: RunsOn = { cli: "claude_code", model: "opus", effort: "xhigh" };
+    expect(text(render(composerFor({ line: alias, counts: [{ line: alias, n: 30 }] }).props.coordinators as El))).toBe("Coordinators · C Opus 5.5 · Extra high");
+    // and in the title when they differ
+    const mixed = render(composerFor({ line: null, counts: [{ line: xhigh, n: 28 }, { line: SONNET_HIGH, n: 2 }] }).props.coordinators as El);
+    expect(mixed).toContain('title="28 on Opus 5.5 · Extra high, 2 on Sonnet 5.5 · High"');
+    expect(mixed).not.toMatch(/xhigh/i);
+  });
+
+  it("reads Fable 5.2 for a line on Fable, by its full id or Claude Code's alias", () => {
+    for (const model of ["claude-fable-5-2", "fable"]) {
+      const fable: RunsOn = { cli: "claude_code", model, effort: "high" };
+      const c = composerFor({ line: fable, counts: [{ line: fable, n: 30 }] });
+      expect(text(render(c.props.coordinators as El))).toBe("Coordinators · C Fable 5.2 · High");
+    }
+    const fable: RunsOn = { cli: "claude_code", model: "claude-fable-5-2", effort: "high" };
+    const mixed = render(composerFor({ line: null, counts: [{ line: OPUS_MAX, n: 28 }, { line: fable, n: 2 }] }).props.coordinators as El);
+    expect(mixed).toContain('title="28 on Opus 5.5 · Max, 2 on Fable 5.2 · High"');
   });
 
   it("reads Coordinators · mixed when they differ, its title how many run on which", () => {

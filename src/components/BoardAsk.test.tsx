@@ -357,20 +357,22 @@ describe("the box: the Chief chat's (HT-78)", () => {
     expect(C.useFileCheck).toBe((await import("../lib/fileCheck")).useFileCheck);
   });
 
-  it("taller while empty: the text across its width, at its foot + on the left, the pill and a round Send on the right", async () => {
+  it("taller while empty: the text across its width, at its foot + on the left and a round Send on the right; the pill under the box (HT-97)", async () => {
     await show();
     const box = one(classed("composer-box"))!;
     expect(box.props.className).toBe("composer-box composer-tall");
     expect(editor()).toMatchObject({ className: "composer-editor", placeholder: PLACEHOLDER, ariaLabel: "Message the Chief", toolbar: false,
       pickerUp: true, disabled: false });
-    // the row at the box's foot: +, the pill, Send; no Stop
+    // the row at the box's foot: + and Send, no pill; no Stop
     const row = one(classed("composer-actions"))!;
     expect(row.props.className).toBe("composer-input composer-actions");
     const inRow = findAll(row.props.children as ReactNode, (x) => x.type === "button").map((x) => x.props.className as string);
-    expect(inRow[0]).toBe("btn ghost icon-only composer-plus");
-    expect(inRow.at(-1)).toBe("btn primary icon-only composer-send");
-    expect(inRow.slice(1, -1)).toEqual(["btn ghost runs-on-pill-btn"]);
-    expect(findAll(row.props.children as ReactNode, classed("runs-on-pill")).map((x) => x.props["data-who"])).toEqual(["chief"]);
+    expect(inRow).toEqual(["btn ghost icon-only composer-plus", "btn primary icon-only composer-send"]);
+    expect(findAll(box.props.children as ReactNode, classed("runs-on-pill"))).toEqual([]);
+    // HT-97: the Chief's pill is under the box, in the pills on the right of the row with the @ hint
+    const pills = one(classed("composer-pills"))!;
+    expect(findAll(pills.props.children as ReactNode, classed("runs-on-pill")).map((x) => x.props["data-who"])).toEqual(["chief"]);
+    expect(findAll(tree, classed("runs-on-pill"))).toHaveLength(1);
     expect(findAll(tree, (x) => squash(textOf(x.props.children as ReactNode)) === "Stop" && x.type !== "span")).toEqual([]);
     // the text above the row, in the box
     expect(findAll(box.props.children as ReactNode, classed("composer-actions"))).toHaveLength(1);
@@ -380,7 +382,7 @@ describe("the box: the Chief chat's (HT-78)", () => {
     expect(button("Send")!.props.disabled).toBe(false);
   });
 
-  it("under the box only the @ hint: “@ links a task, project, client or agent”", async () => {
+  it("under the box the @ hint, “@ links a task, project, client or agent”, on the left and the Chief's pill on the right (HT-97)", async () => {
     await show();
     const col = one((x) => x.props.className === "board-ask-col")!;
     // what the column holds after the box: the hint's row, nothing else
@@ -388,7 +390,12 @@ describe("the box: the Chief chat's (HT-78)", () => {
       && /^(composer-box|composer-foot|chat-banner)/.test(x.props.className as string)).map((x) => x.props.className);
     expect(kids).toEqual(["composer-box composer-tall", "composer-foot"]);
     const foot = one(classed("composer-foot"))!;
-    expect(squash(textOf(foot.props.children as ReactNode))).toBe("@ links a task, project, client or agent");
+    // the hint first, then the pills
+    const under = findAll(foot.props.children as ReactNode, (x) => x.type === "div" && typeof x.props.className === "string"
+      && /^composer-(hint|pills)$/.test(x.props.className as string)).map((x) => x.props.className);
+    expect(under).toEqual(["composer-hint", "composer-pills"]);
+    expect(squash(textOf(one(classed("composer-hint"))!.props.children as ReactNode))).toBe("@ links a task, project, client or agent");
+    expect(squash(textOf(foot.props.children as ReactNode))).toBe("@ links a task, project, client or agent C Opus · High");
     expect(findAll(tree, classed("composer-hint"))).toHaveLength(1);
   });
 
