@@ -94,10 +94,11 @@ describe("docs/features/tools.md and docs/settings.md say the same, in short (HT
     expect(mcp).toContain("](../agent-tools.md#mcp-servers)");
   });
 
-  it("settings.md: no MCP servers tab, Claude Desktop under General, and the Chief's one setting in its form → Permissions", () => {
+  it("settings.md: no MCP servers tab, Claude Desktop under General, and the Chief's one setting in its agent form (HT-49: no Permissions section)", () => {
     const tabs = section(settings, "The tabs");
     expect(tabs).toContain("Hersir has no MCP servers tab: the Chief and the agents use your CLI's own MCP servers, tools and logins ([Agent tools](agent-tools.md#mcp-servers)).");
-    expect(tabs).toContain("the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its form → Permissions.");
+    expect(tabs).toContain("the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its agent form.");
+    expect(tabs).not.toContain("form → Permissions");
     expect(tabs).toMatch(/^\| General \| Quit, Updates, the Editor's folders, \[Claude Desktop\]\(features\/claude-desktop\.md\), Data/m);
     expect(tabs).not.toMatch(/^\| MCP servers \|/m);
   });

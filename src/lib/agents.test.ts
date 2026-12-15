@@ -51,18 +51,20 @@ describe("agent drafts", () => {
     expect(input).not.toHaveProperty("heartbeatMinutes");
     expect(inputFrom(draftFrom(null))).not.toHaveProperty("wakeup");
   });
-  it("use memory unless the agent has it off, and send the switch back (GA-19)", () => {
-    expect(draftFrom(null).memory).toBe(true);
-    expect(inputFrom(draftFrom(null)).useMemory).toBe(true);
+  // GA-19's Use memory per agent. HT-49: gone: Settings → Runs decides for every agent, and a save leaves one saved off as it is
+  it("have no Use memory of their own, and a save sends none, also for an agent saved with it off (HT-49)", () => {
+    expect(draftFrom(null)).not.toHaveProperty("memory");
+    expect(inputFrom(draftFrom(null)).useMemory).toBeNull();
     const m = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
-    expect(draftFrom(m).memory).toBe(true);
-    expect(draftFrom({ ...m, useMemory: false }).memory).toBe(false);
-    expect(inputFrom({ ...draftFrom(m), memory: false }).useMemory).toBe(false);
+    expect(draftFrom({ ...m, useMemory: false })).not.toHaveProperty("memory");
+    expect(inputFrom({ ...draftFrom({ ...m, useMemory: false }), model: "sonnet" }).useMemory).toBeNull();
   });
-  it("keep an agent's chat setting and send it back", () => {
+  // HT-49: the form has no Chat: an agent's chat setting stays as saved (null: unchanged), and the Chief keeps it
+  it("keep an agent's chat setting: an agent without Chat sends none, the Chief sends Chat on", () => {
     const m = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
     expect(draftFrom(m).chat).toBe(false);
-    expect(inputFrom(draftFrom(m)).chatEnabled).toBe(false);
+    expect(inputFrom(draftFrom(m)).chatEnabled).toBeNull();
+    expect(inputFrom(draftFrom({ ...m, roleKey: "lead", isLead: true, chatEnabled: true })).chatEnabled).toBe(true);
   });
   it("offer the software roles with readable names", () => {
     expect(ROLES).toEqual(["lead", "frontend", "backend", "design", "qa", "devops"]);
@@ -92,34 +94,31 @@ describe("cards at once", () => {
   });
 });
 
+// HT-49: the Chief's board check (its heartbeat, HT-72) moved from the agent form to Settings → Runs: the draft has none, and
+// a save sends none (null: unchanged), so the heartbeat stays as saved.
 describe("the board check setting", () => {
   const lead = { actorId: "a", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "l", status: "active", isLead: true, allowedTools: [], chatEnabled: true };
-  it("is off for an existing agent, 15 min when turned on, and sent as 0 when off", () => {
-    const d = draftFrom(lead);
-    expect(d).toMatchObject({ boardCheck: false, boardMinutes: "15" });
-    expect(inputFrom(d).boardCheckMinutes).toBe(0);
-    expect(inputFrom({ ...d, boardCheck: true }).boardCheckMinutes).toBe(15);
-  });
-  it("keeps the agent's interval, and goes off with Chat", () => {
-    const d = draftFrom({ ...lead, boardCheckMinutes: 30 });
-    expect(d).toMatchObject({ boardCheck: true, boardMinutes: "30" });
-    expect(inputFrom(d).boardCheckMinutes).toBe(30);
-    expect(inputFrom({ ...d, chat: false }).boardCheckMinutes).toBe(0);
+  it("is not in the draft, and a save sends none, for the Chief with or without one", () => {
+    for (const m of [lead, { ...lead, boardCheckMinutes: 30 }]) {
+      const d = draftFrom(m);
+      expect(d).not.toHaveProperty("boardCheck");
+      expect(d).not.toHaveProperty("boardMinutes");
+      expect(inputFrom(d).boardCheckMinutes).toBeNull();
+      expect(inputFrom({ ...d, effort: "high" }).boardCheckMinutes).toBeNull();
+    }
   });
 });
 
 describe("a Team Lead with both a board check and folders (GA-35 and GA-45, merged by GA-47)", () => {
   const lead = { actorId: "a", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "l", status: "active", isLead: true, allowedTools: [],
     chatEnabled: true, boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" as const }] };
-  it("loads and sends both, and changing one keeps the other", () => {
+  // HT-49: neither is in the form any more; a save leaves both as saved
+  it("loads neither into the form, and a save leaves both as saved, also when another field changes", () => {
     const d = draftFrom(lead);
-    expect(d).toMatchObject({ boardCheck: true, boardMinutes: "30", folders: [{ path: "/srv/shared", access: "read" }] });
-    expect(inputFrom(d)).toMatchObject({ boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" }] });
-    expect(inputFrom({ ...d, boardMinutes: "60" })).toMatchObject({ boardCheckMinutes: 60, folders: [{ path: "/srv/shared", access: "read" }] });
-    const more = { ...d, folders: [...d.folders, { path: " /srv/out ", access: "change" as const }] };
-    expect(inputFrom(more)).toMatchObject({ boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" }, { path: "/srv/out", access: "change" }] });
-    // Chat off turns the check off, not the folders
-    expect(inputFrom({ ...d, chat: false })).toMatchObject({ boardCheckMinutes: 0, folders: [{ path: "/srv/shared", access: "read" }] });
+    expect(d).not.toHaveProperty("folders");
+    expect(d).not.toHaveProperty("boardMinutes");
+    expect(inputFrom(d)).toMatchObject({ chatEnabled: true, boardCheckMinutes: null, folders: null });
+    expect(inputFrom({ ...d, model: "opus" })).toMatchObject({ model: "opus", chatEnabled: true, boardCheckMinutes: null, folders: null });
   });
 });
 
