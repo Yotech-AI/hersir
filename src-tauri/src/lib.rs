@@ -344,6 +344,20 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: gave {n} agents the new instructions about asks (they had the old template word for word)"),
         Err(e) => eprintln!("hersir: giving the Chief and the Coordinators the new instructions about asks failed: {e}"),
     }
+    // HT-89, once: agents and Coordinators work without Memory. Saved instructions with the roles' old Memory paragraph, the
+    // Coordinator's old line about notes or the DevOps role's deploy note word for word get the new texts; the agents whose
+    // instructions still talk about Memory are listed in an open thread in Chief/Notes. When it fails nothing changes, and the next
+    // start tries again.
+    let you = gizai_core::users::list(&db).ok().and_then(|l| l.into_iter().find(|p| p.id == seed.you_id)).map(|p| p.name)
+        .unwrap_or_else(display_name);
+    match gizai_core::seed::agents_md_in_instructions(&db, &seed.you_id, &you, &tools::ymd(gizai_core::ids::now_ms())) {
+        Ok(Some(d)) if d.changed + d.listed.len() > 0 => {
+            eprintln!("hersir: gave {} agents the new instructions without Memory; {} still talk about Memory (listed in Chief/Notes)",
+                      d.changed, d.listed.len());
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: giving the agents the new instructions without Memory failed: {e}"),
+    }
     // HT-3, once: Hersir has no terminal app any more, so the key it signed in with goes (its rows in `api_tokens`), before
     // the socket listens (`mcp::start`).
     match gizai_core::tokens::delete_terminal_keys(&db) {
