@@ -222,31 +222,38 @@ async fn chat_needs_an_active_chat_agent() {
 }
 
 #[tokio::test]
-async fn a_second_message_while_working_is_queued() {
-    // GA-50: it used to be refused ("still answering"); now it waits in the chat's queue.
+async fn a_second_message_while_working_goes_into_the_answer_and_claude_desktops_is_queued() {
+    // GA-50: it used to be refused ("still answering"), then it waited in the chat's queue. HT-63: yours goes into the answer
+    // under way at once (status "sent"); what Claude Desktop sends still waits in the queue (GA-351).
     let t = setup().await;
     let (thread, done) = app_chat::send(&t.st, None, "FAKE_CHAT_HANG".into(), None).await.unwrap();
     for _ in 0..100 {
         if app_chat::live(&t.st).iter().any(|l| l.thread_id == thread && !l.run_id.is_empty()) { break; }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    let (same, queued) = app_chat::send(&t.st, Some(thread.clone()), "another".into(), None).await.unwrap();
+    let (same, sent) = app_chat::send(&t.st, Some(thread.clone()), "another".into(), None).await.unwrap();
     assert_eq!(same, thread);
-    assert_eq!(queued.await.unwrap().status, "queued");
-    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), ["another"]);
-    // HT-6: one that names no chat goes in the same chat, so it waits there too
+    assert_eq!(sent.await.unwrap().status, "sent");
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
+    // HT-6: one that names no chat goes in the same chat, so it goes into that answer too
     let (same, s) = t.turn(None, "and one more").await;
-    assert_eq!((same.as_str(), s.status.as_str()), (thread.as_str(), "queued"));
-    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| q.body_md.as_str()).collect::<Vec<_>>(), ["another", "and one more"]);
-    // HT-8: what Claude Desktop sends goes in that chat too, so it waits there as yours do
+    assert_eq!((same.as_str(), s.status.as_str()), (thread.as_str(), "sent"));
+    let users = || chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").map(|m| m.body_md.unwrap_or_default()).collect::<Vec<_>>();
+    assert_eq!(users(), ["FAKE_CHAT_HANG", "another", "and one more"], "they show in the chat at once");
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
+    // HT-8: what Claude Desktop sends goes in that chat too, where it waits in the queue
     let sent = app_chat::send_from_desktop(&t.st, None, "from Claude Desktop".into()).await.unwrap();
     assert_eq!((sent.thread_id.as_str(), sent.done.await.unwrap().status.as_str()), (thread.as_str(), "queued"));
     assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| (q.body_md.as_str(), chat::from_desktop(q.meta.as_ref()))).collect::<Vec<_>>(),
-               [("another", false), ("and one more", false), ("from Claude Desktop", true)]);
+               [("from Claude Desktop", true)]);
     assert_eq!(chat::list_threads(&t.st.db).unwrap().len(), 1, "no chat of its own");
     app_chat::stop(&t.st, &thread);
     let s = tokio::time::timeout(std::time::Duration::from_secs(15), done).await.unwrap().unwrap();
     assert_eq!(s.status, "cancelled");
+    // the stopped answer didn't read yours: they leave the chat and wait for Send now with Claude Desktop's, in the order written
+    assert_eq!(chat::queue(&t.st.db, &thread).unwrap().iter().map(|q| (q.body_md.as_str(), q.held)).collect::<Vec<_>>(),
+               [("another", true), ("and one more", true), ("from Claude Desktop", true)]);
+    assert_eq!(users(), ["FAKE_CHAT_HANG"]);
 }
 
 #[tokio::test]
@@ -798,9 +805,11 @@ async fn a_usage_limit_says_so_and_answer_on_another_account_sends_the_message_a
 }
 
 #[tokio::test]
-async fn two_messages_queued_during_an_answer_go_as_one_turn_after_it_and_stay_separate_messages() {
+async fn two_messages_queued_during_a_claude_desktop_answer_go_as_one_turn_after_it_and_stay_separate_messages() {
+    // HT-63: yours go into an answer under way now; one that answers Claude Desktop still queues them (GA-351)
     let t = setup().await;
-    let (thread, done) = app_chat::send(&t.st, None, "FAKE_CHAT_WAIT first".into(), None).await.unwrap();
+    let sent = app_chat::send_from_desktop(&t.st, None, "FAKE_CHAT_WAIT first".into()).await.unwrap();
+    let (thread, done) = (sent.thread_id, sent.done);
     until_waiting(&t).await;
     for text in ["second", "third", "fourth"] {
         let (_, h) = app_chat::send(&t.st, Some(thread.clone()), text.into(), None).await.unwrap();

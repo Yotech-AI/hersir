@@ -1865,7 +1865,8 @@ fn get_queued(c: &rusqlite::Connection, id: &str) -> Result<QueuedMessage> {
 }
 
 fn queue_in(c: &rusqlite::Connection, thread_id: &str) -> Result<Vec<QueuedMessage>> {
-    let mut st = c.prepare(&format!("{QUEUE_SELECT} WHERE thread_id=?1 ORDER BY rowid"))?;
+    // HT-63: by when they were written, so a message put back in the queue (`requeue`) takes its place among them
+    let mut st = c.prepare(&format!("{QUEUE_SELECT} WHERE thread_id=?1 ORDER BY created_at, rowid"))?;
     let mut items = st.query_map([thread_id], queued_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     for q in &mut items {
         q.files = files::of_owner(c, FILE_OWNER, &q.id)?;
@@ -1977,6 +1978,36 @@ pub fn release_queue(db: &Db, thread_id: &str) -> Result<usize> {
     db.write(None, |w| Ok(w.conn().execute("UPDATE chat_queue SET held_at=NULL WHERE thread_id=?1 AND held_at IS NOT NULL", [thread_id])?))
 }
 
+/// HT-63: your messages `ids` in the chat `thread_id` that went into an answer while it was written, and that its CLI didn't
+/// take in before the answer was stopped or failed (or the Chief couldn't answer the next one): each leaves the chat and waits
+/// in its queue again, under its own id, so its files and details (`meta`) stay with it, with the time it was written. It goes
+/// as any queued message does; the caller holds it for Send now (`hold_queue`). What it answered stays answered, as it was
+/// when it was sent. A message that isn't a user's in this chat is left as it is. Returns the ids moved.
+pub fn requeue(db: &Db, thread_id: &str, ids: &[String]) -> Result<Vec<String>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    db.write(None, |w| {
+        let now = ids::now_ms();
+        let mut moved = vec![];
+        for id in ids {
+            let n = w.conn().execute(
+                "INSERT INTO chat_queue(id, created_at, updated_at, thread_id, author_actor_id, body_md, meta_json)
+                 SELECT id, created_at, ?3, thread_id, author_actor_id, COALESCE(body_md, ''), meta_json FROM chat_messages
+                 WHERE id=?1 AND thread_id=?2 AND role='user' AND deleted_at IS NULL",
+                rusqlite::params![id, thread_id, now])?;
+            if n == 0 {
+                continue;
+            }
+            w.conn().execute("DELETE FROM chat_messages WHERE id=?1", [id])?;
+            w.delete("chat_messages", id)?;
+            w.insert("chat_queue", id, serde_json::json!({"thread": thread_id, "requeued": true}))?;
+            moved.push(id.clone());
+        }
+        Ok(moved)
+    })
+}
+
 /// Whether the chat has queued messages that go by themselves when the answer is done.
 pub fn queue_ready(db: &Db, thread_id: &str) -> Result<bool> {
     db.read(|c| Ok(c.query_row("SELECT count(*) FROM chat_queue WHERE thread_id=?1 AND held_at IS NULL", [thread_id], |r| r.get::<_, i64>(0))? > 0))
@@ -1991,7 +2022,7 @@ pub fn send_queued(db: &Db, thread_id: &str, all: bool) -> Result<Vec<ChatMessag
         let items: Vec<(QueuedMessage, Option<String>)> = {
             let c = w.conn();
             let mut st = c.prepare(&format!(
-                "SELECT id, thread_id, body_md, created_at, updated_at, held_at, meta_json, author_actor_id FROM chat_queue WHERE thread_id=?1 {} ORDER BY rowid",
+                "SELECT id, thread_id, body_md, created_at, updated_at, held_at, meta_json, author_actor_id FROM chat_queue WHERE thread_id=?1 {} ORDER BY created_at, rowid",
                 if all { "" } else { "AND held_at IS NULL" }))?;
             st.query_map([thread_id], |r| Ok((queued_row(r)?, r.get(7)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
         };

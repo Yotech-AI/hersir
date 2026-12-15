@@ -62,6 +62,7 @@ mod hand_flow_test;
 mod housekeeping_flow_test;
 mod ht6_main_chat_test;
 mod ht61_chat_steps_test;
+mod ht63_send_in_answer_test;
 mod ht7_waiting_items_test;
 mod ht11_one_long_chat_test;
 mod ht12_waiting_test;

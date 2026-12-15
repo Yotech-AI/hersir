@@ -41,6 +41,9 @@ pub enum ChatEvent {
     Compacted,
     /// HT-61: the API refused a call and Claude Code tries it again (`{"type":"system","subtype":"api_retry",…}`).
     Retrying,
+    /// HT-63: Claude Code took in a user line from stdin and echoes it (`--replay-user-messages`: a `user` line with `isReplay`
+    /// true): the line's `uuid` when it gave one, and its text. The prompt's own line comes back so too, without a uuid.
+    Replayed { uuid: Option<String>, text: String },
     Other { raw_type: String },
 }
 
@@ -113,6 +116,11 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
             }
             out
         }
+        // HT-63: the echo of a user line from stdin, not a tool's result
+        "user" if v.get("isReplay").and_then(Value::as_bool) == Some(true) => vec![ChatEvent::Replayed {
+            uuid: v.get("uuid").and_then(Value::as_str).filter(|u| !u.is_empty()).map(str::to_string),
+            text: v.pointer("/message/content").map(result_text).unwrap_or_default(),
+        }],
         "user" => blocks().iter()
             .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
             .map(|b| ChatEvent::ToolResult {

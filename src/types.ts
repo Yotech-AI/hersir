@@ -920,6 +920,8 @@ export type ChatEvent =
   | { kind: "block"; threadId: string; seq: number }
   | { kind: "tool"; threadId: string; name: string }
   | { kind: "message"; threadId: string; message: ChatMessage }
+  /** HT-63: a message of yours left the chat: it went into an answer that ended before taking it in, and is queued again. */
+  | { kind: "removed"; threadId: string; id: string }
   /** HT-61: what the answer does changed (ChatStatus's `step`, `stepSince`, `stepTool`). */
   | { kind: "step"; threadId: string; step: ChatStep; stepSince: number; stepTool?: string };
 

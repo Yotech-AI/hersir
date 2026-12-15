@@ -336,7 +336,9 @@ async fn an_answer_that_waits_in_the_queue_answers_at_once_and_taken_out_the_ite
     let c = commands(&h);
     let main = h.main();
     let item = main_chat::asks(&h.st, &chief, "CSV or JSON?", "question", &cards[..1], "The agent asks CSV or JSON.");
-    let (_, done) = app_chat::send(&h.st, None, "FAKE_CHAT_WAIT Good morning".into(), None).await.unwrap();
+    // HT-63: yours go into an answer under way now (ht63_send_in_answer_test); while it answers Claude Desktop they still wait
+    // in the queue (GA-351)
+    let done = app_chat::send_from_desktop(&h.st, None, "FAKE_CHAT_WAIT Good morning".into()).await.unwrap().done;
     h.until("the Chief is answering", || h.st.data_dir.join("chat/fake-waiting").exists()).await;
     let queued = || app_chat::queue(&h.st, &main).unwrap();
     c.answer("full", &main, "CSV", &item).await.unwrap();

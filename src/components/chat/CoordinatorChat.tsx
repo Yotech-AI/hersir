@@ -156,14 +156,14 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
           <div className="composer-input">
             <MarkdownEditor className="composer-editor" toolbar={false} value={text} onChange={setText} onEnter={(md) => { void send(md); }} disabled={gone}
               pickerUp handle={editor} ariaLabel={`Message ${name}`}
-              placeholder={working ? "Queue a message for when this answer is done…" : `Write to ${name}`} />
+              placeholder={working ? `Message ${name}. It reads it at its next step` : `Write to ${name}`} />
             {working && (
               <button type="button" className="btn stop-btn" onClick={stop} disabled={stopping} title={`Stop ${name}'s answer`}>
                 <Square className="icon sm" />{stopping ? "Stopping…" : "Stop"}</button>
             )}
             {(!working || !!text.trim()) && (
               <button type="button" className="btn primary icon-only composer-send" onClick={() => { void send(); }} disabled={gone || busy || !text.trim() || !c}
-                aria-label={working ? "Queue" : "Send"} title={working ? "Queue: it goes when this answer is done (Enter)" : "Send (Enter)"}><ArrowUp className="icon" /></button>
+                aria-label="Send" title={working ? `Send: ${name} reads it at its next step (Enter)` : "Send (Enter)"}><ArrowUp className="icon" /></button>
             )}
           </div>
         </div>

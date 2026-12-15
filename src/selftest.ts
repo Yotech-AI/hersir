@@ -1041,8 +1041,10 @@ const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user
  * first model and the next, ↑ goes back to the search; Esc closes it and gives the pill the focus, and so does a click
  * outside. On Claude Code 2's rail nothing is ticked, and Medium saves at once: the Chief's line in Settings → Defaults is
  * Claude Code 2 with Medium, the main chat has no Runs on of its own, the popover closes and the pill says Medium. Then,
- * while a slow answer is written, the row under the box keeps only the @ hint, Stop shows before Queue, and Enter queues a
- * message, which shows as queued and goes by itself afterwards; that answer runs on Claude Code 2 ("Now on Claude Code 2."). */
+ * while a slow answer is written, the row under the box keeps only the @ hint, Stop shows before Send, and the text box
+ * says the Chief reads a message at its next step (HT-63); Enter sends a message into that answer: it shows in the chat at
+ * once, not queued, and as this fake doesn't read it, it is answered next by itself, once; that answer runs on Claude Code 2
+ * ("Now on Claude Code 2."). */
 async function pillAndQueueProbe() {
   // The first answer's text shows before its turn has ended: wait for the turn to end.
   const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
@@ -1128,33 +1130,57 @@ async function pillAndQueueProbe() {
   await sleep(50);
   enter(box);
   const answering = !!(await waitFor(() => document.querySelector(".composer-box .stop-btn"), 4000));
-  // HT-65: while it answers, the row under the box keeps only the @ hint; Stop shows before Queue (once typed)
+  // HT-63: a message goes into the answer once its Claude Code has started (before that it waits in the queue): the working
+  // line has left "Starting Claude Code"
+  const started = !!(await waitFor(() => {
+    const line = textOf(document.querySelector(".chat-working"));
+    return line && !line.startsWith("Starting") ? true : null;
+  }, 4000));
+  // HT-65: while it answers, the row under the box keeps only the @ hint; Stop shows before Send (once typed). HT-63: the text
+  // box says the Chief reads a message at its next step
   const hintWhile = textsOf(".composer-foot .composer-hint > span");
   const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
+  const placeholderWhile = textOf(document.querySelector(".composer-box .cm-placeholder"));
+  const readsNext = placeholderWhile === "Message the Chief. It reads it at its next step";
   const box2 = composer();
   let stopFirst = false;
+  let noQueueButton = false;
   if (box2) {
     typeIn(box2, "and one more thing");
     await sleep(50);
     const stop = rectOf(document.querySelector(".composer-box .stop-btn"));
-    const queueBtn = rectOf(document.querySelector('.composer-box button[aria-label="Queue"]'));
-    stopFirst = !!stop && !!queueBtn && stop.right <= queueBtn.left && Math.abs(stop.top - queueBtn.top) <= 1;
+    const sendBtn = rectOf(document.querySelector('.composer-box button[aria-label="Send"]'));
+    stopFirst = !!stop && !!sendBtn && stop.right <= sendBtn.left && Math.abs(stop.top - sendBtn.top) <= 1;
+    noQueueButton = !document.querySelector('.composer-box button[aria-label="Queue"]');
     enter(box2);
   }
-  const queued = !!(await waitFor(() => [...document.querySelectorAll(".chat-queue .chat-msg.queued")].find((e) =>
-    (e.textContent ?? "").includes("and one more thing") && (e.textContent ?? "").includes("Queued: goes when this answer is done")) || null, 3000));
-  const notYet = !userSaid("and one more thing");
-  const went = !!(await waitFor(() => (!document.querySelector(".chat-queue") && userSaid("and one more thing") ? true : null), 15000));
-  const done = !!(await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 10000));
+  // HT-63: Enter sends it into the answer: it shows in the chat at once, while the Chief still answers, and not as queued
+  const shownAtOnce = !!(await waitFor(() => (userSaid("and one more thing") ? true : null), 3000));
+  const whileAnswering = !!document.querySelector(".composer-box .stop-btn");
+  const notQueued = ![...document.querySelectorAll(".chat-queue .chat-msg")].some((e) => (e.textContent ?? "").includes("and one more thing"));
+  // this fake doesn't read it, so it goes as the next answer by itself: after it, the Chief's text comes from two answers (the
+  // one under way, then its own), and it shows once
+  const mine = (m: { role: string; bodyMd?: string | null }) => m.role === "user" && (m.bodyMd ?? "").includes("and one more thing");
+  let answeredAfter = false;
+  for (let i = 0; i < 200 && !answeredAfter; i++) {
+    const msgs = await chatMessages(mainId);
+    const at = msgs.findIndex(mine);
+    answeredAfter = at >= 0 && new Set(msgs.slice(at + 1).filter((m) => m.role === "agent" && m.runId).map((m) => m.runId)).size >= 2;
+    if (!answeredAfter) await sleep(100);
+  }
+  const done = !!(await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 15000));
+  const shownOnce = (await chatMessages(mainId)).filter(mine).length === 1 && !document.querySelector(".chat-queue");
   const note = [...document.querySelectorAll(".chat-note")].some((e) => (e.textContent ?? "").includes("Now on Claude Code 2."));
   const ok = upward && railOk && listed && foldedOk && tickedModel.length === 1 && searchFocused && reasoningOk && filters && showMore && downReaches
     && downMoves && upBack && escCloses && outsideCloses && !!cc2 && onCc2 && noTickThere && saved && chatCleared && closed && pillSays
-    && answering && onlyAtWhile && stopFirst && queued && notYet && went && done && note;
+    && answering && started && onlyAtWhile && readsNext && stopFirst && noQueueButton && shownAtOnce && whileAnswering && notQueued && answeredAfter && done
+    && shownOnce && note;
   return { ok, upward, rail, rail_ok: railOk, listed, first_four: firstFour, folded_ok: foldedOk, ticked_model: tickedModel, search_focused: searchFocused,
     reasoning, reasoning_ok: reasoningOk, found, filters, all, show_more: showMore, down_reaches: downReaches, down_moves: downMoves, up_back: upBack,
     esc_closes: escCloses, outside_closes: outsideCloses, cc2: cc2?.id, on_cc2: onCc2, no_tick_there: noTickThere, saved, chat_cleared: chatCleared,
-    closed, pill_says: pillSays, pill: textOf(pill()), answering, only_at_while: onlyAtWhile, hint_while: hintWhile, stop_before_queue: stopFirst, queued,
-    not_sent_yet: notYet, went_after: went, answer_done: done, switch_note: note };
+    closed, pill_says: pillSays, pill: textOf(pill()), answering, started, only_at_while: onlyAtWhile, hint_while: hintWhile, placeholder_while: placeholderWhile,
+    reads_next: readsNext, stop_before_send: stopFirst, no_queue_button: noQueueButton, shown_at_once: shownAtOnce, while_answering: whileAnswering,
+    not_queued: notQueued, answered_after: answeredAfter, answer_done: done, shown_once: shownOnce, switch_note: note };
 }
 
 const DAY = 86_400_000;

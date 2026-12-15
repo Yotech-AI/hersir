@@ -18,6 +18,8 @@ fn full() -> ClaudeArgs {
         permission_prompt: false, typed: None, own_setup: false,
         // HT-17: off, so the command line is as before
         cli_setup: false,
+        // HT-63: off, so the command line is as before
+        replay_user_messages: false,
     }
 }
 

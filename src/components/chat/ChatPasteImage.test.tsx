@@ -340,13 +340,14 @@ describe("sending", () => {
     await settle();
     expect(called("sendChat")).toEqual([["c1", "Two screenshots", null, [PASTED, PASTED_2]]]);
   });
-  it("while the Chief answers: the pasted image goes with the queued message, alone too", async () => {
+  it("while the Chief answers: the pasted image goes with the message into that answer, alone too (HT-63: Send, not Queue)", async () => {
     h.chat = { ...h.chat, working: true, queue: [] as QueuedMessage[] };
     render();
     clipboard = [PASTED];
     await paste();
     expect(chips()).toHaveLength(1);
-    const q = button("Queue");
+    const q = button("Send");
+    expect((q as Btn & { title?: string }).title).toBe("Send: the Chief reads it at its next step (Enter)");
     expect(q.disabled).toBe(false);
     q.onClick();
     await settle();
