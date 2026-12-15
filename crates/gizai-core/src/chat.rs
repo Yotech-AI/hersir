@@ -811,20 +811,23 @@ fn get_item(c: &rusqlite::Connection, id: &str) -> Result<ChatItem> {
     c.query_row("SELECT 1 FROM chat_messages WHERE id=?1 AND kind IS NOT NULL AND deleted_at IS NULL", [id], |_| Ok(())).optional()?
         .ok_or_else(|| Error::NotFound(format!("item {id}")))?;
     let mut item = get_message(c, id)?.as_item().ok_or_else(|| Error::NotFound(format!("item {id}")))?;
-    item.answer = answer_of(c, id)?;
+    if item.ask.answered_at.is_some() {
+        item.answer = answer_of(c, &item.thread_id, id)?;
+    }
     Ok(item)
 }
 
-/// HT-81: the first line of your message that answered the item `id` (`answer_meta`), sent or still in a chat's queue, at
-/// most `ANSWER_MAX` characters (cut with "…"); the first such message when there are more. None while none did.
-fn answer_of(c: &rusqlite::Connection, id: &str) -> Result<Option<String>> {
+/// HT-81: the first line of your message that answered the item `id` (`answer_meta`), sent or still in the queue of its chat
+/// `thread_id` (an answer goes where it was asked, `mark_answered`; HT-45: also one to a Coordinator's from the main chat), at
+/// most `ANSWER_MAX` characters (cut with "…"); the first such message when there are more. None when none is there.
+fn answer_of(c: &rusqlite::Connection, thread_id: &str, id: &str) -> Result<Option<String>> {
     let body: Option<Option<String>> = c.query_row(
         "SELECT body_md FROM (
            SELECT body_md, created_at, 0 AS queued, rowid AS n FROM chat_messages
-             WHERE role = 'user' AND deleted_at IS NULL AND json_extract(meta_json, '$.answers') = ?1
+             WHERE thread_id = ?1 AND role = 'user' AND deleted_at IS NULL AND json_extract(meta_json, '$.answers') = ?2
            UNION ALL
-           SELECT body_md, created_at, 1, rowid FROM chat_queue WHERE json_extract(meta_json, '$.answers') = ?1)
-         ORDER BY created_at, queued, n LIMIT 1", [id], |r| r.get(0)).optional()?;
+           SELECT body_md, created_at, 1, rowid FROM chat_queue WHERE thread_id = ?1 AND json_extract(meta_json, '$.answers') = ?2)
+         ORDER BY created_at, queued, n LIMIT 1", [thread_id, id], |r| r.get(0)).optional()?;
     Ok(body.map(|b| first_line(b.as_deref().unwrap_or_default(), ANSWER_MAX)))
 }
 
@@ -850,8 +853,11 @@ pub fn close_item(db: &Db, asker: &str, id: &str, reason: &str) -> Result<ChatIt
     }
     db.write(Some(asker), |w| {
         let c = w.conn();
-        let item = get_item(c, id).map_err(|_| Error::Invalid(format!("There is no ask {id}: give its id as ask_you returned it (item.id) or \
-                                                                       read_waiting lists it. Nothing changed.")))?;
+        let item = get_item(c, id).map_err(|e| match e {
+            Error::NotFound(_) => Error::Invalid(format!("There is no ask {id}: give its id as ask_you returned it (item.id) or read_waiting \
+                                                          lists it. Nothing changed.")),
+            other => other,
+        })?;
         let (author, name): (Option<String>, Option<String>) = c.query_row(
             "SELECT m.author_actor_id, a.name FROM chat_messages m LEFT JOIN actors a ON a.id = m.author_actor_id WHERE m.id = ?1",
             [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
