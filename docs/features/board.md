@@ -6,6 +6,8 @@ Each column on your board holds the agents that work its cards, so a card moves 
 
 - **Clients** with contacts, and **projects** with docs and files.
 - **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
+- **A dot after a card's id**, on the board and in the list: green while an agent works on the card, orange while it is on hold and waits for you. Its tooltip says who works, or why it is on hold. A card whose question is with its Coordinator or the Chief gets no orange dot: its badge says so.
+- **The board fills its width:** the open columns share it, each at least 192 px wide, so the last one ends at the right edge. When they don't fit, the board scrolls sideways. A folded column stays narrow.
 - **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the project select at the top; All projects there shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
 - **New cards** come from the Chief: there is no form for one. Ask the Chief for a card, on a project's tasks or its page, opens the chat with the project named in the text box.
 - **A card's title** is one line of at most 200 characters, as it is the agent's task line: a longer title, or one with a line break, is refused with why, from the card and the Chief alike.
@@ -34,7 +36,9 @@ Testing has rules of its own: a failed test sends a card back, and a card can sk
 
 - Agents for each role (frontend, backend, design, QA, DevOps), each with its own model and effort. What they may run is up to your CLI's own settings ([Tools per agent](tools.md#what-hersir-still-sets-for-a-run)).
 - A new install starts with five: the Chief, and the Backend, Frontend, QA and DevOps Agents. The Backend and Frontend Agents work the cards in To do, and the QA Agent tests them.
-- An org chart of your team: the Chief on top, then branches (Design, Development, Quality, Operations and your own), each with one empty spot that adds an agent there.
+- Each project has one Coordinator of its own, which makes its cards, runs its board and answers its agents' questions ([The Coordinators](chief.md#the-coordinators)).
+- An org chart of your team: the Chief on top, then one Coordinators node with how many there are and how many work now (a click shows the Coordinators under the chart), then the branches (Design, Development, Quality, Operations and your own), each with one empty spot that adds an agent there.
+- The sidebar's Agents shows Team first, then only the agents and Coordinators that work now or wait for you. The Team page lists them all.
 - Drag an agent onto a column in Team → Workflow to put it to work there.
 
 ### Several teams

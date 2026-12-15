@@ -40,6 +40,10 @@ scrollbars, the hover card). Where they differ, this section holds.
   `#e5e7eb`.
 - **The first start's onboarding** is flat too: its top row and its step on `bg`, with no gap and no round corners.
 - The phone (`design/hersir-phone.md`) keeps its own layout: this card doesn't change it.
+- **What the rounds below name and the app no longer has** (HT-33): the Inbox and its count, on the sidebar and on the
+  closed sidebar's toolbar (HT-13: what waits for you is at the end of the chat, under Waiting for you); New task, its N
+  key and its button in the board's header (HT-14: the Chief's Coordinators make the cards, and the board's header has
+  Ask the Chief for a card); and the Chief's chip on the background. Read them as the islands' history.
 
 ```css
 /* HT-38: one flat window. Without the glass everything is solid. */
@@ -384,8 +388,8 @@ The top bars, the closed sidebar's toolbar and the gaps sit on the background, w
   - Close: an `x` (12px) in an 18px box, radius 4, `text-3` (`text-2` on a selected or hovered tab), hover fill `hover`.
     It shows on the selected tab, the hovered one and one not saved; the others keep no room for it.
 - The Chat's and the Editor's terminal tabs, the Editor's open files and the Tasks board's view toolbar are island
-  headers. The board's header holds today's toolbar (New task, Search ID or title, Board or List, Filters, Sort,
-  Archived cards) at 44px, its controls 28–30px high, the search box and Board or List on `raised`.
+  headers. The board's header holds today's toolbar (Ask the Chief for a card, Search ID or title, Board or List,
+  Filters, Sort, Archived cards) at 44px, its controls 28–30px high, the search box and Board or List on `raised`.
 
 ### Focus
 
@@ -470,8 +474,9 @@ The islands' layout, before HT-38. Today the window is flat: see [Now: one flat 
 ## A sidebar that closes
 
 HT-24 (Figma hersir-slim, frames 01 and 20) changed what GA-291 drew: the sidebar starts closed, its head is the mark and
-"Hersir" with Close sidebar, it has no New task and no Search row (N and Ctrl K stay), and closed the toolbar is one menu
-button that carries the Inbox's count. The Inbox row stays until HT-13. The notes below say it as it is now.
+"Hersir" with Close sidebar, it has no row of its own for search (Ctrl K stays), and closed the toolbar is one menu
+button. HT-13 took the Inbox away, with its row and the count on the menu button, and HT-14 took New task and its N key.
+The notes below say it as it is now.
 
 - **Close sidebar**: an `Islands/Tool button` with `panel-left-close`, at the top right of the sidebar island, on the
   head's row: the mark (16px, `text-2`) and **Hersir** (`text`, 650) get the rest of the row, 4px before the button. Tooltip: **Close sidebar (Ctrl+\\)**.
@@ -486,10 +491,8 @@ button that carries the Inbox's count. The Inbox row stays until HT-13. The note
   left, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 12px from the window's edge,
   centred in the 52px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
   One button, the menu button **Show sidebar**, `size-tool` (28 × 28), radius 6, `panel-left` 16 in `text-2`. Tooltip
-  **Show sidebar (Ctrl+\\)**, `aria-expanded="false"`. While the Inbox has something for you it carries the Inbox's
-  count: the sidebar's pill (`App/t-count`, `needs` on `needs-soft` over `island`, at least 18 wide, padding `0 5px`,
-  4px after the icon), the button wider by the pill; tooltip **Show sidebar (Ctrl+\\), 2 need you**, label **Show
-  sidebar, 2 need you**. With nothing waiting the pill goes.
+  **Show sidebar (Ctrl+\\)**, `aria-expanded="false"`. It carries no count (HT-13): what waits for you is at the end of
+  the chat. On another computer's workspace the chip **On PC** sits beside it (HT-43).
 - **States** (`276:2120`, light `288:2972`): hover: fill **`canvas-hover`** (they sit on the background), icon `text`;
   keyboard focus: the 2px `focus` ring outside; pressed: as hover. The tooltip is each button's `title` (the system's
   tooltip, as on every Hersir button); the frames draw it so it can be read: `Islands/Tooltip`, `float`, `line-2` border,
@@ -561,9 +564,8 @@ Every kind but Not found ends with **Click to open**.
 New in this design:
 
 - Close sidebar (the button's label for screen readers) and its tooltip: **Close sidebar (Ctrl+\\)**
-- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**; with the Inbox's count **Show sidebar (Ctrl+\\), 3 need
-  you**, and for screen readers **Show sidebar, 3 need you** (HT-24: New task, Search and the Inbox have no button of
-  their own in the toolbar).
+- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**, with no count (HT-13). The toolbar has no other button
+  (HT-24): search is Ctrl K, and what waits for you is in the chat.
 - The toolbar's group label for screen readers: **Sidebar actions**
 - The hover card's row labels: **Project**, **Agent**, **Status**, **Client**, **Role**, **Email**
 - The hover card's words: **Not assigned**, **On hold:** (then the hold's name), **Active**, **Paused**,

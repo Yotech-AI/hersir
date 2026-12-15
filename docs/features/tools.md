@@ -137,7 +137,7 @@ A repository's own files and git settings never start a program that your CLI's 
 
 Once an answer of the Chief's or a Coordinator's used an outside tool (an MCP server, the web, the browser), for the rest of that answer its calls that start runs, change agents or columns, save to memory, merge, comment, change a card's text or a project's repository, folder, branch or goal wait for your Approve under Waiting for you, each with a preview. The next answer starts clean. See [Approve with one click](chief.md#approve-with-one-click).
 
-The sources have no choice of their own any more ([Sources you trust](chief.md#sources-you-trust)). The Chief's form → Permissions has one switch, **After the Chief uses a tool from outside Hersir:**, with **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any answer. See [Auto](chief.md#auto).
+The sources have no choice of their own any more ([Sources you trust](chief.md#sources-you-trust)). The Chief's form has one switch for it, under Agent: **After the Chief uses a tool from outside Hersir:**, with **Ask for my OK** (the default) or **Auto**: with Auto nothing waits for your OK after such a tool, in any answer. See [Auto](chief.md#auto).
 
 ## Read more
 
