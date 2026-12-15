@@ -372,14 +372,17 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect([...h.parses.values()].every((n) => n === 1)).toBe(true);
   });
 
-  // HT-39 changed the working line on purpose (Figma frame 01): Hersir's mark and "The Chief is answering", quiet, the same
-  // while it thinks, writes or uses a tool (no pulse, no tool's name)
-  it("shows each new piece with its caret, says The Chief is answering, and the final message replaces the draft", async () => {
+  // HT-39 changed the working line on purpose (Figma frame 01): Hersir's mark and quiet words, no pulse. HT-61 changed its
+  // words on purpose: what the Chief does and for how long, and once it had more than one step the whole answer's time
+  it("shows each new piece with its caret, says what the Chief does, and the final message replaces the draft", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
     const messages = conversation();
-    h.chat = { ...h.chat, messages, working: true };
+    const started = T0 - 75_000;
+    h.chat = { ...h.chat, messages, working: true, step: { startedAt: started, step: "thinking", stepSince: T0 - 12_000 } };
     await mount(<ChatThread threadId="c1" agent={lead} />);
     expect(draftOf()).toBeUndefined();
-    expect(workingLine()).toBe("The Chief is answering");
+    expect(workingLine()).toBe("Thinking · 12 s · 1 min 15 s in all");
     const line = byClass(container, "chat-working")[0];
     expect(line.getAttribute("role")).toBe("status");
     expect(byClass(line, "chat-working-mark")).toHaveLength(1);
@@ -399,10 +402,11 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
       expect(d.textContent).toBe(draft.trim());
       expect(byClass(d, "caret")).toHaveLength(1);
       expect(d.lastChild).toBe(byClass(d, "caret")[0]);
-      expect(workingLine()).toBe("The Chief is answering");
+      await chat({ step: { startedAt: started, step: "writing", stepSince: T0 } });
+      expect(workingLine()).toBe("Writing · 0 s · 1 min 15 s in all");
     }
-    await chat({ tool: "mcp__gizai__create_task" });
-    expect(workingLine()).toBe("The Chief is answering");
+    await chat({ tool: "mcp__gizai__create_task", step: { startedAt: started, step: "tool", stepSince: T0, stepTool: "mcp__gizai__create_task" } });
+    expect(workingLine()).toBe("Running create task · 0 s · 1 min 15 s in all");
     expect(draftOf().textContent).toBe(draft.trim());
 
     const final = message(200, "agent", draft.trim(), { runId: "r100" });

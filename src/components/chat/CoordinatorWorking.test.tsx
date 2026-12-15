@@ -1,7 +1,7 @@
 // HT-55 QA (was HT-48's): while a project's Coordinator works on a request the Chief handed on, the main chat shows no
 // "HT Coordinator is working…" line (it made the Chief look stuck), whatever its state and however many Coordinators work.
 // Its answer still comes into the main chat by itself when it is done (HT-45), under its head "HT Coordinator". The Chief's
-// own line, "The Chief is answering", stays while the Chief answers. The Coordinator's own conversation keeps its working line
+// own line stays while the Chief answers: since HT-61 it says what the Chief does and for how long ("Thinking · 12 s"). The Coordinator's own conversation keeps its working line
 // and the Projects tab its "Coordinator working on: …" (CoordinatorsOnScreen.test.tsx); the self-test checks it live.
 // Rendered to HTML on the server; lib/coordinators' useCoordinators gives what the coordinators command would, and useChat
 // the main chat's messages.
@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatMessage, CoordinatorState, Member } from "../../types";
 
-const h = vi.hoisted(() => ({ list: [] as unknown[] | null, messages: [] as unknown[], working: false }));
+const h = vi.hoisted(() => ({ list: [] as unknown[] | null, messages: [] as unknown[], working: false, step: null as unknown }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   const out: Record<string, unknown> = {};
@@ -18,7 +18,7 @@ vi.mock("../../api", async (orig) => {
 });
 vi.mock("./useChat", () => ({
   useChat: () => ({ messages: h.messages, draft: "", tool: null, working: h.working, queue: [], pending: [], error: null, setWorking: () => {},
-    hasEarlier: false, showEarlier: () => {}, loadingEarlier: false, linkedCards: null, held: null, loaded: true }),
+    hasEarlier: false, showEarlier: () => {}, loadingEarlier: false, linkedCards: null, held: null, loaded: true, step: h.step }),
 }));
 vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("../../lib/waiting")>()),
   useWaitingItems: () => [], useWaiting: () => [] }));
@@ -42,14 +42,15 @@ const handedOn = () => [msg("u1", "user", "Export the board to CSV", at(1)), msg
 const answer = () => msg("ht1", "agent", "HT-7 is on the board: Export to CSV.", at(5), { authorId: "coord-ht", authorName: "HT Coordinator", runId: "r2", meta: HT_META });
 const thread = (readOnly = false) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead} readOnly={readOnly} />).replace(/<!-- -->/g, "");
 /** The working lines in the chat, by their words (without Hersir's mark). */
-const lines = (html: string) => [...html.matchAll(/<div class="chat-working[^"]*" role="status">[\s\S]*?<\/span>([^<]*)<\/div>/g)].map((m) => m[1]);
+const lines = (html: string) => [...html.matchAll(/<div class="chat-working[^"]*" role="status"><span class="chat-working-mark"[^>]*>[\s\S]*?<\/span>([\s\S]*?)<\/div>/g)]
+  .map((m) => m[1].replace(/<[^>]+>/g, ""));
 const noCoordinatorLine = (html: string) => {
   expect(html).not.toContain("coord-working");
   expect(html).not.toContain("is working…");
   expect(lines(html).filter((l) => l.includes("Coordinator"))).toEqual([]);
 };
 
-beforeEach(() => { h.list = []; h.messages = handedOn(); h.working = false; });
+beforeEach(() => { h.list = []; h.messages = handedOn(); h.working = false; h.step = null; });
 
 describe("the main chat while a Coordinator works on what the Chief handed on (HT-55)", () => {
   it("shows no 'HT Coordinator is working…' line", () => {
@@ -100,11 +101,20 @@ describe("the main chat while a Coordinator works on what the Chief handed on (H
     expect(after.indexOf("HT-7 is on the board")).toBeLessThan(after.indexOf("data-editor"));
   });
 
-  it("the Chief's own line stays: only 'The Chief is answering' while the Chief answers and HT's Coordinator works", () => {
-    h.working = true;
-    h.list = [coord("HT", { state: "working", working: true, handed: true })];
-    const html = thread();
-    expect(lines(html)).toEqual(["The Chief is answering"]);
-    noCoordinatorLine(html);
+  // HT-61: the Chief's line says what it does and for how long
+  it("the Chief's own line stays: only what the Chief does while the Chief answers and HT's Coordinator works", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const now = at(30);
+      vi.setSystemTime(now);
+      h.working = true;
+      h.step = { startedAt: now - 12_000, step: "thinking", stepSince: now - 12_000 };
+      h.list = [coord("HT", { state: "working", working: true, handed: true })];
+      const html = thread();
+      expect(lines(html)).toEqual(["Thinking · 12 s"]);
+      noCoordinatorLine(html);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
