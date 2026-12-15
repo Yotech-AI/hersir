@@ -51,7 +51,8 @@ const fakeSelftest = () => {
     return { ok: true, moved: true, saved: true, editor_closed: true };
   };
   return Object.fromEntries(["runSteps", "appearanceProbe", "changesProbe", "chatArchiveProbe", "chatProbe", "closeSaveProbe", "coordinatorsProbe", "docProbe", "dragProbe",
-    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe"].map((n) => [n, probe(n)]));
+    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe", "waitingHideProbe"]
+    .map((n) => [n, probe(n)]));
 };
 vi.mock("./lib/appearance", () => ({ appearanceOf: (spec: string) => ({ spec }), setAppearance: (a: unknown) => { h.log.push(`setAppearance ${JSON.stringify(a)}`); }, toggleDensity: () => {}, toggleTheme: () => {} }));
 vi.mock("./lib/terminals", () => ({ startTerminals: () => { h.log.push("startTerminals"); } }));
@@ -200,6 +201,9 @@ describe("a test run", () => {
     ["chat", "archive", "chatArchiveProbe []"],
     // HT-48: the Coordinators on screen (prep_coordinators' data)
     ["chat", "coordinators", "coordinatorsProbe []"],
+    // HT-62: Hide for later (prep_chats' data), then a restart on the same WebKit storage
+    ["chat", "waiting-hide-a", 'waitingHideProbe ["a"]'],
+    ["chat", "waiting-hide-b", 'waitingHideProbe ["b"]'],
     ["settings/appearance", "appearance-set", 'appearanceProbe ["set"]'],
     ["settings/appearance", "appearance-kept", 'appearanceProbe ["kept"]'],
     ["memory/n1", "memory:a1", 'memoryProbe ["n1","a1"]'],
@@ -290,7 +294,9 @@ describe("the page area", () => {
     ["#/client/k1", "ClientPage", { id: "k1" }],
     ["#/terminal/s1", "TerminalPage", { id: "s1" }],
     ["#/projects", "ProjectsPage", {}],
-    ["#/project/p1", "ProjectPage", { id: "p1" }],
+    ["#/project/p1", "ProjectPage", { id: "p1", view: undefined }],
+    ["#/project/p1/overview", "ProjectPage", { id: "p1", view: "overview" }],
+    ["#/project/p1/time", "ProjectPage", { id: "p1", view: "time" }],
   ])("opens %s as a lazy %s with its props", async (hash, name, props) => {
     const { page } = pageArea(await start({}, hash));
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);

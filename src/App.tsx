@@ -184,7 +184,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             await exitApp(0);
             return;
           }
-          const { appearanceProbe, boardSummaryProbe, changesProbe, chatArchiveProbe, chatProbe, closeSaveProbe, coordinatorsProbe, docProbe, dragProbe, editorProbe, memoryEmptyProbe, memoryProbe, pasteProbe, runProbe, screenshotsProbe, teamProbe, terminalProbe, usageProbe } = await import("./selftest");
+          const { appearanceProbe, boardSummaryProbe, changesProbe, chatArchiveProbe, chatProbe, closeSaveProbe, coordinatorsProbe, docProbe, dragProbe, editorProbe, memoryEmptyProbe, memoryProbe, pasteProbe, runProbe, screenshotsProbe, teamProbe, terminalProbe, usageProbe, waitingHideProbe } = await import("./selftest");
           // GA-122: GIZAI_SELFTEST_MODE=close-save:<step> on route doc/<id> or memory/<id> (scripts/close-save-test.sh): the
           // probe types in the editor and reports; the script quits Gizai from outside, so the page doesn't.
           if (i.selftest_mode?.startsWith("close-save:")) {
@@ -268,6 +268,12 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             boardSummary = await boardSummaryProbe();
             if (!boardSummary.ok) errors.push(`board summary probe: ${JSON.stringify(boardSummary)}`);
           }
+          // HT-62: GIZAI_SELFTEST_MODE=waiting-hide-a, then waiting-hide-b after a restart, on route chat (prep_chats' data)
+          let waitingHide: Awaited<ReturnType<typeof waitingHideProbe>> | undefined;
+          if (i.start_route === "chat" && (i.selftest_mode === "waiting-hide-a" || i.selftest_mode === "waiting-hide-b")) {
+            waitingHide = await waitingHideProbe(i.selftest_mode === "waiting-hide-b" ? "b" : "a");
+            if (!waitingHide.ok) errors.push(`waiting hide probe: ${JSON.stringify(waitingHide)}`);
+          }
           let appearance: Awaited<ReturnType<typeof appearanceProbe>> | undefined;
           if (i.start_route === "settings/appearance" && (i.selftest_mode === "appearance-set" || i.selftest_mode === "appearance-kept")) {
             appearance = await appearanceProbe(i.selftest_mode === "appearance-kept" ? "kept" : "set");
@@ -296,7 +302,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             paste = await pasteProbe();
             if (!paste.ok) errors.push(`paste probe: ${JSON.stringify(paste)}`);
           }
-          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, appearance, memory, changes, screenshots, terminal, paste });
+          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, waiting_hide: waitingHide, appearance, memory, changes, screenshots, terminal, paste });
           await exitApp(0);
         }
       })
@@ -369,7 +375,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : page.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={page.id} youId={you} />)
               : page.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={page.id} youId={you} />)
               : page.page === "projects" ? <ProjectsPage />
-              : page.page === "project" && page.id ? <ProjectPage key={page.id} id={page.id} view={page.view === "time" ? "time" : "overview"} />
+              : page.page === "project" && page.id ? <ProjectPage key={page.id} id={page.id} view={page.view === "time" || page.view === "overview" ? page.view : undefined} />
               : page.page === "devdocs" && page.id ? <DocsPage key={page.id} id={page.id} docs={page.docs} />
               : <Placeholder route={page} info={info} />}
           </Suspense>

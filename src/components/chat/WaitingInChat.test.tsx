@@ -45,7 +45,9 @@ vi.mock("./useChat", () => ({
   useChat: () => ({ messages: [], draft: "", tool: null, working: false, queue: [], error: null, setWorking: () => {} }),
 }));
 vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("../../lib/waiting")>()),
-  useWaitingItems: () => [], useWaiting: (on: boolean) => { h.asked.push(on); return on ? h.list : []; } }));
+  useWaitingItems: () => [], useWaiting: (on: boolean) => { h.asked.push(on); return on ? h.list : []; },
+  // HT-62: the thread reads the list with useWaitingRead (its last read apart from a failed one)
+  useWaitingRead: (on: boolean) => { h.asked.push(on); const list = on ? h.list : []; return { list, read: list }; } }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => <div data-editor="" /> }));
 vi.mock("./WaitingForYou", async (orig) => {
   const real = await orig<typeof import("./WaitingForYou")>();

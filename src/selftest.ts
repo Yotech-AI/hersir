@@ -211,7 +211,9 @@ async function taskPickerProbe(content: HTMLElement) {
     click_keeps_edit_focused: keptOpen, chips, at_name_stays_mention: mention };
 }
 
-/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. */
+/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. HT-80: a
+ * project opens on its Coordinator's tab (Overview for one without a Coordinator), so the page's name is read from its top
+ * bar (Projects / <name>), which every tab has. */
 async function shownChipsProbe() {
   const chips = await waitFor(() => { const c = [...document.querySelectorAll(".md-click a.item-chip, .prose a.item-chip")] as HTMLElement[]; return c.length >= 2 ? c : null; }, 3000);
   if (!chips) return { ok: false, error: "no chips in the saved description" };
@@ -219,7 +221,7 @@ async function shownChipsProbe() {
   const project = chips.find((c) => c.classList.contains("kind-project"));
   project?.click();
   const opened = await waitFor(() => (window.location.hash.startsWith("#/project/") ? window.location.hash : null), 3000);
-  const page = await waitFor(() => textOf(document.querySelector(".entity-head h1")) || null, 3000);
+  const page = await waitFor(() => (document.querySelector(".project-head") ? textOf(document.querySelector(".project-head")?.parentElement?.querySelector(".topbar .crumbs b")) || null : null), 3000);
   const ok = kinds.includes("kind-task") && !!opened && !!page && page === textOf(project);
   return { ok, kinds, chip_texts: chips.map((c) => textOf(c)), opened, page };
 }
@@ -1431,6 +1433,52 @@ export async function chatArchiveProbe() {
   return { ok, main_ok: mainOk, main: one, opened, all: all.length, all_ok: allOk, row_ok: rowOk, row: textOf(firstRow), crumbs: listCrumbs, focused, focused_el: focusedEl,
     chat_nav_on: chatNavOn, list_no_box: listNoBox, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
     earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item };
+}
+
+/** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1). Phase a:
+ * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "1 waiting for you"
+ * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
+ * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
+ * and nothing is kept any more. */
+export async function waitingHideProbe(phase: "a" | "b") {
+  const question = "Postgres or SQLite for the portal?";
+  const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => textOf(b).includes(question)) ?? null;
+  const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")) });
+  const kept = () => { try { return localStorage.getItem("hersir.waiting.hidden"); } catch { return null; } };
+  const inView = (el: Element | null) => {
+    const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
+    return !!r && !!s && r.height > 0 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
+  };
+  const asked = () => [...document.querySelectorAll(".chat-msg.agent")].some((m) => textOf(m.querySelector(".msg-ask")).includes("Which database?"));
+  if (!(await waitFor(() => (q(".composer-box") && asked() && q(".waiting-pill .wf-count") ? true : null), 8000))) {
+    return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
+  }
+  if (phase === "a") {
+    const b = await waitFor(block, 5000);
+    const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
+    const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
+      before_dismiss: !!hide && !!hide.nextElementSibling && (hide.nextElementSibling.getAttribute("aria-label") ?? "").startsWith("Dismiss") };
+    const before = pill();
+    hide?.click();
+    const gone = !!(await waitFor(() => (!block() && pill().show === "Show 1 hidden" ? true : null), 4000));
+    await sleep(300);
+    const after = { ...pill(), block: !!block(), kept: kept() };
+    const keptOk = !!after.kept && after.kept.includes('"since"');
+    const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.before_dismiss
+      && before.count === "1 waiting for you" && before.show === "" && gone && after.count === "1 waiting for you" && !after.block && keptOk;
+    return { ok, phase, button, before, gone, after, kept_ok: keptOk };
+  }
+  // b: after a restart
+  const still = !!(await waitFor(() => (pill().show === "Show 1 hidden" ? true : null), 5000));
+  await sleep(500);
+  const before = { ...pill(), block: !!block(), kept: kept() };
+  q<HTMLButtonElement>(".waiting-pill .wf-show")?.click();
+  const back = await waitFor(block, 4000);
+  await sleep(1000); // the scroll is smooth
+  const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
+  const ok = still && before.count === "1 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "1 waiting for you" && after.kept === null;
+  return { ok, phase, still, before, after };
 }
 
 // ---------- GA-42: Settings → Appearance ----------
@@ -7476,8 +7524,88 @@ export async function coordinatorsProbe() {
   const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
   out.scroll_up = { main: mainFollow, coordinator: coordFollow };
 
+  // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
+  const projectPage = await projectCoordinatorProbe();
+  out.project_page = projectPage;
+
   const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
-    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok };
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok, project_page: projectPage.ok };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-80, the last step of coordinatorsProbe: a click on Kade portal on the Projects page opens its page (#/project/<id>) on
+ * the Coordinator tab, the first of Coordinator, Overview and Time tracking. It shows KADE's Coordinator's conversation, the
+ * side panel's (its earlier messages are there), and a message written there gets its answer there. The page doesn't scroll
+ * on this tab, the conversation does, and its text box sits at the page's foot, at most 760 wide. Overview is
+ * #/project/<id>/overview and Time tracking #/project/<id>/time; Back and Forward go between the three tabs. */
+async function projectCoordinatorProbe() {
+  const out: Record<string, unknown> = {};
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".main")).slice(0, 400) });
+  if (!(await goTo("#/projects", ".main > .page-island tbody tr", 8000))) return fail("the Projects page shows no projects");
+  const row = [...document.querySelectorAll<HTMLElement>(".main > .page-island tbody tr")].find((r) => textOf(r).includes("Kade portal"));
+  if (!row) return fail("no Kade portal on the Projects page");
+  row.click();
+  const id = await waitFor(() => /^#\/project\/([^/?]+)$/.exec(location.hash)?.[1] ?? null, 5000);
+  if (!id) return fail("a click on Kade portal didn't open #/project/<id>");
+  const at = (view?: string) => `#/project/${id}${view ? "/" + view : ""}`;
+  const tabs = () => [...document.querySelectorAll(".project-head .island-tabs .tab")].map((t) => textOf(t));
+  const tabOn = () => textOf(q('.project-head .island-tabs .tab[aria-selected="true"]'));
+  const page = () => q(".main .content.project-coord");
+  const conv = () => q(".main .content.project-coord .coord-chat");
+  const shown = !!(await waitFor(() => (tabOn() === "Coordinator" && textOf(conv()).includes("Check the KADE board") ? true : null), 8000));
+  out.opened = { hash: location.hash, tabs: tabs(), on: tabOn(), crumbs: textOf(q(".main .topbar .crumbs")),
+    same_conversation: textOf(conv()).includes("Hello KADE") && textOf(conv()).includes("KADE has three open cards.") };
+  const openedOk = shown && JSON.stringify(tabs()) === JSON.stringify(["Coordinator", "Overview", "Time tracking"])
+    && (out.opened as { same_conversation: boolean }).same_conversation && textOf(q(".main .topbar .crumbs b")) === "Kade portal";
+
+  // a message written there goes to KADE's Coordinator, and its answer shows there
+  const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
+  const had = answers();
+  const box = q(".main .content.project-coord .coord-composer .cm-content");
+  if (!box) return fail("no text box on the Coordinator tab");
+  typeIn(box, "Hello from Kade portal's page");
+  enter(box);
+  const sent = !!(await waitFor(() => (textOf(conv()).includes("Hello from Kade portal's page") ? true : null), 5000));
+  const reply = !!(await waitFor(() => (answers() > had && !q(".main .content.project-coord .stop-btn") && !q(".main .content.project-coord .chat-working") ? true : null), 20000));
+  out.message = { sent, reply, answers: answers(), had };
+
+  // only the conversation scrolls; its text box at the page's foot, at most 760 wide
+  await sleep(300);
+  const p = page(), scroll = q(".main .content.project-coord .coord-scroll"), composer = q(".main .content.project-coord .coord-composer");
+  const boxEl = q(".main .content.project-coord .coord-composer .composer-box");
+  const island = q(".main > .page-island");
+  const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+  out.layout = { page_overflow: p ? getComputedStyle(p).overflowY : null, page_scrolls: p ? p.scrollHeight > p.clientHeight + 1 : null,
+    scroll_overflow: scroll ? getComputedStyle(scroll).overflowY : null, scroll_h: scroll?.clientHeight ?? null, content_h: scroll?.scrollHeight ?? null,
+    composer_bottom: r(composer)?.bottom ?? null, page_bottom: r(p)?.bottom ?? null, island_bottom: r(island)?.bottom ?? null,
+    box_w: r(boxEl)?.width ?? null, page_w: r(p)?.width ?? null };
+  const l = out.layout as Record<string, number | string | boolean | null>;
+  const layoutOk = l.page_overflow === "hidden" && l.page_scrolls === false && l.scroll_overflow === "auto"
+    && typeof l.composer_bottom === "number" && typeof l.page_bottom === "number" && typeof l.island_bottom === "number"
+    && Math.abs(l.composer_bottom - l.page_bottom) <= 1 && Math.abs(l.page_bottom - l.island_bottom) <= 1
+    && typeof l.box_w === "number" && l.box_w > 0 && l.box_w <= 761;
+
+  // each tab its address; Back and Forward go between them
+  const click = (name: string) => [...document.querySelectorAll<HTMLElement>(".project-head .island-tabs .tab")].find((t) => textOf(t) === name)?.click();
+  const reach = (hash: string, tab: string) => waitFor(() => (location.hash === hash && tabOn() === tab ? true : null), 4000);
+  const steps: [string, boolean][] = [];
+  click("Overview");
+  steps.push(["overview", !!(await reach(at("overview"), "Overview")) && !!(await waitFor(() => (textOf(q(".main .entity-head h1")) === "Kade portal" ? true : null), 4000))]);
+  click("Time tracking");
+  steps.push(["time", !!(await reach(at("time"), "Time tracking"))]);
+  history.back();
+  steps.push(["back to overview", !!(await reach(at("overview"), "Overview"))]);
+  history.back();
+  steps.push(["back to coordinator", !!(await reach(at(), "Coordinator")) && !!(await waitFor(() => conv(), 4000))]);
+  history.forward();
+  steps.push(["forward to overview", !!(await reach(at("overview"), "Overview"))]);
+  click("Coordinator");
+  steps.push(["coordinator", !!(await reach(at(), "Coordinator"))]);
+  out.tabs = Object.fromEntries(steps);
+  const tabsOk = steps.every(([, ok]) => ok);
+
+  const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, tabs: tabsOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

@@ -25,6 +25,17 @@ export function pillText(value: RunsOn, models: ModelOption[] | null): string {
   return [modelName(value.model, models), effortLabel(value.effort)].filter(Boolean).join(" · ");
 }
 
+/** HT-59: the Coordinators' pill's title when their lines differ: how many run on which, the line most run on first
+ *  ("28 on Opus 5.5 · Max, 2 on Sonnet 5.5 · High"). When they run on more than one CLI, each line names its CLI too
+ *  ("28 on Claude Code · Opus 5.5 · Max, 2 on Claude 2 · Opus 5.5 · Max"). */
+export function countsTitle(counts: { line: RunsOn; n: number }[], models: ModelOption[] | null, clis: ChatCli[]): string {
+  const several = new Set(counts.map((c) => c.line.cli || CLAUDE_CODE)).size > 1;
+  return counts.map(({ line, n }) => {
+    const cli = several ? `${cliOf(line.cli, clis)?.name ?? line.cli} · ` : "";
+    return `${n} on ${cli}${pillText(line, models)}`;
+  }).join(", ");
+}
+
 /** The CLI a line runs on, from Settings → Coding CLIs; undefined when it is gone. */
 export const cliOf = (cliId: string | null | undefined, clis: ChatCli[]) => clis.find((c) => c.id === (cliId || CLAUDE_CODE));
 

@@ -63,7 +63,7 @@ pub enum Kind {
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
-/// `#/chat/<id>` or, for what the Chief asks you (HT-7), `#/chat?item=<id>`.
+/// `#/chat/<id>` or, for what the Chief asks you (HT-7) and an agent run's question (HT-62), `#/chat?item=<id>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
@@ -234,19 +234,21 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
 
 /// HT-19: what the agents' runs ask you before a tool runs (`runs::open_asks`), each an item keyed by its run and question,
 /// under the switch for cards on hold (its run waits for you as a held card does): "SITE-44: Backend Agent asks to run a
-/// command", with the command. A click opens the chat, where it waits under Waiting for you.
+/// command", with the command. A click opens the chat at its block under Waiting for you (HT-62: `#/chat?item=<its id>`,
+/// which also shows it again when it was hidden for later).
 pub fn run_asks(st: &AppState) -> Vec<Item> {
     crate::runs::open_asks(st).into_iter().map(|a| {
         let card = tasks::get(&st.db, &a.task_id).map(|t| t.identifier).unwrap_or_default();
         let title = a.ask.title(&a.agent_name);
+        let key = format!("permission:{}:{}", a.run_id, a.ask.request_id);
         Item {
-            key: format!("permission:{}:{}", a.run_id, a.ask.request_id),
             notice: Notice {
                 kind: Kind::Hold,
                 title: if card.is_empty() { title } else { format!("{card}: {title}") },
                 body: short(&a.ask.what(), BODY_CHARS),
-                route: "#/chat".into(),
+                route: format!("#/chat?item={key}"),
             },
+            key,
         }
     }).collect()
 }

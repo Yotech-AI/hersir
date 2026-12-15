@@ -10,14 +10,16 @@ const h = vi.hoisted(() => ({ refs: [] as { current: unknown }[], at: 0, data: n
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
   const useRef = ((init: unknown) => (h.refs[h.at++] ??= { current: init })) as typeof R.useRef;
-  return { ...R, useRef, default: { ...R, useRef } };
+  // HT-62: useWaitingRead keeps its answer with useMemo; outside React it is worked out again on each call
+  const useMemo = ((f: () => unknown) => f()) as typeof R.useMemo;
+  return { ...R, useRef, useMemo, default: { ...R, useRef, useMemo } };
 });
 vi.mock("./useData", () => ({ useData: (fetch: () => Promise<unknown>) => { h.fetch = fetch; return { data: h.data, error: h.error, reload: () => {}, setData: () => {} }; } }));
 vi.mock("../api", () => ({ waitingItems: () => { h.asked.push("waiting_items"); return h.items(); }, mainChat: () => { h.asked.push("main_chat"); return h.main(); },
   // HT-12: everything that waits for you
   waiting: () => { h.asked.push("waiting"); return h.items(); } }));
 
-const { useItemChat, useWaiting, useWaitingItems } = await import("./waiting");
+const { useItemChat, useWaiting, useWaitingItems, useWaitingRead } = await import("./waiting");
 const item = (id: string, threadId: string) => ({ id, threadId } as ChatItem);
 /** The hook as a redraw of the same page calls it. */
 const redraw = (id?: string, asked?: string) => { h.at = 0; return useItemChat(id, asked); };
@@ -89,12 +91,27 @@ describe("everything that waits for you", () => {
     expect(h.asked).toEqual(["waiting"]);
   });
   it("is nothing on a computer whose Hersir is older than HT-12, and isn't asked for when off (an earlier chat)", async () => {
+    // HT-62: the read itself fails (no longer counted as nothing inside it), and the hook shows that as nothing waiting
     h.items = () => Promise.reject("unknown command waiting");
     useWaiting();
-    expect(await h.fetch!()).toEqual([]);
+    await expect(h.fetch!()).rejects.toBe("unknown command waiting");
+    h.error = "unknown command waiting";
+    expect(useWaiting()).toEqual([]);
+    h.error = null;
     h.asked = [];
     useWaiting(false);
     expect(await h.fetch!()).toEqual([]);
     expect(h.asked).toEqual([]);
+  });
+  // HT-62 QA: useWaitingRead keeps a failed read apart from an empty list, so hidden blocks aren't dropped after one
+  it("as last read: null until known, the list after a read that worked, null after a failed one while useWaiting shows nothing", async () => {
+    expect(useWaitingRead()).toEqual({ list: null, read: null });
+    h.data = await h.fetch!();
+    expect(useWaitingRead()).toEqual({ list: [item("m1", "c1"), item("m2", "c2")], read: [item("m1", "c1"), item("m2", "c2")] });
+    h.data = [];
+    expect(useWaitingRead()).toEqual({ list: [], read: [] });
+    h.error = "refused";
+    expect(useWaitingRead()).toEqual({ list: [], read: null });
+    expect(useWaiting()).toEqual([]);
   });
 });

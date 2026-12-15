@@ -11,12 +11,13 @@ export type Page = (typeof PAGES)[number];
 // The Terminal page (GA-135): #/terminal starts a new terminal, #/terminal/<id> is one open terminal.
 /** `scope`: on the Memory page only, which notes it shows (`memoryScope`); `view` "graph": its graph (GA-69).
  *  On a task, `view` "changes" is its Changes tab, and `run` one run's changes there (GA-112); "screenshots" its
- *  Screenshots tab, and `run` one run's set there (GA-185). On a project, `view` "time" is its Time tracking tab (GA-331).
+ *  Screenshots tab, and `run` one run's set there (GA-185). On a project, `view` "time" is its Time tracking tab (GA-331),
+ *  "overview" its Overview (HT-80); without one, the project's first tab (its Coordinator's, or Overview without one).
  *  On a project's Docs page, `docs` is the page's own address after #/devdocs/<project id>/ (src/docs/route.ts).
  *  On the chat, `item` is what the Chief asked that it opens at (HT-7): #/chat?item=<id>, what a notification links to.
  *  HT-28: `at`, a message the chat opens at, marked (a search hit): #/chat?at=<message id> in the chat you write in,
  *  #/chat/<chat id>?at=<message id> in an earlier chat. */
-export type Route = { page: Page; id?: string; scope?: string; view?: "graph" | "changes" | "screenshots" | "time"; run?: string; docs?: string; project?: string;
+export type Route = { page: Page; id?: string; scope?: string; view?: "graph" | "changes" | "screenshots" | "time" | "overview"; run?: string; docs?: string; project?: string;
   item?: string; at?: string };
 // One project's tasks (GA-372): #/tasks/project/<project id>, and so on the board; #/tasks and #/board are every
 // project's. The project is in the address only, never kept on the device, so Tasks in the sidebar
@@ -80,8 +81,9 @@ export function parseHash(hash: string): Route {
   if (page === "task" && parts[1] && parts[2] === "screenshots") {
     return { page, id: decodeURIComponent(parts[1]), view: "screenshots", ...(parts[3] ? { run: decodeURIComponent(parts[3]) } : {}) };
   }
-  // a project's Time tracking tab (GA-331): #/project/<id>/time; #/project/<id> is its Overview
-  if (page === "project" && parts[1] && parts[2] === "time") return { page, id: decodeURIComponent(parts[1]), view: "time" };
+  // a project's tabs: #/project/<id>/time is Time tracking (GA-331), #/project/<id>/overview Overview, and #/project/<id> its
+  // first tab, the Coordinator's conversation (HT-80; Overview for a project without a Coordinator)
+  if (page === "project" && parts[1] && (parts[2] === "time" || parts[2] === "overview")) return { page, id: decodeURIComponent(parts[1]), view: parts[2] };
   if (page === "editor") return parts[1] ? { page, id: decodeURIComponent(parts.slice(1).join("/")) } : { page };
   if (page === "terminal") return parts[1] ? { page, id: decodeURIComponent(parts[1]) } : { page };
   if (page === "devdocs" && parts[1]) {
@@ -107,7 +109,7 @@ export function href(r: Route): string {
     return `#/task/${encodeURIComponent(r.id)}/screenshots${r.run ? "/" + encodeURIComponent(r.run) : ""}`;
   }
   if (scoped(r.page) && r.project) return `#/${r.page}/project/${encodeURIComponent(r.project)}`;
-  if (r.page === "project" && r.id && r.view === "time") return `#/project/${encodeURIComponent(r.id)}/time`;
+  if (r.page === "project" && r.id && (r.view === "time" || r.view === "overview")) return `#/project/${encodeURIComponent(r.id)}/${r.view}`;
   if (r.page === "devdocs" && r.id && r.docs) return `#/devdocs/${encodeURIComponent(r.id)}/${r.docs}`;
   if (r.page === "chat" && !r.id && r.item) return `#/chat?item=${encodeURIComponent(r.item)}`;
   if (r.page === "chat" && r.at) return `#/chat${r.id ? "/" + encodeURIComponent(r.id) : ""}?at=${encodeURIComponent(r.at)}`;

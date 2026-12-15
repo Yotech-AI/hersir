@@ -250,11 +250,18 @@ async fn the_projects_folder_is_scanned_and_the_chiefs_chat_opens_with_the_first
     assert_eq!(onboarding::scan_projects(&t.st, "projects").unwrap().problems.len(), 1);
 
     let message = "Hi! I just installed Hersir. Please set it up for me.";
-    let setup = OnboardingInput { auto_mode: true, first_message: Some(message.into()), ..input("Erwin", "Software team", None) };
+    // HT-51: the window sends no chiefFolder or autoMode now; one an older window still sends is ignored
+    let setup: OnboardingInput = serde_json::from_value(serde_json::json!({
+        "youName": "Erwin", "teamName": "Software team", "agentsCli": null, "firstMessage": message,
+        "chiefFolder": folder.display().to_string(), "autoMode": true,
+    })).unwrap();
+    assert_eq!(setup, OnboardingInput { first_message: Some(message.into()), ..input("Erwin", "Software team", None) });
     let (thread, answer) = onboarding::finish(&t.st, setup).await.unwrap().expect("the chat started");
     let lead = team::chat_agent(&t.st.db).unwrap().unwrap();
     assert!(lead.folders.is_empty(), "the Chief reads its own copies of the projects' code, so it gets no folder: {:?}", lead.folders);
-    // HT-21: auto mode writes no permission mode, for the Chief or the agents that build
+    let members = team::get(&t.st.db, &team::list(&t.st.db).unwrap()[0].id).unwrap().members;
+    assert!(members.iter().all(|m| m.folders.is_empty()), "no agent gets a folder");
+    // HT-21, HT-51: no permission mode or auto mode is written, for the Chief or the agents that build
     for (name, _, mode) in team_now(&t.st).1 {
         assert_eq!(mode, "ask", "{name}: no permission mode written, the column's default");
     }

@@ -225,8 +225,17 @@
 #     main chat (HT-55); its answer comes in by itself and the line is idle again, without a reload; a click on the head opens
 #     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
 #     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
-#     there gets its answer in the tab and nothing new in the main chat.
-# 28. the summary of the boards (HT-73), against prep_board_summary's main chat, quiet for 40 minutes, and the summary a beat
+#     there gets its answer in the tab and nothing new in the main chat. HT-80: a click on Kade portal on the Projects page
+#     opens its page (#/project/<id>) on the Coordinator tab, the first of Coordinator, Overview and Time tracking, with the
+#     same conversation; a message there gets its answer there; only the conversation scrolls, its text box at the page's
+#     foot, at most 760 wide; Overview is #/project/<id>/overview, Time tracking #/project/<id>/time, and Back and Forward go
+#     between the three tabs.
+# 28. Hide for later (HT-62), against prep_chats' Chief and its question "Which database?" under Waiting for you, in two
+#     starts on the same WebKit storage: (a) Hide for later in its block's head takes the block away from the end of the
+#     chat, the pill still says "1 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a
+#     restart the block is still hidden, with the same pill; Show 1 hidden brings it back in view, marked current, the
+#     button goes, and hersir.waiting.hidden is empty again.
+# 29. the summary of the boards (HT-73), against prep_board_summary's main chat, quiet for 40 minutes, and the summary a beat
 #     posted there: the Chief's line "What moved on the boards since HH:MM." and a block per project, Kade portal (7 rows)
 #     before Groene Fiets webshop (3); each head with the colour dot, the name and the counts ("2 running · 1 waits for you ·
 #     1 on hold · 3 finished"); numbered rows with the id, the title, the agent's badge on a running card only and a chip (the
@@ -414,6 +423,11 @@ fresh
 # HT-60: then in both conversations a scroll up while a long answer streams (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM) holds
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=180 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-62: Hide for later, with the Chief of prep_chats and its question; b is a restart on the same WebKit storage
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-a scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-b scripts/smoke-cage.sh || fail=1
 fresh
 # HT-73: the summary of the boards in the quiet main chat, with prep_board_summary's Chief and summary; stills in dark and light
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_board_summary -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
