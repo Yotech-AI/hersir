@@ -1674,7 +1674,8 @@ describe("your own scroll up while the answer streams stays where you put it (HT
     expect(jumpButtons()).toHaveLength(1);
     await act(async () => { (h.editors.get("Message HT Coordinator")!.onEnter as (md: string) => void)("Also the CSV?"); });
     await settle();
-    expect(h.calls.filter(([k]) => k === "messageCoordinator").map(([, a]) => a)).toEqual([["p-ht", "Also the CSV?"]]);
+    // HT-71: with the box's files (none here)
+    expect(h.calls.filter(([k]) => k === "messageCoordinator").map(([, a]) => a)).toEqual([["p-ht", "Also the CSV?", []]]);
     expect(jumpButtons()).toHaveLength(0);
     await chat({ draft: lines(9) });
     expect(s.scrollTop).toBe(end(s));

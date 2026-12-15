@@ -97,10 +97,14 @@ describe("RunsOn and the pill", () => {
   });
 
   it("RunsOnPill takes the card's props in src/components/chat/RunsOnPill.tsx", () => {
-    // HT-59 adds `counts`, optional, for the Coordinators' title when they differ; the four props stay as HT-65 gave them
+    // HT-59 adds `counts`, optional, for the Coordinators' title when they differ; the four props stay as HT-65 gave them.
+    // HT-71 adds `name` and `byDefault`, optional, for a Coordinator's own pill (its title, and Default as its first choice)
     expect(pillTsx).toMatch(/type Props = \{\s*who: string; value: RunsOn \| null; clis: ChatCli\[\]; onPick: \(r: RunsOn\) => Promise<void>;/);
-    expect(pillTsx).toMatch(/\n\s*counts\?: \{ line: RunsOn; n: number \}\[\];\n\};/);
-    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts }: Props)");
+    expect(pillTsx).toMatch(/\n\s*counts\?: \{ line: RunsOn; n: number \}\[\];\n/);
+    expect(pillTsx).toMatch(/\n\s*name\?: string;\n/);
+    expect(pillTsx).toMatch(/\n\s*byDefault\?: ByDefault;\n\};/);
+    expect(pillTsx).toContain("type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void> };");
+    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault }: Props)");
   });
 
   it("the chat's text box gives it the chat's line (threadRunsOn) and saves a pick with setChiefRunsOn; set_chat_cli isn't used there", () => {
