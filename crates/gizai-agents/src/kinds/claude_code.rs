@@ -22,9 +22,9 @@ pub const ROW: Row = Row {
     task,
     chat: Some(chat),
     keeps: KEEPS,
-    // Claude Code's own words for a missing login: "Please run /login"
-    login_hint: Some("claude /login"),
-    // it has no command that says whether you are signed in: a missing login shows in the answer ("Not logged in")
+    // `claude auth login` (Claude Code 2.1.341's own `auth` command)
+    login_hint: Some("claude auth login"),
+    // `claude auth status` says it, but Hersir doesn't ask it yet: a missing login shows in the answer ("Not logged in")
     login_check: None,
     models: Models::Initialize,
     hersir_tool: crate::mcp_run::hersir_tool,
