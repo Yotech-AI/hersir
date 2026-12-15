@@ -341,7 +341,7 @@ fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::
         return Err(Error::Invalid("give the agent a role, like frontend, backend or qa".into()));
     }
     let (adapter, kind) = (cli.id, cli.kind);
-    if i.chat_enabled == Some(true) && kind != "claude_code" {
+    if i.chat_enabled == Some(true) && !crate::clis::chats(&kind) {
         return Err(Error::Invalid(format!("Chat runs on Claude Code: give the agent a Claude Code CLI to turn Chat on, not {}", cli.name)));
     }
     let wakeup = if i.wakeup.trim().is_empty() { "manual".to_string() } else { i.wakeup.trim().to_string() };
@@ -516,7 +516,7 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
         let c = w.conn();
         let now = ids::now_ms();
         coordinator_refuses(c, actor_id, &a.role, input.chat_enabled)?;
-        if a.kind != "claude_code" && input.chat_enabled.is_none() {
+        if !crate::clis::chats(&a.kind) && input.chat_enabled.is_none() {
             let chat: i64 = c.query_row("SELECT COALESCE(chat_enabled, 0) FROM agent_configs WHERE actor_id=?1", [actor_id], |r| r.get(0))
                 .optional()?.unwrap_or(0);
             if chat != 0 {

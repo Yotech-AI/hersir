@@ -23,6 +23,7 @@ mod editor_test;
 mod fake_stream_test;
 mod ga433_hersir_server_test;
 mod ga434_names_test;
+mod ht100_wire_test;
 mod ht16_permission_prompt_test;
 mod ht61_steps_test;
 mod ht63_user_lines_test;

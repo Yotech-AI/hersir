@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
 import type { ChatCli, Member, RunsOn } from "../../types";
+import { CAN_NOTHING } from "../../lib/clis";
 import { READS } from "../../lib/tables";
 
 type Coords = { line: RunsOn | null; counts: { line: RunsOn; n: number }[] };
@@ -75,10 +76,10 @@ const { ChatThread } = await import("./ChatThread");
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status: "active", isLead: false,
   allowedTools: [], chatEnabled: true, adapter: "claude_code", model: "opus", effort: "high" } as unknown as Member;
 const CLIS: ChatCli[] = [
-  { id: "claude_code", name: "Claude Code", kind: "claude_code" },
-  { id: "cc2", name: "Claude 2", kind: "claude_code" },
-  { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only" },
-  { id: "aider", name: "Aider", kind: "other", problem: "the chat runs on Claude Code only" },
+  { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+  { id: "cc2", name: "Claude 2", kind: "claude_code", can: CAN_NOTHING },
+  { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only", can: CAN_NOTHING },
+  { id: "aider", name: "Aider", kind: "other", problem: "the chat runs on Claude Code only", can: CAN_NOTHING },
 ];
 const OPUS_MAX: RunsOn = { cli: "claude_code", model: "opus", effort: "max" };
 const SONNET_HIGH: RunsOn = { cli: "claude_code", model: "sonnet", effort: "high" };

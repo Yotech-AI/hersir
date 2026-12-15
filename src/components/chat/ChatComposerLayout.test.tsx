@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
 import type { ChatCli, Member } from "../../types";
+import { CAN_NOTHING } from "../../lib/clis";
 
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -59,9 +60,9 @@ const { clearDraft, saveDraft } = await import("../../lib/drafts");
 const lead = (status = "active") => ({ actorId: "lead", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "lead", status, isLead: false,
   allowedTools: [], chatEnabled: true }) as Member;
 const CLIS: ChatCli[] = [
-  { id: "claude_code", name: "Claude Code", kind: "claude_code" },
-  { id: "cc2", name: "Claude Code 2", kind: "claude_code" },
-  { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only" },
+  { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+  { id: "cc2", name: "Claude Code 2", kind: "claude_code", can: CAN_NOTHING },
+  { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only", can: CAN_NOTHING },
 ];
 
 // A tree of elements: what a component returned, with the elements in its props (children, picker) too.

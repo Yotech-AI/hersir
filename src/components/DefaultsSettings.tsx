@@ -3,7 +3,7 @@
 // line. Each change saves at once (`setRunsOnDefaults`, `setProjectRunsOn`); the next run on it starts on the new line.
 import { useEffect, useState } from "react";
 import { listClis, listProjects, runsOnDefaults, setProjectRunsOn, setRunsOnDefaults } from "../api";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf } from "../lib/clis";
+import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
 import { effortChoices, findModel } from "../lib/models";
 import { useModels } from "../lib/modelList";
 import { BUILTIN, DEFAULT_ROWS, DEFAULTS_TEXT, DEFAULTS_TITLE, defaultChoice, lineText, onCli, PER_PROJECT, PER_PROJECT_NOTE, sameLine } from "../lib/runsOn";
@@ -72,7 +72,7 @@ export function DefaultsSettings({ say }: { say: (ok: boolean, text: string) => 
   useEffect(() => { if (live.data) setD(live.data); }, [live.data]);
   useEffect(() => {
     runsOnDefaults().then(setD).catch((e) => say(false, String(e)));
-    listClis().then(setClis).catch(() => setClis([{ id: CLAUDE_CODE, name: "Claude Code", kind: "claude_code", command: "", env: [], args: "" }]));
+    listClis().then(setClis).catch(() => setClis([CLAUDE_STAND_IN]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const saveLine = (key: keyof RunsOnDefaults, line: RunsOn) => {

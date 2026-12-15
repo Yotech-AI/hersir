@@ -13,7 +13,6 @@
 //! only when it handed something on or has something for you. Usable without Tauri (tests): the UI hears everything through
 //! `AppState::notify`.
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,8 +20,9 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::agents_md::{self, AgentsMd};
 use gizai_agents::chat_stream::{self, ChatEvent, Step, Steps, UsageLimit};
-use gizai_agents::claude::ClaudeArgs;
+use gizai_agents::kinds::ChatRun;
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
+use gizai_agents::wire::{Asks, McpServer, Out, Turn, Wire};
 use gizai_core::chat::{self, ChatMessage, ChatThread, NewMessage, QueuedMessage, Totals};
 use gizai_core::clis::{self as core_clis, Cli};
 use gizai_core::files::Blob;
@@ -46,27 +46,54 @@ pub fn caps(st: &AppState) -> Caps {
            after_result: st.runs.after_result() }
 }
 
-/// Starts Claude Code for an answer of the Chief (a chat answer, a board check, its look at an agent's question) in
-/// the slice of the agent runs, under their memory limit (GA-202, Linux; elsewhere as before). `lines` reads its
-/// output: `process::ClaudeLines`, or `AnswerLines` for a chat answer.
-fn spawn_answer(st: &AppState, args: &ClaudeArgs, cwd: &Path, log_path: &Path, caps: Caps, lines: impl process::LineParser<ChatEvent>)
-    -> Result<process::RunHandle<ChatEvent>, gizai_agents::AgentError> {
-    let exec = process::Exec { slice: st.run_memory.slice(), ..args.exec() };
-    process::spawn_exec(&exec, cwd, log_path, caps, lines)
+/// HT-100: how `turn`, a turn of the Chief's or a Coordinator's (a chat answer, a board check, the heartbeat, its look at an
+/// agent's question), starts on the CLI `bin`: its kind's own way (`gizai_agents::kinds::Row::chat`), which gives the program
+/// and the wire that reads it, started in the slice of the agent runs, under their memory limit (GA-202, Linux; elsewhere as
+/// before). `session`: a new session's id, for a CLI that takes one from Hersir; `mcp_file`: where a CLI that reads the
+/// turn's MCP servers from a file gets them (the caller deletes it when the turn ends). Err: the kind can't run the chat, or
+/// the turn can't start (its MCP file couldn't be written).
+fn start(st: &AppState, bin: &crate::clis::Launch, turn: &Turn, session: &str, mcp_file: &Path) -> Result<(process::Exec, Box<dyn Wire>), String> {
+    let chat = gizai_agents::kinds::row(bin.spec.kind).chat.ok_or(core_clis::NO_CHAT)?;
+    let run = ChatRun { new_session: session.to_string(), max_budget_usd: crate::runs::get_settings(st).max_run_usd, mcp_file: mcp_file.to_path_buf() };
+    let (exec, wire) = chat(&bin.spec, bin.typed.clone(), turn, &run)?;
+    Ok((process::Exec { slice: st.run_memory.slice(), ..exec }, wire))
 }
 
-/// GA-289: a chat answer's output, read as `process::ClaudeLines` reads it, that also keeps the tools Claude Code's
-/// init line lists for the session (`TurnTools::listed`). They are kept before the answer hears that line, so every
-/// tool use after it is checked against them.
-struct AnswerLines(std::sync::Arc<Mutex<Vec<String>>>);
+/// GA-289: a chat answer's output, read by its CLI's wire, that also keeps the tools the CLI's init line lists for the session
+/// (`TurnTools::listed`, Claude Code's `tools`). They are kept before the answer hears that line, so every tool use after it is
+/// checked against them.
+struct AnswerLines {
+    listed: std::sync::Arc<Mutex<Vec<String>>>,
+    wire: Box<dyn Wire>,
+}
 
-impl process::LineParser<ChatEvent> for AnswerLines {
-    fn line(&mut self, line: &str) -> Vec<ChatEvent> {
-        let events = chat_stream::parse_line(line);
-        if events.iter().any(|e| matches!(e, ChatEvent::Init { .. })) && let Ok(mut listed) = self.0.lock() {
+impl Wire for AnswerLines {
+    fn open(&mut self) -> Vec<String> {
+        self.wire.open()
+    }
+
+    fn line(&mut self, line: &str) -> Out {
+        let out = self.wire.line(line);
+        if out.events.iter().any(|e| matches!(e, ChatEvent::Init { .. })) && let Ok(mut listed) = self.listed.lock() {
             listed.extend(init_line_tools(line));
         }
-        events
+        out
+    }
+
+    fn answer(&mut self, request_id: &str, answer: process::Answer) -> Option<String> {
+        self.wire.answer(request_id, answer)
+    }
+
+    fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
+        self.wire.say(uuid, text)
+    }
+
+    fn stop(&mut self) -> Vec<String> {
+        self.wire.stop()
+    }
+
+    fn finish(&mut self) -> Vec<ChatEvent> {
+        self.wire.finish()
     }
 }
 
@@ -782,12 +809,13 @@ fn prepare(st: &AppState, thread: Option<&ChatThread>, new_cli: Option<&str>, bi
         (None, Some(t)) => chat::runs_on(&st.db, t, agent.adapter.as_deref()),
         (None, None) => core_clis::get(&st.db, agent.adapter.as_deref().unwrap_or_default()),
     }.map_err(|e| e.to_string())?;
-    if core_clis::chat_problem(&cli).is_some() {
+    // HT-100: as its kind's abilities say
+    if let Some(why) = crate::clis::chat_problem(&cli) {
         let own = thread.is_some_and(|t| t.cli.as_deref() == Some(cli.id.as_str())) || new_cli.is_some();
         return Err(if own {
-            format!("This chat runs on {}: Chat needs a Claude Code CLI (Runs on, under the text box)", cli.name)
+            format!("This chat runs on {}: {why} (Runs on, under the text box)", cli.name)
         } else {
-            format!("{} runs on {}: Chat needs a Claude Code CLI (Settings → Defaults, or Runs on under the text box)", agent.name, cli.name)
+            format!("{} runs on {}: {why} (Settings → Defaults, or Runs on under the text box)", agent.name, cli.name)
         });
     }
     let bin = crate::clis::launch(st, &cli, bin_override)?;
@@ -1350,14 +1378,16 @@ pub struct ChatCli {
     pub id: String,
     pub name: String,
     pub kind: String,
-    /// Why it can't run the chat (it isn't Claude Code, or its program isn't found); None: it can.
+    /// Why it can't run the chat (its kind can't, or its program isn't found); None: it can.
     pub problem: Option<String>,
+    /// HT-100: what its kind can do as Hersir drives it (`gizai_agents::wire::Abilities`).
+    pub can: gizai_agents::wire::Abilities,
 }
 
-/// Every coding CLI from Settings, Claude Code first, with why it can't run the Chief's chat.
+/// Every coding CLI from Settings, Claude Code first, with why it can't run the Chief's chat and what it can do.
 pub fn clis(st: &AppState) -> Result<Vec<ChatCli>, String> {
     Ok(crate::clis::list(st)?.into_iter()
-        .map(|c| ChatCli { problem: core_clis::chat_problem(&c.cli).or(c.problem), id: c.cli.id, name: c.cli.name, kind: c.cli.kind })
+        .map(|c| ChatCli { problem: crate::clis::chat_problem(&c.cli).or(c.problem), can: c.can, id: c.cli.id, name: c.cli.name, kind: c.cli.kind })
         .collect())
 }
 
@@ -2187,20 +2217,6 @@ fn memory_block(st: &AppState, agent: &Member) -> String {
     crate::memory::lead_block(st, agent).trim().to_string()
 }
 
-/// Writes `text` to `path`, readable only by you: mode 0600 on Linux and macOS. On Windows a file in your profile (the
-/// data folder is in it) inherits that folder's access list: you, SYSTEM and Administrators can read it.
-pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(path)?;
-    f.write_all(text.as_bytes())
-}
-
 fn cut(s: &str, n: usize) -> String {
     match s.char_indices().nth(n) {
         Some((i, _)) => format!("{}…", &s[..i]),
@@ -2349,38 +2365,34 @@ pub(crate) fn shim_env(st: &AppState, token: &str) -> serde_json::Value {
     json!({"HERSIR_SOCKET": socket, "GIZAI_SOCKET": socket, "HERSIR_TOKEN": token, "GIZAI_TOKEN": token})
 }
 
-/// GA-433: Hersir's own server in the MCP config of a chat turn, a board check or the Chief's look at a question, as its
-/// name and entry: `hersir` (`mcp_run::HERSIR`, `gizai` before), Hersir's MCP shim with the turn's socket and key
-/// (`shim_env`). Claude Code names its tools `mcp__hersir__<tool>`.
-fn hersir_server(st: &AppState, shim: &Path, token: &str) -> (String, serde_json::Value) {
-    (gizai_agents::mcp_run::HERSIR.into(), json!({"type": "stdio", "command": shim.display().to_string(), "args": [], "env": shim_env(st, token)}))
+/// GA-433: Hersir's own server in a chat turn, a board check, the heartbeat or the Chief's look at a question: `hersir`
+/// (`mcp_run::HERSIR`, `gizai` before), Hersir's MCP shim with the turn's socket and key (`shim_env`). Claude Code names its
+/// tools `mcp__hersir__<tool>`, and lets them run without a question (`--allowedTools=mcp__hersir`, A5).
+fn hersir_server(st: &AppState, shim: &Path, token: &str) -> McpServer {
+    let env = shim_env(st, token).as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect())
+        .unwrap_or_default();
+    McpServer { name: gizai_agents::mcp_run::HERSIR.into(), command: shim.display().to_string(), args: vec![], env }
 }
 
-/// GA-433: the `--allowedTools` rule that lets Hersir's own tools run in such a turn without a prompt: `mcp__hersir`.
-fn hersir_allowed() -> String {
-    format!("mcp__{}", gizai_agents::mcp_run::HERSIR)
-}
-
-/// HT-17: the command line every run of the Chief's and the Coordinators' starts from (a chat answer, a board check, the
-/// Chief's look at an agent's question), on your CLI's own setup (`ClaudeArgs::cli_setup`): your settings, MCP servers, hooks,
-/// skills and permission mode, so no `--restricted`, `--tools`, `--permission-mode`, `--setting-sources`,
-/// `--strict-mcp-config`, hooks or skills switched off. It keeps: an MCP config with only Hersir's own server (`config`),
-/// whose tools need no question (`--allowedTools=mcp__hersir`, A5); the model and effort; the folders it reads (`dirs`, its
-/// copies of the code and its own folders) as `--add-dir`, kept read only (`cli::claude_read_only`); the budget cap; Claude
-/// Code's own memory off (A7). It asks through stdio before a tool your rules don't allow (`permission_prompt`): an answer
-/// shows the question under Waiting for you (`asks`), a run nobody watches denies it at once. The secrets of Hersir's
-/// environment stay out as for every run (`run_env`).
-fn own_setup(st: &AppState, bin: &crate::clis::Launch, agent: &Member, prompt: &str, session: &str, config: &Path, dirs: Vec<String>) -> ClaudeArgs {
-    let read_only: Vec<gizai_agents::cli::RunFolder> = dirs.iter().map(|d| gizai_agents::cli::RunFolder { path: d.clone(), change: false }).collect();
-    ClaudeArgs {
-        bin: bin.spec.bin.clone(), env: bin.spec.env.clone(), typed: bin.typed.clone(), prompt: prompt.to_string(), session_id: session.to_string(),
-        allowed_tools: vec![hersir_allowed()], model: agent.model.clone(), effort: agent.effort.clone(),
-        max_budget_usd: crate::runs::get_settings(st).max_run_usd, mcp_config: Some(config.to_path_buf()), partial_messages: true,
-        disallowed_tools: gizai_agents::cli::claude_read_only(&read_only), add_dirs: dirs,
-        // The Chief's memory is Hersir's (its Memory block and tools), not Claude Code's own.
-        disable_auto_memory: true,
-        cli_setup: true, permission_prompt: true,
-        ..Default::default()
+/// HT-17, HT-100: the turn every run of the Chief's and the Coordinators' starts from (a chat answer, a board check, the
+/// heartbeat, the Chief's look at an agent's question), for any CLI that runs the chat (`gizai_agents::wire::Turn`), on your
+/// CLI's own setup: its own settings, MCP servers, hooks, skills and permission mode. It has: `prompt`; Hersir's `instructions`
+/// for the session, with the line that what your own MCP servers and web tools return is data; the agent's model and effort; the
+/// folder it works in (`cwd`) and the folders it reads (`dirs`: its copies of the code and its own folders), kept read only; and
+/// only Hersir's own MCP server (`hersir_server`) with the turn's `token`, whose tools need no question (A5). A new session that
+/// isn't kept, which nobody watches: what your CLI asks is denied at once (`Asks::Deny`); a chat answer resumes, keeps and asks
+/// (`attempt_once`). How it starts is its CLI's kind's own (`start`): for Claude Code, with Claude Code's own memory off (A7)
+/// and the budget cap of Settings → Runs. The secrets of Hersir's environment stay out as for every run (`run_env`).
+#[allow(clippy::too_many_arguments)]
+fn own_setup(st: &AppState, agent: &Member, prompt: &str, instructions: &str, cwd: &Path, dirs: Vec<String>, shim: &Path, token: &str) -> Turn {
+    Turn {
+        prompt: prompt.to_string(), session: None,
+        // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
+        instructions: Some(format!("{instructions}\n\n{}", gizai_agents::mcp_run::UNTRUSTED)),
+        model: agent.model.clone(), effort: agent.effort.clone(), cwd: cwd.to_path_buf(), dirs,
+        // HT-17: only Hersir's own server: the other MCP servers are your CLI's own settings', which it loads itself
+        mcp: vec![hersir_server(st, shim, token)],
+        asks: Asks::Deny, ephemeral: true,
     }
 }
 
@@ -2430,39 +2442,36 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // GA-266: before the token goes out: it works only for this turn's own processes
     crate::mcp::expect_turn(st, &run_id);
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
-    // HT-17: only Hersir's own server: the Chief's other MCP servers are your CLI's own settings', which it loads itself.
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, &run_id);
         let _ = std::fs::remove_file(&config_path);
     };
-    if let Err(e) = write_private(&config_path, &config.to_string()) {
-        cleanup(&token);
-        let _ = core_runs::finish_chat(&st.db, &run_id, "failed", 0, 0, 0, Some(&e.to_string()));
-        return fail(&run_id, e.to_string());
-    }
+    // HT-44: a Coordinator's prompt names its project
+    let instructions = match &plan.project {
+        Some(p) => crate::coordinator::system_prompt(st, agent, p),
+        None => system_prompt(st, agent),
+    };
+    let setup = Turn {
+        session: resume.then(|| session.clone()),
+        // HT-17: its questions wait under Waiting for you; HT-63: a message written into the answer goes in it (`save_in_answer`)
+        asks: Asks::Chat,
+        ephemeral: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
+        ..own_setup(st, agent, prompt, &instructions, &cwd, turn_dirs(st, plan, add_dirs), shim, &token)
+    };
+    let (exec, wire) = match start(st, bin, &setup, &session, &config_path) {
+        Ok(s) => s,
+        Err(e) => {
+            cleanup(&token);
+            let _ = core_runs::finish_chat(&st.db, &run_id, "failed", 0, 0, 0, Some(&e));
+            return fail(&run_id, e);
+        }
+    };
     // GA-289: what this turn has, so a tool use Claude Code refuses marks nothing. HT-17: on your CLI's own setup that is
     // what its init line lists (Read, Glob and Grep are always there).
     let tools: Vec<String> = ["Read", "Glob", "Grep"].iter().map(|s| s.to_string()).collect();
     let mut turn = TurnTools::of(&tools);
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let args = ClaudeArgs {
-        append_system_prompt: Some({
-            // HT-44: a Coordinator's prompt names its project
-            let prompt = match &plan.project {
-                Some(p) => crate::coordinator::system_prompt(st, agent, p),
-                None => system_prompt(st, agent),
-            };
-            // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
-            format!("{prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED)
-        }),
-        resume,
-        no_session_persistence: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
-        // HT-63: a message written into the answer is echoed once taken in (`save_in_answer`)
-        replay_user_messages: true,
-        ..own_setup(st, bin, agent, prompt, &session, &config_path, turn_dirs(st, plan, add_dirs))
-    };
     // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
     // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
     if let Some(tool) = carried {
@@ -2471,7 +2480,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let showing = Showing::open(st, &run_id);
     // HT-17: when the answer's CLI starts, for the deadline of its questions
     let started = tokio::time::Instant::now();
-    let mut handle = match spawn_answer(st, &args, &cwd, &log_path, caps, AnswerLines(listed.clone())) {
+    let mut handle = match process::spawn_exec(&exec, &setup.cwd, &log_path, caps, AnswerLines { listed: listed.clone(), wire }) {
         Ok(h) => h,
         Err(e) => {
             answer_ended(st, &run_id);
@@ -2906,9 +2915,9 @@ impl Unwatched {
 /// as a turn does (`attempt_once`): its draft while it writes, each text and tool use (with its result) saved as a message of
 /// its run, and Stop there stops it. `started` gets its Stop once it has started. Err: it couldn't start.
 #[allow(clippy::too_many_arguments)]
-async fn watch(st: &AppState, args: &ClaudeArgs, cwd: &Path, log_path: &Path, caps: Caps, run_id: &str, thread: Option<(&str, &str)>,
-               started: impl FnOnce(&StopHandle)) -> Result<Unwatched, String> {
-    let mut handle = spawn_answer(st, args, cwd, log_path, caps, process::ClaudeLines).map_err(|e| e.to_string())?;
+async fn watch(st: &AppState, (exec, wire): (process::Exec, Box<dyn Wire>), cwd: &Path, log_path: &Path, caps: Caps, run_id: &str,
+               thread: Option<(&str, &str)>, started: impl FnOnce(&StopHandle)) -> Result<Unwatched, String> {
+    let mut handle = process::spawn_exec(&exec, cwd, log_path, caps, wire).map_err(|e| e.to_string())?;
     crate::mcp::bind_turn(st, run_id, handle.stop.tree());
     let _ = core_runs::set_running(&st.db, run_id, handle.pid);
     started(&handle.stop);
@@ -3108,35 +3117,31 @@ async fn check_once(st: &AppState, plan: &Plan, thread: &ChatThread, prompt: &st
     // GA-266: before the token goes out: it works only for this check's own processes
     crate::mcp::expect_turn(st, &run_id);
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
-    // Only Hersir's server, `hersir`, in its MCP config. HT-17: it runs on your CLI's own setup, as a chat answer does
-    // (`own_setup`), but nobody watches it: what your CLI asks is denied at once.
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, &plan.shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, &run_id);
         let _ = std::fs::remove_file(&config_path);
     };
-    if let Err(e) = write_private(&config_path, &config.to_string()) {
-        cleanup(&token);
-        return end("failed", Totals::default(), Some(e.to_string()), None);
-    }
     // HT-47: its own copy of its project's code as it is now (a check doesn't wait for a refresh), never the linked folder, and
     // its own folders.
     let copies: Vec<String> = own_copy(st, project).map(|d| d.display().to_string()).into_iter().collect();
     // HT-88: its project's AGENTS.md first, as each check is a session of its own
     let message = with_agents_md(st, project, prompt);
-    let args = ClaudeArgs {
-        // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
-        append_system_prompt: Some(format!("{}\n\n{}", check_system_prompt(st, agent, project), gizai_agents::mcp_run::UNTRUSTED)),
-        // A check's session is never resumed, and isn't the thread's.
-        no_session_persistence: true,
-        ..own_setup(st, &plan.bin, agent, &message, &session, &config_path, lead_dirs(st, agent, &copies))
+    // Only Hersir's server, `hersir`. HT-17: it runs on your CLI's own setup, as a chat answer does (`own_setup`), but nobody
+    // watches it: what your CLI asks is denied at once. A check's session is never resumed, and isn't the thread's.
+    let setup = own_setup(st, agent, &message, &check_system_prompt(st, agent, project), &cwd, lead_dirs(st, agent, &copies), &plan.shim, &token);
+    let started = match start(st, &plan.bin, &setup, &session, &config_path) {
+        Ok(s) => s,
+        Err(e) => {
+            cleanup(&token);
+            return end("failed", Totals::default(), Some(e), None);
+        }
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
         return end("cancelled", Totals::default(), Some(crate::runs::STOPPED_BY_QUIT.into()), None);
     }
-    let ran = watch(st, &args, &cwd, &log_path, caps, &run_id, Some((&thread.id, &agent.actor_id)), |stop| {
+    let ran = watch(st, started, &cwd, &log_path, caps, &run_id, Some((&thread.id, &agent.actor_id)), |stop| {
         if let Some(slot) = st.chat.checks.lock().unwrap().get_mut(&project.id) {
             *slot = Some(stop.clone());
         }
@@ -3279,8 +3284,9 @@ pub fn start_heartbeat(st: &AppState, chief: Member, prompt: String, for_you: Ve
     }
     let guard = Checking(st.chat.clone(), HEARTBEAT.to_string());
     let cli = crate::clis::of_agent(st, chief.adapter.as_deref())?;
-    if core_clis::chat_problem(&cli).is_some() {
-        return Err(format!("{} runs on {}: its heartbeat needs a Claude Code CLI", chief.name, cli.name));
+    // HT-100: as its kind's abilities say
+    if let Some(why) = crate::clis::chat_problem(&cli) {
+        return Err(format!("{} runs on {}: its heartbeat needs a CLI that runs the chat, and {why}", chief.name, cli.name));
     }
     let bin = crate::clis::launch(st, &cli, None)?;
     let shim = st.mcp_shim.clone().filter(|p| p.is_file()).ok_or("The hersir-mcp helper is missing next to Hersir: rebuild with scripts/run.sh")?;
@@ -3329,30 +3335,26 @@ async fn heartbeat_once(st: &AppState, chief: &Member, bin: &crate::clis::Launch
     // GA-266: before the token goes out: it works only for this turn's own processes
     crate::mcp::expect_turn(st, &run_id);
     let config_path = chat_dir.join(format!("{run_id}.mcp.json"));
-    // Only Hersir's server, `hersir`, in its MCP config; your CLI's own setup (HT-17), with what it asks denied at once.
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, &run_id);
         let _ = std::fs::remove_file(&config_path);
     };
-    if let Err(e) = write_private(&config_path, &config.to_string()) {
-        cleanup(&token);
-        return paused_note(st, end("failed", Totals::default(), Some(e.to_string()), None));
-    }
-    let args = ClaudeArgs {
-        // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
-        append_system_prompt: Some(format!("{}\n\n{}", heartbeat_system_prompt(st, chief), gizai_agents::mcp_run::UNTRUSTED)),
-        // A heartbeat's session is never resumed, and isn't the main chat's.
-        no_session_persistence: true,
-        // No copy of the code and no folder: the heartbeat reads no code
-        ..own_setup(st, bin, chief, prompt, &session, &config_path, vec![])
+    // Only Hersir's server, `hersir`; your CLI's own setup (HT-17), with what it asks denied at once. A heartbeat's session is
+    // never resumed, and isn't the main chat's. No copy of the code and no folder: the heartbeat reads no code.
+    let setup = own_setup(st, chief, prompt, &heartbeat_system_prompt(st, chief), &cwd, vec![], shim, &token);
+    let started = match start(st, bin, &setup, &session, &config_path) {
+        Ok(s) => s,
+        Err(e) => {
+            cleanup(&token);
+            return paused_note(st, end("failed", Totals::default(), Some(e), None));
+        }
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
         return end("cancelled", Totals::default(), Some(crate::runs::STOPPED_BY_QUIT.into()), None);
     }
-    let ran = watch(st, &args, &cwd, &log_path, caps, &run_id, None, |stop| {
+    let ran = watch(st, started, &cwd, &log_path, caps, &run_id, None, |stop| {
         if let Some(slot) = st.chat.checks.lock().unwrap().get_mut(HEARTBEAT) {
             *slot = Some(stop.clone());
         }
@@ -3475,8 +3477,9 @@ pub fn question_ready(st: &AppState, agent: &Member) -> Result<(), String> {
     // HT-22: on its line (`runs_on::effective`)
     let agent = &gizai_core::runs_on::effective(&st.db, agent.clone()).map_err(|e| e.to_string())?;
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref())?;
-    if cli.kind != "claude_code" {
-        return Err(format!("{} runs on {}: looking at a question needs a Claude Code CLI", agent.name, cli.name));
+    // HT-100: as its kind's abilities say
+    if let Some(why) = crate::clis::chat_problem(&cli) {
+        return Err(format!("{} runs on {}: looking at a question needs a CLI that runs the chat, and {why}", agent.name, cli.name));
     }
     crate::clis::spec(st, &cli, None)?;
     if !st.mcp_shim.as_ref().is_some_and(|p| p.is_file()) {
@@ -3506,9 +3509,12 @@ pub async fn question_once(st: &AppState, agent: &Member, asked_run_id: &str, pr
             Ok(a) => a,
             Err(e) => return fail(e.to_string()),
         };
+        // HT-100: on a CLI whose kind runs the chat
         let cli = match crate::clis::of_agent(st, agent.adapter.as_deref()) {
-            Ok(c) if c.kind == "claude_code" => c,
-            Ok(c) => return fail(format!("{} runs on {}: looking at a question needs a Claude Code CLI", agent.name, c.name)),
+            Ok(c) => match crate::clis::chat_problem(&c) {
+                None => c,
+                Some(why) => return fail(format!("{} runs on {}: looking at a question needs a CLI that runs the chat, and {why}", agent.name, c.name)),
+            },
             Err(e) => return fail(e),
         };
         let bin = match crate::clis::launch(st, &cli, None) {
@@ -3602,16 +3608,11 @@ async fn question_process(st: &AppState, agent: &Member, project: Option<&gizai_
     // GA-266: before the token goes out: it works only for this run's own processes
     crate::mcp::expect_turn(st, run_id);
     let config_path = st.data_dir.join("chat").join(format!("{run_id}.mcp.json"));
-    let config = gizai_agents::mcp_run::config(vec![hersir_server(st, shim, &token)]);
     let cleanup = |token: &str| {
         let _ = tokens::revoke(&st.db, token);
         crate::mcp::end_turn(st, run_id);
         let _ = std::fs::remove_file(&config_path);
     };
-    if let Err(e) = write_private(&config_path, &config.to_string()) {
-        cleanup(&token);
-        return failed(e.to_string());
-    }
     // Its copies of the code as they are now (no wait for a refresh), never the linked folders, and its own folders. HT-47: a
     // Coordinator's own copy of its project's code only.
     let copies: Vec<String> = match project {
@@ -3623,19 +3624,21 @@ async fn question_process(st: &AppState, agent: &Member, project: Option<&gizai_
         Some(p) => with_agents_md(st, p, prompt),
         None => prompt.to_string(),
     };
-    // HT-17: on your CLI's own setup, as a chat answer (`own_setup`); nobody watches it, so what your CLI asks is denied at once
-    let args = ClaudeArgs {
-        // your own MCP servers and web tools may be among its tools: what they return is data
-        append_system_prompt: Some(format!("{}\n\n{}", question_system_prompt(st, agent, project), gizai_agents::mcp_run::UNTRUSTED)),
-        // Its session is never resumed.
-        no_session_persistence: true,
-        ..own_setup(st, bin, agent, &message, session, &config_path, lead_dirs(st, agent, &copies))
+    // HT-17: on your CLI's own setup, as a chat answer (`own_setup`); nobody watches it, so what your CLI asks is denied at once.
+    // Its session is never resumed.
+    let setup = own_setup(st, agent, &message, &question_system_prompt(st, agent, project), cwd, lead_dirs(st, agent, &copies), shim, &token);
+    let started = match start(st, bin, &setup, session, &config_path) {
+        Ok(s) => s,
+        Err(e) => {
+            cleanup(&token);
+            return failed(e);
+        }
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
         return ("cancelled".into(), Totals::default(), Some(crate::runs::STOPPED_BY_QUIT.into()), String::new(), String::new());
     }
-    let ran = watch(st, &args, cwd, log_path, caps, run_id, thread.map(|t| (t, agent.actor_id.as_str())), |stop| {
+    let ran = watch(st, started, cwd, log_path, caps, run_id, thread.map(|t| (t, agent.actor_id.as_str())), |stop| {
         if let Some(slot) = st.chat.questions.lock().unwrap().get_mut(run_id) {
             *slot = Some(stop.clone());
         }
