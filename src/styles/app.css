@@ -465,12 +465,13 @@ a.member:hover { border-color: var(--line-2); }
 .col.rail { cursor: pointer; }
 .board-wrap { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .board-wrap .board { flex: 1; }
-/* HT-31 (Figma frame 23): the chat's text box under the board and the list, centred, at most 760 wide: one row with +, the
-   text (one line, up to 120px as it grows) and Send. The board's columns end above it. */
+/* HT-31 (Figma frame 23): the chat's text box under the board and the list, centred, at most 760 wide. The board's columns
+   end above it. HT-78: the box is the Chief chat's (.composer-tall, its row at the foot, the @ hint under it), with the
+   chat's spacing: a banner 10px above the box, the hint 6px under it. */
 .board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
-.board-ask-col { display: flex; flex-direction: column; gap: 8px; width: min(760px, 100%); }
-/* HT-40: the box is the chat's (.composer-box, .composer-input); on the board it grows to 120px */
-.board-ask-box .composer-editor .cm-editor { max-height: 120px; }
+.board-ask-col { width: min(760px, 100%); }
+/* while the box's code loads: the empty box's height (112 at 16px) and the hint's row (34), so the board doesn't move */
+.board-ask-wait { height: calc(3em + 76px); margin-bottom: 34px; cursor: default; }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
 /* HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page's controls are in its top bar; the island toolbar of GA-293 is
    gone. Left to right: the page's name (14, semibold), the project select (28 high, a 1px line-2, radius 8, a chevron),
