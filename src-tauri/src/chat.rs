@@ -2634,15 +2634,17 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // logging out sends SIGTERM to the agents as well as to Gizai. It isn't retried in a new session either.
     let quit = crate::runs::is_closing(st) && !finished;
     let status = if finished && capped.is_none() { "succeeded" } else if stopped || quit { "cancelled" } else if capped.is_some() { "timed_out" } else { "failed" };
+    // HT-101: the CLI by its kind for Claude Code, as before; any other by its name in Settings → Coding CLIs
+    let cli_name = if core_clis::kind_as_read(&plan.cli.kind).trim() == "claude_code" { "Claude Code" } else { plan.cli.name.as_str() };
     let error = match status {
         "cancelled" => Some(if quit { crate::runs::STOPPED_BY_QUIT } else { "stopped" }.to_string()),
         "timed_out" => capped.as_deref().map(|c| limit_error(c, caps)),
         "failed" => Some(match &result {
-            Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("Claude Code: {}", cut(text.trim(), 300)),
-            Some(ChatEvent::Result { subtype, .. }) => format!("Claude Code ended with {subtype}"),
+            Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("{cli_name}: {}", cut(text.trim(), 300)),
+            Some(ChatEvent::Result { subtype, .. }) => format!("{cli_name} ended with {subtype}"),
             _ => {
                 let tail = stderr_tail(&log_path);
-                format!("Claude Code exited without an answer ({}){}", exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
+                format!("{cli_name} exited without an answer ({}){}", exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
             }
         }),
         _ => None,
@@ -2855,6 +2857,21 @@ struct Unwatched {
     acted: bool,
     /// HT-47: and one of them asked you something (ask_you)
     asked: bool,
+    /// HT-101: its CLI as its errors name it (`exec_label`)
+    cli: String,
+}
+
+/// HT-101: a turn's CLI as its errors name it: Claude Code as before; any other by the program it starts (an account you type:
+/// its command's first word), like `opencode`.
+fn exec_label(exec: &process::Exec) -> String {
+    if matches!(exec.kind, None | Some(gizai_agents::cli::Kind::ClaudeCode)) {
+        return "Claude Code".into();
+    }
+    let program = match &exec.typed {
+        Some(t) => t.command.split_whitespace().find(|w| !w.contains('=')).map(str::to_string).unwrap_or_default(),
+        None => exec.bin.display().to_string(),
+    };
+    Path::new(&program).file_stem().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Its CLI".into())
 }
 
 impl Unwatched {
@@ -2876,11 +2893,11 @@ impl Unwatched {
             "cancelled" => Some(if quit { crate::runs::STOPPED_BY_QUIT } else { "stopped" }.to_string()),
             "timed_out" => self.capped.as_deref().map(|c| limit_error(c, caps)),
             "failed" => Some(match &self.result {
-                Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("Claude Code: {}", cut(text.trim(), 300)),
-                Some(ChatEvent::Result { subtype, .. }) => format!("Claude Code ended with {subtype}"),
+                Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("{}: {}", self.cli, cut(text.trim(), 300)),
+                Some(ChatEvent::Result { subtype, .. }) => format!("{} ended with {subtype}", self.cli),
                 _ => {
                     let tail = stderr_tail(log_path);
-                    format!("Claude Code exited without an answer ({}){}", self.exit.trim_start_matches("exit:"),
+                    format!("{} exited without an answer ({}){}", self.cli, self.exit.trim_start_matches("exit:"),
                             if tail.is_empty() { String::new() } else { format!(": {tail}") })
                 }
             }),
@@ -2928,7 +2945,7 @@ async fn watch(st: &AppState, (exec, wire): (process::Exec, Box<dyn Wire>), cwd:
         handle.stop.stop();
     }
     (st.notify)(Note::RowsChanged("runs"));
-    let mut u = Unwatched::default();
+    let mut u = Unwatched { cli: exec_label(&exec), ..Unwatched::default() };
     let mut draft = String::new();
     // Per tool use: its message in the thread (when it shows in one) and the tool's name
     let mut uses: HashMap<String, (Option<String>, String)> = HashMap::new();
