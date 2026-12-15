@@ -275,6 +275,15 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             reviewBlock = await reviewBlockProbe();
             if (!reviewBlock.ok) errors.push(`review block: ${JSON.stringify(reviewBlock)}`);
           }
+          // HT-112: GIZAI_SELFTEST_MODE=batch on route board/project/<Shop> (prep_batch's data): a batch's cards together under
+          // its name and state, which follows two merges into the feature branch, with stills (GZ_SHOTS in scripts/smoke-cage.sh).
+          // Its probe is read only on this start, so a self-test without it (AppStart.test's) still runs the others.
+          let batch: Awaited<ReturnType<typeof import("./selftest").batchProbe>> | undefined;
+          if (i.start_route?.startsWith("board/") && i.selftest_mode === "batch") {
+            const { batchProbe } = await import("./selftest");
+            batch = await batchProbe();
+            if (!batch.ok) errors.push(`batch probe: ${JSON.stringify(batch)}`);
+          }
           // HT-62: GIZAI_SELFTEST_MODE=waiting-hide-a, then waiting-hide-b after a restart, on route chat (prep_chats' data)
           let waitingHide: Awaited<ReturnType<typeof waitingHideProbe>> | undefined;
           if (i.start_route === "chat" && (i.selftest_mode === "waiting-hide-a" || i.selftest_mode === "waiting-hide-b")) {
@@ -315,7 +324,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             paste = await pasteProbe();
             if (!paste.ok) errors.push(`paste probe: ${JSON.stringify(paste)}`);
           }
-          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, review_block: reviewBlock, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
+          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, review_block: reviewBlock, batch, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
           await exitApp(0);
         }
       })

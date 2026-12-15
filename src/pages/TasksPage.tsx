@@ -2,9 +2,10 @@
 // controls are in the top bar (Figma hersir-slim, frame 23 Board); the project select there picks the project shown.
 // HT-31: under the board and the list, the chat's text box (components/BoardAsk.tsx). HT-14: no New task; the toolbar's
 // first line, Ask the Chief for a card, opens the chat with the page's project named (lib/askChief.ts).
+// HT-112: the board shows each batch's cards together in a lane, under its name and state (lib/batches.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, Check, ChevronDown, Layers, ListFilter, Search, Settings, Trash2, X } from "lucide-react";
-import { getTeam, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask, moveTasks, archiveTasks, restoreTasks } from "../api";
+import { getTeam, listBatches, listProjects, listTasks, listTeams, listUsers, moveTask, restoreTask, archiveTask, moveTasks, archiveTasks, restoreTasks } from "../api";
 import { archivedText, movedText, skippedIds, skippedNote, toBottom } from "../lib/bulk";
 import { go, href } from "../router";
 import { useData } from "../lib/useData";
@@ -13,7 +14,7 @@ import { useLiveRuns } from "../lib/useLiveRuns";
 import { modKey } from "../lib/keys";
 import { useFold } from "../lib/useFold";
 import { ASK_CHIEF_FOR_CARD, askChiefForCard } from "../lib/askChief";
-import type { Team } from "../types";
+import type { Batch, Team } from "../types";
 import { filterCount, filterTasks, groupTasks, sortTasks, type Filter, type GroupBy, type SortBy } from "../lib/taskView";
 import type { Task } from "../types";
 import { Board } from "../components/Board";
@@ -25,6 +26,7 @@ import { BoardAsk } from "../components/BoardAsk";
 import { StatusBar } from "../components/chat/StatusBar";
 import { openSearch } from "../lib/palette";
 import { useCardRuns } from "../lib/useCardRuns";
+import { boardBatches } from "../lib/batches";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
 type Toast = { text: string; undo?: () => void };
@@ -157,6 +159,10 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
   const groups = useMemo(() => groupTasks(shown, group, states), [shown, group, states]);
   // GA-185: a Review card with screenshots has the sign on the board.
   const shots = useReviewShots(view === "board" ? teamTasks : null);
+  // HT-112: the batches (every project's: a card names its own), with their states; a QA card's pull request is found
+  // among all the cards, so a search doesn't change a batch's state. Unread, the board shows no batch.
+  const { data: batchList } = useData(() => listBatches(null).catch((): Batch[] => []), []);
+  const batches = useMemo(() => boardBatches(batchList, tasks), [batchList, tasks]);
 
   const onMove = useCallback(async (id: string, stateId: string, sortKey: string) => {
     const before = tasksRef.current;
@@ -331,7 +337,8 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
       ) : (
         <div className="board-wrap">
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard}
-            onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} runs={runs} now={now} />}
+            onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} runs={runs} now={now}
+            batches={batches} />}
         </div>
       )}
       {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}

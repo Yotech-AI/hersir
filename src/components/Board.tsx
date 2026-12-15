@@ -10,6 +10,10 @@
 // HT-42 (Figma hersir-slim, frame 23 Board): each column is a lane with a head in sentence case (its kind's dot, the name,
 // the count and Auto); a card has its id and the agent's two letters, the title, and one quiet line with what applies:
 // the cards it builds on ("after …"), its labels, its run (the CLI, the model and its minutes), its pull request.
+// HT-112: a batch (HT-111) shows in each lane where it has cards: those cards together under the batch's name and its state
+// ("2 of 3 merged into the feature branch", "With QA", …), in the batch's order (lib/batches.ts), with a rule on their left;
+// each of them (not its QA card, whose title names it) names the batch in its quiet line, before "after …". Cards in no
+// batch look as before.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   DndContext, MeasuringStrategy, PointerSensor, closestCenter, getFirstCollision, pointerWithin, useDroppable, useSensor, useSensors,
@@ -34,6 +38,7 @@ import { waitsLine, waitsTip } from "../lib/buildsOn";
 import { agentBadge, dotKind, isMustHave, pullRef, runWords, workDot, type CardRun } from "../lib/boardCard";
 import { takesAgents } from "../lib/columns";
 import { withBadge } from "../lib/runs";
+import { gatherBatches, laneRuns, STAGE_CATEGORY, type BoardBatch } from "../lib/batches";
 
 const CAP = 50;
 const RAIL_CATEGORIES = new Set(["backlog", "done", "cancelled"]);
@@ -46,7 +51,7 @@ type Selection = { col: string; ids: ReadonlySet<string>; last: string | null };
 /** A checkbox's change is done in its click (which has Shift); React wants an onChange too. */
 const noop = () => {};
 
-const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText }: {
+const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; working?: string;
   /** GA-306, cards in Deploy and Done: the checkbox, which ticks the card (with Shift, the cards since the last one ticked). */
   onPick?: (id: string, range: boolean) => void;
@@ -63,6 +68,8 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
   badge?: string | null; badgeTip?: string;
   /** HT-42, a running card: its CLI's letter and "Opus 5.5 · 10 min" (strings, so the card draws again only when they change). */
   runCli?: string | null; runText?: string;
+  /** HT-112: the name of the batch it is in, first in the quiet line. */
+  batch?: string;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   const after = waitsLine(task);
@@ -71,7 +78,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
   const cat = task.stateCategory;
   const merged = task.prState === "merged";
   // HT-42: one quiet line with what applies: the cards it builds on, its labels, its run, its pull request, By hand
-  const quiet = !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review");
+  const quiet = !!batch || !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review");
   return (
     <div ref={setNodeRef} className={"card" + (picked ? " picked" : "") + (isDragging ? " dragging" : "")} data-card={task.identifier}
       style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
@@ -102,6 +109,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
       <div className="title">{task.title}</div>
       {quiet && (
         <div className="quiet">
+          {batch && <span className="batch" title={`In the batch ${batch}`}>{batch}</span>}
           {after && <span className="waits" title={waitsFor}>{after}</span>}
           {task.labels.map((l) => <span key={l.id} className={"label-chip" + (isMustHave(l.name) ? " must" : "")}>{l.name}</span>)}
           {working && <span className="run" title={`${working} is working`}>{runCli && <span className="cli">{runCli}</span>}{runText || "working"}</span>}
@@ -118,8 +126,10 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
 
 /** A compact card (the Chat's Board tab): the id (with the chat icon when it is one of the chat's cards), the assignee's
  *  avatar, the title in 3 lines at most, and On hold when held. Dragged as a card on the Tasks page is. */
-const CompactCard = memo(function CompactCard({ task, onOpen, marked, working }: {
+const CompactCard = memo(function CompactCard({ task, onOpen, marked, working, batch }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; marked: boolean; working?: string;
+  /** HT-112: the name of its batch, under the title. */
+  batch?: string;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
@@ -135,6 +145,7 @@ const CompactCard = memo(function CompactCard({ task, onOpen, marked, working }:
         {task.assigneeName && <Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />}
       </div>
       <div className="title">{task.title}</div>
+      {batch && <div className="batch" title={`In the batch ${batch}`}>{batch}</div>}
       {task.hold && (task.withLead ? <span className="badge live" title={withBadge(task.withCoordinator).title}>{withBadge(task.withCoordinator).text}</span> : <span className="badge needs">On hold</span>)}
     </div>
   );
@@ -143,6 +154,16 @@ const CompactCard = memo(function CompactCard({ task, onOpen, marked, working }:
 /** HT-42: a column head's dot, by the column's kind (lib/boardCard.ts dotKind; the colours in components.css). */
 function ColDot({ category }: { category: string }) {
   return <span className={`col-dot ${dotKind(category)}`} aria-hidden />;
+}
+
+/** HT-112: the head of a batch's cards in a lane: its name, and its state in words after the dot of its stage. */
+function BatchHead({ batch }: { batch: BoardBatch }) {
+  return (
+    <div className="batch-head">
+      <span className="batch-name" title={batch.name}>{batch.name}</span>
+      <span className="batch-state"><ColDot category={STAGE_CATEGORY[batch.stage]} />{batch.state}</span>
+    </div>
+  );
 }
 
 /** GA-306: Move all (Deploy, to `target`) or Archive all (Done) in a column's head: it asks first, with the number of cards. */
@@ -168,7 +189,7 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
 }
 
 function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
-  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now }: {
+  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
   /** HT-42: the running cards' runs (task id → its CLI, model and start) and the time their minutes count to. */
   runs?: Map<string, CardRun>; now?: number;
@@ -181,6 +202,8 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
   onMoveMany?: (tasks: Task[], fromStateId: string, toStateId: string) => void; onArchiveMany?: (tasks: Task[]) => void;
   /** The column's ticked cards (null: none here), ticking one, and Clear selection. */
   picked: ReadonlySet<string> | null; onPick: (id: string, range: boolean) => void; onClear: () => void;
+  /** HT-112: a card's batch, undefined for none: its cards together under its head. */
+  batchOf: (id: string) => BoardBatch | undefined;
 }) {
   // Only a card in Done can be archived (not Deploy, not Cancelled).
   const archive = state.category === "done" ? onArchive : undefined;
@@ -199,6 +222,22 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
     );
   }
   const visible = ids.slice(0, shown);
+  const card = (id: string) => {
+    const t = byId.get(id);
+    if (!t) return null;
+    // a batch's name on its cards; its QA card's title ("Batch: <name>") says it already
+    const of = batchOf(id);
+    const batch = of && of.qaTaskId !== id ? of.name : undefined;
+    if (compact) return <CompactCard key={id} task={t} onOpen={onOpen} marked={!!marked?.has(t.identifier)} working={working.get(id)} batch={batch} />;
+    const waits = t.waitsFor?.length ? waitsTip(t.waitsFor, titleOf) : undefined;
+    const run = runs?.get(id);
+    // without a model of its own the run has its agent's
+    const words = run ? runWords({ ...run, model: run.model || members?.find((m) => m.actorId === run.agentId)?.model }, now ?? Date.now()) : null;
+    const badgeOf = agentBadge(t, members, run?.agentId ?? undefined);
+    const who = (run?.agentId && members?.find((m) => m.actorId === run.agentId)?.name) || working.get(id) || t.assigneeName || undefined;
+    return <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
+      onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch} />;
+  };
   // The note follows the column: your review, or who starts its cards (its agents when Auto, Run when Manual).
   const note = compact ? null : boardNote(state, members);
   const sel = bulk && picked ? picked : null;
@@ -225,18 +264,18 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
       </div>
       <SortableContext id={state.id} items={visible} strategy={verticalListSortingStrategy}>
         <div ref={setNodeRef} className="col-body">
-          {visible.map((id) => {
-            const t = byId.get(id);
-            const waits = t?.waitsFor?.length ? waitsTip(t.waitsFor, titleOf) : undefined;
-            if (t && compact) return <CompactCard key={id} task={t} onOpen={onOpen} marked={!!marked?.has(t.identifier)} working={working.get(id)} />;
-            if (!t) return null;
-            const run = runs?.get(id);
-            // without a model of its own the run has its agent's
-            const words = run ? runWords({ ...run, model: run.model || members?.find((m) => m.actorId === run.agentId)?.model }, now ?? Date.now()) : null;
-            const badgeOf = agentBadge(t, members, run?.agentId ?? undefined);
-            const who = (run?.agentId && members?.find((m) => m.actorId === run.agentId)?.name) || working.get(id) || t.assigneeName || undefined;
-            return <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
-              onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} />;
+          {laneRuns(visible, batchOf).map((r, i, all) => {
+            const cards = r.ids.map(card);
+            if (!r.batch) return cards;
+            // HT-112: a batch's cards together, under its name and state. Its key is the batch's (with how many of its groups
+            // came before in this lane, should a card dragged in between split it for a moment).
+            const before = all.slice(0, i).filter((x) => x.batch?.id === r.batch!.id).length;
+            return (
+              <div key={`batch:${r.batch.id}:${before}`} className="batch-group" role="group" data-batch={r.batch.name}
+                aria-label={`Batch ${r.batch.name}: ${r.batch.state}`}>
+                <BatchHead batch={r.batch} />{cards}
+              </div>
+            );
           })}
           {ids.length > shown && (
             <button className="show-more" onClick={() => setShown((s) => s + CAP)}>Show {Math.min(CAP, ids.length - shown)} more of {ids.length - shown}</button>
@@ -249,8 +288,11 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
 }
 
 export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
-  readOnly, runs, now }: {
+  readOnly, runs, now, batches }: {
   tasks: Task[]; states: WorkflowState[];
+  /** HT-112: the batches, by id (lib/batches.ts boardBatches; the same map until they change): in each lane a batch's cards
+   *  sit together under its name and state. None: the board as before. */
+  batches?: ReadonlyMap<string, BoardBatch>;
   /** HT-42: task id → its live run's CLI, model, start and agent: a running card's quiet line and badge. */
   runs?: Map<string, CardRun>;
   /** The time a run's minutes count to (ticks on the page), else now at each draw. */
@@ -279,22 +321,31 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
   onArchiveMany?: (tasks: Task[]) => void;
 }) {
   const stateIds = states.map((s) => s.id);
-  const [cols, setCols] = useState<Cols>(() => groupByColumn(tasks, stateIds));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
+  // HT-112: a card's batch, and the lanes with each batch's cards together in its order (a drop's key still comes from the
+  // cards next to it: lib/sortKey keyForDrop)
+  const batchOf = (id: string) => { const b = byIdRef.current.get(id)?.batchId; return b ? batches?.get(b) : undefined; };
+  const place = (list: Task[], ids: string[]): Cols => {
+    const cols = groupByColumn(list, ids);
+    if (!batches?.size) return cols;
+    const of = new Map(list.map((t) => [t.id, t.batchId ? batches.get(t.batchId) : undefined]));
+    return gatherBatches(cols, (id) => of.get(id));
+  };
+  const [cols, setCols] = useState<Cols>(() => place(tasks, stateIds));
   const colsRef = useRef(cols);
   colsRef.current = cols;
   const dragging = useRef<{ id: string; from: string; index: number } | null>(null);
   const [openRails, setOpenRails] = useState<Set<string>>(new Set());
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const byIdRef = useRef(byId);
-  byIdRef.current = byId;
   const titles = new Map(tasks.map((t) => [t.identifier, t.title]));
   const titleOf = (identifier: string) => titles.get(identifier);
 
   // Follow the data unless a card is in the air.
   const stateKey = stateIds.join(",");
   useEffect(() => {
-    if (!dragging.current) setCols(groupByColumn(tasks, stateKey.split(",")));
-  }, [tasks, stateKey]);
+    if (!dragging.current) setCols(place(tasks, stateKey.split(",")));
+  }, [tasks, stateKey, batches]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pointer = useSensor(PointerSensor, { activationConstraint: { distance: 5 } });
   const sensors = useSensors(readOnly ? null : pointer);
@@ -353,7 +404,7 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
         if (ni >= 0 && oi !== ni) next = { ...next, [to]: arrayMove(next[to], oi, ni) };
       }
     }
-    if (!to) { setCols(groupByColumn(tasks, stateIds)); return; }
+    if (!to) { setCols(place(tasks, stateIds)); return; }
     setCols(next);
     const index = next[to].indexOf(id);
     if (to === start.from && index === start.index) return;
@@ -411,14 +462,14 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
         const from = findCol(String(active.id)) ?? "";
         dragging.current = { id: String(active.id), from, index: colsRef.current[from]?.indexOf(String(active.id)) ?? -1 };
       }}
-      onDragCancel={() => { dragging.current = null; setCols(groupByColumn(tasks, stateIds)); }}
+      onDragCancel={() => { dragging.current = null; setCols(place(tasks, stateIds)); }}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}>
       <div className={compact ? "board compact" : "board"}>
         {states.map((s) => (
           <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
-            picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} />
+            picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} batchOf={batchOf} />
         ))}
       </div>
     </DndContext>

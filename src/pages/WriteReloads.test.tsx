@@ -10,6 +10,8 @@
 // HT-67: the sidebar has no Memory section any more, so it reads no memory notes: a doc's write reads nothing on the board.
 // HT-91: the foot's Memory row says how many characters the Chief's notes use (memory_size), so a write to the docs, the
 // runs or the chat messages (where the Chief's notes change, lib/tables.ts) reads that once; a card's write doesn't.
+// HT-112: the board shows each batch's cards under its state ("2 of 3 merged into the feature branch"), which follows the
+// cards' merges, so a card's write reads list_batches once too.
 //
 // The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
@@ -18,7 +20,7 @@
 // and lib/useData.ts are the real ones. A frame (requestAnimationFrame) runs when the test says so.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Member, Task, Team, WorkflowState } from "../types";
+import type { Batch, BatchCard, Member, Task, Team, WorkflowState } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM uses (from components/StreamParses.test.tsx) ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -174,12 +176,15 @@ const task = (n: number, stateId: string, over: Partial<Task> = {}): Task => ({
   screenshots: null, ...over,
 });
 let tasks: Task[] = [];
+// HT-112: the batches the board shows (none unless a test sets them)
+let batches: Batch[] = [];
 function answer() {
   h.answers = {
     app_info: () => ({ version: "0", data_dir: "/tmp", selftest: false, you_id: YOU }),
     get_team: () => TEAM,
     list_teams: () => [{ id: TEAM.id, name: TEAM.name }],
     list_tasks: () => tasks.map((t) => ({ ...t })),
+    list_batches: () => batches.map((b) => ({ ...b, cards: b.cards.map((c) => ({ ...c })) })),
     list_projects: () => [{ id: "p1", number: "1", key: "GA", name: "Gizai", status: "active", defaultBranch: "main", openTasks: 3, doneTasks: 1,
       updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
       screenshots: { on: false, sizes: [], bothThemes: false, fullPage: false }, previewCommand: null, previewStartSecs: 120 }],
@@ -247,6 +252,7 @@ beforeEach(() => {
   doc.hidden = false;
   tasks = [task(1, "todo"), task(2, "doing", { assigneeId: YOU, assigneeName: "You", assigneeKind: "human" }), task(3, "done"),
     task(4, "todo", { hold: "decision", holdReason: "Which colour?" })];
+  batches = [];
   answer();
   frames = new Map();
 });
@@ -265,7 +271,8 @@ describe("one write to the cards (rows-changed \"tasks\", as move_task and updat
     // the backend moved and renamed card 1, then sent its notice
     tasks = tasks.map((t) => (t.id === "t1" ? { ...t, title: "Card 1 renamed", stateId: "doing", stateName: "In Progress", stateCategory: "started" } : t));
     const cmds = await callsAfterWrite("tasks");
-    expect(sorted(cmds)).toEqual(["list_tasks", "status_bar"]);
+    // HT-112: and the batches, whose state follows each card's merge
+    expect(sorted(cmds)).toEqual(["list_batches", "list_tasks", "status_bar"]);
     expect(shown()).toContain("Card 1 renamed");
   });
 
@@ -276,7 +283,26 @@ describe("one write to the cards (rows-changed \"tasks\", as move_task and updat
     await act(async () => { rowsChanged("tasks"); rowsChanged("tasks"); });
     await act(async () => { runFrame(); });
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "status_bar"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_batches", "list_tasks", "status_bar"]);
+  });
+
+  // HT-112 QA: a batch's cards merge into its feature branch through card writes ("tasks"), so its state on the board
+  // follows them without a reload of the page
+  it("a batch's state on the board follows a card's merge into the feature branch (HT-112)", async () => {
+    const bc = (t: Task, pos: number, merged: boolean): BatchCard => ({ id: t.id, identifier: t.identifier, title: t.title, column: t.stateName,
+      category: t.stateCategory, pos, merged });
+    tasks = tasks.map((t) => (["t1", "t2", "t4"].includes(t.id) ? { ...t, batchId: "b1" } : t));
+    const [t1, t2, , t4] = tasks;
+    batches = [{ id: "b1", projectId: "p1", name: "team-templates", branch: "hersir/batch-team-templates", createdAt: 1,
+      cards: [bc(t1!, 1, false), bc(t2!, 2, true), bc(t4!, 3, false)] }];
+    await mount(<Board />);
+    expect(shown()).toContain("team-templates");
+    expect(shown()).toContain("1 of 3 merged into the feature branch");
+    batches = [{ ...batches[0]!, cards: [bc(t1!, 1, true), bc(t2!, 2, true), bc(t4!, 3, false)] }];
+    const cmds = await callsAfterWrite("tasks");
+    expect(cmds.filter((c) => c === "list_batches")).toHaveLength(1);
+    expect(shown()).toContain("2 of 3 merged into the feature branch");
+    expect(shown()).not.toContain("1 of 3 merged");
   });
 });
 
@@ -332,6 +358,6 @@ describe("a window out of sight", () => {
     expect(cmds).toContain("list_tasks");
     await settle();
     // HT-67: no memory_notes, the sidebar reads none any more. HT-91: the run's write reads the foot's Memory count
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_tasks", "memory_size", "status_bar"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_batches", "list_tasks", "memory_size", "status_bar"]);
   });
 });

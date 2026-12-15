@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -8209,6 +8209,117 @@ export async function reviewBlockProbe() {
   const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.title !== light.title;
 
   const checks = { head: headOk, rows: rowsOk, merge: mergeOk, pill: pillOk, themes: themesOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-112, against prep_batch's data (route board/project/<Shop>, MODE=batch): the batch Checkout of SHOP-1, SHOP-2 and
+ *  SHOP-3 on Shop's board, SHOP-1 merged into the feature branch. (1) In Review the batch's cards sit together under its name,
+ *  in its order, at the place of its first card there: SHOP-5, then the group of SHOP-1, SHOP-2 and SHOP-3, then SHOP-4 (the
+ *  board's order is SHOP-5, SHOP-3, SHOP-4, SHOP-1, SHOP-2). The group is labelled "Batch Checkout: 1 of 3 merged into the
+ *  feature branch"; its head is the name and the state in words after a dot in In progress's colour. (2) Each of the three
+ *  names the batch first in its quiet line; SHOP-4 and SHOP-5, in no batch, have no such mark. (3) In dark and in light the
+ *  head follows the theme; a still of each goes to GZ_SHOTS (batch-dark.png, batch-light.png). (4) The check of SHOP-2's
+ *  pull request (check_pull_request; prep_batch's fake gh says it is merged into the feature branch) makes the state "2 of 3
+ *  merged into the feature branch" while the page stays; (5) SHOP-3's makes Hersir's QA card "Batch: Checkout" in Testing,
+ *  under the batch's name there without the mark, and the state "With QA" in both lanes with Testing's dot; a still of it
+ *  (batch-qa-dark.png). (6) No text on the page or in the board's tooltips says Inbox, New task or New chat. */
+export async function batchProbe() {
+  const out: Record<string, unknown> = {};
+  const NAME = "Checkout";
+  const lane = (col: string) => q(`.board [data-col="${col}"] .col-body`);
+  const group = (col: string) => lane(col)?.querySelector<HTMLElement>(`.batch-group[data-batch="${NAME}"]`) ?? null;
+  const idsIn = (root: Element | null | undefined) => [...(root?.querySelectorAll(".card") ?? [])].map((c) => c.getAttribute("data-card"));
+  // a lane's rows: a batch's group as "Checkout: SHOP-1 SHOP-2 SHOP-3", a card in no batch as its identifier
+  const rows = (col: string) => [...(lane(col)?.children ?? [])].flatMap((el) => el.classList.contains("batch-group")
+    ? [`${el.getAttribute("data-batch")}: ${idsIn(el).join(" ")}`] : el.classList.contains("card") ? [el.getAttribute("data-card")] : []);
+  const dotColour = (el: Element | null | undefined) => (el ? getComputedStyle(el).backgroundColor : null);
+  const colDot = (col: string) => dotColour(q(`.board [data-col="${col}"] .col-head .col-dot`));
+  const head = (col: string) => {
+    const g = group(col);
+    return { label: g?.getAttribute("aria-label") ?? null, role: g?.getAttribute("role") ?? null, name: textOf(g?.querySelector(".batch-head .batch-name")),
+      state: textOf(g?.querySelector(".batch-head .batch-state")), dot: dotColour(g?.querySelector(".batch-head .batch-state .col-dot")) };
+  };
+  const card = (id: string) => q(`.board .card[data-card="${id}"]`);
+  // the batch's name, when it is the first thing in the card's quiet line
+  const mark = (id: string) => { const first = card(id)?.querySelector(".quiet > :first-child"); return first?.classList.contains("batch") ? textOf(first) : null; };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const REVIEW = ["SHOP-5", `${NAME}: SHOP-1 SHOP-2 SHOP-3`, "SHOP-4"];
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".board")).slice(0, 600) });
+  if (!(await waitFor(() => (idsIn(group("Review")).length === 3 ? true : null), 15000))) {
+    out.review = rows("Review");
+    return fail("Review shows no group of the batch's 3 cards");
+  }
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+
+  // 1. the group in Review: in the batch's order, at its first card's place, under its name and state
+  const first = head("Review");
+  out.review = { rows: rows("Review"), head: first, in_progress_dot: colDot("In progress") };
+  const groupOk = same(rows("Review"), REVIEW) && first.role === "group" && first.label === `Batch ${NAME}: 1 of 3 merged into the feature branch`
+    && first.name === NAME && first.state === "1 of 3 merged into the feature branch" && !!first.dot && first.dot === colDot("In progress");
+
+  // 2. the batch's name on its cards, not on the others
+  const marks = Object.fromEntries(["SHOP-1", "SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5"].map((id) => [id, mark(id)]));
+  const tip = card("SHOP-1")?.querySelector(".quiet .batch")?.getAttribute("title") ?? null;
+  out.marks = { marks, tip };
+  const marksOk = same(marks, { "SHOP-1": NAME, "SHOP-2": NAME, "SHOP-3": NAME, "SHOP-4": null, "SHOP-5": null }) && tip === `In the batch ${NAME}`
+    && !card("SHOP-4")?.querySelector(".batch") && !card("SHOP-5")?.querySelector(".batch");
+
+  // 3. dark and light: the head follows the theme; a still of each
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light", name: string) => {
+    setAppearance({ theme }, false);
+    group("Review")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    await nextFrame(); await nextFrame(); await sleep(400);
+    const g = group("Review"), col = lane("Review")?.closest(".col");
+    const seen = { theme: document.documentElement.dataset.theme ?? null, name: g ? getComputedStyle(g.querySelector(".batch-name")!).color : null,
+      state: g ? getComputedStyle(g.querySelector(".batch-state")!).color : null, lane: col ? getComputedStyle(col).backgroundColor : null };
+    try { await tourStill(`${name}-${theme}`); stills[`${name}-${theme}`] = "taken"; } catch (e) { stills[`${name}-${theme}`] = String(e); }
+    return seen;
+  };
+  const dark = await still("dark", "batch");
+  const light = await still("light", "batch");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+  out.themes = { dark, light };
+  const themesOk = dark.theme === "dark" && light.theme === "light" && !!dark.name && dark.name !== light.name && !!dark.lane && dark.lane !== light.lane;
+
+  // 4. SHOP-2 merged into the feature branch: 2 of 3, on the page as it is
+  const tasks = await listTasks();
+  const idOf = (ident: string) => tasks.find((t) => t.identifier === ident)?.id ?? "";
+  const check = async (ident: string) => { try { await checkPullRequest(idOf(ident)); return "checked"; } catch (e) { return String(e); } };
+  const two = await check("SHOP-2");
+  const twoSeen = await waitFor(() => (head("Review").state === "2 of 3 merged into the feature branch" ? head("Review") : null), 8000);
+  out.merge_two = { check: two, head: twoSeen ?? head("Review"), rows: rows("Review") };
+  const twoOk = !!twoSeen && twoSeen.label === `Batch ${NAME}: 2 of 3 merged into the feature branch` && twoSeen.dot === colDot("In progress")
+    && same(rows("Review"), REVIEW);
+
+  // 5. SHOP-3 merged too: Hersir's QA card in Testing, under the batch's name without the mark, and With QA in both lanes
+  const three = await check("SHOP-3");
+  const qaSeen = await waitFor(() => (idsIn(group("Testing")).length === 1 && head("Review").state === "With QA" && head("Testing").state === "With QA" ? true : null), 8000);
+  const qaId = idsIn(group("Testing"))[0] ?? "";
+  const qa = { id: qaId, title: textOf(card(qaId)?.querySelector(".title")), mark: !!card(qaId)?.querySelector(".batch") };
+  const testing = head("Testing"), review = head("Review");
+  out.merge_three = { check: three, qa, testing, review, testing_rows: rows("Testing"), review_rows: rows("Review"), testing_dot: colDot("Testing") };
+  const qaOk = !!qaSeen && qa.title === `Batch: ${NAME}` && !qa.mark && testing.label === `Batch ${NAME}: With QA` && testing.name === NAME
+    && review.label === `Batch ${NAME}: With QA` && !!review.dot && review.dot === colDot("Testing") && testing.dot === colDot("Testing")
+    && same(rows("Review"), REVIEW);
+  if (qaSeen) {
+    const withQa = await still("dark", "batch-qa");
+    out.themes = { dark, light, with_qa: withQa, stills };
+  } else {
+    out.themes = { dark, light, stills };
+  }
+
+  // 6. no Inbox, New task or New chat on the page or in the board's tooltips and labels
+  const said = [q<HTMLElement>(".main")?.innerText ?? "", ...[...document.querySelectorAll(".board [title], .board [aria-label]")]
+    .flatMap((e) => [e.getAttribute("title") ?? "", e.getAttribute("aria-label") ?? ""])].join("\n");
+  const words = ["Inbox", "New task", "New chat"].filter((w) => said.includes(w));
+  out.words = words;
+  const wordsOk = words.length === 0;
+
+  const checks = { group: groupOk, marks: marksOk, themes: themesOk, merge_two: twoOk, with_qa: qaOk, words: wordsOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }
