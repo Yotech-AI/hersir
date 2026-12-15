@@ -20,8 +20,7 @@
 //! pull request run (`Context::ci`, from the app's pull request check); when they end, the check notes it on the card
 //! (`pulls::note_checks`), so its finding is new once, and says how they ended. A merge that had to wait no longer offers the card
 //! again. A project with open findings whose Coordinator had no check for `SAFETY_CHECK_MS` gets one quiet check (`safety_due`),
-//! once per quiet spell,
-//! and a check's message lists the pull request events since the last one (`pull_events`).
+//! once per quiet spell, and a check's message lists the pull request events since the last one (`pull_events`).
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
