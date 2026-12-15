@@ -159,6 +159,9 @@ struct CiSeen {
     /// When the PR check looked.
     at: Instant,
     stand: Stand,
+    /// How they ended as the card's activity last said it (or the first look saw it), on which commit: an end is noted once.
+    /// None again while they run (a re-run ends anew), and after a merge that had to wait (`merge_waited`).
+    noted: Option<(String, CiEnd)>,
 }
 
 /// HT-110: how a pull request's checks stand.
@@ -588,7 +591,7 @@ pub async fn check(st: &AppState, task_id: &str) -> Result<Option<PullInfo>, Str
     let (st2, c) = (st.clone(), card.clone());
     let checked = tokio::task::spawn_blocking(move || {
         let prs = via.pulls_for_branch(&c)?;
-        check_blocking(&st2, &via, &c, &prs)
+        check_blocking(&st2, &via, &c, &prs, Instant::now())
     }).await.map_err(|e| e.to_string())??;
     forget_error(st, task_id);
     if checked.changed {
@@ -678,7 +681,7 @@ pub async fn check_all_at(st: &AppState, now: Instant) -> Vec<Checked> {
         if !due(st.pulls.asked.lock().unwrap().get(&key), &refs, &followed, now) {
             // HT-110: a CI run ending moves no ref: the checks that still run get their look all the same
             if let Via::GitHub(gh) = &via {
-                follow_running(st, gh, &cards).await;
+                follow_running(st, gh, &cards, now).await;
             }
             continue;
         }
@@ -714,7 +717,7 @@ pub async fn check_all_at(st: &AppState, now: Instant) -> Vec<Checked> {
             let (st2, c, via) = (st.clone(), card.clone(), via.clone());
             let checked = tokio::task::spawn_blocking(move || {
                 let prs = if own_call { via.pulls_for_branch(&c)? } else { prs };
-                check_blocking(&st2, &via, &c, &prs)
+                check_blocking(&st2, &via, &c, &prs, now)
             }).await.map_err(|e| e.to_string()).and_then(|c| c);
             match checked {
                 Ok(checked) => {
@@ -786,7 +789,7 @@ fn due(last: Option<&Asked>, refs: &Result<Vec<(String, String)>, String>, follo
 /// branch's latest commit (so a card reopened after an earlier merge stays where it is). Whether it has that commit is
 /// asked once (`Via::has_tip`), for the move, the card's Changes and the clean-up. HT-86: otherwise its hold follows
 /// whether that pull request conflicts with its base (`conflict_hold`).
-fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) -> Result<Checked, String> {
+fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest], now: Instant) -> Result<Checked, String> {
     let repo = Path::new(&card.repo_path);
     let followed = card.pr_url.as_deref().and_then(|u| prs.iter().find(|p| p.url == u));
     let mut out = Checked { task_id: card.task_id.clone(), pull: known(card), moved_to: None, changed: false };
@@ -824,7 +827,7 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
     // HT-110: how the checks on the open pull request of a card in Review stand
     match via {
         Via::GitHub(gh) if card.category == "review" && pr.state == "OPEN" => {
-            if follow_ci(st, gh, card, pr.number, &pr.url) {
+            if follow_ci(st, gh, card, pr.number, &pr.url, now) {
                 out.changed = true;
             }
         }
@@ -836,12 +839,13 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
     Ok(out)
 }
 
-/// HT-110: looks at how the checks on `card`'s open pull request `url` (number `number`) stand now (one `gh pr view`,
-/// `github::pull_details`) and keeps it (`PullChecks::ci`). When they ended since the last look (they ran, or hadn't settled; or
-/// they ended otherwise than then, after a re-run), the card's activity says how (`pulls::note_checks`), which makes its findings
-/// new once. Its first look after Hersir started notes nothing: it doesn't know what came before. Returns whether the card
-/// changed. Blocking; what fails goes to the log, once, and keeps what the last look saw.
-fn follow_ci(st: &AppState, gh: &Path, card: &PrCard, number: u64, url: &str) -> bool {
+/// HT-110: looks at how the checks on `card`'s open pull request `url` (number `number`) stand at `now` (one `gh pr view`,
+/// `github::pull_details`) and keeps it (`PullChecks::ci`). When they have ended in a way the card's activity hasn't said yet
+/// (`CiSeen::noted`: after they ran, or after a merge that had to wait), it says how (`pulls::note_checks`), which makes the
+/// card's findings new once. GitHub working out again whether the pull request can merge (after main moved) says nothing new.
+/// Its first look after Hersir started notes nothing: it doesn't know what came before. Returns whether the card changed.
+/// Blocking; what fails goes to the log, once, and keeps what the last look saw.
+fn follow_ci(st: &AppState, gh: &Path, card: &PrCard, number: u64, url: &str, now: Instant) -> bool {
     let key = format!("ci {url}");
     let d = match github::pull_details(gh, Path::new(&card.repo_path), &card.repo, number) {
         Ok(d) => {
@@ -857,26 +861,47 @@ fn follow_ci(st: &AppState, gh: &Path, card: &PrCard, number: u64, url: &str) ->
         st.pulls.ci.lock().unwrap().remove(&card.task_id);
         return false;
     }
-    let now = Instant::now();
-    let prev = st.pulls.ci.lock().unwrap().get(&card.task_id).filter(|p| p.url == url).map(|p| p.stand.clone());
-    let stand = stand_of(&d, prev.as_ref(), now);
-    let ended_now = match (&prev, &stand) {
-        (Some(Stand::Ended { head, end }), Stand::Ended { head: h, end: e }) => head != h || end != e,
-        (Some(_), Stand::Ended { .. }) => true,
-        _ => false,
-    };
+    let prev = st.pulls.ci.lock().unwrap().get(&card.task_id).filter(|p| p.url == url).cloned();
+    let stand = stand_of(&d, prev.as_ref().map(|p| &p.stand), now);
+    // while they run, the end to come is new
+    let mut noted = prev.as_ref().and_then(|p| p.noted.clone()).filter(|_| stand != Stand::Running);
     let mut changed = false;
-    if ended_now && let Stand::Ended { end, .. } = &stand {
-        match pulls::note_checks(&st.db, &card.task_id, url, number, end) {
-            Ok(()) => {
-                changed = true;
-                (st.notify)(Note::RowsChanged("tasks"));
+    if let Stand::Ended { head, end } = &stand {
+        let ended = (head.clone(), end.clone());
+        if prev.is_some() && noted.as_ref() != Some(&ended) {
+            match pulls::note_checks(&st.db, &card.task_id, url, number, end) {
+                Ok(()) => {
+                    changed = true;
+                    (st.notify)(Note::RowsChanged("tasks"));
+                }
+                Err(e) => eprintln!("hersir: noting on {} how the checks on its pull request ended failed: {e}", card.identifier),
             }
-            Err(e) => eprintln!("hersir: noting on {} how the checks on its pull request ended failed: {e}", card.identifier),
+        }
+        noted = Some(ended);
+    }
+    st.pulls.ci.lock().unwrap().insert(card.task_id.clone(), CiSeen { url: url.to_string(), number, at: now, stand, noted });
+    changed
+}
+
+/// HT-110: merge_pull_request had to wait on the card `task_id`'s pull request `url` (number `number`): its checks still run or
+/// haven't started, or GitHub is still working out whether it can merge. Nothing offers the card again at the next board check:
+/// it waits (`Stand::Settling`, at most `SETTLE_AT_MOST`) until the PR check sees its checks ended, and then the card's activity
+/// says how once more (`follow_ci`), which offers it to its Coordinator once.
+pub(crate) fn merge_waited(st: &AppState, task_id: &str, url: &str, number: u64) {
+    let now = Instant::now();
+    let mut ci = st.pulls.ci.lock().unwrap();
+    match ci.get_mut(task_id).filter(|s| s.url == url) {
+        Some(s) => {
+            s.noted = None;
+            if matches!(s.stand, Stand::Ended { .. }) {
+                s.stand = Stand::Settling(now);
+                s.at = now;
+            }
+        }
+        None => {
+            ci.insert(task_id.to_string(), CiSeen { url: url.to_string(), number, at: now, stand: Stand::Settling(now), noted: None });
         }
     }
-    st.pulls.ci.lock().unwrap().insert(card.task_id.clone(), CiSeen { url: url.to_string(), number, at: now, stand });
-    changed
 }
 
 /// HT-110: how the checks on pull request `d` stand at `now`, after `prev` (the last look's): still running; settling (no check
@@ -918,7 +943,11 @@ fn ci_end(d: &PullDetails) -> CiEnd {
 /// task id, whether they still run (or settle, for `SETTLE_AT_MOST`) and how they ended. A look older than `CI_FRESH_FOR` is left
 /// out, so its card is offered as before.
 pub fn ci_states(st: &AppState) -> HashMap<String, Ci> {
-    let now = Instant::now();
+    ci_states_at(st, Instant::now())
+}
+
+/// HT-110: `ci_states` as at `now` (a test's moment ten minutes on).
+pub fn ci_states_at(st: &AppState, now: Instant) -> HashMap<String, Ci> {
     st.pulls.ci.lock().unwrap().iter()
         .filter(|(_, s)| now.saturating_duration_since(s.at) < CI_FRESH_FOR)
         .map(|(id, s)| {
@@ -934,7 +963,7 @@ pub fn ci_states(st: &AppState) -> HashMap<String, Ci> {
 
 /// HT-110: in a round that doesn't ask GitHub about the repository of `cards` (nothing moved there), the cards among them whose
 /// pull request's checks still run or settle get their look all the same (`follow_ci`): a CI run ending moves no ref.
-async fn follow_running(st: &AppState, gh: &Path, cards: &[PrCard]) {
+async fn follow_running(st: &AppState, gh: &Path, cards: &[PrCard], now: Instant) {
     for card in cards {
         let running = st.pulls.ci.lock().unwrap().get(&card.task_id)
             .filter(|s| card.category == "review" && card.pr_url.as_deref() == Some(s.url.as_str()))
@@ -943,7 +972,7 @@ async fn follow_running(st: &AppState, gh: &Path, cards: &[PrCard]) {
         let Some((url, number)) = running else { continue };
         let Some(_busy) = Busy::take(st, &card.task_id) else { continue };
         let (st2, gh, c) = (st.clone(), gh.to_path_buf(), card.clone());
-        let _ = tokio::task::spawn_blocking(move || follow_ci(&st2, &gh, &c, number, &url)).await;
+        let _ = tokio::task::spawn_blocking(move || follow_ci(&st2, &gh, &c, number, &url, now)).await;
     }
 }
 

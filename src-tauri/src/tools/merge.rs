@@ -17,9 +17,9 @@
 //! HT-86: a conflict's hold is the Coordinator's: it sends the card back to QA without asking you. The PR check puts the same
 //! hold on a card in Review whose pull request conflicts, and takes it off once the pull request can merge (`pulls`).
 //!
-//! HT-110: a merge that has to wait (checks still running, GitHub still working it out) changes nothing, also in a board check:
-//! the board check no longer offers the card again a minute later. The PR check follows the pull request's checks, and the card
-//! is offered again, once, when they have ended (`pulls::follow_ci`).
+//! HT-110: a merge that has to wait (checks still running, GitHub still working it out) changes nothing on the card, also in a
+//! board check: the board check no longer offers the card again a minute later. The PR check follows the pull request's checks
+//! (`pulls::merge_waited`), and the card is offered again, once, when they have ended (`pulls::follow_ci`).
 use std::path::{Path, PathBuf};
 
 use gizai_agents::github::{self, CheckState, PullDetails};
@@ -96,6 +96,10 @@ async fn merge(cx: &Cx<'_>, t: Task, by_you: bool) -> Result<Value, String> {
         Err(r) => return Err(refuse(cx, &ready, r, by_you)),
     };
     if let Err(r) = pull_rules(&ready, &pr, &you) {
+        // HT-110: a wait isn't offered again at the next board check: once the PR check sees its checks ended, it is, once
+        if r.wait {
+            crate::pulls::merge_waited(cx.st, &ready.task.id, &pr.url, pr.number);
+        }
         return Err(refuse(cx, &ready, r, by_you));
     }
     // The merge: a merge commit, and only while the pull request's latest commit is the one QA passed.
@@ -254,7 +258,7 @@ fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     if by_you {
         return format!("{id} isn't merged: {}. Nothing changed.", why.why);
     }
-    // HT-110: nothing to do meanwhile: Hersir wakes the Coordinator again once the checks have ended
+    // HT-110: nothing to do meanwhile: the PR check offers it to the Coordinator again once the checks have ended
     let again = if cx.check.is_some() && why.wait { " Hersir offers it to you again once its checks have ended." } else { "" };
     format!("{id} isn't merged: {}. Nothing changed: don't work around this (no other tool merges or moves it); say what waits and why.{again}",
             why.why)
