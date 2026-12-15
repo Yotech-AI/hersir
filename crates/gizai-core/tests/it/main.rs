@@ -51,6 +51,7 @@ mod ht59_coordinators_pill_test;
 mod ht64_board_watch_core_test;
 mod ht65_chief_pill_test;
 mod ht72_heartbeat_core_test;
+mod ht81_asks_core_test;
 mod ht83_review_waits_core_test;
 mod housekeeping_test;
 mod indexes_test;

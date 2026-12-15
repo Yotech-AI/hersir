@@ -983,23 +983,23 @@ pub(crate) async fn continue_run(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
 /// HT-7: asks the user something in the main chat, where it waits for them (`crate::chat::ask`): a question or an approval
 /// about one or more cards, with up to three ready answers (also when called by its other name, start_chat).
 /// HT-18: it marks no chat, also after a tool from outside Hersir in this answer (GA-319's mark went): a tool from outside
-/// Hersir counts per answer, and the user's answer to it starts a new one.
+/// Hersir counts per answer, and the user's answer to it starts a new one. HT-81: it may be about no card (`tasks` left out or
+/// empty), and then takes no other's place; `recommended` marks one of the ready answers (1 for the first), and one that names
+/// none of them is refused, with nothing asked (`gizai_core::chat::add_item`).
 pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let title = a.req("title")?;
     let kind = a.req("kind")?.to_lowercase();
     let body_md = a.req("body_md")?;
-    let refs = a.list("tasks").unwrap_or_default();
-    if refs.is_empty() {
-        return Err("name the cards it is about (tasks), like [\"GA-12\"]".into());
-    }
+    let recommended = a.int("recommended")?;
     let mut task_ids = vec![];
-    for r in &refs {
+    for r in &a.list("tasks").unwrap_or_default() {
         let t = resolve::task(cx, r)?;
         if !task_ids.contains(&t.id) {
             task_ids.push(t.id);
         }
     }
-    let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string) };
+    let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string),
+                                          recommended };
     // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on). HT-47: so does
     // its board check, which runs in that thread (its token names no chat, the check's run does)
     let check_thread = match cx.check {
@@ -1016,12 +1016,25 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let mut to = link("chat", &item.thread_id, &item.ask.title);
     to["item"] = json!(item.id);
     let mut v = json!({"ok": true, "done": "asked in the chat, where it waits for the user", "link": to,
-              "item": {"id": item.id, "title": item.ask.title, "kind": item.ask.kind, "tasks": item.ask.tasks, "answers": item.ask.answers}});
+              "item": {"id": item.id, "title": item.ask.title, "kind": item.ask.kind, "tasks": item.ask.tasks, "answers": item.ask.answers,
+                       "recommended": item.ask.recommended}});
     if !asked.replaced.is_empty() {
         let before: Vec<Value> = asked.replaced.iter().map(|i| json!({"title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks})).collect();
         v["took_the_place_of"] = json!(before);
     }
     Ok(v)
+}
+
+/// HT-81: close_ask: the one who asked (`cx.actor`, the Chief or a Coordinator) closes an ask of its own that still waits for
+/// the user and no longer matters, with why (`crate::chat::close_ask`): the chat shows it closed, with the reason. Another's
+/// ask, or one that no longer waits, is refused with why, and nothing changes. Its link is ask_you's.
+pub(crate) fn close_ask(cx: &Cx, a: &Args) -> Result<Value, String> {
+    let id = a.req("item")?;
+    let reason = a.req("reason")?;
+    let item = crate::chat::close_ask(cx.st, cx.actor, &id, &reason)?;
+    let mut to = link("chat", &item.thread_id, &item.ask.title);
+    to["item"] = json!(item.id);
+    Ok(json!({"ok": true, "done": "closed", "link": to}))
 }
 
 pub(crate) fn stop_run(cx: &Cx, a: &Args) -> Result<Value, String> {

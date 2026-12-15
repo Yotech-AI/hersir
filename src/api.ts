@@ -571,6 +571,9 @@ export const sendChat = (threadId: string | null, text: string, cli?: string | n
   invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
 /** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
 export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-81: one ask, waiting or not, by its id (the message's: ask_you's `item.id`, also in the result of a Coordinator's ask_you
+ *  block under its answer in the main chat), with `answer`, `closed` and `recommended`. */
+export const chatItem = (id: string) => invoke<T.ChatItem>("chat_item", { id });
 /** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
  *  on hold, to review or to deploy. The blocks under Waiting for you at the end of the main chat. */
 export const waiting = () => invoke<T.Waiting[]>("waiting");

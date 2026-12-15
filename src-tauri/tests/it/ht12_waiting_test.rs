@@ -67,7 +67,7 @@ impl Board {
     /// The Chief asks about `cards` in the main chat: the item's id.
     fn ask(&self, kind: &str, title: &str, cards: &[&str], body: &str, answers: &[&str]) -> String {
         chat::add_item(&self.st.db, &self.lead, &self.main, &chat::NewItem { title: title.into(), kind: kind.into(), task_ids: cards.iter().map(|c| c.to_string()).collect(),
-            body_md: body.into(), answers: answers.iter().map(|a| a.to_string()).collect(), run_id: None }).unwrap().item.id
+            body_md: body.into(), answers: answers.iter().map(|a| a.to_string()).collect(), run_id: None, recommended: None }).unwrap().item.id
     }
     /// A call of the Chief's in the main chat that waits for Approve: its pending action's id.
     fn call(&self) -> String {
@@ -162,7 +162,9 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
         "a card to review: no pull request without GitHub, and nothing it doesn't have");
     assert_eq!(v[1], json!({"id": question, "kind": "question", "project": named(&web, "website"), "card": {"id": "SITE-1", "title": "Tidy the footer links"},
         "title": "website asks", "text": "The footer links to three pages that are gone. Delete them, or keep them?",
-        "answers": ["Delete the pages", "Keep them, take the links out"], "since": 2_000}), "the question in full, with its ready answers");
+        "answers": ["Delete the pages", "Keep them, take the links out"], "since": 2_000,
+        // HT-81: an ask's entry says which ready answer is recommended, null when none
+        "recommended": null}), "the question in full, with its ready answers");
     assert_eq!(v[2], json!({"id": format!("hold:{bank}"), "kind": "hold", "project": named(&bill, "billing"), "card": {"id": "BILL-1", "title": "Pay out"},
         "title": "billing has a card on hold", "text": "Which bank?", "since": 3_000}), "why the card is on hold");
     assert_eq!(v[3], json!({"id": format!("call:{call}"), "kind": "approval", "title": "The Chief waits for your OK", "text": "Call web_fetch", "since": 4_000}),
@@ -171,11 +173,12 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
         "card": {"id": b.identifier(&libpq), "title": "Postgres driver"}, "title": "shop-api asks you to run a command", "text": "libpq is missing.",
         "commands": ["sudo apt install libpq-dev"], "since": 5_000}), "the command, exactly as the agent wrote it");
     assert_eq!(v[5], json!({"id": approval, "kind": "approval", "project": named(&api, "shop-api"), "card": {"id": b.identifier(&orders), "title": "Orders endpoint"},
-        "title": "shop-api asks for your OK", "text": "Can I add a column to orders?", "since": 6_000}), "an approval without ready answers has none");
+        "title": "shop-api asks for your OK", "text": "Can I add a column to orders?", "since": 6_000, "recommended": null}),
+        "an approval without ready answers has none");
     assert_eq!(v[6], json!({"id": format!("deploy:{deploy}"), "kind": "deploy", "project": named(&docs, "docs"),
         "card": {"id": b.identifier(&deploy), "title": "Release notes"}, "title": "docs is ready to deploy", "since": 7_000}));
     assert_eq!(v[7], json!({"id": nothing, "kind": "question", "title": "The Chief asks", "text": "Should agents run at night?",
-        "answers": ["Yes", "No", "Only QA"], "since": 8_000}), "about no card: no project or card, at most three ready answers");
+        "answers": ["Yes", "No", "Only QA"], "since": 8_000, "recommended": null}), "about no card: no project or card, at most three ready answers");
 
     // a card in Review that is another person's (HT-83), or one that is done, doesn't wait for you
     b.annas(&docs, "Someone else's", "review");

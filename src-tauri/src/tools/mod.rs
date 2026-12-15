@@ -216,17 +216,20 @@ pub const START_CHAT: &str = "start_chat";
 /// HT-13: the tool that lists what waits for the user. It was read_inbox, which still works but isn't offered.
 pub const READ_WAITING: &str = "read_waiting";
 
+/// HT-81: the tool the Chief and the Coordinators close an ask of their own with (`write::close_ask`), wherever ask_you is offered.
+pub const CLOSE_ASK: &str = "close_ask";
+
 /// HT-46: the only tools of Hersir's that the Chief's own chat turns are offered (`GizaiTools::list`) and may call
 /// (`call_scoped`): reading (read_waiting is the card's read_inbox, HT-13), working with the user (ask_you, the memory tools,
 /// hand_to_coordinator) and what belongs to no single project. A project's work (its cards, runs, docs, files and merges) is its
 /// Coordinator's: any other of Hersir's tools from such a turn is refused with `coordinators` and nothing changes. A board check,
 /// a look at an agent's question, a Coordinator and Claude Desktop (GA-341: `desktop_catalog`, `call_desktop`) keep theirs.
-pub const CHIEF_TOOLS: [&str; 37] = [
+pub const CHIEF_TOOLS: [&str; 38] = [
     // reading
     "get_overview", READ_WAITING, "check_board", SHOW_PROGRESS, "list_clients", "get_client", "list_projects", "get_project", "list_tasks",
     "get_task", "list_agents", "get_agent", "list_docs", "read_doc", "list_people", "get_workflow",
-    // working with the user
-    ASK_YOU, "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", HAND_TO_COORDINATOR,
+    // working with the user (HT-81: close_ask, wherever ask_you is)
+    ASK_YOU, CLOSE_ASK, "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", HAND_TO_COORDINATOR,
     // what belongs to no single project
     "create_client", "update_client", "save_contact", "create_project", "update_project", "create_agent", "update_agent", "set_agent_status",
     "add_column", "set_column", "save_label", "add_person", "update_checkout",
@@ -251,6 +254,8 @@ pub fn coordinators(tool: &str) -> String {
 /// them in its own chat.
 pub const ASK_YOU_IN_CLAUDE_DESKTOP: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 pub const START_CHAT_IN_CLAUDE_DESKTOP: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
+/// HT-81: close_ask goes where ask_you goes, so not to Claude Desktop either: it has no asks in Hersir's chat.
+pub const CLOSE_ASK_IN_CLAUDE_DESKTOP: &str = "close_ask isn't available in Claude Desktop: it asks nothing in Hersir's chat.";
 
 /// GA-341: why Claude Desktop can't update a project's linked folder: update_checkout needs a chat in Hersir, where its
 /// result comes as a message (`write::update_checkout`). Word for word as the card has it.
@@ -259,8 +264,8 @@ pub const UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP: &str = "update_checkout isn't avail
 
 /// GA-341: the tools of the Chief's chat turns that Claude Desktop isn't offered, each with its answer when it is called anyway.
 /// GA-351: the Chief's turn that answers a message from Claude Desktop gets the same answers (`Desktop::limits`, `call_scoped`).
-const NOT_IN_CLAUDE_DESKTOP: [(&str, &str); 3] = [(ASK_YOU, ASK_YOU_IN_CLAUDE_DESKTOP), (START_CHAT, START_CHAT_IN_CLAUDE_DESKTOP),
-    ("update_checkout", UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP)];
+const NOT_IN_CLAUDE_DESKTOP: [(&str, &str); 4] = [(ASK_YOU, ASK_YOU_IN_CLAUDE_DESKTOP), (START_CHAT, START_CHAT_IN_CLAUDE_DESKTOP),
+    ("update_checkout", UPDATE_CHECKOUT_IN_CLAUDE_DESKTOP), (CLOSE_ASK, CLOSE_ASK_IN_CLAUDE_DESKTOP)];
 
 /// GA-341: a tool only Claude Desktop is offered (`desktop_catalog`), not the Chief's own turns: what the Chief works by
 /// (`chief_brief`). Its name starts with get_, so `ToolDef::read_only` marks it.
@@ -511,6 +516,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         "check_board" => crate::board::check_json(st),
         // HT-7: with the name it was called by, as the answer's stream shows it (`shown`)
         ASK_YOU | START_CHAT => write::ask_you(&cx, &a).await,
+        CLOSE_ASK => write::close_ask(&cx, &a),
         HAND_TO_COORDINATOR => coordinate::hand_to_coordinator(&cx, &a).await,
         "continue_agent_run" => write::continue_run(&cx, &a).await,
         "list_clients" => read::list_clients(&cx, &a),
@@ -809,13 +815,19 @@ pub fn desktop_catalog() -> Vec<ToolDef> {
 pub fn catalog() -> Vec<ToolDef> {
     vec![
         tool("get_overview", "A summary of the organisation: clients, active projects, tasks per column, how many items wait for the user (waiting), the agents and who is working now. Start here.", &[], &[]),
-        tool(READ_WAITING, "What waits for the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items).", &[], &[]),
+        tool(READ_WAITING, "What waits for the user: open tasks on hold (an agent or a gate needs a person), tasks waiting for them in Review or Deploy, and what you asked them in the chat that still waits for their answer (waiting_items: the Chief's asks, and your own wherever you asked them, each with its id for close_ask).", &[], &[]),
         tool("check_board", "What on the board needs attention now: answered cards (a person commented after a needs-a-decision hold), held cards, cards no agent will start (and why; builds_on_blocked: a card it builds on is on hold or cancelled), cards whose run stopped part-way, and cards in Review that QA passed in a project that lets you merge (merge_pull_request); then per agent its cards at once, the cards it works on, its free slots and whether its pull is paused (and why), and the free \"Runs at once\".", &[], &[]),
-        tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it. start_chat is its other name.",
+        tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it, and the ask's id (item.id). start_chat is its other name. Put everything you need from the user here, not in your answer's text. An ask may be about no card (tasks empty): it takes no other's place.",
              &[("title", "string", "A short title, like \"GA-12: pick the export format\""), ("kind", "enum:question|approval", "question, or approval for something you want to do"),
-               ("tasks", "string[]", "The identifiers of the cards it is about, like GA-12"), ("body_md", "string", "Your message (Markdown): what you found, what you recommend and what you need"),
-               ("answers", "string[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it")],
-             &["title", "kind", "tasks", "body_md"]),
+               ("tasks", "string[]", "Optional: the identifiers of the cards it is about, like GA-12; leave it out or empty for an ask about no card"), ("body_md", "string", "Your message (Markdown): what you found, what you recommend and what you need"),
+               ("answers", "string[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it"),
+               ("recommended", "integer", "Optional: which ready answer is your recommendation, 1 for the first. The user sees it marked as recommended.")],
+             &["title", "kind", "body_md"]),
+        // HT-81: wherever ask_you is offered
+        tool(CLOSE_ASK, "Closes an ask of yours that still waits for the user and no longer matters, with why: the chat shows it closed, with your reason. Only the one who asked closes it.",
+             &[("item", "string", "The ask's id, as ask_you returned it (item.id) or read_waiting lists it"),
+               ("reason", "string", "One short sentence for the user, like \"You merged HT-76, so this no longer matters\"")],
+             &["item", "reason"]),
         // HT-45: only the Chief's own chat turns are offered it (`GizaiTools::list`)
         coordinate::def(),
         tool("continue_agent_run", "Continues the agent's latest run on a task, like the Continue button: it resumes the run's session in its worktree, for a run that stopped part-way (a limit, a failure, stopped) or one that asked for a decision that has been answered on the card since (the agent hears the comments written since). A note goes to the agent with it and is saved on the card as your comment; on a run that asked for a decision it counts as an answer. A hold on the card is cleared, but for one that waits for the user's OK after a tool from outside Hersir (waiting_for_ok in get_task): only the user takes that off.",
