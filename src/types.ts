@@ -45,6 +45,8 @@ export type Project = {
 export type RunsOn = { cli: string; model?: string | null; effort?: string | null };
 /** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
 export type RunsOnDefaults = { chief: RunsOn; coordinators: RunsOn; agents: RunsOn };
+/** HT-59: what the Coordinators' next turns run on: the line, or null when they differ, and how many run on each line. */
+export type CoordinatorsRunsOn = { line: RunsOn | null; counts: { line: RunsOn; n: number }[] };
 /** HT-22: the line a card's next run uses, and where it comes from (in this order: the card's own pick, the agent's own, the
  *  project's, the agents' default). */
 export type ResolvedRunsOn = { cli: string; model: string | null; effort: string | null; from: "card" | "agent" | "project" | "default" };
