@@ -29,7 +29,7 @@ pub struct Member {
     pub is_lead: bool,
     // Agent settings (None / empty for people). HT-21: no permission mode, allowed commands or CLI tools: Hersir has no
     // tool rules of its own (`permission_mode`, `allowed_tools_json` and `mcp_extra_json` stay in the database, unread
-    // here; `cli_tools` reads the Chief's Auto and the switches Codex and Gemini still go by).
+    // here; `cli_tools` reads the Chief's Auto and the switches Codex still goes by).
     pub model: Option<String>,
     pub wakeup: Option<String>,
     pub heartbeat_minutes: Option<i64>,
@@ -311,7 +311,7 @@ pub const NO_TOOL_RULES: &str = "Hersir has no tool rules of its own. Set them i
 struct CleanAgent {
     name: String, role: String, title: Option<String>, adapter: String, model: Option<String>,
     wakeup: String, heartbeat_minutes: Option<i64>, budget: Option<i64>, effort: Option<String>,
-    /// The kind of its CLI: claude_code, codex, gemini or other.
+    /// The kind of its CLI: claude_code, codex or other.
     kind: String,
     /// Its folders as saved; None: unchanged (none for a new agent).
     folders_json: Option<String>,

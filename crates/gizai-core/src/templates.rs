@@ -120,7 +120,7 @@ pub struct FileAgent {
     pub role: String,
     #[serde(default)]
     pub title: Option<String>,
-    /// Its CLI's kind: claude_code, codex, gemini or other.
+    /// Its CLI's kind: claude_code, codex or other. HT-99: an older file's `gemini` reads as other (`clis::kind_as_read`).
     #[serde(default = "claude_code_kind")]
     pub cli: String,
     #[serde(default)]
@@ -991,7 +991,6 @@ fn kind_name(kind: &str) -> &str {
     match kind {
         "claude_code" => "Claude Code",
         "codex" => "Codex",
-        "gemini" => "Gemini",
         "other" => "Other",
         k => k,
     }
@@ -1027,7 +1026,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         let role = team::role_key(&a.role);
         let kind = match a.cli.trim().to_lowercase() {
             k if k.is_empty() => claude_code_kind(),
-            k => k,
+            k => clis::kind_as_read(&k),
         };
         // The first CLI of its kind, else the built-in Claude Code with acceptEdits and no model or effort.
         let (cli, fallback) = match here.clis.iter().find(|c| c.kind == kind) {

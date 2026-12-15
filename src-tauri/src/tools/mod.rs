@@ -812,9 +812,9 @@ const CLIENT_FIELDS: [(&str, &str, &str); 14] = [
 /// HT-49: no monthly_budget_usd and no shares_memory_with either (`write::no_gone_fields`); board_check_minutes only on
 /// update_agent (`HEARTBEAT`).
 const AGENT_FIELDS: [(&str, &str, &str); 6] = [
-    ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, Gemini, a second account, …), or Default: the account, model and effort of Settings → Defaults (its project's own line, else the agents' line). Omit: Default for a new agent without a model or effort, unchanged on update"),
-    ("model", "string", "On Claude Code, a model it offers: an alias (default, opus, sonnet, haiku, fable) or its full id (claude-opus-5-5). On Codex or Gemini, that CLI's model name. Empty = the CLI's default"),
-    ("effort", "string", "How hard the model thinks. Claude Code: low, medium, high, xhigh or max. Codex: minimal, low, medium, high or xhigh. Gemini takes none. Empty = the CLI's default; higher costs more"),
+    ("runs_on", "string", "The coding CLI it runs on, by name as Settings → Coding CLIs lists them (Claude Code, Codex, a second account, …), or Default: the account, model and effort of Settings → Defaults (its project's own line, else the agents' line). Omit: Default for a new agent without a model or effort, unchanged on update"),
+    ("model", "string", "On Claude Code, a model it offers: an alias (default, opus, sonnet, haiku, fable) or its full id (claude-opus-5-5). On Codex or another CLI, that CLI's model name. Empty = the CLI's default"),
+    ("effort", "string", "How hard the model thinks. Claude Code: low, medium, high, xhigh or max. Codex: minimal, low, medium, high or xhigh. Other CLIs take none. Empty = the CLI's default; higher costs more"),
     ("instructions_md", "string", "Instructions sent with every run (Markdown). Omit on create to use the role's template; it must end by asking for the HERSIR_RESULT line"),
     ("cards_at_once", "integer", "How many cards it works on at the same time, each in its own git worktree (1–10, default 1)"),
     ("title", "string", "Job title shown on the team page"),

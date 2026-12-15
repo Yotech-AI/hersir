@@ -1,4 +1,4 @@
-//! Settings → Coding CLIs: the programs agents run on (Claude Code, Codex, Gemini, others, more accounts of one), whether
+//! Settings → Coding CLIs: the programs agents run on (Claude Code, Codex, others, more accounts of one), whether
 //! each is found, finding the ones installed, and what a run of an agent starts (`spec`, `launch`). HT-15: an account
 //! that is the command you type (`Cli::shell`) starts through your own shell (`gizai_agents::typed`), and is tried once
 //! with `--version` before it is saved (`save`); Settings shows what that try found (`CliStatus::version`, `problem`).
@@ -224,9 +224,8 @@ pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
 }
 
 /// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments.
-const KNOWN: [(&str, &str, &str, &str); 5] = [
+const KNOWN: [(&str, &str, &str, &str); 4] = [
     ("codex", "codex", "Codex", ""),
-    ("gemini", "gemini", "Gemini", ""),
     ("opencode", "other", "OpenCode", "run -m {model} {prompt}"),
     ("cursor-agent", "other", "Cursor Agent", "-p --force --output-format text --model {model} {prompt}"),
     ("crush", "other", "Crush", "run --quiet"),

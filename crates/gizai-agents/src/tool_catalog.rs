@@ -1,11 +1,10 @@
 //! The coding CLIs' own tools: Gizai's catalog of what each CLI offers, in plain words with a risk and how a run gets it.
 //! Gizai builds no tools: every tool here is the CLI's own. HT-20: the agent form no longer shows them, and Hersir no
 //! longer asks Claude Code for its tools or keeps the ones a run's init line named; saving an agent's CLI tools still
-//! checks them against this catalog, and Codex and Gemini runs still go by the Web switches.
+//! checks them against this catalog, and Codex runs still go by the Web switches.
 //!
 //! Checked against the installed CLIs' own files, without starting them: Claude Code 2.1.289 (the tool names in its
-//! binary), Codex 0.154 (its config keys: `web_search = "live" | "cached" | "disabled"`) and Gemini CLI 0.62 (its bundled
-//! tool reference and policies: `google_web_search` is allowed by its read-only policy in every mode).
+//! binary) and Codex 0.154 (its config keys: `web_search = "live" | "cached" | "disabled"`).
 use serde::Serialize;
 
 use crate::cli::Kind;
@@ -107,36 +106,10 @@ const CODEX: [Row; 7] = [
     ("request_user_input", "Ask you a question", "planning", "Asks you for input.", "low", how::OFF, "A headless run can't ask: the agent asks in its result line (needs_decision) instead."),
 ];
 
-const GEMINI_ALWAYS: &str = "Gemini uses it without asking.";
-
-/// Gemini CLI 0.62 (its bundled tool reference): (id, label, group, description, risk, how, note).
-const GEMINI: [Row; 16] = [
-    ("google_web_search", "Web search", "web", "Searches Google. Results are untrusted text, and the search terms leave your computer.", "medium", how::ALWAYS,
-     "On in every Gemini run: Gemini's own read-only policy allows it, and Hersir has no checked per-run switch to turn it off."),
-    ("web_fetch", "Fetch web pages", "web", "Reads web pages (not private addresses). Pages are untrusted, and an address can carry data out.", "high", how::WEB, ""),
-    ("read_file", "Read files", "files", "Reads a file.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("read_many_files", "Read many files", "files", "Reads several files at once.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("list_directory", "List folders", "files", "Lists a folder.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("glob", "Find files", "files", "Finds files by name pattern.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("grep_search", "Search in files", "files", "Searches file contents (once called search_file_content).", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("replace", "Edit files", "files", "Changes text in a file.", "medium", how::ELSEWHERE, "On through the approval mode (Permissions → Permission mode)."),
-    ("write_file", "Write files", "files", "Creates or overwrites a file.", "medium", how::ELSEWHERE, "On through the approval mode (Permissions → Permission mode)."),
-    ("run_shell_command", "Run commands", "commands", "Runs shell commands.", "high", how::ELSEWHERE, "Only the Bash(…) lines under Permissions → Allowed commands."),
-    ("write_todos", "To-do list", "planning", "Keeps its own list of steps for the run.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("ask_user", "Ask you a question", "planning", "Asks you for input.", "low", how::OFF, "Gemini refuses it in a headless run: the agent asks in its result line instead."),
-    ("save_memory", "Memory", "other", "Saves a fact in Gemini's memory file under ~/.gemini.", "medium", how::OFF, "Hersir never lets an agent write in ~/.gemini."),
-    ("activate_skill", "Skills", "other", "Loads a skill from .gemini/skills.", "medium", how::OFF, "Not switched on by Hersir."),
-    ("list_mcp_resources", "MCP resources: list", "other", "Lists what its MCP servers offer to read.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("read_mcp_resource", "MCP resources: read", "other", "Reads something an MCP server offers.", "low", how::ALWAYS, GEMINI_ALWAYS),
-];
-
-const GEMINI_NOTE: &str = "From Hersir's catalog: Gemini has no command that lists its tools without a model call.";
-
 fn rows(kind: Kind) -> &'static [Row] {
     match kind {
         Kind::ClaudeCode => &CLAUDE,
         Kind::Codex => &CODEX,
-        Kind::Gemini => &GEMINI,
         Kind::Other => &[],
     }
 }
@@ -146,7 +119,6 @@ pub fn source_note(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some(CODEX_NOTE),
-        Kind::Gemini => Some(GEMINI_NOTE),
         Kind::Other => Some("This CLI runs with its own settings: Hersir has no catalog of its tools and passes it none."),
     }
 }
@@ -218,8 +190,8 @@ pub fn only_by_switch(entry: &str) -> bool {
     }
 }
 
-/// Whether every run on a CLI of `kind` may reach the web whatever the agent's switches (Gemini's web search, which its own
-/// policy allows): its prompt says web content is data in every run.
+/// Whether every run on a CLI of `kind` may reach the web whatever the agent's switches (a web tool its catalog has on in
+/// every run): its prompt says web content is data in every run.
 pub fn web_in_every_run(kind: Kind) -> bool {
     rows(kind).iter().any(|r| r.2 == "web" && r.5 == how::ALWAYS)
 }
@@ -229,8 +201,6 @@ pub fn web_support(kind: Kind) -> (Option<&'static str>, Option<&'static str>, O
     match kind {
         Kind::ClaudeCode => (None, None, None),
         Kind::Codex => (None, Some("Codex has no tool that fetches a page: only web search."), Some("Codex has no tool that fetches a page.")),
-        Kind::Gemini => (Some("Gemini's own read-only policy allows its web search in every run, and Hersir has no checked per-run switch to turn it off."),
-                         None, Some("Gemini can't limit fetching to some domains: it gets web_fetch for any page.")),
         Kind::Other => (Some(OTHER), Some(OTHER), Some(OTHER)),
     }
 }
@@ -243,8 +213,6 @@ pub fn slash_support(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some("Hersir has no checked per-run switch for Codex's slash commands and skills: they stay off for Codex agents."),
-        Kind::Gemini => Some("Hersir has no checked per-run switch for Gemini's custom commands and skills (activate_skill), and never \
-                              writes in ~/.gemini: they stay off for Gemini agents."),
         Kind::Other => Some(OTHER),
     }
 }

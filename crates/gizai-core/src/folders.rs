@@ -55,8 +55,8 @@ pub const KEY_FOLDERS: [&str; 16] = [".ssh", ".gnupg", ".config", ".aws", ".azur
 pub const KEY_FOLDERS: [&str; 13] = [".ssh", ".gnupg", ".config", ".aws", ".azure", ".kube", ".docker", ".claude", ".codex", ".gemini",
                                      r"AppData\Roaming", r"AppData\Local\Microsoft", r"AppData\Local\Google"];
 
-/// Characters a folder's path can't have: Claude Code reads them in a rule as a pattern or a separator, and Gemini
-/// splits its folders at a comma. On Windows a backslash separates folders, so it is fine there.
+/// Characters a folder's path can't have: Claude Code reads them in a rule as a pattern or a separator, and a CLI that takes
+/// a list of folders may split it at a comma. On Windows a backslash separates folders, so it is fine there.
 #[cfg(not(windows))]
 const ODD: [char; 8] = ['(', ')', '[', ']', '*', '?', '\\', ','];
 #[cfg(windows)]

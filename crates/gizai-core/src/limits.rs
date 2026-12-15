@@ -111,12 +111,12 @@ pub struct LimitAgent {
 pub struct CliLimits {
     pub cli_id: String,
     pub name: String,
-    /// claude_code, codex, gemini or other
+    /// claude_code, codex or other
     pub kind: String,
-    /// Whether Gizai reads this kind of CLI's limits: Claude Code and Codex; Gemini and Other not yet.
+    /// Whether Gizai reads this kind of CLI's limits: Claude Code and Codex; Other not yet.
     pub readable: bool,
     /// The account's folder, `~` for the home folder: Claude Code's CLAUDE_CONFIG_DIR (else ~/.claude), Codex's CODEX_HOME
-    /// (else ~/.codex), which holds the session logs Gizai reads. None for Gemini and Other.
+    /// (else ~/.codex), which holds the session logs Gizai reads. None for Other.
     pub account_dir: Option<String>,
     /// Its limits: the ones it always has first (Claude Code: session, weekly, Fable; Codex: its two windows), each with
     /// its newest reading or none, then any other it reported. Empty when Gizai can't read them.
@@ -333,7 +333,7 @@ pub fn codex_limits(codex_home: &Path, thread_id: &str) -> Vec<Reading> {
 }
 
 /// The folder a coding CLI keeps its account in: Claude Code's CLAUDE_CONFIG_DIR (default ~/.claude), Codex's CODEX_HOME
-/// (default ~/.codex), from the CLI's own environment lines, else Gizai's (`inherited`). None for Gemini and Other, and
+/// (default ~/.codex), from the CLI's own environment lines, else Gizai's (`inherited`). None for Other, and
 /// (HT-15) for an account that is the command you type without such a line of its own: its command decides the folder,
 /// which Hersir can't see.
 pub fn account_dir(cli: &Cli, home: &str, inherited: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {

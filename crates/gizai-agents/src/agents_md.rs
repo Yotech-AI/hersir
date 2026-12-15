@@ -1,7 +1,6 @@
 //! HT-88: a repository's AGENTS.md, the rules for every coding agent there (docs/research/agents-md-and-memory.md, 5.1). Codex
-//! reads it itself, Claude Code through CLAUDE.md's `@AGENTS.md`, Gemini when its settings name it (`cli::gemini_settings`). A
-//! card run's "How this run works" names it with its size (`prompt::rules_section`, `run_line`), and a Coordinator gets its
-//! code copy's in its message (`coordinator_part`).
+//! reads it itself, Claude Code through CLAUDE.md's `@AGENTS.md`. A card run's "How this run works" names it with its size
+//! (`prompt::rules_section`, `run_line`), and a Coordinator gets its code copy's in its message (`coordinator_part`).
 //!
 //! Its limit counts the project's own text only: a block Laravel Boost generates (`<laravel-boost-guidelines>` …
 //! `</laravel-boost-guidelines>`) doesn't count (`own_chars`). Nothing refuses a file over it: the Coordinator plans a card

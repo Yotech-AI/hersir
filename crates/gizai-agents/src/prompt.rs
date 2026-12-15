@@ -348,7 +348,7 @@ something, check it in the foreground now and finish the task. End with your HER
 pub struct RunRules {
     pub kind: crate::cli::Kind,
     /// Claude Code: the permission mode of your settings for the project (HT-19), empty is acceptEdits. HT-21: empty for
-    /// every other CLI, whose run Hersir starts in its usual mode (Codex's workspace-write, Gemini's auto_edit).
+    /// every other CLI, whose run Hersir starts in its usual mode (Codex's workspace-write).
     pub mode: String,
     /// The agent's folders besides the worktree that this run gets (absolute paths).
     pub folders: Vec<String>,
@@ -378,14 +378,14 @@ and are never committed. Hersir empties that folder when the run ends.",
 
 /// Whether the agent may run `sleep`, so the waiting rule may name it: its CLI runs commands without a list (Codex, its
 /// sandbox decides) or its mode lets every command run (Claude Code's bypassPermissions in your settings). HT-21: Hersir
-/// has no allowed commands of its own, so for the rest it doesn't know: a Claude Code or Gemini run goes by your CLI's
-/// settings, and an Other CLI by its own.
+/// has no allowed commands of its own, so for the rest it doesn't know: a Claude Code run goes by your CLI's settings, and
+/// an Other CLI by its own.
 fn may_sleep(r: &RunRules) -> bool {
     use crate::cli::Kind;
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Gemini | Kind::Other => false,
+        Kind::Other => false,
     }
 }
 
@@ -415,13 +415,12 @@ fn may_sleep(r: &RunRules) -> bool {
 ///   (`… || ( sleep 30 && … )`, refused: "shell operators that require approval"), then waited with one check per
 ///   command (`test -f ci-done.txt && cat ci-done.txt || sleep 30`, four times). Both ended with their result line.
 ///
-/// Codex, Gemini and Other CLIs were not checked; they hear the same rule without Claude Code's limits, and `sleep` only
+/// Codex and Other CLIs were not checked; they hear the same rule without Claude Code's limits, and `sleep` only
 /// when they may run it (`may_sleep`).
 pub fn rules_section(r: &RunRules) -> String {
     use crate::cli::Kind;
     let mode = r.mode.trim();
     let temp = r.temp_dir.as_deref();
-    let refused = "Nobody can approve anything during this run: a command or tool that needs approval is refused.".to_string();
     // HT-88: the repository's AGENTS.md first, with its size, whether the CLI loads it itself or not
     let mut lines: Vec<String> = r.agents_md.map(crate::agents_md::run_line).into_iter().collect();
     match r.kind {
@@ -437,12 +436,6 @@ pub fn rules_section(r: &RunRules) -> String {
             // Codex gets no allowed list: approval_policy "never" and its sandbox decide.
             lines.push("Nobody can approve anything during this run: nothing is asked, and a command the sandbox blocks fails.".into());
             lines.push(temp_line(temp, None, false));
-        }
-        // HT-21: Hersir gives Gemini no allowed commands of its own: your Gemini settings decide, in auto_edit mode.
-        Kind::Gemini => {
-            lines.push(refused);
-            lines.push(GEMINI_OWN.into());
-            lines.push(temp_line(temp, Some("Make files with the write_file tool."), false));
         }
         Kind::Other => {
             lines.push("Nobody can approve anything during this run.".into());
@@ -465,10 +458,6 @@ under what you could not check.".into());
 /// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
-
-/// HT-21: what a Gemini run may run, in "How this run works": Hersir gives it no allowed commands of its own, so your Gemini
-/// settings decide (`cli::task_exec`).
-pub const GEMINI_OWN: &str = "Your CLI's own settings decide which commands you may run: anything else is refused.";
 
 /// Gizai pushes the card's branch itself when a run ends (GA-56), so a CLI that refuses the agent's `git push` no longer
 /// holds a card up: told to every CLI in every mode. Agents keep `git push` in their list.

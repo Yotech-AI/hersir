@@ -788,7 +788,7 @@ pub(crate) async fn create_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
     // GA-225: the team it joins; with more than one team it must be named.
     let team_id = resolve::team_arg(cx, a)?.id;
     let cli = runs_on(cx, a)?;
-    // Only Claude Code has a model list to check against; Codex and Gemini take their own model names.
+    // Only Claude Code has a model list to check against; Codex and other CLIs take their own model names.
     if cli.as_ref().is_none_or(|c| c.kind == "claude_code") {
         check_model(cx, a.opt("model").as_deref(), a.opt("effort").as_deref()).await?;
     }
@@ -826,7 +826,7 @@ pub(crate) async fn update_agent(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
     let model = if moved { a.opt("model") } else { keep(a, "model", &m.model) };
     let effort = if moved { a.opt("effort") } else { keep(a, "effort", &m.effort) };
     let adapter = match new_cli { Some(c) => Some(c.id), None => m.adapter.clone() };
-    // Only Claude Code has a model list to check against; Codex, Gemini and other CLIs take their own model names.
+    // Only Claude Code has a model list to check against; Codex and other CLIs take their own model names.
     let on_claude = crate::clis::of_agent(cx.st, adapter.as_deref()).is_ok_and(|c| c.kind == "claude_code");
     if on_claude && (moved || a.text("model").is_some() || a.text("effort").is_some()) {
         check_model(cx, model.as_deref(), effort.as_deref()).await?;

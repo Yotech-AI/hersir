@@ -14,7 +14,7 @@ pub fn secret(name: &OsStr) -> bool {
 }
 
 /// The variables with a secret's name that a CLI reads to sign in, as its own code has them (Claude Code 2.1.325,
-/// Codex 0.163.0, Gemini CLI 0.65.0). Hersir knows of none for an Other CLI: its key goes in its lines in Settings →
+/// Codex 0.163.0). Hersir knows of none for an Other CLI: its key goes in its lines in Settings →
 /// Coding CLIs.
 pub fn own(kind: Kind) -> &'static [&'static str] {
     match kind {
@@ -23,7 +23,6 @@ pub fn own(kind: Kind) -> &'static [&'static str] {
             "CLAUDE_TRUSTED_DEVICE_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK",
         ],
         Kind::Codex => &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
-        Kind::Gemini => &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CLOUD_ACCESS_TOKEN"],
         Kind::Other => &[],
     }
 }

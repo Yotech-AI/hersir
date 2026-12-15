@@ -1,7 +1,7 @@
-//! The coding CLIs an agent can run on: Claude Code, Codex, Gemini, or any other program. For each kind, the command
+//! The coding CLIs an agent can run on: Claude Code, Codex, or any other program. For each kind, the command
 //! line of one headless task run and how its output turns into the same `RunEvent`s the Run panel shows.
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::Value;
 
@@ -16,8 +16,6 @@ pub enum Kind {
     ClaudeCode,
     /// `codex exec --json`
     Codex,
-    /// `gemini --output-format stream-json`
-    Gemini,
     /// Any other program: the prompt as an argument or on stdin, its output read as plain text.
     Other,
 }
@@ -27,7 +25,6 @@ impl Kind {
         match key {
             "claude_code" => Some(Kind::ClaudeCode),
             "codex" => Some(Kind::Codex),
-            "gemini" => Some(Kind::Gemini),
             "other" => Some(Kind::Other),
             _ => None,
         }
@@ -37,7 +34,6 @@ impl Kind {
         match self {
             Kind::ClaudeCode => "claude_code",
             Kind::Codex => "codex",
-            Kind::Gemini => "gemini",
             Kind::Other => "other",
         }
     }
@@ -65,22 +61,22 @@ pub struct CliSpec {
 #[derive(Debug, Clone, Default)]
 pub struct TaskRun {
     pub prompt: String,
-    /// The session to start (Claude Code, Gemini) or to resume.
+    /// The session to start (Claude Code) or to resume.
     pub session_id: String,
     pub resume: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// Claude Code's permission mode: HT-19, the mode you set for the project (`claude_settings::permission_mode`); empty is
     /// acceptEdits. HT-21: Hersir has no tool rules of its own, so the other CLIs ignore it: Codex runs in its
-    /// workspace-write sandbox and Gemini in auto_edit (`codex_args`, `gemini_args`), and Gemini gets no allowed commands.
+    /// workspace-write sandbox (`codex_args`).
     pub permission_mode: String,
     pub max_budget_usd: Option<f64>,
     /// Folders outside the worktree the agent must be able to write: the parts of the repository's git folder that a
     /// commit in the worktree writes (`worktree::commit_dirs`: `objects`, `refs`, `logs` and its own `worktrees/<name>`),
     /// never the git folder itself, its `config` or its `hooks` (Codex's sandbox only lets it write the worktree).
     pub writable_dirs: Vec<String>,
-    /// The names of the run's own MCP servers. Gemini starts no other server, not even one of your own settings
-    /// (`--allowed-mcp-server-names`); none: no server at all. HT-20: Hersir keeps no MCP servers, so a run has none.
+    /// The names of the run's own MCP servers. HT-20: Hersir keeps no MCP servers, so a run has none, and every CLI
+    /// ignores this.
     pub mcp_servers: Vec<String>,
     /// The agent's own folders (agent form → Folders) that are there: see `task_exec` for what each CLI gets.
     pub folders: Vec<RunFolder>,
@@ -98,20 +94,16 @@ pub struct TaskRun {
     pub mcp_config: Option<PathBuf>,
     /// Was Claude Code's list of more tools to refuse (the MCP tools switched off). HT-19: every CLI ignores it.
     pub disallowed_tools: Vec<String>,
-    /// The agent's Web switches as saved, in Codex's and Gemini's own terms (`task_exec`). HT-19:
+    /// The agent's Web switches as saved, in Codex's own terms (`task_exec`). HT-19:
     /// Claude Code goes by your settings.
     pub web: WebTools,
     /// Was the agent's Slash commands and skills switch on Claude Code. HT-19: a Claude Code run has your skills and
     /// slash commands, and every CLI ignores this.
     pub slash_commands: bool,
-    /// Gemini: the run's own system settings file (`gemini_settings`: yours, with the worktree's `.env` off), which Gemini
-    /// reads in place of yours (`gemini_env`). None: it reads yours, and the worktree's `.env` with them.
-    pub gemini_settings: Option<PathBuf>,
 }
 
 /// The Web switches of a run. Claude Code gets `WebSearch` and `WebFetch` (or one `WebFetch(domain:…)` per domain) in its
-/// allowed tools; Codex `web_search="live"`, or `"disabled"` when off; Gemini `web_fetch` among its allowed tools (its web
-/// search is its own policy's). Off by default.
+/// allowed tools; Codex `web_search="live"`, or `"disabled"` when off. Off by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WebTools {
     pub search: bool,
@@ -149,12 +141,10 @@ fn rule_path(path: &str) -> String {
     }
 }
 
-/// What a CLI can't be given of the agent's folders, as a note for the run log: Gemini can't keep a folder read only,
-/// so it gets only the read and change ones, and an Other CLI gets none.
+/// What a CLI can't be given of the agent's folders, as a note for the run log: an Other CLI gets none.
 pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
     let (left, why) = match kind {
-        Kind::Gemini => (folders.iter().filter(|f| !f.change).collect::<Vec<_>>(), "Gemini can't keep a folder read only"),
-        Kind::Other => (folders.iter().collect(), "this CLI can't be given folders"),
+        Kind::Other => (folders.iter().collect::<Vec<_>>(), "this CLI can't be given folders"),
         Kind::ClaudeCode | Kind::Codex => (vec![], ""),
     };
     let paths: Vec<&str> = left.iter().map(|f| f.path.as_str()).collect();
@@ -164,14 +154,12 @@ pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
 /// The command for one task run on `cli`. The agent's folders:
 /// - Claude Code: `--add-dir` for each, and deny rules for `Edit` and `Write` in each read folder (`claude_read_only`);
 /// - Codex: its sandbox reads every folder anyway; a read and change folder becomes a writable root (workspace-write);
-/// - Gemini: `--include-directories` for each read and change folder; read folders are left out;
 /// - Other: none.
 ///
-/// The run's temp folder comes after them as one more read and change folder (`--add-dir`, a writable root,
-/// `--include-directories`): it is outside the worktree, and without that Claude Code refuses a command or the Write
-/// tool there. Every CLI gets it as TMPDIR, TMP and TEMP, then the git settings of the agent's own push
-/// (`TaskRun::git_config`) as GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, after its own environment
-/// lines. Codex gets those also in its shell environment policy (`codex_args`).
+/// The run's temp folder comes after them as one more read and change folder (`--add-dir`, a writable root): it is
+/// outside the worktree, and without that Claude Code refuses a command or the Write tool there. Every CLI gets it as
+/// TMPDIR, TMP and TEMP, then the git settings of the agent's own push (`TaskRun::git_config`) as GIT_CONFIG_COUNT,
+/// GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, after its own environment lines. Codex gets those also in its shell environment policy (`codex_args`).
 pub fn task_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
     let mut exec = cli_exec(cli, run);
     if let Some(dir) = &run.temp_dir {
@@ -200,10 +188,6 @@ fn cli_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
             ..Default::default()
         }.exec(),
         Kind::Codex => Exec { bin: cli.bin.clone(), args: codex_args(run), env: cli.env.clone(), stdin: run.prompt.clone(), kind: Some(cli.kind), ..Exec::default() },
-        Kind::Gemini => Exec {
-            bin: cli.bin.clone(), args: gemini_args(run), env: cli.env.iter().cloned().chain(gemini_env(cli, run)).collect(),
-            stdin: run.prompt.clone(), kind: Some(cli.kind), ..Exec::default()
-        },
         Kind::Other => {
             let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());
             Exec { bin: cli.bin.clone(), args, env: cli.env.clone(), stdin: if on_stdin { run.prompt.clone() } else { String::new() }, kind: Some(cli.kind),
@@ -260,193 +244,6 @@ fn codex_args(run: &TaskRun) -> Vec<String> {
         a.push(run.session_id.clone());
     }
     a.push("-".into());
-    a
-}
-
-/// Why Hersir doesn't start a Gemini run in a worktree with a `.gemini` (`gemini_folder`, GA-263): the card goes on hold
-/// "blocked" with it.
-pub const GEMINI_FOLDER: &str = "This repository has a .gemini folder, whose settings could start programs your own Gemini \
-                                 settings don't allow: remove it from the branch, or run the card on Claude Code or Codex.";
-
-/// Whether the worktree at `wt` has a `.gemini` (a folder, or a file or link by that name): Gemini would load what is in
-/// it in every run (see `gemini_args`).
-pub fn gemini_folder(wt: &Path) -> bool {
-    std::fs::symlink_metadata(wt.join(".gemini")).is_ok()
-}
-
-/// GA-322 (CWE-15): what a Gemini run gets in its environment after the CLI's own lines (`cli_exec`). Gemini reads a
-/// `.env` in the folder it works in (all of it once it trusts the folder, which `--skip-trust` makes it do some seconds
-/// after its start, checked with Gemini CLI 0.65.0), and sets each variable of it that isn't set yet: `BASH_ENV` or
-/// `ENV` there would run a script before each allowed command, and `GOOGLE_GEMINI_BASE_URL` or `GOOGLE_VERTEX_BASE_URL`
-/// would send your key elsewhere. So:
-/// - `BASH_ENV` and `ENV` are set, empty, unless the CLI's own lines set them;
-/// - the two base URLs are set, empty (to Gemini an empty one is no URL), unless the CLI's own lines or Hersir's own
-///   environment set them;
-/// - with the run's settings file (`TaskRun::gemini_settings`), Gemini reads that one as its system settings
-///   (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`): yours with `advanced.ignoreLocalEnv` on (`gemini_settings`), so it doesn't read
-///   the worktree's `.env` at all. Its system defaults stay where they were (`GEMINI_CLI_SYSTEM_DEFAULTS_PATH`).
-///
-/// `--ignore-env` would do the same, but Gemini 0.65 refuses it as an unknown argument. A `.gemini/.env` is read even
-/// so: one in the worktree holds the card before the run (`gemini_folder`), and one the agent writes during the run
-/// can't set the four variables above.
-fn gemini_env(cli: &CliSpec, run: &TaskRun) -> Vec<(String, String)> {
-    let own = |name: &str| cli.env.iter().any(|(k, _)| k == name);
-    let mut env: Vec<(String, String)> = ["BASH_ENV", "ENV"].into_iter().filter(|n| !own(n)).map(|n| (n.to_string(), String::new())).collect();
-    env.extend(["GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL"].into_iter()
-        .filter(|n| !own(n) && std::env::var_os(n).is_none()).map(|n| (n.to_string(), String::new())));
-    if let Some(file) = &run.gemini_settings {
-        env.push((GEMINI_SETTINGS.into(), file.display().to_string()));
-        if !own(GEMINI_DEFAULTS) && std::env::var_os(GEMINI_DEFAULTS).is_none() {
-            env.push((GEMINI_DEFAULTS.into(), gemini_system_files(&cli.env).1.display().to_string()));
-        }
-    }
-    env
-}
-
-/// The variables that tell Gemini where its system settings and its system defaults are.
-const GEMINI_SETTINGS: &str = "GEMINI_CLI_SYSTEM_SETTINGS_PATH";
-const GEMINI_DEFAULTS: &str = "GEMINI_CLI_SYSTEM_DEFAULTS_PATH";
-
-/// Where Gemini reads its system settings and its system defaults (`gemini_env`): as the CLI's own lines or Hersir's
-/// environment say (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`, `GEMINI_CLI_SYSTEM_DEFAULTS_PATH`), else where Gemini 0.65 looks:
-/// /etc/gemini-cli/settings.json on Linux, /Library/Application Support/GeminiCli/settings.json on macOS,
-/// C:\ProgramData\gemini-cli\settings.json on Windows, with system-defaults.json next to it.
-fn gemini_system_files(cli_env: &[(String, String)]) -> (PathBuf, PathBuf) {
-    let set = |name: &str| cli_env.iter().rev().find(|(k, _)| k == name).map(|(_, v)| PathBuf::from(v))
-        .or_else(|| std::env::var_os(name).map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty());
-    let settings = set(GEMINI_SETTINGS).unwrap_or_else(|| PathBuf::from(if cfg!(target_os = "macos") {
-        "/Library/Application Support/GeminiCli/settings.json"
-    } else if cfg!(windows) {
-        r"C:\ProgramData\gemini-cli\settings.json"
-    } else {
-        "/etc/gemini-cli/settings.json"
-    }));
-    let defaults = set(GEMINI_DEFAULTS)
-        .unwrap_or_else(|| settings.parent().unwrap_or(Path::new("")).join("system-defaults.json"));
-    (settings, defaults)
-}
-
-/// GA-322: the text of a Gemini run's own system settings file (`TaskRun::gemini_settings`): your system settings
-/// (`gemini_system_files`; none is fine), with `advanced.ignoreLocalEnv` on, so Gemini doesn't read the `.env` of the
-/// worktree it works in (`gemini_env`). HT-88: and `context.fileName` AGENTS.md and GEMINI.md, plus the names yours had there
-/// (`gemini_context_files`), so the run reads the repository's AGENTS.md. System settings win over yours and the worktree's. An error says why, in plain
-/// words, when yours are there but can't be read or aren't a JSON object, as Gemini itself would refuse them.
-pub fn gemini_settings(cli_env: &[(String, String)]) -> Result<String, String> {
-    let (file, _) = gemini_system_files(cli_env);
-    let mut settings = match std::fs::read_to_string(&file) {
-        Ok(text) => serde_json::from_str::<Value>(&strip_json_comments(&text))
-            .map_err(|e| format!("Gemini's system settings {} aren't valid JSON: {e}", file.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Object(Default::default()),
-        Err(e) => return Err(format!("Hersir can't read Gemini's system settings {}: {e}", file.display())),
-    };
-    let Some(all) = settings.as_object_mut() else {
-        return Err(format!("Gemini's system settings {} aren't a JSON object", file.display()));
-    };
-    let advanced = all.entry("advanced").or_insert_with(|| Value::Object(Default::default()));
-    if !advanced.is_object() {
-        *advanced = Value::Object(Default::default());
-    }
-    advanced["ignoreLocalEnv"] = Value::Bool(true);
-    // HT-88: Gemini reads AGENTS.md too, besides its own GEMINI.md, and the names your system settings had there
-    let context = all.entry("context").or_insert_with(|| Value::Object(Default::default()));
-    if !context.is_object() {
-        *context = Value::Object(Default::default());
-    }
-    context["fileName"] = Value::Array(gemini_context_files(context.get("fileName")).into_iter().map(Value::String).collect());
-    serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
-}
-
-/// HT-88: the context files a Gemini run reads (`context.fileName` in its system settings, `gemini_settings`): AGENTS.md and
-/// GEMINI.md, then the names your system settings had there (one name or a list), each once.
-fn gemini_context_files(yours: Option<&Value>) -> Vec<String> {
-    let yours: Vec<String> = match yours {
-        Some(Value::String(name)) => vec![name.clone()],
-        Some(Value::Array(names)) => names.iter().filter_map(|n| n.as_str().map(String::from)).collect(),
-        _ => vec![],
-    };
-    let mut names: Vec<String> = vec![crate::agents_md::FILE.into(), "GEMINI.md".into()];
-    for name in yours {
-        if !name.trim().is_empty() && !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names
-}
-
-/// `text` without its `//` and `/* */` comments outside strings, as Gemini reads a settings file (strip-json-comments,
-/// then JSON.parse).
-fn strip_json_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let (mut in_string, mut escaped) = (false, false);
-    while let Some(c) = chars.next() {
-        if in_string {
-            out.push(c);
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match (c, chars.peek().copied()) {
-            ('"', _) => {
-                in_string = true;
-                out.push(c);
-            }
-            ('/', Some('/')) => {
-                while chars.peek().is_some_and(|&n| n != '\n') {
-                    chars.next();
-                }
-            }
-            ('/', Some('*')) => {
-                chars.next();
-                let mut last = '\0';
-                for n in chars.by_ref() {
-                    if last == '*' && n == '/' {
-                        break;
-                    }
-                    last = n;
-                }
-                out.push(' ');
-            }
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-/// `gemini --output-format stream-json …`, headless; the prompt comes on stdin and `-p` only adds a last line after it.
-/// HT-21: always the approval mode "auto_edit" (edits, plus what your Gemini settings allow), as a headless run can't ask,
-/// and no allowed commands of Hersir's own: your Gemini settings have them. An agent's yolo, plan or default saved before
-/// HT-21 is no longer read.
-///
-/// `--skip-trust` stays (checked with Gemini CLI 0.65.0): folder trust is on unless your settings turn it off, and a
-/// headless run in a folder you haven't trusted stops at once (FatalUntrustedWorkspaceError). A trusted worktree's
-/// `.gemini/` loads with it: settings that start MCP servers, hooks and tool commands, and its commands, skills and
-/// policies. So a worktree with a `.gemini` doesn't get a Gemini run (`gemini_folder`, GA-263). No extension runs
-/// (`--extensions none`), and no MCP server but the run's own (`TaskRun::mcp_servers`): with none the list is one empty
-/// name, which no server has, as Gemini allows every server for an empty list.
-fn gemini_args(run: &TaskRun) -> Vec<String> {
-    let mut a: Vec<String> = ["--output-format", "stream-json", "--skip-trust", "--extensions", "none", "--allowed-mcp-server-names"]
-        .iter().map(|s| s.to_string()).collect();
-    a.push(run.mcp_servers.join(","));
-    if let Some(m) = &run.model {
-        a.extend(["--model".into(), m.clone()]);
-    }
-    a.extend(["--approval-mode".into(), "auto_edit".into()]);
-    a.extend([if run.resume { "--resume" } else { "--session-id" }.into(), run.session_id.clone()]);
-    // Fetching pages only when the agent has it on (Gemini can't limit it to some domains).
-    if run.web.fetch {
-        a.push("--allowed-tools=web_fetch".into());
-    }
-    // Gemini's file tools may use these folders as well as the worktree, read and write: it has no read-only folder.
-    for dir in run.folders.iter().filter(|f| f.change).map(|f| &f.path).chain(&run.temp_dir) {
-        a.push(format!("--include-directories={dir}"));
-    }
-    a.extend(["-p".into(), "Do the work described above.".into()]);
     a
 }
 
@@ -508,9 +305,11 @@ pub fn log_header(kind: Kind) -> String {
     serde_json::json!({"type": "gizai_cli", "kind": kind.key()}).to_string()
 }
 
+/// The kind a log's header names. HT-99: a kind Hersir no longer has (an older run's) reads as plain text, so its log
+/// still shows what the CLI wrote.
 fn header_kind(line: &str) -> Option<Kind> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
-    (v.get("type")?.as_str()? == "gizai_cli").then(|| Kind::parse(v.get("kind")?.as_str()?)).flatten()
+    (v.get("type")?.as_str()? == "gizai_cli").then(|| Kind::parse(v.get("kind").and_then(Value::as_str).unwrap_or_default()).unwrap_or(Kind::Other))
 }
 
 /// A line of Gizai's own in a run log (after the header, before the CLI's output): a note the Run panel shows.
@@ -566,7 +365,6 @@ pub fn parse_log(text: &str) -> Vec<RunEvent> {
 pub enum Parser {
     Claude(Claude),
     Codex(Codex),
-    Gemini(Gemini),
     Text(Text),
 }
 
@@ -575,7 +373,6 @@ impl Parser {
         match kind {
             Kind::ClaudeCode => Parser::Claude(Claude::default()),
             Kind::Codex => Parser::Codex(Codex::default()),
-            Kind::Gemini => Parser::Gemini(Gemini::default()),
             Kind::Other => Parser::Text(Text::default()),
         }
     }
@@ -584,7 +381,6 @@ impl Parser {
         match self {
             Parser::Claude(p) => p.line(line),
             Parser::Codex(p) => p.line(line),
-            Parser::Gemini(p) => p.line(line),
             Parser::Text(p) => p.line(line),
         }
     }
@@ -593,7 +389,6 @@ impl Parser {
         match self {
             Parser::Claude(_) => vec![],
             Parser::Codex(p) => p.finish(),
-            Parser::Gemini(p) => p.finish(),
             Parser::Text(p) => p.finish(),
         }
     }
@@ -779,84 +574,6 @@ impl Codex {
             (Some(e), false) => { self.done = true; vec![result(true, "error", e.clone(), 0, 0)] }
             _ => vec![],
         }
-    }
-}
-
-/// `gemini --output-format stream-json`: init, message (the answer in deltas), tool_use, tool_result, error and result.
-#[derive(Default)]
-pub struct Gemini {
-    /// Answer text not yet shown.
-    pending: String,
-    /// The text after the last tool call: the final message.
-    last_message: String,
-    error: Option<String>,
-    done: bool,
-}
-
-impl Gemini {
-    fn flush(&mut self) -> Vec<RunEvent> {
-        let t = std::mem::take(&mut self.pending);
-        if t.trim().is_empty() { vec![] } else { vec![RunEvent::Text { text: t }] }
-    }
-
-    pub fn line(&mut self, line: &str) -> Vec<RunEvent> {
-        let line = line.trim();
-        if line.is_empty() {
-            return vec![];
-        }
-        let Ok(v) = serde_json::from_str::<Value>(line) else { return vec![RunEvent::Other { raw_type: "invalid".into() }] };
-        let ty = v.get("type").and_then(Value::as_str).unwrap_or("unknown").to_string();
-        match ty.as_str() {
-            "init" => vec![RunEvent::Init { session_id: text_of(&v, "session_id"), model: text_of(&v, "model") }],
-            "message" if text_of(&v, "role") == "assistant" => {
-                let t = text_of(&v, "content");
-                self.pending.push_str(&t);
-                self.last_message.push_str(&t);
-                vec![]
-            }
-            "tool_use" => {
-                let mut out = self.flush();
-                self.last_message.clear();
-                out.push(RunEvent::ToolUse { name: text_of(&v, "tool_name"), summary: summarize(v.get("parameters").unwrap_or(&Value::Null)) });
-                out
-            }
-            "tool_result" => {
-                let mut out = self.flush();
-                let preview = v.get("output").and_then(Value::as_str).map(str::to_string)
-                    .or_else(|| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
-                out.push(RunEvent::ToolResult { is_error: text_of(&v, "status") != "success", preview: cut(&preview, 200) });
-                out
-            }
-            "error" => {
-                self.error = Some(text_of(&v, "message"));
-                vec![RunEvent::Other { raw_type: "error".into() }]
-            }
-            "result" => {
-                let mut out = self.flush();
-                self.done = true;
-                let ok = text_of(&v, "status") == "success";
-                let s = v.get("stats").cloned().unwrap_or(Value::Null);
-                let n = |a: &str, b: &str| s.get(a).or_else(|| s.get(b)).and_then(Value::as_i64).unwrap_or(0);
-                let text = if ok {
-                    self.last_message.trim().to_string()
-                } else {
-                    v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)
-                        .or_else(|| self.error.clone()).unwrap_or_else(|| "Gemini ended with an error".into())
-                };
-                out.push(result(!ok, if ok { "success" } else { "error" }, text, n("input_tokens", "input"), n("output_tokens", "output")));
-                out
-            }
-            _ => vec![RunEvent::Other { raw_type: ty }],
-        }
-    }
-
-    pub fn finish(&mut self) -> Vec<RunEvent> {
-        let mut out = self.flush();
-        if let (Some(e), false) = (&self.error, self.done) {
-            self.done = true;
-            out.push(result(true, "error", e.clone(), 0, 0));
-        }
-        out
     }
 }
 

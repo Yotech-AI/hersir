@@ -1,4 +1,4 @@
-//! Runs agents for tasks on their coding CLI (Claude Code, Codex, Gemini, others): start (worktree, prompt, process), follow the stream, finish with
+//! Runs agents for tasks on their coding CLI (Claude Code, Codex, others): start (worktree, prompt, process), follow the stream, finish with
 //! the gates, stop, and the queue that starts the cards of Auto columns. Usable without a Tauri app (tests): everything the
 //! UI needs to hear goes through `AppState::notify`.
 use std::collections::{HashMap, HashSet};
@@ -859,7 +859,7 @@ pub fn suggest(st: &AppState, task_id: &str) -> Option<String> {
 }
 
 /// Why a run didn't start: a start that can't work (Claude Code missing, a wrong model, no repository, …), a card already
-/// put on hold for it (Gemini and a .gemini/ folder), a worktree that couldn't be prepared, a start that only has to wait
+/// put on hold for it (a git folder an earlier run changed), a worktree that couldn't be prepared, a start that only has to wait
 /// (the run limit, a paused agent, the agent's budget, …), or anything else.
 enum StartError {
     Card(String),
@@ -1379,15 +1379,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(todo) = worktree::unprepared(&wt.path) {
         prepare_worktree(st, Some(&agent_id), &task, &project, Path::new(&repo), &wt, todo).await?;
     }
-    // GA-263: Gemini loads the worktree's .gemini/ (settings that start MCP servers, hooks and other programs), and runs
-    // headless only with --skip-trust: in a worktree with one it doesn't start, and the card goes on hold "blocked", as
-    // the agent. Checked after the preparation, which may copy files in, at every start, Continue too.
-    if spec.kind == Kind::Gemini && agent_cli::gemini_folder(&wt.path) {
-        hold_card(st, &agent_id, task_id, agent_cli::GEMINI_FOLDER);
-        return Err(StartError::Held(agent_cli::GEMINI_FOLDER.into()));
-    }
-    // GA-322: nor does a worktree whose git folder an earlier run changed (Codex's sandbox may write the worktree's own
-    // folder in the repository's git folder): the card goes on hold "blocked" with what changed, as the agent.
+    // GA-322: a run doesn't start in a worktree whose git folder an earlier run changed (Codex's sandbox may write the
+    // worktree's own folder in the repository's git folder): the card goes on hold "blocked" with what changed, as the
+    // agent. Checked after the preparation, at every start, Continue too.
     if let Some(why) = git_folder_problem(Path::new(&repo), &wt.path).await {
         hold_card(st, &agent_id, task_id, &why);
         return Err(StartError::Held(why));
@@ -1505,8 +1499,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     };
     // HT-19: a Claude Code run goes on your CLI's own setup (`agent_cli::task_exec`): your settings and the project's decide
     // what it may do, with their MCP servers, hooks, skills and slash commands. HT-21: Hersir has no tool rules of its own for
-    // any CLI: no allowed commands and no permission mode of the agent's. Codex runs in its workspace-write sandbox and
-    // Gemini in auto_edit with your Gemini settings; only their Web switches as saved still count (`web_for_run`).
+    // any CLI: no allowed commands and no permission mode of the agent's. Codex runs in its workspace-write sandbox; only
+    // its Web switches as saved still count (`web_for_run`).
     let claude = spec.kind == Kind::ClaudeCode;
     // The agent's CLI tools as saved (`gizai_core::cli_tools`): its Web switches and Slash commands and skills.
     let saved_tools = gizai_core::cli_tools::agent_saved(&st.db, &agent_id, &role).unwrap_or_default();
@@ -1530,13 +1524,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         kind: spec.kind, mode: permission_mode.clone(),
         folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(), agents_md,
     };
-    // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex and Gemini
-    // runs never had them. HT-20: Hersir keeps no list of MCP servers any more.
+    // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex runs never
+    // had them. HT-20: Hersir keeps no list of MCP servers any more.
     let mcp_config: Option<PathBuf> = None;
     // GA-182: the agent's browser (with its take_screenshot on) came with its MCP servers, on Claude Code only. HT-19: so no
     // run has Hersir's browser now, and no run gets the Screenshots section.
     let browser_in_run = false;
-    // The agent's Web switches as saved, as far as Codex and Gemini take them; Claude Code goes by your settings.
+    // The agent's Web switches as saved, as far as Codex takes them; Claude Code goes by your settings.
     let (web, web_notes) = if claude { (agent_cli::WebTools::default(), vec![]) } else { web_for_run(&agent.name, &saved_tools, spec.kind, &cli.name) };
     notes.extend(web_notes);
     // Slash commands and skills (the Built-in tools switch, as saved) were for Claude Code only, which has yours now: on
@@ -1545,8 +1539,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         notes.push(format!("{} runs on {}, so this run goes without slash commands and skills: {why}", agent.name, cli.name));
     }
     // Content from outside (an MCP server's answers, web pages, search results, the browser) is data: the prompt says so. A
-    // CLI that searches the web in every run (Gemini) gets it in every run, and so does Claude Code, whose MCP servers and web
-    // tools come from your settings (HT-19).
+    // CLI that reaches the web in every run gets it in every run, and so does Claude Code, whose MCP servers and web tools
+    // come from your settings (HT-19).
     let untrusted = claude || web.search || web.fetch || gizai_agents::tool_catalog::web_in_every_run(spec.kind);
     let note = resume.as_ref().and_then(|r| r.note.as_ref()).map(|n| prompt::Note { from: n.by_name.clone(), text: n.text.clone() });
     // HT-89: a card's run gets no Memory section: Memory is the Chief's. What the agents need is in the repository's
@@ -1570,25 +1564,6 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         Some(r) => prompt::continue_prompt_with(&r.reason, note.as_ref(), Some(limits)),
         None => prompt::build_from(&ctx, &instructions, fetched_from(&project)),
     }, shots.as_ref().map(|s| &s.section)), changelog), &rules);
-    // GA-322: a Gemini run reads its own system settings file, yours with the worktree's .env off
-    // (`agent_cli::gemini_settings`), so it doesn't load the .env's variables; it goes when the run ends. Without it the
-    // run doesn't start: Gemini would refuse system settings that can't be read, too.
-    let gemini_settings = if spec.kind == Kind::Gemini {
-        let path = log_dir.join(format!("{run_id}.gemini.json"));
-        let written = agent_cli::gemini_settings(&spec.env)
-            .and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Couldn't write {}: {e}", path.display())));
-        if let Err(e) = written {
-            if let Some(p) = &mcp_config {
-                let _ = std::fs::remove_file(p);
-            }
-            let _ = core_runs::finish(&st.db, &run_id, "failed", None, 0, 0, 0, Some(&e));
-            (st.notify)(Note::RowsChanged("runs"));
-            return Err(StartError::Card(e));
-        }
-        Some(path)
-    } else {
-        None
-    };
     // A worktree's commits go to the repository's git folder, outside the worktree. GA-263: Codex's sandbox may write only
     // the parts of it that a commit writes (`worktree::commit_dirs`), never its config or hooks. With rerere on in your
     // git config, every commit would make the git folder's rr-cache, which the sandbox refuses: there the run's own git
@@ -1610,7 +1585,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         permission_mode, mcp_config: None, disallowed_tools: vec![], web, slash_commands: false,
         model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort: agent.effort.clone(),
         writable_dirs, mcp_servers: vec![],
-        folders, temp_dir, git_config, gemini_settings: gemini_settings.clone(),
+        folders, temp_dir, git_config,
     };
     // GA-202: the CLI and everything it starts run in the slice of the agent runs, under their memory limit (Linux), in a
     // scope with the run's own limit, Memory per run (GA-277), which it keeps to its end.
@@ -1627,7 +1602,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         .chain(notes.iter().map(|n| agent_cli::note_line(n)))
         .chain((spec.kind == Kind::ClaudeCode).then(agent_cli::own_setup_line))
         .map(|l| format!("{l}\n")).collect();
-    let drop_config = || for p in mcp_config.iter().chain(&gemini_settings) { let _ = std::fs::remove_file(p); };
+    let drop_config = || if let Some(p) = &mcp_config { let _ = std::fs::remove_file(p); };
     if !head.is_empty() {
         if let Err(e) = std::fs::write(&log_path, head) {
             drop_config();
@@ -1681,7 +1656,6 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     let kind = spec.kind;
     let dir = wt.path.clone();
     let run_config = mcp_config.clone();
-    let run_settings = gemini_settings.clone();
     let agent_name = agent.name.clone();
     let shots_agent = agent_id.clone();
     let done = tokio::spawn(async move {
@@ -1770,10 +1744,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             note_run(&st2, &rid, &crate::run_memory::ended_note(&st2, ended_together, None));
         }
         // The run's process group has ended, whatever way (finished, Stop, a limit): its throwaway files go, its MCP
-        // config (with its servers' secrets) first, and a Gemini run's own settings file (GA-322). GA-266: the MCP config
-        // went at the init line already, or when Claude Code ended without one (`process::spawn_exec`); this is the
-        // last check.
-        for p in run_config.iter().chain(&run_settings) {
+        // config (with its servers' secrets) first. GA-266: the MCP config went at the init line already, or when Claude
+        // Code ended without one (`process::spawn_exec`); this is the last check.
+        if let Some(p) = &run_config {
             let _ = std::fs::remove_file(p);
         }
         // GA-182: its preview's whole tree ends, then its screenshots go onto the card, before its .gizai-tmp is emptied.
@@ -1823,9 +1796,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
 pub(crate) fn web_for_run(name: &str, t: &gizai_core::cli_tools::CliTools, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
     let (search, fetch, domains) = gizai_agents::tool_catalog::web_support(kind);
     let mut notes = vec![];
-    // Gemini searches the web by its own policy whatever the switch says (the form shows that): no note for it.
     let search_on = t.web_search && search.is_none();
-    if t.web_search && kind != Kind::Gemini && let Some(why) = search {
+    if t.web_search && let Some(why) = search {
         notes.push(format!("{} runs on {cli_name}, so this run goes without web search: {why}", name));
     }
     // A domain list a CLI can't keep to leaves fetching out, rather than letting it fetch any page.
