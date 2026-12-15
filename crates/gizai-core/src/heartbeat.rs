@@ -136,7 +136,7 @@ impl Stuck {
                 };
                 format!("{} ({}) {} for {}.{why}", self.coordinator, self.project, self.what, duration(now - self.since))
             }
-            "again" => format!("{}: still stuck {} after you were told of it: {}. Stuck for {} in all; handed to {}.",
+            "again" => format!("{}: still stuck {} after you were told of it: {}. Stuck for {} in all; {} hasn't moved it.",
                                card(), duration(now - self.seen_at), self.what, duration(now - self.since), self.coordinator),
             _ => format!("{}: {}. Stuck for {}; {} saw it {} ago and it hasn't moved since.{blocked}",
                          card(), self.what, duration(now - self.since), self.coordinator, duration(now - self.seen_at)),
