@@ -3,7 +3,9 @@
 //! streamed to the Chat page as it is written, every finished block and tool call saved as a message, and
 //! the turn recorded as a `chat` run so its cost counts for the agent. Each chat runs on its own coding CLI (Runs on
 //! under the text box, else the Chief's); a session lives in one CLI's account, so a chat that moves to another
-//! starts a new session there with a hand-over of the conversation. Messages sent while the Chief answers wait in
+//! starts a new session there with a hand-over of the conversation. HT-63: a message sent while the Chief answers goes into
+//! that answer at once (`save_in_answer`), as in Claude Code: it reads it at its next step, and one it didn't take in goes as the
+//! next answer. Messages that can't go in (from Claude Desktop, with another Runs on, before Claude Code has started) wait in
 //! the chat's queue and go together when the answer is done. What the Chief asks you (its ask_you tool, in an answer or a
 //! board check) lands in the main chat too, where it waits for you (HT-7). HT-47: a project's board check and its look at an
 //! agent's question run in that project's Coordinator's own thread (`start_check`, `question_once`), as runs nobody watches
@@ -101,6 +103,9 @@ pub enum ChatUiEvent {
     Tool { name: String },
     /// A message was saved or changed (a tool's result arrived).
     Message { message: ChatMessage },
+    /// HT-63: a message of yours left the chat: it went into an answer that ended before taking it in, and waits in the chat's
+    /// queue again (`back_in_queue`).
+    Removed { id: String },
     /// HT-61: what the answer does changed (`ChatStatus::step`): since when (ms since 1970), and the tool for `tool` and
     /// `asking`.
     Step {
@@ -134,7 +139,8 @@ pub struct ChatStatus {
 }
 
 /// How a turn ended (`status` succeeded, failed, cancelled or timed_out), or "queued" for a message that waits in the
-/// chat's queue because the Chief is still answering.
+/// chat's queue because the Chief is still answering, HT-63: "sent" for one that went into the answer under way
+/// (`save_in_answer`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnSummary {
@@ -152,13 +158,21 @@ struct LiveTurn {
     /// HT-61: when the answer started (ms), and what it does (`begin_answer`, `step`).
     started_at: i64,
     steps: Steps,
+    /// HT-63: the CLI of the answer under way while it reads your messages (`process::Answers::say`): from when its Claude Code
+    /// has started until its stream has ended. None before that, between answers, and in a board check or a look at a
+    /// question, when a message waits in the queue instead.
+    input: Option<process::Answers>,
+    /// HT-63: your messages written into the answer (or on their way there), by id, until it has ended; then only those its
+    /// CLI didn't take in, which go as the next answer, or back in the queue (`next_turn`).
+    said: Vec<String>,
 }
 
 impl LiveTurn {
     /// A thread that starts answering now.
     fn new() -> LiveTurn {
         let now = ids::now_ms();
-        LiveTurn { run_id: String::new(), stop: None, draft: String::new(), tool: None, seq: 0, started_at: now, steps: Steps::new(now) }
+        LiveTurn { run_id: String::new(), stop: None, draft: String::new(), tool: None, seq: 0, started_at: now, steps: Steps::new(now),
+                   input: None, said: vec![] }
     }
 }
 
@@ -782,6 +796,88 @@ fn queued() -> tokio::task::JoinHandle<TurnSummary> {
     tokio::spawn(async { TurnSummary { run_id: String::new(), status: "queued".into(), error: None } })
 }
 
+/// HT-63: a handle for a message that went into the answer under way (`save_in_answer`): it has no turn of its own either.
+fn sent_live() -> tokio::task::JoinHandle<TurnSummary> {
+    tokio::spawn(async { TurnSummary { run_id: String::new(), status: "sent".into(), error: None } })
+}
+
+/// HT-63: while an answer is under way in `thread_id` and its Claude Code reads messages (`LiveTurn::input`), a message goes into
+/// it, as in Claude Code: saved at once as `author`'s, with its files (`blobs`) and details (`meta`), and marked as on its way
+/// to that answer (`LiveTurn::said`), all under the live turns' lock (`live`, held by the caller), so the answer's end finds it
+/// (`next_turn`). `write_in_answer` then writes it. None when no answer takes messages now (its Claude Code hasn't started yet,
+/// or a board check runs): the caller queues it, as before.
+fn save_in_answer(st: &AppState, live: &mut HashMap<String, LiveTurn>, thread_id: &str, author: &str, text: &str, blobs: &[Blob],
+                  meta: Option<&serde_json::Value>) -> Option<Result<(ChatMessage, process::Answers), String>> {
+    let l = live.get_mut(thread_id)?;
+    let input = l.input.clone()?;
+    let saved = chat::add_message(&st.db, NewMessage { thread_id: thread_id.into(), role: "user".into(), author_id: Some(author.into()),
+                                                       body_md: Some(text.into()), files: blobs.to_vec(), meta: meta.cloned(), ..Default::default() });
+    Some(match saved {
+        Ok(msg) => {
+            l.said.push(msg.id.clone());
+            Ok((msg, input))
+        }
+        Err(e) => Err(e.to_string()),
+    })
+}
+
+/// HT-63: whether a message sent while an answer is under way may go into it (`save_in_answer`): one you wrote as it is (no
+/// Runs on picked with it, `new_cli`), not one from Claude Desktop (its answer has Claude Desktop's limits, GA-351). Others wait
+/// in the queue, as before.
+fn goes_in_answer(new_cli: Option<&str>, meta: Option<&serde_json::Value>) -> bool {
+    new_cli.is_none() && !chat::from_desktop(meta)
+}
+
+/// HT-63: the window hears the message `save_in_answer` saved (not as queued), and its text, with the lines that name its files
+/// (copied into the Chief's folder first: `chief` for a turn in the main chat, else a Coordinator's), goes on the answer's
+/// stdin as a user line (`process::Answers::say`). When the answer takes none any more by then (it was done), the message is
+/// left for the answer's end, which sends it as the next answer (`next_turn`).
+async fn write_in_answer(st: &AppState, msg: &ChatMessage, input: &process::Answers, chief: bool) {
+    let copies = lead_copies(st, msg.files.clone()).await;
+    say_now(st, msg, input, &copies, chief);
+}
+
+/// `write_in_answer` with the copies of the message's files made already (none for a message without files).
+fn say_now(st: &AppState, msg: &ChatMessage, input: &process::Answers, copies: &HashMap<String, LeadCopy>, chief: bool) {
+    emit(st, &msg.thread_id, ChatUiEvent::Message { message: msg.clone() });
+    (st.notify)(Note::RowsChanged("chat_messages"));
+    (st.notify)(Note::ChatChanged);
+    st.chat.changed.notify_waiters();
+    let text = with_files(&joined_text(st, std::slice::from_ref(msg)), &files_text(st, &msg.files, copies, chief));
+    // an error: the answer is done or has ended, and its end sends the message on
+    let _ = input.say(&msg.id, &text);
+}
+
+/// HT-63: the answer in `thread_id` has ended: the messages written into it that its Claude Code didn't take in (`LiveTurn::said`,
+/// which `attempt_once` leaves with only those), taken from the thread, which takes no more.
+fn take_untaken(st: &AppState, thread_id: &str) -> Vec<String> {
+    st.chat.live.lock().unwrap().get_mut(thread_id).map(|l| {
+        l.input = None;
+        std::mem::take(&mut l.said)
+    }).unwrap_or_default()
+}
+
+/// HT-63: your messages `ids` went into an answer that ended before taking them in, and no answer to them follows now (it was
+/// stopped or failed, or the Chief can't answer): they leave the chat and wait in its queue (`chat::requeue`), as one sent while
+/// the Chief answered did before, and `next_turn` holds them there for Send now. The window drops them from the conversation
+/// (`ChatUiEvent::Removed`) and shows them queued.
+fn back_in_queue(st: &AppState, thread_id: &str, ids: Vec<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    match chat::requeue(&st.db, thread_id, &ids) {
+        Ok(moved) => {
+            for id in moved {
+                emit(st, thread_id, ChatUiEvent::Removed { id });
+            }
+            (st.notify)(Note::RowsChanged("chat_messages"));
+            (st.notify)(Note::ChatChanged);
+            st.chat.changed.notify_waiters();
+        }
+        Err(e) => eprintln!("hersir: putting the messages the answer didn't read back in the queue failed: {e}"),
+    }
+}
+
 /// While the Chief is answering in the thread: queues the message (`text`, its stored files and its details, Some), or
 /// refuses when there is none to queue. Otherwise the thread is marked as answering from now on (None), and its old Stop
 /// is forgotten.
@@ -839,10 +935,12 @@ pub struct SentToCoordinator {
     pub thread_id: String,
     /// The message's id. One that waits in the thread's queue keeps it when it goes.
     pub message_id: String,
-    /// It waits in the thread's queue, because a turn runs there; it goes once that turn is done.
+    /// It waits in the thread's queue, because a turn runs there; it goes once that turn is done. HT-63: false too for one that
+    /// went into the answer under way there.
     pub queued: bool,
     /// Resolves when the turn it started has ended, together with the turns for messages queued meanwhile (the last one's
-    /// summary); at once, status "queued", for a message that waits in the queue.
+    /// summary); at once, status "queued", for a message that waits in the queue, HT-63: status "sent" for one that went into
+    /// the answer under way.
     pub done: tokio::task::JoinHandle<TurnSummary>,
 }
 
@@ -860,8 +958,23 @@ pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, au
         Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: q.id, queued: true, done: queued() })
     };
     {
-        let live = st.chat.live.lock().unwrap();
+        let mut live = st.chat.live.lock().unwrap();
         if live.contains_key(thread_id) {
+            // HT-63: your own message in the Coordinator's conversation goes into its answer under way, as in the main chat; what
+            // the Chief or Hersir hands on there waits (its answer goes back to the main chat, `hand_back`)
+            if author == st.you_id && meta.is_none()
+                && let Some(saved) = save_in_answer(st, &mut live, thread_id, author, text, blobs, None) {
+                drop(live);
+                let (msg, input) = saved?;
+                if msg.files.is_empty() {
+                    say_now(st, &msg, &input, &HashMap::new(), false);
+                } else {
+                    let st2 = st.clone();
+                    let m = msg.clone();
+                    tokio::spawn(async move { write_in_answer(&st2, &m, &input, false).await });
+                }
+                return Ok(SentToCoordinator { thread_id: thread_id.into(), message_id: msg.id, queued: false, done: sent_live() });
+            }
             return enqueue(live);
         }
     }
@@ -896,7 +1009,8 @@ pub(crate) fn send_to_coordinator(st: &AppState, thread_id: &str, text: &str, au
 /// Sends `text` in the main chat (`main_chat`), which `thread_id` names or leaves out (None), and starts the Chief's answer.
 /// Any other chat is refused (`EARLIER_CHAT`). Returns the thread id at once, and a handle that resolves when the answer
 /// has ended, together with the answers to messages queued meanwhile (the last one's summary). While the Chief is
-/// answering in the thread, the message waits in its queue instead (status "queued").
+/// answering in the thread, HT-63: the message goes into that answer (status "sent", `save_in_answer`), or, when it can't, waits
+/// in its queue instead (status "queued").
 pub async fn send(st: &AppState, thread_id: Option<String>, text: String, bin_override: Option<String>)
     -> Result<(String, tokio::task::JoinHandle<TurnSummary>), String> {
     send_on(st, thread_id, text, None, bin_override).await
@@ -923,7 +1037,8 @@ pub struct Sent {
     pub thread_id: String,
     /// The message's id. One that waits in the chat's queue keeps it when it goes (`chat::send_queued`).
     pub message_id: String,
-    /// Resolves when the answer has ended (`send`); at once, status "queued", for a message that waits in the queue.
+    /// Resolves when the answer has ended (`send`); at once, status "queued", for a message that waits in the queue, HT-63:
+    /// status "sent" for one that went into the answer under way (`save_in_answer`).
     pub done: tokio::task::JoinHandle<TurnSummary>,
 }
 
@@ -989,8 +1104,22 @@ async fn send_marked(st: &AppState, thread_id: Option<String>, text: String, cli
         None => None,
     };
     let blobs = store_files(st, files).await?;
-    // The Chief is answering in this chat: the message waits, and goes when the answer is done.
+    // The Chief is answering in this chat: HT-63: the message goes into that answer, which reads it at its next step; one that
+    // can't (`goes_in_answer`), or while its Claude Code hasn't started, waits, and goes when the answer is done.
     if let Some(id) = &thread_id {
+        // the live turns' lock ends with this block, before the message is written
+        let in_answer = {
+            let mut live = st.chat.live.lock().unwrap();
+            if goes_in_answer(cli.as_deref(), meta.as_ref()) { save_in_answer(st, &mut live, id, &st.you_id, &text, &blobs, meta.as_ref()) } else { None }
+        };
+        if let Some(saved) = in_answer {
+            let (msg, input) = saved?;
+            if let Some(item) = &answers {
+                show_again(st, item);
+            }
+            write_in_answer(st, &msg, &input, true).await;
+            return Ok(Sent { thread_id: id.clone(), message_id: msg.id, done: sent_live() });
+        }
         let live = st.chat.live.lock().unwrap();
         if live.contains_key(id) {
             if let Some(cli) = &cli {
@@ -1408,17 +1537,24 @@ async fn chain(st: &AppState, thread_id: &str, mut plan: Plan, mut new: NewTurn,
 
 /// After a turn: when its answer is done and messages were queued meanwhile, they go together in the next turn, on the
 /// chat's Runs on as it is now (Some). Otherwise the thread stops answering (None), and messages still queued wait for
-/// Send now (after a stopped or failed answer, or when the Chief can't answer now).
+/// Send now (after a stopped or failed answer, or when the Chief can't answer now). HT-63: the messages written into the answer
+/// that its Claude Code didn't take in go first in that next turn, as they are in the chat already; without one they go back in
+/// the queue and wait there too (`back_in_queue`).
 fn next_turn(st: &AppState, thread_id: &str, summary: &TurnSummary, bin_override: Option<String>) -> Option<(Plan, NewTurn)> {
     let done = summary.status == "succeeded" && !crate::runs::is_closing(st);
+    let mut untaken = take_untaken(st, thread_id);
+    if !done {
+        back_in_queue(st, thread_id, std::mem::take(&mut untaken));
+    }
     loop {
-        let ready = done && chat::queue_ready(&st.db, thread_id).unwrap_or(false);
+        let ready = done && (!untaken.is_empty() || chat::queue_ready(&st.db, thread_id).unwrap_or(false));
         let plan = if ready {
             match chat::get_thread(&st.db, thread_id).map_err(|e| e.to_string()).and_then(|t| prepare(st, Some(&t), None, bin_override.clone())) {
                 Ok(p) => Some(p),
                 Err(e) => {
                     // HT-45: what was handed on from the main chat waits too: the main chat says so
                     cant_go_on(st, thread_id, &e);
+                    back_in_queue(st, thread_id, std::mem::take(&mut untaken));
                     if chat::hold_queue(&st.db, thread_id).unwrap_or(0) > 0 {
                         system(st, thread_id, &format!("Your queued messages wait, because the Chief can't answer now: {e}"));
                     }
@@ -1432,24 +1568,27 @@ fn next_turn(st: &AppState, thread_id: &str, summary: &TurnSummary, bin_override
         let mut live = st.chat.live.lock().unwrap();
         if let Some(plan) = plan {
             if let Ok(thread) = chat::get_thread(&st.db, thread_id) {
-                if chat::queue_ready(&st.db, thread_id).unwrap_or(false) {
+                if !untaken.is_empty() || chat::queue_ready(&st.db, thread_id).unwrap_or(false) {
                     switch_note(st, &thread, &plan, false);
                 }
             }
-            match chat::send_queued(&st.db, thread_id, false) {
-                Ok(msgs) if !msgs.is_empty() => {
-                    if let Some(l) = live.get_mut(thread_id) {
-                        l.run_id.clear();
-                        l.stop = None;
-                        l.tool = None;
-                    }
-                    // A Stop pressed as the answer finished was too late for it, and doesn't stop the next one.
-                    st.chat.stopped.lock().unwrap().remove(thread_id);
-                    drop(live);
-                    return Some((plan, sent(st, thread_id, msgs)));
+            let queued = chat::send_queued(&st.db, thread_id, false).unwrap_or_else(|e| {
+                eprintln!("hersir: sending the queued chat messages failed: {e}");
+                vec![]
+            });
+            // HT-63: those the answer didn't take in first, as they were written before
+            let earlier = if untaken.is_empty() { vec![] } else { chat::messages_by_id(&st.db, thread_id, &untaken).unwrap_or_default() };
+            let msgs: Vec<ChatMessage> = earlier.into_iter().chain(queued).collect();
+            if !msgs.is_empty() {
+                if let Some(l) = live.get_mut(thread_id) {
+                    l.run_id.clear();
+                    l.stop = None;
+                    l.tool = None;
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("hersir: sending the queued chat messages failed: {e}"),
+                // A Stop pressed as the answer finished was too late for it, and doesn't stop the next one.
+                st.chat.stopped.lock().unwrap().remove(thread_id);
+                drop(live);
+                return Some((plan, sent(st, thread_id, msgs)));
             }
         } else if done && !ready && chat::queue_ready(&st.db, thread_id).unwrap_or(false) {
             // A message was queued just after the look above: go round once more.
@@ -1536,7 +1675,9 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     let own: Vec<ChatMessage> = chat::messages_by_id(&st.db, thread_id, &new.ids).unwrap_or_default();
     let recent = chat::recent(&st.db, thread_id, TURN_READ).unwrap_or_default();
     let read_all = recent.len() < TURN_READ;
-    let earlier: Vec<ChatMessage> = recent.into_iter().filter(|m| !new.ids.contains(&m.id)).filter(|m| m.role != "system" || heard(m)).collect();
+    // HT-73: a summary of the boards Hersir posted by itself is only for you: no session hears it, nor does a hand-over
+    let earlier: Vec<ChatMessage> = recent.into_iter().filter(|m| !new.ids.contains(&m.id)).filter(|m| m.role != "system" || heard(m))
+        .filter(|m| !gizai_core::board_summary::is_summary(m.meta.as_ref())).collect();
     // GA-351: an answer to a message from Claude Desktop (ask_chief), also one that goes with messages you typed, has Claude
     // Desktop's limits (`tools::Desktop::Answering`): its token says so. As the messages were saved or sent (`new.desktop`),
     // so a chat that can't be read now doesn't lose the mark. Your next message alone gets the normal rules again.
@@ -2250,6 +2391,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         }),
         resume,
         no_session_persistence: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
+        // HT-63: a message written into the answer is echoed once taken in (`save_in_answer`)
+        replay_user_messages: true,
         ..own_setup(st, bin, agent, prompt, &session, &config_path, turn_dirs(st, plan, add_dirs))
     };
     // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
@@ -2274,7 +2417,10 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // HT-17: its questions wait under Waiting for you, the Coordinator's with its project
     crate::asks::begin(st, &run_id, &thread.id, plan.project.as_ref().map(crate::asks::AskProject::of), handle.answers.clone());
     let stopped_early = st.chat.stopped.lock().unwrap().contains(&thread.id);
-    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; });
+    // HT-63: from now on a message sent in the chat goes into this answer (`save_in_answer`). Not into one that answers Claude
+    // Desktop: its token has Claude Desktop's limits (GA-351), so your message waits in the queue and gets the normal rules.
+    let input = (!answers_desktop).then(|| handle.answers.clone());
+    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; l.input = input; });
     crate::stream::chat_draft(st, &thread.id, Draft::Block);
     if stopped_early {
         handle.stop.stop();
@@ -2367,6 +2513,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             ChatEvent::Other { .. } => {}
             // HT-61: only what the answer does (above)
             ChatEvent::ThinkingStart | ChatEvent::ToolStart { .. } | ChatEvent::Compacting | ChatEvent::Compacted | ChatEvent::Retrying => {}
+            // HT-63: its echo of a message written into it, which `process::Answers` keeps (`taken`, below)
+            ChatEvent::Replayed { .. } => {}
             // HT-17: your CLI asks whether a tool its rules don't allow may run: it waits under Waiting for you until you
             // answer, or until shortly before the answer's time limit ("No answer in time": denied).
             ChatEvent::PermissionAsk { request_id, tool, input, suggestions } => {
@@ -2377,6 +2525,12 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     }
     // HT-17: no question of its waits any more
     crate::asks::end(st, &run_id);
+    // HT-63: it takes no more messages; of those written into it, only those it didn't take in stay for its end (`next_turn`)
+    let taken = handle.answers.taken();
+    set_live(st, &thread.id, |l| {
+        l.input = None;
+        l.said.retain(|id| !taken.contains(id));
+    });
     // The stream has ended: nothing more will show, so a call still waiting for its tool use is refused.
     drop(showing);
     // HT-18: the answer is over: its mark goes after a while, and the next answer starts clean
@@ -2966,6 +3120,15 @@ pub const HEARTBEAT_QUIET: &str = "Nothing to do.";
 /// HT-72: whether a turn of the Chief's heartbeat is running.
 pub fn heartbeat_running(st: &AppState) -> bool {
     st.chat.checks.lock().unwrap().contains_key(HEARTBEAT)
+}
+
+/// HT-73: a summary of the boards (`board_summary::post`) in the main chat `main`: a message of the Chief `chief_id`'s with no
+/// run, its text and its meta (`gizai_core::board_summary`). Open chats show it at once. Returns it as saved.
+pub(crate) fn post_summary(st: &AppState, main: &str, chief_id: &str, text: String, meta: serde_json::Value) -> Option<ChatMessage> {
+    let m = save(st, NewMessage { thread_id: main.into(), role: "agent".into(), author_id: Some(chief_id.into()), body_md: Some(text), meta: Some(meta),
+                                  ..Default::default() })?;
+    (st.notify)(Note::RowsChanged("chat_threads"));
+    Some(m)
 }
 
 /// HT-72: what a turn of the Chief's heartbeat did.

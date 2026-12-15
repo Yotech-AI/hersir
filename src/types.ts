@@ -896,7 +896,10 @@ export type SearchMatch = { snippet: string; ranges: [number, number][] } & (
 export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli?: string; cliName?: string; limit?: string; resets?: string | null; messageIds?: string[];
   action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string;
   /** HT-45: a Coordinator's message in the main chat (kind "coordinator"): its project's key and its own thread. */
-  project?: string; thread?: string };
+  project?: string; thread?: string;
+  /** HT-73: a summary of the boards (kind "board_summary", lib/boardSummary.ts): since when it tells, its projects with their
+   *  rows, and the keys of the projects it left out. */
+  since?: number; projects?: unknown[]; more?: string[] };
 /** HT-61: what an answer of the Chief or a Coordinator does now, as its working line says it: starting Claude Code (until its
  *  init line), thinking, writing, running a tool (until its result), compacting the conversation, waiting for your OK on a
  *  question whether a tool may run, or trying a call again that the API refused. */
@@ -920,6 +923,8 @@ export type ChatEvent =
   | { kind: "block"; threadId: string; seq: number }
   | { kind: "tool"; threadId: string; name: string }
   | { kind: "message"; threadId: string; message: ChatMessage }
+  /** HT-63: a message of yours left the chat: it went into an answer that ended before taking it in, and is queued again. */
+  | { kind: "removed"; threadId: string; id: string }
   /** HT-61: what the answer does changed (ChatStatus's `step`, `stepSince`, `stepTool`). */
   | { kind: "step"; threadId: string; step: ChatStep; stepSince: number; stepTool?: string };
 

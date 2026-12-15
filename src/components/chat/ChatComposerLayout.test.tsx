@@ -3,7 +3,7 @@
 // empty, growing to 200px), and a round Send (36, the accent) on the right. HT-53 made the chat's own box taller while empty,
 // like Claude's: files you add at the top, then the text across the box (two lines of room when empty, from the text's line
 // height, so about 112 high at the chat's 16px), and at the box's foot a row with + on the left and Send on the right; Stop
-// and Queue take Send's place while the Team Lead answers. The chat's box has a class of its own (composer-tall), so the
+// sits beside Send while the Chief answers (HT-63: Send, not Queue, as the message goes into that answer). The chat's box has a class of its own (composer-tall), so the
 // shared rules stay the board's and a Coordinator's. HT-65 (like T3 Code): the pill with the Chief's model and effort
 // (RunsOnPill, the picker) sits in the box's row left of Send, where Runs on under the box was; under the box a quiet row
 // (28 high, 6 under it, 12, --text-3) has only the @ hint, no Enter or Shift Enter tips. A click in the box around the text,
@@ -200,7 +200,7 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(html.slice(foot)).not.toContain("picker-here");
   });
 
-  it("while the Team Lead answers: Stop and Queue take Send's place in the box's row, right of the picker, only Stop without text", () => {
+  it("while the Chief answers: Stop and Send take Send's place in the box's row, right of the picker, only Stop without text (HT-63)", () => {
     const typed = composerTyped("and one more thing", { working: true });
     // HT-65: the row under the box keeps only the @ hint, also while it answers
     expect(text(typed.slice(tagOf(typed, 'class="composer-hint"')))).toBe("@ links a task, project, client or agent");
@@ -211,14 +211,17 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(stop).toBeGreaterThan(at(typed, 'aria-label="Add files or link an item"', row));
     expect(stop).toBeGreaterThan(at(typed, 'class="picker-here"', row));
     expect(stop).toBeLessThan(rowEnd);
-    const queue = at(typed, 'aria-label="Queue"');
-    expect(queue).toBeGreaterThan(stop);
-    expect(queue).toBeLessThan(rowEnd);
-    expect(typed).toMatch(/<button class="btn primary icon-only composer-send" aria-label="Queue" title="Queue: it goes when this answer is done \(Enter\)">/);
-    expect(typed).not.toContain('aria-label="Send"');
+    // HT-63: the message goes into the answer under way, so the button says Send, and its tooltip when the Chief reads it
+    const send = at(typed, 'aria-label="Send"');
+    expect(send).toBeGreaterThan(stop);
+    expect(send).toBeLessThan(rowEnd);
+    expect(typed).toMatch(/<button class="btn primary icon-only composer-send" aria-label="Send" title="Send: the Chief reads it at its next step \(Enter\)">/);
+    expect(typed).not.toContain("Queue");
+    // and the text box says so
+    expect(call(Composer, { ...composerEl.props, picker: null, working: true }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder)
+      .toBe("Message the Chief. It reads it at its next step");
     const empty = composerTyped("", { working: true });
     expect(empty).toContain('class="btn stop-btn"');
-    expect(empty).not.toContain('aria-label="Queue"');
     expect(empty).not.toContain('aria-label="Send"');
   });
 
@@ -378,7 +381,7 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(rule(".composer-tall .composer-editor .cm-scroller").get("overflow-x")).toBe("hidden");
     const row = rule(".composer-tall > .composer-actions");
     expect(row.get("align-items")).toBe("center");
-    // the item after +'s menu (Send, or Stop then Queue) goes to the right
+    // the item after +'s menu (Send, or Stop then Send) goes to the right
     expect(rule(".composer-tall > .composer-actions > .pop-wrap + *").get("margin-left")).toBe("auto");
     // the shared row is still a flex row, so the row at the foot is too
     expect(rule(".composer-input").get("display")).toBe("flex");

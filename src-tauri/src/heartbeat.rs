@@ -5,6 +5,7 @@
 //! since, gets it one short turn (`chat::start_heartbeat`); with nothing new there is no turn and nothing is spent. Three failed
 //! turns in a row pause the heartbeat (`board_check_paused`); changing the interval (or anything else of the Chief's, or resuming
 //! it) starts it again (`team::update_agent`). The minute timer in `lib.rs` calls `tick` after HT-64's `board::tick_all`.
+//! HT-73: each beat also posts a summary of what moved on the boards in a quiet main chat, in code (`board_summary::post`).
 use gizai_core::board::Finding;
 use gizai_core::heartbeat::{self as core_hb, Blocked, ProjectLook, Stuck};
 use gizai_core::model::Project;
@@ -38,6 +39,8 @@ fn tick_now(st: &AppState, now: i64) -> Option<tokio::task::JoinHandle<Heartbeat
         eprintln!("hersir: stamping the Chief's heartbeat failed: {e}");
         return None;
     }
+    // HT-73: a quiet main chat gets a summary of what moved on the boards, built in code: no turn, nothing spent
+    crate::board_summary::post(st, now);
     let items = match look(st, now) {
         Ok(items) => items,
         Err(e) => {

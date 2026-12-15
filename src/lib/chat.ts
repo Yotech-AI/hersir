@@ -1,6 +1,7 @@
 // What the Chat page shows for tool calls and how it groups messages. Pure, so it is tested.
 import { href, type Page } from "../router";
 import type { ChatMessage, ChatNoteMeta } from "../types";
+import { isBoardSummary } from "./boardSummary";
 
 /** GA-433: how a chat names Hersir's own tools: `mcp__hersir__<tool>`, and `mcp__gizai__<tool>` in messages from before,
  *  when Hersir's server in the Chief's MCP config was called gizai (`OWN_TOOL_PREFIXES` in crates/gizai-core/src/chat.rs). */
@@ -114,8 +115,10 @@ export function toolCard(m: ChatMessage): ToolCard {
 }
 
 /** HT-48: `coordinator`, the key of the project whose Coordinator wrote the group (its answer in the main chat and the blocks
- *  under it, HT-45); left out for the Chief's own answers and yours. */
-export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[]; coordinator?: string };
+ *  under it, HT-45); left out for the Chief's own answers and yours. HT-73: `summary`, a summary of the boards Hersir posted by
+ *  itself: always a group of its own. */
+export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[]; coordinator?: string;
+  summary?: true };
 
 /** HT-45: the key of the project whose Coordinator wrote a message of the main chat (its answer, the blocks under it, a note),
  *  from its meta (`{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`); null for the Chief's own and yours. */
@@ -150,10 +153,13 @@ export function groupMessages(msgs: ChatMessage[]): Group[] {
     const side: Group["side"] = m.role === "user" ? "user" : m.role === "system" ? "system" : "agent";
     // HT-48: a Coordinator's answer is a group of its own, never part of the Chief's answer before or after it
     const coordinator = side === "agent" ? coordinatorKey(m.meta) ?? undefined : undefined;
+    // HT-73: a summary of the boards is never part of the Chief's answer before or after it
+    const summary = side === "agent" && isBoardSummary(m.meta);
     const last = out[out.length - 1];
     const lastAt = last?.items[last.items.length - 1].createdAt ?? 0;
-    if (last && last.side === side && side !== "system" && last.coordinator === coordinator && m.createdAt - lastAt <= QUIET_MS && sameDay(m.createdAt, lastAt)) last.items.push(m);
-    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m], ...(coordinator ? { coordinator } : {}) });
+    if (last && !summary && !last.summary && last.side === side && side !== "system" && last.coordinator === coordinator && m.createdAt - lastAt <= QUIET_MS
+      && sameDay(m.createdAt, lastAt)) last.items.push(m);
+    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m], ...(coordinator ? { coordinator } : {}), ...(summary ? { summary: true as const } : {}) });
   }
   return out;
 }

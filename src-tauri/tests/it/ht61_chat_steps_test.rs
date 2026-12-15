@@ -264,8 +264,9 @@ async fn the_next_answer_to_messages_queued_meanwhile_starts_again() {
     let (thread, done) = app_chat::send(&t.st, None, "FAKE_CHAT_WAIT first".into(), None).await.unwrap();
     t.until_waiting().await;
     let first = t.live(&thread).unwrap()["startedAt"].as_i64().unwrap();
+    // HT-63: it goes into the answer under way; this fake doesn't read it, so it goes as the next answer
     let (_, q) = app_chat::send(&t.st, Some(thread.clone()), "second".into(), None).await.unwrap();
-    assert_eq!(q.await.unwrap().status, "queued");
+    assert_eq!(q.await.unwrap().status, "sent");
     tokio::time::sleep(Duration::from_millis(60)).await;
     t.go();
     let sum = tokio::time::timeout(Duration::from_secs(30), done).await.expect("both answers done").unwrap();

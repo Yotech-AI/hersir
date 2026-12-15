@@ -203,6 +203,8 @@ export function useChat(threadId: string | null) {
         if (e.message.role === "tool" && e.message.tool && "result" in e.message.tool) setTool(null);
         if (e.message.role === "user") setWorking(true);
       }
+      // HT-63: back in the queue, which the reload after it shows
+      else if (e.kind === "removed") setView((v) => (v.id === e.threadId ? { ...v, messages: v.messages.filter((m) => m.id !== e.id) } : v));
     }).then((f) => (alive ? uns.push(f) : f())).catch(() => {});
     // while the window is hidden, these reloads wait until it shows again (GA-190)
     const again = whenShown(reload), pendingAgain = whenShown(reloadPending);

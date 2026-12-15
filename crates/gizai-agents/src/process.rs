@@ -8,7 +8,8 @@
 //! Signals only ever go to that process group (never pid 0 or 1), so nothing else on the machine is touched; in the
 //! slice of the agent runs (Linux), also to what the run left running in its own scope (GA-211).
 //! HT-16: a run that asks (`Exec::answers`) keeps its stdin open until its result line, for the answers to its
-//! questions (`Answers::answer`).
+//! questions (`Answers::answer`). HT-63: and for your messages written into its answer (`Answers::say`), a little longer when
+//! one of them hasn't been taken in by then (`ECHO_WAIT`).
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -88,13 +89,31 @@ enum ToStdin {
 }
 
 /// HT-16: answers a run's questions whether a tool may run, on its stdin. Every clone answers the same run; a run that
-/// doesn't ask (`Exec::answers` off) takes no answer.
+/// doesn't ask (`Exec::answers` off) takes no answer. HT-63: it also writes your messages into the run's answer (`say`).
 #[derive(Clone, Default)]
 pub struct Answers {
     /// To the task that writes the run's stdin; None when the run doesn't ask.
     tx: Option<mpsc::UnboundedSender<ToStdin>>,
     /// The questions that wait for their answer, by request id, each with the input its tool asked for.
     open: Arc<std::sync::Mutex<HashMap<String, Value>>>,
+    /// HT-63: the user lines written during the answer, and whether stdin is closed.
+    said: Arc<std::sync::Mutex<Said>>,
+}
+
+/// HT-63: how long stdin stays open after a result line while a user line written during the answer (`Answers::say`) waits for
+/// its echo: Claude Code may take it in a turn of its own right after that result. Without the echo by then, stdin closes and
+/// the line counts as not taken in (`Answers::taken`).
+pub const ECHO_WAIT: Duration = Duration::from_secs(3);
+
+/// HT-63: the user lines a run was given during its answer (`Answers::say`).
+#[derive(Default)]
+struct Said {
+    /// stdin is closed, or closes: no line goes in any more.
+    closed: bool,
+    /// The lines written that the CLI hasn't echoed yet: their uuid and text.
+    waiting: Vec<(String, String)>,
+    /// The uuids of the lines the CLI echoed, so took in.
+    taken: Vec<String>,
 }
 
 impl Answers {
@@ -121,14 +140,54 @@ impl Answers {
         }
     }
 
-    /// The CLI's result line came, or its output ended: no question waits any more, and stdin closes.
+    /// The CLI's result line came, or its output ended: no question waits any more, and stdin closes. HT-63: no user line
+    /// goes in after this (`say`).
     fn close(&self) {
         if let Some(tx) = &self.tx {
             if let Ok(mut o) = self.open.lock() {
                 o.clear();
             }
+            // under the lines' lock, so no line `say` writes can come after the close
+            let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+            said.closed = true;
             let _ = tx.send(ToStdin::Close);
         }
+    }
+
+    /// HT-63: writes your message `text` on the run's stdin while its answer is under way, as a user line with `uuid` (the
+    /// message's id), which Claude Code takes in at its next step and echoes (`ClaudeArgs::replay_user_messages`, `taken`). An
+    /// error when the run reads no stdin (it doesn't ask), or its stdin is closed: its answer is done, or it has ended.
+    pub fn say(&self, uuid: &str, text: &str) -> Result<(), AgentError> {
+        let Some(tx) = &self.tx else { return Err(AgentError::Answer("this run takes no messages while it answers".into())) };
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.closed {
+            return Err(AgentError::Answer("the answer is done: it takes no more messages".into()));
+        }
+        tx.send(ToStdin::Line(crate::claude::user_line(uuid, text))).map_err(|_| AgentError::Answer("the run has ended".into()))?;
+        said.waiting.push((uuid.to_string(), text.to_string()));
+        Ok(())
+    }
+
+    /// HT-63: the uuids of the lines written with `say` that the CLI echoed, so took in, in the order it did.
+    pub fn taken(&self) -> Vec<String> {
+        self.said.lock().map(|s| s.taken.clone()).unwrap_or_default()
+    }
+
+    /// HT-63: the CLI echoed a user line (`StreamEvent::replayed`): the line written with that uuid, else (an echo without it, or
+    /// with a uuid of the CLI's own) the first with that text, is taken in. The prompt's own echo matches none.
+    fn echoed(&self, uuid: Option<&str>, text: &str) {
+        let Ok(mut s) = self.said.lock() else { return };
+        let at = uuid.and_then(|u| s.waiting.iter().position(|(id, _)| id == u))
+            .or_else(|| s.waiting.iter().position(|(_, t)| t == text));
+        if let Some(i) = at {
+            let (id, _) = s.waiting.remove(i);
+            s.taken.push(id);
+        }
+    }
+
+    /// HT-63: whether a line written with `say` waits for its echo.
+    fn lines_waiting(&self) -> bool {
+        self.said.lock().is_ok_and(|s| !s.waiting.is_empty())
     }
 }
 
@@ -264,6 +323,11 @@ pub trait StreamEvent: Clone + Send + 'static {
     fn is_result_line(&self) -> bool;
     /// HT-16: a question whether a tool may run (`PermissionAsk`): its request id and the input the tool asked for.
     fn permission_ask(&self) -> Option<(&str, &Value)>;
+    /// HT-63: the CLI's echo of a user line it took in from stdin (`ChatEvent::Replayed`): the line's uuid, if it gave one,
+    /// and its text. None for every other event, and for runs that read no such echo.
+    fn replayed(&self) -> Option<(Option<&str>, &str)> {
+        None
+    }
 }
 
 impl StreamEvent for RunEvent {
@@ -284,6 +348,12 @@ impl StreamEvent for RunEvent {
 }
 
 impl StreamEvent for ChatEvent {
+    fn replayed(&self) -> Option<(Option<&str>, &str)> {
+        match self {
+            ChatEvent::Replayed { uuid, text } => Some((uuid.as_deref(), text)),
+            _ => None,
+        }
+    }
     fn parse(line: &str) -> Vec<Self> { crate::chat_stream::parse_line(line) }
     fn is_tool_call(&self) -> bool { matches!(self, ChatEvent::ToolUse { .. }) }
     fn is_result(&self) -> bool {
@@ -507,7 +577,7 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
     let prompt = exec.stdin.clone().into_bytes();
     let (answers, mut to_stdin) = if exec.answers {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Answers { tx: Some(tx), open: Arc::default() }, Some(rx))
+        (Answers { tx: Some(tx), open: Arc::default(), said: Arc::default() }, Some(rx))
     } else {
         (Answers::default(), None)
     };
@@ -563,8 +633,25 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
                 for (id, input) in evs.iter().filter_map(E::permission_ask) {
                     answers.asked(id, input);
                 }
+                // HT-63: a user line written during the answer that the CLI echoed is taken in
+                for (uuid, text) in evs.iter().filter_map(E::replayed) {
+                    answers.echoed(uuid, text);
+                }
                 if evs.iter().any(E::is_result_line) {
-                    answers.close();
+                    if answers.lines_waiting() {
+                        // HT-63: Claude Code may take a line written late in a turn of its own after this result: stdin stays
+                        // open for it, so that turn's questions can be answered too, and closes at the next result line, or
+                        // after `ECHO_WAIT` when that line still waits.
+                        let answers = answers.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(ECHO_WAIT).await;
+                            if answers.lines_waiting() {
+                                answers.close();
+                            }
+                        });
+                    } else {
+                        answers.close();
+                    }
                 }
                 calls += evs.iter().filter(|e| E::is_tool_call(e)).count() as u32;
                 let was = done;

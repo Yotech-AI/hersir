@@ -6,6 +6,7 @@
 // HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
 // conversation beside the chat. The Chief's own answers have none.
 // HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
+// HT-73: a summary of the boards Hersir posted by itself is a group of its own: the Chief's line and a block per project.
 import { memo, useMemo, useState } from "react";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
@@ -22,6 +23,8 @@ import { AnswerRow } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
 import { AskLinks } from "./WaitingLinks";
 import { ProgressBlock } from "./ProgressBlock";
+import { BoardSummaryBlocks } from "./BoardSummaryBlock";
+import { summaryOf } from "../../lib/boardSummary";
 import { coordinatorName, useCoordinators } from "../../lib/coordinators";
 import { openCoordinatorTab } from "../../lib/chatSide";
 
@@ -126,8 +129,26 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
       </div>
     );
   }
+  if (g.summary) return <SummaryGroup g={g} live={live} />;
   return <AgentGroup g={g} live={live} after={after} youId={youId} />;
 });
+
+/** HT-73: a summary of the boards Hersir posted by itself in a quiet chat: the Chief's line ("What moved on the boards since
+ *  14:05.") and under it a block per project (BoardSummaryBlock.tsx), as the boards were then. No buttons or foot of an answer:
+ *  each block has its own. */
+function SummaryGroup({ g, live }: { g: Group; live?: React.ReactNode }) {
+  const m = g.items[0]!;
+  const s = useMemo(() => summaryOf(m), [m]);
+  return (
+    <div className="chat-group agent summary">
+      <div className="chat-body">
+        <AgentText md={m.bodyMd ?? ""} />
+        {s && <BoardSummaryBlocks s={s} at={m.createdAt} />}
+        {live}
+      </div>
+    </div>
+  );
+}
 
 /** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
  *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block.

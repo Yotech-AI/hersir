@@ -1212,7 +1212,7 @@ pub(crate) async fn update_checkout(cx: &Cx<'_>, a: &Args) -> Result<Value, Stri
             return Err(format!("update_checkout only updates {}'s linked folder ({linked}); {f} isn't it, so nothing changed", p.key));
         }
     }
-    // Not a folder that the Chief's own folders (agent form → Folders) set to read.
+    // HT-49: the Chief has no folders of Hersir's own any more, so this answers Ok.
     crate::folders::lead_may_update(cx.st, std::path::Path::new(&linked))?;
     let will = crate::code::start_update(cx.st, thread, &p, a.flag("switch").unwrap_or(false), a.flag("stash").unwrap_or(false)).await?;
     Ok(json!({"ok": true, "done": "started", "folder": linked, "will": will,
