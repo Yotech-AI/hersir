@@ -61,7 +61,8 @@ const { ChatThread } = await import("./ChatThread");
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false, allowedTools: [], chatEnabled: true } as Member;
 /** HT's Coordinator's question, as Waiting for you lists it (waiting()). */
 const asks = (o: Partial<Waiting> = {}): Waiting => ({ id: "q1", kind: "question", project: { id: "p-ht", name: "Hersir trimmed" },
-  card: { id: "HT-1", title: "Export" }, title: "HT's Coordinator asks", text: "Which columns should the export have?", since: 42, ...o });
+  card: { id: "HT-1", title: "Export" }, title: "HT's Coordinator asks", text: "Which columns should the export have?", since: 42,
+  links: [{ card: { id: "HT-1", title: "Export" }, pullRequest: null }], ...o });
 /** What the Chief asked in the main chat (waitingItems). */
 const chiefAsks = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
   taskIds: [], tasks: [], answers: ["CSV"], waiting: true, ...o });

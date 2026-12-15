@@ -31,9 +31,11 @@ const { bashWrap } = await import("../../lib/shell");
 const CMDS = ["sudo apt install libpq-dev", "cd /srv/api && export PGHOST=$(hostname) && echo 'ok'",
   "sudo tee /etc/x.conf <<'EOF'\nkey=$HOME\nEOF"];
 const RUN_FOR_ME: Waiting = { id: "run_for_me:t5", kind: "run_for_me", project: { id: "p2", name: "shop-api" }, card: { id: "API-38", title: "Postgres driver" },
-  title: "shop-api asks you to run a command", text: "libpq is missing.", commands: CMDS, since: 5 };
+  title: "shop-api asks you to run a command", text: "libpq is missing.", commands: CMDS, since: 5,
+  links: [{ card: { id: "API-38", title: "Postgres driver" }, pullRequest: null }] };
 const PERMISSION: Waiting = { id: "permission:run-1:q1", kind: "permission", project: { id: "p1", name: "website" }, card: { id: "WEB-41", title: "Hero image" },
-  title: "The Frontend Agent wants to run a command for WEB-41", text: "npm install sharp && echo 'x'", commands: ["npm install sharp && echo 'x'"], since: 4 };
+  title: "The Frontend Agent wants to run a command for WEB-41", text: "npm install sharp && echo 'x'", commands: ["npm install sharp && echo 'x'"], since: 4,
+  links: [{ card: { id: "WEB-41", title: "Hero image" }, pullRequest: null }] };
 const NOTE = "Wrapped in bash -c, because your shell is fish.";
 
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");

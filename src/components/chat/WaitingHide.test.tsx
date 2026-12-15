@@ -195,20 +195,22 @@ const { ChatThread } = await import("./ChatThread");
 
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false, allowedTools: [],
   chatEnabled: true } as Member;
+/** HT-70: card n as waiting() links it, without a pull request. */
+const linkTo = (n: number): Waiting["links"] => [{ card: { id: `BILL-${n}`, title: `Card ${n}` }, pullRequest: null }];
 /** Card n on hold, waiting since n. */
 const hold = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `hold:t${n}`, kind: "hold", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is on hold`, text: `Why ${n}`, since: n, ...o });
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is on hold`, text: `Why ${n}`, since: n, links: linkTo(n), ...o });
 /** Card n to review, its time moved by its last change (a comment, a label, an edit). */
 const review = (n: number, since = n): Waiting => ({ id: `review:t${n}`, kind: "review", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready for review`, since });
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready for review`, since, links: linkTo(n) });
 /** Card n to deploy. */
 const deploy = (n: number, since = n): Waiting => ({ id: `deploy:t${n}`, kind: "deploy", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready to deploy`, since });
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready to deploy`, since, links: linkTo(n) });
 /** An agent run's question before a tool runs (HT-19). */
 const runAsk = (n: number): Waiting => ({ id: `permission:r${n}:fake-ask-1`, kind: "permission", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n });
+  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n, links: linkTo(n) });
 /** What the Chief asks you in this chat (message m<n>). */
-const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title: `The Chief asks ${n}`, text: `Which one ${n}?`, since: n });
+const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title: `The Chief asks ${n}`, text: `Which one ${n}?`, since: n, links: [] });
 
 let container: FakeNode;
 let root: ReturnType<typeof createRoot> | null = null;
