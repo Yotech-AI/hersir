@@ -693,6 +693,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .made-foot > .btn:last-child { margin-left: auto; }
 .made-foot .made-at-once + .btn:last-child { margin-left: 0; }
 
+/* HT-73: what moved on the boards while the chat was quiet: a cards made block per project, its head with the project's
+   colour dot, name and counts, its foot with the summary's time ("14:35 then" once it is older) and Open on the board. */
+.summary-blocks { display: flex; flex-direction: column; gap: 8px; }
+.summary-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+.summary-more { margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
+
 /* HT-29: the pull requests of the cards an answer links: one box, a row per pull request (the sheet "Pull request card ·
    states"). The row opens the card beside the chat; its number opens the pull request.
    HT-40 (Figma frame 01): the chat's blocks (these, the cards made, a project's progress, Waiting for you) are quiet cards:

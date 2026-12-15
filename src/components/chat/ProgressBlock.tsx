@@ -13,8 +13,9 @@ import {
 import { chatNow, openBoardOn, openBoardTab, openCardTab } from "../../lib/chatSide";
 import { Avatar } from "../Avatar";
 
-/** Whether the block is of an older answer now: true from `THEN_AFTER_MS` after `at` on, also while it is on screen. */
-function useThen(at: number): boolean {
+/** Whether the block is of an older answer now: true from `THEN_AFTER_MS` after `at` on, also while it is on screen. HT-73: the
+ *  summary of the boards' blocks say "then" the same way. */
+export function useThen(at: number): boolean {
   const [now, setNow] = useState(() => Date.now());
   const then = isThen(at, now);
   useEffect(() => {

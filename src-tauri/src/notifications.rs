@@ -370,9 +370,11 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
     } else {
         // HT-11: from the chat's last messages, not the whole of it
         let messages = chat::last_said(&st.db, thread_id, None, ANSWER_LOOK).unwrap_or_default();
-        // HT-7: not what it asked, in the answer or in a board check meanwhile: that notifies on its own (`look`)
+        // HT-7: not what it asked, in the answer or in a board check meanwhile: that notifies on its own (`look`). HT-73: nor a
+        // summary of the boards Hersir posted by itself.
         let answer = messages.into_iter().rev()
-            .find(|m| m.role == "agent" && m.item.is_none() && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
+            .find(|m| m.role == "agent" && m.item.is_none() && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty())
+                  && !gizai_core::board_summary::is_summary(m.meta.as_ref()))
             .and_then(|m| m.body_md).map(|b| short(&b, BODY_CHARS)).unwrap_or_default();
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief answered: {}", thread.title), body: answer, route: format!("#/chat/{thread_id}") }
     };

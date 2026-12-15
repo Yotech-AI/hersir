@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -7633,6 +7633,126 @@ async function projectCoordinatorProbe() {
   const tabsOk = steps.every(([, ok]) => ok);
 
   const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, tabs: tabsOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-73, against prep_board_summary's data (route chat, MODE=board-summary): the summary of the boards Hersir posted in the
+ * quiet main chat. (1) The Chief's line "What moved on the boards since HH:MM." and under it a block per project: Kade portal
+ * first (7 rows), then Groene Fiets webshop (3). (2) Each head: the project's colour dot, its name and, quieter, its counts. (3)
+ * Numbered rows with the id, the title, the agent's badge on a running card only, and a chip: the column for running and finished
+ * cards, "Waits for you" and "On hold" for the others; Kade portal shows its first 6, then Show all 7, Groene Fiets webshop all
+ * 3 and no Show all. (4) Each foot: the summary's time (not "then": it is new) and Open on the board. (5) In dark and in light:
+ * the block's colours follow the theme, the waiting chip in --needs; a still of the screen in each (`tour_still`
+ * board-summary-dark and board-summary-light, when the start has a folder for stills: GZ_SHOTS in scripts/smoke-cage.sh). (6)
+ * Show all 7 shows the 7th row and Show fewer, which goes back to 6. (7) A row opens its card beside the chat, the chat
+ * staying. (8) Open on the board opens the Board tab beside the chat. */
+export async function boardSummaryProbe() {
+  const out: Record<string, unknown> = {};
+  const group = () => q(".chat-main .chat-group.summary");
+  const blocks = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.summary .summary-block")];
+  const block = (name: string) => blocks().find((b) => b.getAttribute("aria-label") === `What moved in ${name}`) ?? null;
+  const rowsOf = (b: Element | null) => [...(b?.querySelectorAll(".made-rows > li > .made-row") ?? [])].map((r) => ({
+    n: textOf(r.querySelector(".made-n")), id: textOf(r.querySelector(".id")), title: textOf(r.querySelector(".made-title")),
+    agent: r.querySelector(".avatar.agent")?.getAttribute("title") ?? null, chip: textOf(r.querySelector(".badge")),
+    chipCls: r.querySelector(".badge")?.className ?? "" }));
+  const allBtn = (b: Element | null) => b?.querySelector<HTMLButtonElement>(".made-foot .made-all") ?? null;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
+  if (!(await waitFor(() => (blocks().length === 2 ? true : null), 15000))) return fail("the main chat shows no summary with two blocks");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+
+  // 1. the Chief's line, the blocks in their order
+  const line = textOf(group()?.querySelector(".chat-body > :first-child"));
+  const names = blocks().map((b) => textOf(b.querySelector(".made-head b")));
+  out.line = { line, names };
+  const lineOk = /^What moved on the boards since \d\d:\d\d\.$/.test(line) && JSON.stringify(names) === JSON.stringify(["Kade portal", "Groene Fiets webshop"]);
+
+  // 2. the heads: the colour dot, the name, the counts
+  const kade = block("Kade portal"), gfw = block("Groene Fiets webshop");
+  const counts = (b: Element | null) => textOf(b?.querySelector(".made-head .made-counts"));
+  const dot = (b: Element | null) => { const d = b?.querySelector(".made-head .summary-dot"); return d ? getComputedStyle(d).backgroundColor : null; };
+  out.heads = { kade: counts(kade), gfw: counts(gfw), kade_dot: dot(kade), gfw_dot: dot(gfw) };
+  const headsOk = counts(kade) === "2 running · 1 waits for you · 1 on hold · 3 finished" && counts(gfw) === "1 running · 1 waits for you · 1 finished"
+    && dot(kade) === "rgb(232, 197, 71)" && dot(gfw) === "rgb(79, 193, 166)";
+
+  // 3. the rows: numbered, the agent's badge on a running card only, the chips
+  const kadeRows = rowsOf(kade), gfwRows = rowsOf(gfw);
+  out.rows = { kade: kadeRows, gfw: gfwRows };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const rowsOk = same(kadeRows.map((r) => r.n), ["1", "2", "3", "4", "5", "6"]) && same(gfwRows.map((r) => r.n), ["1", "2", "3"])
+    && same(kadeRows.map((r) => r.id), ["KADE-1", "KADE-2", "KADE-5", "KADE-3", "KADE-6", "KADE-7"])
+    && same(kadeRows.map((r) => r.chip), ["In progress", "Testing", "Waits for you", "On hold", "Deploy", "Done"])
+    && same(kadeRows.map((r) => r.agent), ["Backend Agent", "QA Agent", null, null, null, null])
+    && same(gfwRows.map((r) => r.id), ["GFW-1", "GFW-2", "GFW-4"]) && same(gfwRows.map((r) => r.chip), ["In progress", "Waits for you", "Done"])
+    && same(gfwRows.map((r) => r.agent), ["Backend Agent", null, null])
+    && kadeRows[0]?.title === "Export invoices as CSV from the portal"
+    && /\bneeds\b/.test(kadeRows[2]?.chipCls ?? "") && /\bwarn\b/.test(kadeRows[3]?.chipCls ?? "");
+
+  // 4. the feet: Show all 7 on Kade portal only, the time without "then", Open on the board
+  const foot = (b: Element | null) => ({ all: textOf(allBtn(b)), at: textOf(b?.querySelector(".made-foot .made-at-once")),
+    board: [...(b?.querySelectorAll(".made-foot button") ?? [])].map((e) => textOf(e)).includes("Open on the board") });
+  out.feet = { kade: foot(kade), gfw: foot(gfw) };
+  const feetOk = foot(kade).all === "Show all 7" && allBtn(kade)?.getAttribute("aria-expanded") === "false" && !allBtn(gfw)
+    && /^\d\d:\d\d$/.test(foot(kade).at) && /^\d\d:\d\d$/.test(foot(gfw).at) && foot(kade).board && foot(gfw).board;
+
+  // 5. dark and light: the block's colours follow the theme, the waiting chip in --needs; a still of each
+  const scroller = q<HTMLElement>(".chat-main .chat-scroll");
+  const colours = () => {
+    const b = kade!, chip = b.querySelector(".made-row .badge.needs");
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement("span");
+    probe.style.color = root.getPropertyValue("--needs").trim();
+    document.body.append(probe);
+    const needs = getComputedStyle(probe).color;
+    probe.remove();
+    return { theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color,
+      title: getComputedStyle(b.querySelector(".made-title")!).color, chip: chip ? getComputedStyle(chip).color : null, needs };
+  };
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light") => {
+    setAppearance({ theme }, false);
+    group()?.scrollIntoView({ block: "start" });
+    await nextFrame(); await nextFrame(); await sleep(500);
+    const c = colours();
+    const top = Math.round(group()?.getBoundingClientRect().top ?? -1), view = scroller?.getBoundingClientRect();
+    try { await tourStill(`board-summary-${theme}`); stills[theme] = "taken"; } catch (e) { stills[theme] = String(e); }
+    return { ...c, top, shown: !!view && top >= Math.round(view.top) - 1 };
+  };
+  const dark = await still("dark");
+  const light = await still("light");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame();
+  out.themes = { dark, light, stills };
+  const themeOk = (t: typeof dark, name: string) => t.theme === name && t.shown && !!t.chip && t.chip === t.needs && t.text !== t.background;
+  const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.background !== light.background && dark.title !== light.title;
+
+  // 6. Show all 7, then Show fewer
+  allBtn(kade)?.click();
+  const opened = !!(await waitFor(() => (rowsOf(block("Kade portal")).length === 7 && textOf(allBtn(block("Kade portal"))) === "Show fewer" ? true : null), 3000));
+  const seventh = rowsOf(block("Kade portal"))[6];
+  const expanded = allBtn(block("Kade portal"))?.getAttribute("aria-expanded");
+  allBtn(block("Kade portal"))?.click();
+  const closed = !!(await waitFor(() => (rowsOf(block("Kade portal")).length === 6 && textOf(allBtn(block("Kade portal"))) === "Show all 7" ? true : null), 3000));
+  out.show_all = { opened, seventh, expanded, closed };
+  const showAllOk = opened && seventh?.n === "7" && seventh.id === "KADE-8" && seventh.chip === "Done" && expanded === "true" && closed;
+
+  // 7. a row opens its card beside the chat, the chat staying
+  const hash = window.location.hash;
+  const waitingRow = [...(block("Kade portal")?.querySelectorAll<HTMLButtonElement>(".made-row") ?? [])].find((r) => textOf(r.querySelector(".id")) === "KADE-5");
+  waitingRow?.click();
+  const cardOpened = !!(await waitFor(() => (q('.chat-side .card-tab[aria-selected=true][data-tab="card:KADE-5"]') ? true : null), 5000));
+  out.row = { title: waitingRow?.title, opened: cardOpened, hash: window.location.hash };
+  const rowOk = waitingRow?.title === "Open KADE-5 beside the chat" && cardOpened && window.location.hash === hash && !!group();
+
+  // 8. Open on the board opens the Board tab beside the chat
+  const boardBtn = [...(block("Groene Fiets webshop")?.querySelectorAll<HTMLButtonElement>(".made-foot button") ?? [])].find((e) => textOf(e) === "Open on the board");
+  boardBtn?.click();
+  const boardOpened = !!(await waitFor(() => (q('.chat-side [data-tab="board:board"][aria-selected=true]') ? true : null), 5000));
+  out.board = { opened: boardOpened, hash: window.location.hash };
+  const boardOk = boardOpened && window.location.hash === hash;
+
+  const checks = { line: lineOk, heads: headsOk, rows: rowsOk, feet: feetOk, themes: themesOk, show_all: showAllOk, row: rowOk, board: boardOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }
