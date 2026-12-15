@@ -24,7 +24,8 @@ export function RunsOnPill({ who, value, clis, onPick }: Props) {
   const [open, setOpen] = useState(false);
   // a pick shows at once; the line the chat reads back replaces it
   const [picked, setPicked] = useState<RunsOn | null>(null);
-  useEffect(() => setPicked(null), [value]);
+  const said = value ? [value.cli, value.model ?? "", value.effort ?? ""].join("\n") : null;
+  useEffect(() => setPicked(null), [said]);
   const line = picked ?? value;
   const cliId = line?.cli || CLAUDE_CODE;
   const kind = kindOf(cliId, clis);

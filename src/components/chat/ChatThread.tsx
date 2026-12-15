@@ -321,7 +321,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-65: what the next answer runs on (the pill left of Send): the chat's line; before the first message, the Chief's
   // (`agent` comes on its line). A pick sets the Chief's line and clears the chat's own Runs on (`setChiefRunsOn`).
   const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });
-  const chiefLine: RunsOn = { cli: agent.adapter || CLAUDE_CODE, model: agent.model ?? null, effort: agent.effort ?? null };
+  const chiefLine: RunsOn = useMemo(() => ({ cli: agent.adapter || CLAUDE_CODE, model: agent.model ?? null, effort: agent.effort ?? null }),
+    [agent.adapter, agent.model, agent.effort]);
   const runsOn = threadId ? threadLine.data ?? chiefLine : chiefLine;
   const pickLine = async (r: RunsOn) => {
     await setChiefRunsOn(r);
