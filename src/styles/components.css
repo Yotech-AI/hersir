@@ -937,6 +937,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    middle, Reasoning on the right. */
 .pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
   padding: 0; overflow: hidden; cursor: default; }
+/* HT-71: a Coordinator's pill: "Default · <the coordinators line>" above the rail, the models and Reasoning */
+.rop-default { grid-column: 1 / -1; padding: 6px; border-bottom: 1px solid var(--line); }
 .rop-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-right: 1px solid var(--line); }
 .rop-cli { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
 .rop-cli .sb-cli { width: 20px; height: 20px; font-size: 11px; }

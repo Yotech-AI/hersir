@@ -148,10 +148,10 @@ pub fn take_upload(st: &AppState, caller: &Caller, args: &Value) -> Result<Value
     Ok(json!({ "path": format!("{PREFIX}{id}/{name}") }))
 }
 
-/// The key of a device's command that names files: `files` for `send_chat`, `paths` for `add_files` and `check_files`.
+/// The key of a device's command that names files: `files` for `send_chat` and `message_coordinator`, `paths` for `add_files` and `check_files`.
 pub fn paths_key(cmd: &str) -> Option<&'static str> {
     match cmd {
-        "send_chat" => Some("files"),
+        "send_chat" | "message_coordinator" => Some("files"),
         "add_files" | "check_files" => Some("paths"),
         _ => None,
     }

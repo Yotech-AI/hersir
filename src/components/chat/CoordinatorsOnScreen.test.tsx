@@ -100,6 +100,8 @@ const COLOR = "#4f8cff";
 const api = vi.hoisted(() => ({
   coordinators: [] as CoordinatorState[], status: [] as ProjectStatus[], calls: [] as unknown[][],
   chatChanged: new Set<() => void>(), sendFails: null as string | null,
+  // HT-71: the files each messageCoordinator got, and what its pill reads
+  files: [] as unknown[], threadLine: null as null | { cli: string; model?: string | null; effort?: string | null },
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -112,12 +114,25 @@ vi.mock("../../api", async (orig) => {
   out.getTeam = async () => ({ id: "team1", name: "Software", labels: [], states: [], members: [] });
   out.workBetween = async () => ({ runs: 0, timeMs: 0, inputTokens: 0, outputTokens: 0 });
   out.onChatChanged = (cb: () => void) => { api.chatChanged.add(cb); return Promise.resolve(() => { api.chatChanged.delete(cb); }); };
-  out.messageCoordinator = async (projectId: string, text: string) => {
+  out.messageCoordinator = async (projectId: string, text: string, files?: string[]) => {
     api.calls.push(["messageCoordinator", projectId, text]);
+    api.files.push(files);
     if (api.sendFails) throw new Error(api.sendFails);
     return "c-ht";
   };
   out.stopChat = async (threadId: string) => { api.calls.push(["stopChat", threadId]); };
+  // HT-71: its pill: the thread's line, the coordinators line (Settings → Defaults), the CLIs, the models, and a pick
+  const OPUS_MAX = { cli: "claude_code", model: "opus", effort: "max" };
+  out.threadRunsOn = async () => api.threadLine ?? OPUS_MAX;
+  out.runsOnDefaults = async () => ({ chief: { cli: "claude_code", model: "opus", effort: "high" }, coordinators: OPUS_MAX, agents: OPUS_MAX });
+  out.chatClis = async () => [{ id: "claude_code", name: "Claude Code", kind: "claude_code", problem: null }];
+  out.claudeModels = async () => [
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "Opus 5.5 · Best for everyday, complex tasks", supportsEffort: true,
+      effortLevels: ["low", "medium", "high", "max"] },
+    { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", description: "Sonnet 5.5 · Efficient for routine tasks", supportsEffort: true,
+      effortLevels: ["low", "medium", "high", "max"] },
+  ];
+  out.setCoordinatorRunsOn = async (projectId: string, r: unknown) => { api.calls.push(["setCoordinatorRunsOn", projectId, r]); };
   return out;
 });
 const reads = vi.hoisted(() => ({ reloads: new Set<() => void>() }));
@@ -169,6 +184,7 @@ const { ChatProjectsBody } = await import("./ChatProjects");
 const { CoordinatorChatBody, CoordinatorTab } = await import("./CoordinatorChat");
 const { groupMessages } = await import("../../lib/chat");
 const Side = await import("../../lib/chatSide");
+const { readDraft, resetDrafts, saveDraft } = await import("../../lib/drafts");
 
 // ---- HT and its Coordinator ----
 const HT_META = { kind: "coordinator", project: "HT", thread: "c-ht" };
@@ -205,7 +221,8 @@ beforeEach(() => {
     { project: { id: "p-ht", name: "Hersir trimmed" }, state: "idle", activeCards: 0, waiting: 0 },
     { project: { id: "p-web", name: "website" }, state: "idle", activeCards: 0, waiting: 0 },
   ] as ProjectStatus[];
-  api.calls = []; api.sendFails = null;
+  api.calls = []; api.sendFails = null; api.files = []; api.threadLine = null;
+  resetDrafts();
   Object.assign(chat, { asked: [], messages: [], working: false, draft: "", queue: [], set: [], loaded: true });
   Object.assign(box, { enter: null, props: null });
   Side.showChat("main");
@@ -410,5 +427,197 @@ describe("HT's Coordinator's conversation beside the chat", () => {
     await draw(<CoordinatorChatBody projectKey="HT" />);
     expect(text(one("coord-empty"))).toBe("HT has no Coordinator that takes work now.");
     expect(box.props!.disabled).toBe(true);
+  });
+});
+
+// ---- HT-71 QA: the Chief chat's text box and view in a Coordinator's conversation ----
+// The side panel's tab and a project's Coordinator tab (HT-80) both mount CoordinatorChatBody, so what is checked here holds
+// for both; the CSS of each is checked at the end.
+describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box and view", () => {
+  const inside = (n: FakeNode | undefined, c: string) => n?.all().filter(has(c)) ?? [];
+  const labelled = (n: FakeNode | undefined, label: string) => n?.all().find((x) => x.getAttribute("aria-label") === label);
+
+  it("its box is the Chief chat's: + for files or a link and Send in its bottom row, its pill between them, the @ hint under it", async () => {
+    chat.messages = [msg("m1", "user", { threadId: "c-ht", authorName: "You", bodyMd: "Export to CSV" }),
+      msg("m2", "agent", { threadId: "c-ht", authorName: "HT Coordinator", bodyMd: "Done: HT-1." })];
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    const composer = one("coord-composer");
+    const boxEl = inside(composer, "composer-box")[0];
+    // the Chief's box (HT-53's class, which HT-58 hides the scroll bar of)
+    expect(cls(boxEl!)).toContain("composer-tall");
+    expect(box.props!.className).toBe("composer-editor");
+    expect(box.props!.placeholder).toBe("Write to HT Coordinator");
+    const row = inside(boxEl, "composer-actions")[0]!;
+    const order = row.all();
+    const plus = labelled(row, "Add files or link an item")!;
+    const pill = inside(row, "runs-on-pill")[0]!;
+    const send = labelled(row, "Send")!;
+    expect(plus && pill && send).toBeTruthy();
+    expect(order.indexOf(plus)).toBeLessThan(order.indexOf(pill));
+    expect(order.indexOf(pill)).toBeLessThan(order.indexOf(send));
+    // its pill is its own: what HT's Coordinator answers on
+    expect(pill.getAttribute("data-who")).toBe("HT Coordinator");
+    expect(inside(pill, "runs-on-pill-btn")[0]!.getAttribute("title")).toBe("What HT Coordinator answers on. A change applies from the next message");
+    expect(text(inside(pill, "runs-on-pill-text")[0])).toBe("Opus 5.5 · Max");
+    // under the box only the @ hint
+    expect(inside(composer, "composer-hint").map(text)).toEqual(["@ links a task, project, client or agent"]);
+    // what stays the Chief chat's own: the Coordinators' pill and Waiting for you
+    expect(container.all().filter((n) => n.getAttribute("data-who") === "Coordinators")).toEqual([]);
+    expect(all("waiting-pill")).toEqual([]);
+  });
+
+  it("+ opens Add files and Link an item", async () => {
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    await click(labelled(one("coord-composer"), "Add files or link an item"));
+    const items = container.all().filter((n) => n.getAttribute("role") === "menuitem").map((n) => text(n).trim());
+    expect(items).toEqual(["Add files", "Link an item"]);
+  });
+
+  it("its pill shows that Coordinator's line; a pick sets only its line, and Default · Opus 5.5 · Max puts it back on Default", async () => {
+    api.threadLine = { cli: "claude_code", model: "sonnet", effort: "high" };
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    const pillBtn = () => one("runs-on-pill-btn");
+    expect(text(one("runs-on-pill-text"))).toBe("Sonnet 5.5 · High");
+    await click(pillBtn());
+    // the first choice, above the CLIs, the models and Reasoning: Default, the coordinators line; not ticked now
+    const pop = one("runs-on-pop");
+    const first = pop.all().find((n) => n.nodeName === "BUTTON")!;
+    expect(inside(first, "rop-name").map(text)).toEqual(["Default · Opus 5.5 · Max"]);
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    // a pick in Reasoning: Max, for this Coordinator only
+    const max = inside(pop, "rop-effort")[0]!.all().find((n) => n.nodeName === "BUTTON" && text(n).trim() === "Max");
+    await click(max);
+    expect(api.calls).toEqual([["setCoordinatorRunsOn", "p-ht", { cli: "claude_code", model: "sonnet", effort: "max" }]]);
+    expect(text(one("runs-on-pill-text"))).toBe("Sonnet 5.5 · Max");
+    // Default: null, back on the coordinators line
+    if (!all("runs-on-pop").length) await click(pillBtn());
+    await click(inside(one("rop-default"), "rop-opt")[0]);
+    expect(api.calls.at(-1)).toEqual(["setCoordinatorRunsOn", "p-ht", null]);
+    expect(api.calls.filter(([k]) => k === "setCoordinatorsRunsOn" || k === "setChiefRunsOn")).toEqual([]);
+    expect(text(one("runs-on-pill-text"))).toBe("Opus 5.5 · Max");
+  });
+
+  it("on Default, Default is ticked", async () => {
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    await click(one("runs-on-pill-btn"));
+    expect(inside(one("rop-default"), "rop-opt")[0]!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a message with a file goes to the Coordinator with the file, and its draft goes", async () => {
+    saveDraft("c-ht", { text: "", files: ["/home/you/columns.csv"], pasted: [] });
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    expect(text(one("coord-composer"))).toContain("columns.csv");
+    await act(async () => { box.enter!("See the file"); });
+    await settle();
+    expect(api.calls).toEqual([["messageCoordinator", "p-ht", "See the file"]]);
+    expect(api.files).toEqual([["/home/you/columns.csv"]]);
+    expect(readDraft("c-ht")).toBeNull();
+    expect(text(one("coord-composer"))).not.toContain("columns.csv");
+  });
+
+  it("a file with no text goes with Send; a send that fails keeps the text and the file", async () => {
+    saveDraft("c-ht", { text: "", files: ["/home/you/totals.csv"], pasted: [] });
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    await click(labelled(one("coord-composer"), "Send"));
+    expect(api.calls).toEqual([["messageCoordinator", "p-ht", ""]]);
+    expect(api.files).toEqual([["/home/you/totals.csv"]]);
+    // another tab and back, with a draft
+    await draw(<div />);
+    expect(readDraft("c-ht")).toBeNull();
+    api.sendFails = "HT is archived: its Coordinator takes no more work";
+    saveDraft("c-ht", { text: "Try again", files: ["/home/you/totals.csv"], pasted: [] });
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    await act(async () => { box.enter!("Try again"); });
+    await settle();
+    expect(api.files.at(-1)).toEqual(["/home/you/totals.csv"]);
+    expect(text(container.all().find((n) => n.getAttribute("role") === "alert"))).toBe("HT is archived: its Coordinator takes no more work");
+    expect(readDraft("c-ht")).toMatchObject({ text: "Try again", files: ["/home/you/totals.csv"] });
+    expect(text(one("coord-composer"))).toContain("totals.csv");
+  });
+
+  it("keeps its own draft, text and files, by its thread: apart from the Chief chat's and the other Coordinators'", async () => {
+    api.coordinators = [ht(), ht({ projectId: "p-dso", key: "DSO", name: "DSO Coordinator", threadId: "c-dso" })];
+    saveDraft("main", { text: "for the Chief", files: [], pasted: [] });
+    saveDraft("c-dso", { text: "for DSO", files: ["/home/you/dso.txt"], pasted: [] });
+    saveDraft("c-ht", { text: "half a thought for HT", files: ["/home/you/ht.txt"], pasted: [] });
+    await draw(<CoordinatorChatBody key="HT" projectKey="HT" />);
+    expect(box.props!.value).toBe("half a thought for HT");
+    expect(text(one("coord-composer"))).toContain("ht.txt");
+    expect(text(one("coord-composer"))).not.toContain("dso.txt");
+    // typed more, then DSO's tab: HT's box keeps what it holds
+    await act(async () => { (box.props!.onChange as (v: string) => void)("half a thought for HT, and more"); });
+    await draw(<CoordinatorChatBody key="DSO" projectKey="DSO" />);
+    expect(box.props!.value).toBe("for DSO");
+    expect(text(one("coord-composer"))).toContain("dso.txt");
+    expect(readDraft("c-ht")).toMatchObject({ text: "half a thought for HT, and more", files: ["/home/you/ht.txt"] });
+    expect(readDraft("main")).toMatchObject({ text: "for the Chief", files: [] });
+    // back on HT's (the side panel's tab or its project's Coordinator tab: the same thread), it is as it was
+    await draw(<CoordinatorChatBody key="HT" projectKey="HT" />);
+    expect(box.props!.value).toBe("half a thought for HT, and more");
+    expect(text(one("coord-composer"))).toContain("ht.txt");
+  });
+
+  it("before its first message, its draft is the project's own", async () => {
+    api.coordinators = [ht({ threadId: null })];
+    saveDraft("coordinator:HT", { text: "a first word", files: [], pasted: [] });
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    expect(box.props!.value).toBe("a first word");
+  });
+
+  it("a day line starts each day, as in the Chief chat", async () => {
+    const DAY = 86_400_000;
+    chat.messages = [msg("y1", "user", { threadId: "c-ht", authorName: "You", createdAt: NOW - 2 * DAY }),
+      msg("t1", "user", { threadId: "c-ht", authorName: "You", createdAt: NOW })];
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    expect(all("chat-day")).toHaveLength(2);
+  });
+
+  it("while it answers, a queued message has Edit and Remove; once it waits, Send now and Remove", async () => {
+    const q = { id: "q1", threadId: "c-ht", bodyMd: "Also the totals", createdAt: NOW, held: false, files: [] };
+    chat.queue = [q];
+    chat.working = true;
+    await draw(<CoordinatorChatBody projectKey="HT" />);
+    const queue = container.all().find((n) => n.getAttribute("aria-label") === "Queued messages");
+    expect(text(queue)).toContain("Queued: goes when this answer is done");
+    expect(labelled(queue, "Edit")).toBeTruthy();
+    expect(labelled(queue, "Remove")).toBeTruthy();
+    chat.working = false;
+    chat.queue = [{ ...q, held: true }];
+    await draw(<CoordinatorChatBody key="after" projectKey="HT" />);
+    expect(button("Send now")).toBeTruthy();
+  });
+});
+
+describe("HT-71: one scroll bar in a Coordinator's conversation, and its box's text isn't capped below the Chief's", () => {
+  type Rule = { file: string; parts: string[]; decls: Map<string, string> };
+  const rules = async (): Promise<Rule[]> => {
+    // node:fs, without Node's types in the app's tsconfig (as ChatComposerLayout.test.tsx reads it)
+    const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const dir = new URL("../../styles/", import.meta.url);
+    return (fs.readdirSync(dir) as string[]).filter((f) => f.endsWith(".css")).flatMap((file) => {
+      const css = (fs.readFileSync(new URL(file, dir), "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, "");
+      return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+        file, parts: (m[1] ?? "").split(",").map((p: string) => p.trim()),
+        decls: new Map([...(m[2] ?? "").matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map((d) => [d[1] ?? "", (d[2] ?? "").trim()])),
+      }));
+    });
+  };
+  const scrolls = (d: Map<string, string>) => ["auto", "scroll", "overlay"].some((v) => [d.get("overflow"), d.get("overflow-y")].includes(v));
+
+  it("only .coord-scroll scrolls: the conversation, its box's wrapper and the project's Coordinator tab don't", async () => {
+    const all_ = await rules();
+    const coord = all_.filter((r) => r.parts.some((p) => /coord-chat|coord-composer|coord-scroll|project-coord/.test(p) && !/\.cm-|composer-editor|runs-on/.test(p)));
+    const scrolling = coord.filter((r) => scrolls(r.decls)).flatMap((r) => r.parts.filter((p) => /coord-|project-coord/.test(p)));
+    expect(scrolling).toEqual([".coord-scroll"]);
+    // the project's Coordinator tab: its content holds the conversation without a scroll bar of its own
+    const tab = all_.find((r) => r.parts.includes(".content.project-coord"));
+    expect(tab?.decls.get("overflow")).toBe("hidden");
+  });
+
+  it("no cap on a Coordinator's text below the editor's own 200px (the 160px one hid the last lines and the cursor)", async () => {
+    const all_ = await rules();
+    const caps = all_.filter((r) => r.parts.some((p) => /coord-composer|project-coord/.test(p) && /composer-editor|\.cm-/.test(p)) && r.decls.has("max-height"));
+    expect(caps.map((r) => `${r.parts.join(", ")} { max-height: ${r.decls.get("max-height")} }`)).toEqual([]);
+    expect(all_.find((r) => r.parts.includes(".composer-editor .cm-editor"))?.decls.get("max-height")).toBe("200px");
   });
 });

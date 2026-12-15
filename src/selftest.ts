@@ -7498,7 +7498,8 @@ async function scrollUpWhileStreamingProbe(root: string, scroll: string, compose
  * in its own conversation, the line under its answer with what it does and for how long (HT-61: "Writing · 2 s"), and the main
  * chat no working line; Stop ends its turn. (6) A message written there gets its answer in the tab, and nothing new in the
  * main chat. HT-60: (7) in the main chat and (8) in KADE Coordinator's tab, a scroll up while a long answer streams holds, and
- * Jump to the latest brings the end back (scrollUpWhileStreamingProbe). */
+ * Jump to the latest brings the end back (scrollUpWhileStreamingProbe). HT-71: (9) the tab has the Chief chat's text box, its
+ * pill and one scroll bar (coordinatorBoxProbe), and so has Kade portal's Coordinator tab (projectCoordinatorProbe). */
 export async function coordinatorsProbe() {
   const out: Record<string, unknown> = {};
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
@@ -7604,14 +7605,58 @@ export async function coordinatorsProbe() {
   const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
   out.scroll_up = { main: mainFollow, coordinator: coordFollow };
 
+  // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
+  const sideBox = coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
+  out.side_box = sideBox;
+
   // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
   const projectPage = await projectCoordinatorProbe();
   out.project_page = projectPage;
 
   const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
-    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok, project_page: projectPage.ok };
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok, side_box: sideBox.ok, project_page: projectPage.ok };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-71: a Coordinator's conversation in `scope` (the side panel's tab, or a project's Coordinator tab) has the Chief chat's
+ * text box: + (Add files or link an item) and Send in the box's bottom row, its pill (`data-who` its name) left of Send, the
+ * @ hint under the box, the placeholder "Write to <name>" and no scroll bar in the box. Only its conversation scrolls: one
+ * scroll bar, in `scope` and around it. */
+function coordinatorBoxProbe(scope: string, name: string) {
+  const root = q(scope);
+  const composer = root?.querySelector(".coord-composer") ?? null;
+  const box = composer?.querySelector(".composer-box.composer-tall") ?? null;
+  const row = box?.querySelector(".composer-actions") ?? null;
+  const plus = row?.querySelector<HTMLButtonElement>(".composer-plus") ?? null;
+  const send = row?.querySelector<HTMLButtonElement>(".composer-send") ?? null;
+  const pill = row?.querySelector(`.runs-on-pill[data-who="${name}"]`) ?? null;
+  const pillBtn = pill?.querySelector<HTMLButtonElement>(".runs-on-pill-btn") ?? null;
+  const hints = [...(composer?.querySelectorAll(".composer-foot .composer-hint > span") ?? [])].map((h) => textOf(h));
+  const placeholder = textOf(box?.querySelector(".cm-placeholder") ?? null);
+  const editorScroll = box?.querySelector<HTMLElement>(".cm-scroller") ?? null;
+  const boxBar = editorScroll ? editorScroll.offsetWidth - editorScroll.clientWidth : null;
+  // what scrolls with a bar: in the conversation (the text box's own scroller has none, above) and around it, up to the page
+  const scrolls = (e: Element) => {
+    const y = getComputedStyle(e).overflowY;
+    return (y === "auto" || y === "scroll") && e.scrollHeight > e.clientHeight + 1 && (e as HTMLElement).offsetWidth - e.clientWidth > 0;
+  };
+  const inside = root ? [...root.querySelectorAll("*")].filter((e) => !e.classList.contains("cm-scroller") && scrolls(e)) : [];
+  const around: Element[] = [];
+  for (let e = root?.parentElement ?? null; e; e = e.parentElement) if (scrolls(e)) around.push(e);
+  const scrollers = [...inside, ...around].map((e) => (typeof e.className === "string" ? e.className : e.tagName));
+  const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+  const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box), hintR = r(composer?.querySelector(".composer-hint") ?? null);
+  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && pillR.right <= sendR.left + 0.5 && plusR.right < pillR.left
+    && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  const out = {
+    plus: plus?.getAttribute("aria-label") ?? null, send: send?.getAttribute("aria-label") ?? null, pill: textOf(pillBtn),
+    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed,
+  };
+  const ok = out.plus === "Add files or link an item" && out.send === "Send" && !!pillBtn && out.pill_title === `What ${name} answers on. A change applies from the next message`
+    && hints.length === 1 && hints[0] === "@ links a task, project, client or agent" && placeholder === `Write to ${name}` && boxBar === 0
+    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed;
+  return { ok, ...out };
 }
 
 /** HT-80, the last step of coordinatorsProbe: a click on Kade portal on the Projects page opens its page (#/project/<id>) on
@@ -7685,7 +7730,11 @@ async function projectCoordinatorProbe() {
   out.tabs = Object.fromEntries(steps);
   const tabsOk = steps.every(([, ok]) => ok);
 
-  const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, tabs: tabsOk };
+  // HT-71: the same text box here, and one scroll bar
+  const projectBox = coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
+  out.box = projectBox;
+
+  const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, box: projectBox.ok, tabs: tabsOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

@@ -1092,7 +1092,6 @@ span.mem-tag { cursor: default; }
 .content.project-coord { display: flex; flex-direction: column; overflow: hidden; }
 .project-coord .coord-scroll { padding: 24px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 0; }
 .project-coord .coord-composer { padding: 8px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 16px; }
-.project-coord .coord-composer .composer-editor { max-height: 240px; }
 .docs-page > .dd-shell { flex: 1; }
 
 /* ---------- Hersir on your other computers (GA-328; GA-317's design: design/hersir-cloud.md, sheets B and C) ---------- */
