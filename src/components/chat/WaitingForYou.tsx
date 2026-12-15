@@ -1,7 +1,8 @@
 // HT-12: everything that waits for you, at the end of the main chat under "Waiting for you" (Figma frames 25 and 12), each
 // entry of waiting() as a block: its head line, its card, its text and a row of buttons, each calling what Hersir has today.
-// - question, approval (what the Chief asks, HT-7): the ready answers (each sends that answer), Answer (the next message
-//   answers it, #/chat?item=<id>) and ×, which dismisses it;
+// - question, approval (what the Chief or a Coordinator asks, HT-7, HT-45): HT-82: its block as in the chat (AskBlock.tsx),
+//   with its ready answers as numbered rows, Type your own answer (#/chat?item=<id>) and ×, which dismisses it. The asks
+//   whose blocks are under the chat's last answer, right above, don't show here again (`skip`); the pill counts them;
 // - approval of a call that waits (GA-102, `call:<id>`): Discard and Approve, as under the answer in the chat;
 // - permission (HT-17, HT-19): the command, Deny, Always allow and Allow; HT-19 answers an agent run's question
 //   (answerPermission), and its run goes on;
@@ -27,14 +28,13 @@
 // why in its title, with conflicts or failed checks. A card without a pull request has Open card and Send back. The rows
 // come from pullRequestsFor, asked again after each change to a card and every minute while a row's checks run. Up and
 // down step to the block once; Hide for later on it hides each of its cards.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, MessageSquare, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
-  addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
+  addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, getProject, getTask, getTeam, listTasks, mergeCard,
   moveTask, pullRequestsFor, updateTask, waitingDone,
 } from "../../api";
-import { go } from "../../router";
 import { openChatTerminal } from "../../lib/chatTerminal";
 import { keyBetween } from "../../lib/sortKey";
 import { usePending } from "../../lib/usePending";
@@ -51,11 +51,12 @@ import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
 import type { EditorFolder, PermissionAnswer, PullRow, Waiting } from "../../types";
 import { BusyButton } from "../BusyButton";
-import { MarkdownView } from "../MarkdownView";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
 import { ICONS, PullRowMain, useOnCards } from "./ChatBlocks";
 import { WaitingLinks } from "./WaitingLinks";
+import { AskBlock, AskContext } from "./AskBlock";
+import { waitingAsker } from "../../lib/asks";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
@@ -119,10 +120,24 @@ function OpenTerminal({ cardId, you, onError }: { cardId: string; you?: string; 
   );
 }
 
-/** One block. `current`: the one up and down are at. `onAnswer`: a ready answer, sent as the answer to this item. `onHide`:
- *  Hide for later (HT-62). */
-function Block({ w, at, current, you, onAnswer, onHide }: {
-  w: Waiting; at: number; current: boolean; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+/** HT-82: a question or an approval of the Chief's or a Coordinator's under Waiting for you, as its block (AskBlock): the same
+ *  look and the same rows as in the chat. A ready answer goes as the answer to it (`onAnswer`). */
+function WaitingAsk({ w, at, current, onAnswer, onHide }: {
+  w: Waiting; at: number; current: boolean; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+}) {
+  const places = useMemo(() => ({ onAnswer }), [onAnswer]);
+  return (
+    <AskContext.Provider value={places}>
+      <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null,
+        tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))} />
+    </AskContext.Provider>
+  );
+}
+
+/** One block. `current`: the one up and down are at. `onHide`: Hide for later (HT-62). HT-82: not for what the Chief or a
+ *  Coordinator asks (WaitingAsk). */
+function Block({ w, at, current, you, onHide }: {
+  w: Waiting; at: number; current: boolean; you?: string; onHide?: (w: Waiting) => void;
 }) {
   const [err, setErr] = useState<string | null>(null);
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
@@ -130,7 +145,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   const card = cardIdOf(w);
   const call = callIdOf(w);
-  const chief = isChiefItem(w);
   const did = (done: "continued" | "cleared") => (card ? waitingDone(card, done).catch(() => {}) : Promise.resolve());
   const act = (name: Act, run: () => Promise<unknown>) => { setErr(null); pending.act(name, run, fail); };
 
@@ -149,24 +163,8 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
               onClick={() => act("approve", () => approvePendingAction(call))}>Approve</BusyButton>
           </>
         );
-      } else {
-        body = (
-          <>
-            {w.text && <div className="wf-text"><MarkdownView md={w.text} /></div>}
-            <p className="wf-quiet">or type your own answer below</p>
-          </>
-        );
-        buttons = (
-          <>
-            {(w.answers ?? []).map((a) => (
-              <BusyButton key={a} className="btn sm" pending={pending} name="answer" busyLabel="Sending…" title="Sends this answer"
-                onClick={() => act("answer", () => onAnswer(w.id, a))}>{a}</BusyButton>
-            ))}
-            <button type="button" className="btn sm primary" title="Your next message answers this" onClick={() => go({ page: "chat", item: w.id })}>
-              <MessageSquare className="icon" />Answer</button>
-          </>
-        );
       }
+      // HT-82: what the Chief or a Coordinator asks is an AskBlock (WaitingAsk)
       break;
     case "permission": {
       const ask = permissionOf(w);
@@ -224,10 +222,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
         {onHide && (
           <button type="button" className="btn ghost sm" title="Hide for later" aria-label="Hide for later" onClick={() => onHide(w)}>
             <EyeOff className="icon sm" />Hide for later</button>
-        )}
-        {chief && (
-          <BusyButton className="btn ghost sm icon-only" pending={pending} name="dismiss" busyLabel="" aria-label={`Dismiss ${w.title}`} title="Dismiss: it no longer waits for you"
-            icon={<X className="icon sm" />} onClick={() => act("dismiss", () => dismissItem(w.id))} />
         )}
       </div>
       {body}
@@ -366,18 +360,21 @@ function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: num
 
 /** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
- *  block (waitBlocks). */
-export function WaitingForYou({ list, step, you, onAnswer, onHide }: {
+ *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
+ *  place among the blocks (up and down go to them there) but don't show here again. */
+export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+  skip?: ReadonlySet<string>;
 }) {
-  if (list.length === 0) return null;
-  const blocks = waitBlocks(list);
+  const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
+  if (blocks.length === 0) return null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
-      {blocks.map((b, i) => (b.reviews
+      {blocks.map(({ b, i }) => (b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
-        : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onAnswer={onAnswer} onHide={onHide} />))}
+        : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
+        : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />))}
     </section>
   );
 }
