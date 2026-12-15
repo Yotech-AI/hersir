@@ -754,9 +754,12 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
         };
         if seen || tip_in {
             out.moved_to = pulls::merged(&st.db, &st.you_id, &card.task_id, &pr.url).map_err(|e| e.to_string())?;
-            // HT-111: a batch's card merged into the batch's feature branch, not main: no line in the chat
+            // HT-111: a batch's card merged into the batch's feature branch, not main: no line in the chat, and the batch's QA
+            // card once every card is in (also after a person merged it on GitHub)
             if card.batch.is_none() {
                 merged_line(st, card, pr);
+            } else {
+                crate::batches::qa_card_after(st, &card.task_id);
             }
             // the card's range, so its Changes still show the whole card once its worktree and branch are gone (GA-106)
             crate::changes::save_at_merge(st, card, pr, tip.as_deref().filter(|_| tip_in));
@@ -1026,6 +1029,7 @@ fn after_batch_merge(st: &AppState, via: &Via, card: &PrCard, done: Result<(u64,
             if let Err(e) = gizai_core::batches::mark_merged(&st.db, &card.task_id) {
                 eprintln!("hersir: noting that {} is merged into {feature} failed: {e}", card.identifier);
             }
+            crate::batches::qa_card_after(st, &card.task_id);
             let _ = pulls::note_cleanup(&st.db, &card.task_id, &format!("merged pull request #{number} into the batch's feature branch {feature}"));
             match via.pulls_for_branch(card) {
                 Ok(prs) => {

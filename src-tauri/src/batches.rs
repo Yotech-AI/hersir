@@ -97,16 +97,21 @@ pub fn run_lines(st: &AppState, task_id: &str, from: &str, main: &str) -> Option
 
 /// After a builder's `ready_for_testing` on a card of a batch: Hersir merges its pull request into the feature branch
 /// (`pulls::merge_into_batch`); once it is merged there, the batch's QA card is made when every card is merged
-/// (`qa_card_if_due`), and the agents take their next cards (the batch's next card starts from the updated feature branch).
+/// (`qa_card_after`), and the agents take their next cards (the batch's next card starts from the updated feature branch).
 pub async fn after_builder(st: &AppState, task_id: &str) {
-    let merged = crate::pulls::merge_into_batch(st, task_id).await;
-    if let crate::pulls::IntoBatch::Merged { .. } = merged
-        && let Ok(Some((b, Role::Card))) = batches::of_task(&st.db, task_id)
-    {
-        qa_card_if_due(st, &b.id);
+    if let crate::pulls::IntoBatch::Merged { .. } = crate::pulls::merge_into_batch(st, task_id).await {
+        qa_card_after(st, task_id);
     }
     (st.notify)(Note::RowsChanged("tasks"));
     pull_soon(st);
+}
+
+/// After the card `task_id` of a batch was merged into the batch's feature branch, by Hersir or by a person on GitHub (the PR
+/// check sees it): the batch's QA card, when every card is in now (`qa_card_if_due`). Nothing for any other card.
+pub fn qa_card_after(st: &AppState, task_id: &str) {
+    if let Ok(Some((b, Role::Card))) = batches::of_task(&st.db, task_id) {
+        qa_card_if_due(st, &b.id);
+    }
 }
 
 /// Makes the batch's QA card once every card of the batch is merged into its feature branch (`batches::make_qa_card`), as the

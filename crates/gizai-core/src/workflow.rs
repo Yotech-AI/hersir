@@ -556,7 +556,7 @@ pub fn apply_outcome_with(db: &Db, run_id: &str, outcome: Option<&Outcome>, run_
                 // A DevOps run (merge conflicts, a release, …) never goes to QA: the card waits in Review for its person.
                 "ready_for_testing" if role == "devops" => go(first_review()?, false, &mut g)?,
                 // HT-111: a batch's card skips Testing, wherever it is: it waits in Review while Hersir merges its pull request
-                // into the batch's feature branch (the app's `batches::merge_card`).
+                // into the batch's feature branch (the app's `pulls::merge_into_batch`).
                 "ready_for_testing" if t.in_batch => go(first_review()?, true, &mut g)?,
                 // A builder on a card in Testing: QA tests it there.
                 "ready_for_testing" if t.category == "testing" && t.testing => {
