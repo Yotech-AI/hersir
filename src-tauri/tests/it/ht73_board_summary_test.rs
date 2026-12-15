@@ -8,6 +8,7 @@
 //! - No second summary while you don't write, unless 5 more cards moved; after you write and go quiet again, a new one.
 //! - Nothing changed since your last message, or fewer than 3 rows: none.
 //! - A turn running in the main chat, or a message in its queue: none.
+//! - What waits for you follows Waiting for you (HT-83: a card in Review waits for you whoever it is assigned to).
 //! - The Chief's session never hears a summary: not as the conversation of a first turn, nor in a hand-over; and the Chief
 //!   answered notification takes the Chief's answer, not the summary after it.
 use std::path::PathBuf;
@@ -243,6 +244,23 @@ async fn no_beat_no_summary() {
     tools::call(&t.st, &t.st.you_id, "update_agent", json!({"agent": "Chief", "board_check_minutes": 5})).await.unwrap();
     assert!(heartbeat::tick(&t.st, now).await.is_none(), "no turn of the Chief's");
     assert_eq!(t.summaries().len(), 1, "the beat posts it");
+}
+
+/// What waits for you is what Waiting for you counts: since HT-83 a card in Review waits for you whoever it is assigned to,
+/// and the summary follows that; a card on hold with no other reason shows as On hold, once.
+#[tokio::test]
+async fn waiting_follows_waiting_for_you_a_card_in_review_of_an_agents_waits_for_you() {
+    let t = setup().await;
+    let yours = t.say("Hello");
+    let review = t.card("Review", "In Review, assigned to an agent", Some(&t.be));
+    assert!(gizai_lib::waiting::entries(&t.st, false).unwrap().iter().any(|w| w.card.as_ref().is_some_and(|c| c.id == t.ident(&review))),
+            "Waiting for you lists it");
+    let held = t.held_cards(2);
+    let s = board_summary::post(&t.st, yours.created_at + 31 * MIN).expect("a summary");
+    let got = rows(s.meta.as_ref().unwrap());
+    assert_eq!(got, [(t.ident(&review), "waiting".to_string(), "Review".to_string(), None),
+                     (t.ident(&held[0]), "held".to_string(), "To do".to_string(), None),
+                     (t.ident(&held[1]), "held".to_string(), "To do".to_string(), None)]);
 }
 
 /// AC 2: no second summary while you don't write, unless 5 more cards moved (finishing counts) since it; that one tells since
