@@ -196,6 +196,16 @@ pub fn turn_cost(prev: Totals, now: Totals) -> Totals {
     }
 }
 
+/// HT-101: what one turn of a CLI that speaks ACP cost, and the session's totals after it. ACP gives the answer's own
+/// tokens (the prompt's `usage`) and the session's cost so far (`usage_update`): the tokens add up, the cost is counted
+/// as Claude Code's is.
+pub fn acp_turn_cost(prev: Totals, now: Totals) -> (Totals, Totals) {
+    let own = Totals { cost_usd_micros: turn_cost(prev, now).cost_usd_micros, input_tokens: now.input_tokens, output_tokens: now.output_tokens };
+    let session = Totals { cost_usd_micros: now.cost_usd_micros.max(prev.cost_usd_micros), input_tokens: prev.input_tokens + now.input_tokens,
+                           output_tokens: prev.output_tokens + now.output_tokens };
+    (own, session)
+}
+
 impl Totals {
     /// Each total at least as high as in `other`: a resumed session's totals only grow, so a total it didn't report
     /// (a failed turn without its tokens) keeps the earlier one.
