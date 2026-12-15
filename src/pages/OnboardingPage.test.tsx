@@ -2,6 +2,8 @@
 // effects and events are the real ones) into a small stand-in DOM, and the api is a fake over a small world that records
 // each call: the CLIs installed, a projects folder's repositories, the clients and projects there are, and Hersir Cloud.
 // HT-20: the first start imports no MCP servers any more (the agents use your CLI's own), so it asks for none.
+// HT-51: four steps, without Agent access: the Chief gets no folder and no agent gets a mode, so nothing asks
+// checkAgentFolders (it stays in the fake api only to see that nothing calls it).
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Cli, CliStatus, FoundRepo, ProjectInput, ProjectScan } from "../types";
@@ -158,13 +160,11 @@ const TEMPLATES = [
 let world: {
   claude: boolean; listed: CliStatus[]; guess: string | null; folders: Record<string, ProjectScan>; clients: { id: string; name: string }[];
   projects: { id: string; key: string; repoPath: string | null }[]; chat: string | null;
-  /** Why the agent form refuses each folder; a folder that is not here is fine. */
-  refused: Record<string, string>;
   /** The project whose first save fails. */
   failsOnce: string | null;
 };
 beforeEach(() => {
-  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], chat: "thread-1", failsOnce: null, refused: {}, folders: {
+  world = { claude: true, listed: [], guess: CODE, clients: [], projects: [], chat: "thread-1", failsOnce: null, folders: {
     [CODE]: { folder: CODE, problems: [], repos: [repo(CODE, "api", "groene-fiets", 5), repo(CODE, "old-site", "groene-fiets", 400),
       repo(CODE, "sandbox", null, 9), repo(CODE, "webshop", "groene-fiets", 2)] },
     [WORK]: { folder: WORK, problems: [], repos: [repo(WORK, "portal", "kade-logistics", 1)] },
@@ -187,7 +187,6 @@ beforeEach(() => {
     listProjects: () => world.projects.map((p) => ({ ...p })),
     projectsFolderGuess: () => world.guess,
     scanProjectsFolder: (folder) => structuredClone(world.folders[String(folder)] ?? { folder, repos: [], problems: [`There is no folder at ${folder}.`] }),
-    checkAgentFolders: (folders) => (folders as { path: string }[]).map((f) => ({ path: f.path, error: world.refused[f.path] ?? null, warning: null })),
     teamTemplates: () => TEMPLATES,
     previewTeamTemplate: (source) => {
       const t = TEMPLATES.find((x) => x.key === (source as { builtin: string }).builtin)!;
@@ -281,8 +280,18 @@ async function open() {
 }
 const toProjects = () => click(button("Continue"), () => on("Your projects")() && (!world.guess || text().includes("repositor")));
 async function toTeam() { await toProjects(); await click(button("Continue"), on("Choose a team")); }
-async function toAccess() { await toTeam(); await click(button("Continue"), on("Agent access")); }
-async function toReady() { await toAccess(); await click(button("Continue"), on("Ready to start")); }
+async function toReady() { await toTeam(); await click(button("Continue"), on("Ready to start")); }
+/** Continue, step by step, until Ready to start. */
+async function forward() {
+  for (let i = 0; i < 3 && heading() !== "Ready to start"; i++) {
+    const from = heading();
+    await click(button("Continue"), () => heading() !== from && (heading() !== "Your projects" || text().includes("repositor")));
+  }
+}
+/** The progress segments' names, as a screen reader hears them. */
+const segments = () => byLabel("Setup steps")!.all().filter((n) => n.nodeName === "BUTTON").map((n) => n.attrs.get("aria-label"));
+/** The words of the access step HT-51 took out. */
+const GONE = /Agent access|Careful|Balanced|Full speed|You may read everything else/;
 
 describe("the steps", () => {
   it("Welcome shows your name and what was found, and Continue adds the CLIs found", async () => {
@@ -407,14 +416,53 @@ describe("the steps", () => {
     expect(text()).toContain("Software teamRecommended");
   });
 
-  // HT-20: Agent access no longer offers Claude Code's MCP servers (Tools from Claude Code), and the summary has no Tools row
-  it("Agent access offers no MCP servers, and Continue goes on to the summary without a Tools row", async () => {
+  // HT-20: no step offers Claude Code's MCP servers (Tools from Claude Code), and the summary has no Tools row.
+  // HT-51: Choose a team goes straight on to the summary, which has no Access row either.
+  it("Choose a team's Continue goes on to the summary, without MCP servers, a Tools row or an Access row", async () => {
     await open();
-    await toAccess();
+    await toTeam();
+    await click(button("Continue"), on("Ready to start"));
     expect(text()).not.toContain("Tools from Claude Code");
     expect(byLabel("Use figma")).toBeNull();
+    expect(Object.keys(summary())).toEqual(["Name", "Projects", "Team"]);
+  });
+
+  it("four steps: Welcome to Hersir, Your projects, Choose a team and Ready to start, and no Agent access anywhere (HT-51)", async () => {
+    await open();
+    const seen: [string, string | null][] = [];
+    const look = () => {
+      seen.push([heading(), text(byId("onb-step")!)]);
+      expect(text(), heading()).not.toMatch(GONE);
+      expect(container.all().some((n) => n.attrs.get("role") === "radiogroup" && n.attrs.get("aria-label") === "Agent access")).toBe(false);
+    };
+    expect(segments()).toEqual(["Welcome, step 1 of 4", "Projects, step 2 of 4", "Team, step 3 of 4", "Start, step 4 of 4"]);
+    look();
+    await toProjects();
+    look();
+    await click(button("Continue"), on("Choose a team"));
+    look();
     await click(button("Continue"), on("Ready to start"));
-    expect(Object.keys(summary())).toEqual(["Name", "Projects", "Team", "Access"]);
+    look();
+    expect(seen).toEqual([["Welcome to Hersir", "Step 1 of 4"], ["Your projects", "Step 2 of 4"], ["Choose a team", "Step 3 of 4"],
+      ["Ready to start", "Step 4 of 4"]]);
+    expect(segments()).toEqual(["Back to Welcome", "Back to Projects", "Back to Team", "Start, step 4 of 4"]);
+    // the message to the Chief, shown on the last step, is the one without the folder's line
+    expect(text()).toContain("Message to the Chief");
+    expect(text()).toContain("Then ask me what to build first, and put those cards on the board.");
+  });
+
+  it("Ready to start's Edit opens the step of its row, and so does each Back to (HT-51)", async () => {
+    await open();
+    await toReady();
+    expect(byLabel("Edit access")).toBeNull();
+    for (const [label, title] of [["Edit name", "Welcome to Hersir"], ["Edit projects", "Your projects"], ["Edit team", "Choose a team"],
+      ["Back to Welcome", "Welcome to Hersir"], ["Back to Projects", "Your projects"], ["Back to Team", "Choose a team"]]) {
+      await click(byLabel(label), on(title));
+      expect(heading(), label).toBe(title);
+      await forward();
+      expect(heading(), `Continue after ${label}`).toBe("Ready to start");
+    }
+    expect(calls("checkAgentFolders")).toEqual([]);
   });
 });
 
@@ -422,7 +470,7 @@ describe("Start", () => {
   it("makes the clients and projects, and opens the Chief's chat with the message the last step showed", async () => {
     await open();
     await toReady();
-    expect(summary()).toEqual({ Name: "Jefsev", Projects: "3 projects, 1 client", Team: "Software team", Access: "Careful" });
+    expect(summary()).toEqual({ Name: "Jefsev", Projects: "3 projects, 1 client", Team: "Software team" });
     expect(text()).toContain("Message to the Chief");
     await click(start(), finished);
     expect(calls("saveClient")).toEqual([[null, { name: "Groene Fiets" }]]);
@@ -433,8 +481,12 @@ describe("Start", () => {
     ]);
     expect(calls("importTeamTemplate")).toEqual([]);
     const message = String(sent().firstMessage);
-    expect(sent()).toEqual({ youName: "Jefsev", teamName: "Software team", agentsCli: "claude_code", chiefFolder: null, autoMode: false, firstMessage: message });
+    // HT-51: no chiefFolder and no autoMode, not even as null or false
+    expect(sent()).toEqual({ youName: "Jefsev", teamName: "Software team", agentsCli: "claude_code", firstMessage: message });
+    expect(Object.keys(sent())).toEqual(["youName", "teamName", "agentsCli", "firstMessage"]);
     expect(message).toContain(`these projects from ${CODE}:\n- webshop (WEBS), for Groene Fiets\n- api (API), for Groene Fiets\n- sandbox (SAND)\n`);
+    expect(message.endsWith("Then ask me what to build first, and put those cards on the board.")).toBe(true);
+    expect(message).not.toMatch(GONE);
     expect(done).toHaveBeenCalledWith({ page: "chat", id: "thread-1" }, undefined);
   });
 
@@ -444,7 +496,6 @@ describe("Start", () => {
     await toProjects();
     await type(byLabel("Client name for Groene Fiets"), "De Groene Fiets");
     await click(button("Continue"), on("Choose a team"));
-    await click(button("Continue"), on("Agent access"));
     await click(button("Continue"), on("Ready to start"));
     await click(start(), finished);
     expect(calls("saveClient")).toEqual([]);
@@ -455,7 +506,6 @@ describe("Start", () => {
     await open();
     await toTeam();
     await setBox(option("Agency"), true);
-    await click(button("Continue"), on("Agent access"));
     await click(button("Continue"), on("Ready to start"));
     expect(summary().Team).toBe("Agency");
     world.failsOnce = "sandbox";
@@ -503,7 +553,6 @@ describe("Start", () => {
     await click(byLabel("Edit projects"), on("Your projects"));
     await setBox(byLabel("webshop"), false);
     await click(button("Continue"), on("Choose a team"));
-    await click(button("Continue"), on("Agent access"));
     await click(button("Continue"), on("Ready to start"));
     expect(summary().Projects).toBe("2 projects, 1 client");
     await click(start(), finished);
@@ -522,58 +571,20 @@ describe("Start", () => {
     expect(sent().firstMessage).toBeNull();
   });
 
-  it("Balanced lets the Chief read the projects folder, and the message says so", async () => {
+  it("gives the Chief no folder and asks for no mode, whatever projects folder you pick (HT-51)", async () => {
     await open();
-    await toAccess();
-    expect(option("Careful").checked).toBe(true);
-    expect(text()).toContain(`The Chief may also read everything in ${CODE}.`);
-    await setBox(option("Balanced"), true);
-    await click(button("Continue"), on("Ready to start"));
-    expect(summary().Access).toBe("Balanced");
-    expect(text()).toContain(`You may read everything else in ${CODE} too.`);
-    await click(start(), finished);
-    expect([sent().chiefFolder, sent().autoMode]).toEqual([CODE, false]);
-    expect(sent().firstMessage).toContain(`You may read everything else in ${CODE} too.`);
-  });
-
-  it("Full speed asks for auto mode too", async () => {
-    await open();
-    await toAccess();
-    await setBox(option("Full speed"), true);
-    await click(button("Continue"), on("Ready to start"));
-    expect(summary().Access).toBe("Full speed");
-    await click(start(), finished);
-    expect([sent().chiefFolder, sent().autoMode]).toEqual([CODE, true]);
-  });
-
-  it("a folder no agent may have can't be the Chief's, and Full speed goes without it", async () => {
-    world.refused[CODE] = "it holds keys or logins (~/.ssh)";
-    await open();
-    await toAccess();
-    expect(off(option("Balanced"))).toBe(true);
-    expect(text()).toContain(`The Chief can't read ${CODE}: it holds keys or logins (~/.ssh).`);
-    await setBox(option("Full speed"), true);
-    await click(button("Continue"), on("Ready to start"));
-    await click(start(), finished);
-    expect([sent().chiefFolder, sent().autoMode]).toEqual([null, true]);
-    expect(sent().firstMessage).not.toContain("You may read");
-  });
-
-  it("Balanced needs a projects folder, and picking another one asks about that one", async () => {
-    world.guess = null;
-    await open();
-    await toAccess();
-    expect(off(option("Balanced"))).toBe(true);
-    expect(text()).toContain("Needs a projects folder: pick one on the Projects step.");
-    expect(calls("checkAgentFolders")).toEqual([]);
-    await click(byLabel("Back to Projects"), on("Your projects"));
+    await toProjects();
     await type(byLabel("Projects folder"), WORK);
     await click(button("Continue"), () => text().includes("1 repository"));
-    expect(calls("checkAgentFolders")).toEqual([[[{ path: WORK, access: "read" }]]]);
     await click(button("Continue"), on("Choose a team"));
-    await click(button("Continue"), on("Agent access"));
-    expect(off(option("Balanced"))).toBe(false);
-    expect(text()).toContain(`The Chief may also read everything in ${WORK}.`);
+    await click(button("Continue"), on("Ready to start"));
+    expect(text()).not.toMatch(GONE);
+    await click(start(), finished);
+    expect(calls("checkAgentFolders")).toEqual([]);
+    expect(sent()).not.toHaveProperty("chiefFolder");
+    expect(sent()).not.toHaveProperty("autoMode");
+    expect(String(sent().firstMessage)).toContain(`these projects from ${WORK}:\n- portal (PORT), for Kade Logistics\n`);
+    expect(String(sent().firstMessage)).not.toContain("You may read");
   });
 
   it("without Claude Code it adds the projects and opens the board with why there is no chat", async () => {
@@ -581,10 +592,8 @@ describe("Start", () => {
     world.chat = null;
     await open();
     expect(text()).toContain("Claude Code isn't installed yet. The Chief's chat needs it.");
-    await toAccess();
-    expect(off(option("Full speed"))).toBe(true);
-    expect(text()).toContain("Needs Claude Code, which isn't installed.");
-    await click(button("Continue"), on("Ready to start"));
+    await toReady();
+    expect(text()).not.toMatch(GONE);
     expect(text()).not.toContain("Message to the Chief");
     await click(button("Add my projects"), finished);
     expect(saved()).toHaveLength(3);
@@ -703,7 +712,7 @@ describe("Restore from Hersir Cloud on the first step (GA-360)", () => {
     expect(byClass("onb-cloud")).toEqual([]);
     expect(byClass("onb-actions")[0].childNodes.map((n) => text(n))).toEqual(["Back"]);
     await click(button("Back"), on("Welcome to Hersir"));
-    expect(text(byId("onb-step")!)).toBe("Step 1 of 5");
+    expect(text(byId("onb-step")!)).toBe("Step 1 of 4");
     expect(byClass("cloud-step")).toEqual([]);
     expect(byId("onb-you")?.value).toBe("Jefsev");
   });

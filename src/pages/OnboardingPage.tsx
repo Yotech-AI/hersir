@@ -1,6 +1,6 @@
 // The first start's onboarding. While onboarding_pending() is true, App shows this instead of the app: the whole window,
-// without the sidebar. Five steps, each with a default: you, your projects (a folder scanned for git repositories), the
-// team, what the agents may do, and a summary. Start makes the clients and projects, imports the team template and opens
+// without the sidebar. Four steps, each with a default: you, your projects (a folder scanned for git repositories), the
+// team, and a summary (HT-51: no step for what the agents may do, as their CLI's own settings decide it). Start makes the clients and projects, imports the team template and opens
 // the Chief's chat (finish_onboarding); HT-20: no MCP servers, as the agents use your CLI's own; App then opens that chat, or the board
 // with why there is none. Skip setup opens the app as the seed made it.
 // Restore from Hersir Cloud (GA-360): a strip at the island's foot on the first step opens its three steps (sign in,
@@ -10,13 +10,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArchiveRestore, ArrowLeft, Check, ChevronDown, ExternalLink, FolderOpen, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
-import { appInfo, checkAgentFolders, findClis, finishOnboarding, getTeam, githubStatus, importTeamTemplate, listClients, listClis,
+import { appInfo, findClis, finishOnboarding, getTeam, githubStatus, importTeamTemplate, listClients, listClis,
   listProjects, listUsers, previewTeamTemplate, projectsFolderGuess, saveClient, saveClis, saveProject, scanProjectsFolder, skipOnboarding,
   teamTemplates } from "../api";
 import { CloudRestore } from "../components/CloudRestore";
 import { FIRST_SCREEN_LINE, RESTORE_TEXT, RESTORE_TITLE } from "../lib/cloud";
-import { ACCESS, accessLine, accessThatHolds, agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
-  noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type Access, type ChiefFolder, type CliRow, type NewProject,
+import { agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
+  noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type CliRow, type NewProject,
   type RepoGroup } from "../lib/onboarding";
 import { useCloud } from "../lib/useCloud";
 import type { Route } from "../router";
@@ -24,12 +24,11 @@ import type { Cli, CliStatus, Project, ProjectScan, TemplatePlan } from "../type
 import logo from "../assets/gizai-logo.svg?raw";
 import "../styles/onboarding.css";
 
-const TITLES = ["Welcome to Hersir", "Your projects", "Choose a team", "Agent access", "Ready to start"];
+const TITLES = ["Welcome to Hersir", "Your projects", "Choose a team", "Ready to start"];
 const LEADS = [
   "Set up your workspace in a minute.",
   "Pick the repositories Hersir should manage.",
   "You can change it later on the Team page.",
-  "What your agents may do without asking.",
   "Hersir adds your projects. The Chief helps with the rest.",
 ];
 const LAST = STEPS.length - 1;
@@ -55,9 +54,6 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
   const [names, setNames] = useState<Record<string, string>>({});
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [template, setTemplate] = useState(SEED_TEMPLATE);
-  const [access, setAccess] = useState<Access>("careful");
-  // The scanned folder as the Chief would get it with Balanced, once the agent form's rules have looked at it.
-  const [checked, setChecked] = useState<ChiefFolder | null>(null);
   // Restore from Hersir Cloud, open in place of the first step
   const [cloud, setCloud] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -127,24 +123,15 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
 
   // the folder the projects come from: one where repositories were found
   const scanned = scan?.repos.length ? scan.folder : null;
-  useEffect(() => {
-    if (!scanned) return;
-    checkAgentFolders([{ path: scanned, access: "read" }])
-      .then(([c]) => setChecked({ path: scanned, problem: c?.error ?? null }))
-      .catch((e) => setChecked({ path: scanned, problem: String(e) }));
-  }, [scanned]);
 
   const rows = clis ? cliRows(clis.listed, clis.found) : [];
   const claude = clis ? claudeCodeFound(clis.listed) : true;
-  const chiefFolder = checked?.path === scanned ? checked : null;
-  const level = accessThatHolds(access, claude, chiefFolder);
-  const readable = level !== "careful" && !!chiefFolder && !chiefFolder.problem;
   const groups = useMemo(() => (scan ? groupRepos(scan.repos, gh) : []), [scan, gh]);
   const plan = useMemo(() => projectsToMake(groups, picked, names, existing), [groups, picked, names, existing]);
   const projects = useMemo(() => [...added, ...plan.filter((p) => !added.some((a) => a.repoPath === p.repoPath))], [added, plan]);
   const chosen = templates?.find((t) => t.key === template) ?? null;
   const teamName = chosen?.plan?.teamName ?? chosen?.name ?? "Software team";
-  const message = projects.length ? firstMessage(scanned, projects, readable) : WELCOME;
+  const message = projects.length ? firstMessage(scanned, projects) : WELCOME;
 
   const go = (to: number) => { setErr(null); setStep(to); };
   const scanNow = (text: string) => { setErr(null); void runScan(text); };
@@ -210,7 +197,7 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
         }
       }
       const chat = await finishOnboarding({ youName: you.trim(), teamName: seed ? teamName : firstTeam || teamName, agentsCli: agentsCli(rows),
-        chiefFolder: readable ? scanned : null, autoMode: level === "auto", firstMessage: projects.length ? message : null });
+        firstMessage: projects.length ? message : null });
       onDone(chat ? { page: "chat", id: chat } : { page: "board" }, chat ? undefined : noChatNote(claude));
     } catch (e) {
       // what was made stays: the next Start, its keys and the message count it in
@@ -277,10 +264,8 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
                   scan={scan} groups={groups} picked={picked} onPicked={setPicked} names={names} onNames={setNames} />
               )}
               {step === 2 && <Templates templates={templates} picked={template} onPick={setTemplate} />}
-              {step === 3 && <AccessLevels picked={level} claude={claude} folder={chiefFolder} onPick={setAccess} />}
               {step === LAST && (
                 <Ready you={you.trim()} projects={projects.length} clients={new Set(projects.map((p) => p.client).filter(Boolean)).size} team={teamName}
-                  access={level}
                   message={claude ? message : null} onEdit={go} disabled={!!busy} />
               )}
             </div>
@@ -470,22 +455,8 @@ function Templates({ templates, picked, onPick }: { templates: Template[] | null
   );
 }
 
-function AccessLevels({ picked, claude, folder, onPick }: { picked: Access; claude: boolean; folder: ChiefFolder | null; onPick: (a: Access) => void }) {
-  return (
-    <div className="onb-options" role="radiogroup" aria-label="Agent access">
-      {ACCESS.map((a) => {
-        const { line, off } = accessLine(a.key, claude, folder);
-        return (
-          <Option key={a.key} group="onb-access" on={picked === a.key} name={a.title} line={line} badge={a.key === "careful" ? "Recommended" : undefined}
-            disabled={off} onPick={() => onPick(a.key)} />
-        );
-      })}
-    </div>
-  );
-}
-
-function Ready({ you, projects, clients, team, access, message, onEdit, disabled }: {
-  you: string; projects: number; clients: number; team: string; access: Access; message: string | null;
+function Ready({ you, projects, clients, team, message, onEdit, disabled }: {
+  you: string; projects: number; clients: number; team: string; message: string | null;
   onEdit: (step: number) => void; disabled: boolean;
 }) {
   const row = (key: string, value: string, step: number) => (
@@ -498,7 +469,6 @@ function Ready({ you, projects, clients, team, access, message, onEdit, disabled
         {row("Name", you, 0)}
         {row("Projects", count, 1)}
         {row("Team", team, 2)}
-        {row("Access", ACCESS.find((a) => a.key === access)!.title, 3)}
       </dl>
       {message && (
         <details className="onb-msg">

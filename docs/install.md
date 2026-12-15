@@ -198,16 +198,14 @@ After an update, macOS may ask once whether Hersir may use what it saved in your
 
 ## First start
 
-The first time Hersir opens, it walks you through five steps:
+The first time Hersir opens, it walks you through four steps:
 
 1. your name, and the coding CLIs and GitHub login it finds on this computer. The CLIs it finds are added to Settings → Coding CLIs. The Backend, Frontend, QA and DevOps Agents run on Claude Code, or on the first CLI found when Claude Code isn't installed; the Chief stays on Claude Code, where its chat runs;
 2. your projects: a folder Hersir looks in for git repositories, grouped by owner as clients. Tick the ones Hersir should manage;
 3. a team, from the templates Hersir has;
-4. what your agents may do without asking (their MCP servers are your CLI's own: Hersir imports none):
-   - Careful: agents edit files and run the commands of their role;
-   - Balanced: the Chief may also read everything in your projects folder (one more folder under its Folders, set to read);
-   - Full speed: every agent on Claude Code but the Chief also runs commands without asking (Claude Code's auto mode);
-5. a summary. Start adds the clients and projects and opens the Chief's chat, when Claude Code is installed: its first message names the projects and asks the Chief to propose a goal for each, or welcomes you when you added none.
+4. a summary. Start adds the clients and projects and opens the Chief's chat, when Claude Code is installed: its first message names the projects and asks the Chief to propose a goal for each, or welcomes you when you added none.
+
+What the agents may do without asking, their MCP servers and any folders beyond their copies of the code come from your coding CLI's own settings: the first start sets none of them.
 
 On the first step, **Restore from Hersir Cloud** brings your data back from a backup instead.
 
