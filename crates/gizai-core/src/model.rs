@@ -259,6 +259,10 @@ pub struct Task {
     /// isn't in the Inbox meanwhile (`questions`).
     #[serde(default)]
     pub with_lead: bool,
+    /// HT-56: while its question is with its project's Coordinator (`with_lead`), that Coordinator's name ("HT Coordinator"), so
+    /// the screen names it; None while it is with the Chief (a project without a Coordinator).
+    #[serde(default)]
+    pub with_coordinator: Option<String>,
     /// GA-111: pinned to a person, who does it by hand (`workflow::start_by_hand`): agents leave it alone.
     #[serde(default)]
     pub by_hand: bool,

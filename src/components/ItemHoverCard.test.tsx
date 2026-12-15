@@ -102,6 +102,12 @@ describe("a card's chip", () => {
     expect(card("task", { kind: "task", task: task({ hold: "needs_decision", withLead: true }) })).toContain('<span class="chip-card-hold">On hold: With the Chief</span>');
   });
 
+  it("HT-56: with HT Coordinator: 'On hold: With HT Coordinator'", () => {
+    const held = card("task", { kind: "task", task: task({ hold: "needs_decision", withLead: true, withCoordinator: "HT Coordinator" }) });
+    expect(held).toContain('<span class="chip-card-hold">On hold: With HT Coordinator</span>');
+    expect(held).not.toContain("With the Chief");
+  });
+
   it("a card without a project says None", () => {
     expect(row(card("task", { kind: "task", task: task({ projectName: null }) }), "Project")).toBe('<span class="chip-card-val none"><span>None</span></span>');
   });

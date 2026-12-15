@@ -1561,7 +1561,8 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
     // stays the same, so the CLI's prompt cache holds.
     let memory = match &plan.project {
         // HT-44: a Coordinator gets its own notes and the shared ones for its project, as a run on one of its cards does
-        Some(p) => crate::memory::run_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
+        // HT-56: without the `learned` list, as a conversation has no HERSIR_RESULT line
+        Some(p) => crate::memory::conversation_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
         None => memory_block(st, &plan.agent),
     };
     let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory) };
@@ -2474,11 +2475,21 @@ fn own_copy_line(st: &AppState, project: &gizai_core::model::Project) -> String 
     }
 }
 
-/// HT-47: a Coordinator's Memory block (its own notes and the shared ones for its project, as in its chat turn), with a blank
-/// line before it; empty when memory is off.
+/// HT-47: a Coordinator's Memory block for its board check (its own notes and the shared ones for its project, as in its chat
+/// turn), with a blank line before it; empty when memory is off. HT-56: without the `learned` list, as in its chat turn.
 fn coordinator_memory_part(st: &AppState, agent: &Member, project: &gizai_core::model::Project) -> String {
-    let block = crate::memory::run_block(st, agent, gizai_core::coordinator::ROLE, project).text.trim().to_string();
-    if block.is_empty() { block } else { format!("\n\n{block}") }
+    blank_line_before(crate::memory::conversation_block(st, agent, gizai_core::coordinator::ROLE, project).text)
+}
+
+/// HT-56: a Coordinator's Memory block for its look at an agent's question, as `coordinator_memory_part` but asking for
+/// neither a `learned` list nor memory_append: the look only reads (its token offers only the tools that read).
+fn coordinator_look_memory_part(st: &AppState, agent: &Member, project: &gizai_core::model::Project) -> String {
+    blank_line_before(crate::memory::look_block(st, agent, gizai_core::coordinator::ROLE, project).text)
+}
+
+fn blank_line_before(block: String) -> String {
+    let block = block.trim();
+    if block.is_empty() { String::new() } else { format!("\n\n{block}") }
 }
 
 /// HT-47: the rules for a project's board check by its Coordinator (instead of its chat prompt): the Chief's rules for a check
@@ -3154,7 +3165,7 @@ fn question_system_prompt(st: &AppState, agent: &Member, project: Option<&gizai_
                     own_copy(st, p).map(|d| format!("; it is at {}", d.display())).unwrap_or_else(|| "; there is none yet".into())),
             agent.instructions_md.clone().filter(|i| !i.trim().is_empty())
                 .unwrap_or_else(|| gizai_core::seed::role_template(gizai_core::coordinator::ROLE)),
-            coordinator_memory_part(st, agent, p),
+            coordinator_look_memory_part(st, agent, p),
         ),
         None => (
             format!("{} in Hersir", you_are(&agent.name)),

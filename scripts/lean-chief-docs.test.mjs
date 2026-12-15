@@ -62,7 +62,7 @@ Hersir keeps a read-only copy of each active project's code: \`<data dir>/code/<
 
 - **A Coordinator** reads its own project's copy, refreshed before each of its answers ([The Coordinators](#the-coordinators)).
 - **The Chief's chat** reads no copy and no folder: its answers get no \`--add-dir\`, and its prompt names neither, so it hands code questions to the project's Coordinator. Its answer doesn't wait for the copies: they are refreshed in the background.
-- **A board check** and **the Chief's look at an agent's question** still read the copies as they are.
+- **A Coordinator's board check** and **its look at an agent's question** read its own project's copy as it is, without waiting for a refresh. **The Chief's look at a question** from a project without a Coordinator reads the copies as they are.
 
 `;
 

@@ -223,9 +223,14 @@ const STAMP_RUNS: &str = "SELECT ch.seq, ch.hlc FROM runs r JOIN changes ch ON c
 const PENDING_FILTER: &str = "id IN (SELECT thread_id FROM pending_actions WHERE status = 'pending')";
 const WAITING_FILTER: &str = "kind IS NOT NULL AND answered_at IS NULL AND dismissed_at IS NULL";
 const THREADS_WHERE: &str = "FROM chat_threads WHERE deleted_at IS NULL AND ({filter}) ORDER BY updated_at DESC, rowid DESC LIMIT ?1";
+/// HT-83: a card in Review is yours when it is assigned to you, to no one or to an agent; in Deploy only when it is yours.
 const INBOX_WHERE: &str = "WHERE t.deleted_at IS NULL AND t.state_category NOT IN ('done','cancelled')
-               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0) OR (s.category IN ('review','deploy') AND t.assignee_actor_id = ?1))
+               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0)
+                    OR (s.category = 'review' AND {REVIEW_IS_YOURS})
+                    OR (s.category = 'deploy' AND t.assignee_actor_id = ?1))
              ORDER BY s.sort_key, t.sort_key";
+const REVIEW_IS_YOURS: &str = "(t.assignee_actor_id IS NULL OR t.assignee_actor_id = ?1
+      OR EXISTS (SELECT 1 FROM actors ra WHERE ra.id = t.assignee_actor_id AND ra.kind = 'agent'))";
 
 /// The old queries, as main had them before GA-191: the rows to compare with.
 const OLD_LABELS: &str = "SELECT tl.task_id, l.id, l.name, l.color FROM task_labels tl JOIN labels l ON l.id = tl.label_id
@@ -241,7 +246,7 @@ fn each_rewritten_query_reads_through_an_index() {
     in_source("chat.rs (with_tasks)", CHAT_RS, &[CHAT_CARDS]);
     in_source("chat.rs (threads_where)", CHAT_RS, &[PENDING_FILTER, WAITING_FILTER, THREADS_WHERE]);
     in_source("board.rs (stamp)", BOARD_RS, &[NOT_LEAD, STAMP_OWN, STAMP_COMMENTS, STAMP_RUNS]);
-    in_source("tasks.rs (needs_you)", TASKS_RS, &[INBOX_WHERE]);
+    in_source("tasks.rs (needs_you)", TASKS_RS, &[INBOX_WHERE, REVIEW_IS_YOURS]);
     let db = Db::open_in_memory().unwrap();
 
     let p = plan(&db, LABELS);
@@ -265,7 +270,8 @@ fn each_rewritten_query_reads_through_an_index() {
       WHERE r.task_id = t.id AND r.deleted_at IS NULL AND json_extract(r.outcome_json, '$.lead') IS NOT NULL
       ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END";
     in_source("tasks.rs (WITH_LEAD)", TASKS_RS, &[with_lead]);
-    let inbox = format!("SELECT t.id FROM tasks t JOIN workflow_states s ON s.id = t.state_id {}", INBOX_WHERE.replace("{WITH_LEAD}", with_lead));
+    let inbox = format!("SELECT t.id FROM tasks t JOIN workflow_states s ON s.id = t.state_id {}",
+                        INBOX_WHERE.replace("{WITH_LEAD}", with_lead).replace("{REVIEW_IS_YOURS}", REVIEW_IS_YOURS));
     let p = plan(&db, &inbox);
     assert!(p.iter().any(|s| s.contains("USING INDEX runs_task")), "the Inbox: a held card's latest run through runs_task: {p:?}");
     println!("plans: needs_you {p:?}");
@@ -406,6 +412,13 @@ fn the_inbox_has_the_cards_the_old_filter_kept_in_the_same_order() {
     tasks::update(&w.db, &w.you, &review_agents, TaskPatch { assignee_id: Some(w.be.clone()), ..Default::default() }).unwrap();
     let deploy_mine = w.card("Deploy", &[]);
     tasks::update(&w.db, &w.you, &deploy_mine, TaskPatch { assignee_id: Some(w.you.clone()), ..Default::default() }).unwrap();
+    // HT-83: a card in Review assigned to no one waits for you; one of another person's doesn't, nor one in Deploy of an agent
+    let review_no_one = w.card("Review", &[]);
+    let anna = gizai_core::users::create(&w.db, &w.you, "Anna", None).unwrap();
+    let review_annas = w.card("Review", &[]);
+    tasks::update(&w.db, &w.you, &review_annas, TaskPatch { assignee_id: Some(anna.clone()), ..Default::default() }).unwrap();
+    let deploy_agents = w.card("Deploy", &[]);
+    tasks::update(&w.db, &w.you, &deploy_agents, TaskPatch { assignee_id: Some(w.be.clone()), ..Default::default() }).unwrap();
     w.card("To do", &[]);
     let done_held = w.card("Done", &[]);
     w.hold(&done_held, "blocked");
@@ -421,14 +434,18 @@ fn the_inbox_has_the_cards_the_old_filter_kept_in_the_same_order() {
     w.db.write(None, |x| { x.conn().execute("UPDATE runs SET outcome_json = '{\"lead\":{\"state\":\"answered\"}}' WHERE id = ?1", [&r])?; Ok(()) }).unwrap();
 
     let old: Vec<Task> = tasks::list(&w.db, &TaskFilter { open_only: true, ..Default::default() }).unwrap().into_iter()
-        .filter(|t| (t.hold.is_some() && !t.with_lead) || (matches!(t.state_category.as_str(), "review" | "deploy") && t.assignee_id.as_deref() == Some(w.you.as_str())))
+        .filter(|t| (t.hold.is_some() && !t.with_lead)
+            || (t.state_category == "review" && (t.assignee_id.is_none() || t.assignee_id.as_deref() == Some(w.you.as_str())
+                                                 || t.assignee_kind.as_deref() == Some("agent")))
+            || (t.state_category == "deploy" && t.assignee_id.as_deref() == Some(w.you.as_str())))
         .collect();
     let new = tasks::needs_you(&w.db, &w.you).unwrap();
     let json = |v: &[Task]| v.iter().map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>();
     assert_eq!(json(&new), json(&old), "the same cards, whole, in the same order");
     let mut got: Vec<&str> = new.iter().map(|t| t.id.as_str()).collect();
     got.sort();
-    let mut want = vec![held.as_str(), review_mine.as_str(), deploy_mine.as_str(), lead_done.as_str()];
+    let mut want = vec![held.as_str(), review_mine.as_str(), review_agents.as_str(), review_no_one.as_str(), deploy_mine.as_str(), lead_done.as_str()];
+    assert!(!got.contains(&review_annas.as_str()) && !got.contains(&deploy_agents.as_str()), "Anna's review and the agent's deploy aren't yours");
     want.sort();
     assert_eq!(got, want);
 }
