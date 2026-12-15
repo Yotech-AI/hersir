@@ -30,7 +30,7 @@ Hersir still sets a few things for a run, each for a reason:
   - `approval_policy="never"`, so nothing waits for an answer nobody gives.
   - The `workspace-write` sandbox with the network on. It writes the worktree, the agent's read and change folders, the temp folder and what a commit writes in the repository's git folder, never its config or hooks.
   - Web search as the agent's Web switch was saved before HT-20: on (`live`) or off.
-- **Other CLIs**: only the arguments you gave them in Settings → Coding CLIs.
+- **Other CLIs**: the arguments you gave them in Settings → Coding CLIs, and no options of Hersir's.
 - **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP` ([A temp folder per card](#a-temp-folder-per-card)), the git settings of its own push, and "How this run works" at the end of the prompt.
 
 **What was saved before HT-21.** An agent's permission mode and allowed commands stay in the database, unread. So a Codex agent set to `read-only` or `danger-full-access` now runs in `workspace-write`. A team template's permission modes and allowed commands are left out when you import it, with a note: "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI."
