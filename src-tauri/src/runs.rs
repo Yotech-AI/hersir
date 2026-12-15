@@ -2083,6 +2083,14 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         }
     }
     st.runs.live.lock().unwrap().remove(run_id);
+    // HT-111: QA's fail on a batch's QA card sends the cards it names back to their builders before the agents take their next
+    // cards, so the QA card, which builds on them, doesn't start again meanwhile
+    let batch_role = batch_step.as_ref().and_then(|_| gizai_core::batches::of_task(&st.db, task_id).ok().flatten()).map(|(_, r)| r);
+    if let (Some((outcome, summary, issues)), Some(gizai_core::batches::Role::Qa)) = (&batch_step, batch_role)
+        && outcome == "qa_fail"
+    {
+        crate::batches::after_qa_fail(st, &agent, run_id, task_id, issues, summary);
+    }
     (st.notify)(Note::RowsChanged("tasks"));
     (st.notify)(Note::RowsChanged("comments"));
     (st.notify)(Note::RunsChanged);
@@ -2101,14 +2109,10 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     // In Review, now that the run has ended: after QA's pass Hersir opens the card's pull request itself, or gives the
     // branch's open one QA's new summary (GA-368), so agents need no GitHub login; the run's end waits for it. After any
     // other run a pull request the agent opened shows on the card at once, not at the next PR check.
-    let batch_role = batch_step.as_ref().and_then(|_| gizai_core::batches::of_task(&st.db, task_id).ok().flatten()).map(|(_, r)| r);
-    if let (Some((outcome, summary, issues)), Some(role)) = (&batch_step, batch_role) {
-        // HT-111: a batch's card goes into the batch's feature branch, without QA; QA's fail on the batch's QA card sends the cards
-        // it names back to their builders
-        match (outcome.as_str(), role) {
-            ("ready_for_testing", gizai_core::batches::Role::Card) => crate::batches::after_builder(st, task_id).await,
-            ("qa_fail", gizai_core::batches::Role::Qa) => crate::batches::after_qa_fail(st, &agent, run_id, task_id, issues, summary),
-            _ => {}
+    if let (Some((outcome, _, _)), Some(role)) = (&batch_step, batch_role) {
+        // HT-111: a batch's card goes into the batch's feature branch, without QA (QA's fail on its QA card was handled above)
+        if outcome == "ready_for_testing" && role == gizai_core::batches::Role::Card {
+            crate::batches::after_builder(st, task_id).await;
         }
     } else if moved && tasks::get(&st.db, task_id).is_ok_and(|t| t.state_category == "review") {
         match &qa_passed {
