@@ -14,7 +14,8 @@ const COLS: &str = "t.id, t.identifier, t.project_id, p.name, p.color, t.title, 
     CASE WHEN t.hold IS NOT NULL THEN (SELECT json_extract(r.outcome_json, '$.run_for_me') FROM runs r
       WHERE r.task_id = t.id AND r.deleted_at IS NULL ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END,
     {with_lead},
-    EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'), t.screenshots, {waits_for}, t.hold_kind
+    EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'), t.screenshots, {waits_for}, t.hold_kind,
+    {with_coordinator}
   FROM tasks t JOIN workflow_states s ON s.id = t.state_id
   LEFT JOIN projects p ON p.id = t.project_id
   LEFT JOIN actors a ON a.id = t.assignee_actor_id";
@@ -25,12 +26,21 @@ const WITH_LEAD: &str = "CASE WHEN t.hold = 'needs_decision' THEN (SELECT json_e
       WHERE r.task_id = t.id AND r.deleted_at IS NULL AND json_extract(r.outcome_json, '$.lead') IS NOT NULL
       ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END";
 
+/// HT-56: while the card's question is with its project's Coordinator (`WITH_LEAD`), that Coordinator's name ("HT Coordinator");
+/// NULL while it is with the Chief, or with nobody.
+const WITH_COORDINATOR: &str = "CASE WHEN t.hold = 'needs_decision' THEN (SELECT x.name FROM agent_configs g JOIN actors x ON x.id = g.actor_id
+      WHERE g.coordinator_of IS NOT NULL AND g.actor_id = (SELECT CASE WHEN json_extract(r.outcome_json, '$.lead.state') IN ('asking','answering')
+        THEN json_extract(r.outcome_json, '$.lead.lead') END FROM runs r
+        WHERE r.task_id = t.id AND r.deleted_at IS NULL AND json_extract(r.outcome_json, '$.lead') IS NOT NULL
+        ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) END";
+
 /// The cards' columns: with the description only when `full`, and the acceptance criteria only with `acceptance`
 /// (otherwise "" and NULL).
 fn select(full: bool, acceptance: bool) -> String {
     format!("SELECT {}", COLS.replace("{desc}", if full { "t.description_md" } else { "''" })
         .replace("{acceptance}", if acceptance { "t.acceptance_md" } else { "NULL" })
         .replace("{with_lead}", WITH_LEAD)
+        .replace("{with_coordinator}", WITH_COORDINATOR)
         .replace("{waits_for}", crate::builds_on::WAITS_FOR_JSON))
 }
 
@@ -52,6 +62,7 @@ fn row(r: &Row) -> rusqlite::Result<Task> {
         pr_url: r.get(23)?, pr_state: r.get(24)?, testing: r.get::<_, i64>(25)? != 0, archived_at: r.get(26)?, archived_by: r.get(27)?,
         run_for_me: crate::runs::commands_of(r.get(29)?),
         with_lead: r.get::<_, Option<i64>>(30)?.unwrap_or(0) != 0,
+        with_coordinator: r.get(35)?,
         by_hand: r.get::<_, i64>(31)? != 0,
         screenshots: r.get::<_, Option<i64>>(32)?.map(|on| on != 0),
         waits_for: waits_for(r.get(33)?),

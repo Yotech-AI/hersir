@@ -79,3 +79,29 @@ describe("the Runs tab: who answered a question (GA-70)", () => {
     expect(text(html)).not.toContain("Chief");
   });
 });
+
+describe("the Runs tab: a question HT Coordinator took (HT-56)", () => {
+  const ht = (more: Partial<LeadAnswer>) => lead({ coordinator: "HT Coordinator", ...more });
+  it("while HT Coordinator has it: With HT Coordinator", () => {
+    const html = render(ht({ state: "asking", costUsdMicros: 0 }));
+    expect(html).toContain('<span class="badge live">With HT Coordinator</span>');
+    expect(text(html)).toContain("Who answered With HT Coordinator");
+    expect(text(html)).not.toContain("Chief");
+  });
+  it("answered: HT Coordinator's look, on HT Coordinator's budget", () => {
+    const html = render(ht({ state: "answered", answer: "Use CSV with semicolons.", note: "Standards/Exports" }));
+    expect(html).toContain('<span class="badge ok">HT Coordinator answered</span>');
+    const t = text(html);
+    expect(t).toContain("Who answered HT Coordinator answered Use CSV with semicolons.");
+    expect(t).toContain("HT Coordinator's look $0.03, on HT Coordinator's budget · answer kept in Standards/Exports");
+    expect(t).not.toContain("Chief");
+  });
+  it("escalated: the row and the open row say HT Coordinator escalated to you", () => {
+    const html = render(ht({ state: "escalated", reason: "the client pays per export" }));
+    expect(row(html)).toContain("· HT Coordinator escalated to you");
+    const t = text(html);
+    expect(t).toContain("Who answered HT Coordinator escalated to you: the client pays per export");
+    expect(t).toContain("HT Coordinator's look $0.03, on HT Coordinator's budget");
+    expect(t).not.toContain("Chief");
+  });
+});

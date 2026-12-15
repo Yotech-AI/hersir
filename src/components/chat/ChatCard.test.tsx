@@ -339,6 +339,8 @@ describe("Clear hold in the Card tab's Hold row (GA-314)", () => {
     ["Waiting for approval", { hold: "waiting_approval" }, "badge needs"],
     ["Rate limited", { hold: "rate_limited" }, "badge needs"],
     ["With the Chief", { hold: "needs_decision", withLead: true }, "badge live"],
+    // HT-56: its question with HT Coordinator
+    ["With HT Coordinator", { hold: "needs_decision", withLead: true, withCoordinator: "HT Coordinator" }, "badge live"],
     ["Needs your decision", { hold: "needs_decision", holdKind: "waiting_for_ok" }, "badge needs"],
   ];
 
@@ -405,6 +407,13 @@ describe("Clear hold in the Card tab's Hold row (GA-314)", () => {
     expect(holdRow()).toBeUndefined();
     expect(api.task?.holdKind).toBeNull();
     expect(footButtons()).toEqual(["Comment", "Run", "Move to"]);
+  });
+
+  it("HT-56: the badge's hover text names HT Coordinator while it has the question, and the Chief while the Chief has it", async () => {
+    await draw(card({ withLead: true, withCoordinator: "HT Coordinator" }));
+    expect(holdRow()!.childNodes[0].getAttribute("title")).toBe("HT Coordinator answers it, or asks you in the chat");
+    await draw(card({ withLead: true, withCoordinator: null }));
+    expect(holdRow()!.childNodes[0].getAttribute("title")).toBe("The Chief answers it, or asks you in the chat");
   });
 
   it("works With the Chief too", async () => {
