@@ -353,12 +353,13 @@ fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value
         "runs_on_default": m.runs_on_default,
         "working": live.iter().any(|r| r.agent_id == m.actor_id),
         "spent_this_month_usd": usd(spent),
+        // HT-47: why its board checks are paused (3 failures in a row), for every agent that has one
+        "board_check_paused": m.board_check_paused,
     });
     // HT-49: no monthly budget, Chat, folders, Use memory or shared memory folder any more. The Chief's heartbeat stays
-    // (HT-72): its board_check_minutes.
+    // (HT-72): its board_check_minutes, on the Chief only.
     if m.chat_enabled {
         v["board_check_minutes"] = json!(m.board_check_minutes);
-        v["board_check_paused"] = json!(m.board_check_paused);
     }
     // HT-44: a Coordinator, with the project it coordinates (its key)
     if let Some(p) = m.coordinator_of.as_deref() {
