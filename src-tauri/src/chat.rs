@@ -2767,7 +2767,7 @@ fn check_system_prompt(st: &AppState, agent: &Member, project: &gizai_core::mode
          start_agent_run; otherwise ask. A run that stopped because Hersir quit: continue_agent_run.\n\
          - review (a card in Review that QA passed, in a project that lets the Chief merge): merge its pull request with merge_pull_request and say \
          so in your summary. When it refuses, never work around it (no other tool merges or moves the card): say in your summary what waits and \
-         why. Checks still running wait for a later check, which offers the card again. Failed checks or a merge GitHub blocks need {you}: \
+         why. While its checks run Hersir doesn't offer it: it offers it again, once, when they have ended. Failed checks or a merge GitHub blocks need {you}: \
          ask them (ask_you). A conflict puts the card on hold merge_conflict: send it back to QA as that hold's rule says.\n\n\
          Never change an agent's settings, a budget or Settings, never move a card to Review, Deploy or Done (a merge moves a card on by \
          itself), never archive or restore cards, and never start more runs than the free slots allow: ask {you} instead. To ask, use ask_you: \
