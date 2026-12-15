@@ -23,7 +23,7 @@ import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, typ
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, isUpload, keepUploads } from "../../lib/files";
-import { clearDraft, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
+import { clearDraft, onDraftCleared, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
 import { CLAUDE_CODE } from "../../lib/clis";
 import { useData } from "../../lib/useData";
 import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
@@ -151,13 +151,14 @@ function Composer({ box, draftKey, onCheck, onNote, onSend, onStop, working, dis
   };
   useImperativeHandle(box, () => ({
     text: () => valueRef.current, files: () => filesRef.current, set: setValue, add,
-    // the box may go before it draws again (a new chat's first message opens that chat): what it saves then is empty
-    clear: () => {
-      setValue(""); setFiles([]); setPasted([]); editor.current?.clear();
-      now.current = { key: draftKey, value: "", files: [], pasted: [] };
-      clearDraft(draftKey);
-    },
+    clear: () => clearDraft(draftKey),
   }));
+  // The draft of this key cleared (a send that worked, also one sent before this box was drawn again): the box empties.
+  // It may go before it draws again (a new chat's first message opens that chat): what it saves then is empty.
+  useEffect(() => onDraftCleared(draftKey, () => {
+    setValue(""); setFiles([]); setPasted([]); editor.current?.clear();
+    now.current = { key: draftKey, value: "", files: [], pasted: [] };
+  }), [draftKey, editor]);
   // GA-398: the web app on a phone. Opening a chat there doesn't put the keyboard up.
   const phone = usePhoneLayout();
   useEffect(() => { if (!disabled && !phone) editor.current?.focus(); }, [disabled, editor, phone]);
@@ -476,13 +477,16 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const text = ready ?? (typed ?? box.current?.text() ?? "").trim();
     const added = ready === undefined ? box.current?.files() ?? [] : [];
     if ((!text && added.length === 0) || busy) return;
+    // HT-85: the box it was sent from; the chat may have left the page before the send is done (a big file being copied)
+    const from = draftKey;
     setBusy(true);
     setSendError(null);
     try {
       const id = await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
       if (ready === undefined) {
-        // HT-85: and its draft; a send that failed keeps both
-        box.current?.clear();
+        // HT-85: and its draft, also when the box went meanwhile (and the box if it is there again); a send that failed
+        // keeps both
+        clearDraft(from);
         setFileNote(null);
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here

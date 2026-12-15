@@ -75,10 +75,27 @@ export function saveDraft(key: string, d: { text: string; files: string[]; paste
   write();
 }
 
-/** The box `key` was sent (or emptied): its draft goes. */
+/** The boxes drawn now, by key: told when their draft is cleared. */
+const cleared = new Map<string, Set<() => void>>();
+
+/** The box `key` was sent (or emptied): its draft goes, and a box drawn for `key` empties too. That box may not be the one
+ *  the message was sent from: a send still on its way when you went to another page ends after the box went, and may end
+ *  after it was drawn again. */
 export function clearDraft(key: string): void {
   ours.add(key);
   if (all().delete(key)) write();
+  for (const f of [...(cleared.get(key) ?? [])]) f();
+}
+
+/** Calls `f` when the draft of `key` is cleared; gives what stops that. */
+export function onDraftCleared(key: string, f: () => void): () => void {
+  let fs = cleared.get(key);
+  if (!fs) cleared.set(key, (fs = new Set()));
+  fs.add(f);
+  return () => {
+    fs.delete(f);
+    if (fs.size === 0 && cleared.get(key) === fs) cleared.delete(key);
+  };
 }
 
 /** Whether the draft of `key` was saved since the page started. Not (it was kept from before a restart): its files are
