@@ -28,7 +28,7 @@ Screenshots stay on this computer, in Hersir's data folder. They are never commi
 The project's **Preview command** (its form → Preview) serves the card's branch. When a run starts whose agent takes screenshots, Hersir runs it after the worktree is prepared (New worktrees) and before the agent starts:
 
 - with `bash -c` (Git Bash on Windows) in the card's worktree, in a process tree of its own, its output in `.gizai-tmp/preview/preview.log`;
-- with `HERSIR_PREVIEW_PORT`: a free port from Settings → Agents and runs → Screenshots → Preview ports that no other run has, with the nine after it for a second server (an API, Vite). `PORT` has the same port, `HERSIR_PREVIEW_URL` is `http://127.0.0.1:<port>` and `HERSIR_PREVIEW_DIR` is `<worktree>/.gizai-tmp/preview`. The three are set under their names from before 0.17.0 too, `GIZAI_PREVIEW_PORT`, `GIZAI_PREVIEW_URL` and `GIZAI_PREVIEW_DIR`, so a project's older scripts keep working;
+- with `HERSIR_PREVIEW_PORT`: a free port from Settings → Runs → Screenshots → Preview ports that no other run has, with the nine after it for a second server (an API, Vite). `PORT` has the same port, `HERSIR_PREVIEW_URL` is `http://127.0.0.1:<port>` and `HERSIR_PREVIEW_DIR` is `<worktree>/.gizai-tmp/preview`. The three are set under their names from before 0.17.0 too, `GIZAI_PREVIEW_PORT`, `GIZAI_PREVIEW_URL` and `GIZAI_PREVIEW_DIR`, so a project's older scripts keep working;
 - without `CLAUDECODE`, so a server that detaches when it sees Claude Code (Astro's) stays in the tree.
 
 The agent's own commands get the `HERSIR_PREVIEW_*` and `GIZAI_PREVIEW_*` variables too, not `PORT`, so a project script it runs to load the demo data again finds the same database.
@@ -82,11 +82,11 @@ It says why, with a link to the setting:
 | The project has no preview yet | **Set up the preview** opens the project's form at Preview |
 | The agent doesn't take them: it has no browser (no run gets Hersir's browser since HT-19) | No link: nothing in its form changes it now |
 | They're off for this card | **Show properties** opens Properties, with the focus on the card's switch |
-| No run has taken any yet | **Screenshot settings** opens Settings → Agents and runs → Screenshots |
+| No run has taken any yet | **Screenshot settings** opens Settings → Runs → Screenshots |
 
 ## The settings
 
-Every part is a switch or a value with a range, in three places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), Settings → Agents and runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
+Every part is a switch or a value with a range, in three places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), Settings → Runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
 
 ## Old screenshots go
 
