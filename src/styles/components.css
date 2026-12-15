@@ -334,6 +334,17 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .card:hover { border-color: var(--line-2); }
 .card .top { display: flex; align-items: center; gap: 6px; min-height: 18px; }
 .card .top .id { margin-right: auto; color: var(--text-3); font-family: var(--font-mono); font-size: 11.5px; line-height: 16px; }
+/* HT-74: the dot right after a card's id (board) and in the List view's id cell: --live while an agent works on it, --needs
+   while it is on hold. 7 wide, still. On a card it takes the id's auto margin, so the rest of the top line stays right. */
+.work-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.work-dot.live { background: var(--live); }
+.work-dot.hold { background: var(--needs); }
+.card .top .id.dotted { margin-right: 0; }
+.card .top .work-dot { margin-right: auto; }
+/* a top line too full for its card (a dot, On hold, the priority and the agent's letters in a 192 column) puts what doesn't
+   fit on a second line on the right, instead of past the card's edge; the first line's auto margin keeps its own layout */
+.card .top { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.task-row .id { display: inline-flex; align-items: center; gap: 6px; }
 .card .top .agent-badge { flex: none; padding: 1px 4px; border-radius: 4px; color: var(--text-2); font-size: 10px; font-weight: 700; line-height: 14px; }
 .card .title { color: var(--text); font-size: var(--fs); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
 .card .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--text-3); font-size: calc(12px + var(--ui-grow-meta, 0px)); line-height: 18px; }
