@@ -9,7 +9,7 @@ import { answeringItem, fromCoordinator } from "./waiting";
 import type { ChatItem, Waiting } from "../types";
 
 const chief = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 5, kind: "question", title: "CSV or JSON?",
-  taskIds: ["t1"], tasks: ["KADE-1"], answers: ["CSV"], waiting: true, ...o });
+  taskIds: ["t1"], tasks: ["KADE-1"], answers: ["CSV"], waiting: true, answer: null, closed: null, recommended: null, ...o });
 const asks = (o: Partial<Waiting> = {}): Waiting => ({ id: "q1", kind: "question", project: { id: "p-ht", name: "Hersir trimmed" },
   card: { id: "HT-1", title: "Export" }, title: "HT's Coordinator asks", text: "Which columns should the export have?", since: 42, ...o });
 
