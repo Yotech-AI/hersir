@@ -293,8 +293,8 @@ pub fn count(st: &AppState) -> Result<usize, String> {
     Ok(items + calls + cards + crate::asks::count(st))
 }
 
-/// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub asked as
-/// the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
+/// HT-12: `waiting()`, the oldest first: `entries` with the pull request of each card to review or deploy (GitHub or
+/// Bitbucket asked as the rows under a Chief answer ask it, `pulls::rows_for`) and the screenshots of its newest round.
 pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
     let s = st.clone();
     let mut list = tokio::task::spawn_blocking(move || entries(&s, true)).await.map_err(|e| e.to_string())??;
@@ -312,7 +312,7 @@ pub async fn waiting(st: &AppState) -> Result<Vec<Waiting>, String> {
         if w.kind != "review" && w.kind != "deploy" {
             continue;
         }
-        // the pull request when GitHub said its number, lines and files
+        // the pull request when GitHub or Bitbucket said its number, lines and files
         if let Some(r) = rows.iter().find(|r| r.task_id == id)
             && let (Some(number), Some(added), Some(removed), Some(files)) = (r.number, r.additions, r.deletions, r.files) {
             w.pull_request = Some(PullRequest { number, title: r.title.clone(), added, removed, files, qa: r.qa.clone() });
