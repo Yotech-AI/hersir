@@ -17,6 +17,10 @@
 //! Bitbucket the diffstat of a card in Review). A card in Review whose open pull request conflicts goes on hold
 //! `merge_conflict`, as after a refused merge, so its project's Coordinator sends it back to QA; that hold comes off once the
 //! pull request can merge again (`conflict_hold`).
+//! HT-110: for a card in Review with an open pull request on GitHub, it follows how the pull request's checks stand (`follow_ci`):
+//! every round while they run, else when it asks GitHub about the repository anyway. The board check doesn't offer such a card to
+//! its Coordinator while they run (`ci_states`); when they end (passed, failed or cancelled), the card's activity says so
+//! (`pulls::note_checks`), which wakes its Coordinator once.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,8 +28,9 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::bitbucket::{self, Login};
 use gizai_agents::connection::PushOver;
-use gizai_agents::github::{self, CheckState, PullRequest};
+use gizai_agents::github::{self, CheckState, PullDetails, PullRequest};
 use gizai_agents::{AgentError, worktree};
+use gizai_core::board::{Ci, CiEnd};
 use gizai_core::model::Task;
 use gizai_core::pulls::{self, PrCard};
 use gizai_core::{settings, tasks};
@@ -141,7 +146,41 @@ pub struct PullChecks {
     /// by its Coordinator just before it moves the card to Testing), it doesn't come back for the same commit. Forgotten once
     /// the pull request can merge or the card is out of Review; kept in memory only.
     conflicted: Mutex<HashMap<String, String>>,
+    /// HT-110: per card in Review with an open pull request on GitHub (by task id), how its checks stood at the PR check's last
+    /// look (`follow_ci`). Kept in memory only: after a restart the card is offered as before until the first look.
+    ci: Mutex<HashMap<String, CiSeen>>,
 }
+
+/// HT-110: how the checks on a card's open pull request stood at a look of the PR check (`follow_ci`).
+#[derive(Debug, Clone)]
+struct CiSeen {
+    url: String,
+    number: u64,
+    /// When the PR check looked.
+    at: Instant,
+    stand: Stand,
+}
+
+/// HT-110: how a pull request's checks stand.
+#[derive(Debug, Clone, PartialEq)]
+enum Stand {
+    /// One of them still runs (or waits for a runner).
+    Running,
+    /// Since when it has had no check yet, or every check passed but GitHub doesn't count them yet (it is still working out
+    /// whether the pull request can merge, or says UNSTABLE): its card waits for `SETTLE_AT_MOST` at the most, so a repository
+    /// without CI is offered as before.
+    Settling(Instant),
+    /// They ended, on commit `head`.
+    Ended { head: String, end: CiEnd },
+}
+
+/// HT-110: how long a pull request without checks, or whose passed checks GitHub doesn't count yet, keeps its card from being
+/// offered (`Stand::Settling`).
+const SETTLE_AT_MOST: Duration = Duration::from_secs(10 * 60);
+
+/// HT-110: how long the PR check's last look at a pull request's checks counts (`ci_states`): it looks every round while they
+/// run, else at least every `ASK_AT_LEAST_EVERY`. An older look (gh failing, say) counts as none, so the card is offered as before.
+const CI_FRESH_FOR: Duration = Duration::from_secs(30 * 60);
 
 /// What a round of the PR check asked GitHub or Bitbucket about a repository with.
 struct Asked {
@@ -480,6 +519,8 @@ pub async fn open_after_qa(st: &AppState, task_id: &str, summary: &str) -> Optio
                 eprintln!("hersir: noting on {} what Hersir did with its pull request failed: {e}", card.identifier);
             }
             (st.notify)(Note::RowsChanged("tasks"));
+            // HT-110: how its checks stand, at once, so its Coordinator isn't woken to merge while they run
+            check_soon(st, task_id);
             Some(info)
         }
         Err(why) => {
@@ -593,7 +634,10 @@ pub async fn check_all(st: &AppState) -> Vec<Checked> {
 /// cards and the Bitbucket login read only for Bitbucket ones, once a round; without it, that side's cards wait for the
 /// next round (the log says why, once).
 pub async fn check_all_at(st: &AppState, now: Instant) -> Vec<Checked> {
-    let cards: Vec<PrCard> = pulls::to_check(&st.db).unwrap_or_default().into_iter().filter(|c| !is_live(st, &c.task_id)).collect();
+    let all = pulls::to_check(&st.db).unwrap_or_default();
+    // HT-110: a card that left Review (or the PR check) has no checks to follow any more
+    st.pulls.ci.lock().unwrap().retain(|id, _| all.iter().any(|c| c.task_id == *id && c.category == "review"));
+    let cards: Vec<PrCard> = all.into_iter().filter(|c| !is_live(st, &c.task_id)).collect();
     if cards.is_empty() {
         return vec![];
     }
@@ -632,6 +676,10 @@ pub async fn check_all_at(st: &AppState, now: Instant) -> Vec<Checked> {
         }
         let followed: BTreeSet<(String, String)> = cards.iter().map(|c| (c.task_id.clone(), c.branch.clone())).collect();
         if !due(st.pulls.asked.lock().unwrap().get(&key), &refs, &followed, now) {
+            // HT-110: a CI run ending moves no ref: the checks that still run get their look all the same
+            if let Via::GitHub(gh) = &via {
+                follow_running(st, gh, &cards).await;
+            }
             continue;
         }
         // GitHub: the repository's newest pull requests, in one light call
@@ -764,6 +812,7 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
             }
             out.changed = true;
             out.pull = Some(info);
+            st.pulls.ci.lock().unwrap().remove(&card.task_id);
             return Ok(out);
         }
     }
@@ -772,8 +821,130 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
     if conflict_hold(st, card, pr, conflicts)? {
         out.changed = true;
     }
+    // HT-110: how the checks on the open pull request of a card in Review stand
+    match via {
+        Via::GitHub(gh) if card.category == "review" && pr.state == "OPEN" => {
+            if follow_ci(st, gh, card, pr.number, &pr.url) {
+                out.changed = true;
+            }
+        }
+        _ => {
+            st.pulls.ci.lock().unwrap().remove(&card.task_id);
+        }
+    }
     out.pull = Some(info);
     Ok(out)
+}
+
+/// HT-110: looks at how the checks on `card`'s open pull request `url` (number `number`) stand now (one `gh pr view`,
+/// `github::pull_details`) and keeps it (`PullChecks::ci`). When they ended since the last look (they ran, or hadn't settled; or
+/// they ended otherwise than then, after a re-run), the card's activity says how (`pulls::note_checks`), which makes its findings
+/// new once. Its first look after Hersir started notes nothing: it doesn't know what came before. Returns whether the card
+/// changed. Blocking; what fails goes to the log, once, and keeps what the last look saw.
+fn follow_ci(st: &AppState, gh: &Path, card: &PrCard, number: u64, url: &str) -> bool {
+    let key = format!("ci {url}");
+    let d = match github::pull_details(gh, Path::new(&card.repo_path), &card.repo, number) {
+        Ok(d) => {
+            forget_error(st, &key);
+            d
+        }
+        Err(e) => {
+            log_once(st, &key, &format!("gh couldn't say how the checks on pull request {url} stand: {e}"));
+            return false;
+        }
+    };
+    if d.state != "OPEN" {
+        st.pulls.ci.lock().unwrap().remove(&card.task_id);
+        return false;
+    }
+    let now = Instant::now();
+    let prev = st.pulls.ci.lock().unwrap().get(&card.task_id).filter(|p| p.url == url).map(|p| p.stand.clone());
+    let stand = stand_of(&d, prev.as_ref(), now);
+    let ended_now = match (&prev, &stand) {
+        (Some(Stand::Ended { head, end }), Stand::Ended { head: h, end: e }) => head != h || end != e,
+        (Some(_), Stand::Ended { .. }) => true,
+        _ => false,
+    };
+    let mut changed = false;
+    if ended_now && let Stand::Ended { end, .. } = &stand {
+        match pulls::note_checks(&st.db, &card.task_id, url, number, end) {
+            Ok(()) => {
+                changed = true;
+                (st.notify)(Note::RowsChanged("tasks"));
+            }
+            Err(e) => eprintln!("hersir: noting on {} how the checks on its pull request ended failed: {e}", card.identifier),
+        }
+    }
+    st.pulls.ci.lock().unwrap().insert(card.task_id.clone(), CiSeen { url: url.to_string(), number, at: now, stand });
+    changed
+}
+
+/// HT-110: how the checks on pull request `d` stand at `now`, after `prev` (the last look's): still running; settling (no check
+/// yet, or every check passed but GitHub doesn't count them yet: since the last look's settling, else since now); or ended, with
+/// how (`ci_end`). Failed checks end it, whatever GitHub says of a merge.
+fn stand_of(d: &PullDetails, prev: Option<&Stand>, now: Instant) -> Stand {
+    let checks = &d.status_check_rollup;
+    let running = checks.iter().any(|c| c.standing() == CheckState::Running);
+    let failed = checks.iter().any(|c| c.standing() == CheckState::Failed);
+    let not_counted = d.mergeable == "UNKNOWN" || matches!(d.merge_state_status.as_str(), "UNKNOWN" | "UNSTABLE");
+    if running {
+        Stand::Running
+    } else if checks.is_empty() || (!failed && not_counted) {
+        match prev {
+            Some(Stand::Settling(since)) => Stand::Settling(*since),
+            _ => Stand::Settling(now),
+        }
+    } else {
+        Stand::Ended { head: d.head_ref_oid.clone(), end: ci_end(d) }
+    }
+}
+
+/// HT-110: how the checks on pull request `d` ended: passed; cancelled when the only checks that didn't pass were cancelled (like a
+/// job no runner picked up); else failed. With the names of those that didn't pass, sorted, a cancelled one marked when others
+/// failed.
+fn ci_end(d: &PullDetails) -> CiEnd {
+    let bad: Vec<&github::CheckItem> = d.status_check_rollup.iter().filter(|c| c.standing() == CheckState::Failed).collect();
+    let cancelled = !bad.is_empty() && bad.iter().all(|c| c.cancelled());
+    let result = if bad.is_empty() { "passed" } else if cancelled { "cancelled" } else { "failed" };
+    let mut checks: Vec<String> = bad.iter()
+        .map(|c| if c.cancelled() && !cancelled { format!("{} (cancelled)", c.label()) } else { c.label() })
+        .collect();
+    checks.sort();
+    checks.dedup();
+    CiEnd { result: result.into(), checks }
+}
+
+/// HT-110: the cards whose pull request's checks the PR check follows, as the board check takes them (`board::Context::ci`): per
+/// task id, whether they still run (or settle, for `SETTLE_AT_MOST`) and how they ended. A look older than `CI_FRESH_FOR` is left
+/// out, so its card is offered as before.
+pub fn ci_states(st: &AppState) -> HashMap<String, Ci> {
+    let now = Instant::now();
+    st.pulls.ci.lock().unwrap().iter()
+        .filter(|(_, s)| now.saturating_duration_since(s.at) < CI_FRESH_FOR)
+        .map(|(id, s)| {
+            let (running, ended) = match &s.stand {
+                Stand::Running => (true, None),
+                Stand::Settling(since) => (now.saturating_duration_since(*since) < SETTLE_AT_MOST, None),
+                Stand::Ended { end, .. } => (false, Some(end.clone())),
+            };
+            (id.clone(), Ci { number: s.number, running, ended })
+        })
+        .collect()
+}
+
+/// HT-110: in a round that doesn't ask GitHub about the repository of `cards` (nothing moved there), the cards among them whose
+/// pull request's checks still run or settle get their look all the same (`follow_ci`): a CI run ending moves no ref.
+async fn follow_running(st: &AppState, gh: &Path, cards: &[PrCard]) {
+    for card in cards {
+        let running = st.pulls.ci.lock().unwrap().get(&card.task_id)
+            .filter(|s| card.category == "review" && card.pr_url.as_deref() == Some(s.url.as_str()))
+            .filter(|s| matches!(s.stand, Stand::Running | Stand::Settling(_)))
+            .map(|s| (s.url.clone(), s.number));
+        let Some((url, number)) = running else { continue };
+        let Some(_busy) = Busy::take(st, &card.task_id) else { continue };
+        let (st2, gh, c) = (st.clone(), gh.to_path_buf(), card.clone());
+        let _ = tokio::task::spawn_blocking(move || follow_ci(&st2, &gh, &c, number, &url)).await;
+    }
 }
 
 /// HT-86: whether `card`'s pull request `pr` conflicts with its base, as far as the PR check can say without another call to

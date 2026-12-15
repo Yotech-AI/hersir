@@ -16,6 +16,10 @@
 //!
 //! HT-86: a conflict's hold is the Coordinator's: it sends the card back to QA without asking you. The PR check puts the same
 //! hold on a card in Review whose pull request conflicts, and takes it off once the pull request can merge (`pulls`).
+//!
+//! HT-110: a merge that has to wait (checks still running, GitHub still working it out) changes nothing, also in a board check:
+//! the board check no longer offers the card again a minute later. The PR check follows the pull request's checks, and the card
+//! is offered again, once, when they have ended (`pulls::follow_ci`).
 use std::path::{Path, PathBuf};
 
 use gizai_agents::github::{self, CheckState, PullDetails};
@@ -25,10 +29,6 @@ use serde_json::{Value, json};
 
 use super::{Cx, Desktop, err, resolve, short};
 use crate::board::when;
-
-/// How long after QA passed a card a board check offers it again when its merge had to wait (checks still running,
-/// GitHub still working out whether it can be merged): each check after a wait costs a model run, so not for ever.
-const OFFER_AGAIN_FOR_MS: i64 = 3 * 60 * 60_000;
 
 /// Why a merge was refused, and whether it is a wait (it may work in a few minutes, with nothing changed by anyone). HT-64:
 /// `forge` is the hold when GitHub itself refuses it (`merge_conflict` for a conflict, else `blocked`): the card goes on
@@ -234,9 +234,9 @@ fn pull_rules(r: &Ready, pr: &PullDetails, you: &str) -> Result<(), Refused> {
     }
 }
 
-/// The refusal as the tool's error. In a board check, a wait leaves the card's finding unseen, so the next check offers
-/// it again (for a few hours after QA passed it). HT-64: GitHub's own refusal puts the card on hold with GitHub's words
-/// (`hold_refused`), which makes it a held finding for its project's Coordinator.
+/// The refusal as the tool's error. HT-64: GitHub's own refusal puts the card on hold with GitHub's words (`hold_refused`),
+/// which makes it a held finding for its project's Coordinator. HT-110: a wait changes nothing, also in a board check: the
+/// card is offered again once its checks have ended (`pulls::follow_ci`), not at the next check.
 fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     let id = &r.task.identifier;
     if let Some(hold) = why.forge.and_then(|h| hold_refused(cx, &r.task, h, &why.why)) {
@@ -254,14 +254,8 @@ fn refuse(cx: &Cx, r: &Ready, why: Refused, by_you: bool) -> String {
     if by_you {
         return format!("{id} isn't merged: {}. Nothing changed.", why.why);
     }
-    let fresh = r.qa.ended_at.is_some_and(|e| gizai_core::ids::now_ms() - e < OFFER_AGAIN_FOR_MS);
-    let again = match cx.check {
-        Some(run) if why.wait && fresh => {
-            let _ = gizai_core::board::unsee(cx.db(), run, &gizai_core::board::may_merge_key(&r.task.id));
-            " Your next board check offers it again."
-        }
-        _ => "",
-    };
+    // HT-110: nothing to do meanwhile: Hersir wakes the Coordinator again once the checks have ended
+    let again = if cx.check.is_some() && why.wait { " Hersir offers it to you again once its checks have ended." } else { "" };
     format!("{id} isn't merged: {}. Nothing changed: don't work around this (no other tool merges or moves it); say what waits and why.{again}",
             why.why)
 }
