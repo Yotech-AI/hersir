@@ -9,7 +9,7 @@
 // HT-46 QA: the section's last line says the Chief hands a project's work to its Coordinator, which plans it as cards; and
 // its read-only line names which run reads which copies and folders: the Chief's chat none.
 // HT-56: the Coordinators' answers, board checks and looks at their agents' questions, and the Chief's look only for a
-// project without a Coordinator.
+// project without a Coordinator. Since HT-49 an agent has no folders of its own, so the read-only line names only copies.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ const SECTION = `## Your own Claude Code setup
 The Chief's answers run on your own Claude Code setup, as when you type \`claude\`: your settings, MCP servers, skills, hooks and permission mode. So do the answers, board checks and looks at an agent's question of each project's Coordinator, and the Chief's look at a question from a project without one. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (\`mcp__hersir\`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy and its own folders, also in its board checks and its looks at its agents' questions, the Chief's look at an agent's question the copies and the Chief's folders, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy, also in its board checks and its looks at its agents' questions, the Chief's look at an agent's question the copies, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
@@ -76,8 +76,9 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
 describe("Claude Code runs on your own setup, in the docs (HT-19)", () => {
   it("has its own section near the top, after the line that says so", () => {
     const doc = read(DOC);
-    // HT-20: no tools to switch on in Hersir any more. HT-21: no commands per role either: your CLI's settings decide
-    expect(doc).toContain("Each agent gets the folders you give it. What it may run is up to your CLI's own settings: Hersir has no tool rules " +
+    // HT-20: no tools to switch on in Hersir any more. HT-21: no commands per role either: your CLI's settings decide. HT-49:
+    // nor folders of Hersir's own
+    expect(doc).toContain("What an agent may run, and the folders it may use besides its worktree, are up to your CLI's own settings: Hersir has no tool rules " +
       "of its own (HT-21). Its tools and MCP servers are your CLI's own: " +
       "Hersir keeps no list of them, and the agent form has no Tools section (HT-20). An agent on Claude Code runs on your CLI's own setup." +
       "\n\n## Claude Code runs on your own setup\n\n");

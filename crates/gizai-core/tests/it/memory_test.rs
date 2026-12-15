@@ -773,28 +773,22 @@ fn memory_append_finds_a_note_by_its_title_as_its_tool_says() {
 }
 
 #[test]
-fn the_use_memory_switches_are_on_by_default_and_each_turns_it_off() {
+fn the_use_memory_switch_in_settings_is_on_by_default_and_decides_for_every_agent_an_agents_own_no_longer_counts() {
     let f = setup();
     assert!(memory::enabled(&f.db) && memory::agent_uses(&f.db, &f.be));
     assert!(team::agent(&f.db, &f.be).unwrap().use_memory);
+    // HT-49: an agent's own Use memory, saved off before, is kept as saved but no longer read
     memory::set_agent_uses(&f.db, &f.you, &f.be, false).unwrap();
-    assert!(!memory::agent_uses(&f.db, &f.be) && memory::agent_uses(&f.db, &f.qa));
-    assert!(!team::agent(&f.db, &f.be).unwrap().use_memory);
-    // the agent form's switch, on a new agent and on update; None leaves it as it is
+    assert!(!team::agent(&f.db, &f.be).unwrap().use_memory, "saved off");
+    assert!(memory::agent_uses(&f.db, &f.be) && memory::agent_uses(&f.db, &f.qa));
     let off = team::add_agent(&f.db, &f.you, &f.team, AgentInput { name: "Quiet".into(), role_key: "frontend".into(), use_memory: Some(false), ..Default::default() }).unwrap();
-    assert!(!memory::agent_uses(&f.db, &off));
-    let m = team::agent(&f.db, &off).unwrap();
-    team::update_agent(&f.db, &f.you, &off, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(), ..Default::default() }).unwrap();
-    assert!(!memory::agent_uses(&f.db, &off), "None keeps it off");
-    team::update_agent(&f.db, &f.you, &off, AgentInput { name: m.name, role_key: m.role_key, use_memory: Some(true), ..Default::default() }).unwrap();
     assert!(memory::agent_uses(&f.db, &off));
-    // the app-wide switch (Settings → Runs) turns it off for every agent
+    // the app-wide switch (Settings → Runs) turns it off for every agent, and on again for every agent
     memory::set_enabled(&f.db, false).unwrap();
-    assert!(!memory::enabled(&f.db) && !memory::agent_uses(&f.db, &f.qa) && !memory::agent_uses(&f.db, &off));
+    assert!(!memory::enabled(&f.db) && !memory::agent_uses(&f.db, &f.qa) && !memory::agent_uses(&f.db, &off) && !memory::agent_uses(&f.db, &f.be));
     assert_eq!(settings::get::<bool>(&f.db, "memory_on").unwrap(), Some(false));
     memory::set_enabled(&f.db, true).unwrap();
-    assert!(memory::agent_uses(&f.db, &f.qa));
-    assert!(!memory::agent_uses(&f.db, &f.be), "its own switch still off");
+    assert!(memory::agent_uses(&f.db, &f.qa) && memory::agent_uses(&f.db, &f.be) && memory::agent_uses(&f.db, &off));
 }
 
 // ---- GA-103 QA: an agent's run keeps its newest learned lines and room for the card's shared notes ----

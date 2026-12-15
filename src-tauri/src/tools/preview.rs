@@ -232,10 +232,10 @@ fn continue_run(cx: &Cx, a: &Args) -> Result<Preview, String> {
 
 /// The agent settings create_agent and update_agent take, by argument, with their labels (instructions come as text).
 /// HT-21: no permission mode and no allowed commands: those calls refuse them (`write::guard_agent_powers`).
-const AGENT_SETTINGS: [(&str, &str); 10] = [
+/// HT-49: no monthly budget and no shared memory folder: those calls refuse them (`write::no_gone_fields`).
+const AGENT_SETTINGS: [(&str, &str); 8] = [
     ("name", "Name"), ("role", "Role"), ("title", "Job title"), ("runs_on", "Runs on"), ("model", "Model"), ("effort", "Effort"),
-    ("cards_at_once", "Cards at once"), ("monthly_budget_usd", "Monthly budget"),
-    ("board_check_minutes", "Board check every"), ("shares_memory_with", "Shares memory with"),
+    ("cards_at_once", "Cards at once"), ("board_check_minutes", "Heartbeat every"),
 ];
 
 /// The agent settings a call gives, as (argument, label, value), the way the agent form says them.
@@ -244,13 +244,10 @@ fn agent_fields(cx: &Cx, a: &Args) -> Vec<(&'static str, &'static str, String)> 
     for (key, label) in AGENT_SETTINGS {
         let Some(v) = a.text(key) else { continue };
         let v = match key {
-            "monthly_budget_usd" if !v.is_empty() => format!("${v}"),
             "board_check_minutes" if !v.is_empty() => if v == "0" { "off".into() } else { format!("{v} minutes") },
             // A coding CLI by its name, as Settings lists it.
             "runs_on" => gizai_core::clis::list(cx.db()).ok().and_then(|all| all.into_iter().find(|c| c.id == v || c.name.eq_ignore_ascii_case(&v)))
                 .map(|c| c.name).unwrap_or(v),
-            "shares_memory_with" if v.is_empty() || ["none", "own", "own folder", "its own folder"].contains(&v.to_lowercase().as_str()) =>
-                "none (its own folder)".into(),
             _ => v,
         };
         out.push((key, label, v));
@@ -271,7 +268,6 @@ fn create_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
 
 /// The agent's setting `key` now, as the call would give it.
 fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
-    let name_of = |id: &str| gizai_core::team::agent(cx.db(), id).map(|x| x.name).unwrap_or_else(|_| id.to_string());
     match key {
         "name" => m.name.clone(),
         "role" => m.role_key.clone(),
@@ -282,9 +278,7 @@ fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
         "model" => or_none(m.model.clone()),
         "effort" => or_none(m.effort.clone()),
         "cards_at_once" => m.max_runs.to_string(),
-        "monthly_budget_usd" => m.budget_usd_micros.map(|b| format!("${}", b as f64 / 1e6)).unwrap_or_else(|| "—".into()),
         "board_check_minutes" => m.board_check_minutes.filter(|n| *n > 0).map(|n| format!("{n} minutes")).unwrap_or_else(|| "off".into()),
-        "shares_memory_with" => m.shares_memory_with.as_deref().map(name_of).unwrap_or_else(|| "none (its own folder)".into()),
         _ => String::new(),
     }
 }

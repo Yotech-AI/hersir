@@ -1323,13 +1323,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if agent.status != "active" {
         return Err(StartError::Wait(format!("{} is paused", agent.name)));
     }
-    if let Some(budget) = agent.budget_usd_micros {
-        let spent = core_runs::agent_spend_since(&st.db, &agent_id, core_runs::month_start_ms(ids::now_ms())).unwrap_or(0);
-        if spent >= budget {
-            return Err(StartError::Wait(format!("{} has used its monthly budget (${:.2} of ${:.2}); raise it on the Team page",
-                                                agent.name, spent as f64 / 1e6, budget as f64 / 1e6)));
-        }
-    }
+    // HT-49: a monthly budget as saved no longer counts
     // HT-44: a Coordinator whose project is archived takes no more work
     if let Some(p) = agent.coordinator_of.as_deref()
         && !gizai_core::coordinator::takes_work(&st.db, p).unwrap_or(false)
@@ -1460,11 +1454,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         limits: Some(limits), base, project_goal_md: project.goal_md.clone().unwrap_or_default(), builds_on,
     };
     let instructions = agent.instructions_md.clone().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| gizai_core::seed::role_template(&role));
-    // The agent's folders (agent form → Folders): one that is missing, or refused by now, is skipped and the run log
-    // says so, as it says which ones this CLI can't be given.
-    let (folders, mut notes) = gizai_core::folders::for_run(&agent.folders, &gizai_core::folders::Places::of(&st.db));
-    let folders: Vec<RunFolder> = folders.into_iter().map(|f| RunFolder { change: f.change(), path: f.path }).collect();
-    notes.extend(agent_cli::folders_left_out(spec.kind, &folders));
+    // HT-49: agents have no folders of Hersir's own any more: their CLI's own settings give them extra folders. Hersir still
+    // gives what it gives itself (the worktree, the run's temp folder, a Coordinator's code copy); folders as saved are
+    // left unread.
+    let folders: Vec<RunFolder> = vec![];
+    let mut notes: Vec<String> = vec![];
     // The worktree's own `.gizai-tmp`, out of git status and empty: the screenshots and the preview go there (GA-182).
     let own_temp = worktree::prepare_temp(&wt.path);
     // HT-19: Claude Code's local settings stay out of the card's commits: the ones its worktree got from the linked folder,

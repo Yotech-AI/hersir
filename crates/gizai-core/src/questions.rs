@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{Db, Writer};
 use crate::memory::{self, Saved, Who};
-use crate::{Error, Result, clis, comments, ids, runs, settings, team, util};
+use crate::{Error, Result, clis, comments, ids, settings, team, util};
 
 /// The Chief takes at most this many questions per card.
 pub const MAX_PER_CARD: i64 = 2;
@@ -64,7 +64,7 @@ pub struct LeadAnswer {
     pub answer: Option<String>,
     /// The memory note the answer was saved in.
     pub note: Option<String>,
-    /// What the Chief's run on the question cost (it counts toward the Chief's budget).
+    /// What the Chief's run on the question cost.
     pub cost_usd_micros: i64,
     /// You answered after it escalated, and Gizai saved your answer in memory.
     pub learned: bool,
@@ -117,7 +117,7 @@ fn cut(s: &str, n: usize) -> String {
 
 /// The Chief takes the question a task agent's run (`run_id`, on `task_id`) ended with, when: the run asks nobody to
 /// run commands (`run_for_me`), its agent isn't the Chief, the step is on, agents aren't paused in Settings, the
-/// Chief (the agent with Chat on) is active, runs on a Claude Code CLI and is under its monthly budget, the card had fewer
+/// Chief (the agent with Chat on) is active, runs on a Claude Code CLI, the card had fewer
 /// than `MAX_PER_CARD` Chief attempts, and the card's question before this one wasn't answered by the Chief.
 /// Records the hand-over on the run (state `asking`) and returns the Chief's id; None: the question goes to the Inbox
 /// as before. Called by `workflow::apply_outcome_with` inside its write, after the hold is set.
@@ -156,13 +156,7 @@ pub(crate) fn hand_over_in(w: &Writer, run_id: &str, task_id: &str, agent_id: &s
     if clis::kind_in(c, asked_on.as_deref().unwrap_or_default())?.as_deref() == Some("other") {
         return Ok(None);
     }
-    if let Some(budget) = lead.budget_usd_micros {
-        let spent: i64 = c.query_row("SELECT COALESCE(SUM(cost_usd_micros), 0) FROM runs WHERE agent_actor_id=?1 AND created_at >= ?2",
-                                     rusqlite::params![lead.actor_id, runs::month_start_ms(ids::now_ms())], |r| r.get(0))?;
-        if spent >= budget {
-            return Ok(None);
-        }
-    }
+    // HT-49: a monthly budget as saved no longer counts
     // The limits: the question goes to the person, and the board check leaves it to them too (state `limit`).
     let limit = |why: &str| -> Result<Option<String>> {
         save_stored(w, run_id, &Stored { state: "limit".into(), at: ids::now_ms(), reason: Some(why.into()), ..Default::default() })?;
@@ -275,7 +269,7 @@ pub fn create_run_in(db: &Db, lead_id: &str, asked_run_id: &str, thread_id: Opti
     })
 }
 
-/// Records the end of the Chief's run on a question: its cost (it counts toward the Chief's budget), its last
+/// Records the end of the Chief's run on a question: its cost, its last
 /// message and, when it failed, why.
 #[allow(clippy::too_many_arguments)]
 pub fn finish_run(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64, error: Option<&str>,

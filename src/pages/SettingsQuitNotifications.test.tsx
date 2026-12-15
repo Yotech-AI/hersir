@@ -165,8 +165,9 @@ describe("Settings → Notifications", () => {
     sets = null;
     const boxes = findAll(tree, (p) => p.type === "checkbox" && typeof p.onChange === "function") as { onChange: (e: unknown) => void; checked: boolean }[];
     // Appearance's glass checkbox comes first on the page (GA-292; the mountains' went with the islands, GA-290), then the
-    // four switches, before Pause all agents, Use memory (GA-19) and Ask the Chief first (GA-70)
-    expect(boxes.length).toBe(8);
+    // four switches, before Pause all agents, Coordinators watch their boards (HT-49), Use memory (GA-19) and Ask the Chief
+    // first (GA-70)
+    expect(boxes.length).toBe(9);
     boxes[3].onChange({ target: { checked: false } });
     await settle();
     const want = { hold: true, waiting: true, leadAsks: false, leadAnswered: true };

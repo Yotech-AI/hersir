@@ -3,6 +3,7 @@
 // posts in the main chat only when it did something or something waits for you; an agent's question goes to its project's
 // Coordinator, which answers a fact on the card or asks you ("HT Coordinator escalated to you"). Word for word, and the
 // numbers and texts are the code's. They don't say the Chief no longer looks at the boards (HT-72 keeps its heartbeat).
+// Merged with HT-49: the section ends with Settings → Runs' board watch, the switch and the Chief's heartbeat, as main has them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +32,10 @@ The Coordinator gets its agents going again (Continue or Run), and asks you what
 
 A merge that GitHub refuses puts the card on hold, with GitHub's words: a merge conflict, or blocked for another refusal, like a branch rule. The hold comes off when the pull request is merged after all.
 
-Settings → Runs → Coordinators watch their boards turns the checks off.
+Settings → Runs has the board watch (HT-49):
+
+- **Coordinators watch their boards**, on by default: Hersir wakes a project's Coordinator when something happens on its board.
+- **The Chief's heartbeat**, under it: every N minutes the Chief looks across the boards for anything stuck. The minutes go from 5 to 1440; empty turns it off. It can't be changed while the switch above is off. The Chief's \`update_agent\` with \`board_check_minutes\` sets it too; \`create_agent\` refuses it.
 `;
 
 const QUESTIONS = `

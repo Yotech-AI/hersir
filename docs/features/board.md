@@ -52,6 +52,16 @@ With one team there is no Team select anywhere, and everything works as before. 
 
 Agents start when you press Run, or when a card lands in an Auto column they are on (or is assigned to them there). An agent works on several cards at once when its Cards at once allows it.
 
+### The agent form
+
+The agent form keeps only the basics (HT-49):
+
+- A board agent's form has Name, Role, Runs on, Model, Effort, Cards at once and Instructions.
+- The Chief's form and a Coordinator's have Runs on, Model, Effort and Instructions. The Chief's also has its one switch for tools from outside Hersir ([Auto](chief.md#auto)).
+- What an agent may run, its MCP servers and extra folders come from your CLI's own settings. Memory follows Settings → Runs → Use memory, for every agent.
+- The Chief is the agent with the role lead. Coordinators watch their boards, and the Chief's heartbeat, are in Settings → Runs ([The board check](chief.md#the-board-check)).
+- What was saved before stays: a memory folder two agents shared is still shared, and a new agent gets its own. A saved monthly budget and saved folders are no longer used.
+
 A start that can't work (Claude Code missing or not logged in, a wrong model, no repository) holds the card "blocked" without counting as a failed run. That agent takes no new cards until you start or edit it, or Hersir restarts.
 
 Settings → Runs sets how many runs go at once, for all agents together. Pause all agents stops the starts from Auto columns; Run still works by hand.
@@ -105,7 +115,7 @@ Commit… on a card you work on yourself doesn't commit in a worktree that has a
 
 - **Live output** while an agent works.
 - **Run history**, with the reason each run ended, what started it and the commits it made.
-- **Limits:** time and tool-call limits per run, a spending limit per run, and a monthly budget per agent.
+- **Limits:** time and tool-call limits per run, and a spending limit per run. Agents have no monthly budget any more: one saved before no longer counts.
 
 ### Continue with a note
 
