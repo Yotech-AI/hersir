@@ -360,6 +360,17 @@ fn a_ready_answer_of_80_characters_is_given_back_whole() {
 }
 
 #[test]
+fn a_typed_answer_of_81_characters_is_cut_to_80_ending_in_an_ellipsis() {
+    let t = setup();
+    let asked = t.chief_asks(ask("Release", &[], &[], None, None));
+    let line = format!("{}b", "a".repeat(80));
+    t.answer(&t.main, &asked.id, &line);
+    let got = chat::item(&t.db, &asked.id).unwrap().answer.unwrap();
+    assert_eq!(got, format!("{}…", "a".repeat(79)), "one character over 80 is cut");
+    assert_eq!(got.chars().count(), 80);
+}
+
+#[test]
 fn item_gives_your_answer_that_waits_in_the_queue_and_one_to_a_coordinators_ask() {
     let t = setup();
     // queued in the main chat
