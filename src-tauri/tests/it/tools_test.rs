@@ -305,7 +305,8 @@ async fn unknown_names_say_what_exists() {
 async fn create_and_update_an_agent_and_pause_it() {
     let t = setup();
     // GA-49: wake-up and heartbeat are gone from the agent tools; an agent shows the columns it is on
-    let r = t.ok("create_agent", json!({"name": "Frontend Agent", "role": "frontend", "monthly_budget_usd": 25})).await;
+    // HT-49: no monthly budget any more (refused in ht49_agent_basics_test)
+    let r = t.ok("create_agent", json!({"name": "Frontend Agent", "role": "frontend"})).await;
     assert_eq!(r["link"]["page"], "agent");
     assert_eq!(r["agent"]["columns"], json!(["To do", "In progress"]), "a builder lands on its role's usual columns");
     t.ok("update_agent", json!({"agent": "frontend agent", "model": "sonnet"})).await;
@@ -313,7 +314,7 @@ async fn create_and_update_an_agent_and_pause_it() {
     assert_eq!(a["agent"]["model"], "sonnet");
     assert_eq!(a["agent"]["columns"], json!(["To do", "In progress"]));
     assert!(a["agent"].get("wakeup").is_none() && a["agent"].get("heartbeat_minutes").is_none(), "{a}");
-    assert_eq!(a["agent"]["monthly_budget_usd"], 25.0);
+    assert!(a["agent"].get("monthly_budget_usd").is_none(), "{a}");
     assert!(a["agent"]["instructions_md"].as_str().unwrap().contains("Frontend Agent"));
     t.ok("set_agent_status", json!({"agent": "Frontend Agent", "status": "paused"})).await;
     let list = t.ok("list_agents", json!({})).await;

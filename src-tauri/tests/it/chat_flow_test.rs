@@ -558,9 +558,10 @@ async fn a_turn_after_a_crashed_first_turn_carries_the_earlier_messages() {
 }
 
 #[tokio::test]
-async fn the_chief_reads_none_of_its_folders_in_chat_and_a_coordinator_only_reads_its_own() {
+async fn the_chief_reads_none_of_its_saved_folders_in_chat_and_a_coordinator_none_of_its_own() {
     // GA-45: folders from the agent form, read only in chat whatever they are set to; a missing one is left out. HT-46: the
-    // Chief's chat turn reads no folder: they are a Coordinator's, in its own turns.
+    // Chief's chat turn reads no folder: they are a Coordinator's, in its own turns. HT-49: agents have no folders of
+    // Hersir's own any more: a Coordinator's saved folders stay out of its turns too.
     let t = setup().await;
     let (shared, out, gone) = (t._dir.path().join("shared"), t._dir.path().join("out"), t._dir.path().join("gone"));
     std::fs::create_dir_all(&shared).unwrap();
@@ -578,28 +579,20 @@ async fn the_chief_reads_none_of_its_folders_in_chat_and_a_coordinator_only_read
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(!sys.contains("## Your folders") && !sys.contains(&real(&shared)) && !sys.contains(&real(&out)), "{sys}");
 
-    // KADE's Coordinator with the same folders in its form reads them, and only reads them
+    // KADE's Coordinator with the same folders saved in its form: HT-49: its turn gets none of them, nor a rule naming them
     let kade = projects::list(&t.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap().id;
     gizai_core::coordinator::ensure(&t.st.db, &t.st.you_id, &kade).unwrap();
     let c = gizai_core::coordinator::of(&t.st.db, &kade).unwrap().expect("KADE's Coordinator");
     team::update_agent(&t.st.db, &t.st.you_id, &c.actor_id, AgentInput { name: c.name.clone(), role_key: c.role_key.clone(), adapter: c.adapter.clone().unwrap_or_default(),
         model: c.model.clone(), effort: c.effort.clone(), folders, ..Default::default() }).unwrap();
+    assert_eq!(team::agent(&t.st.db, &c.actor_id).unwrap().folders.len(), 3, "saved as they were");
     t.coordinator_turn("hello").await;
     let argv: Vec<String> = serde_json::from_value(t.calls().last().unwrap()["argv"].clone()).unwrap();
-    let at = argv.iter().position(|a| a == "--add-dir").expect("its folders");
-    let dirs: Vec<&String> = argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
-    assert!(dirs.contains(&&real(&shared)) && dirs.contains(&&real(&out)), "{argv:?}");
-    assert!(!argv.iter().any(|a| a.contains(&gone.display().to_string())), "the missing folder is left out: {argv:?}");
-    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in each folder, the read and
-    // change one too, so all of them are read only
-    assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
-    let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
-    let refused: Vec<&str> = refused.split(',').collect();
-    for p in [&shared, &out] {
-        for tool in ["Edit", "Write"] {
-            assert!(refused.contains(&format!("{tool}(/{}/**)", real(p)).as_str()), "{tool} in {}: {refused:?}", p.display());
-        }
+    for p in [real(&shared), real(&out), gone.display().to_string()] {
+        assert!(!argv.iter().any(|a| a.contains(&p)), "{p}: {argv:?}");
     }
+    // HT-17: on your CLI's own setup it has no --tools
+    assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
 }
 
 // GA-50: Runs on per chat, the hand-over when a chat moves to another account, the usage limit, and the queue.

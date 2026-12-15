@@ -45,8 +45,9 @@ describe("Settings → Runs → Use memory", () => {
   it("is on, with what it gives, when memory is on", () => {
     const html = render(true);
     expect(html).toContain('<input type="checkbox" checked=""/>Use memory');
-    // GA-393: one line
-    expect(html).toContain("Runs and the Chief&#x27;s chat get their notes. An agent&#x27;s form can turn it off.");
+    // GA-393: one line. HT-49: agents have no switch of their own any more
+    expect(html).toContain("On for every agent: runs and the Chief&#x27;s chat get their notes.");
+    expect(html).not.toContain("An agent&#x27;s form can turn it off.");
   });
   it("says what off means when it is off", () => {
     const html = render(false);

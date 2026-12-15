@@ -337,20 +337,22 @@ describe("the agent form", () => {
     expect(html).toMatch(/<option value="frontend" selected="">/);
   });
 
-  it("keeps the Chief's board check", () => {
+  // HT-49: the Chief's board check (its heartbeat) moved to Settings → Runs (src/components/BoardWatchSetting.test.tsx)
+  it("has no board check for the Chief any more", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />);
-    expect(html).toContain("Board check");
-    expect(html).toContain('aria-label="Board check minutes"');
+    expect(html).not.toContain("Board check");
+    expect(html).not.toContain('aria-label="Board check minutes"');
     expect(html).not.toContain("Wakes up");
   });
 
-  it("offers the lead role as Chief and says the agent you talk to is your Chief (GA-254)", () => {
+  it("offers the lead role as Chief to a board agent, and the Chief's own form names it the Chief without Name, Role or Chat (GA-254, HT-49)", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />);
-    expect(html).toContain('value="Chief"');
-    expect(html).toMatch(/<option value="lead" selected="">Chief<\/option>/);
-    expect(html).toContain("The agent you talk to on the Chat page: your Chief. Only one agent has Chat.");
-    // the only Team Lead left is the name of its Memory folder
-    expect(html.replace(/in Team Lead\/\./g, "")).not.toContain("Team Lead");
+    // HT-49: the Chief is fixed (the agent with role lead): no Name, Role or Chat in its form
+    expect(html).toContain("The coding CLI the Chief runs on, its model and how hard it thinks.");
+    expect(html).not.toContain('id="a-name"');
+    expect(html).not.toContain('id="a-role"');
+    expect(html).not.toContain("The agent you talk to on the Chat page");
+    expect(html).not.toContain("Team Lead");
     const worker = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Frontend Agent", role: "frontend" }} onClose={() => {}} />);
     expect(worker).toMatch(/<option value="lead">Chief<\/option>/);
     expect(worker).toContain("QA on Testing, DevOps on Deploy, the Chief on none.");
