@@ -1666,6 +1666,27 @@ pub struct SessionState {
     pub told_day: Option<String>,
     /// The fingerprint of the Memory block a message last gave it.
     pub told_memory: Option<String>,
+    /// HT-88: the fingerprint of the AGENTS.md a message last gave a Coordinator's session (`gizai_agents::agents_md`); empty
+    /// when it was told there is none, None when it wasn't told (the Chief, a session from before HT-88). Kept in the
+    /// `told_memory` column after a line break (`told_column`), so it needs no migration.
+    pub told_agents_md: Option<String>,
+}
+
+/// HT-88: what `told_memory`'s column holds: the Memory's fingerprint, and the AGENTS.md's after a line break when there is
+/// one. Neither has a line break (they are hex).
+fn told_column(memory: Option<&str>, agents_md: Option<&str>) -> Option<String> {
+    match agents_md {
+        Some(a) => Some(format!("{}\n{a}", memory.unwrap_or_default())),
+        None => memory.map(String::from),
+    }
+}
+
+/// HT-88: `told_column` read back: (told_memory, told_agents_md).
+fn split_told(column: Option<String>) -> (Option<String>, Option<String>) {
+    match column.as_deref().and_then(|c| c.split_once('\n')) {
+        Some((memory, agents_md)) => (Some(memory.to_string()), Some(agents_md.to_string())),
+        None => (column, None),
+    }
 }
 
 /// HT-11: after this long without an answer, the next message starts a new session (A11): 12 hours.
@@ -1699,7 +1720,11 @@ impl SessionState {
 /// HT-11: the chat's session state (`SessionState`); all None for a chat that isn't there.
 pub fn session_state(db: &Db, thread_id: &str) -> Result<SessionState> {
     db.read(|c| Ok(c.query_row("SELECT session_at, session_context, session_window, told_day, told_memory FROM chat_threads WHERE id=?1", [thread_id],
-                               |r| Ok(SessionState { at: r.get(0)?, context_tokens: r.get(1)?, window: r.get(2)?, told_day: r.get(3)?, told_memory: r.get(4)? }))
+                               |r| {
+                                   let (told_memory, told_agents_md) = split_told(r.get(4)?);
+                                   Ok(SessionState { at: r.get(0)?, context_tokens: r.get(1)?, window: r.get(2)?, told_day: r.get(3)?, told_memory,
+                                                     told_agents_md })
+                               })
         .optional()?.unwrap_or_default()))
 }
 
@@ -1709,7 +1734,8 @@ pub fn record_session_state(db: &Db, thread_id: &str, state: &SessionState) -> R
     db.write(None, |w| {
         w.conn().execute("UPDATE chat_threads SET session_at=?2, session_context=?3, session_window=?4,
                           told_day=?5, told_memory=?6 WHERE id=?1",
-                         rusqlite::params![thread_id, state.at, state.context_tokens, state.window, state.told_day, state.told_memory])?;
+                         rusqlite::params![thread_id, state.at, state.context_tokens, state.window, state.told_day,
+                                           told_column(state.told_memory.as_deref(), state.told_agents_md.as_deref())])?;
         Ok(())
     })
 }

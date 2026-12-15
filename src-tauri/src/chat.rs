@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use gizai_agents::agents_md::{self, AgentsMd};
 use gizai_agents::chat_stream::{self, ChatEvent, Step, Steps, UsageLimit};
 use gizai_agents::claude::ClaudeArgs;
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
@@ -1626,6 +1627,9 @@ pub const FRESH_NOTE: &str = "fresh";
 struct Told {
     day: String,
     memory: String,
+    /// HT-88: a Coordinator's: the fingerprint of its project's AGENTS.md (`gizai_agents::agents_md::fingerprint`), empty when
+    /// there is none. None for the Chief, which has no repository.
+    agents_md: Option<String>,
 }
 
 /// HT-11: the fingerprint of a Memory block (`chat::SessionState::told_memory`): its SHA-256, in hex; empty for no block.
@@ -1639,8 +1643,9 @@ fn fingerprint(text: &str) -> String {
 
 /// HT-11: the lines at the head of a turn's message that tell the session what it would otherwise miss: the date, on a new
 /// day or in a new session (`fresh`), and the Chief's Memory block (`memory`) when it changed since the session last had it,
-/// or in a new session. Empty when nothing changed.
-fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, fresh: bool) -> String {
+/// or in a new session. HT-88: and a Coordinator's project's AGENTS.md (`agents`) in the same way, under its heading
+/// (`agents_md::coordinator_part`); nothing when the project has none. Empty when nothing changed.
+fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, agents: Option<&AgentsMd>, fresh: bool) -> String {
     let mut out = vec![];
     if fresh || state.told_day.as_deref() != Some(told.day.as_str()) {
         out.push(format!("[Hersir: today is {}.]", told.day));
@@ -1651,6 +1656,17 @@ fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, fresh: bool
             out.push(format!("[Hersir: {lead}:]\n\n{memory}"));
         } else if !fresh && state.told_memory.as_deref().is_some_and(|m| !m.is_empty()) {
             out.push("[Hersir: your Memory is empty now, or turned off.]".to_string());
+        }
+    }
+    if let Some(told_md) = told.agents_md.as_deref()
+        && (fresh || state.told_agents_md.as_deref() != Some(told_md)) {
+        let had = !fresh && state.told_agents_md.as_deref().is_some_and(|a| !a.is_empty());
+        match agents {
+            Some(md) if had => out.push(format!("[Hersir: AGENTS.md changed since you last had it; this is it now, in place of what you had:]\n\n{}",
+                                                agents_md::coordinator_part(md))),
+            Some(md) => out.push(agents_md::coordinator_part(md)),
+            None if had => out.push("[Hersir: AGENTS.md is gone from your copy of the code.]".to_string()),
+            None => {}
         }
     }
     out.join("\n\n")
@@ -1720,7 +1736,6 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         Some(p) => crate::memory::conversation_block(st, &plan.agent, gizai_core::coordinator::ROLE, p).text.trim().to_string(),
         None => memory_block(st, &plan.agent),
     };
-    let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory) };
     // HT-44: a Coordinator's copy of its project's code, refreshed (at most 10 s): the prompt starts with the line that says
     // where it stands, which isn't saved as a chat message. HT-46: the Chief reads no copy and doesn't wait for them; its line
     // has only the notes on linked folders and the ends of their updates.
@@ -1728,8 +1743,12 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         Some(p) => crate::code::before_turn_of(st, thread_id, Some(p.key.as_str())).await,
         None => crate::code::before_chief_turn(st, thread_id),
     };
+    // HT-88: a Coordinator's project's AGENTS.md, from its copy as that refresh left it: in the message as Memory comes
+    let agents = plan.project.as_ref().and_then(|p| coordinator_agents_md(st, p));
+    let told = Told { day: crate::tools::ymd(now), memory: fingerprint(&memory),
+                      agents_md: plan.project.as_ref().map(|_| agents.as_ref().map(agents_md::fingerprint).unwrap_or_default()) };
     let with_line = |p: String, fresh: bool| {
-        let tell = told_lines(&state, &told, &memory, fresh);
+        let tell = told_lines(&state, &told, &memory, agents.as_ref(), fresh);
         [code.line.as_str(), decided.line.as_str(), tell.as_str(), p.as_str()].iter().filter(|s| !s.is_empty()).copied()
             .collect::<Vec<_>>().join("\n\n")
     };
@@ -2592,7 +2611,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             _ => (context, None),
         };
         let state = chat::SessionState { at: Some(ids::now_ms()), context_tokens: context, window: Some(window.unwrap_or_else(|| context_window(&model_seen))),
-                                         told_day: Some(told.day.clone()), told_memory: Some(told.memory.clone()) };
+                                         told_day: Some(told.day.clone()), told_memory: Some(told.memory.clone()),
+                                         told_agents_md: told.agents_md.clone() };
         let _ = chat::record_session_state(&st.db, &thread.id, &state);
     }
     // Claude Code says so when the account hit its usage limit: in its result, else on stderr.
@@ -2657,6 +2677,21 @@ fn coordinator_memory_part(st: &AppState, agent: &Member, project: &gizai_core::
 /// neither a `learned` list nor memory_append: the look only reads (its token offers only the tools that read).
 fn coordinator_look_memory_part(st: &AppState, agent: &Member, project: &gizai_core::model::Project) -> String {
     blank_line_before(crate::memory::look_block(st, agent, gizai_core::coordinator::ROLE, project).text)
+}
+
+/// HT-88: a Coordinator's project's AGENTS.md, from its own copy of the code (`own_copy`) as it is now; None without a copy, or
+/// a copy without one.
+fn coordinator_agents_md(st: &AppState, project: &gizai_core::model::Project) -> Option<AgentsMd> {
+    own_copy(st, project).and_then(|dir| agents_md::read(&dir))
+}
+
+/// HT-88: the message of a Coordinator's run in a session of its own (a board check, a look at a question): its project's
+/// AGENTS.md under its heading (`agents_md::coordinator_part`), then `prompt`; `prompt` alone when the project has none.
+fn with_agents_md(st: &AppState, project: &gizai_core::model::Project, prompt: &str) -> String {
+    match coordinator_agents_md(st, project) {
+        Some(md) => format!("{}\n\n{prompt}", agents_md::coordinator_part(&md)),
+        None => prompt.to_string(),
+    }
 }
 
 fn blank_line_before(block: String) -> String {
@@ -3053,12 +3088,14 @@ async fn check_once(st: &AppState, plan: &Plan, thread: &ChatThread, prompt: &st
     // HT-47: its own copy of its project's code as it is now (a check doesn't wait for a refresh), never the linked folder, and
     // its own folders.
     let copies: Vec<String> = own_copy(st, project).map(|d| d.display().to_string()).into_iter().collect();
+    // HT-88: its project's AGENTS.md first, as each check is a session of its own
+    let message = with_agents_md(st, project, prompt);
     let args = ClaudeArgs {
         // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
         append_system_prompt: Some(format!("{}\n\n{}", check_system_prompt(st, agent, project), gizai_agents::mcp_run::UNTRUSTED)),
         // A check's session is never resumed, and isn't the thread's.
         no_session_persistence: true,
-        ..own_setup(st, &plan.bin, agent, prompt, &session, &config_path, lead_dirs(st, agent, &copies))
+        ..own_setup(st, &plan.bin, agent, &message, &session, &config_path, lead_dirs(st, agent, &copies))
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
@@ -3546,13 +3583,18 @@ async fn question_process(st: &AppState, agent: &Member, project: Option<&gizai_
         Some(p) => own_copy(st, p).map(|d| d.display().to_string()).into_iter().collect(),
         None => crate::code::dirs(st).iter().map(|d| d.display().to_string()).collect(),
     };
+    // HT-88: a Coordinator's message starts with its project's AGENTS.md, as each look is a session of its own; the Chief's doesn't
+    let message = match project {
+        Some(p) => with_agents_md(st, p, prompt),
+        None => prompt.to_string(),
+    };
     // HT-17: on your CLI's own setup, as a chat answer (`own_setup`); nobody watches it, so what your CLI asks is denied at once
     let args = ClaudeArgs {
         // your own MCP servers and web tools may be among its tools: what they return is data
         append_system_prompt: Some(format!("{}\n\n{}", question_system_prompt(st, agent, project), gizai_agents::mcp_run::UNTRUSTED)),
         // Its session is never resumed.
         no_session_persistence: true,
-        ..own_setup(st, bin, agent, prompt, session, &config_path, lead_dirs(st, agent, &copies))
+        ..own_setup(st, bin, agent, &message, session, &config_path, lead_dirs(st, agent, &copies))
     };
     if crate::runs::is_closing(st) {
         cleanup(&token);
