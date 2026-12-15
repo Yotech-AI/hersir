@@ -345,7 +345,7 @@ fn set_line(path: &Path, agent: &str, l: &RunsOn) {
 
 #[test]
 fn after_the_upgrade_the_chief_the_coordinators_and_the_agents_run_on_what_they_ran_on_before() {
-    assert_eq!(db::SCHEMA_VERSION, 32, "0032 is HT-22's");
+    assert_eq!(db::SCHEMA_VERSION, 33, "0032 is HT-22's");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (w_ids, codex) = {
@@ -385,7 +385,7 @@ fn after_the_upgrade_the_chief_the_coordinators_and_the_agents_run_on_what_they_
     }
 
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 32);
+    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 33);
     let d = runs_on::defaults(&db).unwrap();
     assert_eq!(d, Defaults { chief: chief_line.clone(), coordinators: chief_line.clone(), agents: board.clone() },
                "the lines are what the Chief and most of the board's agents ran on");
