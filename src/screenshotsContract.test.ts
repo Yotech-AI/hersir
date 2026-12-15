@@ -1,6 +1,6 @@
 // GA-185 QA against contract CS (GA-182): the UI's calls for a card's screenshots and their types match the Rust side,
 // read as text (Vite's ?raw), so a change on one side without the other fails here. Also the Settings fields of contract
-// CP that Settings → Agents and runs → Screenshots edits, and the project's Preview fields.
+// CP that Settings → Runs → Screenshots edits, and the project's Preview fields.
 import { describe, expect, it, vi } from "vitest";
 import type { ProjectScreenshots, Screenshot, ScreenshotSet, Settings } from "./types";
 import libRs from "../src-tauri/src/lib.rs?raw";

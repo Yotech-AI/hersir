@@ -261,7 +261,7 @@ const NONE: RestoreStatus = { state: "none", folder: null, snapshot: null, step:
 const AFTER = "After a restart, Hersir shows your data as it was then: what changed since, also until the restart, is not kept. "
   + "Keys and passwords stay as they are on this computer. Agents are paused afterwards.";
 const OK_RESULT = { ok: true, at: NOW, snapshot: LIST[1]!.name, fromComputer: "work-laptop", message: "Hersir restored it." };
-const OK_TEXT = "Restored the backup of yesterday 09:00 from work-laptop. Agents are paused: resume them in Settings → Agents and runs. Today's data was saved as a backup first.";
+const OK_TEXT = "Restored the backup of yesterday 09:00 from work-laptop. Agents are paused: resume them in Settings → Runs. Today's data was saved as a backup first.";
 const FAILED_RESULT = { ok: false, at: NOW, snapshot: LIST[1]!.name, fromComputer: "work-laptop",
   message: `Hersir couldn't open the restored data of ${LIST[1]!.name}, so it started with today's data: file is not a database.` };
 const FAILED_TEXT = `The restore failed: Hersir couldn't open the restored data of ${LIST[1]!.name}, so it started with today's data: file is not a database. Hersir started with today's data.`;

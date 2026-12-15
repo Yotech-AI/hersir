@@ -75,7 +75,7 @@ fn lower_first(s: &str) -> String {
 
 /// For a run that gets the Screenshots section (`gets_section`), after its worktree and `.gizai-tmp` are ready and
 /// before its CLI starts: marks the run (its set shows on the card also when it saves none), takes a free block of ten
-/// ports from Settings → Agents and runs → Screenshots → Preview ports (none of another live run's, the first one
+/// ports from Settings → Runs → Screenshots → Preview ports (none of another live run's, the first one
 /// checked by binding 127.0.0.1 on it), starts the project's Preview command in the worktree
 /// (`gizai_agents::preview::start`) and waits until its port answers, at most the project's Start time. When it
 /// doesn't, the run starts anyway: its prompt says why and to take no screenshots, its set records why, and the preview
@@ -99,7 +99,7 @@ pub(crate) async fn start(st: &AppState, run_id: &str, role: &str, project: &Pro
     };
     let mut run = RunShots { section, env: vec![], note: None, preview: None, left: vec![], lease: None, rules };
     let Some(lease) = take_ports(st, run_id, limits.port_from, limits.port_to) else {
-        let why = format!("There was no free block of ten ports for it in {} to {} (Settings → Agents and runs → Screenshots → Preview ports)",
+        let why = format!("There was no free block of ten ports for it in {} to {} (Settings → Runs → Screenshots → Preview ports)",
                           limits.port_from, limits.port_to);
         return failed(st, run_id, run, why, String::new());
     };

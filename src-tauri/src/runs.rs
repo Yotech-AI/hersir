@@ -436,7 +436,7 @@ pub struct Settings {
     /// your own (`gizai_core::editor::roots`).
     #[serde(default = "default_editor_roots")]
     pub editor_roots: Vec<String>,
-    /// Settings → Agents and runs → Screenshots (GA-182, contract CP): Screenshots per run, 12 (1–30). Each of these is
+    /// Settings → Runs → Screenshots (GA-182, contract CP): Screenshots per run, 12 (1–30). Each of these is
     /// always given by `get_settings`; None (left out) keeps what was saved.
     #[serde(default)]
     pub screenshots_per_run: Option<u32>,
@@ -541,7 +541,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
         return Err("pushes go over ssh or https".into());
     }
     let editor_roots = gizai_core::editor::clean_roots(&s.editor_roots, &gizai_core::folders::Places::without_checkouts(&st.db)).map_err(|e| e.to_string())?;
-    // Settings → Agents and runs → Screenshots (GA-182): a value left out keeps what was saved; one outside its range is
+    // Settings → Runs → Screenshots (GA-182): a value left out keeps what was saved; one outside its range is
     // refused with why, and nothing changes.
     let saved = gizai_core::screenshots::limits(&st.db);
     let shots = gizai_core::screenshots::Limits {

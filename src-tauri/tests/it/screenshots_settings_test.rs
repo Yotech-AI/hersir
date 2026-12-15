@@ -1,4 +1,4 @@
-//! GA-182: Settings → Agents and runs → Screenshots, as `get_settings` gives them (contract CP) and `save_settings` keeps
+//! GA-182: Settings → Runs → Screenshots, as `get_settings` gives them (contract CP) and `save_settings` keeps
 //! them: each with its default until set, a value outside its range refused with why and nothing saved, a value left
 //! out kept, and the preview ports holding ten ports for each run that may run at once.
 use gizai_lib::runs::{self, Settings};

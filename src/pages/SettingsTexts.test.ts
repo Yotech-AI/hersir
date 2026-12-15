@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { BACKUP_TEXT, CLOUD_TEXT, CLOUD_TEXT_SIGNED_IN, COMPUTERS_HINT, LAPSED_HINT, LIST_HINT, NAME_HINT, NEW_CODE_HINT, PLAN_PRICE, QUOTA_HINT,
   RECOVERY_HINT, RESTORE_TEXT, RESTORE_TEXT_SHORT, SIGN_IN_HINT, WAITING_HINT } from "../lib/cloud";
 import { CD_NO_CONFIG, CD_TEXT } from "../lib/claudeDesktop";
+import { CLIS_TEXT } from "../lib/clis";
 import { pushOverHint } from "../lib/github";
 import { LOGS_HINT } from "../lib/logs";
 import { AWAKE_HINT, remoteText, useHint } from "../lib/remote";
@@ -26,6 +27,13 @@ describe("Settings' texts from lib/ (GA-393)", () => {
     };
     const long = Object.entries(texts).filter(([, t]) => t.length > LINE || t.includes("\n")).map(([k, t]) => `${k} (${t.length}): ${t}`);
     expect(long).toEqual([]);
+  });
+  // HT-32: Coding CLIs starts with the card's words, word for word. They are one line, but 88 characters: the card's own
+  // sentence, so it is the one text here over 80.
+  it("Coding CLIs' first line is the card's sentence, in one line (HT-32)", () => {
+    expect(CLIS_TEXT).toBe("Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.");
+    expect(CLIS_TEXT).not.toContain("\n");
+    expect(CLIS_TEXT.length).toBeLessThanOrEqual(90);
   });
   it("leave onboarding's Restore from Hersir Cloud text as it was", () => {
     expect(RESTORE_TEXT).toBe("Your data from a backup in Hersir Cloud. It replaces what is on this computer, which Hersir saves first.");

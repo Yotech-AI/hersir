@@ -24,6 +24,7 @@ import { focusLimit, ScreenshotSettings } from "../components/ScreenshotSettings
 import { UpdateSettings } from "../components/UpdateSettings";
 import { limitsProblem, type LimitsProblem } from "../lib/screenshotSettings";
 import { CD_TEXT, CD_TITLE } from "../lib/claudeDesktop";
+import { CLIS_TEXT } from "../lib/clis";
 import { cardAgents, CONTROLLERS_AFTER, controllersNote, RUNS_MEMORY_PER_RUN_HINT, runsAtOnceWarning, runsCpuError, runsCpuHint, runsMemoryError, runsMemoryHint,
   runsMemoryPerRunError, type CardAgent } from "../lib/settings";
 import { RunForMe } from "../components/RunForMe";
@@ -35,8 +36,9 @@ import { ComputersSettings } from "../components/ComputersSettings";
 
 /** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
  *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
- *  window's own, and Notifications are that computer's and may be changed from here. */
-const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "github", "cloud"];
+ *  window's own, and Notifications are that computer's and may be changed from here. HT-32: Coding CLIs, Defaults and Runs
+ *  are what Agents and runs was. */
+const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "clis", "defaults", "runs", "github", "cloud"];
 
 /** The Runs fields whose refused value shows under its row too (GA-393). */
 type RunsLimit = "memory" | "perRun" | "cpu";
@@ -106,7 +108,7 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
     const memory = runsMemoryError(next.runsMemoryGb) ?? runsMemoryPerRunError(next.runsMemoryPerRunGb) ?? runsCpuError(next.runsCpuCores);
     setRunsErr(memory ? { key: runsLimitOf(memory) ?? "memory", text: memory } : null);
     if (memory) { setMsg({ ok: false, text: memory }); return; }
-    // Settings → Agents and runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
+    // Settings → Runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
     const shots = limitsProblem(next);
     setShotsErr(shots);
     if (shots) { setMsg({ ok: false, text: shots.message }); focusLimit(shots.key); return; }
@@ -161,15 +163,18 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
             </Field>
           </FormSection>
         </div>
-        <div {...panel("agents")}>{fields("agents", <>
-          <FormSection title="Coding CLIs" text="Agents run one of these in their worktree; each picks its own under Runs on.">
+        {/* HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs */}
+        <div {...panel("clis")}>{fields("clis", <>
+          <FormSection title="Coding CLIs" text={CLIS_TEXT}>
             <Field label="Claude Code" htmlFor="s-bin" hint="Its program. Detect looks in your shell and the usual install folders.">
               <div className="input-group"><input id="s-bin" className="input mono" value={s.claudeBin ?? ""} onChange={(e) => setS({ ...s, claudeBin: e.target.value })} placeholder="/home/you/.local/bin/claude" />
                 <button className="btn" onClick={detect} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div></Field>
             <Field label="Accounts" wide hint="Add an account to run work on a second sign-in of the same CLI."><CliSettings /></Field>
           </FormSection>
-          {/* HT-22: what the Chief, the Coordinators and the agents start on, and a project's own line */}
-          <DefaultsSettings say={say} />
+        </>)}</div>
+        {/* HT-22: what the Chief, the Coordinators and the agents start on, and a project's own line */}
+        <div {...panel("defaults")}>{fields("defaults", <DefaultsSettings say={say} />)}</div>
+        <div {...panel("runs")}>{fields("runs", <>
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>
