@@ -123,7 +123,9 @@ impl gizai_mcp::Tools for GizaiTools {
         // question (`MEMORY_TOOLS`).
         let heartbeat = self.chiefs_heartbeat();
         let chief = self.chiefs_turn() || heartbeat;
+        // HT-113: set_team_rules only to the Chief's (its heartbeat drops it below, as a board check never has it)
         catalog().into_iter().filter(|t| t.read_only || self.question.is_none())
+            .filter(|t| t.name != SET_TEAM_RULES || chief)
             .filter(|t| t.name != HAND_TO_COORDINATOR || chief)
             .filter(|t| !chief || CHIEF_TOOLS.contains(&t.name.as_str()))
             .filter(|t| !heartbeat || !NOT_IN_A_CHECK.contains(&t.name.as_str()))
@@ -231,7 +233,7 @@ pub const CLOSE_ASK: &str = "close_ask";
 /// hand_to_coordinator) and what belongs to no single project. A project's work (its cards, runs, docs, files and merges) is its
 /// Coordinator's: any other of Hersir's tools from such a turn is refused with `coordinators` and nothing changes. A board check,
 /// a look at an agent's question, a Coordinator and Claude Desktop (GA-341: `desktop_catalog`, `call_desktop`) keep theirs.
-pub const CHIEF_TOOLS: [&str; 38] = [
+pub const CHIEF_TOOLS: [&str; 39] = [
     // reading
     "get_overview", READ_WAITING, "check_board", SHOW_PROGRESS, "list_clients", "get_client", "list_projects", "get_project", "list_tasks",
     "get_task", "list_agents", "get_agent", "list_docs", "read_doc", "list_people", "get_workflow",
@@ -240,7 +242,14 @@ pub const CHIEF_TOOLS: [&str; 38] = [
     // what belongs to no single project
     "create_client", "update_client", "save_contact", "create_project", "update_project", "create_agent", "update_agent", "set_agent_status",
     "add_column", "set_column", "save_label", "add_person", "update_checkout",
+    // HT-113: the team rules every Coordinator gets
+    SET_TEAM_RULES,
 ];
+
+/// HT-113: the Chief's tool for a team's rules (`write::set_team_rules`): offered only to the Chief's own chat turns
+/// (`GizaiTools::list`) and Claude Desktop; a Coordinator's call is refused as the Chief's tools are (`coordinated::CHIEFS`), and
+/// so is any other that isn't the Chief's (`call_scoped`). Never in a board check (`NOT_IN_A_CHECK`).
+pub const SET_TEAM_RULES: &str = "set_team_rules";
 
 /// HT-46: the other names of `CHIEF_TOOLS` a call may still use (not offered): ask_you's (`START_CHAT`) and read_waiting's
 /// (read_inbox).
@@ -375,8 +384,9 @@ pub const MEMORY_IS_THE_CHIEFS: &str = "Memory is the Chief's: what the agents n
 
 /// What a board check may not do, whatever it is asked: attach a file nobody named, change an agent's settings, set up
 /// the board's columns, or archive or restore cards (GA-307) (the check asks you instead).
-const NOT_IN_A_CHECK: [&str; 8] = ["attach_file", "create_agent", "update_agent", "set_agent_status", "add_column", "set_column",
-    "archive_tasks", "restore_tasks"];
+/// HT-113: nor change the team rules (set_team_rules).
+const NOT_IN_A_CHECK: [&str; 9] = ["attach_file", "create_agent", "update_agent", "set_agent_status", "add_column", "set_column",
+    "archive_tasks", "restore_tasks", SET_TEAM_RULES];
 
 /// HT-72: whether a call with the board check `check` (and no project of a Coordinator's) comes from a turn of the Chief's heartbeat
 /// (`gizai_core::heartbeat::is_heartbeat_run`): then it has the Chief's own tools (`CHIEF_TOOLS`) with hand_to_coordinator, and a
@@ -399,10 +409,10 @@ pub(crate) fn heartbeat(st: &AppState, check: Option<&str>, project: Option<&str
 /// runs too, and the Coordinator's answer to it starts marked with the same tool (`coordinate::hand_to_coordinator`).
 /// GA-418: none of this while the Chief has After the Chief uses a tool from outside Hersir on Auto (`Cx::outside` finds no
 /// tool then): such calls run at once, with every other rule in force. Calls kept before stay kept, and only the user takes a
-/// card's hold off.
-pub const NOT_AFTER_OUTSIDE: [&str; 16] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
+/// card's hold off. HT-113: the team rules too (set_team_rules): every Coordinator gets them, as Memory went into every turn.
+pub const NOT_AFTER_OUTSIDE: [&str; 17] = ["start_agent_run", "continue_agent_run", "create_agent", "update_agent", "set_agent_status", "add_column",
     "set_column", "attach_file", "update_checkout", "memory_write", "memory_append", "memory_move", "merge_pull_request", "archive_tasks",
-    "comment_on_task", "record_decision"];
+    "comment_on_task", "record_decision", SET_TEAM_RULES];
 
 /// GA-261: the tools that keep some of their calls for the user's Approve after a tool from outside Hersir in the answer, as
 /// `NOT_AFTER_OUTSIDE` keeps all of theirs (`Cx::keep`): `update_project` one that changes a project's repository, folder,
@@ -496,6 +506,13 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         || (from.is_none() && thread.is_none() && check.is_none() && memory::chiefs(st, actor))) {
         return Err(MEMORY_IS_THE_CHIEFS.to_string());
     }
+    // HT-113: the team rules are the Chief's (and yours) to change: from its own chat turns, a call approved there, Claude Desktop,
+    // and a call Hersir makes directly as the Chief or a person. A Coordinator's, an agent's and a look at a question are refused
+    // at once, and nothing changes; a board check below (`NOT_IN_A_CHECK`).
+    if name == SET_TEAM_RULES && !(chiefs_turn || chiefs_heartbeat || desktop.limits()
+        || (from.is_none() && thread.is_none() && check.is_none() && memory::chiefs(st, actor))) {
+        return Err(coordinated::chiefs(name));
+    }
     let a = args_of(args)?;
     if let Some(p) = &project {
         let cx = Cx { st, actor, thread, check, from, approved, desktop };
@@ -506,6 +523,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
             "attach_file" => "In a board check nobody named a file, so nothing can be attached. Ask the user in the chat (ask_you) instead.".into(),
             "archive_tasks" => "A board check never archives cards: ask the user in the chat (ask_you) instead.".into(),
             "restore_tasks" => "A board check never restores cards: ask the user in the chat (ask_you) instead.".into(),
+            SET_TEAM_RULES => "A board check never changes the team rules: ask the user in the chat (ask_you) instead.".into(),
             _ => format!("{name} can't be used in a board check: never change an agent's settings or the columns there. Ask the user in the chat (ask_you) instead."),
         });
     }
@@ -572,6 +590,7 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
         "add_column" => write::add_column(&cx, &a),
         "set_column" => write::set_column(&cx, &a),
         "save_label" => write::save_label(&cx, &a),
+        SET_TEAM_RULES => write::set_team_rules(&cx, &a),
         "start_agent_run" => write::start_run(&cx, &a).await,
         "stop_agent_run" => write::stop_run(&cx, &a),
         "create_doc" => write::create_doc(&cx, &a),
@@ -948,6 +967,12 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("save_label", "Adds a label (a tag for people, like Must have; labels never route or start anything), or renames or recolours one (name it in label). Removing a label is done by the user in the app.",
              &[("name", "string", "The label's (new) name, unique ignoring case"), ("label", "string", "An existing label's name, to rename or recolour it"),
                ("color", "string", "A colour like #7b9bff")], &[]),
+        tool(SET_TEAM_RULES, "Changes a team's rules: one short text, at most 3,000 characters, that every Coordinator of the team and you get \
+              with each turn, board check and look at a question, under the heading Team rules. Give the whole text: it takes the place of what \
+              was there, and empty takes them away. The user edits them in Settings → Team too. Only working rules every Coordinator follows: a \
+              project's decision goes in record_decision, what its agents need in its AGENTS.md.",
+             &[("text", "string", "The whole new text of the team rules, in Markdown; empty takes them away"),
+               ("team", "string", "The team, by name or id; may be left out when there is one team")], &["text"]),
         tool("start_agent_run", "Starts an agent on a task now, like Run: the given agent, else the agent it is assigned to, else the first agent on its column. The project needs a linked git repository.",
              &[TASK, ("agent", "string", "Agent name; omit to use the assigned agent or the column's first agent")], &["task"]),
         tool("stop_agent_run", "Stops the agent working on a task right now.", &[TASK], &["task"]),
