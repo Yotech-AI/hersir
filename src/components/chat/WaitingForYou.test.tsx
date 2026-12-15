@@ -805,8 +805,8 @@ describe("HT-84: the cards to review as one block", () => {
 });
 
 describe("HT-84: what lib/waiting reads for the block", () => {
-  const rev = (n: number): Waiting => ({ id: `review:t${n}`, kind: "review", since: n, links: [] });
-  const hold = (n: number): Waiting => ({ id: `hold:t${n}`, kind: "hold", since: n, links: [] });
+  const rev = (n: number): Waiting => ({ id: `review:t${n}`, kind: "review", title: `Review ${n}`, since: n, links: [] });
+  const hold = (n: number): Waiting => ({ id: `hold:t${n}`, kind: "hold", title: `Hold ${n}`, since: n, links: [] });
 
   it("waitBlocks: each entry a block, the cards to review one block where the oldest of them is; blockOf finds an entry's block", () => {
     const blocks = w8.waitBlocks([hold(1), rev(2), hold(3), rev(4)]);
