@@ -1,7 +1,7 @@
 //! HT-21 (in GA-352's file: GA-352's Approve for another CLI or a looser permission mode went with Hersir's tool rules).
 //! From chat, create_agent and update_agent:
-//! - put an agent on Codex or Gemini at once, as on Claude Code: their runs get no tool rules of Hersir's either (Codex in
-//!   its workspace-write sandbox, Gemini in auto_edit). An Other CLI stays refused from chat.
+//! - put an agent on Codex or another Claude Code account at once, as on Claude Code: their runs get no tool rules of
+//!   Hersir's either (Codex in its workspace-write sandbox). An Other CLI stays refused from chat.
 //! - refuse any permission mode, of any CLI, with "Hersir has no tool rules of its own. Set them in your CLI.", and keep
 //!   nothing for an Approve.
 //! - outside a chat (a call Hersir makes itself) a move saves at once too; a board check can't change agents at all.
@@ -40,7 +40,7 @@ struct T {
     st: AppState,
     lead: String,
     team_id: String,
-    /// The CLIs added in Settings, their ids by name: Codex, Gemini, Claude 2 (a second Claude Code account) and Crush (Other).
+    /// The CLIs added in Settings, their ids by name: Codex, Claude 2 (a second Claude Code account) and Crush (Other).
     clis: HashMap<String, String>,
     _dir: tempfile::TempDir,
 }
@@ -55,7 +55,7 @@ fn setup() -> T {
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let list: Vec<gizai_core::clis::Cli> = [("Codex", "codex"), ("Gemini", "gemini"), ("Claude 2", "claude_code"), ("Crush", "other")].iter()
+    let list: Vec<gizai_core::clis::Cli> = [("Codex", "codex"), ("Claude 2", "claude_code"), ("Crush", "other")].iter()
         .map(|(name, kind)| gizai_core::clis::Cli { name: name.to_string(), kind: kind.to_string(), command: format!("/usr/bin/{kind}"),
             ..Default::default() }).collect();
     let clis = gizai_core::clis::save(&st.db, list).unwrap().into_iter().map(|c| (c.name, c.id)).collect();
@@ -116,7 +116,7 @@ impl T {
 }
 
 #[tokio::test]
-async fn moving_a_claude_code_agent_to_codex_or_gemini_from_chat_saves_at_once() {
+async fn moving_a_claude_code_agent_to_codex_or_another_account_from_chat_saves_at_once() {
     let t = setup();
     let thread = t.thread("Put the Backend Agent on Codex");
     assert_eq!(t.runs("Backend Agent"), "claude_code");
@@ -124,11 +124,11 @@ async fn moving_a_claude_code_agent_to_codex_or_gemini_from_chat_saves_at_once()
     assert_eq!(r["ok"], true, "{r}");
     let m = t.agent("Backend Agent").unwrap();
     assert_eq!((t.runs("Backend Agent"), m.title.as_deref()), (t.cli("Codex"), Some("Builder")));
-    // Gemini, by its id, and back to another Claude Code account
-    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": t.cli("Gemini")})).await;
-    assert_eq!(t.runs("Backend Agent"), t.cli("Gemini"));
-    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Claude 2"})).await;
+    // another Claude Code account, by its id, and back to Claude Code by name
+    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": t.cli("Claude 2")})).await;
     assert_eq!(t.runs("Backend Agent"), t.cli("Claude 2"));
+    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Claude Code"})).await;
+    assert_eq!(t.runs("Backend Agent"), "claude_code");
     assert!(t.pending(&thread).is_empty(), "nothing waits for an Approve");
     assert_eq!(t.all_kept(), 0);
 }
@@ -137,21 +137,28 @@ async fn moving_a_claude_code_agent_to_codex_or_gemini_from_chat_saves_at_once()
 async fn a_move_to_another_kind_of_cli_leaves_its_model_and_effort_behind() {
     let t = setup();
     let thread = t.thread("Move it");
-    let m = t.agent("Backend Agent").unwrap();
-    team::update_agent(&t.st.db, &t.st.you_id, &m.actor_id, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(),
-        model: Some("sonnet".into()), effort: Some("high".into()), ..Default::default() }).unwrap();
+    // back on Claude Code with a model and an effort, in the agent form
+    let on_claude_code = |t: &T| {
+        let m = t.agent("Backend Agent").unwrap();
+        team::update_agent(&t.st.db, &t.st.you_id, &m.actor_id, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(),
+            model: Some("sonnet".into()), effort: Some("high".into()), ..Default::default() }).unwrap();
+    };
+    on_claude_code(&t);
     t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex"})).await;
     let m = t.agent("Backend Agent").unwrap();
     assert_eq!((m.model, m.effort), (None, None), "Codex's own defaults");
-    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Gemini", "model": "gemini-3-pro"})).await;
-    assert_eq!(t.agent("Backend Agent").unwrap().model.as_deref(), Some("gemini-3-pro"));
+    // a model given with the move is kept; the effort not given stays behind
+    on_claude_code(&t);
+    t.ok(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "model": "gpt-5-codex"})).await;
+    let m = t.agent("Backend Agent").unwrap();
+    assert_eq!((m.model.as_deref(), m.effort), (Some("gpt-5-codex"), None));
 }
 
 #[tokio::test]
-async fn create_agent_from_chat_on_codex_or_gemini_is_made_at_once() {
+async fn create_agent_from_chat_on_codex_or_another_account_is_made_at_once() {
     let t = setup();
     let thread = t.thread("Hire two agents");
-    for (name, cli) in [("Codex Agent", "Codex"), ("Gemini Agent", "Gemini")] {
+    for (name, cli) in [("Codex Agent", "Codex"), ("Claude 2 Agent", "Claude 2")] {
         let r = t.ok(Some(&thread), "create_agent", json!({"name": name, "role": "backend", "runs_on": cli})).await;
         assert_eq!(r["ok"], true, "{name}: {r}");
         assert_eq!(t.runs(name), t.cli(cli), "{name}");
@@ -183,7 +190,7 @@ async fn a_permission_mode_of_any_cli_is_refused_at_once_with_the_sentence() {
         let e = t.call(Some(&thread), "update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "permission_mode": mode})).await
             .unwrap_err();
         assert_eq!(e, SENTENCE, "{mode} with a move");
-        let e = t.call(Some(&thread), "create_agent", json!({"name": "Free Agent", "role": "backend", "runs_on": "Gemini", "permissionMode": mode}))
+        let e = t.call(Some(&thread), "create_agent", json!({"name": "Free Agent", "role": "backend", "runs_on": "Codex", "permissionMode": mode}))
             .await.unwrap_err();
         assert_eq!(e, SENTENCE, "{mode} for a new agent");
     }
@@ -197,8 +204,8 @@ async fn with_no_chat_a_move_saves_at_once_and_a_board_check_cant_change_agents(
     let t = setup();
     t.ok(None, "update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "title": "Builder"})).await;
     assert_eq!(t.runs("Backend Agent"), t.cli("Codex"));
-    t.ok(None, "create_agent", json!({"name": "Gemini Agent", "role": "qa", "runs_on": "Gemini"})).await;
-    assert_eq!(t.runs("Gemini Agent"), t.cli("Gemini"));
+    t.ok(None, "create_agent", json!({"name": "Claude 2 Agent", "role": "qa", "runs_on": "Claude 2"})).await;
+    assert_eq!(t.runs("Claude 2 Agent"), t.cli("Claude 2"));
     let e = t.call(None, "create_agent", json!({"name": "Free Agent", "role": "backend", "permission_mode": "auto"})).await.unwrap_err();
     assert_eq!(e, SENTENCE);
 
@@ -218,24 +225,24 @@ async fn with_no_chat_a_move_saves_at_once_and_a_board_check_cant_change_agents(
 async fn the_agent_form_saves_any_cli_and_chat_then_changes_other_settings_at_once() {
     let t = setup();
     t.form_add("Codex Form", "backend", &t.cli("Codex"));
-    t.form_add("Gemini Form", "qa", &t.cli("Gemini"));
+    t.form_add("Claude 2 Form", "qa", &t.cli("Claude 2"));
     t.form_add("Crush Form", "backend", &t.cli("Crush"));
     t.form_save("Backend Agent", &t.cli("Codex"));
     assert_eq!(t.runs("Codex Form"), t.cli("Codex"));
-    assert_eq!(t.runs("Gemini Form"), t.cli("Gemini"));
+    assert_eq!(t.runs("Claude 2 Form"), t.cli("Claude 2"));
     assert_eq!(t.runs("Crush Form"), t.cli("Crush"));
     assert_eq!(t.runs("Backend Agent"), t.cli("Codex"));
 
     let thread = t.thread("Rename a few");
-    for (agent, extra) in [("Codex Form", json!({})), ("Gemini Form", json!({"runs_on": "Gemini"})), ("Crush Form", json!({}))] {
+    for (agent, extra) in [("Codex Form", json!({})), ("Claude 2 Form", json!({"runs_on": "Claude 2"})), ("Crush Form", json!({}))] {
         let mut a = json!({"agent": agent, "title": format!("{agent} renamed")});
         a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         t.ok(Some(&thread), "update_agent", a).await;
         assert_eq!(t.agent(agent).unwrap().title, Some(format!("{agent} renamed")));
     }
-    // a move between Gemini and Codex, and back to Claude Code
-    t.ok(Some(&thread), "update_agent", json!({"agent": "Gemini Form", "runs_on": "Codex"})).await;
-    assert_eq!(t.runs("Gemini Form"), t.cli("Codex"));
+    // a move from another Claude Code account to Codex, and back to Claude Code
+    t.ok(Some(&thread), "update_agent", json!({"agent": "Claude 2 Form", "runs_on": "Codex"})).await;
+    assert_eq!(t.runs("Claude 2 Form"), t.cli("Codex"));
     t.ok(Some(&thread), "update_agent", json!({"agent": "Codex Form", "runs_on": "Claude Code"})).await;
     assert_eq!(t.runs("Codex Form"), "claude_code");
     assert!(t.pending(&thread).is_empty());
@@ -273,5 +280,5 @@ fn the_tools_description_and_the_docs_say_nothing_waits_for_a_cli() {
         assert!(d.input_schema["properties"].get("permission_mode").is_none(), "{tool}");
     }
     let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/agent-tools.md")).unwrap();
-    assert!(docs.contains("- **No Approve for new commands, Codex, Gemini or another permission mode** (HT-21)."), "docs/agent-tools.md says the rule went");
+    assert!(docs.contains("- **No Approve for new commands, another CLI or another permission mode** (HT-21)."), "docs/agent-tools.md says the rule went");
 }

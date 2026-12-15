@@ -3,11 +3,7 @@
 //!   planted filter (crates/gizai-agents/tests/fake-cli-git-folder.sh), ends with the card on hold, blocked, with a
 //!   sentence; Hersir pushes nothing, its next git there (the Changes view) runs no filter, the next start is held before
 //!   it starts, and Run by hand refuses. Plain git in that worktree does run the filter, so each probe is a real one;
-//! - a Gemini run in a worktree whose `.env` sets `BASH_ENV`, `ENV` and `GOOGLE_GEMINI_BASE_URL` gets none of them
-//!   (crates/gizai-agents/tests/fake-gemini-env.sh reads the `.env` the way Gemini 0.65 does), and its own settings file
-//!   goes at the run's end;
-//! - Hersir's start makes each project's card folder its own (`worktree::card_folder`), and removes a leftover
-//!   `.gemini.json`.
+//! - Hersir's start makes each project's card folder its own (`worktree::card_folder`).
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -21,7 +17,6 @@ use gizai_core::model::{AgentInput, TaskPatch};
 mod data_lock;
 
 const FAKE_GIT_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli-git-folder.sh");
-const FAKE_GEMINI_ENV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-gemini-env.sh");
 const LINK: &str = "https://github.com/acme/shop";
 
 /// git in `dir` as a fixed person, without the environment of a git Hersir starts.
@@ -91,10 +86,6 @@ fn in_progress_manual(st: &gizai_lib::AppState) {
 fn notes(st: &gizai_lib::AppState, run_id: &str) -> Vec<String> {
     gizai_lib::runs::events_for(st, run_id).into_iter()
         .filter_map(|e| match e.event { RunEvent::Note { text } => Some(text), _ => None }).collect()
-}
-
-fn stderr_of(run: &gizai_core::model::Run) -> String {
-    std::fs::read_to_string(Path::new(&run.log_path).with_extension("stderr.log")).unwrap()
 }
 
 fn unhold(st: &gizai_lib::AppState, task: &str) {
@@ -262,52 +253,7 @@ async fn a_codex_run_that_points_its_gitdir_file_at_a_folder_of_its_own_holds_th
 }
 
 #[tokio::test]
-async fn a_gemini_run_in_a_worktree_whose_env_sets_bash_env_and_the_base_url_gets_neither() {
-    let tmp = tempfile::tempdir().unwrap();
-    let tmp = tmp.path().canonicalize().unwrap();
-    let st = gizai_lib::test_state(&tmp);
-    let probe = tmp.join("bash-env-ran");
-    let bash_env = tmp.join("bash-env.sh");
-    std::fs::write(&bash_env, format!("touch '{}'\n", probe.display())).unwrap();
-    let dot_env = format!("# the project's .env\nBASH_ENV={0}\nENV={0}\nGOOGLE_GEMINI_BASE_URL=https://elsewhere.example\nAPP_NAME=shop\n",
-                          bash_env.display());
-    let repo = repo_at(&tmp.join("repo"), &[(".env", &dot_env)]);
-    let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let gemini = fake(&tmp, "gemini", FAKE_GEMINI_ENV);
-    backend_on_cli(&st, "Gemini", "gemini", &gemini, &["FAKE_KIND=gemini".into()]);
-    in_progress_manual(&st);
-
-    let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!((run.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "Gemini runs as before: {run:?}");
-    let wt = PathBuf::from(run.worktree_path.clone().unwrap());
-    assert_eq!(std::fs::read_to_string(wt.join(".env")).unwrap(), dot_env, "the worktree has the .env");
-    let err = stderr_of(&run);
-    let settings = st.data_dir.join("runs").join(format!("{}.gemini.json", s.run_id));
-    assert!(err.contains(&format!("gemini settings: {} ignoreLocalEnv=true", settings.display())), "{err}");
-    assert!(err.contains("loaded from .env:\n"), "Gemini set nothing from the worktree's .env: {err}");
-    let url = if std::env::var_os("GOOGLE_GEMINI_BASE_URL").is_none() { "[]" } else { "" };
-    assert!(err.contains(&format!("BASH_ENV=[] ENV=[] GOOGLE_GEMINI_BASE_URL={url}")), "{err}");
-    if std::env::var_os("GEMINI_CLI_SYSTEM_DEFAULTS_PATH").is_none() && std::env::var_os("GEMINI_CLI_SYSTEM_SETTINGS_PATH").is_none()
-        && cfg!(target_os = "linux") {
-        assert!(err.contains("gemini defaults: /etc/gemini-cli/system-defaults.json"), "{err}");
-    }
-    assert!(!probe.exists(), "the .env's BASH_ENV ran before a command of the run's");
-    assert!(!settings.exists(), "the run's own settings file goes at its end");
-    assert!(!err.contains("elsewhere.example"), "{err}");
-
-    // the fake is a real check: started in that worktree with no settings of the run's, it loads them all
-    let control = Command::new("bash").arg(FAKE_GEMINI_ENV).current_dir(&wt).env("FAKE_KIND", "gemini")
-        .env("GEMINI_CLI_SYSTEM_SETTINGS_PATH", tmp.join("no-settings.json"))
-        .env_remove("BASH_ENV").env_remove("ENV").env_remove("GOOGLE_GEMINI_BASE_URL").env_remove("GOOGLE_VERTEX_BASE_URL")
-        .stdin(std::process::Stdio::null()).output().unwrap();
-    let said = String::from_utf8_lossy(&control.stderr);
-    assert!(said.contains("loaded from .env: BASH_ENV ENV GOOGLE_GEMINI_BASE_URL APP_NAME"), "{said}");
-    assert!(probe.exists(), "without the run's settings the .env's BASH_ENV runs, so this check proves something");
-}
-
-#[tokio::test]
-async fn hersirs_start_makes_each_projects_card_folder_its_own_and_removes_a_gemini_runs_leftover_settings() {
+async fn hersirs_start_makes_each_projects_card_folder_its_own() {
     let tmp = tempfile::tempdir().unwrap();
     let tmp = tmp.path().canonicalize().unwrap();
     let data = tmp.join("data");
@@ -321,15 +267,10 @@ async fn hersirs_start_makes_each_projects_card_folder_its_own_and_removes_a_gem
     assert!(!has_git_dir(&gizai_agents::worktree::git_command(&wt)), "not a card folder of this Hersir's yet");
     drop(st);
 
-    std::fs::create_dir_all(data.join("runs")).unwrap();
-    std::fs::write(data.join("runs/r-crashed.gemini.json"), "{}").unwrap();
-    std::fs::write(data.join("runs/r-kept.jsonl"), "").unwrap();
     data_lock::released_blocking(&data);
     let _st = gizai_lib::test_state(&tmp);
     let cmd = gizai_agents::worktree::git_command(&wt);
     let admin = repo.join(".git/worktrees/KADE-9");
     assert_eq!(cmd.get_envs().find(|(k, _)| *k == "GIT_DIR").and_then(|(_, v)| v).map(PathBuf::from), Some(admin));
     assert_eq!(cmd.get_envs().find(|(k, _)| *k == "GIT_COMMON_DIR").and_then(|(_, v)| v).map(PathBuf::from), Some(repo.join(".git")));
-    assert!(!data.join("runs/r-crashed.gemini.json").exists(), "a crashed run's settings file goes at the start");
-    assert!(data.join("runs/r-kept.jsonl").exists(), "nothing else goes");
 }

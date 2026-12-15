@@ -117,16 +117,16 @@ async fn a_live_run_with_a_saved_missing_folder_starts_with_the_clis_own_events(
 }
 
 #[tokio::test]
-async fn a_gemini_run_gets_none_of_its_saved_folders_and_no_note_about_them() {
+async fn a_codex_run_gets_none_of_its_saved_folders_and_no_note_about_them() {
     let tmp = real_tempdir();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let mut list: Vec<Cli> = gizai_core::clis::list(&st.db).unwrap();
-    list.push(Cli { name: "Gemini".into(), kind: "gemini".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=gemini".into()], ..Default::default() });
-    let gemini = gizai_lib::clis::save(&st, list).unwrap().into_iter().find(|c| c.cli.name == "Gemini").unwrap().cli.id;
+    list.push(Cli { name: "Codex".into(), kind: "codex".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=codex".into()], ..Default::default() });
+    let codex = gizai_lib::clis::save(&st, list).unwrap().into_iter().find(|c| c.cli.name == "Codex").unwrap().cli.id;
     let d = dirs(tmp.path());
-    give_folders(&st, &gemini, vec![f(&d.shared, "read"), f(&d.out, "change")]);
+    give_folders(&st, &codex, vec![f(&d.shared, "read"), f(&d.out, "change")]);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")));

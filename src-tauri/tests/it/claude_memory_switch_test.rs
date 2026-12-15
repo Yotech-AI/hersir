@@ -2,7 +2,7 @@
 #![cfg(unix)]
 //! GA-85 QA: every Claude Code that Gizai starts (a task run, a chat answer, a board check) gets
 //! CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, Claude Code's own switch for its memory folder, also on a second account whose
-//! environment lines say otherwise; Codex and Gemini don't. The fakes write what they got (fake-claude.sh and
+//! environment lines say otherwise; Codex and Other don't. The fakes write what they got (fake-claude.sh and
 //! fake-cli.sh on stderr as `auto memory: …`, fake-claude-chat.py as `auto_memory` in fake-calls.jsonl), never the real
 //! CLIs.
 use std::path::PathBuf;
@@ -88,7 +88,7 @@ async fn a_task_run_starts_claude_code_with_its_own_memory_off_also_on_another_a
 }
 
 #[tokio::test]
-async fn codex_and_gemini_runs_get_no_such_switch() {
+async fn codex_and_other_runs_get_no_such_switch() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -96,7 +96,7 @@ async fn codex_and_gemini_runs_get_no_such_switch() {
         gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap()
     };
-    for kind in ["codex", "gemini"] {
+    for kind in ["codex", "other"] {
         let cli = add_cli(&st, kind, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
         put_on(&st, &agent.actor_id, &cli);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");

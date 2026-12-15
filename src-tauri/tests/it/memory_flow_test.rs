@@ -1,7 +1,7 @@
 //! GA-19 QA end to end: memory in the Team Lead's chat answers (old threads and new ones); the memory tools as the Team
 //! Lead; and agents made before memory getting their folder at start-up. HT-89 turned the rest around, with the fake CLIs
 //! (never the real ones): Memory is the Chief's turns' only. A Coordinator's board check and a task run on Claude Code,
-//! Codex, Gemini and Other get no Memory section (the Chief's own run on a card neither), whatever the Use memory switch
+//! Codex and Other get no Memory section (the Chief's own run on a card neither), whatever the Use memory switch
 //! says; their `learned` list shows on the run and changes no note; and another agent's memory tool call is refused.
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
@@ -445,8 +445,8 @@ async fn a_claude_code_run_gets_no_memory_section_and_its_learned_list_shows_on_
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_runs_get_no_memory_section_and_their_learned_lines_are_shown_not_saved() {
-    for kind in ["codex", "gemini", "other"] {
+async fn codex_and_other_runs_get_no_memory_section_and_their_learned_lines_are_shown_not_saved() {
+    for kind in ["codex", "other"] {
         let r = run_setup();
         let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
         let cli = add_cli(&r.st, &format!("{kind} (fake)"), kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);

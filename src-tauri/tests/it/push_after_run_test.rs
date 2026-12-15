@@ -355,8 +355,8 @@ async fn a_stopped_run_whose_push_fails_holds_its_card_with_the_reason() {
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_clis_get_the_same_push_after_their_runs() {
-    for kind in ["codex", "gemini", "other"] {
+async fn codex_and_other_clis_get_the_same_push_after_their_runs() {
+    for kind in ["codex", "other"] {
         let tmp = tempfile::tempdir().unwrap();
         let c = linked_card(tmp.path());
         let wrapper = committing(&c, kind, &["First change", "Second change"], FAKE_CLI);

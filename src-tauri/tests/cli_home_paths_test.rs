@@ -32,7 +32,7 @@ fn programs_in_your_home_folder_show_as_tilde_and_claude_codes_path_may_start_wi
     // a folder next to the home whose name only starts like it: not in the home folder
     let beside = dir.path().join("home-other");
     std::fs::create_dir_all(&beside).unwrap();
-    std::fs::copy(FAKE_CLI, beside.join("gemini")).unwrap();
+    std::fs::copy(FAKE_CLI, beside.join("opencode")).unwrap();
     // SAFETY: the only test in this binary, so no other thread reads the environment meanwhile.
     unsafe { std::env::set_var("HOME", &home) };
     assert_eq!(gizai_core::clis::home(), home.display().to_string());
@@ -42,15 +42,15 @@ fn programs_in_your_home_folder_show_as_tilde_and_claude_codes_path_may_start_wi
     gizai_core::settings::set(&st.db, "claude_bin", &"~/.local/bin/claude".to_string()).unwrap();
     add_cli(&st, "Codex", "codex", "~/.local/bin/codex");
     add_cli(&st, "Codex by its full path", "codex", &bin.join("codex").display().to_string());
-    add_cli(&st, "Gemini beside home", "gemini", &beside.join("gemini").display().to_string());
+    add_cli(&st, "OpenCode beside home", "other", &beside.join("opencode").display().to_string());
     add_cli(&st, "Outside home", "other", FAKE_CLI);
     let list = gizai_lib::clis::list(&st).unwrap();
     assert_eq!(shown(&list, "Claude Code"), (Some("~/.local/bin/claude"), None));
     assert_eq!(shown(&list, "Codex"), (Some("~/.local/bin/codex"), None));
     // a full path in your home folder shows as ~/… too; anything else as it is
     assert_eq!(shown(&list, "Codex by its full path"), (Some("~/.local/bin/codex"), None));
-    let beside_path = beside.join("gemini").display().to_string();
-    assert_eq!(shown(&list, "Gemini beside home"), (Some(beside_path.as_str()), None));
+    let beside_path = beside.join("opencode").display().to_string();
+    assert_eq!(shown(&list, "OpenCode beside home"), (Some(beside_path.as_str()), None));
     assert_eq!(shown(&list, "Outside home"), (Some(FAKE_CLI), None));
     let in_home = format!("{}/", home.display());
     for c in &list {

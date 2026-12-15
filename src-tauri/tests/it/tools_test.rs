@@ -500,37 +500,38 @@ fn add_clis(t: &T, list: &[(&str, &str)]) -> std::collections::HashMap<String, S
 }
 
 #[tokio::test]
-async fn the_team_lead_can_put_agents_on_codex_or_gemini_by_name() {
+async fn the_team_lead_can_put_agents_on_codex_by_name_or_id() {
     let t = setup();
-    let ids = add_clis(&t, &[("Codex", "codex"), ("Gemini", "gemini"), ("Crush", "other")]);
-    // Codex takes its own model names and efforts; Claude Code's list isn't asked. HT-21: putting an agent on Codex or Gemini
-    // saves at once (GA-352's Approve went with the tool rules)
+    let ids = add_clis(&t, &[("Codex", "codex"), ("Codex 2", "codex"), ("Crush", "other")]);
+    // Codex takes its own model names and efforts; Claude Code's list isn't asked. HT-21: putting an agent on Codex saves
+    // at once (GA-352's Approve went with the tool rules)
     t.ok("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "codex", "model": "gpt-5-codex", "effort": "minimal"})).await;
     let m = team::agent(&t.st.db, &resolve_agent(&t, "Codex Agent")).unwrap();
     assert_eq!((m.adapter.as_deref(), m.model.as_deref(), m.effort.as_deref()),
                (Some(ids["Codex"].as_str()), Some("gpt-5-codex"), Some("minimal")));
     // by id works too
-    t.ok("create_agent", json!({"name": "Gemini Agent", "role": "qa", "runs_on": ids["Gemini"]})).await;
-    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Gemini Agent")).unwrap().adapter.as_deref(), Some(ids["Gemini"].as_str()));
+    t.ok("create_agent", json!({"name": "Codex 2 Agent", "role": "qa", "runs_on": ids["Codex 2"]})).await;
+    assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Codex 2 Agent")).unwrap().adapter.as_deref(), Some(ids["Codex 2"].as_str()));
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Cursor"})).await.unwrap_err();
-    assert!(e.contains("no coding CLI called \"Cursor\"") && e.contains("Claude Code, Codex, Gemini, Crush"), "{e}");
+    assert!(e.contains("no coding CLI called \"Cursor\"") && e.contains("Claude Code, Codex, Codex 2, Crush"), "{e}");
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Crush"})).await.unwrap_err();
     assert!(e.contains("Crush runs with its own permissions"), "{e}");
-    let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Gemini", "effort": "high"})).await.unwrap_err();
-    assert!(e.contains("Gemini takes no effort level"), "{e}");
+    // Codex's own effort levels, not Claude Code's
+    let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "effort": "max"})).await.unwrap_err();
+    assert!(e.contains("effort is minimal, low, medium, high, xhigh, not max"), "{e}");
     t.no_tool_rules("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "permission_mode": "acceptEdits"})).await;
 }
 
 #[tokio::test]
-async fn the_chat_cannot_unlock_codex_or_gemini_either() {
+async fn the_chat_cannot_unlock_codex_either() {
     let t = setup();
-    let ids = add_clis(&t, &[("Codex", "codex"), ("Gemini", "gemini")]);
-    for (cli, mode) in [("Codex", "danger-full-access"), ("Gemini", "yolo"), ("Codex", "workspace-write"), ("Gemini", "auto_edit")] {
+    let ids = add_clis(&t, &[("Codex", "codex"), ("Codex 2", "codex")]);
+    for (cli, mode) in [("Codex", "danger-full-access"), ("Codex 2", "danger-full-access"), ("Codex", "workspace-write"), ("Codex 2", "workspace-write")] {
         t.no_tool_rules("create_agent", json!({"name": "Root Agent", "role": "backend", "runs_on": cli, "permission_mode": mode})).await;
     }
     t.ok("create_agent", json!({"name": "Codex Agent", "role": "backend", "runs_on": "Codex"})).await;
     t.no_tool_rules("update_agent", json!({"agent": "Codex Agent", "permission_mode": "danger-full-access"})).await;
-    t.no_tool_rules("update_agent", json!({"agent": "Codex Agent", "runs_on": "Gemini", "permission_mode": "yolo"})).await;
+    t.no_tool_rules("update_agent", json!({"agent": "Codex Agent", "runs_on": "Codex 2", "permission_mode": "danger-full-access"})).await;
     assert_eq!(team::agent(&t.st.db, &resolve_agent(&t, "Codex Agent")).unwrap().adapter.as_deref(), Some(ids["Codex"].as_str()));
     assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Root Agent"));
 }
