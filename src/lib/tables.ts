@@ -20,6 +20,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   get_task: CARDS,
   get_builds_on: CARDS,
   list_archived_tasks: CARDS,
+  // HT-112: a batch's cards, their columns, their merge into the feature branch and its QA card; every batch write sends "tasks"
+  list_batches: ["tasks", "batches", "workflow_states"],
   task_activity: ["tasks", "comments", "actors", "runs"],
   list_comments: ["comments", "actors"],
   list_teams: ["teams"],

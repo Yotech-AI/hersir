@@ -13,10 +13,11 @@
 // Open the board (Own page).
 // HT-41 (Figma frame 21): the project select is one box, 28 high, a 1px line, radius 8: the dot, the name and a chevron;
 // the counts in text-3; "Open the board ↗" in accent at the row's end.
+// HT-112: a batch's cards sit together in a lane under its name and state, as on the Tasks page's board (lib/batches.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, CircleAlert, Columns3, X } from "lucide-react";
-import { getTeam, listTasks, listTeams, moveTask } from "../../api";
-import type { Project, Task } from "../../types";
+import { getTeam, listBatches, listTasks, listTeams, moveTask } from "../../api";
+import type { Batch, Project, Task } from "../../types";
 import { go } from "../../router";
 import { useData } from "../../lib/useData";
 import { useLiveRuns } from "../../lib/useLiveRuns";
@@ -26,6 +27,7 @@ import { stepTab } from "../../lib/editor";
 import { allChatCards, BOARD_TAB, chatNow, closeSideTabs, openBoardOn, openCardTab, showSideTab, tabKey } from "../../lib/chatSide";
 import { Board } from "../Board";
 import { useChatBoardProject } from "./useChatProject";
+import { boardBatches } from "../../lib/batches";
 
 const KEY = tabKey({ kind: "board", id: BOARD_TAB });
 
@@ -92,6 +94,8 @@ export function ChatBoardBody() {
   tasksRef.current = tasks;
   const [failed, setFailed] = useState<string>();
   const marked = useMemo(() => new Set(allChatCards(cards)), [cards]);
+  const { data: batchList } = useData(() => listBatches(null).catch((): Batch[] => []), []);
+  const batches = useMemo(() => boardBatches(batchList, tasks), [batchList, tasks]);
 
   const states = useMemo(() => (team ? [...team.states].sort((a, c) => (a.sortKey < c.sortKey ? -1 : 1)) : []), [team]);
   const several = (teams?.length ?? 0) > 1;
@@ -149,7 +153,8 @@ export function ChatBoardBody() {
         {marked.size > 0 && <span className="legend t-small"><span className="mark" aria-hidden />In this chat</span>}
         <a className="link t-small open-board" href="#/board" onClick={(e) => { e.preventDefault(); boardOwnPage(project); }}>Open the board<ArrowUpRight className="icon" aria-hidden /></a>
       </div>
-      {ready && states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={onOpen} working={working} members={members} compact marked={marked} />}
+      {ready && states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={onOpen} working={working} members={members} compact marked={marked}
+        batches={batches} />}
       {ready && states.length === 0 && <div className="chat-board-empty t-body faint">This board has no columns yet.</div>}
       {failed && (
         <div className="ed-bar file failed chat-board-failed" role="alert">
