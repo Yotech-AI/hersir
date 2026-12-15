@@ -331,7 +331,7 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
         v
     }).collect();
     let needed_by: Vec<Value> = links.needed_by.iter().map(|l| json!({"task": l.identifier, "title": l.title, "column": l.column})).collect();
-    Ok(json!({
+    let mut out = json!({
         "id": t.id, "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name, "priority": t.priority,
         "assignee": t.assignee_name, "labels": t.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(), "hold": t.hold,
         "hold_reason": t.hold_reason, "testing": t.testing, "description_md": t.description_md, "acceptance_md": t.acceptance_md, "branch": t.branch,
@@ -345,7 +345,18 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
         "archived": t.archived_at.is_some(), "archived_on": t.archived_at.map(ymd), "archived_by": t.archived_by,
         "builds_on": builds_on, "needed_by": needed_by,
         "agent_time": agent_time(time.as_ref(), now),
-    }))
+    });
+    // HT-111: only for a card in a batch: the batch, what the card is to it (card, or qa: its QA card), and for a card whether
+    // Hersir merged it into the batch's feature branch
+    if let Some((b, role)) = gizai_core::batches::of_task(cx.db(), &t.id).map_err(err)? {
+        let mut v = json!({"name": b.name, "branch": b.branch, "role": role, "cards": b.identifiers(), "qa_task": b.qa_task,
+                           "merged_into_main": b.merged_at.is_some()});
+        if let Some(c) = b.cards.iter().find(|c| c.id == t.id) {
+            v["merged_into_branch"] = json!(c.merged);
+        }
+        out["batch"] = v;
+    }
+    Ok(out)
 }
 
 fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value {
