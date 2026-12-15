@@ -383,7 +383,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
               : page.page === "team" ? <TeamPage />
               : page.page === "clients" ? <ClientsPage />
               : page.page === "client" && page.id ? <ClientPage key={page.id} id={page.id} />
-              : page.page === "memory" ? <MemoryPage key={page.scope ?? "all"} route={page} youId={you} />
+              : page.page === "memory" ? <MemoryPage route={page} youId={you} />
               // the editor and the terminal work on the host itself (3.12, C7)
               : page.page === "editor" ? (ws.remote && shown ? <HostOnly title="Editor" text={editorElsewhere(shown.name)} /> : <EditorPage id={page.id} youId={you} />)
               : page.page === "terminal" ? (ws.remote && shown ? <HostOnly title="Terminal" text={terminalElsewhere(shown.name)} /> : <TerminalPage id={page.id} youId={you} />)
