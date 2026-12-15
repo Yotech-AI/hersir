@@ -48,7 +48,7 @@ and `gizai` still starts it.
 
 ## The team
 
-A new install starts with five agents, and each project gets a Coordinator of its own. Each runs on the CLI you pick,
+A new install starts with five agents. Each project also gets a Coordinator of its own. Each runs on the CLI you pick,
 with its own model and instructions, and your CLI's own settings:
 
 - **Chief:** you chat with it (its chat runs on Claude Code). It keeps you up to date, sets up clients, projects and
