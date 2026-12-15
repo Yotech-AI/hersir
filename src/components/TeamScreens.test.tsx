@@ -239,6 +239,92 @@ describe("the organisation chart", () => {
   });
 });
 
+// HT-54 QA: the projects' Coordinators as one node right under the Chief, with how many and how many work now.
+describe("the organisation chart's Coordinators node", () => {
+  const chart = (coordinators?: { count: number; working: number }) => renderToStaticMarkup(<DndContext>
+    <OrgChart members={members} teamId="team" working={() => false} coordinators={coordinators && { ...coordinators, onShow: () => {} }} />
+  </DndContext>);
+  /** The node's HTML: the one button with class org-coordinators (it holds no other button). */
+  const node = (html: string) => {
+    const at = html.indexOf('class="org-node org-coordinators');
+    expect(at, "the Coordinators node").toBeGreaterThanOrEqual(0);
+    const start = html.lastIndexOf("<", at);
+    return html.slice(start, html.indexOf("</button>", at) + "</button>".length);
+  };
+  const stems = (html: string) => html.split('<div class="org-stem"></div>').length - 1;
+
+  it("is one node right under the Chief, before the branches, with the chart's lines down to it and on from it", () => {
+    const html = chart({ count: 30, working: 0 });
+    expect(html.split("org-coordinators").length - 1).toBe(1);
+    const at = html.indexOf("org-coordinators");
+    expect(html.indexOf('data-agent="Team Lead"')).toBeLessThan(at);
+    expect(html.indexOf('class="org-top"')).toBeLessThan(at);
+    expect(at).toBeLessThan(html.indexOf('class="org-depts"'));
+    // the Chief's line down to it, and one on from it to the branches
+    expect(stems(html)).toBe(2);
+    const top = html.indexOf('<div class="org-top">');
+    expect(html.slice(top).replace(/<div class="org-top">[\s\S]*?<\/a><\/div>/, "")).toMatch(
+      /^<div class="org-stem"><\/div><button[^>]*org-coordinators[\s\S]*?<\/button><div class="org-stem"><\/div><div class="org-depts">/);
+  });
+
+  it("looks like an agent's node: icon, 'Coordinators', and under it how many, one per project", () => {
+    const n = node(chart({ count: 30, working: 0 }));
+    expect(n).toContain('<span class="org-icon"><svg');
+    expect(n).toContain('<span class="org-text"><b>Coordinators</b><span><i class="org-dot"></i>30 · one per project</span></span>');
+    expect(n).toContain('title="Show the Coordinators"');
+    // nobody works: no Working badge, no teal ring
+    expect(n).not.toContain("Working");
+    expect(n).not.toContain("working");
+    expect(n).toMatch(/class="org-node org-coordinators"/);
+  });
+
+  it("shows Working and how many work while some do, as an agent's node does", () => {
+    const n = node(chart({ count: 30, working: 2 }));
+    expect(n).toMatch(/class="org-node org-coordinators live"/);
+    expect(n).toContain('<span class="badge live org-badge"><span class="pulse"></span>Working</span>');
+    expect(n).toContain('<i class="org-dot live"></i>30 · 2 working');
+    expect(n).not.toContain("one per project");
+    // the same badge an agent's node shows while it works
+    const agentHtml = renderToStaticMarkup(<DndContext><OrgChart members={members} teamId="team" working={(id) => id === "be2"} /></DndContext>);
+    expect(agentHtml).toContain('<span class="badge live org-badge"><span class="pulse"></span>Working</span>');
+  });
+
+  it("is a button that shows the Coordinators, not an agent card that drags onto a column", () => {
+    const n = node(chart({ count: 3, working: 1 }));
+    expect(n.startsWith('<button type="button" class="org-node org-coordinators')).toBe(true);
+    expect(n).not.toContain("data-agent");
+    expect(n).not.toContain("href=");
+    expect(n).not.toContain("drag onto a column");
+    expect(n).not.toContain("disabled");
+    expect(n).not.toContain('tabindex="-1"');
+  });
+
+  it("isn't there for a team without Coordinators: one line from the Chief to the branches", () => {
+    for (const html of [chart(), chart({ count: 0, working: 0 })]) {
+      expect(html).not.toContain("org-coordinators");
+      expect(html).not.toContain("Coordinators");
+      expect(stems(html)).toBe(1);
+      expect(html).toMatch(/<div class="org-stem"><\/div><div class="org-depts">/);
+    }
+  });
+
+  it("leaves the rest of the chart as it was", () => {
+    const html = chart({ count: 30, working: 2 });
+    expect([...html.matchAll(/data-branch="([^"]+)"/g)].map((m) => m[1])).toEqual(["Design", "Development", "Quality", "Operations"]);
+    expect(html).toContain('data-agent="Backend Agent 2"');
+    expect(html).toContain('data-agent="Team Lead"');
+    expect(html).toContain("Add branch");
+    expect(html).not.toContain('data-agent="Jeffrey"');
+    // nobody else works: the only Working badge is the Coordinators'
+    expect(html.split(">Working<").length - 1).toBe(1);
+    // the empty Chief spot stays at the top when there is no Chief
+    const empty = renderToStaticMarkup(<DndContext><OrgChart members={[]} teamId="team" working={() => false}
+      coordinators={{ count: 2, working: 0, onShow: () => {} }} /></DndContext>);
+    expect(empty.indexOf('aria-label="Add the Chief"')).toBeLessThan(empty.indexOf("org-coordinators"));
+    expect(empty).toContain("2 · one per project");
+  });
+});
+
 describe("the agent form", () => {
   it("has no Wake-up or heartbeat for a worker agent: the columns decide", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Frontend Agent", role: "frontend" }} onClose={() => {}} />);
