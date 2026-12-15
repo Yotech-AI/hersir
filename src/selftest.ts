@@ -1264,7 +1264,8 @@ async function viaSideFoot(item: string) {
  * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391, HT-41: the sidebar's foot
  * lists Usage, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
  * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
- * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * Codex, and Gemini, which can't be read), no period switch and no table cut off. HT-98: a Claude Code account shows its weekly
+ * and Fable limits only, also with the session reading prep_usage kept, and no block lists agents or chats. Then Total: the
  * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
  * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
@@ -1307,8 +1308,10 @@ export async function usageProbe() {
     blocks: blocks.map((b) => b.getAttribute("aria-label")),
     claude: limitRows("Claude Code"), claude2: limitRows("Claude Code 2"), codex: limitRows("Codex"),
     gemini: textOf(blockOf("Gemini")), gemini_tables: blockOf("Gemini")?.querySelectorAll("table").length,
-    agents: blocks.map((b) => textsOf(".limits-agent", b)),
-    chats: textsOf(".limits-note", blockOf("Claude Code 2") ?? document),
+    // HT-98: no list of agents and no line about chats under a block, only its table and the note
+    agents: blocks.map((b) => b.querySelectorAll(".limits-agents, .limits-agent").length),
+    leftovers: blocks.filter((b) => /Agents on it|No agent runs on|chat runs here|picked it under Runs on|Session limit/.test(textOf(b)))
+      .map((b) => b.getAttribute("aria-label")),
     states: blocks.map((b) => [...b.querySelectorAll("tbody tr")].map((tr) => tr.className)),
     clipped: blocks.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.getAttribute("aria-label")),
     foot: textOf(q(".usage-foot")),
@@ -1316,16 +1319,16 @@ export async function usageProbe() {
   const asOf = (r: string[] | undefined) => !!r && r[3]?.startsWith("as of ") === true;
   const subscriptionOk = subscription.tab === "Subscription" && subscription.chips === 0 && subscription.days === ""
     && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "Gemini"])
-    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Session limit", "42%"], ["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
-    && asOf(subscription.claude[0]) && asOf(subscription.claude[1]) && subscription.claude[0]?.[2] !== "" && subscription.claude[2]?.[3] === ""
-    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Session limit", "Limit reached", "3pm (Europe/Amsterdam)"], ["Weekly limit", "35%", subscription.claude2[1]?.[2]], ["Fable limit", "Not reported yet", ""]])
-    && asOf(subscription.claude2[0]) && asOf(subscription.claude2[1])
+    // HT-98: prep_usage keeps a session reading on both Claude Code accounts (42%, and a limit hit on Claude Code 2): it doesn't show
+    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
+    && asOf(subscription.claude[0]) && subscription.claude[0]?.[2] !== "" && subscription.claude[1]?.[3] === ""
+    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Weekly limit", "35%", subscription.claude2[0]?.[2]], ["Fable limit", "Not reported yet", ""]])
+    && asOf(subscription.claude2[0]) && subscription.claude2[0]?.[2] !== ""
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
     && subscription.gemini.includes("Hersir can't read Gemini's limits yet.") && subscription.gemini_tables === 0
-    // HT-44: each project has a Coordinator, on the default line (Claude Code)
-    && same(subscription.agents, [["Backend Agent (paused)", "KADE Coordinator", "GFW Coordinator"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
-    && subscription.chats.includes("The Chief's chat runs here.")
-    && same(subscription.states, [["limit-ok", "limit-near", "limit-unread"], ["limit-reached", "limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
+    && same(subscription.agents, [0, 0, 0, 0])
+    && subscription.leftovers.length === 0
+    && same(subscription.states, [["limit-near", "limit-unread"], ["limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
     && subscription.clipped.length === 0 && subscription.foot.includes("it never asks Anthropic or OpenAI");
 
   // Then the Total tab, with the period switch.

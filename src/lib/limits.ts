@@ -112,10 +112,3 @@ export function anyRead(c: CliLimits): boolean {
   return c.limits.some((l) => l.reading != null);
 }
 
-/** Which chats run on a CLI: "The Team Lead's chat runs here." (its Runs on), "2 chats picked it under Runs on." (their own), both;
- *  "" for none. */
-export function chatsLine(c: CliLimits): string {
-  const picked = c.chats > 0 ? `${c.chats === 1 ? "1 chat" : `${c.chats} chats`} picked it under Runs on.` : "";
-  if (c.leadChat) return picked ? `The Chief's chat runs here, and ${picked}` : "The Chief's chat runs here.";
-  return picked;
-}

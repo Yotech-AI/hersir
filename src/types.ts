@@ -766,15 +766,12 @@ export type ProjectTime = { since: number | null; until: number | null; firstRun
  *  `resetsAt`, `observedAt`: Unix ms; `resetsText`: the reset as the CLI wrote it, when it gave no time stamp. */
 export type LimitReading = { key: string; usedPercent?: number | null; status?: string | null; resetsAt?: number | null; resetsText?: string | null;
   windowMinutes?: number | null; observedAt: number; runId?: string | null };
-/** A limit of a coding CLI: Claude Code's session (five_hour), weekly (seven_day) and Fable (seven_day_overage_included) limits, or a
- *  Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
+/** A limit of a coding CLI: Claude Code's weekly (seven_day) and Fable (seven_day_overage_included) limits (its session limit,
+ *  five_hour, is kept but not shown, HT-98), or a Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
 export type SubscriptionLimit = { key: string; name: string; windowMinutes?: number | null; reading?: LimitReading | null };
-export type LimitAgent = { agentId: string; name: string; roleKey: string; status: string; isLead: boolean };
 /** One coding CLI's block (Settings → Coding CLIs): `readable` for Claude Code and Codex; `accountDir` holds the account (Claude
- *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs); `leadChat`: the Team Lead's chat runs on it; `chats`: chats
- *  whose own Runs on it is. */
-export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[];
-  agents: LimitAgent[]; leadChat: boolean; chats: number };
+ *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs). */
+export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[] };
 
 // ---- chat with the Team Lead ----
 export type ChatThread = { id: string; agentId: string; title: string; sessionId?: string | null; createdAt: number; updatedAt: number;

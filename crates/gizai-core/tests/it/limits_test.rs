@@ -103,6 +103,11 @@ fn names(b: &CliLimits) -> Vec<&str> {
     b.limits.iter().map(|l| l.name.as_str()).collect()
 }
 
+/// HT-98: the reading a CLI entry keeps of one limit, shown or not (Claude Code's session limit is kept, not shown).
+fn kept_of(db: &Db, cli_id: &str, key: &str) -> Option<Reading> {
+    limits::kept(db, cli_id).unwrap().into_iter().find(|r| r.key == key)
+}
+
 // Reading Claude Code's stream
 
 #[test]
@@ -280,19 +285,21 @@ fn two_claude_code_accounts_and_a_codex_account_keep_their_own_limits() {
     assert_eq!(order, vec![("Claude Code", "claude_code", true), ("Claude Code 2", "claude_code", true), ("Codex", "codex", true),
                            ("Gemini", "gemini", false), ("Aider", "other", false)], "a block per entry, in Settings' order");
 
+    // HT-98: a Claude Code account shows its weekly and Fable limits; the session reading it kept doesn't show
     let cc = w.block(clis::CLAUDE_CODE);
-    assert_eq!(names(&cc), ["Session limit", "Weekly limit", "Fable limit"]);
-    assert_eq!(numbers(&cc), vec![(limits::FIVE_HOUR.into(), Some(42.0), Some(1_791_565_200)), (limits::SEVEN_DAY.into(), Some(18.0), Some(1_791_882_000)),
-                                  (limits::FABLE.into(), Some(5.0), Some(1_791_968_400))]);
+    assert_eq!(names(&cc), ["Weekly limit", "Fable limit"]);
+    assert_eq!(numbers(&cc), vec![(limits::SEVEN_DAY.into(), Some(18.0), Some(1_791_882_000)), (limits::FABLE.into(), Some(5.0), Some(1_791_968_400))]);
+    assert_eq!(kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR).and_then(|r| r.used_percent), Some(42.0), "kept, not shown");
     assert!(cc.limits.iter().all(|l| l.reading.as_ref().is_some_and(|r| r.run_id.as_deref() == Some(r1.as_str()) && r.observed_at == NOW)),
             "each number keeps its run and when it was read");
     // shown as your system writes it: ~\.claude on Windows
     assert_eq!(cc.account_dir.as_deref(), Some(format!("~{}.claude", std::path::MAIN_SEPARATOR).as_str()));
 
     let cc2 = w.block(&w.cc2);
-    assert_eq!(names(&cc2), ["Session limit", "Weekly limit", "Fable limit"], "the three limits always show");
-    assert_eq!(numbers(&cc2), vec![(limits::FIVE_HOUR.into(), Some(91.0), Some(1_791_561_600)), (limits::SEVEN_DAY.into(), Some(35.0), Some(1_792_054_800))]);
-    assert_eq!(cc2.limits[2].reading, None, "this account reported no Fable window: none is made up");
+    assert_eq!(names(&cc2), ["Weekly limit", "Fable limit"], "the two limits always show");
+    assert_eq!(numbers(&cc2), vec![(limits::SEVEN_DAY.into(), Some(35.0), Some(1_792_054_800))]);
+    assert_eq!(cc2.limits[1].reading, None, "this account reported no Fable window: none is made up");
+    assert_eq!(kept_of(&w.db, &w.cc2, limits::FIVE_HOUR).and_then(|r| r.used_percent), Some(91.0), "kept, not shown");
     assert_eq!(cc2.account_dir.as_deref(), Some(format!("~{}.claude-2", std::path::MAIN_SEPARATOR).as_str()));
 
     let codex = w.block(&w.codex);
@@ -317,12 +324,15 @@ fn a_reading_from_a_chat_turn_counts_for_the_cli_that_turn_ran_on_only() {
     let th = chat::create_thread(&w.db, &w.s.you_id, &w.lead, "Hi").unwrap();
     let on_cc = runs::create_chat_on(&w.db, &w.lead, &th, Some(clis::CLAUDE_CODE), &ids::new_id(), "/tmp/lead", "/tmp/r.jsonl").unwrap();
     limits::record_for_run(&w.db, &on_cc, &stream(CLAUDE_1, NOW)).unwrap();
-    assert_eq!(numbers(&w.block(clis::CLAUDE_CODE)).len(), 3, "the turn ran on Claude Code, though the Team Lead is on Claude Code 2");
+    assert_eq!(limits::kept(&w.db, clis::CLAUDE_CODE).unwrap().len(), 3, "the turn ran on Claude Code, though the Team Lead is on Claude Code 2");
+    assert_eq!(numbers(&w.block(clis::CLAUDE_CODE)).len(), 2, "HT-98: its weekly and Fable numbers show, the session one doesn't");
     assert_eq!(numbers(&w.block(&w.cc2)), vec![]);
     let turn = runs::create_chat(&w.db, &w.lead, &th, &ids::new_id(), "/tmp/lead", "/tmp/r2.jsonl").unwrap();
     limits::record_for_run(&w.db, &turn, &stream(CLAUDE_2, NOW + 1)).unwrap();
-    assert_eq!(numbers(&w.block(&w.cc2)).len(), 2);
-    assert_eq!(numbers(&w.block(clis::CLAUDE_CODE))[0].1, Some(42.0), "Claude Code's numbers are untouched");
+    assert_eq!(limits::kept(&w.db, &w.cc2).unwrap().len(), 2);
+    assert_eq!(numbers(&w.block(&w.cc2)).len(), 1);
+    assert_eq!(numbers(&w.block(clis::CLAUDE_CODE))[0].1, Some(18.0), "Claude Code's numbers are untouched");
+    assert_eq!(kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR).and_then(|r| r.used_percent), Some(42.0));
     // A run Gizai doesn't know: nothing is kept anywhere.
     assert!(limits::record_for_run(&w.db, "no-such-run", &stream(CLAUDE_1, NOW + 2)).is_err());
     assert!(!limits::record_for_run(&w.db, "no-such-run", &[]).unwrap(), "no readings: nothing to look up");
@@ -336,14 +346,16 @@ fn an_older_reading_never_replaces_a_newer_one_and_the_same_one_again_changes_no
     assert!(limits::record_for_run(&w.db, &r2, &stream(CLAUDE_1, NOW)).unwrap());
     let older = limits::claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.1,"resetsAt":1791565200}}}}"#, NOW - H);
     assert!(!limits::record_for_run(&w.db, &r1, &older).unwrap(), "a run that ended later reported an older number");
-    assert_eq!(numbers(&w.block(clis::CLAUDE_CODE))[0].1, Some(42.0));
+    // HT-98: the session window is still kept (newest wins), though Claude Code's block doesn't show it
+    assert_eq!(kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR).and_then(|r| r.used_percent), Some(42.0));
     assert!(!limits::record_for_run(&w.db, &r2, &stream(CLAUDE_1, NOW)).unwrap(), "the same reading again");
     let newer = limits::claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1791565200}}}}"#, NOW + H);
     assert!(limits::record_for_run(&w.db, &r1, &newer).unwrap());
+    let session = kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR).unwrap();
+    assert_eq!((session.used_percent, session.observed_at), (Some(50.0), NOW + H));
     let cc = w.block(clis::CLAUDE_CODE);
-    assert_eq!(numbers(&cc)[0].1, Some(50.0));
-    assert_eq!(cc.limits[0].reading.as_ref().unwrap().observed_at, NOW + H);
-    assert_eq!(numbers(&cc)[1].1, Some(18.0), "the weekly number it didn't report stays as it was");
+    assert_eq!(names(&cc), ["Weekly limit", "Fable limit"]);
+    assert_eq!(numbers(&cc)[0].1, Some(18.0), "the weekly number it didn't report stays as it was");
 }
 
 #[test]
@@ -353,17 +365,19 @@ fn a_limit_hit_keeps_the_windows_reset_and_isnt_counted_twice_for_one_run() {
     limits::record_for_run(&w.db, &r1, &stream(CLAUDE_2, NOW)).unwrap();
     let r2 = w.run(&w.frontend, "s2");
     assert!(limits::record_for_run(&w.db, &r2, &[limits::hit("session limit", Some("4pm"), None, NOW + 60_000)]).unwrap());
-    let session = w.block(&w.cc2).limits[0].reading.clone().unwrap();
+    // HT-98: a session limit hit is still kept, but Claude Code's block doesn't show it
+    let session = kept_of(&w.db, &w.cc2, limits::FIVE_HOUR).unwrap();
     assert_eq!((session.used_percent, session.status.as_deref(), session.resets_text.as_deref()), (None, Some("rejected"), Some("4pm")));
     assert_eq!(session.resets_at, Some(1_791_561_600_000), "the window's reset as the stream last said it");
-    assert_eq!(w.block(clis::CLAUDE_CODE).limits[0].reading, None, "the other account didn't hit anything");
+    assert_eq!(names(&w.block(&w.cc2)), ["Weekly limit", "Fable limit"]);
+    assert_eq!(kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR), None, "the other account didn't hit anything");
 
     // A run whose stream said the limit was reached, then said so in words too: the stream's reading stays.
     let r3 = w.run(&w.frontend, "s3");
     let rejected = limits::claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day","utilization":1.0,"resetsAt":1792054800,"unifiedWindows":{"seven_day":{"utilization":1.0,"resetsAt":1792054800}}}}"#, NOW + 2 * 60_000);
     assert!(limits::record_for_run(&w.db, &r3, &rejected).unwrap());
     assert!(!limits::record_for_run(&w.db, &r3, &[limits::hit("weekly limit", Some("Oct 15, 9am"), None, NOW + 3 * 60_000)]).unwrap());
-    let weekly = w.block(&w.cc2).limits[1].reading.clone().unwrap();
+    let weekly = w.block(&w.cc2).limits[0].reading.clone().unwrap();
     assert_eq!((weekly.used_percent, weekly.status.as_deref()), (Some(100.0), Some("rejected")));
 
     // A reset that has come since isn't carried over to a new hit.
@@ -371,7 +385,7 @@ fn a_limit_hit_keeps_the_windows_reset_and_isnt_counted_twice_for_one_run() {
     let past = limits::claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.7,"resetsAt":1791550800}}}}"#, NOW - 3 * H);
     limits::record_for_run(&w.db, &r4, &past).unwrap();
     limits::record_for_run(&w.db, &r4, &[limits::hit("session limit", None, None, NOW)]).unwrap();
-    assert_eq!(w.block(clis::CLAUDE_CODE).limits[0].reading.as_ref().unwrap().resets_at, None);
+    assert_eq!(kept_of(&w.db, clis::CLAUDE_CODE, limits::FIVE_HOUR).unwrap().resets_at, None);
 }
 
 #[test]
@@ -392,7 +406,7 @@ fn other_limits_a_cli_reported_follow_its_own_and_a_kind_change_hides_the_other_
     limits::record_for_run(&w.db, &r, &opus).unwrap();
     limits::record_for_run(&w.db, &r, &[limits::hit("usage limit", None, None, NOW)]).unwrap();
     limits::record(&w.db, clis::CLAUDE_CODE, &[Reading { key: limits::PRIMARY.into(), used_percent: Some(5.0), observed_at: NOW, ..Default::default() }]).unwrap();
-    assert_eq!(names(&w.block(clis::CLAUDE_CODE)), ["Session limit", "Weekly limit", "Fable limit", "Opus limit", "Usage limit"],
+    assert_eq!(names(&w.block(clis::CLAUDE_CODE)), ["Weekly limit", "Fable limit", "Opus limit", "Usage limit"],
                "a Codex window kept for a Claude Code entry doesn't show there");
 }
 
@@ -413,23 +427,56 @@ fn a_codex_block_without_readings_names_its_usual_windows_and_a_read_window_its_
 }
 
 #[test]
-fn each_block_lists_the_agents_on_it_the_team_lead_first_and_which_chats_run_there() {
+fn a_block_has_its_limits_only_no_agents_on_it_and_no_chats_that_run_there() {
+    // HT-98: the Subscription tab no longer lists the agents on an account or the chats that run there, so a block
+    // doesn't carry them either: what the UI gets (src/types.ts CliLimits) is the CLI, its folder and its limits
     let w = world();
     team::set_agent_status(&w.db, &w.s.you_id, &w.frontend, "paused").unwrap();
     let mine = chat::create_thread(&w.db, &w.s.you_id, &w.lead, "Hi").unwrap();
     chat::set_cli(&w.db, &w.s.you_id, &mine, Some(clis::CLAUDE_CODE)).unwrap();
     chat::create_thread(&w.db, &w.s.you_id, &w.lead, "Follows the Team Lead").unwrap();
-    let agents = |b: &CliLimits| b.agents.iter().map(|a| (a.name.clone(), a.status.clone(), a.is_lead)).collect::<Vec<_>>();
+    for b in w.blocks() {
+        let v = serde_json::to_value(&b).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort();
+        assert_eq!(keys, ["accountDir", "cliId", "kind", "limits", "name", "readable"], "{}", b.name);
+    }
+}
+
+#[test]
+fn a_claude_code_account_shows_weekly_and_fable_only_also_with_an_old_session_reading_kept_and_codex_its_two_windows() {
+    // HT-98: the session (five_hour) reading Claude Code last reported weeks ago, and a session limit a run hit then, are
+    // kept as they were, but its block lists only the weekly and Fable limits; Codex's two windows don't change.
+    let w = world();
+    const D: i64 = 24 * H;
+    let weeks_ago = NOW - 21 * D;
+    let old = w.run(&w.backend, "s-old");
+    let session = limits::claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","utilization":0.42,"resetsAt":1789686000,"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":1789686000}}}}"#, weeks_ago);
+    assert!(limits::record_for_run(&w.db, &old, &session).unwrap());
+    let hit = w.run(&w.frontend, "s-hit");
+    assert!(limits::record_for_run(&w.db, &hit, &[limits::hit("session limit", Some("11:10pm"), None, weeks_ago)]).unwrap());
+
+    for id in [clis::CLAUDE_CODE, w.cc2.as_str()] {
+        let b = w.block(id);
+        assert_eq!(names(&b), ["Weekly limit", "Fable limit"], "{}", b.name);
+        assert!(b.limits.iter().all(|l| l.key != limits::FIVE_HOUR && l.reading.is_none()), "{}: no session row, and nothing else read: {:?}", b.name, b.limits);
+        assert!(kept_of(&w.db, id, limits::FIVE_HOUR).is_some_and(|r| r.observed_at == weeks_ago), "{}: the old reading is kept, nothing deleted", b.name);
+    }
+    // Once the weekly window is read, it shows; the session window still doesn't.
+    let now = w.run(&w.backend, "s-now");
+    limits::record_for_run(&w.db, &now, &stream(CLAUDE_1, NOW)).unwrap();
     let cc = w.block(clis::CLAUDE_CODE);
-    assert_eq!(agents(&cc), vec![("Backend Agent".into(), "active".into(), false)]);
-    assert_eq!((cc.lead_chat, cc.chats), (false, 1), "one chat picked Claude Code under Runs on");
-    let cc2 = w.block(&w.cc2);
-    assert_eq!(agents(&cc2), vec![("Team Lead".into(), "active".into(), true), ("Frontend Agent".into(), "paused".into(), false)]);
-    assert_eq!((cc2.lead_chat, cc2.chats), (true, 0));
+    assert_eq!(names(&cc), ["Weekly limit", "Fable limit"]);
+    assert_eq!(numbers(&cc), vec![(limits::SEVEN_DAY.into(), Some(18.0), Some(1_791_882_000)), (limits::FABLE.into(), Some(5.0), Some(1_791_968_400))]);
+
+    // Codex: its 5-hour and weekly windows, named by their length, read or not.
+    assert_eq!(names(&w.block(&w.codex)), ["5-hour limit", "Weekly limit"]);
+    let r = w.run(&w.codex_agent, THREAD);
+    w.codex_log("2026/10/09", THREAD, CODEX_LOG);
+    limits::record_for_run(&w.db, &r, &limits::codex_limits(w.codex_home.path(), THREAD)).unwrap();
     let codex = w.block(&w.codex);
-    assert_eq!(agents(&codex), vec![("Codex Agent".into(), "active".into(), false)]);
-    assert_eq!((codex.lead_chat, codex.chats), (false, 0));
-    assert!(w.block(&w.gemini).agents.is_empty());
+    assert_eq!(names(&codex), ["5-hour limit", "Weekly limit"]);
+    assert_eq!(numbers(&codex), vec![(limits::PRIMARY.into(), Some(23.5), Some(1_791_565_200)), (limits::SECONDARY.into(), Some(41.0), Some(1_791_882_000))]);
 }
 
 #[test]

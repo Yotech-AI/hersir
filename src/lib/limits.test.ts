@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { CliLimits, LimitReading, SubscriptionLimit } from "../types";
 import {
-  NEAR_PERCENT, anyRead, asOfLabel, cantRead, chatsLine, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel, windowLabel,
+  NEAR_PERCENT, anyRead, asOfLabel, cantRead, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel, windowLabel,
 } from "./limits";
 
 const at = (month: number, day: number, h: number, m = 0, year = 2026) => new Date(year, month, day, h, m).getTime();
@@ -12,7 +12,7 @@ const reading = (o: Partial<LimitReading>): LimitReading => ({ key: "five_hour",
 const limit = (r: Partial<LimitReading> | null, key = "five_hour"): SubscriptionLimit =>
   ({ key, name: "Session limit", windowMinutes: 300, reading: r ? reading({ key, ...r }) : null });
 const cli = (o: Partial<CliLimits>): CliLimits =>
-  ({ cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude", limits: [], agents: [], leadChat: false, chats: 0, ...o });
+  ({ cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude", limits: [], ...o });
 
 describe("where a limit stands", () => {
   it("is unread without a reading, and reset once its window has reset since the reading", () => {
@@ -120,13 +120,5 @@ describe("what a block says", () => {
     expect(anyRead(cli({ limits: [limit(null), limit(null, "seven_day")] }))).toBe(false);
     expect(anyRead(cli({ limits: [limit(null), limit({ usedPercent: 3 }, "seven_day")] }))).toBe(true);
     expect(anyRead(cli({ limits: [] }))).toBe(false);
-  });
-
-  it("says which chats run on a CLI: the Chief's, chats that picked it, both, or none", () => {
-    expect(chatsLine(cli({}))).toBe("");
-    expect(chatsLine(cli({ leadChat: true }))).toBe("The Chief's chat runs here.");
-    expect(chatsLine(cli({ chats: 1 }))).toBe("1 chat picked it under Runs on.");
-    expect(chatsLine(cli({ chats: 3 }))).toBe("3 chats picked it under Runs on.");
-    expect(chatsLine(cli({ leadChat: true, chats: 2 }))).toBe("The Chief's chat runs here, and 2 chats picked it under Runs on.");
   });
 });
