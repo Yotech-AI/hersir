@@ -198,6 +198,12 @@ fn card_refusal(c: &Connection, project_id: &str, task_id: &str) -> Result<Optio
     Ok(None)
 }
 
+/// Why the card `task_id` can't join a batch of the project `project_id` now, in a sentence (`card_refusal`); None when it can.
+/// Reads only: a pending add_to_batch's preview says it.
+pub fn refusal(db: &Db, project_id: &str, task_id: &str) -> Result<Option<String>> {
+    db.read(|c| card_refusal(c, project_id, task_id))
+}
+
 /// Checks a batch of the project `project_id` named `name` with the cards `cards` (their ids, in order), without changing
 /// anything: the name (1 to 80 characters, with a letter or digit), a project linked to GitHub with a local repository
 /// (Hersir merges each card's pull request into the feature branch there), 2 to 20 cards, each named once and each allowed
