@@ -521,3 +521,58 @@ async fn three_failed_turns_in_a_row_pause_the_heartbeat_and_changing_the_interv
     assert_eq!(t.chief().board_check_paused, None);
     assert_eq!(t.turns().len(), 4);
 }
+
+// ---- what the hand-over lists besides the criteria ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_the_chief_asked_you_about_that_still_waits_for_you_is_never_stuck() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "ready", "Export invoices"); // HT-1
+    t.hold(&card, "blocked", "The API key is missing");
+    let other = t.card(&t.ht, "ready", "Export contacts"); // HT-2
+    t.hold(&other, "blocked", "The API key is missing too");
+    t.coordinator_saw(&t.ht, 120 * MIN);
+    let stuck = |items: &[gizai_core::heartbeat::Stuck]| items.iter().filter_map(|i| i.task.clone()).collect::<Vec<_>>();
+    assert_eq!(stuck(&heartbeat::look(&t.st, ids::now_ms()).unwrap()), ["HT-1", "HT-2"]);
+    // the Chief asks you about HT-1: it waits for you in the main chat
+    tools::call(&t.st, &t.chief, "ask_you", json!({"title": "The API key", "kind": "question",
+        "body_md": "Where can the agents find the API key?", "tasks": ["HT-1"]})).await.unwrap();
+    assert_eq!(stuck(&heartbeat::look(&t.st, ids::now_ms()).unwrap()), ["HT-2"], "HT-1 is yours to answer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chiefs_next_chat_turn_hears_what_its_heartbeat_said_and_its_session_stays_the_main_chats() {
+    let t = setup().await;
+    // you talk with the Chief first: the main chat has its session
+    let (thread, done) = app_chat::send(&t.st, Some(t.main.clone()), "Good morning".into(), None).await.unwrap();
+    assert_eq!(thread, t.main);
+    let first = tokio::time::timeout(Duration::from_secs(30), done).await.expect("the Chief's turn finished").unwrap();
+    assert_eq!(first.status, "succeeded", "{first:?}");
+    let session = chat::get_thread(&t.st.db, &t.main).unwrap().session_id.expect("the main chat's session");
+
+    // a paused HT Coordinator hasn't taken its finding for 31 minutes: the heartbeat tells you in the main chat
+    let card = t.card(&t.ht, "ready", "Export invoices");
+    t.hold(&card, "blocked", "The API key is missing");
+    team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator(&t.ht).actor_id, "paused").unwrap();
+    let t0 = ids::now_ms();
+    assert!(board::tick_all(&t.st, t0).await.is_empty());
+    assert!(t.beat(t0).await.is_none());
+    assert!(board::tick_all(&t.st, t0 + 31 * MIN).await.is_empty());
+    let s = t.beat(t0 + 31 * MIN).await.expect("a turn of the heartbeat");
+    let said = t.posts()[0].body_md.clone().unwrap();
+    assert!(s.posted.is_some() && !said.is_empty(), "{s:?}");
+    // its turn left the main chat's session as it was
+    assert_eq!(chat::get_thread(&t.st.db, &t.main).unwrap().session_id.as_deref(), Some(session.as_str()));
+
+    // your next message resumes the main chat's session, and hears what the heartbeat said meanwhile
+    let (_, done) = app_chat::send(&t.st, Some(t.main.clone()), "Anything new?".into(), None).await.unwrap();
+    let next = tokio::time::timeout(Duration::from_secs(30), done).await.expect("the Chief's turn finished").unwrap();
+    assert_eq!(next.status, "succeeded", "{next:?}");
+    let call = t.calls().last().unwrap().clone();
+    let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
+    let resumed = argv.iter().position(|a| a == "--resume").map(|i| argv[i + 1].clone());
+    assert_eq!(resumed.as_deref(), Some(session.as_str()), "{argv:?}");
+    let prompt = call["prompt"].as_str().unwrap();
+    assert!(prompt.contains(&format!("[Hersir: since the user's last message here, your heartbeat said in this chat:\n- {said}]")), "{prompt}");
+    assert!(prompt.ends_with("Anything new?"), "{prompt}");
+}
