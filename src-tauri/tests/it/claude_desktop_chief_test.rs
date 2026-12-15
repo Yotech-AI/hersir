@@ -361,8 +361,8 @@ async fn create_update_move_comment_memory_write_and_archive_run_at_once_as_you_
         "SELECT author_actor_id FROM comments WHERE body_md='A comment from Claude Desktop'", [], |r| r.get(0))?)).unwrap();
     assert_eq!(author, you, "the comment is yours");
 
-    c.ok("memory_write", json!({"path": "Decisions/From Claude Desktop", "body_md": "Written from Claude Desktop."})).await;
-    let note = c.ok("memory_read", json!({"note": "Decisions/From Claude Desktop"})).await;
+    c.ok("memory_write", json!({"path": "Chief/From Claude Desktop", "body_md": "Written from Claude Desktop."})).await;
+    let note = c.ok("memory_read", json!({"note": "Chief/From Claude Desktop"})).await;
     assert_eq!(note["note"]["body_md"], "Written from Claude Desktop.", "{note}");
 
     let archived = c.ok("archive_tasks", json!({"tasks": ["KADE-2"]})).await;
