@@ -32,6 +32,7 @@ import { BoardShotSign } from "./screenshots/ShotSign";
 import { waitsLine, waitsTip } from "../lib/buildsOn";
 import { agentBadge, dotKind, isMustHave, pullRef, runWords, type CardRun } from "../lib/boardCard";
 import { takesAgents } from "../lib/columns";
+import { withBadge } from "../lib/runs";
 
 const CAP = 50;
 const RAIL_CATEGORIES = new Set(["backlog", "done", "cancelled"]);
@@ -86,7 +87,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
             onClick={(e) => { e.stopPropagation(); onPick(task.id, e.shiftKey); }} />
         )}
         <span className="id">{task.identifier}</span>
-        {task.hold && (task.withLead ? <span className="badge live" title="Its question is with the Chief">Chief</span>
+        {task.hold && (task.withLead ? <span className="badge live" title={withBadge(task.withCoordinator).title}>{withBadge(task.withCoordinator).text}</span>
           : <span className="badge needs">On hold</span>)}{task.priority > 0 && <PriorityIcon priority={task.priority} />}
         {onArchive && (
           // Its own pointer and key events stay here: pressing it neither starts a drag nor opens the card.
@@ -131,7 +132,7 @@ const CompactCard = memo(function CompactCard({ task, onOpen, marked, working }:
         {task.assigneeName && <Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />}
       </div>
       <div className="title">{task.title}</div>
-      {task.hold && (task.withLead ? <span className="badge live" title="Its question is with the Chief">Chief</span> : <span className="badge needs">On hold</span>)}
+      {task.hold && (task.withLead ? <span className="badge live" title={withBadge(task.withCoordinator).title}>{withBadge(task.withCoordinator).text}</span> : <span className="badge needs">On hold</span>)}
     </div>
   );
 });

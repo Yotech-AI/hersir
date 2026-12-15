@@ -104,6 +104,9 @@ export type Task = {
   runForMe?: string[];
   /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. It doesn't wait for you meanwhile. */
   withLead?: boolean;
+  /** HT-56: while its question is with its project's Coordinator (withLead), that Coordinator's name ("HT Coordinator"); null while
+   *  it is with the Chief (a project without a Coordinator). */
+  withCoordinator?: string | null;
   byHand: boolean;         // pinned to a person: agents leave it alone
   /** Screenshots before Review (GA-182, contract CP; the card's Properties). */
   screenshots: boolean | null;        // null: the project's switch       (SB1)
@@ -359,6 +362,8 @@ export type Run = {
 export type LeadAnswer = {
   state: "asking" | "answering" | "answered" | "escalated" | "dropped" | "skipped" | "limit" | string;
   leadId?: string | null;
+  /** HT-56: the name of the project's Coordinator that took the question ("HT Coordinator"); null when the Chief took it. */
+  coordinator?: string | null;
   /** The Team Lead's run on the question. */
   runId?: string | null;
   /** Escalated: why you decide. */
