@@ -54,9 +54,12 @@ const codexFound: Cli = { id: "", name: "Codex", kind: "codex", command: "/usr/b
 const list = [builtIn, claude2, before, broken];
 
 type Account = { id: string; kind: Cli["kind"]; name: string; command: string };
-type State = { list?: CliStatus[]; found?: Cli[]; err?: string | null; msg?: string | null; account?: Account | null; busy?: boolean };
-const ERR = 2, ACCOUNT = 4; // their places among CliSettings' useState calls
-const states = (s: State) => [s.list ?? list, s.found ?? [codexFound], s.err ?? null, s.msg ?? null, s.account ?? null, null, s.busy ?? false];
+type OtherForm = { id: string; name: string; command: string; env: string; args: string };
+type State = { list?: CliStatus[]; found?: Cli[]; err?: string | null; msg?: string | null; account?: Account | null; other?: OtherForm | null;
+  busy?: boolean };
+const ERR = 2, ACCOUNT = 4, OTHER = 5; // their places among CliSettings' useState calls
+const states = (s: State) => [s.list ?? list, s.found ?? [codexFound], s.err ?? null, s.msg ?? null, s.account ?? null, s.other ?? null,
+  s.busy ?? false];
 function render(s: State = {}) {
   queue.push(...states(s));
   try { return renderToStaticMarkup(<CliSettings />); } finally { queue.length = 0; }
@@ -229,5 +232,57 @@ describe("Add a Claude account (frame 06)", () => {
     tree({}).button("Connect")[0].onClick();
     await flush();
     expect(saved()[0].at(-1)).toEqual(codexFound);
+  });
+});
+
+// HT-99: a CLI an older Hersir saved as Gemini comes from list_clis as Other (crates/gizai-core/src/clis.rs, `as_read`), with
+// its id, name, program, environment line and shell kept, and the arguments that run it as plain text. Settings shows it
+// among the Other CLIs, with no group or word of its own, and saving it keeps it the command you type.
+describe("A CLI saved as Gemini (HT-99)", () => {
+  const AS_TEXT = "-p {prompt} --output-format text -m {model}";
+  const asOther: CliStatus = { id: "g1", name: "Gemini", kind: "other", command: "gemini", env: ["GOOGLE_CLOUD_PROJECT=p"], args: AS_TEXT,
+    shell: true, path: null, problem: null, version: null, chief: false, agents: ["Backend Agent"] };
+  const openCode: CliStatus = { id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run {prompt}", path: "/usr/bin/opencode",
+    problem: null, version: null, chief: false, agents: [] };
+  const withIt = [builtIn, asOther, openCode];
+  const form: OtherForm = { id: "g1", name: "Gemini", command: "gemini", env: "GOOGLE_CLOUD_PROJECT=p", args: AS_TEXT };
+
+  it("is listed among the Other CLIs with its program, its arguments and what runs on it", () => {
+    const html = render({ list: withIt, found: [] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "Other CLIs"]);
+    expect(text(row(group(html, "Other CLIs"), "Gemini"))).toBe(`Gemini GOOGLE_CLOUD_PROJECT=p gemini ${AS_TEXT} Backend Agent Edit Remove`);
+    expect(text(html)).not.toMatch(/Gemini (CLI|account)|no longer|removed|moved/i);
+  });
+
+  it("opens in the Other CLI form with its lines and arguments", () => {
+    const { button, got } = tree({ list: withIt, found: [] });
+    button("Edit")[0].onClick();
+    expect(got[OTHER]).toEqual([form]);
+    expect(text(render({ list: withIt, found: [], other: form }))).toContain("Cancel Save CLI");
+  });
+
+  it("is saved as an Other that is still the command you type, and the other entries as they were", async () => {
+    calls.length = 0;
+    answers.saveClis = () => withIt;
+    tree({ list: withIt, found: [], other: { ...form, name: " Gemini (old) " } }).button("Save CLI")[0].onClick();
+    await flush();
+    expect(saved()).toEqual([[
+      { id: "g1", name: "Gemini (old)", kind: "other", command: "gemini", env: ["GOOGLE_CLOUD_PROJECT=p"], args: AS_TEXT, shell: true },
+      { id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run {prompt}", shell: false },
+    ]]);
+  });
+
+  it("leaves an Other that is a program a program when it is saved, and adds a new one as a program", async () => {
+    calls.length = 0;
+    answers.saveClis = () => withIt;
+    tree({ list: withIt, found: [], other: { id: "o1", name: "OpenCode", command: "opencode", env: "", args: "run -m {model} {prompt}" } })
+      .button("Save CLI")[0].onClick();
+    tree({ list: withIt, found: [], other: { id: "", name: "Aider", command: "aider", env: "", args: "--message {prompt}" } })
+      .button("Add CLI")[0].onClick();
+    await flush();
+    const [edited, added] = saved();
+    expect(edited.find((c) => c.id === "o1")).toEqual({ id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run -m {model} {prompt}" });
+    expect(edited.find((c) => c.id === "g1")?.shell).toBe(true);
+    expect(added.at(-1)).toEqual({ id: "", name: "Aider", kind: "other", command: "aider", env: [], args: "--message {prompt}" });
   });
 });
