@@ -232,6 +232,8 @@ The Coordinator gets its agents going again (Continue or Run), and asks you what
 
 A merge that GitHub refuses puts the card on hold, with GitHub's words: a merge conflict, or blocked for another refusal, like a branch rule. The hold comes off when the pull request is merged after all.
 
+The pull request check puts a card in Review on hold for a merge conflict too, when its pull request conflicts with the main branch, and takes that hold off once GitHub says the pull request can merge again. The project's Coordinator sends a card held for a merge conflict back to QA without asking you: QA merges the main branch in, fixes the conflicts, runs the tests of the part they touch and pushes. It asks you only when a conflict needs a product choice. Until then the card waits for your review as before, with no notification that it is on hold.
+
 Settings → Runs has the board watch (HT-49):
 
 - **Coordinators watch their boards**, on by default: Hersir wakes a project's Coordinator when something happens on its board.
