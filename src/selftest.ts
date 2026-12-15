@@ -1376,6 +1376,52 @@ export async function chatArchiveProbe() {
     earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item };
 }
 
+/** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1). Phase a:
+ * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "1 waiting for you"
+ * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
+ * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
+ * and nothing is kept any more. */
+export async function waitingHideProbe(phase: "a" | "b") {
+  const question = "Postgres or SQLite for the portal?";
+  const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => textOf(b).includes(question)) ?? null;
+  const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")) });
+  const kept = () => { try { return localStorage.getItem("hersir.waiting.hidden"); } catch { return null; } };
+  const inView = (el: Element | null) => {
+    const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
+    return !!r && !!s && r.height > 0 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
+  };
+  const asked = () => [...document.querySelectorAll(".chat-msg.agent")].some((m) => textOf(m.querySelector(".msg-ask")).includes("Which database?"));
+  if (!(await waitFor(() => (q(".composer-box") && asked() && q(".waiting-pill .wf-count") ? true : null), 8000))) {
+    return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
+  }
+  if (phase === "a") {
+    const b = await waitFor(block, 5000);
+    const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
+    const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
+      before_dismiss: !!hide && !!hide.nextElementSibling && (hide.nextElementSibling.getAttribute("aria-label") ?? "").startsWith("Dismiss") };
+    const before = pill();
+    hide?.click();
+    const gone = !!(await waitFor(() => (!block() && pill().show === "Show 1 hidden" ? true : null), 4000));
+    await sleep(300);
+    const after = { ...pill(), block: !!block(), kept: kept() };
+    const keptOk = !!after.kept && after.kept.includes('"since"');
+    const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.before_dismiss
+      && before.count === "1 waiting for you" && before.show === "" && gone && after.count === "1 waiting for you" && !after.block && keptOk;
+    return { ok, phase, button, before, gone, after, kept_ok: keptOk };
+  }
+  // b: after a restart
+  const still = !!(await waitFor(() => (pill().show === "Show 1 hidden" ? true : null), 5000));
+  await sleep(500);
+  const before = { ...pill(), block: !!block(), kept: kept() };
+  q<HTMLButtonElement>(".waiting-pill .wf-show")?.click();
+  const back = await waitFor(block, 4000);
+  await sleep(1000); // the scroll is smooth
+  const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
+  const ok = still && before.count === "1 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "1 waiting for you" && after.kept === null;
+  return { ok, phase, still, before, after };
+}
+
 // ---------- GA-42: Settings → Appearance ----------
 type Box = { fs: number | null; h: number | null; w: number | null; family: string };
 const box = (el: Element | null | undefined): Box => {

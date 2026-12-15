@@ -225,6 +225,11 @@
 #     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
 #     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
 #     there gets its answer in the tab and nothing new in the main chat.
+# 28. Hide for later (HT-62), against prep_chats' Chief and its question "Which database?" under Waiting for you, in two
+#     starts on the same WebKit storage: (a) Hide for later in its block's head takes the block away from the end of the
+#     chat, the pill still says "1 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a
+#     restart the block is still hidden, with the same pill; Show 1 hidden brings it back in view, marked current, the
+#     button goes, and hersir.waiting.hidden is empty again.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -405,4 +410,9 @@ fresh
 # HT-60: then in both conversations a scroll up while a long answer streams (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM) holds
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=180 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-62: Hide for later, with the Chief of prep_chats and its question; b is a restart on the same WebKit storage
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-a scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-b scripts/smoke-cage.sh || fail=1
 exit $fail
