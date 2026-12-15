@@ -14,16 +14,12 @@ const h = vi.hoisted(() => ({ calls: [] as [string, unknown[]][], items: [] as u
   bar: null as null | { onAnswer: (t: string) => void }, section: null as null | { onAnswer: (item: string, text: string) => Promise<void> } }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
-  // the files added to the message, which a server render can't add: the thread's first list of nothing
-  const useState = ((init: unknown) => {
-    if (Array.isArray(init) && init.length === 0 && h.files.length) { const files = h.files; h.files = []; return R.useState(files); }
-    return R.useState(init);
-  }) as typeof R.useState;
-  // the composer's text, as the thread reaches it
+  // the composer's text, as the thread reaches it; its files are the composer's own (HT-85: from its draft, see `thread`)
   const useImperativeHandle = ((ref: { current: unknown } | null, make: () => object) => {
-    if (ref && "clear" in make()) ref.current = { text: () => h.typed, set: () => {}, clear: () => { h.cleared++; } };
+    const box = make();
+    if (ref && "clear" in box) ref.current = { ...box, text: () => h.typed, set: () => {}, clear: () => { h.cleared++; } };
   }) as typeof R.useImperativeHandle;
-  return { ...R, useState, useImperativeHandle, default: { ...R, useState, useImperativeHandle } };
+  return { ...R, useImperativeHandle, default: { ...R, useImperativeHandle } };
 });
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -57,6 +53,7 @@ vi.mock("./WaitingForYou", async (orig) => {
 });
 
 const { ChatThread } = await import("./ChatThread");
+const { resetDrafts, saveDraft } = await import("../../lib/drafts");
 
 const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false, allowedTools: [], chatEnabled: true } as Member;
 /** HT's Coordinator's question, as Waiting for you lists it (waiting()). */
@@ -65,11 +62,18 @@ const asks = (o: Partial<Waiting> = {}): Waiting => ({ id: "q1", kind: "question
 /** What the Chief asked in the main chat (waitingItems). */
 const chiefAsks = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
   taskIds: [], tasks: [], answers: ["CSV"], waiting: true, answer: null, closed: null, recommended: null, ...o });
-const thread = (item?: string, readOnly = false) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead} item={item} readOnly={readOnly} />).replace(/<!-- -->/g, "");
+// the files added to the message, which a server render can't add (HT-85: the composer holds them): the box's draft has them
+// when it is drawn
+function withFiles() {
+  if (h.files.length) saveDraft("c1", { text: "", files: h.files, pasted: [] });
+  h.files = [];
+}
+const thread = (item?: string, readOnly = false) => { withFiles(); return renderToStaticMarkup(<ChatThread threadId="c1" agent={lead} item={item} readOnly={readOnly} />).replace(/<!-- -->/g, ""); };
 const settled = () => new Promise((r) => setTimeout(r, 0));
 const BAR = 'aria-label="What you answer"';
 
 beforeEach(() => {
+  resetDrafts();
   Object.assign(h, { calls: [], items: [], waits: [asks()], set: [], files: [], cleared: 0, typed: "", enter: null, working: false, bar: null, section: null });
 });
 
