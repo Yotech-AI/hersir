@@ -206,11 +206,11 @@ describe("what floats is float, with a thin line-2 border and its shadow", () =>
     expect(read("src/components/Popover.tsx")).toMatch(/className=\{`pop\$\{/);
   });
 
-  it("the radii and the dark and light float and line-2 are the design's (#22242a / white; shadows in both themes)", () => {
+  it("the radii and the dark and light float and line-2 are the design's (#1c1e22 since HT-68 / white; shadows in both themes)", () => {
     expect([token("--radius-l"), token("--radius-xl")]).toEqual(["10px", "14px"]);
     const darkBlock = tokens.slice(tokens.indexOf(':root, [data-theme="dark"]'), tokens.indexOf('[data-theme="light"]'));
     const lightBlock = tokens.slice(tokens.indexOf('[data-theme="light"]'));
-    expect(/--float:\s*#22242a;/.test(darkBlock)).toBe(true);
+    expect(/--float:\s*#1c1e22;/.test(darkBlock)).toBe(true);
     expect(/--float:\s*#ffffff;/i.test(lightBlock)).toBe(true);
     for (const b of [darkBlock, lightBlock]) for (const n of ["--line-2", "--shadow-pop", "--shadow-drawer", "--scrim"]) expect([n, new RegExp(`${n}:`).test(b)]).toEqual([n, true]);
   });

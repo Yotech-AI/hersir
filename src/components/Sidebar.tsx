@@ -1,10 +1,11 @@
-// The sidebar (design system: Sidebar): quick actions, work areas, projects, the team's agents and their memory scroll;
+// The sidebar (design system: Sidebar): quick actions, work areas, projects and the team's agents scroll;
 // your name stays at the bottom (GA-391, YouMenu: its menu has Usage, Team, Users and Settings), with the update notice
 // above it when a newer release is out, and the restore's (GA-219) when one runs, is ready or has just been done. A Gizai
 // on other data than the usual folder says so there. Team, the Team page, is the first row under Agents (GA-391).
 // HT-52: under Team, Agents lists only the agents and Coordinators that work now or wait for you (lib/sidebar's agentRows),
 // and the one whose page is open; the Team page lists them all.
-// Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
+// Terminal (GA-136), Editor (GA-113), Agents and Docs fold with the caret at the end of their heading (GA-90). HT-67: Memory
+// has no section in the list any more; it is a row in the foot, below Usage.
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
 // HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
 // shows the toolbar (SidebarToolbar) instead. Search has no row (Ctrl/Cmd K stays); HT-14: no New task. HT-13: no Inbox row;
@@ -15,10 +16,10 @@
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
 // HT-41 (Figma hersir-slim frame 20): the head 52 high; rows 30 high, a 16px icon in text-2 and the name in text, the shown
-// page's row in hover; "working" beside Chat and "3 working" beside Agents in accent (no pulse); the foot is Usage, Users
-// and Settings under a line, in place of your name's menu (Team is the first row under Agents).
+// page's row in hover; "working" beside Chat and "3 working" beside Agents in accent (no pulse); the foot is Usage, Memory
+// (HT-67), Users and Settings under a line, in place of your name's menu (Team is the first row under Agents).
 import {
-  Building2, ChartColumn, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
+  Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
   MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
@@ -29,10 +30,9 @@ import type { Host } from "../types";
 import { HostChip } from "./HostChip";
 import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
-import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
+import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
-import { leadOf, memoryHome, memoryScope, noteCount, sharersOf } from "../lib/memory";
-import type { EditorFolder, FolderGit, FolderMain, Member, MemoryNote, Task, TerminalSession } from "../types";
+import type { EditorFolder, FolderGit, FolderMain, Task, TerminalSession } from "../types";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
@@ -76,8 +76,6 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const live = useLiveRuns();
   const chatLive = useChatLive();
   const agents = (team.data?.members ?? []).filter((m) => m.kind === "agent");
-  const notes = useData(() => memoryNotes().catch(() => []));
-  const lead = leadOf(agents);
   const [folded, fold] = useFolded();
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
   const coordinators = useCoordinators();
@@ -147,9 +145,6 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         ))}
       </FoldSection>
 
-      <MemorySection route={route} lead={lead} agents={agents} notes={notes.data ?? []} folded={folded("memory")} onFold={() => fold("memory")}
-        setUpLead={() => { go({ page: "team" }); open({ kind: "agent", teamId: team.data?.id, preset: { name: "Chief", role: "lead", chat: true } }); }} />
-
       </div>
 
       <div className="side-foot">
@@ -163,13 +158,15 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   );
 }
 
-/** The foot's rows (HT-41, Figma frame 20): Usage, Users and Settings, each opening the Settings window at that page over
- *  the page you were on (GA-389); Settings' tooltip has its shortcut. */
+/** The foot's rows (HT-41, Figma frame 20; HT-67): Usage, Memory, Users and Settings. Usage, Users and Settings open the
+ *  Settings window at that page over the page you were on (GA-389); Settings' tooltip has its shortcut. Memory isn't a
+ *  Settings page: it opens the Memory page with every note in the window itself, and is marked on any Memory page. */
 function SideFootRows({ route }: { route: Route }) {
   const is = (page: Route["page"]) => route.page === page;
   return (
     <div className="side-foot-rows">
       <Item to={{ page: "usage" }} icon={ChartColumn} label="Usage" active={is("usage")} />
+      <Item to={{ page: "memory" }} icon={Brain} label="Memory" active={is("memory")} />
       <Item to={{ page: "users" }} icon={Users} label="Users" active={is("users")} />
       <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} title={`Settings (${settingsKeyLabel()})`} />
     </div>
@@ -262,44 +259,6 @@ function FoldSection({ section, name, label, folded, onFold, tag, note, add, chi
       </div>
       <div className="nav-list" id={`side-${section}`} hidden={folded}>{!folded && children}</div>
     </div>
-  );
-}
-
-/** Memory (GA-68), under Agents: the Team Lead first (it opens every note), then each other agent (its own folder, or the
- *  folder it shares with other agents, GA-96), each with how many notes it opens. Without a Team Lead: the shared notes
- *  and a link that sets one up. */
-function MemorySection({ route, lead, agents, notes, folded, onFold, setUpLead }: {
-  route: Route; lead: Member | null; agents: Member[]; notes: MemoryNote[]; folded: boolean; onFold: () => void; setUpLead: () => void;
-}) {
-  const on = (scope?: string) => route.page === "memory" && route.scope === scope;
-  const count = (scope?: string, name?: string) => <span className="count" title="Notes">{noteCount(notes, memoryScope(scope, name))}</span>;
-  const LeadIcon = lead ? roleIcon(lead.roleKey) : Crown;
-  return (
-    <FoldSection section="memory" name="Memory" label="Memory" folded={folded} onFold={onFold}>
-      {lead ? (
-        <a className={`nav-item${on() ? " on" : ""}`} href={href({ page: "memory" })} title={`${lead.name}: every note (its own, the shared folders and each agent's)`}>
-          <LeadIcon className="icon" /><span>{lead.name}</span><span className="meta">{count()}</span>
-        </a>
-      ) : (
-        <>
-          <a className={`nav-item${on("shared") ? " on" : ""}`} href={href({ page: "memory", scope: "shared" })} title="The shared folders">
-            <Library className="icon" /><span>Shared notes</span><span className="meta">{count("shared")}</span>
-          </a>
-          <button className="nav-item" onClick={setUpLead}><Crown className="icon" /><span>Set up the Chief</span></button>
-        </>
-      )}
-      {agents.filter((a) => a.actorId !== lead?.actorId).map((a) => {
-        const Role = roleIcon(a.roleKey);
-        const home = memoryHome(a, agents, notes);
-        const sharers = sharersOf(a.actorId, agents);
-        const title = home.shares ? `Shares ${home.name}'s folder` : `${a.name}: its own folder${sharers.length ? `, shared with ${sharers.join(", ")}` : ""}`;
-        return (
-          <a key={a.actorId} className={`nav-item${on(a.actorId) ? " on" : ""}`} href={href({ page: "memory", scope: a.actorId })} title={title}>
-            <Role className="icon" /><span>{a.name}</span><span className="meta">{count(home.ownerId, home.name)}</span>
-          </a>
-        );
-      })}
-    </FoldSection>
   );
 }
 

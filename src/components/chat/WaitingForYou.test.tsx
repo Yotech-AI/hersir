@@ -29,7 +29,10 @@ vi.mock("react", async (orig) => {
     if (!(i in h.slots)) h.slots[i] = typeof init === "function" ? (init as () => unknown)() : init;
     return [h.slots[i], (v: unknown) => { h.slots[i] = typeof v === "function" ? (v as (x: unknown) => unknown)(h.slots[i]) : v; }];
   }) as typeof R.useState;
-  return { ...R, useState, default: { ...R, useState } };
+  // HT-57: Commands asks your shell in an effect (useUserShell); called as a function, effects don't run
+  const useEffect = ((effect: Parameters<typeof R.useEffect>[0], deps?: Parameters<typeof R.useEffect>[1]) =>
+    (h.direct ? undefined : R.useEffect(effect, deps))) as typeof R.useEffect;
+  return { ...R, useState, useEffect, default: { ...R, useState, useEffect } };
 });
 // the api: every call kept in order; what Send back reads answers as a card of shop-api's team
 vi.mock("../../api", async (orig) => {

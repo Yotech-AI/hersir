@@ -24,13 +24,14 @@ import { hostName } from "../lib/provider";
 import { pullBadge } from "../lib/pulls";
 import { PriorityIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
+import { WorkDot } from "./WorkDot";
 import { byHandTip } from "../lib/hand";
 import { Archive, ChevronsRight, MessagesSquare, X } from "lucide-react";
 import { Popover } from "./Popover";
 import { askArchiveAll, askMoveAll } from "../lib/bulk";
 import { BoardShotSign } from "./screenshots/ShotSign";
 import { waitsLine, waitsTip } from "../lib/buildsOn";
-import { agentBadge, dotKind, isMustHave, pullRef, runWords, type CardRun } from "../lib/boardCard";
+import { agentBadge, dotKind, isMustHave, pullRef, runWords, workDot, type CardRun } from "../lib/boardCard";
 import { takesAgents } from "../lib/columns";
 
 const CAP = 50;
@@ -85,7 +86,9 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
             onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onPick(task.id, e.shiftKey); }} />
         )}
-        <span className="id">{task.identifier}</span>
+        {/* The id gives its auto margin to the dot only when a dot follows it, so a card without one keeps its id on the left. */}
+        <span className={"id" + (workDot(task, working) ? " dotted" : "")}>{task.identifier}</span>
+        <WorkDot task={task} working={working} />
         {task.hold && (task.withLead ? <span className="badge live" title="Its question is with the Chief">Chief</span>
           : <span className="badge needs">On hold</span>)}{task.priority > 0 && <PriorityIcon priority={task.priority} />}
         {onArchive && (

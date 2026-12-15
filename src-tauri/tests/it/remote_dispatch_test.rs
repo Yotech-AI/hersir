@@ -275,6 +275,19 @@ fn a_command_on_neither_list_is_refused_as_unknown_with_its_sentence() {
     assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
 }
 
+/// HT-57 QA: `user_shell` is a read on the allowlist: a device's call answers the host's shell name as plain text (not an
+/// `Ok`/`Err` object), the same as the window's, with any arguments left alone, and it is no write in `remote_log`.
+#[test]
+fn user_shell_answers_a_device_the_hosts_shell_name_as_text_and_is_no_write() {
+    let h = host();
+    assert!(dispatch::ALLOWED.contains(&"user_shell") && !dispatch::HOST_ONLY.contains(&"user_shell"));
+    let want = gizai_agents::os::user_shell_name(&gizai_lib::runs::command_path());
+    assert!(!want.is_empty());
+    assert_eq!(call(&h, "full", "user_shell", json!({})), Ok(json!(want)));
+    assert_eq!(call(&h, "full", "user_shell", Value::Null), Ok(json!(want)));
+    assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a read isn't a write");
+}
+
 /// HT-14: no form makes a card by hand, so `create_task` is no command any more: a device's call is refused as unknown,
 /// before its arguments are read, and makes no card. (The Chief's `create_task` tool is tools_test.rs's.)
 #[test]
