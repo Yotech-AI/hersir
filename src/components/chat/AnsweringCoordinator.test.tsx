@@ -64,7 +64,7 @@ const asks = (o: Partial<Waiting> = {}): Waiting => ({ id: "q1", kind: "question
   card: { id: "HT-1", title: "Export" }, title: "HT's Coordinator asks", text: "Which columns should the export have?", since: 42, ...o });
 /** What the Chief asked in the main chat (waitingItems). */
 const chiefAsks = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
-  taskIds: [], tasks: [], answers: ["CSV"], waiting: true, ...o });
+  taskIds: [], tasks: [], answers: ["CSV"], waiting: true, answer: null, closed: null, recommended: null, ...o });
 const thread = (item?: string, readOnly = false) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead} item={item} readOnly={readOnly} />).replace(/<!-- -->/g, "");
 const settled = () => new Promise((r) => setTimeout(r, 0));
 const BAR = 'aria-label="What you answer"';

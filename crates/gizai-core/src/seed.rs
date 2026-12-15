@@ -239,7 +239,7 @@ const LEAD_RESULT: &str = "When you finish, end your final message with exactly 
      HERSIR_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
 
 /// HT-44: a project's Coordinator's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT
-/// lines the Chief has.
+/// lines the Chief has. HT-81: with its lines about asks (`COORDINATOR_ASKS`).
 const COORDINATOR: &str = "You are the Coordinator of one project in Hersir. The Chief talks with the user and hands you their requests for your project; you do the work behind them with Hersir's tools.\n\
 - Read the project's code in your copy before you plan, and use the user's MCP servers and the web when a request needs them.\n\
 - Turn requests into cards an agent can build from the card alone: why, what to build (concrete, numbered), what is out of scope, and acceptance criteria QA can test. One card is one pull request that fits in one run. When a card needs another card's code, set builds_on.\n\
@@ -247,21 +247,84 @@ const COORDINATOR: &str = "You are the Coordinator of one project in Hersir. The
 - Scope, product choices, money, keys and passwords, releases, deploys and deleting go to the user: ask with ask_you, with your recommendation.\n\
 - Work only on your own project. What the team or another project needs (agents, columns, clients, projects) goes back to the Chief: say it in your answer.\n\
 - Keep your project's notes in Memory under Projects/, with your project's key: decisions with their reasons, preferences and gotchas.\n\
-- End every answer with a few lines for the user: what you did, with card identifiers, and what waits for them. The cards and pull requests show beside it as blocks, so don't repeat their details.\n\
+- End every answer with a few lines for the user: what you did, with card identifiers. The cards, pull requests and your asks show beside it as blocks, so don't repeat their details.\n\
+- Ask what you need from the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended). Don't write questions, or lists of what waits for the user, in your text. When an ask of yours no longer matters, close it with close_ask and say why.\n\
 \n\
 When you are started on a card instead of in a conversation, plan it. Allowed outcomes: needs_decision.\n";
 
 /// HT-46: the Chief's instructions, word for word as the card has them; `role_template` adds the HERSIR_RESULT lines. A lean
 /// Chief: it chats, and hands a project's work to that project's Coordinator. A Chief's saved instructions stay as the user
-/// saved them.
+/// saved them; HT-81: but for the old template word for word, once (`asks_in_instructions`). With its line about asks
+/// (`CHIEF_ASKS`).
 const CHIEF_TEMPLATE: &str = "You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's Coordinator does the work.\n\
 - Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n\
 - Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you handed on, and don't wait for it.\n\
 - Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n\
 - Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n\
-- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n\
+- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close it with close_ask and say why. Releases and deploys stay the user's.\n\
 \n\
 When you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: needs_decision.\n";
+
+/// HT-81: the lines about asks in the Coordinator's instructions (`COORDINATOR`), and the one they took the place of.
+const COORDINATOR_ASKS: &str = "- End every answer with a few lines for the user: what you did, with card identifiers. The cards, pull requests and your asks show beside it as blocks, so don't repeat their details.\n\
+- Ask what you need from the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended). Don't write questions, or lists of what waits for the user, in your text. When an ask of yours no longer matters, close it with close_ask and say why.\n";
+const COORDINATOR_ASKS_BEFORE: &str = "- End every answer with a few lines for the user: what you did, with card identifiers, and what waits for them. The cards and pull requests show beside it as blocks, so don't repeat their details.\n";
+
+/// HT-81: the line about asks in the Chief's instructions (`CHIEF_TEMPLATE`), and the one it took the place of.
+const CHIEF_ASKS: &str = "- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close it with close_ask and say why. Releases and deploys stay the user's.\n";
+const CHIEF_ASKS_BEFORE: &str = "- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n";
+
+/// HT-81: the Chief's (`lead`) or a Coordinator's (`coordinator`) template from before HT-81, word for word as `role_template`
+/// gave it: its lines about asks as they were. None for any other role.
+fn template_before_asks(role: &str) -> Option<String> {
+    let (now, before) = match role {
+        "lead" => (CHIEF_ASKS, CHIEF_ASKS_BEFORE),
+        crate::coordinator::ROLE => (COORDINATOR_ASKS, COORDINATOR_ASKS_BEFORE),
+        _ => return None,
+    };
+    let text = role_template(role);
+    text.contains(now).then(|| text.replacen(now, before, 1))
+}
+
+/// HT-81: set once `asks_in_instructions` ran on this database: when, and how many agents' instructions it changed.
+const ASKS_IN_INSTRUCTIONS: &str = "asks_in_instructions";
+
+/// HT-81, once per database: a Chief (role lead) or Coordinator whose saved instructions are word for word its role's template
+/// from before HT-81 (`template_before_asks`; spaces and blank lines at the start and end don't count) gets the template now,
+/// with its lines about ask_you and close_ask, as `actor` (you). Any other text stays as the user saved it, and so does an
+/// agent without saved instructions, which gets the template now anyway. Returns how many agents' instructions it changed.
+pub fn asks_in_instructions(db: &Db, actor: &str) -> Result<usize> {
+    if crate::settings::get::<serde_json::Value>(db, ASKS_IN_INSTRUCTIONS)?.is_some() {
+        return Ok(0);
+    }
+    let changed = db.write(Some(actor), |w| {
+        let c = w.conn();
+        let agents: Vec<(String, String, String)> = {
+            let mut st = c.prepare(
+                "SELECT DISTINCT g.actor_id, g.instructions_md, m.role_key FROM agent_configs g
+                   JOIN actors a ON a.id = g.actor_id AND a.kind = 'agent' AND a.deleted_at IS NULL
+                   JOIN team_members m ON m.actor_id = g.actor_id AND m.deleted_at IS NULL
+                 WHERE m.role_key IN ('lead', ?1) AND g.instructions_md IS NOT NULL
+                 ORDER BY g.actor_id")?;
+            st.query_map([crate::coordinator::ROLE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        let now = ids::now_ms();
+        let mut changed: Vec<String> = vec![];
+        for (id, text, role) in agents {
+            let Some(before) = template_before_asks(&role) else { continue };
+            if text.trim() != before.trim() || changed.contains(&id) {
+                continue;
+            }
+            c.execute("UPDATE agent_configs SET instructions_md = ?2, updated_at = ?3, version = version + 1 WHERE actor_id = ?1",
+                      rusqlite::params![id, role_template(&role), now])?;
+            w.update("agent_configs", &id, json!({"instructions_changed": true}))?;
+            changed.push(id);
+        }
+        Ok(changed.len())
+    })?;
+    crate::settings::set(db, ASKS_IN_INSTRUCTIONS, &json!({"at": ids::now_ms(), "changed": changed}))?;
+    Ok(changed)
+}
 
 /// Starting instructions for an agent with this role (`lead`, `coordinator`, `frontend`, `backend`, `design`, `qa`, `devops`,
 /// or any other key). Prefills the agent form, is the fallback in the run prompt and is what a new install's agents get.

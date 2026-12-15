@@ -222,7 +222,7 @@ describe("an earlier chat (#/chat/<id>)", () => {
 
 describe("what the Chief asked (#/chat?item=<id>, HT-7)", () => {
   const item = (threadId: string): ChatItem => ({ id: "ask-1", threadId, kind: "question", title: "CSV or JSON?", taskIds: ["t1"], tasks: ["KADE-1"], answers: [], waiting: true, bodyMd: "CSV or JSON?",
-    createdAt: now });
+    createdAt: now, answer: null, closed: null, recommended: null });
 
   it("opens the chat you write in at that item, to answer it there", () => {
     answers.waitingItems = () => atOnce([item("main")]);

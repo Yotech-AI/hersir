@@ -31,6 +31,8 @@ const WAIT: Duration = Duration::from_secs(10);
 const ASK_YOU: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 const START_CHAT: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
 const UPDATE_CHECKOUT: &str = "update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.";
+/// HT-81: close_ask goes where ask_you goes, so not to Claude Desktop either.
+const CLOSE_ASK: &str = "close_ask isn't available in Claude Desktop: it asks nothing in Hersir's chat.";
 const BRIEF_DESCRIPTION: &str = "What Hersir's Chief works by: its instructions. Read it before you change the board, and follow it as the Chief does.";
 const ONLY_THE_USER: &str = "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.";
 
@@ -249,11 +251,14 @@ async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_c
     // GA-342: ask_chief and chief_reply come after get_chief_brief (claude_desktop_ask_chief_test.rs checks them)
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
     // HT-45: nor hand_to_coordinator, which only the Chief's chat turns get (a Coordinator's answer comes into the main chat)
-    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout" && n != tools::HAND_TO_COORDINATOR));
+    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout" && n != tools::HAND_TO_COORDINATOR
+        // HT-81: nor close_ask, which goes where ask_you goes
+        && n != "close_ask"));
     // GA-345: board_changes (GA-344) is no longer here: it is the view's, offered only with MCP Apps
     // (claude_desktop_board_view_test.rs)
     assert_eq!(names(&listed), want, "get_chief_brief first, then ask_chief and chief_reply, then the Chief's tools in their order");
-    assert_eq!(listed.len(), catalog.len());
+    // HT-81: three of its own, and four of the catalog's left out (close_ask too)
+    assert_eq!(listed.len(), catalog.len() - 1);
     // get_chief_brief: read-only, the card's description, no arguments
     let brief = &listed[0];
     assert_eq!(brief["annotations"]["readOnlyHint"], true, "{brief}");
@@ -315,6 +320,9 @@ async fn ask_you_start_chat_and_update_checkout_answer_is_error_with_the_cards_t
     }
     for args in [json!({"project": "KADE"}), json!({})] {
         assert_eq!(c.refused("update_checkout", args.clone()).await, UPDATE_CHECKOUT, "{args}");
+    }
+    for args in [json!({"item": "m1", "reason": "No longer matters"}), json!({})] {
+        assert_eq!(c.refused("close_ask", args.clone()).await, CLOSE_ASK, "{args}");
     }
     assert_eq!(dump(&s.st), before, "no chat, no message, no activity line");
     assert_eq!(count(&s.st, "SELECT count(*) FROM chat_threads"), 0);

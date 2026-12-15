@@ -9,14 +9,18 @@ import { answeringItem, fromCoordinator } from "./waiting";
 import type { ChatItem, Waiting } from "../types";
 
 const chief = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 5, kind: "question", title: "CSV or JSON?",
-  taskIds: ["t1"], tasks: ["KADE-1"], answers: ["CSV"], waiting: true, ...o });
+  taskIds: ["t1"], tasks: ["KADE-1"], answers: ["CSV"], waiting: true, answer: null, closed: null, recommended: null, ...o });
 const asks = (o: Partial<Waiting> = {}): Waiting => ({ id: "q1", kind: "question", project: { id: "p-ht", name: "Hersir trimmed" },
   card: { id: "HT-1", title: "Export" }, title: "HT's Coordinator asks", text: "Which columns should the export have?", since: 42, ...o });
 
 describe("what the main chat's next message answers", () => {
   it("a Coordinator's question that Waiting for you lists: answered in the chat you write in, marked as the Coordinator's", () => {
     expect(answeringItem("q1", "c1", [], [asks()])).toEqual({ id: "q1", threadId: "c1", kind: "question", title: "HT's Coordinator asks",
-      taskIds: [], tasks: ["HT-1"], answers: [], waiting: true, bodyMd: "Which columns should the export have?", createdAt: 42, coordinator: true });
+      taskIds: [], tasks: ["HT-1"], answers: [], waiting: true, bodyMd: "Which columns should the export have?", createdAt: 42,
+      // HT-81: it waits, so no answer and not closed; no ready answer recommended
+      answer: null, closed: null, recommended: null, coordinator: true });
+    // HT-81: the ready answer its entry marks as recommended
+    expect(answeringItem("q1", "c1", [], [asks({ answers: ["CSV", "JSON"], recommended: 2 })])?.recommended).toBe(2);
     // its ready answers, when it has them, are the bar's
     expect(answeringItem("q1", "c1", [], [asks({ answers: ["CSV", "JSON"] })])?.answers).toEqual(["CSV", "JSON"]);
     // one about no card, and one without text

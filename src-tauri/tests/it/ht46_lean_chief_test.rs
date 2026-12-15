@@ -34,13 +34,13 @@ const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const HAND_ON: &str = "Hand every request about a project's work (cards, runs, code, research, MCP use, pull requests) to that project's \
                        Coordinator with hand_to_coordinator. Don't do that research yourself.";
 
-/// The card's Instructions for the Chief, word for word.
+/// The card's Instructions for the Chief, word for word, with HT-81's line about asks.
 const CARD_INSTRUCTIONS: &str = "You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's Coordinator does the work.\n\
 - Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n\
 - Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you handed on, and don't wait for it.\n\
 - Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n\
 - Keep Hersir's Memory: the user's preferences, and decisions with their reasons (memory_append to Chief/Notes). A project's own notes are its Coordinator's.\n\
-- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n\
+- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close it with close_ask and say why. Releases and deploys stay the user's.\n\
 \n\
 When you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: needs_decision.\n";
 
@@ -49,11 +49,11 @@ const RESULT_LINES: &str = "When you finish, end your final message with exactly
                             HERSIR_RESULT: {\"outcome\":\"<outcome>\",\"summary\":\"<one paragraph for the task comment>\",\"issues\":[]}\n";
 
 /// The Hersir tools the card lists for the Chief: reading (read_inbox is read_waiting since HT-13), working with the user, and
-/// what belongs to no single project.
-const CARD_TOOLS: [&str; 37] = [
+/// what belongs to no single project. HT-81: close_ask, wherever ask_you is.
+const CARD_TOOLS: [&str; 38] = [
     "get_overview", "read_waiting", "check_board", "show_progress", "list_clients", "get_client", "list_projects", "get_project",
     "list_tasks", "get_task", "list_agents", "get_agent", "list_docs", "read_doc", "list_people", "get_workflow",
-    "ask_you", "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", "hand_to_coordinator",
+    "ask_you", "close_ask", "memory_list", "memory_search", "memory_read", "memory_write", "memory_append", "memory_move", "hand_to_coordinator",
     "create_client", "update_client", "save_contact", "create_project", "update_project", "create_agent", "update_agent",
     "set_agent_status", "add_column", "set_column", "save_label", "add_person", "update_checkout",
 ];
@@ -316,7 +316,8 @@ async fn the_chiefs_chat_token_is_offered_only_the_cards_tools_and_a_coordinator
     // Claude Desktop: its catalog, with every tool of a project's work still in it
     let desktop = t.offered(&t.chief, json!({"client": tools::CLAUDE_DESKTOP})).await;
     assert_eq!(desktop, tools::desktop_catalog().into_iter().map(|d| d.name).collect::<Vec<_>>());
-    for n in catalog.iter().filter(|n| !["ask_you", "update_checkout", tools::HAND_TO_COORDINATOR].contains(&n.as_str())) {
+    // HT-81: close_ask goes where ask_you goes, so not to Claude Desktop
+    for n in catalog.iter().filter(|n| !["ask_you", "close_ask", "update_checkout", tools::HAND_TO_COORDINATOR].contains(&n.as_str())) {
         assert!(desktop.contains(n), "{n} is gone from Claude Desktop");
     }
     // and its own create_task still makes the card
