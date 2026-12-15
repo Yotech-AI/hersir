@@ -143,7 +143,8 @@ export const docVersionBody = (id: string, version: number) => invoke<string>("d
 export const agentNotes = (agentId: string) => invoke<T.MemoryNote | null>("agent_notes", { agentId });
 /** The Memory page (GA-68), as you: every note by path, with their text when `text`. */
 export const memoryNotes = (text = false) => invoke<T.MemoryNote[]>("memory_notes", { text });
-/** A new note at `path` (folder and title); refused when the path is taken or the folder isn't a memory folder. */
+/** A new note at `path` (folder and title); refused when the path is taken, the folder isn't `Chief/` or a folder in it
+ *  (HT-90), it is in `Chief/Archive/`, or Memory would pass 10,000 characters. */
 export const memoryCreate = (path: string, bodyMd: string) => invoke<T.MemorySaved>("memory_create", { path, bodyMd });
 /** Moves or renames a note: `to` is a whole path, or a folder ending in / that keeps its title. Links to it follow. */
 export const memoryMove = (id: string, to: string) => invoke<T.MemoryNote>("memory_move", { id, to });
