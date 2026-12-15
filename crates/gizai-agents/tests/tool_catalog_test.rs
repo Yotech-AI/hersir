@@ -1,7 +1,7 @@
 // GA-55: the coding CLIs' own tools. Gizai's catalog per CLI, merged with what Claude Code reports in its init line (never
 // only one of them), and the Web switches on each CLI's command line.
 // HT-20: the agent form has no Tools section any more, so Ask Claude Code again (`ask_claude`) and the tools a run's init
-// line named (`log_tools`) went, with their tests; the switches as saved still reach Codex's and Gemini's command lines.
+// line named (`log_tools`) went, with their tests; the switches as saved still reach Codex's command line.
 // HT-76: since HT-19 a card's Claude Code run goes on your CLI's own setup (`ClaudeArgs::own_setup`), and since HT-21
 // Hersir has no allowed commands of its own (`Bash(git status:*)` went). So a Claude Code run's command line is the same
 // whatever the Web and the Slash commands and skills switches say: your settings decide the web, your hooks, slash
@@ -124,21 +124,6 @@ fn codex_gets_live_web_search_only_when_on_and_disabled_otherwise() {
 }
 
 #[test]
-fn gemini_gets_web_fetch_only_when_on_and_nothing_else_from_the_web_switches() {
-    let off = args_of(Kind::Gemini, WebTools::default());
-    assert!(!off.iter().any(|a| a.contains("web_fetch") || a.contains("google_web_search")), "{off:?}");
-    let on = args_of(Kind::Gemini, web(false, true, &[]));
-    assert_eq!(on.iter().filter(|a| *a == "--allowed-tools=web_fetch").count(), 1, "{on:?}");
-    let search = args_of(Kind::Gemini, web(true, false, &[]));
-    assert_eq!(search, off, "Gemini's web search is its own policy's: the switch changes nothing on its command line");
-    // GA-263: only the run's own MCP servers (none here: one empty name), and no extensions
-    let names = on.iter().position(|a| a == "--allowed-mcp-server-names").expect("--allowed-mcp-server-names");
-    assert_eq!(on[names + 1], "", "{on:?}");
-    let rest: Vec<&String> = on.iter().enumerate().filter(|(i, _)| *i != names).map(|(_, a)| a).collect();
-    assert!(!rest.iter().any(|a| a.contains("mcp") || a.contains("settings")), "no MCP servers or settings files for Gemini: {on:?}");
-}
-
-#[test]
 fn another_cli_gets_nothing_from_the_web_switches() {
     assert_eq!(args_of(Kind::Other, web(true, true, &["docs.rs"])), args_of(Kind::Other, WebTools::default()));
 }
@@ -187,12 +172,12 @@ fn a_claude_code_run_has_the_same_command_line_with_slash_commands_and_skills_of
 }
 
 #[test]
-fn codex_gemini_and_other_clis_get_nothing_from_the_slash_commands_and_skills_switch() {
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
+fn codex_and_other_clis_get_nothing_from_the_slash_commands_and_skills_switch() {
+    for kind in [Kind::Codex, Kind::Other] {
         for resume in [false, true] {
             let (off, on) = (slash_args(kind, false, resume), slash_args(kind, true, resume));
             assert_eq!(on, off, "{kind:?} resume {resume}");
-            assert!(!on.iter().any(|x| x.contains("SlashCommand") || x.contains("Skill") || x.contains("activate_skill")), "{kind:?}: {on:?}");
+            assert!(!on.iter().any(|x| x.contains("SlashCommand") || x.contains("Skill")), "{kind:?}: {on:?}");
         }
     }
 }
@@ -200,13 +185,11 @@ fn codex_gemini_and_other_clis_get_nothing_from_the_slash_commands_and_skills_sw
 #[test]
 fn only_claude_code_can_have_slash_commands_and_skills_and_the_others_say_why() {
     assert_eq!(tool_catalog::slash_support(Kind::ClaudeCode), None);
-    for (kind, name) in [(Kind::Codex, "Codex"), (Kind::Gemini, "Gemini")] {
-        let why = tool_catalog::slash_support(kind).unwrap_or_else(|| panic!("{kind:?} has no reason"));
-        assert!(why.contains(name) && why.contains("stay off") && !why.contains('\n'), "{kind:?}: {why}");
-    }
+    let why = tool_catalog::slash_support(Kind::Codex).expect("Codex has a reason");
+    assert!(why.contains("Codex") && why.contains("stay off") && !why.contains('\n'), "{why}");
     assert!(tool_catalog::slash_support(Kind::Other).is_some_and(|w| !w.is_empty()));
     // a built-in tool switch can't give them: only Slash commands and skills does
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini] {
+    for kind in [Kind::ClaudeCode, Kind::Codex] {
         for id in ["SlashCommand", "Skill"] {
             assert!(!tool_catalog::switchable(kind, id), "{kind:?} {id}");
         }
@@ -223,7 +206,7 @@ fn only_claude_code_can_have_slash_commands_and_skills_and_the_others_say_why() 
 fn every_catalog_tool_says_in_one_line_what_it_allows_and_how_risky_it_is() {
     let groups = ["web", "browser", "files", "commands", "agents", "planning", "other"];
     let hows = [how::WEB, how::SLASH, how::SWITCH, how::ALWAYS, how::ELSEWHERE, how::OFF];
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini] {
+    for kind in [Kind::ClaudeCode, Kind::Codex] {
         let c = tool_catalog::catalog(kind);
         assert!(!c.is_empty(), "{kind:?}");
         let mut ids: Vec<&str> = c.iter().map(|t| t.id.as_str()).collect();
@@ -266,7 +249,7 @@ fn the_claude_code_catalog_has_the_cards_tools_with_slash_commands_and_skills_as
     }
     let slash: Vec<String> = tool_catalog::catalog(Kind::ClaudeCode).into_iter().filter(|t| t.how == how::SLASH).map(|t| t.id).collect();
     assert_eq!(slash, ["SlashCommand", "Skill"], "only these two take the switch");
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::Codex, Kind::Other] {
         assert!(!tool_catalog::catalog(kind).iter().any(|t| t.how == how::SLASH), "{kind:?}");
     }
     assert_eq!(get("AskUserQuestion").how, how::OFF);
@@ -275,20 +258,13 @@ fn the_claude_code_catalog_has_the_cards_tools_with_slash_commands_and_skills_as
 }
 
 #[test]
-fn codex_and_gemini_lists_are_the_catalog_labelled_as_such_with_what_they_cant_take_off_and_why() {
-    for kind in [Kind::Codex, Kind::Gemini] {
-        let note = tool_catalog::source_note(kind).unwrap();
-        assert!(note.starts_with("From Hersir's catalog"), "{kind:?}: {note}");
-    }
+fn codexs_list_is_the_catalog_labelled_as_such_with_what_it_cant_take_off_and_why() {
+    let note = tool_catalog::source_note(Kind::Codex).unwrap();
+    assert!(note.starts_with("From Hersir's catalog"), "{note}");
     let codex = |id: &str| tool_catalog::find(Kind::Codex, id).unwrap();
     assert_eq!(codex("web_search").how, how::WEB);
     assert_eq!(codex("web_fetch").how, how::OFF);
     assert!(codex("web_fetch").note.contains("Codex"));
-    let gemini = |id: &str| tool_catalog::find(Kind::Gemini, id).unwrap();
-    assert_eq!(gemini("web_fetch").how, how::WEB);
-    assert_eq!(gemini("google_web_search").how, how::ALWAYS, "Gemini searches by its own policy");
-    assert!(gemini("google_web_search").note.contains("policy"));
-    assert_eq!(gemini("save_memory").how, how::OFF, "it would write in ~/.gemini");
     assert!(tool_catalog::catalog(Kind::Other).is_empty());
 }
 
@@ -297,8 +273,6 @@ fn what_a_cli_cant_take_of_the_web_switches_is_disabled_with_the_reason() {
     assert_eq!(tool_catalog::web_support(Kind::ClaudeCode), (None, None, None));
     let (search, fetch, domains) = tool_catalog::web_support(Kind::Codex);
     assert!(search.is_none() && fetch.is_some_and(|w| w.contains("Codex")) && domains.is_some());
-    let (search, fetch, domains) = tool_catalog::web_support(Kind::Gemini);
-    assert!(search.is_some_and(|w| w.contains("Gemini")) && fetch.is_none() && domains.is_some_and(|w| w.contains("domains")));
     let (search, fetch, domains) = tool_catalog::web_support(Kind::Other);
     assert!(search.is_some() && fetch.is_some() && domains.is_some());
 }
@@ -318,8 +292,7 @@ fn a_run_leaves_web_and_built_in_tools_with_a_switch_out_of_the_allowed_commands
 }
 
 #[test]
-fn only_a_cli_that_searches_the_web_whatever_the_switches_counts_as_on_the_web_in_every_run() {
-    assert!(tool_catalog::web_in_every_run(Kind::Gemini), "google_web_search is always on");
+fn no_cli_searches_the_web_whatever_the_switches_so_none_counts_as_on_the_web_in_every_run() {
     for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         assert!(!tool_catalog::web_in_every_run(kind), "{kind:?}: its web tools come from the switches");
     }
@@ -344,9 +317,9 @@ fn the_list_is_the_catalog_marked_with_what_claude_code_reported_and_an_unknown_
     for id in ["Read", "Skill", "Bash", "WebSearch", "mcp__chrome-devtools", "bad name!"] {
         assert!(!tool_catalog::switchable(Kind::ClaudeCode, id), "{id}");
     }
-    assert!(!tool_catalog::switchable(Kind::Codex, "FancyNewTool") && !tool_catalog::switchable(Kind::Gemini, "FancyNewTool"));
+    assert!(!tool_catalog::switchable(Kind::Codex, "FancyNewTool"));
     // never asked: the catalog alone, nothing marked
     assert_eq!(tool_catalog::merged(Kind::ClaudeCode, None), catalog);
-    // Codex and Gemini can't be asked: nothing is added to their catalog
+    // Codex can't be asked: nothing is added to its catalog
     assert_eq!(tool_catalog::merged(Kind::Codex, Some(&reported)).len(), tool_catalog::catalog(Kind::Codex).len());
 }

@@ -415,8 +415,8 @@ fn a_log_with_or_without_the_own_setup_line_gives_the_own_setup_notes_as_the_liv
 }
 
 #[test]
-fn a_codex_or_gemini_log_ignores_an_own_setup_line_and_keeps_its_header() {
-    for kind in [Kind::Codex, Kind::Gemini] {
+fn a_codex_or_other_log_ignores_an_own_setup_line_and_keeps_its_header() {
+    for kind in [Kind::Codex, Kind::Other] {
         let header = cli::log_header(kind);
         let log = format!("{header}\n{}\n{}\n", cli::note_line("a note"), cli::own_setup_line());
         let said = notes_of(&cli::parse_log(&log));

@@ -14,9 +14,9 @@ use gizai_agents::stream::RunEvent;
 #[cfg_attr(unix, allow(dead_code))]
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-claude-node.cjs");
 
-/// npm's own `.cmd` shims (its cmd-shim, npm 11), for a package's node script (Gemini) and for a program of its own
+/// npm's own `.cmd` shims (its cmd-shim, npm 11), for a package's node script (Codex) and for a program of its own
 /// (Claude Code 2.1's claude.exe).
-const GEMINI_CMD: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js\" %*\r\n";
+const CODEX_CMD: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
 const CLAUDE_CMD: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\"   %*\r\n";
 
 /// Arguments a shell or cmd.exe would change: spaces, quotes, backslashes, line breaks, `%VAR%`, cmd's `& | < > ^`.
@@ -40,7 +40,7 @@ fn install_fake(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         std::fs::write(&script, format!("require({});\n", serde_json::to_string(FAKE).unwrap())).unwrap();
         let shim = dir.join("claude.cmd");
-        std::fs::write(&shim, GEMINI_CMD.replace(r"@google\gemini-cli\bundle\gemini.js", r"fake-claude\cli.js")).unwrap();
+        std::fs::write(&shim, CODEX_CMD.replace(r"@openai\codex\bin\codex.js", r"fake-claude\cli.js")).unwrap();
         shim
     }
     #[cfg(unix)]
@@ -95,7 +95,7 @@ fn exit_of(evs: &[RunEvent]) -> String {
 
 #[test]
 fn npm_shims_name_the_script_or_the_program_they_run() {
-    assert_eq!(os::npm_shim_script(GEMINI_CMD), Some(r"node_modules\@google\gemini-cli\bundle\gemini.js"));
+    assert_eq!(os::npm_shim_script(CODEX_CMD), Some(r"node_modules\@openai\codex\bin\codex.js"));
     assert_eq!(os::npm_shim_script(CLAUDE_CMD), Some(r"node_modules\@anthropic-ai\claude-code\bin\claude.exe"));
     // not npm's: a batch file of your own, a shim for a shell script, nothing
     assert_eq!(os::npm_shim_script("@echo off\r\nnode \"%~dp0\\cli.js\" %*\r\n"), None);
@@ -120,30 +120,30 @@ fn a_program_is_found_by_its_execute_bit_on_the_path_or_by_its_full_path() {
     assert_eq!(os::find_in("notes", &path), Some(b.join("notes")), "a file without an execute bit isn't a program");
     assert_eq!(os::find_in(&b.join("claude").display().to_string(), "".as_ref()), Some(b.join("claude")), "a full path");
     assert_eq!(os::find_in(&a.join("notes").display().to_string(), &path), None);
-    assert_eq!(os::find_in("gemini", &path), None);
+    assert_eq!(os::find_in("codex", &path), None);
     assert_eq!(os::find_in("", &path), None);
 }
 
 #[cfg(windows)]
 #[test]
-fn a_program_is_found_with_pathext_so_claude_is_claude_exe_and_gemini_is_gemini_cmd() {
+fn a_program_is_found_with_pathext_so_claude_is_claude_exe_and_codex_is_codex_cmd() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
     std::fs::create_dir_all(&a).unwrap();
     std::fs::create_dir_all(&b).unwrap();
-    for f in [a.join("claude.exe"), a.join("readme.txt"), b.join("gemini.cmd"), b.join("claude.cmd"), b.join("codex.exe")] {
+    for f in [a.join("claude.exe"), a.join("readme.txt"), b.join("codex.cmd"), b.join("claude.cmd"), b.join("opencode.exe")] {
         std::fs::write(f, "").unwrap();
     }
     let path = std::env::join_paths([&a, &b]).unwrap();
     assert_eq!(os::find_in("claude", &path), Some(a.join("claude.exe")), "the first folder on PATH wins");
-    assert_eq!(os::find_in("gemini", &path), Some(b.join("gemini.cmd")));
-    assert_eq!(os::find_in("codex", &path), Some(b.join("codex.exe")));
+    assert_eq!(os::find_in("codex", &path), Some(b.join("codex.cmd")));
+    assert_eq!(os::find_in("opencode", &path), Some(b.join("opencode.exe")));
     assert_eq!(os::find_in("claude.cmd", &path), Some(b.join("claude.cmd")), "a name with its extension");
     assert_eq!(os::find_in("readme", &path), None, ".txt isn't in PATHEXT");
     assert_eq!(os::find_in("readme.txt", &path), None);
     // a full path, with or without its extension (Settings → Coding CLIs)
-    assert_eq!(os::find_in(&b.join("gemini").display().to_string(), "".as_ref()), Some(b.join("gemini.cmd")));
-    assert_eq!(os::find_in(&b.join("gemini.cmd").display().to_string(), "".as_ref()), Some(b.join("gemini.cmd")));
+    assert_eq!(os::find_in(&b.join("codex").display().to_string(), "".as_ref()), Some(b.join("codex.cmd")));
+    assert_eq!(os::find_in(&b.join("codex.cmd").display().to_string(), "".as_ref()), Some(b.join("codex.cmd")));
     assert!(os::executable(&a.join("claude.exe")) && !os::executable(&a.join("readme.txt")));
 }
 

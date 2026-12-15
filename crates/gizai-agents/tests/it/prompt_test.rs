@@ -154,15 +154,6 @@ fn only_rules_that_hold_for_the_mode_and_the_cli_go_in() {
     let s = rules_section(&rules(Kind::Codex, ""));
     assert!(s.contains("Nobody can approve anything") && s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("don't try other spellings"), "{s}");
     assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
-    // HT-21: Gemini: your Gemini settings decide what it may run (no allowed commands of Hersir's own), its own file tool,
-    // whatever mode was saved before (its run always goes in auto_edit)
-    for mode in ["", "auto_edit", "yolo", "plan"] {
-        let s = rules_section(&rules(Kind::Gemini, mode));
-        assert!(s.contains(gizai_agents::prompt::GEMINI_OWN) && s.contains("Make files with the write_file tool.") && s.contains("Nobody can approve anything"),
-                "{mode}: {s}");
-        assert!(!s.contains("The commands you may run") && !s.contains("No commands are allowed") && !s.contains("`$(…)`"), "{mode}: {s}");
-    }
-    assert_eq!(gizai_agents::prompt::GEMINI_OWN, "Your CLI's own settings decide which commands you may run: anything else is refused.");
     // another CLI: no approvals, the temp folder
     let s = rules_section(&rules(Kind::Other, ""));
     assert!(s.contains("Nobody can approve anything during this run.") && s.contains("`/w/KADE-1/.gizai-tmp`") && !s.contains("commands"), "{s}");
@@ -192,7 +183,7 @@ fn names_sleep(r: &RunRules) -> bool {
 #[test]
 fn every_task_prompt_new_continued_answered_and_nudged_has_the_waiting_rule_on_every_cli() {
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for r in [rules(kind, ""), rules(kind, "bypassPermissions")] {
             for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the DevOps Agent.")),
                                ("continued", continue_prompt("stopped at the limit of 200 tool calls per run", limits)),
@@ -222,8 +213,6 @@ fn the_waiting_rule_names_sleep_only_when_the_agent_may_run_it() {
     }
     // Codex has no list (its sandbox decides): always
     assert!(names_sleep(&rules(Kind::Codex, "")));
-    // Gemini: your Gemini settings decide, whatever mode was saved before HT-21 (its run always goes in auto_edit)
-    assert!(!names_sleep(&rules(Kind::Gemini, "")) && !names_sleep(&rules(Kind::Gemini, "yolo")));
     // another CLI: Gizai doesn't know what it may run
     assert!(!names_sleep(&rules(Kind::Other, "")));
     // without sleep the agent still hears to check again in the foreground
@@ -243,7 +232,7 @@ fn claude_code_also_hears_what_was_checked_against_it_and_other_clis_do_not() {
     // without sleep: the loop and timeout lines, not the 20-second block
     let s = rules_section(&rules(Kind::ClaudeCode, ""));
     assert!(s.contains("Don't write a loop") && s.contains("2 minutes") && !s.contains("20 seconds"), "{s}");
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::Codex, Kind::Other] {
         let s = rules_section(&rules(kind, "yolo"));
         assert!(s.contains("anything still running in the background is stopped"), "{kind:?}: {s}");
         for not in ["run_in_background", "Don't write a loop", "20 seconds", "2 minutes", "10 minutes"] {
@@ -275,7 +264,7 @@ fn every_task_prompt_on_every_cli_says_gizai_pushes_the_branch_after_the_run() {
         assert!(PUSHED_BY_GIZAI.contains(want), "{want} missing in {PUSHED_BY_GIZAI}");
     }
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for mode in ["", "acceptEdits", "auto", "default", "bypassPermissions", "yolo"] {
             for r in [rules(kind, mode)] {
                 for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the Backend Agent.")),
@@ -367,7 +356,7 @@ fn every_task_prompt_on_every_cli_says_how_to_ask_the_user_to_run_a_command() {
     let line = format!("GIZAI_RESULT: {{\"outcome\":\"needs_decision\",\"summary\":\"s\",\"issues\":[],{example}}}");
     assert_eq!(gizai_agents::outcome::parse(&line).unwrap().run_for_me, ["sudo pacman -S libayatana-appindicator"]);
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for mode in ["", "acceptEdits", "auto", "default", "bypassPermissions", "yolo"] {
             for r in [rules(kind, mode)] {
                 for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the Backend Agent.")),
@@ -407,7 +396,7 @@ const SHORT_TEMP: &str = "/var/tmp/hersir-1000/KADE-1-1a2b3c4d";
 
 #[test]
 fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), ..rules(kind, "") });
         assert!(s.contains(&format!("Throwaway files go only in `{SHORT_TEMP}` (TMPDIR, TMP and TEMP point there")), "{kind:?}: {s}");
         assert!(s.contains("never in `/tmp` or anywhere else, and are never committed. Hersir empties that folder when the run ends."),
@@ -433,7 +422,7 @@ fn how_this_run_works_starts_with_the_agents_md_line_on_every_cli_when_the_workt
     let line = "This repository's AGENTS.md has its rules for every coding agent (7,412 of 10,000 characters of its own text). Read it \
 first if your CLI didn't load it. What the next agent here needs to know (a command, a convention, a gotcha) goes in it, in this pull \
 request, in its section and within its limit; never a secret.";
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for mode in ["", "acceptEdits", "bypassPermissions", "default"] {
             let without = rules_section(&rules(kind, mode));
             assert!(!without.contains("AGENTS.md"), "{kind:?} {mode:?}: nothing new without one: {without}");
