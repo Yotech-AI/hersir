@@ -81,7 +81,7 @@ While it waits:
 - The card on the board says "after GA-226, GA-227", with the cards' titles in its tooltip. The line goes once they are merged.
 - Run and Continue don't start it, and say why: "GA-227 builds on GA-226, which isn't merged yet. It starts by itself once GA-226 is merged; to start it now, take GA-226 off its Builds on."
 - You can still move it to any column. In an Auto column it waits there with its badge.
-- When a card it waits for is on hold or cancelled, the Chief's board check reports it (`builds_on_blocked`). Waiting for a card that is still in work isn't reported.
+- When a card it waits for is on hold or cancelled, the board check by its project's Coordinator reports it (`builds_on_blocked`, [The board check](chief.md#the-board-check)). Waiting for a card that is still in work isn't reported.
 
 Once the last of them is merged (its pull request merged, the DevOps Agent's release, or you moving it to Deploy or Done), the agents take it at the next pull, without anyone moving it. Its run's prompt lists the cards it builds on, like "Builds on GA-226: Team templates (backend), merged.", so the agent knows their code is on main.
 
@@ -111,7 +111,7 @@ Commit… on a card you work on yourself doesn't commit in a worktree that has a
 
 Continue picks an agent's run up again, in the same session. The box above Continue takes a note for the agent, like "use the existing CSV writer". The continued run hears it next to why its last run stopped, and it is saved on the card as your comment.
 
-The Chief's `continue_agent_run` takes a `note` the same way. On a run that asked for a decision, the Chief's note counts as an answer.
+A Coordinator's `continue_agent_run` takes a `note` the same way. On a run that asked for a decision, the Coordinator's note counts as an answer: an agent's question goes to its project's Coordinator first, which answers a fact on the card or asks you ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)).
 
 ### One nudge
 
