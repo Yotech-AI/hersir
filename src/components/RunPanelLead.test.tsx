@@ -42,3 +42,20 @@ describe("the Run panel of a card whose question is with the Chief (GA-70)", () 
     expect(t).not.toContain("the Chief is looking at it");
   });
 });
+
+describe("the Run panel of a card whose question is with HT Coordinator (HT-56)", () => {
+  it("names HT Coordinator, in the hold's line and beside Run", () => {
+    const t = panel(task({ holdReason: "CSV or JSON for the export?", withLead: true, withCoordinator: "HT Coordinator" }),
+      [asking({ state: "asking", coordinator: "HT Coordinator", costUsdMicros: 0 })]);
+    expect(t).toContain("Backend Agent 2 asked a question, and HT Coordinator is looking at it: it answers and the agent carries on, or it asks you in the chat.");
+    expect(t).toContain("With HT Coordinator");
+    expect(t).not.toContain("Chief");
+    expect(t).not.toContain("This card is on hold");
+  });
+  it("is the usual hold, with HT Coordinator's reason, once it asked you", () => {
+    const t = panel(task({ holdReason: "HT Coordinator escalated to you: the client pays per export", withLead: false, withCoordinator: null }),
+      [asking({ state: "escalated", coordinator: "HT Coordinator", reason: "the client pays per export", costUsdMicros: 30_000 })]);
+    expect(t).toContain("This card is on hold (HT Coordinator escalated to you: the client pays per export). Clear the hold to run an agent.");
+    expect(t).not.toContain("is looking at it");
+  });
+});

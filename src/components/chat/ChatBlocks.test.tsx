@@ -208,8 +208,8 @@ const WEB = Array.from({ length: 24 }, (_, i) => `WEB-${41 + i}`);
 
 const pull = (identifier: string, more: Partial<PullRow> = {}): PullRow => ({
   taskId: `id-${identifier}`, identifier, title: `Pull request of ${identifier}`, url: `https://github.com/acme/shop/pull/${200 + Number(identifier.split("-")[1])}`,
-  number: 200 + Number(identifier.split("-")[1]), branch: `hersir/${identifier.toLowerCase()}`, base: "main", state: "open", checks: "passed", qa: "passed",
-  additions: 10, deletions: 2, files: 3, ...more,
+  number: 200 + Number(identifier.split("-")[1]), provider: "github", branch: `hersir/${identifier.toLowerCase()}`, base: "main", state: "open",
+  checks: "passed", conflicts: null, qa: "passed", additions: 10, deletions: 2, files: 3, ...more,
 });
 
 beforeEach(async () => {

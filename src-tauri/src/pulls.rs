@@ -129,8 +129,9 @@ pub struct PullChecks {
     /// Per repository (`by_repository`'s key): what the PR check last asked GitHub or Bitbucket about it with. Kept in
     /// memory only: after a restart the first round asks.
     asked: Mutex<HashMap<String, Asked>>,
-    /// HT-29: what gh last said about a pull request for the chat's rows, by its link, and when (`summary`).
-    summaries: Mutex<HashMap<String, (Instant, Option<github::PullDetails>)>>,
+    /// HT-29: what gh (HT-83: or Bitbucket) last said about a pull request for the chat's rows, by its link, and when
+    /// (`summary`).
+    summaries: Mutex<HashMap<String, (Instant, Option<Summary>)>>,
 }
 
 /// What a round of the PR check asked GitHub or Bitbucket about a repository with.
@@ -743,6 +744,7 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
         };
         if seen || tip_in {
             out.moved_to = pulls::merged(&st.db, &st.you_id, &card.task_id, &pr.url).map_err(|e| e.to_string())?;
+            merged_line(st, card, pr);
             // the card's range, so its Changes still show the whole card once its worktree and branch are gone (GA-106)
             crate::changes::save_at_merge(st, card, pr, tip.as_deref().filter(|_| tip_in));
             let sentence = clean_up(st, card, tip.as_deref(), tip_in);
@@ -758,6 +760,37 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
     out.changed = pulls::record(&st.db, None, &card.task_id, &pr.url, state, false).map_err(|e| e.to_string())?;
     out.pull = Some(info);
     Ok(out)
+}
+
+/// HT-83: the PR check saw `card`'s pull request `pr` merged: one line in the main chat says so, a note only you see (the
+/// Chief's next turn doesn't hear it, as HT-12's "You merged API-41"). Merged by the Chief or a Coordinator
+/// (`pulls::note_merged_by`): "HT Coordinator merged HT-61 · #459"; on GitHub or Bitbucket itself: "HT-61 was merged on
+/// GitHub · #459". Merged by you in Hersir: no line here (HT-12's "You merged" says it). A merge gets one line, also
+/// when a later round sees it again; without a main chat nothing is written. What fails here only goes to the log.
+fn merged_line(st: &AppState, card: &PrCard, pr: &PullRequest) {
+    let main = match gizai_core::chat::main_thread_id(&st.db) {
+        Ok(Some(main)) => main,
+        Ok(None) => return,
+        Err(e) => return eprintln!("hersir: the merge of {} leaves no line in the chat: {e}", card.identifier),
+    };
+    let by = match pulls::merged_by(&st.db, &card.task_id, &pr.url) {
+        Ok(by) => by,
+        Err(e) => return eprintln!("hersir: the merge of {} leaves no line in the chat: {e}", card.identifier),
+    };
+    if by.as_ref().is_some_and(|(id, _)| *id == st.you_id) || pulls::has_merged_line(&st.db, &main, &pr.url).unwrap_or(true) {
+        return;
+    }
+    let line = match &by {
+        Some((_, name)) => format!("{name} merged {} · #{}", card.identifier, pr.number),
+        None => {
+            let host = gizai_core::repo_url::provider_name(&card.provider).unwrap_or("GitHub");
+            format!("{} was merged on {host} · #{}", card.identifier, pr.number)
+        }
+    };
+    crate::chat::note(st, &main, &line, serde_json::json!({
+        "kind": pulls::MERGED_LINE, "card": card.task_id, "identifier": card.identifier, "number": pr.number, "url": pr.url,
+        "provider": card.provider, "by": by.map(|(_, name)| name),
+    }));
 }
 
 /// After a merge: removes the card's worktree with its runs' temp folder (`worktree::remove_card_worktree_with`: only
@@ -790,8 +823,8 @@ const SUMMARY_WHILE_CHECKS_RUN: Duration = Duration::from_secs(60);
 /// How many of the rows `rows_for` asks GitHub about: the chat shows five, then "and N more" (those show what Hersir knows).
 pub const ROWS_ASKED: usize = 5;
 
-/// HT-29: a card's pull request, as a row under a Chief answer that links the card. What only GitHub knows (the base,
-/// lines, files and checks) is None for a Bitbucket pull request, and when gh couldn't say.
+/// HT-29: a card's pull request, as a row under a Chief answer that links the card. What only GitHub or Bitbucket knows
+/// (the lines, files, checks and conflicts; on GitHub also the base) is None when it wasn't asked or couldn't say.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRow {
@@ -801,13 +834,21 @@ pub struct PullRow {
     pub title: String,
     pub url: String,
     pub number: Option<u64>,
-    /// The branch it comes from, and the one it goes into (the project's main branch when GitHub wasn't asked).
+    /// HT-83: where it is: github or bitbucket.
+    pub provider: String,
+    /// The branch it comes from, and the one it goes into (the project's main branch when GitHub wasn't asked, and on
+    /// Bitbucket).
     pub branch: String,
     pub base: String,
     /// open, draft, merged or closed
     pub state: String,
-    /// Its checks together: running, failed or passed; None without checks or when GitHub wasn't asked.
+    /// Its checks together (on Bitbucket its statuses): running, failed or passed; None without checks or when GitHub or
+    /// Bitbucket wasn't asked or couldn't say.
     pub checks: Option<String>,
+    /// HT-83: whether it has conflicts with its base: on GitHub `mergeable` CONFLICTING or `mergeStateStatus` DIRTY, on
+    /// Bitbucket a file its diffstat marks as a conflict. False when GitHub says MERGEABLE or Bitbucket's diffstat has no
+    /// conflict; None when that isn't known (GitHub still works it out, Hersir didn't ask) and once merged or closed.
+    pub conflicts: Option<bool>,
     /// QA's latest verdict on the card: passed or failed; None before QA's first.
     pub qa: Option<String>,
     pub additions: Option<u64>,
@@ -815,32 +856,93 @@ pub struct PullRow {
     pub files: Option<u64>,
 }
 
+/// HT-29 (HT-83): what GitHub or Bitbucket said about a pull request for the chat's rows (`summary`).
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Summary {
+    /// open, draft, merged or closed: as GitHub says it; on Bitbucket the state the PR check saved when it was asked.
+    state: String,
+    /// The branch it goes into; "" when not said (Bitbucket).
+    base: String,
+    checks: Option<CheckState>,
+    additions: Option<u64>,
+    deletions: Option<u64>,
+    files: Option<u64>,
+    conflicts: Option<bool>,
+}
+
+impl Summary {
+    /// What gh's `pr view` said (`github::pull_summary`).
+    fn of_github(d: &github::PullDetails) -> Summary {
+        Summary {
+            state: d.state().to_string(), base: d.base_ref_name.clone(), checks: d.checks(),
+            additions: Some(d.additions), deletions: Some(d.deletions), files: Some(d.changed_files), conflicts: d.conflicts(),
+        }
+    }
+}
+
+/// What reaches the pull requests of the chat's rows: gh for GitHub's, your Bitbucket login for Bitbucket's (each None
+/// when there is none).
+struct Asker {
+    gh: Option<PathBuf>,
+    bitbucket: Option<Login>,
+}
+
 /// The card `r` (an identifier like GA-12, or a card's id), if there is one.
 fn card_id(st: &AppState, r: &str) -> Option<String> {
     tasks::id_of(&st.db, r).ok().or_else(|| tasks::get(&st.db, r).ok().map(|t| t.id))
 }
 
-/// What gh says about `card`'s pull request `number` now, from `summaries` while that is fresh; None when it can't say.
-fn summary(st: &AppState, gh: &Path, card: &PrCard, url: &str, number: u64) -> Option<github::PullDetails> {
+/// What GitHub or Bitbucket says about `card`'s pull request `number` now, from `summaries` while that is fresh; None
+/// when it wasn't asked (nothing reaches it). On GitHub one light `gh pr view`; on Bitbucket its statuses and its
+/// diffstat (`bitbucket::pull_checks`, `bitbucket::pull_diffstat`), each None in the summary when Bitbucket couldn't say.
+fn summary(st: &AppState, asker: &Asker, card: &PrCard, url: &str, number: u64) -> Option<Summary> {
     if let Some((at, kept)) = st.pulls.summaries.lock().unwrap().get(url) {
-        let done = kept.as_ref().is_some_and(|d| matches!(d.state(), "merged" | "closed"));
-        let running = kept.as_ref().is_some_and(|d| d.checks() == Some(CheckState::Running));
+        let done = kept.as_ref().is_some_and(|d| matches!(d.state.as_str(), "merged" | "closed"));
+        let running = kept.as_ref().is_some_and(|d| d.checks == Some(CheckState::Running));
         if done || at.elapsed() < if running { SUMMARY_WHILE_CHECKS_RUN } else { SUMMARY_FOR } {
             return kept.clone();
         }
     }
-    let got = github::pull_summary(gh, Path::new(&card.repo_path), &card.repo, number);
-    if let Err(e) = &got {
-        log_once(st, &format!("summary {url}"), &format!("gh couldn't say what pull request {url} holds: {e}"));
-    }
-    let got = got.ok();
+    let got = match (card.provider.as_str(), &asker.gh, &asker.bitbucket) {
+        ("bitbucket", _, Some(login)) => Some(bitbucket_summary(st, login, card, url, number)),
+        ("bitbucket", _, None) => return None,
+        (_, Some(gh), _) => {
+            let got = github::pull_summary(gh, Path::new(&card.repo_path), &card.repo, number);
+            if let Err(e) = &got {
+                log_once(st, &format!("summary {url}"), &format!("gh couldn't say what pull request {url} holds: {e}"));
+            }
+            got.ok().map(|d| Summary::of_github(&d))
+        }
+        _ => return None,
+    };
     st.pulls.summaries.lock().unwrap().insert(url.to_string(), (Instant::now(), got.clone()));
     got
 }
 
+/// HT-83: what Bitbucket says about `card`'s pull request `number`: its statuses together and its diffstat's lines, files
+/// and conflicts. What Bitbucket couldn't say is None (the log says why, once).
+fn bitbucket_summary(st: &AppState, login: &Login, card: &PrCard, url: &str, number: u64) -> Summary {
+    let checks = bitbucket::pull_checks(login, &card.repo, number);
+    if let Err(e) = &checks {
+        log_once(st, &format!("statuses {url}"), &format!("Bitbucket couldn't say how the builds of pull request {url} stand: {e}"));
+    }
+    let stat = bitbucket::pull_diffstat(login, &card.repo, number);
+    if let Err(e) = &stat {
+        log_once(st, &format!("diffstat {url}"), &format!("Bitbucket couldn't say what pull request {url} holds: {e}"));
+    }
+    let stat = stat.ok();
+    Summary {
+        state: card.pr_state.clone().unwrap_or_else(|| "open".into()), base: String::new(), checks: checks.ok().flatten(),
+        additions: stat.map(|d| d.additions), deletions: stat.map(|d| d.deletions), files: stat.map(|d| d.files),
+        conflicts: stat.map(|d| d.conflicts),
+    }
+}
+
 /// HT-29: the pull requests of `cards` (identifiers or ids, in the answer's order; each once), for the rows under a Chief
-/// answer: only cards that have one. GitHub is asked about the first `ROWS_ASKED` (one light `gh pr view` each, kept for
-/// five minutes, `SUMMARY_FOR`); the state the PR check saved wins once it says merged or closed. Cards that are gone are left out.
+/// answer: only cards that have one. GitHub or Bitbucket is asked about the first `ROWS_ASKED` (on GitHub one light
+/// `gh pr view` each; HT-83: on Bitbucket its statuses and diffstat, with your saved login), kept for five minutes
+/// (`SUMMARY_FOR`), a minute while checks run; the state the PR check saved wins once it says merged or closed. Without gh
+/// or a Bitbucket login those rows show what Hersir knows. Cards that are gone are left out.
 pub async fn rows_for(st: &AppState, cards: &[String]) -> Result<Vec<PullRow>, String> {
     let mut seen = HashSet::new();
     let found: Vec<PrCard> = cards.iter()
@@ -852,32 +954,37 @@ pub async fn rows_for(st: &AppState, cards: &[String]) -> Result<Vec<PullRow>, S
     if found.is_empty() {
         return Ok(vec![]);
     }
-    let gh = if found.iter().take(ROWS_ASKED).any(|c| c.provider == "github") { gh(st).await.ok() } else { None };
+    let asked = || found.iter().take(ROWS_ASKED);
+    let gh = if asked().any(|c| c.provider == "github") { gh(st).await.ok() } else { None };
+    let bitbucket = if asked().any(|c| c.provider == "bitbucket") { bitbucket_login(st).await.ok() } else { None };
+    let asker = Asker { gh, bitbucket };
     let st = st.clone();
     tokio::task::spawn_blocking(move || {
         found.into_iter().enumerate().map(|(i, card)| {
             let url = card.pr_url.clone().unwrap_or_default();
             let number = github::pull_number(&url);
-            let details = match (&gh, number) {
-                (Some(gh), Some(n)) if i < ROWS_ASKED && card.provider == "github" => summary(&st, gh, &card, &url, n),
+            let details = match number {
+                Some(n) if i < ROWS_ASKED => summary(&st, &asker, &card, &url, n),
                 _ => None,
             };
             let saved = card.pr_state.clone().unwrap_or_else(|| "open".into());
             let state = match (saved.as_str(), &details) {
                 ("merged" | "closed", _) | (_, None) => saved,
-                (_, Some(d)) => d.state().to_string(),
+                (_, Some(d)) => d.state.clone(),
             };
             let qa = gizai_core::runs::last_qa_verdict(&st.db, &card.task_id).ok().flatten()
                 .map(|o| if o == "qa_pass" { "passed" } else { "failed" }.to_string());
-            let checks = details.as_ref().and_then(|d| d.checks()).map(|c| match c {
+            let checks = details.as_ref().and_then(|d| d.checks).map(|c| match c {
                 CheckState::Passed => "passed",
                 CheckState::Running => "running",
                 CheckState::Failed => "failed",
             }.to_string());
+            // a merged or closed pull request has no conflicts to speak of
+            let conflicts = details.as_ref().and_then(|d| d.conflicts).filter(|_| !matches!(state.as_str(), "merged" | "closed"));
             PullRow {
-                base: details.as_ref().map(|d| d.base_ref_name.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| card.default_branch.clone()),
-                additions: details.as_ref().map(|d| d.additions), deletions: details.as_ref().map(|d| d.deletions),
-                files: details.as_ref().map(|d| d.changed_files), checks, qa, state, number,
+                base: details.as_ref().map(|d| d.base.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| card.default_branch.clone()),
+                additions: details.as_ref().and_then(|d| d.additions), deletions: details.as_ref().and_then(|d| d.deletions),
+                files: details.as_ref().and_then(|d| d.files), checks, conflicts, qa, state, number, provider: card.provider,
                 task_id: card.task_id, identifier: card.identifier, title: card.title, url, branch: card.branch,
             }
         }).collect()

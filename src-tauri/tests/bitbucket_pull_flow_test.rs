@@ -64,6 +64,9 @@ struct Api {
     requests: Vec<Req>,
     /// GA-368: "workspace/repo#id" → the status and message a change (PUT) of that pull request gets.
     refuse: HashMap<String, (u16, String)>,
+    /// HT-83: "workspace/repo#id" → that pull request's statuses (builds), and its diffstat page.
+    statuses: HashMap<String, Vec<Value>>,
+    diffstat: HashMap<String, Value>,
 }
 
 fn api() -> &'static Mutex<Api> {
@@ -119,6 +122,14 @@ fn answer(method: &str, target: &str, body: &str, auth: Option<String>) -> (u16,
             let hashes = a.commits.get(&format!("{ws}/{repo}#{id}")).cloned().unwrap_or_default();
             (200, json!({"values": hashes.iter().map(|h| json!({"hash": h, "type": "commit"})).collect::<Vec<_>>(), "pagelen": 100}))
         }
+        // HT-83: a pull request's statuses and its diffstat (here without Bitbucket's redirect)
+        ("GET", ["repositories", ws, repo, "pullrequests", id, "statuses"]) => {
+            (200, json!({"values": a.statuses.get(&format!("{ws}/{repo}#{id}")).cloned().unwrap_or_default(), "pagelen": 50}))
+        }
+        ("GET", ["repositories", ws, repo, "pullrequests", id, "diffstat"]) => match a.diffstat.get(&format!("{ws}/{repo}#{id}")) {
+            Some(page) => (200, page.clone()),
+            None => (404, json!({"type": "error", "error": {"message": format!("pull request {id} has no diffstat here")}})),
+        },
         // GA-368: one pull request, and a change of it (only an open one changes; the fields sent replace its own)
         ("GET", ["repositories", ws, repo, "pullrequests", id]) => {
             match a.pulls.get(&format!("{ws}/{repo}")).and_then(|l| l.iter().find(|p| p["id"].to_string() == *id)) {
@@ -879,4 +890,92 @@ async fn a_declined_pull_request_gets_a_new_one_after_qas_pass_and_one_bitbucket
     assert!(said[0].starts_with("couldn't update the description of pull request #4 on Bitbucket with QA's new summary: Bitbucket refused \
                                  (Your credentials lack one or more required privilege scopes.)"), "{}", said[0]);
     assert!(said[0].contains("write:pullrequest:bitbucket") && !said[0].contains(TOKEN), "{}", said[0]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HT-83: a Bitbucket pull request's row (builds, lines, files, conflicts) and the line a merge on Bitbucket leaves
+// ---------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn ht83_a_bitbucket_row_has_its_checks_lines_files_and_conflicts_with_your_login_and_a_merge_on_bitbucket_leaves_one_line_in_the_chat() {
+    fakes();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = "acme/shop-rows";
+    let st = gizai_lib::test_state(tmp.path());
+    gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
+    let (_bare, local) = bitbucket(tmp.path(), repo);
+    let branch = "hersir/kade-1-rows";
+    git(&local, &["checkout", "-q", "-b", branch]);
+    commit(&local, "rows.csv");
+    git(&local, &["checkout", "-q", "master"]);
+    let tip = git(&local, &["rev-parse", branch]);
+    let project = gizai_core::projects::create(&st.db, &st.you_id, gizai_core::model::ProjectInput { name: "Kade".into(), key: "KADE".into(),
+        repo_path: Some(local.to_string_lossy().into()), repo_url: Some(format!("https://bitbucket.org/{repo}")), default_branch: Some("master".into()),
+        ..Default::default() }).unwrap();
+    let lead = gizai_core::team::add_agent(&st.db, &st.you_id, &team(&st).id, gizai_core::model::AgentInput { name: "Team Lead".into(),
+        role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
+    let (main, _) = gizai_core::chat::main_thread(&st.db, &st.you_id, &lead).unwrap();
+    let card = gizai_core::tasks::create(&st.db, &st.you_id, gizai_core::model::TaskInput { project_id: project, title: "Rows".into(),
+        state_id: Some(state_id(&st, "review")), ..Default::default() }).unwrap();
+    st.db.write(None, |w| { w.conn().execute("UPDATE tasks SET branch=?2 WHERE id=?1", [card.as_str(), branch])?; Ok(()) }).unwrap();
+    gizai_core::pulls::record(&st.db, None, &card, &url(repo, 4), "open", false).unwrap();
+    set_pulls(repo, vec![pr(repo, 4, "OPEN", false, branch, Some(&tip[..12]))]);
+    {
+        let mut a = api().lock().unwrap();
+        let status = |key: &str, state: &str| json!({"type": "commitstatus", "key": key, "state": state, "updated_on": "2026-12-15T10:00:00+00:00"});
+        a.statuses.insert(format!("{repo}#4"), vec![status("build", "SUCCESSFUL"), status("tests", "FAILED"), status("lint", "INPROGRESS")]);
+        let file = |s: &str, added: u64, removed: u64| json!({"type": "diffstat", "status": s, "lines_added": added, "lines_removed": removed});
+        a.diffstat.insert(format!("{repo}#4"), json!({"pagelen": 500, "page": 1, "size": 3,
+            "values": [file("modified", 120, 30), file("added", 62, 0), file("merge conflict", 0, 10)]}));
+    }
+
+    // without your Bitbucket login: nothing is asked, nothing fails, and what only Bitbucket knows is null
+    let rows = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!((r.provider.as_str(), r.number, r.state.as_str(), r.base.as_str()), ("bitbucket", Some(4), "open", "master"));
+    assert_eq!((r.checks.as_deref(), r.conflicts, r.additions, r.deletions, r.files), (None, None, None, None, None));
+    assert!(!requests(repo).iter().any(|q| q.target.contains("/statuses") || q.target.contains("/diffstat")), "{:?}", requests(repo));
+
+    // with it: Bitbucket's statuses together and its diffstat's lines, files and conflicts
+    save_login(&st);
+    let rows = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap();
+    let r = &rows[0];
+    assert_eq!((r.provider.as_str(), r.checks.as_deref(), r.conflicts), ("bitbucket", Some("failed"), Some(true)));
+    assert_eq!((r.additions, r.deletions, r.files), (Some(182), Some(40), Some(3)));
+    let v = serde_json::to_value(r).unwrap();
+    assert_eq!((&v["provider"], &v["checks"], &v["conflicts"], &v["additions"], &v["deletions"], &v["files"]),
+               (&json!("bitbucket"), &json!("failed"), &json!(true), &json!(182), &json!(40), &json!(3)));
+    let asked: Vec<Req> = requests(repo).into_iter().filter(|q| q.target.contains("/statuses") || q.target.contains("/diffstat")).collect();
+    assert_eq!(asked.iter().map(|q| q.target.as_str()).collect::<Vec<_>>(),
+               [format!("/repositories/{repo}/pullrequests/4/statuses?pagelen=50"), format!("/repositories/{repo}/pullrequests/4/diffstat")]);
+    assert!(asked.iter().all(|q| q.auth.as_deref() == Some(AUTH)), "your login, in the Authorization header");
+    // kept a while (a minute while a build runs): the next answer that links the card asks nothing
+    pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap();
+    assert_eq!(requests(repo).iter().filter(|q| q.target.contains("/statuses") || q.target.contains("/diffstat")).count(), 2);
+
+    // a diffstat without conflicts says false; one Bitbucket can't give leaves lines, files and conflicts null
+    gizai_core::pulls::record(&st.db, None, &card, &url(repo, 5), "open", false).unwrap();
+    set_pulls(repo, vec![pr(repo, 5, "OPEN", false, branch, Some(&tip[..12])), pr(repo, 4, "OPEN", false, branch, Some(&tip[..12]))]);
+    api().lock().unwrap().diffstat.insert(format!("{repo}#5"), json!({"values": [{"type": "diffstat", "status": "renamed", "lines_added": 0, "lines_removed": 0}]}));
+    let r = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap().remove(0);
+    assert_eq!((r.number, r.checks.as_deref(), r.conflicts, r.additions, r.files), (Some(5), None, Some(false), Some(0), Some(1)),
+               "no statuses: no checks; renamed is no conflict; no size: the files on the page");
+    gizai_core::pulls::record(&st.db, None, &card, &url(repo, 6), "open", false).unwrap();
+    let r = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap().remove(0);
+    assert_eq!((r.number, r.conflicts, r.additions, r.deletions, r.files), (Some(6), None, None, None, None), "Bitbucket couldn't say");
+
+    // merged on Bitbucket: the PR check moves the card on and the main chat gets one line
+    gizai_core::pulls::record(&st.db, None, &card, &url(repo, 4), "open", false).unwrap();
+    set_pulls(repo, vec![pr(repo, 4, "MERGED", false, branch, Some(&tip[..12]))]);
+    pulls::check(&st, &card).await.unwrap();
+    let t = gizai_core::tasks::get(&st.db, &card).unwrap();
+    assert_eq!((t.state_name.as_str(), t.pr_state.as_deref()), ("Deploy", Some("merged")));
+    let lines: Vec<(String, Value)> = gizai_core::chat::messages(&st.db, &main).unwrap().into_iter().filter(|m| m.role == "system")
+        .map(|m| (m.body_md.unwrap_or_default(), m.meta.unwrap_or(Value::Null))).collect();
+    assert_eq!(lines, vec![(format!("{} was merged on Bitbucket · #4", t.identifier),
+        json!({"kind": "merged", "card": card, "identifier": t.identifier, "number": 4, "url": url(repo, 4), "provider": "bitbucket", "by": null}))]);
+    // a row of a merged pull request: conflicts null
+    let r = pulls::rows_for(&st, std::slice::from_ref(&card)).await.unwrap().remove(0);
+    assert_eq!((r.state.as_str(), r.conflicts), ("merged", None));
 }

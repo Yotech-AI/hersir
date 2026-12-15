@@ -1,6 +1,6 @@
 # The Chief
 
-The Chief is the agent you chat with: it looks after your board for you, and answers what it can of the other agents' questions before they reach you.
+The Chief is the agent you chat with. Each project's Coordinator looks after that project's board for you, and answers what it can of its agents' questions before they reach you.
 
 ## What it can do
 
@@ -20,10 +20,10 @@ Its chat runs on Claude Code ([Bring your own CLI](cli.md)).
 
 ## Your own Claude Code setup
 
-The Chief's answers run on your own Claude Code setup, as when you type `claude`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (`mcp__hersir`), which never ask, and it keeps:
+The Chief's answers run on your own Claude Code setup, as when you type `claude`: your settings, MCP servers, skills, hooks and permission mode. So do the answers, board checks and looks at an agent's question of each project's Coordinator, and the Chief's look at a question from a project without one. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (`mcp__hersir`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy, a board check and the Chief's look at an agent's question the copies, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy, also in its board checks and its looks at its agents' questions, the Chief's look at an agent's question the copies, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
@@ -56,7 +56,7 @@ A Coordinator works only on its own project: what the team or another project ne
 
 - **One chat:** you write in one chat with the Chief, and it goes on where you left it, also after a restart. The first time, that is the chat you wrote in last; when there is none, Hersir makes one, **Chat with the Chief**. The Chat page shows that chat, with a line where each day starts (**Today**, **Yesterday**, **3 Dec**) and the time with each message. What Claude hands the Chief from Claude Desktop goes in it too, with a small "From Claude Desktop" line over it ([Ask the Chief](claude-desktop.md#ask-the-chief)). Every other chat is an earlier chat, there to read. So are the chats of the Chief in a terminal, "Chief in the terminal", from the terminal app of 0.23.0 and 0.24.0.
 - **What the Chief asks you** lands in that chat too: a question or an approval about one or more cards, from a board check for example, as a message of the Chief's labelled Question or Approval. It waits for you until you answer or dismiss it. Its notification, and its block under [Waiting for you](#what-waits-for-you), open the chat at it. There a bar above the text box says what your next message answers, with up to three ready answers from the Chief: a click sends one as written. The Chief gets your answer together with what it asked and how those cards are now. × in the bar or on its block dismisses it, and the message stays in the chat. Asked again about the same cards, the new question takes the old one's place. A question that waited in a chat of its own, from before this, is moved to your one chat when Hersir starts.
-- **Runs on**, under the text box, moves one chat to another Claude Code account (Settings → Coding CLIs), for example when one is near its weekly limit. The new account gets the conversation handed over, and the chat notes the switch. An answer that hits a usage limit offers Answer on another account, which moves the Chief's line in Settings → Defaults to that account ([Defaults](cli.md#defaults)).
+- **Model and effort:** the pill left of Send in the text box shows what the Chief answers on, like **C Opus 5.5 · High**: the CLI's letter, the model and the effort. A click opens it upward over the chat: the coding CLIs on the left (one that can't run the chat, such as Codex or Gemini, is greyed, and its tooltip says why), the models in the middle with a search and **Show more**, and **Reasoning** on the right with the efforts that model takes. The current ones are ticked. A pick saves at once, as the Chief's line in Settings → Defaults ([Defaults](cli.md#defaults)), and the next message runs on it; another Claude Code account gets the conversation handed over. ↑ and ↓ move, Enter picks, Esc closes. An answer that hits a usage limit offers Answer on another account, which moves the Chief's line to that account. Under the text box only the hint for @ stays.
 - **A queue:** messages you send while the Chief answers wait in a queue and go together when the answer is done. After a stopped or failed answer they wait for Send now.
 - **While the Chief answers,** a quiet line under its answer says what it does and for how long, counting every second: "Starting Claude Code", "Thinking", "Writing", "Running" and the tool, "Compacting the conversation", "Waiting for your OK below" (its Claude Code asks you something under [Waiting for you](#what-waits-for-you)) or "The API is busy, trying again". Once the answer has had more than one step, the line adds how long the whole answer took, like "Running Bash · 8 s · 1 min 3 s in all". A Coordinator's conversation has the same line.
 - **Earlier chats:** every chat besides your one chat is an earlier chat, and **Search**, below, finds what was written in them. A message found there opens its chat to read, at that message, under the line "An earlier chat. Read only.", with **Back to the chat** beside it: it has no text box, and calls of the Chief that wait for your OK there still have Approve and Discard. No chat is hidden or deleted.
@@ -74,15 +74,15 @@ Everything that needs you waits at the end of your chat with the Chief, under **
 
 1. **From the Chief:** what it asks you in your chat with it, labelled Question or Approval, with its ready answers, Answer and × to dismiss it ([The chat](#the-chat)). And each call that waits for your OK, with Discard and Approve ([Approve with one click](#approve-with-one-click)). And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).
 2. **Run this for me:** a card whose agent asks you to run commands for it, with the commands, Copy, Open in terminal and Done, continue.
-3. **Cards that need you:** a card on hold, with why, Open card and Clear hold; a card waiting for your review, with its pull request, Open card, Send back and Merge; a card waiting for your deploy, with Open card.
+3. **Cards that need you:** a card on hold, with why, Open card and Clear hold; a card waiting for your review, with its pull request, Open card, Send back and Merge; a card waiting for your deploy, with Open card. A card in Review waits for you unless another person reviews it, so a card the Chief or a Coordinator made waits for you too.
 
-A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41".
+A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41". A merge by the Chief or a Coordinator leaves a line too, such as "HT Coordinator merged HT-61 · #459", and so does one made on GitHub or Bitbucket: "HT-61 was merged on GitHub · #459".
 
 ### Why a card is on hold
 
 - **Blocked:** a start that couldn't work ([When agents start](board.md#when-agents-start)), or a push that failed ([Hersir pushes after every run](testing.md#hersir-pushes-after-every-run)).
 - **Stalled:** a run that ended twice without its result line ([One nudge](board.md#one-nudge)), or three runs that ended without a result, for example ones that failed or hit a limit.
-- **Needs a decision:** an agent asked a question, or QA sent the card back three times. When it can, the Chief looks at an agent's question before you and brings you only what it can't answer; otherwise the question comes straight to you ([Agents ask the Chief first](#agents-ask-the-chief-first)).
+- **Needs a decision:** an agent asked a question, or QA sent the card back three times. When it can, the card's project's Coordinator looks at an agent's question before you and brings you only what it can't answer; otherwise the question comes straight to you ([Agents ask the Chief first](#agents-ask-the-chief-first)).
 - **Waiting for your OK:** the Chief put the card in an Auto column, or changed it there, after it used a tool from outside Hersir ([docs/agent-tools.md](../agent-tools.md#safety-rules)).
 
 Dragging a held card back to To do or In progress takes the hold off.
@@ -209,7 +209,7 @@ Ask the Chief in a chat, like "Archive Done", and it archives the cards in Done,
 
 ## How long cards took
 
-The Chief estimates a new card from how long similar cards really took: the agents' time and tokens, counted as on the project's Time tracking tab (GA-331). Each start, Continue and nudge is a run. A run counts from its start to its end, up to now while it works; a run cut off when Hersir closed counts at most the run time limit (Settings → Runs). The Chief's chats and board checks have no card, so they count nowhere.
+The Chief estimates a new card from how long similar cards really took: the agents' time and tokens, counted as on the project's Time tracking tab (GA-331). Each start, Continue and nudge is a run. A run counts from its start to its end, up to now while it works; a run cut off when Hersir closed counts at most the run time limit (Settings → Runs). The chats with the Chief and the Coordinators, and the Coordinators' board checks, have no card, so they count nowhere.
 
 - `get_task` gives the card `agent_time`, over all its runs: `{"runs": 4, "minutes": 95, "working_now": false, "input_tokens": 12345678, "output_tokens": 234567}`. Each of its latest 5 runs has `minutes` (null for a run that never started) and `tokens` (input and output).
 - `list_tasks` gives every card `agent_minutes` and `tokens` (0 for a card without runs), also with `archived: true`.
@@ -219,27 +219,31 @@ Minutes are whole minutes, rounded. Input tokens include the cache.
 
 ## The board check
 
+Hersir looks at the boards every minute, in code: no model runs and nothing is spent. It looks for answered questions, held and stuck cards, and cards no agent will start.
+
+When a project has something new, Hersir wakes that project's Coordinator for a board check, in the Coordinator's own conversation. It waits until the project's board has been quiet for 2 minutes, and starts at most 10 minutes after the first change, so a burst of changes goes in one check. A project with nothing new gets no check.
+
+The Coordinator gets its agents going again (Continue or Run), and asks you what it can't decide, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). A check posts in your chat with the Chief only when it did something or something waits for you. What it asks you waits at the end of the chat too, with its project ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
+
+A merge that GitHub refuses puts the card on hold, with GitHub's words: a merge conflict, or blocked for another refusal, like a branch rule. The hold comes off when the pull request is merged after all.
+
 Settings → Runs has the board watch (HT-49):
 
 - **Coordinators watch their boards**, on by default: Hersir wakes a project's Coordinator when something happens on its board.
 - **The Chief's heartbeat**, under it: every N minutes the Chief looks across the boards for anything stuck. The minutes go from 5 to 1440; empty turns it off. It can't be changed while the switch above is off. The Chief's `update_agent` with `board_check_minutes` sets it too; `create_agent` refuses it.
 
-The board check looks for answered questions, held and stuck cards, and cards no agent will start.
-
-Only something new starts it. It gets agents going again (Continue or Run), and asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). Each waits for you at the end of the chat too ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
-
 ## Agents ask the Chief first
 
-An agent that ends its run asking for a decision (`needs_decision`) asks the Chief before you. Settings → Runs → Ask the Chief first switches this; it is on by default.
+An agent that ends its run asking for a decision (`needs_decision`) asks its project's Coordinator before you. Settings → Runs → Ask the Chief first switches this; it is on by default. A card whose project has no Coordinator asks the Chief, and a card of an archived project asks you.
 
-- The card stays on hold but doesn't wait for you yet ("With the Chief").
-- A short run of the Chief reads the question, and looks in memory, the card, the docs and its copies of the code.
-- It answers with a comment on the card. The agent's session continues with that answer as its Continue note, and the answer is kept in memory, linked to the card.
-- Or it asks you: a comment "Needs `<you>`: why, the options, my advice", and the card waits for you in the chat with "Chief escalated to you: why".
+- The card stays on hold but doesn't wait for you yet: "With HT Coordinator" on the card, and the badge Coordinator on the board and in the list ("With the Chief" and Chief when the Chief has it).
+- A short run of the Coordinator, in its own conversation, reads the question, and looks in memory, the card, the project's docs and its copy of the project's code.
+- When that settles a fact, it answers with a comment on the card. The agent's session continues with that answer as its Continue note, and the answer is kept in memory, linked to the card.
+- Or it asks you: a comment "Needs `<you>`: why, the options, my advice", and the card waits for you in the chat with "HT Coordinator escalated to you: why" ("Chief escalated to you: why" when the Chief asked).
 
-Money, scope, deadlines, client messages, security, deleting and anything it can't find always come to you. So does any error, timeout or run without an answer. At most one try per question and two per card, and the question right after the Chief's answer comes to you.
+Money, scope, deadlines, client messages, security, deleting and anything it can't find always come to you. So does any error, timeout or run without an answer. At most one try per question and two per card, and the question right after the Coordinator's answer comes to you.
 
-Run this for me requests and failed pushes skip the Chief. When you answer a question it escalated, the Chief keeps your answer in memory as the agent starts again. The Runs tab shows who answered and what the Chief's look cost (on its budget).
+Run this for me requests and failed pushes skip the Coordinator. When you answer a question it escalated, the Coordinator keeps your answer in memory as the agent starts again. The Runs tab shows who answered and what its look cost, on its budget: "HT Coordinator's look".
 
 More: [docs/memory.md](../memory.md#agents-ask-the-chief-first-ga-70).
 
@@ -249,7 +253,7 @@ Hersir keeps a read-only copy of each active project's code: `<data dir>/code/<K
 
 - **A Coordinator** reads its own project's copy, refreshed before each of its answers ([The Coordinators](#the-coordinators)).
 - **The Chief's chat** reads no copy and no folder: its answers get no `--add-dir`, and its prompt names neither, so it hands code questions to the project's Coordinator. Its answer doesn't wait for the copies: they are refreshed in the background.
-- **A board check** and **the Chief's look at an agent's question** still read the copies as they are.
+- **A Coordinator's board check** and **its look at an agent's question** read its own project's copy as it is, without waiting for a refresh. **The Chief's look at a question** from a project without a Coordinator reads the copies as they are.
 
 ## Files it reads as text
 
@@ -283,7 +287,7 @@ When a project's linked folder has dependencies behind main (`vendor/` or `node_
 
 ## Limits per answer
 
-Each of the Chief's answers has a time and a tool-call limit, and so do its board check and its look at an agent's question. Set them in Settings → Runs: Minutes and Tool calls per chat answer, 15 and 60 unless you change them (5 to 240 minutes, 20 to 500 tool calls).
+Each of the Chief's answers has a time and a tool-call limit, and so do each Coordinator's answers, its board checks and its looks at an agent's question. Set them in Settings → Runs: Minutes and Tool calls per chat answer, 15 and 60 unless you change them (5 to 240 minutes, 20 to 500 tool calls).
 
 A change counts from the next answer, and an answer that stops at a limit says which one.
 

@@ -2,39 +2,15 @@
 // Runs on / Model / Effort, then "Per project": a row per project with one select, whose first choice follows the agents'
 // line. Each change saves at once (`setRunsOnDefaults`, `setProjectRunsOn`); the next run on it starts on the new line.
 import { useEffect, useState } from "react";
-import { claudeModels, listClis, listProjects, runsOnDefaults, setProjectRunsOn, setRunsOnDefaults } from "../api";
+import { listClis, listProjects, runsOnDefaults, setProjectRunsOn, setRunsOnDefaults } from "../api";
 import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf } from "../lib/clis";
 import { effortChoices, findModel } from "../lib/models";
+import { useModels } from "../lib/modelList";
 import { BUILTIN, DEFAULT_ROWS, DEFAULTS_TEXT, DEFAULTS_TITLE, defaultChoice, lineText, onCli, PER_PROJECT, PER_PROJECT_NOTE, sameLine } from "../lib/runsOn";
 import { effortLabel } from "../lib/statusBar";
 import { useData } from "../lib/useData";
-import type { CliStatus, ModelOption, Project, RunsOn, RunsOnDefaults } from "../types";
+import type { CliStatus, Project, RunsOn, RunsOnDefaults } from "../types";
 import { Field, FormSection } from "./Form";
-
-/** Claude Code's model list per account, asked once per Settings window. */
-const MODELS = new Map<string, Promise<ModelOption[]>>();
-function modelsOf(cliId: string): Promise<ModelOption[]> {
-  let p = MODELS.get(cliId);
-  if (!p) {
-    p = claudeModels(false, cliId === CLAUDE_CODE ? null : cliId);
-    p.catch(() => MODELS.delete(cliId));
-    MODELS.set(cliId, p);
-  }
-  return p;
-}
-
-/** The account's model list on a Claude Code account; null while it is asked, or on another kind of CLI. */
-function useModels(cliId: string, claude: boolean): ModelOption[] | null {
-  const [models, setModels] = useState<ModelOption[] | null>(null);
-  useEffect(() => {
-    setModels(null);
-    if (!claude) return;
-    let on = true;
-    modelsOf(cliId).then((m) => { if (on) setModels(m); }).catch(() => { if (on) setModels([]); });
-    return () => { on = false; };
-  }, [cliId, claude]);
-  return models;
-}
 
 /** Runs on, Model and Effort for one line. `chat`: only Claude Code accounts (the Chief's and the Coordinators' chat needs
  *  one). `only`: just the Model and Effort (the account is picked elsewhere). */

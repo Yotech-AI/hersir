@@ -153,6 +153,28 @@ pub fn note_merged_by(db: &Db, actor: &str, task_id: &str, url: &str, head: &str
     db.write(Some(actor), |w| w.update("tasks", task_id, json!({"pullRequest": url, "merged": true, "head": head})))
 }
 
+/// HT-83: who merged the card's pull request `url` in Hersir, as `note_merged_by` noted it (the Chief, a Coordinator, or
+/// you with Merge): their id and name, the latest note first. None when no one did: it was merged on GitHub or Bitbucket.
+pub fn merged_by(db: &Db, task_id: &str, url: &str) -> Result<Option<(String, String)>> {
+    db.read(|c| Ok(c.query_row(
+        "SELECT ch.actor_id, a.name FROM changes ch JOIN actors a ON a.id = ch.actor_id
+         WHERE ch.row_id = ?1 AND ch.table_name = 'tasks' AND ch.op = 'update'
+           AND json_extract(ch.diff_json, '$.merged') = 1 AND json_extract(ch.diff_json, '$.pullRequest') = ?2
+         ORDER BY ch.seq DESC LIMIT 1",
+        [task_id, url], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))
+}
+
+/// HT-83: the `kind` of the line in the main chat that says a card's pull request was merged.
+pub const MERGED_LINE: &str = "merged";
+
+/// HT-83: whether the chat `thread_id` has the line already that pull request `url` was merged (`MERGED_LINE`).
+pub fn has_merged_line(db: &Db, thread_id: &str, url: &str) -> Result<bool> {
+    db.read(|c| Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id = ?1 AND role = 'system' AND deleted_at IS NULL
+           AND json_extract(meta_json, '$.kind') = ?2 AND json_extract(meta_json, '$.url') = ?3)",
+        [thread_id, MERGED_LINE, url], |r| r.get::<_, bool>(0))?))
+}
+
 /// A release under way in the project (GA-86): one of its cards in a Deploy column, assigned to an agent with role
 /// devops (a release card, like "Release Gizai v0.6.0"). Main mustn't move under it, so the Chief doesn't merge
 /// then. The card's identifier and the agent's name.

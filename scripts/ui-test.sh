@@ -15,9 +15,10 @@
 #     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties.
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
 #  6. chat: set up the Team Lead from the Chat page, send a message; the fake Claude Code calls Gizai's tools
-#     through the real gizai-mcp shim and socket, and the answer links the task it created. Then Runs on under the
-#     text box: it lists the Claude Code accounts (Codex disabled, with why) and picking Claude Code 2 saves it; while a
-#     slow answer is written, Enter queues a message, which shows as queued and goes by itself when the answer is done.
+#     through the real gizai-mcp shim and socket, and the answer links the task it created. Then HT-65's pill left of
+#     Send: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
+#     Medium on Claude Code 2 saves the Chief's line there; while a slow answer is written, Enter queues a message, which
+#     shows as queued and goes by itself when the answer is done, on Claude Code 2.
 #     GA-41: + opens upward with Add files and Link an item, which opens the @ picker above the text box; Enter links a
 #     task without sending and the sent message shows it as a chip; Tauri's drag-and-drop events (sent through its event
 #     system: a real OS drop can't be made headless) show the drop state and add a file (a folder is refused), which is
