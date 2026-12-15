@@ -37,17 +37,25 @@ pub fn lead_block(st: &AppState, agent: &Member) -> String {
 /// agent's from its own notes (an agent in a group: the group's, GA-96) and the shared notes for this project, its client
 /// and its role. Empty when memory is off.
 pub fn run_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
-    block(st, agent, role, project, false)
+    block(st, agent, role, project, memory::prompt_block)
 }
 
-/// HT-56: the Memory block of a project's Coordinator's own conversation (its chat turn, board check and look at an agent's
-/// question): the notes `run_block` gives, but it says to save what it learned with memory_append in its own folder, as
-/// there is no HERSIR_RESULT line there for a `learned` list. Empty when memory is off.
+/// HT-56: the Memory block of a project's Coordinator's own conversation (its chat turn and board check): the notes
+/// `run_block` gives, but it says to save what it learned with memory_append in its own folder, as there is no
+/// HERSIR_RESULT line there for a `learned` list. Empty when memory is off.
 pub fn conversation_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
-    block(st, agent, role, project, true)
+    block(st, agent, role, project, memory::conversation_block)
 }
 
-fn block(st: &AppState, agent: &Member, role: &str, project: &Project, conversation: bool) -> Block {
+/// HT-56: the Memory block of a project's Coordinator's look at an agent's question: the notes `run_block` gives, asking
+/// for neither a `learned` list nor memory_append, as the look only reads. Empty when memory is off.
+pub fn look_block(st: &AppState, agent: &Member, role: &str, project: &Project) -> Block {
+    block(st, agent, role, project, memory::look_block)
+}
+
+type BlockFn = fn(&gizai_core::db::Db, &Who, &Context) -> gizai_core::Result<Block>;
+
+fn block(st: &AppState, agent: &Member, role: &str, project: &Project, make: BlockFn) -> Block {
     if !memory::agent_uses(&st.db, &agent.actor_id) {
         return Block::default();
     }
@@ -64,8 +72,7 @@ fn block(st: &AppState, agent: &Member, role: &str, project: &Project, conversat
         eprintln!("hersir: making Chief/Notes failed: {e}");
     }
     let cx = Context { role: role.to_string(), project: Some((project.key.clone(), project.name.clone())), client: project.client_name.clone() };
-    let block = if conversation { memory::conversation_block(&st.db, &who, &cx) } else { memory::prompt_block(&st.db, &who, &cx) };
-    block.unwrap_or_else(|e| {
+    make(&st.db, &who, &cx).unwrap_or_else(|e| {
         eprintln!("hersir: reading memory for {}'s run failed: {e}", agent.name);
         Block::default()
     })
