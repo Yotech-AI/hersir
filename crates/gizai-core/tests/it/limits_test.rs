@@ -32,7 +32,6 @@ struct World {
     project: String,
     cc2: String,
     codex: String,
-    gemini: String,
     other: String,
     backend: String,
     frontend: String,
@@ -42,7 +41,7 @@ struct World {
 }
 
 /// Settings → Coding CLIs with Claude Code (built in), Claude Code 2 (its own CLAUDE_CONFIG_DIR), Codex (its own CODEX_HOME),
-/// Gemini and an Other CLI; the Backend Agent on Claude Code, the Frontend Agent and the Team Lead on Claude Code 2, the
+/// and an Other CLI; the Backend Agent on Claude Code, the Frontend Agent and the Team Lead on Claude Code 2, the
 /// Codex Agent on Codex.
 fn world() -> World {
     let db = Db::open_in_memory().unwrap();
@@ -51,11 +50,10 @@ fn world() -> World {
     let all = clis::save(&db, vec![
         Cli { name: "Claude Code 2".into(), kind: "claude_code".into(), command: "claude".into(), env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..Default::default() },
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), env: vec![format!("CODEX_HOME={}", codex_home.path().display())], ..Default::default() },
-        Cli { name: "Gemini".into(), kind: "gemini".into(), command: "gemini".into(), ..Default::default() },
         Cli { name: "Aider".into(), kind: "other".into(), command: "aider".into(), args: "--message {prompt}".into(), ..Default::default() },
     ]).unwrap();
     let id = |n: &str| all.iter().find(|c| c.name == n).unwrap().id.clone();
-    let (cc2, codex, gemini, other) = (id("Claude Code 2"), id("Codex"), id("Gemini"), id("Aider"));
+    let (cc2, codex, other) = (id("Claude Code 2"), id("Codex"), id("Aider"));
     let agent = |name: &str, role: &str, adapter: &str, chat: Option<bool>| {
         team::add_agent(&db, &s.you_id, &s.team_id,
                         AgentInput { name: name.into(), role_key: role.into(), adapter: adapter.into(), chat_enabled: chat, ..Default::default() }).unwrap()
@@ -65,7 +63,7 @@ fn world() -> World {
     let lead = agent("Team Lead", "lead", &cc2, Some(true));
     let codex_agent = agent("Codex Agent", "backend", &codex, None);
     let project = projects::create(&db, &s.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), ..Default::default() }).unwrap();
-    World { db, s, project, cc2, codex, gemini, other, backend, frontend, lead, codex_agent, codex_home }
+    World { db, s, project, cc2, codex, other, backend, frontend, lead, codex_agent, codex_home }
 }
 
 impl World {
@@ -278,7 +276,7 @@ fn two_claude_code_accounts_and_a_codex_account_keep_their_own_limits() {
     let blocks = w.blocks();
     let order: Vec<(&str, &str, bool)> = blocks.iter().map(|b| (b.name.as_str(), b.kind.as_str(), b.readable)).collect();
     assert_eq!(order, vec![("Claude Code", "claude_code", true), ("Claude Code 2", "claude_code", true), ("Codex", "codex", true),
-                           ("Gemini", "gemini", false), ("Aider", "other", false)], "a block per entry, in Settings' order");
+                           ("Aider", "other", false)], "a block per entry, in Settings' order");
 
     let cc = w.block(clis::CLAUDE_CODE);
     assert_eq!(names(&cc), ["Session limit", "Weekly limit", "Fable limit"]);
@@ -300,15 +298,13 @@ fn two_claude_code_accounts_and_a_codex_account_keep_their_own_limits() {
     assert_eq!(numbers(&codex), vec![(limits::PRIMARY.into(), Some(23.5), Some(1_791_565_200)), (limits::SECONDARY.into(), Some(41.0), Some(1_791_882_000))]);
     assert_eq!(codex.account_dir.as_deref(), Some(w.codex_home.path().to_str().unwrap()));
 
-    for id in [&w.gemini, &w.other] {
-        let b = w.block(id);
-        assert!(!b.readable && b.limits.is_empty() && b.account_dir.is_none(), "{}: Gizai can't read its limits yet", b.name);
-    }
+    let b = w.block(&w.other);
+    assert!(!b.readable && b.limits.is_empty() && b.account_dir.is_none(), "{}: Gizai can't read its limits yet", b.name);
     // In the record: per entry, nothing of one account on another.
     assert_eq!(limits::kept(&w.db, clis::CLAUDE_CODE).unwrap().len(), 3);
     assert_eq!(limits::kept(&w.db, &w.cc2).unwrap().len(), 2);
     assert_eq!(limits::kept(&w.db, &w.codex).unwrap().len(), 2);
-    assert_eq!(limits::kept(&w.db, &w.gemini).unwrap(), vec![]);
+    assert_eq!(limits::kept(&w.db, &w.other).unwrap(), vec![]);
 }
 
 #[test]
@@ -429,7 +425,7 @@ fn each_block_lists_the_agents_on_it_the_team_lead_first_and_which_chats_run_the
     let codex = w.block(&w.codex);
     assert_eq!(agents(&codex), vec![("Codex Agent".into(), "active".into(), false)]);
     assert_eq!((codex.lead_chat, codex.chats), (false, 0));
-    assert!(w.block(&w.gemini).agents.is_empty());
+    assert!(w.block(&w.other).agents.is_empty());
 }
 
 #[test]
@@ -440,7 +436,6 @@ fn each_account_has_its_own_folder_from_its_environment_lines_else_gizais_else_t
     assert_eq!(limits::account_dir(&cli(clis::CLAUDE_CODE), HOME, &none), Some("/home/jef/.claude".into()));
     assert_eq!(limits::account_dir(&cli(&w.cc2), HOME, &none), Some("/home/jef/.claude-2".into()));
     assert_eq!(limits::account_dir(&cli(&w.codex), HOME, &none), Some(w.codex_home.path().to_path_buf()));
-    assert_eq!(limits::account_dir(&cli(&w.gemini), HOME, &none), None);
     assert_eq!(limits::account_dir(&cli(&w.other), HOME, &none), None);
     let gizais = |name: &str| (name == "CLAUDE_CONFIG_DIR").then(|| "$HOME/.claude-main".to_string());
     assert_eq!(limits::account_dir(&cli(clis::CLAUDE_CODE), HOME, &gizais), Some("/home/jef/.claude-main".into()), "Gizai's own CLAUDE_CONFIG_DIR");

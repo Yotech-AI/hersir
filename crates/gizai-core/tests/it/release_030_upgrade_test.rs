@@ -50,7 +50,7 @@ INSERT INTO runs (id, created_at, updated_at, org_id, agent_actor_id, chat_threa
   ('r2', 20, 20, 'org', 'lead', 'plans', 'chat', 'claude_code', 'succeeded', 'S2', '/data/runs/r2.jsonl', 12000),
   ('r3', 30, 30, 'org', 'lead', 'plans', 'chat', 'acct-2',      'succeeded', 'S2', '/data/runs/r3.jsonl', 20000),
   ('r9', 59, 59, 'org', 'lead', NULL,    'board_check', 'claude_code', 'succeeded', 'S9', '/data/runs/r9.jsonl', 3000),
-  ('rx', 70, 70, 'org', 'lead', NULL,    'manual', 'gemini', 'failed', 'S2', '/data/runs/rx.jsonl', 0);
+  ('rx', 70, 70, 'org', 'lead', NULL,    'manual', 'codex',  'failed', 'S2', '/data/runs/rx.jsonl', 0);
 
 INSERT INTO chat_messages (id, created_at, thread_id, role, author_actor_id, body_md, run_id, tool_name, tool_json) VALUES
   ('m1', 10, 'plans', 'user',   'you',  'What is on this week?', NULL, NULL, NULL),

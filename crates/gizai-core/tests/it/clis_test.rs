@@ -1,4 +1,4 @@
-// Settings → Coding CLIs (GA-3): Claude Code plus the CLIs you add (Codex, Gemini, other programs, more accounts), and
+// Settings → Coding CLIs (GA-3): Claude Code plus the CLIs you add (Codex, other programs, more accounts), and
 // which permission modes and effort levels an agent on each kind may have.
 use gizai_core::clis::{self, Cli};
 use gizai_core::model::AgentInput;
@@ -65,7 +65,7 @@ fn bad_clis_are_refused_with_the_reason() {
     let bad = [
         (cli("", "codex", "codex"), "give the CLI a name"),
         (cli(&"x".repeat(61), "codex", "codex"), "at most 60"),
-        (cli("Cursor", "cursor", "cursor-agent"), "Claude Code, Codex, Gemini or Other, not cursor"),
+        (cli("Cursor", "cursor", "cursor-agent"), "a CLI is Claude Code, Codex or Other, not cursor"),
         (cli("Codex", "codex", "  "), "give Codex its program"),
         (Cli { env: vec!["no equals sign".into()], ..cli("Codex", "codex", "codex") }, "NAME=value lines, not no equals sign"),
         (Cli { env: vec!["1BAD=x".into()], ..cli("Codex", "codex", "codex") }, "NAME=value"),
@@ -78,7 +78,7 @@ fn bad_clis_are_refused_with_the_reason() {
     }
     let e = clis::save(&db, vec![cli("Codex", "codex", "codex"), cli("CODEX", "codex", "codex")]).unwrap_err().to_string();
     assert!(e.contains("already a CLI called CODEX"), "{e}");
-    let e = clis::save(&db, vec![Cli { id: "x1".into(), ..cli("A", "codex", "codex") }, Cli { id: "x1".into(), ..cli("B", "gemini", "gemini") }]).unwrap_err().to_string();
+    let e = clis::save(&db, vec![Cli { id: "x1".into(), ..cli("A", "codex", "codex") }, Cli { id: "x1".into(), ..cli("B", "other", "crush") }]).unwrap_err().to_string();
     assert!(e.contains("two CLIs have the id x1"), "{e}");
     assert_eq!(clis::list(&db).unwrap().len(), 1, "nothing saved");
 }
@@ -86,20 +86,20 @@ fn bad_clis_are_refused_with_the_reason() {
 #[test]
 fn a_cli_that_agents_run_on_cannot_be_removed() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Gemini", "gemini", "gemini")]);
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush")]);
     let a = team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", &ids["Codex"])).unwrap();
     let qa = team::add_agent(&db, &s.you_id, &s.team_id, agent("QA Agent", &ids["Codex"])).unwrap();
-    let keep_gemini = vec![Cli { id: ids["Gemini"].clone(), ..cli("Gemini", "gemini", "gemini") }];
-    let e = clis::save(&db, keep_gemini.clone()).unwrap_err().to_string();
+    let keep_crush = vec![Cli { id: ids["Crush"].clone(), ..cli("Crush", "other", "crush") }];
+    let e = clis::save(&db, keep_crush.clone()).unwrap_err().to_string();
     assert!(e.contains("Backend Agent, QA Agent runs on Codex"), "{e}");
     assert_eq!(clis::list(&db).unwrap().len(), 3);
     // once its agents run on something else, it can go
     team::update_agent(&db, &s.you_id, &a, agent("Backend Agent", "claude_code")).unwrap();
-    let e = clis::save(&db, keep_gemini.clone()).unwrap_err().to_string();
+    let e = clis::save(&db, keep_crush.clone()).unwrap_err().to_string();
     assert!(e.contains("QA Agent runs on Codex"), "{e}");
-    team::update_agent(&db, &s.you_id, &qa, agent("QA Agent", &ids["Gemini"])).unwrap();
-    let left = clis::save(&db, keep_gemini).unwrap();
-    assert_eq!(left.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Gemini"]);
+    team::update_agent(&db, &s.you_id, &qa, agent("QA Agent", &ids["Crush"])).unwrap();
+    let left = clis::save(&db, keep_crush).unwrap();
+    assert_eq!(left.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Crush"]);
 }
 
 // HT-21: no CLI has permission modes of Hersir's own any more: only its efforts.
@@ -107,13 +107,13 @@ fn a_cli_that_agents_run_on_cannot_be_removed() {
 fn each_kind_has_its_own_efforts() {
     assert_eq!(clis::efforts("claude_code"), ["low", "medium", "high", "xhigh", "max"]);
     assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh"]);
-    assert!(clis::efforts("gemini").is_empty() && clis::efforts("other").is_empty());
+    assert!(clis::efforts("other").is_empty());
 }
 
 #[test]
 fn agents_run_on_any_cli_with_that_clis_efforts() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Gemini", "gemini", "gemini"), cli("Crush", "other", "crush"),
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush"),
                             Cli { env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..cli("Claude 2", "claude_code", "claude") }]);
     let add_agent = |i: AgentInput| team::add_agent(&db, &s.you_id, &s.team_id, i);
 
@@ -121,13 +121,11 @@ fn agents_run_on_any_cli_with_that_clis_efforts() {
     let mode = |id: &str| -> String { db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [id], |r| r.get(0))?)).unwrap() };
     let codex = add_agent(agent("Codex Agent", &ids["Codex"])).unwrap();
     assert_eq!(team::agent(&db, &codex).unwrap().adapter.as_deref(), Some(ids["Codex"].as_str()));
-    let gemini = add_agent(agent("Gemini Agent", &ids["Gemini"])).unwrap();
-    assert_eq!(team::agent(&db, &gemini).unwrap().adapter.as_deref(), Some(ids["Gemini"].as_str()));
     let other = add_agent(agent("Crush Agent", &ids["Crush"])).unwrap();
     assert_eq!(team::agent(&db, &other).unwrap().adapter.as_deref(), Some(ids["Crush"].as_str()));
     let second = add_agent(AgentInput { effort: Some("max".into()), ..agent("Claude 2 Agent", &ids["Claude 2"]) }).unwrap();
     assert_eq!(team::agent(&db, &second).unwrap().effort.as_deref(), Some("max"), "a second Claude Code account is Claude Code");
-    for id in [&codex, &gemini, &other, &second] {
+    for id in [&codex, &other, &second] {
         assert_eq!(mode(id), "ask", "the column's default, as no mode is written");
     }
     let builtin = add_agent(agent("Plain Agent", "")).unwrap();
@@ -135,7 +133,6 @@ fn agents_run_on_any_cli_with_that_clis_efforts() {
 
     let refused = [
         (AgentInput { effort: Some("max".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, not max"),
-        (AgentInput { effort: Some("high".into()), ..agent("D", &ids["Gemini"]) }, "Gemini takes no effort level"),
         (AgentInput { effort: Some("high".into()), ..agent("E", &ids["Crush"]) }, "Crush takes no effort level"),
         (agent("F", "gone"), "no coding CLI with id gone"),
     ];
