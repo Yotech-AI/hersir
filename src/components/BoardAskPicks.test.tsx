@@ -435,6 +435,42 @@ describe("a pill per project named with @ (HT-23)", () => {
     expect(called("sendChat")).toEqual([["main", `Only ${KADE} now`, null, [], undefined, [{ project: "KADE", runsOn: OPUS_HIGH }]]]);
   });
 
+  it("a project's pill's title says a pick holds only for the cards this request makes there; the Chief's pill keeps its own", async () => {
+    await show("p-kade");
+    type(`Make the pricing page in ${SITE} and the API in ${KADE}`);
+    await settle();
+    const titles = () => findAll(tree, classed("runs-on-pill-btn")).map((b) => b.props.title);
+    const CHIEF_TITLE = "What the Chief answers on. A change applies from the next message";
+    expect(titles()).toEqual([
+      "What website's agents run on. A pick holds only for the cards this request makes in website",
+      "What Kade's agents run on. A pick holds only for the cards this request makes in Kade",
+      CHIEF_TITLE,
+    ]);
+    // a pick changes the pill's words and colour, not its title
+    await pickOn("website", OPUS_MAX_2);
+    expect(titles()[0]).toBe("What website's agents run on. A pick holds only for the cards this request makes in website");
+    expect(titles()[2]).toBe(CHIEF_TITLE);
+  });
+
+  it("sends a pick from the board to the main chat it got once (HT-96), then opens the chat with its Board tab on the page's project", async () => {
+    await show("p-kade");
+    const text = `Make the pricing page in ${SITE}`;
+    type(text);
+    await settle();
+    await pickOn("website", OPUS_MAX_2);
+    enter(text);
+    await settle();
+    expect(called("sendChat")).toEqual([["main", text, null, [], undefined, [{ project: "SITE", runsOn: OPUS_MAX_2 }]]]);
+    const S = await import("../lib/chatSide");
+    expect({ tabs: S.sideNow("main").tabs.map(S.tabKey), current: S.sideNow("main").current, pin: S.boardPinNow("main") })
+      .toEqual({ tabs: ["board:board"], current: "board:board", pin: "p-kade" });
+    expect(a.went).toEqual([{ page: "chat" }]);
+    // the main chat's id was asked once, for the box, not again for the send with a pick
+    expect(called("mainChat")).toHaveLength(1);
+    // the coding CLIs once for the Chief's pill and once for the projects' pills, not again after the pick or the send
+    expect(called("chatClis")).toHaveLength(2);
+  });
+
   it("the Chief chat's box and a Coordinator's draw it too, and send its picks", async () => {
     const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
     const src = (f: string) => fs.readFileSync(new URL(f, import.meta.url), "utf8") as string;
