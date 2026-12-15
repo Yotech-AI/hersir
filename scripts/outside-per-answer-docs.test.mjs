@@ -33,7 +33,7 @@ The same holds in each project's Coordinator's conversation: a call of the Coord
 
 Tools that only read never wait, and an answer that used no tool from outside Hersir works as before. With the Chief's tools from outside Hersir on Auto, nothing waits for such a tool in any answer ([Auto](#auto)).
 
-No change to an agent waits for your Approve by itself any more (HT-21): Hersir has no tool rules of its own, so a move to Codex or Gemini saves at once, and a permission mode or allowed commands are refused at once: "Hersir has no tool rules of its own. Set them in your CLI." ([What Hersir still sets for a run](tools.md#what-hersir-still-sets-for-a-run), [the details](../agent-tools.md#safety-rules)).
+No change to an agent waits for your Approve by itself any more (HT-21): Hersir has no tool rules of its own, so a move to Codex saves at once, and a permission mode or allowed commands are refused at once: "Hersir has no tool rules of its own. Set them in your CLI." ([What Hersir still sets for a run](tools.md#what-hersir-still-sets-for-a-run), [the details](../agent-tools.md#safety-rules)).
 
 ### Sources you trust
 

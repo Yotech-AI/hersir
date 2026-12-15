@@ -14,7 +14,7 @@ const SECTION = `## AGENTS.md
 
 A repository's \`AGENTS.md\` has its rules for every coding agent: how to set up, run, test and build, its conventions and its gotchas. It may have 10,000 characters of the project's own text; a Laravel Boost block doesn't count.
 
-- **A card's run:** when its worktree has an \`AGENTS.md\`, How this run works says how long it is, asks the agent to read it first, and to add what the next agent needs to know in its pull request. Codex reads the file itself, Claude Code through CLAUDE.md's \`@AGENTS.md\`, and Gemini because Hersir names it next to \`GEMINI.md\`.
+- **A card's run:** when its worktree has an \`AGENTS.md\`, How this run works says how long it is, asks the agent to read it first, and to add what the next agent needs to know in its pull request. Codex reads the file itself, and Claude Code through CLAUDE.md's \`@AGENTS.md\`.
 - **A Coordinator:** gets its project's \`AGENTS.md\` from its copy of the code, at the start of a session and again when the file changed, and in each board check and look at an agent's question. When the file is over its limit, the Coordinator plans a card that makes it shorter.
 `;
 

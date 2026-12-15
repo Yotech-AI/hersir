@@ -1275,8 +1275,8 @@ describe("packaging/aur/hersir-bin: the PKGBUILD and .SRCINFO", () => {
     expect(p.conflicts).toEqual(["hersir"]);
     for (const dep of ["git", "webkit2gtk-4.1", "libayatana-appindicator"]) expect(p.depends, dep).toContain(dep);
     expect((p.optdepends ?? []).some((d) => d.startsWith("libayatana-appindicator"))).toBe(false);
-    // Claude Code, Codex and Gemini stay the user's own installs.
-    expect([...p.depends, ...(p.optdepends ?? [])].some((d) => /claude|codex|gemini/i.test(d))).toBe(false);
+    // Claude Code and Codex stay the user's own installs.
+    expect([...p.depends, ...(p.optdepends ?? [])].some((d) => /claude|codex/i.test(d))).toBe(false);
     // No install script: removing the package runs nothing of its own, so the data folder stays.
     expect(p.install).toBeUndefined();
     expect(readdirSync(join(ROOT, "packaging/aur/hersir-bin")).sort()).toEqual([".SRCINFO", "PKGBUILD"]);
