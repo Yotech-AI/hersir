@@ -297,3 +297,50 @@ async fn a_card_in_no_batch_still_goes_to_testing_from_main() {
     assert!(batches::list(&t.st.db, None).unwrap().is_empty());
     assert_eq!(tip(&t.bare, &format!("refs/heads/{FEATURE}")), None);
 }
+
+/// The Coordinator's tools: create_batch in its own project makes the batch and pushes its feature branch; a card of another
+/// project is refused as any other project's work is, and a card labelled devops with its reason, and nothing changes.
+/// add_to_batch and remove_from_batch change the batch, and get_task says which batch a card is in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_coordinator_makes_a_batch_of_its_own_projects_cards_and_a_devops_card_or_another_projects_is_refused() {
+    let t = setup().await;
+    gizai_core::coordinator::ensure(&t.st.db, &t.st.you_id, &t.project).unwrap();
+    let coord = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator").actor_id;
+    let ids: Vec<String> = t.cards.iter().map(|c| t.task(c).identifier).collect();
+    // in the Coordinator's own thread, as its turns call the tools
+    let thread = gizai_core::coordinator::thread(&t.st.db, &t.st.you_id, &t.project).unwrap();
+    let call = |name: &'static str, args: serde_json::Value| {
+        let (st, coord, thread) = (t.st.clone(), coord.clone(), thread.clone());
+        async move { gizai_lib::tools::call_in(&st, &coord, Some(&thread), name, args).await }
+    };
+
+    // another project's card
+    let other = projects::create(&t.st.db, &t.st.you_id, ProjectInput { name: "Other".into(), key: "OTH".into(), ..Default::default() }).unwrap();
+    let theirs = tasks::create(&t.st.db, &t.st.you_id, TaskInput { project_id: other, title: "Theirs".into(), ..Default::default() }).unwrap();
+    let theirs_id = t.task(&theirs).identifier;
+    let e = call("create_batch", serde_json::json!({"project": "KADE", "name": "Website", "cards": [ids[0], theirs_id]})).await.unwrap_err();
+    assert!(e.starts_with("create_batch is refused: you coordinate KADE."), "{e}");
+    // a devops card
+    let label = gizai_core::labels::save(&t.st.db, &t.st.you_id, None, "devops", None).unwrap();
+    tasks::set_labels(&t.st.db, &t.st.you_id, &t.cards[2], vec![label]).unwrap();
+    let e = call("create_batch", serde_json::json!({"project": "KADE", "name": "Website", "cards": ids})).await.unwrap_err();
+    assert!(e.contains(&format!("{} has the label devops: deploy work never goes in a batch", ids[2])) && e.ends_with("Nothing changed."), "{e}");
+    assert!(batches::list(&t.st.db, None).unwrap().is_empty());
+    assert_eq!(tip(&t.bare, "refs/heads/hersir/batch-website"), None, "no branch pushed");
+
+    // its own cards
+    let made = call("create_batch", serde_json::json!({"project": "KADE", "name": "Website", "cards": [ids[0], ids[1]]})).await.unwrap();
+    assert_eq!(made["made"]["branch"], "hersir/batch-website", "{made}");
+    assert!(tip(&t.bare, "refs/heads/hersir/batch-website").is_some());
+    let shown = call("get_task", serde_json::json!({"task": ids[1]})).await.unwrap();
+    assert_eq!((shown["task"]["batch"]["name"].as_str(), shown["task"]["batch"]["role"].as_str()), (Some("Website"), Some("card")), "{shown}");
+    // add a card, then take one out
+    let fresh = tasks::create(&t.st.db, &t.st.you_id, TaskInput { project_id: t.project.clone(), title: "Blog".into(), ..Default::default() }).unwrap();
+    let fresh_id = t.task(&fresh).identifier;
+    let added = call("add_to_batch", serde_json::json!({"batch": "Website", "task": fresh_id})).await.unwrap();
+    assert_eq!(added["batch"]["cards"].as_array().unwrap().len(), 3, "{added}");
+    let out = call("remove_from_batch", serde_json::json!({"task": ids[1]})).await.unwrap();
+    assert_eq!(out["removed"], ids[1].as_str(), "{out}");
+    let left: Vec<String> = batches::find(&t.st.db, None, "Website").unwrap().identifiers();
+    assert_eq!(left, [ids[0].clone(), fresh_id]);
+}
