@@ -819,7 +819,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-tall .composer-editor .cm-scroller { overflow-x: hidden; }
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
-/* The quiet row under the box: the tips on the left, Runs on on the right, 28px high and 6px under the box. */
+/* The quiet row under the box: HT-65, only the @ hint, 28px high and 6px under the box. */
 .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
 /* Files dropped on the Chat page go to the message */
@@ -876,16 +876,40 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off */
 .composer-hint { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
 .composer-hint > span { display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; }
-/* Runs on: the picked CLI's name and a chevron, a box only on hover. As wide as that name (the hidden copy in
-   .runs-on-size, with the select's padding and border), at most 240px. */
-.runs-on { display: inline-flex; align-items: center; gap: 2px; flex: none; min-width: 0; font-size: 12px; color: var(--text-3); white-space: nowrap; }
-.runs-on-pick { position: relative; display: block; min-width: 0; max-width: 240px; }
-.runs-on-size { display: block; height: 28px; padding: 0 27px 0 9px; overflow: hidden; font-size: 12px; font-weight: 400; visibility: hidden; }
-.runs-on .select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 26px 0 8px; border-color: transparent; background-color: transparent;
-  background-position: right 6px center; color: var(--text-2); font-size: 12px; font-weight: 400; }
-.runs-on .select:hover { border-color: transparent; background-color: var(--hover); color: var(--text); }
-.runs-on .select:focus { border-color: var(--accent); box-shadow: none; }
-.runs-on .select:disabled { background-color: transparent; color: var(--text-3); opacity: 1; }
+/* HT-65: the pill left of Send: the CLI's letter, the model and effort, a caret; a box only on hover or while open. */
+.runs-on-pill { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.composer-input .btn.runs-on-pill-btn { gap: 6px; min-width: 0; height: 32px; padding: 0 8px 0 7px; border-radius: var(--radius-pill); color: var(--text-2); font-size: 13px; font-weight: 400; }
+.composer-input .btn.runs-on-pill-btn:hover, .composer-input .btn.runs-on-pill-btn.on { background: var(--hover); color: var(--text); }
+.runs-on-pill-btn .runs-on-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
+.runs-on-pill-btn > .sb-cli { flex: none; }
+/* Its popover opens upward over the chat, on the pill's right edge: the CLIs on a rail on the left, the models in the
+   middle, Reasoning on the right. */
+.pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
+  padding: 0; overflow: hidden; cursor: default; }
+.rop-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-right: 1px solid var(--line); }
+.rop-cli { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.rop-cli .sb-cli { width: 20px; height: 20px; font-size: 11px; }
+.rop-cli:hover:not(:disabled), .rop-cli.on { background: var(--hover); }
+.rop-cli.on .sb-cli { border-color: var(--accent); color: var(--text); }
+.rop-cli:disabled { opacity: .45; cursor: default; }
+.rop-models { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+.rop-search { position: relative; flex: none; padding: 8px; border-bottom: 1px solid var(--line); }
+.rop-search > .icon { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.rop-search .input { height: calc(30px + var(--ui-box, 0px)); padding-left: 30px; border-color: transparent; background: transparent; }
+.rop-search .input:focus { border-color: transparent; box-shadow: none; outline: none; }
+.rop-list { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; padding: 6px; }
+.rop-opt { display: flex; align-items: center; gap: 8px; width: 100%; min-height: calc(30px + var(--ui-box, 0px)); padding: 0 8px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--text); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
+.rop-opt:hover, .rop-opt:focus-visible { background: var(--hover); outline: none; }
+.rop-opt .rop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rop-opt > .icon.check { flex: none; color: var(--accent); }
+.rop-opt.rop-more { color: var(--text-2); font-size: 13px; }
+.rop-head { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px 6px; border-bottom: 1px solid var(--line); }
+.rop-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.rop-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
+.rop-note { padding: 6px 8px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.45; }
+.rop-error { grid-column: 1 / -1; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; }
 .chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .chat-msg.user.queued .bubble { border-style: dashed; color: var(--text-2); }
 .chat-msg.user.queued .bubble.editing { width: min(calc(560px * var(--chat-scale, 1)), 85%); padding: 6px; }

@@ -12,22 +12,25 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChatCli, stopChat } from "../../api";
+import { answerChatOn, chatClis, checkFiles, editQueuedChat, pasteClipboardImage, removeQueuedChat, sendChat, sendChatQueue, setAgentStatus, setChiefRunsOn, stopChat, threadRunsOn } from "../../api";
 import { go, href } from "../../router";
-import { chatRunsOn, dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
+import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { addPaths, keepUploads } from "../../lib/files";
+import { CLAUDE_CODE } from "../../lib/clis";
+import { useData } from "../../lib/useData";
 import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
 import { usePending, type Pending } from "../../lib/usePending";
 import { useDropZone } from "../../lib/useDropZone";
-import type { ChatCli, ChatMessage, ChatThread as Thread, Member, QueuedMessage } from "../../types";
+import type { ChatCli, ChatMessage, ChatThread as Thread, Member, QueuedMessage, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
 import { PendingFileList, pickFiles } from "../FileDrop";
 import { Popover } from "../Popover";
 import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
+import { RunsOnPill } from "./RunsOnPill";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, fromCoordinator, nextStep, useWaiting, useWaitingItems } from "../../lib/waiting";
@@ -48,8 +51,9 @@ type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
 /** What the thread asks of the composer's text: it reads it to send, puts a suggestion in, and empties it once sent. */
 type ComposerText = { text: () => string; set: (text: string) => void; clear: () => void };
 
-/** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Queue once there is
- *  text, while the Team Lead answers) on the right. Under the box the tips on the left and `picker` (Runs on) on the right. The text being typed is the composer's own state, so a keystroke redraws the composer
+/** The box: files added at the top, the text, and under it a row with + on the left and `picker` (HT-65: the pill with the
+ *  Chief's model and effort), then Send (Stop, and Queue once there is text, while the Team Lead answers) on the right. Under
+ *  the box only the @ hint. The text being typed is the composer's own state, so a keystroke redraws the composer
  *  and not the thread (GA-190); the thread reaches it through `box`. `onNote`: a sentence for the warning banner (an image
  *  that couldn't be pasted). */
 function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker }: {
@@ -124,7 +128,8 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
   }
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
-  // right (Stop and Queue in Send's place while the Chief answers). The tips and Runs on are a quiet row under the box.
+  // right (Stop and Queue in Send's place while the Chief answers). HT-65: the pill with the Chief's model and effort left of
+  // Send, as T3 Code has it; under the box only the @ hint.
   // The board's and a Coordinator's box keep HT-40's one row: this box has a class of its own (.composer-tall).
   return (
     <>
@@ -145,6 +150,7 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
               </>
             )}
           </Popover>
+          {picker}
           {working && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title="Stop the answer">Stop</BusyButton>}
           {(!working || ready) && (
@@ -154,35 +160,9 @@ function Composer({ box, files, onAddFiles, onRemoveFile, onNote, onSend, onStop
         </div>
       </div>
       <div className="composer-foot" onMouseDown={toText}>
-        {/* The tips that don't fit the row's width are left out, the last first. */}
-        <div className="composer-hint"><span><span className="kbd">Enter</span> {working ? "queues" : "sends"}</span><span><span className="kbd">Shift</span> <span className="kbd">Enter</span> new line</span>
-          <span><span className="kbd">@</span> links a task, project, client or agent</span></div>
-        {picker}
+        <div className="composer-hint"><span><span className="kbd">@</span> links a task, project, client or agent</span></div>
       </div>
     </>
-  );
-}
-
-/** A coding CLI as Runs on lists it: its name, and why it can't run the chat. */
-const cliLabel = (c: ChatCli) => `${c.name}${c.problem ? ` (${c.problem})` : ""}`;
-
-/** Runs on, in the composer's bottom row: the coding CLIs from Settings; those that can't run the chat are listed but
- *  disabled, with why. */
-function RunsOn({ value, clis, disabled, onChange }: { value: string; clis: ChatCli[] | null; disabled: boolean; onChange: (id: string) => void }) {
-  const picked = clis?.find((c) => c.id === value);
-  const shown = picked ? cliLabel(picked) : clis ? value : "Loading…";
-  return (
-    <label className="runs-on" title={disabled ? "Runs on can change when this answer is done; a change applies from the next message" : "The coding CLI this chat's answers run on"}>
-      <span>Runs on</span>
-      {/* A select is as wide as its longest option; the hidden copy of the picked one's name makes it as wide as that. */}
-      <span className="runs-on-pick">
-        <span className="runs-on-size" aria-hidden="true">{shown}</span>
-        <select className="select" aria-label="Runs on" value={value} disabled={disabled || !clis} onChange={(e) => onChange(e.target.value)}>
-          {!picked && <option value={value}>{shown}</option>}
-          {clis?.map((c) => <option key={c.id} value={c.id} disabled={!!c.problem}>{cliLabel(c)}</option>)}
-        </select>
-      </span>
-    </label>
   );
 }
 
@@ -245,7 +225,7 @@ function groupHeight(g: Group): number {
  *  there are earlier chats, so a link to them is above the first message. HT-28: `at`, a message the address names (a search
  *  hit, #/chat?at=<id>): the chat opens at it, loading the messages before the ones shown until it is among them, and marks
  *  it while the address names it. */
-export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false }: {
+export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false }: {
   threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string; at?: string;
   readOnly?: boolean; earlier?: boolean;
 }) {
@@ -278,8 +258,6 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [clis, setClis] = useState<ChatCli[] | null>(null);
-  // Runs on picked for a new chat, before its first message (null: the Team Lead's).
-  const [newCli, setNewCli] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
@@ -301,7 +279,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
-  useEffect(() => { setSendError(null); setNewCli(null); }, [threadId]);
+  useEffect(() => { setSendError(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)
   useLayoutEffect(() => { pinned.current = true; }, [threadId]);
@@ -340,11 +318,14 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const pending: ChatButtons = usePending((k) => k === "stop" ? !working : k === "send" ? waiting.length === 0 : working, threadId);
   const fail = (e: unknown) => setSendError(String(e));
 
-  const runsOn = chatRunsOn(threadId ? thread?.cli : newCli, agent.adapter, clis);
-  const pickCli = (id: string) => {
-    setSendError(null);
-    if (!threadId) { setNewCli(id); return; }
-    setChatCli(threadId, id).catch((e) => setSendError(String(e)));
+  // HT-65: what the next answer runs on (the pill left of Send): the chat's line; before the first message, the Chief's
+  // (`agent` comes on its line). A pick sets the Chief's line and clears the chat's own Runs on (`setChiefRunsOn`).
+  const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });
+  const chiefLine: RunsOn = { cli: agent.adapter || CLAUDE_CODE, model: agent.model ?? null, effort: agent.effort ?? null };
+  const runsOn = threadId ? threadLine.data ?? chiefLine : chiefLine;
+  const pickLine = async (r: RunsOn) => {
+    await setChiefRunsOn(r);
+    if (threadId) threadLine.setData(r);
   };
 
   // A folder or a file over 1 GB is refused with why; the other files of the same pick or drop are added: their paths
@@ -375,7 +356,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     setBusy(true);
     setSendError(null);
     try {
-      const id = await sendChat(threadId, text, threadId ? null : newCli, added, ...(answering ? [answering.id] : []));
+      const id = await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
       if (ready === undefined) {
         box.current?.clear();
         setFiles([]);
@@ -704,7 +685,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
             <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
               onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
-              picker={<RunsOn value={runsOn} clis={clis} disabled={working} onChange={pickCli} />} />
+              picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />} />
           </div>
         </div>
       )}
