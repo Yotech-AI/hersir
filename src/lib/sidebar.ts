@@ -58,6 +58,38 @@ export function agentRows<A extends SideAgent>(agents: A[], live: { agentId: str
   });
 }
 
+/** A project as Projects needs it: its id and status. */
+export type SideProject = { id: string; status: string };
+/** What Projects reads of a project's Coordinator (lib/coordinators' useCoordinators): its name ("HT Coordinator") and
+ *  what it does now. */
+export type ProjectCoordinator = { projectId: string; name: string; state: string };
+/** The state dot at a project row's right end (HT-79): `live` (green) while its Coordinator works, `hold` (orange) while it
+ *  waits for you. Its words are the dot's title and label. */
+export type ProjectDot = { kind: "live" | "hold"; label: string };
+/** A row under Projects: the project, and its Coordinator's dot (null while it is idle or not known yet). */
+export type ProjectRow<P extends SideProject = SideProject> = { project: P; dot: ProjectDot | null };
+
+/** HT-79: the dot for a project's Coordinator: orange "HT Coordinator waits for you" while something of it waits for you,
+ *  green "HT Coordinator is working" while it works, none while it is idle. */
+export function coordinatorDot(c: ProjectCoordinator | undefined | null): ProjectDot | null {
+  if (c?.state === "waits") return { kind: "hold", label: `${c.name} waits for you` };
+  if (c?.state === "working") return { kind: "live", label: `${c.name} is working` };
+  return null;
+}
+
+/** HT-79: the rows under Projects: the active projects, those whose Coordinator waits for you first, then those whose
+ *  Coordinator works, then the rest, each group in the list's own order; then the first `limit` (12). Sorted before the
+ *  cut, so a project whose Coordinator works or waits always shows. With no states yet (null), the list's own order. */
+export function projectRows<P extends SideProject>(projects: P[], coordinators: ProjectCoordinator[] | null | undefined,
+  limit = 12): ProjectRow<P>[] {
+  const rows = projects.filter((p) => p.status === "active").map((project) => ({
+    project, dot: coordinatorDot((coordinators ?? []).find((c) => c.projectId === project.id)),
+  }));
+  const rank = (r: ProjectRow<P>) => (r.dot?.kind === "hold" ? 0 : r.dot?.kind === "live" ? 1 : 2);
+  // Array.prototype.sort is stable, so each group keeps the list's order
+  return rows.sort((a, b) => rank(a) - rank(b)).slice(0, limit);
+}
+
 function read(): string | null { try { return localStorage.getItem(FOLDED_KEY); } catch { return null; } }
 
 /** Whether a section is folded, and the caret's click: it folds or opens the section and keeps that. */

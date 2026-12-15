@@ -33,7 +33,7 @@ import { relTime, textEnd } from "../../lib/format";
 import { modKey } from "../../lib/keys";
 import { holdName } from "../../lib/holds";
 import { keyBetween } from "../../lib/sortKey";
-import { badgeOf, canContinue } from "../../lib/runs";
+import { badgeOf, canContinue, withText, withTitle } from "../../lib/runs";
 import { answerOf } from "../../lib/screenshots";
 import { keptPreview, loadPreview } from "../../lib/itemPreview";
 import { showSideTab, tabKey } from "../../lib/chatSide";
@@ -248,8 +248,9 @@ function timeText(runs: Run[], now = Date.now()): string {
   return `${spanText(ms)} · ${formatTokens(tokens)} tokens`;
 }
 
-/** The Hold row (a held card only): the hold's badge (With the Chief while the question is with the Chief), the reason's
- *  end, Read in comments when the reason was shortened, and Clear hold, for every hold.
+/** The Hold row (a held card only): the hold's badge (With the Chief while the question is with the Chief; HT-56: With HT
+ *  Coordinator while it is with HT's Coordinator), the reason's end, Read in comments when the reason was shortened, and
+ *  Clear hold, for every hold.
  *  - Read in comments (GA-314) opens the card's page on its Comments tab, at the latest comment that holds the reason (as
  *    the page's own Read in comments), else at the top of its comments. This tab stays open beside the chat.
  *  - Clear hold takes the hold off as Clear hold on the card's page does. It can't be clicked again until the hold is off
@@ -269,7 +270,7 @@ function HoldRow({ task, comments }: { task: Task; comments: Comment[] }) {
   };
   return (
     <div><dt>Hold</dt><dd className="hold">
-      {task.withLead ? <span className="badge live" title="The Chief answers it, or asks you in the chat">With the Chief</span>
+      {task.withLead ? <span className="badge live" title={withTitle(task.withCoordinator)}>{withText(task.withCoordinator)}</span>
         : <span className="badge needs">{holdName(task.hold ?? "")}</span>}
       {task.holdReason && <span className="reason" title={reasonEnd ? task.holdReason : undefined}>{reasonEnd ?? task.holdReason}</span>}
       {reasonEnd && <button type="button" className="link" onClick={read}>Read in comments</button>}

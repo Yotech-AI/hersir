@@ -726,6 +726,23 @@ pub async fn set_runs_on_defaults<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_,
     Ok(d)
 }
 
+/// HT-65: what the next answer in the chat `thread_id` runs on (`runs_on::thread`), for the pill under its text box.
+#[tauri::command]
+pub async fn thread_runs_on(st: State<'_, AppState>, thread_id: String) -> R<gizai_core::runs_on::RunsOn> {
+    off(&st, move |st| gizai_core::runs_on::thread(&st.db, &thread_id).map_err(e)).await
+}
+
+/// HT-65: the pill under the chat's text box: the chief line becomes `runs_on`, the Chief goes on Default and the main
+/// chat's own Runs on is cleared (`runs_on::set_chief`); the Chief's next answer runs on it.
+#[tauri::command]
+pub async fn set_chief_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, runs_on: gizai_core::runs_on::RunsOn) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_chief(&st.db, &st.you_id, runs_on).map_err(e)).await?;
+    changed(&app, "settings");
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
 /// HT-22: a project's own line (Settings → Defaults → Per project), or None: Default again, the agents' line.
 #[tauri::command]
 pub async fn set_project_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,

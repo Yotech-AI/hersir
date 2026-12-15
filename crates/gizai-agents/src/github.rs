@@ -107,6 +107,21 @@ impl PullDetails {
         }
     }
 
+    /// HT-83: whether it has conflicts with its base: true when `mergeable` is CONFLICTING or `mergeStateStatus` is DIRTY,
+    /// false when GitHub says MERGEABLE; None while GitHub is still working it out (UNKNOWN), when gh didn't say, or once
+    /// it is merged or closed.
+    pub fn conflicts(&self) -> Option<bool> {
+        if matches!(self.state(), "merged" | "closed") {
+            None
+        } else if self.mergeable == "CONFLICTING" || self.merge_state_status == "DIRTY" {
+            Some(true)
+        } else if self.mergeable == "MERGEABLE" {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     /// Hersir's name for its state: open, draft, merged or closed.
     pub fn state(&self) -> &'static str {
         PullRequest { number: self.number, url: String::new(), state: self.state.clone(), is_draft: self.is_draft, head_ref_name: String::new(),
@@ -193,10 +208,13 @@ pub fn pull_details(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<Pu
     serde_json::from_value(without_nulls(v)).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))
 }
 
-/// HT-29: the fields of `pull_summary`: what the chat's pull request rows show.
-pub const SUMMARY_FIELDS: &str = "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup";
+/// HT-29: the fields of `pull_summary`: what the chat's pull request rows show. HT-83: with `mergeable` and
+/// `mergeStateStatus`, for its conflicts (`PullDetails::conflicts`); still one gh call.
+pub const SUMMARY_FIELDS: &str =
+    "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup,mergeable,mergeStateStatus";
 
-/// HT-29: pull request `number` of `repo` ("owner/name") for the chat's rows: its state, branches, lines, files and checks.
+/// HT-29: pull request `number` of `repo` ("owner/name") for the chat's rows: its state, branches, lines, files and checks,
+/// and (HT-83) whether it has conflicts with its base.
 pub fn pull_summary(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<PullDetails, String> {
     let n = number.to_string();
     let out = run_gh(gh, dir, &["pr", "view", &n, "--repo", repo, "--json", SUMMARY_FIELDS], None)?;

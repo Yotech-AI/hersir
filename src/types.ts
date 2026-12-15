@@ -104,6 +104,9 @@ export type Task = {
   runForMe?: string[];
   /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. It doesn't wait for you meanwhile. */
   withLead?: boolean;
+  /** HT-56: while its question is with its project's Coordinator (withLead), that Coordinator's name ("HT Coordinator"); null while
+   *  it is with the Chief (a project without a Coordinator). */
+  withCoordinator?: string | null;
   byHand: boolean;         // pinned to a person: agents leave it alone
   /** Screenshots before Review (GA-182, contract CP; the card's Properties). */
   screenshots: boolean | null;        // null: the project's switch       (SB1)
@@ -355,6 +358,8 @@ export type Run = {
 export type LeadAnswer = {
   state: "asking" | "answering" | "answered" | "escalated" | "dropped" | "skipped" | "limit" | string;
   leadId?: string | null;
+  /** HT-56: the name of the project's Coordinator that took the question ("HT Coordinator"); null when the Chief took it. */
+  coordinator?: string | null;
   /** The Team Lead's run on the question. */
   runId?: string | null;
   /** Escalated: why you decide. */
@@ -952,12 +957,14 @@ export interface ClaudeDesktopConnection {
   status: ClaudeDesktopStatus;  // after connecting
 }
 /** HT-29: a card's pull request, as a row under a Chief answer that links the card (`pullRequestsFor`). What only GitHub
- *  knows (the base, lines, files, checks) is null for a Bitbucket pull request and when gh couldn't say; `base` is then the
- *  project's main branch. `checks`: its checks together; `qa`: QA's latest verdict on the card. */
+ *  or Bitbucket knows (lines, files, checks, conflicts) is null when it wasn't asked or couldn't say; `base` is the
+ *  project's main branch when GitHub didn't say it, and on Bitbucket. `checks`: its checks together (Bitbucket's statuses);
+ *  `qa`: QA's latest verdict on the card. HT-83: `provider` says where it is; `conflicts` is true when it has conflicts
+ *  with its base, false when it has none, and null when that isn't known or it is merged or closed. */
 export type PullRow = {
-  taskId: string; identifier: string; title: string; url: string; number?: number | null; branch: string; base: string;
-  state: PullState; checks?: "running" | "failed" | "passed" | null; qa?: "passed" | "failed" | null;
-  additions?: number | null; deletions?: number | null; files?: number | null;
+  taskId: string; identifier: string; title: string; url: string; number?: number | null; provider: "github" | "bitbucket";
+  branch: string; base: string; state: PullState; checks?: "running" | "failed" | "passed" | null; conflicts: boolean | null;
+  qa?: "passed" | "failed" | null; additions?: number | null; deletions?: number | null; files?: number | null;
 };
 
 /** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a

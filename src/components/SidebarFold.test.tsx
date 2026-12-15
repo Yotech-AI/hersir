@@ -798,3 +798,125 @@ describe("Agents shows only who works or waits for you (HT-52)", () => {
     expect(head(render(), "Agents")).toContain(tag(1));
   });
 });
+
+// HT-79 QA: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
+// rest, each in the list's order, sorted before the cut at 12. At the row's right end HT-74's dot (.work-dot, 7px, no pulse):
+// hold (--needs, orange) titled "HT Coordinator waits for you", live (--live, green) titled "HT Coordinator is working", none
+// while idle; its title is also its label. The project's own colour dot stays on the left, with the name and the link.
+describe("Projects puts a project whose Coordinator works or waits on top, with a dot (HT-79)", () => {
+  const coord = (projectId: string, key: string, s: "idle" | "working" | "waits", working = s === "working") =>
+    ({ projectId, key, name: `${key} Coordinator`, threadId: `th-${key}`, state: s, working, handed: false });
+  const colours = ["var(--c-blue)", "var(--c-orange)", "var(--c-yellow)", "var(--c-gray)", "var(--c-purple)"];
+  /** `n` active projects p1..pn with keys P1..Pn, each with its own colour. */
+  const projects = (n: number) => Array.from({ length: n }, (_, i) => project(`p${i + 1}`, `Project ${i + 1}`, colours[i % colours.length]!));
+  const idle = (n: number) => projects(n).map((p) => coord(p.id, p.key, "idle"));
+  const render = (route: Record<string, string> = { page: "tasks" }) => {
+    slot = 0;
+    return renderToStaticMarkup(<Sidebar {...props} route={route as never} />);
+  };
+  /** The rows under Projects as their names, with "·live" or "·hold" for a dot. */
+  const rows = (page = render()) => (section(page, "Projects").match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? []).map((l) => {
+    const dot = /class="work-dot (\w+)"/.exec(l)?.[1];
+    return `${l.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}${dot ? `·${dot}` : ""}`;
+  });
+  /** A project's row, from its link to its end. */
+  const row = (page: string, id: string) => new RegExp(`<a class="nav-item[^"]*" href="#/project/${id}">[\\s\\S]*?</a>`).exec(section(page, "Projects"))?.[0] ?? "";
+  const DOT = (kind: "live" | "hold", label: string) =>
+    `<span class="meta"><span class="work-dot ${kind}" role="img" aria-label="${label}" title="${label}"></span></span>`;
+  beforeEach(() => {
+    state.data.projects = projects(5);
+    state.data.coordinators = idle(5);
+  });
+
+  it("with every Coordinator idle: the list's own order, no dots, each row as before (colour dot, name, link)", () => {
+    const page = render();
+    expect(rows(page)).toEqual(["Project 1", "Project 2", "Project 3", "Project 4", "Project 5"]);
+    expect(section(page, "Projects")).not.toContain("work-dot");
+    expect(section(page, "Projects")).not.toContain('class="meta"');
+    expect(row(page, "p2")).toBe('<a class="nav-item" href="#/project/p2"><span class="dot" style="background:var(--c-orange)"></span><span>Project 2</span></a>');
+  });
+  it("a working Coordinator: its project on top with a green dot at the row's right end, titled and labelled in its name", () => {
+    state.data.coordinators = idle(5).map((c) => (c.projectId === "p3" ? coord("p3", "P3", "working") : c));
+    const page = render();
+    expect(rows(page)).toEqual(["Project 3·live", "Project 1", "Project 2", "Project 4", "Project 5"]);
+    expect(row(page, "p3")).toBe(`<a class="nav-item" href="#/project/p3"><span class="dot" style="background:var(--c-yellow)"></span><span>Project 3</span>${DOT("live", "P3 Coordinator is working")}</a>`);
+  });
+  it("a Coordinator that waits for you: above the working ones, with an orange dot titled waits for you", () => {
+    state.data.coordinators = [coord("p1", "P1", "idle"), coord("p2", "P2", "working"), coord("p3", "P3", "idle"), coord("p4", "P4", "waits", false),
+      coord("p5", "P5", "waits", true)];
+    const page = render();
+    expect(rows(page)).toEqual(["Project 4·hold", "Project 5·hold", "Project 2·live", "Project 1", "Project 3"]);
+    expect(row(page, "p4")).toBe(`<a class="nav-item" href="#/project/p4"><span class="dot" style="background:var(--c-gray)"></span><span>Project 4</span>${DOT("hold", "P4 Coordinator waits for you")}</a>`);
+    // waits wins over working: an orange dot only, also while its turn runs
+    expect(row(page, "p5")).toContain(DOT("hold", "P5 Coordinator waits for you"));
+    expect(row(page, "p5")).not.toContain("work-dot live");
+    expect(row(page, "p2")).toContain(DOT("live", "P2 Coordinator is working"));
+  });
+  it("uses the Coordinator's own name in the words", () => {
+    state.data.coordinators = [coord("p1", "HT", "working"), coord("p2", "GA", "waits", false)];
+    const page = render();
+    expect(row(page, "p1")).toContain(DOT("live", "HT Coordinator is working"));
+    expect(row(page, "p2")).toContain(DOT("hold", "GA Coordinator waits for you"));
+  });
+  it("every project keeps its own colour dot on the left, before its name, dot or not (an orange project too)", () => {
+    state.data.coordinators = [coord("p1", "P1", "waits", false), coord("p2", "P2", "working"), coord("p3", "P3", "idle")];
+    const page = render();
+    for (const [i, id] of ["p1", "p2", "p3", "p4", "p5"].entries()) {
+      expect(row(page, id)).toMatch(new RegExp(`^<a class="nav-item" href="#/project/${id}"><span class="dot" style="background:${colours[i]!.replace(/[()]/g, "\\$&")}"></span><span>Project ${i + 1}</span>`));
+    }
+    // the orange project whose Coordinator works keeps its orange colour dot and gets the green state dot at the end
+    expect(row(page, "p2")).toMatch(/^<a [^>]*><span class="dot" style="background:var\(--c-orange\)"><\/span><span>Project 2<\/span><span class="meta"><span class="work-dot live"/);
+  });
+  it("a project without a colour keeps the faint dot", () => {
+    state.data.projects = [{ ...project("p1", "Project 1", "x"), color: undefined }];
+    state.data.coordinators = [coord("p1", "P1", "working")];
+    expect(row(render(), "p1")).toMatch(/^<a [^>]*><span class="dot" style="background:var\(--text-3\)"><\/span><span>Project 1<\/span><span class="meta"><span class="work-dot live"/);
+  });
+  it("a project 13th or later in the list shows while its Coordinator works or waits, and leaves when it is idle again", () => {
+    state.data.projects = projects(20);
+    state.data.coordinators = idle(20);
+    const first12 = Array.from({ length: 12 }, (_, i) => `Project ${i + 1}`);
+    expect(rows()).toEqual(first12);
+    state.data.coordinators = idle(20).map((c) => (c.projectId === "p15" ? coord("p15", "P15", "working") : c.projectId === "p13" ? coord("p13", "P13", "waits", false) : c));
+    const page = render();
+    expect(rows(page)).toHaveLength(12);
+    expect(rows(page).slice(0, 3)).toEqual(["Project 13·hold", "Project 15·live", "Project 1"]);
+    expect(rows(page)).not.toContain("Project 11");
+    expect(rows(page)).not.toContain("Project 12");
+    state.data.coordinators = idle(20);
+    expect(rows()).toEqual(first12);
+  });
+  it("before the Coordinators are read: the list's own order and no dots", () => {
+    state.data.coordinators = null;
+    const page = render();
+    expect(rows(page)).toEqual(["Project 1", "Project 2", "Project 3", "Project 4", "Project 5"]);
+    expect(section(page, "Projects")).not.toContain("work-dot");
+  });
+  it("only active projects are listed, also one whose Coordinator works", () => {
+    state.data.projects = [...projects(2), { ...project("old", "Old site", "var(--c-blue)"), status: "archived" }];
+    state.data.coordinators = [coord("old", "OLD", "working"), coord("p2", "P2", "waits", false)];
+    expect(rows()).toEqual(["Project 2·hold", "Project 1"]);
+  });
+  it("the open project's row stays marked, with its dot", () => {
+    state.data.coordinators = [coord("p2", "P2", "working")];
+    const page = render({ page: "project", id: "p2" });
+    expect(row(page, "p2")).toMatch(/^<a class="nav-item on" href="#\/project\/p2">/);
+    expect(row(page, "p2")).toContain(DOT("live", "P2 Coordinator is working"));
+  });
+  it("the Projects head with + stays, and its + still opens New project", () => {
+    state.data.coordinators = [coord("p2", "P2", "working")];
+    expect(head(render(), "Projects")).toMatch(/^<div class="nav-section"><div class="nav-label">Projects<button aria-label="New project" title="New project">/);
+    const plus = tree().filter((el) => el.type === "button" && el.props["aria-label"] === "New project");
+    expect(plus).toHaveLength(1);
+    (plus[0]!.props as { onClick: () => void }).onClick();
+    expect(state.open).toHaveBeenCalledWith({ kind: "project" });
+  });
+  it("when the Coordinator is idle again, its project goes back to its place and the dot goes", () => {
+    state.data.coordinators = idle(5).map((c) => (c.projectId === "p4" ? coord("p4", "P4", "waits", false) : c));
+    expect(rows()).toEqual(["Project 4·hold", "Project 1", "Project 2", "Project 3", "Project 5"]);
+    state.data.coordinators = idle(5).map((c) => (c.projectId === "p4" ? coord("p4", "P4", "working") : c));
+    expect(rows()).toEqual(["Project 4·live", "Project 1", "Project 2", "Project 3", "Project 5"]);
+    state.data.coordinators = idle(5);
+    expect(rows()).toEqual(["Project 1", "Project 2", "Project 3", "Project 4", "Project 5"]);
+  });
+});

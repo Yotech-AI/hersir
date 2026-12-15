@@ -52,6 +52,12 @@ impl Board {
         tasks::create(&self.st.db, &self.st.you_id, TaskInput { project_id: project.into(), title: title.into(),
             state_id: category.map(|c| self.columns[c].clone()), assignee_id: yours.then(|| self.st.you_id.clone()), ..Default::default() }).unwrap()
     }
+    /// HT-83: a card of `project` in the column of `category`, assigned to another person (Anna): it is hers, not yours.
+    fn annas(&self, project: &str, title: &str, category: &str) -> String {
+        let anna = gizai_core::users::create(&self.st.db, &self.st.you_id, "Anna", None).unwrap();
+        tasks::create(&self.st.db, &self.st.you_id, TaskInput { project_id: project.into(), title: title.into(),
+            state_id: Some(self.columns[category].clone()), assignee_id: Some(anna), ..Default::default() }).unwrap()
+    }
     fn identifier(&self, card: &str) -> String {
         tasks::get(&self.st.db, card).unwrap().identifier
     }
@@ -100,9 +106,9 @@ async fn nothing_waits_gives_an_empty_list() {
     let tmp = tempfile::tempdir().unwrap();
     let b = board(tmp.path());
     let p = b.project("website", "WEB");
-    // a card in To do, one in Review that isn't yours, and an item that was answered: none waits for you
+    // a card in To do, one in Review that is another person's (HT-83), and an item that was answered: none waits for you
     b.card(&p, "Footer", Some("ready"), false);
-    b.card(&p, "Header", Some("review"), false);
+    b.annas(&p, "Header", "review");
     let site = b.card(&p, "Links", None, false);
     let item = b.ask("question", "Delete them?", &[&site], "Delete the old pages?", &["Yes"]);
     chat::dismiss_item(&b.st.db, &b.st.you_id, &item).unwrap();
@@ -171,8 +177,8 @@ async fn every_kind_from_hersirs_own_data_the_oldest_first_as_the_contract_says(
     assert_eq!(v[7], json!({"id": nothing, "kind": "question", "title": "The Chief asks", "text": "Should agents run at night?",
         "answers": ["Yes", "No", "Only QA"], "since": 8_000}), "about no card: no project or card, at most three ready answers");
 
-    // a card in Review that isn't yours, or one that is done, doesn't wait for you
-    b.card(&docs, "Someone else's", Some("review"), false);
+    // a card in Review that is another person's (HT-83), or one that is done, doesn't wait for you
+    b.annas(&docs, "Someone else's", "review");
     b.card(&docs, "Shipped", Some("done"), true);
     assert_eq!(list(&b.st).await.len(), 8);
 

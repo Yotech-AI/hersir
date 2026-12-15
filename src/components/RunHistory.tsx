@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, FileDiff } from "lucide-react";
 import { runCommits, runEvents } from "../api";
-import { commitCount, elapsed, formatCost, formatTokens, fromCache, lastAgentText, leadText, resumeCommand, runReason, toolCalls, triggerName } from "../lib/runs";
+import { commitCount, elapsed, formatCost, formatTokens, fromCache, lastAgentText, leadText, questionWith, resumeCommand, runReason, toolCalls, triggerName } from "../lib/runs";
 import { roleLabel } from "../lib/agents";
 import { relTime } from "../lib/format";
 import { href } from "../router";
@@ -80,7 +80,8 @@ function RunRow({ r }: { r: Run }) {
             <dt>Tool calls</dt><dd>{events ? toolCalls(events) : "…"}</dd>
             <dt>Tokens</dt><dd>{formatTokens(r.inputTokens)} in{fromCache(r) ? ` (${fromCache(r)})` : ""}, {formatTokens(r.outputTokens)} out</dd>
             <dt>Cost</dt><dd>{formatCost(r.costUsdMicros)}</dd>
-            {r.lead?.runId && <><dt>Chief's look</dt><dd>{formatCost(r.lead.costUsdMicros)}, on the Chief's budget{r.lead.note && !r.lead.learned ? ` · answer kept in ${r.lead.note}` : ""}</dd></>}
+            {/* HT-56: a project's Coordinator's look names it, on its own budget; the Chief's stays the Chief's */}
+            {r.lead?.runId && <><dt>{r.lead.coordinator || "Chief"}'s look</dt><dd>{formatCost(r.lead.costUsdMicros)}, on {questionWith(r.lead.coordinator)}'s budget{r.lead.note && !r.lead.learned ? ` · answer kept in ${r.lead.note}` : ""}</dd></>}
             {r.branch && <><dt>Branch</dt><dd className="mono">{r.branch}</dd></>}
             {r.baseSha && <><dt>Started at commit</dt><dd className="mono">{r.baseSha.slice(0, 9)}</dd></>}
             {r.headSha && <><dt>Ended at commit</dt><dd className="mono">{r.headSha.slice(0, 9)}</dd></>}
