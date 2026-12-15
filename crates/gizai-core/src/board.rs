@@ -20,6 +20,7 @@
 //! pull request run (`Context::ci`, from the app's pull request check); when they end, the check notes it on the card
 //! (`pulls::note_checks`), so its finding is new once, and says how they ended. A merge that had to wait no longer offers the card
 //! again. A project with open findings whose Coordinator had no check for `SAFETY_CHECK_MS` gets one quiet check (`safety_due`),
+//! once per quiet spell,
 //! and a check's message lists the pull request events since the last one (`pull_events`).
 use std::collections::HashMap;
 
@@ -525,7 +526,7 @@ fn may_merge(c: &Connection, cx: &Context) -> Result<Vec<Finding>> {
         let reason = match ci.and_then(|ci| ci.ended.as_ref().map(|e| (e, e.words(ci.number)))) {
             Some((end, words)) if end.result == "passed" =>
                 format!("QA passed it, {words}, and its project lets you merge: merge_pull_request merges its pull request"),
-            Some((_, words)) => format!("QA passed it, but {words}: merge_pull_request doesn't merge it while a check failed"),
+            Some((_, words)) => format!("QA passed it, but {words}: merge_pull_request merges it only once every check on it passed"),
             None => "QA passed it and its project lets you merge: merge_pull_request merges its pull request once every check on it succeeded".into(),
         };
         let (stamp, changed_at) = stamp(c, &id, cx.lead_id.as_deref())?;
@@ -807,18 +808,28 @@ pub fn last_check_at(db: &Db, agent_id: &str) -> Result<Option<i64>> {
 /// (`safety_due`), even with nothing new.
 pub const SAFETY_CHECK_MS: i64 = 2 * 60 * 60_000;
 
-/// HT-110: whether a project with open findings gets a safety check at `now`: its Coordinator's last board check started
-/// (`last_check_started`) `SAFETY_CHECK_MS` ago or longer, or it never had one.
-pub fn safety_due(last_check: Option<i64>, now: i64) -> bool {
-    last_check.is_none_or(|at| now - at + BEAT_SLACK_MS >= SAFETY_CHECK_MS)
+/// HT-110: what a safety check keeps among what it saw (`Seen::key`, next to its findings), so the next one waits for a check of
+/// another kind first (`last_check`). No finding has this key.
+pub const SAFETY_SEEN: &str = "safety_check";
+
+/// HT-110: whether a project with open findings and nothing new gets a safety check at `now`, from its Coordinator's last board
+/// check (`last_check`: when it started, and whether it was a safety check): that check started `SAFETY_CHECK_MS` ago or longer,
+/// and wasn't a safety check itself, so a quiet spell gets one and no more. None (no check yet): its findings are all new anyway.
+pub fn safety_due(last: Option<(i64, bool)>, now: i64) -> bool {
+    matches!(last, Some((at, false)) if now - at + BEAT_SLACK_MS >= SAFETY_CHECK_MS)
 }
 
-/// HT-110: when the agent's latest board check started, whatever became of it (a failed one counts, so a safety check doesn't
-/// start again every minute); None before its first.
-pub fn last_check_started(db: &Db, agent_id: &str) -> Result<Option<i64>> {
+/// HT-110: the agent's latest board check, whatever became of it (a failed one counts, so a safety check doesn't start again
+/// every minute): when it started, and whether it was a safety check (`SAFETY_SEEN`). None before its first.
+pub fn last_check(db: &Db, agent_id: &str) -> Result<Option<(i64, bool)>> {
     db.read(|c| {
-        Ok(c.query_row("SELECT created_at FROM runs WHERE agent_actor_id=?1 AND trigger='board_check' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                       [agent_id], |r| r.get(0)).optional()?)
+        let row: Option<(i64, Option<String>)> = c.query_row(
+            "SELECT created_at, findings_json FROM runs WHERE agent_actor_id=?1 AND trigger='board_check' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [agent_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(row.map(|(at, json)| {
+            let saw: Vec<Seen> = json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+            (at, saw.iter().any(|s| s.key == SAFETY_SEEN))
+        }))
     })
 }
 

@@ -7,7 +7,7 @@
 //! own chat turns run no check, and the Coordinators' checks don't wait for the Chief's interval (`board_check_minutes`).
 //! HT-110: CI running is never a reason to wake: a card in Review waits while the checks on its pull request run
 //! (`pulls::ci_states`), and its finding is new once when they end. A project with open findings whose Coordinator had no check
-//! for `core_board::SAFETY_CHECK_MS` gets one quiet safety check (`safety_prompt`). A check's message starts with what changed
+//! for `core_board::SAFETY_CHECK_MS` gets one quiet safety check per quiet spell (`safety_prompt`). A check's message starts with what changed
 //! since the last one, pull request events included, and says the rest is unchanged.
 use std::collections::HashSet;
 
@@ -109,11 +109,15 @@ pub fn check_prompt(st: &AppState, agent_id: &str, project_id: &str, all: &[Find
         None => "What happened in the last 24 hours (your first check):".to_string(),
     };
     let lines: Vec<String> = happened_with(new, &reached, &events).into_iter().map(|l| format!("- {l}")).collect();
+    let rest = if last.is_some() {
+        "Everything else on the board is as it was at your last check: you don't need to read the whole board again.\n\n"
+    } else {
+        ""
+    };
     let new_json: Vec<Value> = new.iter().map(finding_json).collect();
     format!(
         "Board check, {now}. {heading}\n\n{lines}\n\n\
-         Everything else on the board is as it was at your last check: you don't need to read the whole board again.\n\n\
-         {n} new finding(s) since your last check, to handle by your rules:\n\n```json\n{new}\n```\n\n\
+         {rest}{n} new finding(s) since your last check, to handle by your rules:\n\n```json\n{new}\n```\n\n\
          {seen} other finding(s) you saw before are unchanged (check_board lists everything).\n\n\
          The free slots now (never start more runs than these allow):\n\n```json\n{slots}\n```",
         now = when(now), lines = lines.join("\n"), n = new.len(), new = serde_json::to_string_pretty(&new_json).unwrap_or_default(),
@@ -273,7 +277,8 @@ fn tick_now(st: &AppState, now: i64) -> Vec<tokio::task::JoinHandle<CheckSummary
 /// a row (until it is changed or resumed), or its check from before, or a turn in its thread, still runs. Its findings stay new
 /// then, so a later beat offers them again; what came while its check ran starts a burst of its own once that check ended. A
 /// project without a Coordinator gets one first. HT-110: with nothing new, a safety check once the Coordinator's last check is
-/// `core_board::SAFETY_CHECK_MS` old (`core_board::safety_due`): its message says so (`safety_prompt`).
+/// `core_board::SAFETY_CHECK_MS` old and wasn't one itself (`core_board::safety_due`): its message says so (`safety_prompt`), and
+/// its run keeps `core_board::SAFETY_SEEN` among what it saw.
 fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
     -> Result<Option<tokio::task::JoinHandle<CheckSummary>>, String> {
     if chat::checking_project(st, &project.id) {
@@ -288,8 +293,9 @@ fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
     };
     let new = core_board::new_findings(&st.db, &agent.actor_id, mine).map_err(|e| e.to_string())?;
     // HT-110: nothing new: a safety check when the Coordinator had none for a while, else nothing
-    let last = if new.is_empty() { core_board::last_check_started(&st.db, &agent.actor_id).map_err(|e| e.to_string())? } else { None };
+    let last = if new.is_empty() { core_board::last_check(&st.db, &agent.actor_id).map_err(|e| e.to_string())? } else { None };
     let safety = new.is_empty() && core_board::safety_due(last, now);
+    let last = last.map(|(at, _)| at);
     let due = {
         let mut bursts = st.chat.bursts.lock().unwrap();
         if new.is_empty() {
@@ -314,7 +320,11 @@ fn check_project(st: &AppState, project: &Project, mine: &[Finding], now: i64)
     } else {
         (check_prompt(st, &agent.actor_id, &project.id, mine, &new), check_request(&project.key, &new))
     };
-    let started = chat::start_check(st, project, prompt, request, core_board::seen_of(mine))?;
+    let mut saw = core_board::seen_of(mine);
+    if safety {
+        saw.push(core_board::Seen { key: core_board::SAFETY_SEEN.into(), stamp: 0 });
+    }
+    let started = chat::start_check(st, project, prompt, request, saw)?;
     st.chat.bursts.lock().unwrap().remove(&project.id);
     Ok(Some(started))
 }
