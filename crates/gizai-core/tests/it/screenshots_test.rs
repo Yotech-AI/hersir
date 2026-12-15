@@ -1,7 +1,7 @@
 //! GA-182 QA: the core of Screenshots. Migration 0019 on a database the previous version left; a run's screenshots on
 //! its card (`files::insert_evidence`), kept out of the card's Attachments; the card's sets for its Screenshots tab
 //! (`screenshots::sets`) and one screenshot's bytes (`shot`, `bytes`); the clearing of old sets (`prune`,
-//! `housekeeping::clear_screenshots`) and of blobs no row uses (`sweep_blobs`); Settings → Agents and runs →
+//! `housekeeping::clear_screenshots`) and of blobs no row uses (`sweep_blobs`); Settings → Runs →
 //! Screenshots, the project's and the card's switches, and the agent's Take screenshots switch.
 use std::path::Path;
 

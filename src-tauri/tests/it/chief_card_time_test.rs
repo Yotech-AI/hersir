@@ -255,7 +255,7 @@ async fn a_run_working_now_counts_up_to_now_and_says_working_now() {
 #[tokio::test]
 async fn an_interrupted_run_counts_at_most_the_run_time_limit_as_it_is_set_now() {
     let t = setup();
-    // Settings → Agents and runs: 30 minutes
+    // Settings → Runs: 30 minutes
     settings::set(t.db(), "max_run_minutes", &30u64).unwrap();
     assert_eq!(gizai_lib::runs::get_settings(&t.st).max_run_minutes, 30);
     let (task, ident) = t.card("In progress", "Interrupted");

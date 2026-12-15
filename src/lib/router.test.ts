@@ -125,12 +125,22 @@ describe("chat archive (GA-46)", () => {
 });
 
 describe("Settings tabs (GA-42)", () => {
-  it("opens a tab from #/settings/<tab>, for each of the six tabs (GA-360 added Hersir Cloud, #/settings/cloud; HT-20 took MCP servers out)", () => {
-    for (const tab of ["general", "appearance", "notifications", "agents", "github", "cloud"])
+  it("opens a tab from #/settings/<tab>, for each of the eight tabs (GA-360 added Hersir Cloud, #/settings/cloud; HT-20 took MCP servers out; HT-32 split Agents and runs in three)", () => {
+    for (const tab of ["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"])
       expect(parseHash(`#/settings/${tab}`)).toEqual({ page: "settings", id: tab });
   });
   it("lists the tabs in the order Settings shows them", () => {
-    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "agents", "github", "cloud"]);
+    expect(SETTINGS_TABS).toEqual(["general", "appearance", "notifications", "clis", "defaults", "runs", "github", "cloud"]);
+  });
+  it("opens Runs for #/settings/agents, Agents and runs' old address (HT-32), and only that old address moves", () => {
+    expect(parseHash("#/settings/agents")).toEqual({ page: "settings", id: "runs" });
+    expect(parseHash("#/settings/agents/")).toEqual({ page: "settings", id: "runs" });
+    expect(SETTINGS_TABS as readonly string[]).not.toContain("agents");
+    // Usage keeps its own Agents tab
+    expect(parseHash("#/usage/agents")).toEqual({ page: "usage", id: "agents" });
+    expect(parseHash("#/settings/Agents")).toEqual({ page: "settings" });
+    // a link always gets the new address
+    expect(href({ page: "settings", id: "runs" })).toBe("#/settings/runs");
   });
   it("opens General (no tab) for #/settings, and for a tab it doesn't know", () => {
     expect(parseHash("#/settings")).toEqual({ page: "settings" });

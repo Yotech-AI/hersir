@@ -118,7 +118,8 @@ describe("the top of Settings", () => {
     const html = render();
     const general = html.indexOf('aria-label="General">');
     const notifications = html.indexOf('aria-label="Notifications">');
-    const agents = html.indexOf('aria-label="Agents and runs">');
+    // HT-32: Runs is a tab of its own, after Coding CLIs and Defaults
+    const agents = html.indexOf('aria-label="Runs">');
     expect(html).toMatch(/<div role="tabpanel" class="form settings-panel" aria-label="General">/);
     expect(general).toBeGreaterThan(-1);
     const t = text(html.slice(general));

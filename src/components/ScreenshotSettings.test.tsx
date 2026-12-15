@@ -1,4 +1,4 @@
-// GA-185 QA: Settings → Agents and runs → Screenshots, against GA-181's frame 175:4718 (design/screenshots/README.md):
+// GA-185 QA: Settings → Runs → Screenshots, against GA-181's frame 175:4718 (design/screenshots/README.md):
 // its intro and each field's label and hint (default and range) word for word, the values as saved with their ranges on
 // the inputs, a typed value handed to Settings' own state (an emptied field as NaN, which Save settings refuses), and a
 // refused value's why under its own field in place of the hint. Rendered to HTML on the server; the inputs' onChange is
@@ -41,7 +41,7 @@ function findAll(node: ReactNode, test: (p: Record<string, unknown>) => boolean,
   return out;
 }
 
-describe("Settings → Agents and runs → Screenshots", () => {
+describe("Settings → Runs → Screenshots", () => {
   it("has the design's intro, and each field with its default and range, word for word", () => {
     const html = renderToStaticMarkup(<ScreenshotSettings s={SETTINGS} setS={() => {}} />);
     expect(html).toContain('id="settings-screenshots"');

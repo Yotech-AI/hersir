@@ -1894,7 +1894,8 @@ export async function appearanceProbe(phase: "set" | "kept") {
     nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") } };
-  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"])
+  // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
+  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"])
     && tabs.selected === "Appearance" && JSON.stringify(tabs.shown) === '["Appearance"]';
   const controlsOk = JSON.stringify(controls.groups) === JSON.stringify(["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"])
     && JSON.stringify(controls.fonts) === JSON.stringify(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"])
@@ -1929,7 +1930,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     return !!(await waitFor(() => (textOf(q('.sw-side .sw-item[aria-current="page"]')) === label ? true : null), 3000));
   };
   const shownPanels = () => [...document.querySelectorAll(".settings-panel")].filter((p) => p.getClientRects().length > 0).map((p) => p.getAttribute("aria-label"));
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const onAgents = { address: location.hash, shown: shownPanels() };
   const runsAtOnce = q<HTMLInputElement>("#s-max");
   const before = runsAtOnce?.value ?? "";
@@ -1939,12 +1940,12 @@ export async function appearanceProbe(phase: "set" | "kept") {
   await tabTo("General");
   const onGeneral = { address: location.hash, shown: shownPanels(), quit_first: textOf(q('.settings-panel[aria-label="General"] .form-section > header h3')),
     value: q<HTMLInputElement>("#s-max")?.value };
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const back = q<HTMLInputElement>("#s-max")?.value;
   if (runsAtOnce) typeInto(runsAtOnce, before); // nothing was saved; put the field back as it was
   await tabTo("Appearance");
   const switching = { on_agents: onAgents, on_general: onGeneral, back, edited, address: location.hash };
-  const switchingOk = onAgents.address === "#/settings/agents" && JSON.stringify(onAgents.shown) === '["Agents and runs"]' && !!runsAtOnce
+  const switchingOk = onAgents.address === "#/settings/runs" && JSON.stringify(onAgents.shown) === '["Runs"]' && !!runsAtOnce
     && onGeneral.address === "#/settings/general" && JSON.stringify(onGeneral.shown) === '["General"]' && onGeneral.quit_first === "Quit"
     && onGeneral.value === edited && back === edited && switching.address === "#/settings/appearance" && !!appearancePanel()?.getClientRects().length;
 

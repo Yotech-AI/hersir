@@ -161,14 +161,14 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
     ]);
   });
 
-  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13; scene 7 shows the agent form's Permissions since HT-20, as the Tools section is gone)", () => {
+  it("scenes 1 to 4 and 6 to 8 keep their titles, routes and every step as before GA-245 (scene 2 names the Chief since GA-255; scene 5 changed in GA-250, below; scene 3 clicks the Settings window's items since GA-389; scene 8 shows Waiting for you in the chat since HT-13; scene 7 shows the agent form's Permissions since HT-20, as the Tools section is gone; scene 3 clicks Coding CLIs since HT-32)", () => {
     expect(list.slice(0, 8).filter((s) => s.n !== 5).map(({ n, name, title, route, steps }) => ({ n, name, title, route, steps }))).toEqual([
       { n: 1, name: "board", title: "The board, and a quick look at a card's live run", route: "board",
         steps: ["wait:7000", 'open-card@3000=[data-card="NWS-1"]'] },
       { n: 2, name: "chat", title: "The Chief's chat: a request, the cards it made, Approve", route: '"chat/$THREAD"',
         steps: ["wait:1500", "approve@2500=.pending-actions .pa-card .pa-actions .btn.primary"] },
       { n: 3, name: "clis", title: "Bring your own CLI: Claude Code and Codex in Settings → Coding CLIs, then Usage → Subscription",
-        route: "settings/appearance", steps: ["wait:1000", "agents-tab=.sw-side .sw-item:text(Agents and runs)", "usage=.sw-side .sw-group-row:text(Usage)"] },
+        route: "settings/appearance", steps: ["wait:1000", "agents-tab=.sw-side .sw-item:text(Coding CLIs)", "usage=.sw-side .sw-group-row:text(Usage)"] },
       { n: 4, name: "review", title: "Tested before you see it: a card in Review with its pull request and QA's result", route: "board",
         steps: ["wait:2000", 'open-card=[data-card="NWS-2"]', "scroll:.tabs button.tab:text(Runs)", "runs=.tabs button.tab:text(Runs)"] },
       { n: 6, name: "memory", title: "Memory: a note with its links, then the graph", route: '"memory/$NOTE"',
@@ -208,7 +208,7 @@ describe("the scenes: the website's eight in their order, as in round 2, then th
     expect(list.some((s) => /terminal/.test(s.name))).toBe(false);
   });
 
-  it("the CLI scene shows Claude Code and Codex: Settings → Agents and runs, then Usage", () => {
+  it("the CLI scene shows Claude Code and Codex: Settings → Coding CLIs (HT-32), then Usage", () => {
     const clis = list.find((s) => s.folder === "03-clis");
     expect(clis.title).toMatch(/Claude Code and Codex/);
     expect(clis.steps.slice(1).map((s) => s.split("=")[0])).toEqual(["agents-tab", "usage"]);
