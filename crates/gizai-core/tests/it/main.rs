@@ -60,6 +60,7 @@ mod ht86_conflict_hold_core_test;
 mod ht88_told_agents_md_test;
 mod ht89_without_memory_test;
 mod ht93_deploy_and_merged_core_test;
+mod ht99_gemini_as_other_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;
