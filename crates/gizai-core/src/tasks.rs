@@ -595,15 +595,45 @@ pub fn hold_refused_merge(db: &Db, id: &str, hold: &str, reason: &str) -> Result
     if !MERGE_REFUSED_HOLDS.contains(&hold) {
         return Err(Error::Invalid(format!("a refused merge puts a card on hold merge_conflict or blocked, not {hold}")));
     }
+    hold_for_merge(db, id, hold, reason, false)
+}
+
+/// HT-86: the PR check saw the card's open pull request conflict with its base: the card goes on hold `merge_conflict` with
+/// `reason`, as after a refused merge (`hold_refused_merge`: of the kind `model::HOLD_MERGE_REFUSED`, as Hersir, so its project's
+/// Coordinator gets it as a finding), but only while it is in a Review column: in the same write, as it may have moved since
+/// the PR check read it. A card already on hold keeps its hold. Returns whether it put the card on hold.
+pub fn hold_conflicting_pull(db: &Db, id: &str, reason: &str) -> Result<bool> {
+    hold_for_merge(db, id, "merge_conflict", reason, true)
+}
+
+/// `hold_refused_merge` and `hold_conflicting_pull`: with `in_review`, only a card in a Review column goes on hold.
+fn hold_for_merge(db: &Db, id: &str, hold: &str, reason: &str, in_review: bool) -> Result<bool> {
     db.write(None, |w| {
         let c = w.conn();
-        let free: bool = c.query_row("SELECT hold IS NULL FROM tasks WHERE id=?1 AND deleted_at IS NULL", [id], |r| r.get(0))
+        let (free, category): (bool, String) = c.query_row("SELECT hold IS NULL, state_category FROM tasks WHERE id=?1 AND deleted_at IS NULL",
+                                                           [id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("task {id}")))?;
-        if !free {
+        if !free || (in_review && category != "review") {
             return Ok(false);
         }
         crate::workflow::set_hold_as(w, id, hold, reason, Some(crate::model::HOLD_MERGE_REFUSED))?;
         Ok(true)
+    })
+}
+
+/// HT-86: GitHub says the card's pull request can merge again: the hold a conflict put on the card comes off (`merge_conflict`
+/// of the kind `model::HOLD_MERGE_REFUSED`, from the PR check or a refused merge), in any column, as Hersir. Every other hold
+/// stays. Returns whether it took a hold off.
+pub fn release_conflict(db: &Db, id: &str) -> Result<bool> {
+    db.write(None, |w| {
+        let n = w.conn().execute(
+            "UPDATE tasks SET hold=NULL, hold_reason=NULL, hold_at=NULL, hold_kind=NULL, updated_at=?3, version=version+1
+             WHERE id=?1 AND deleted_at IS NULL AND hold='merge_conflict' AND hold_kind=?2",
+            rusqlite::params![id, crate::model::HOLD_MERGE_REFUSED, ids::now_ms()])?;
+        if n > 0 {
+            w.update("tasks", id, serde_json::json!({"hold": null, "released": "can merge"}))?;
+        }
+        Ok(n > 0)
     })
 }
 
