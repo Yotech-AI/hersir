@@ -260,10 +260,6 @@ export type LogsInfo = {
 /** What the first start's onboarding saves (GA-162): your name, the team's, and the id of a CLI in Settings → Coding CLIs
  *  for the Backend, Frontend, QA and DevOps Agents (null: they stay where the seed put them). */
 export type OnboardingInput = { youName: string; teamName: string; agentsCli: string | null;
-  /** A folder the Chief may read besides its copies of the code; null: none. */
-  chiefFolder?: string | null;
-  /** The agents that build run commands without asking: Claude Code's auto mode. */
-  autoMode?: boolean;
   /** The chat's first message instead of the welcome; null: the welcome. */
   firstMessage?: string | null };
 /** A git repository scan_projects_folder found: origin's link written as a project's is, what its top files say it is
