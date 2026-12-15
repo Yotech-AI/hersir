@@ -146,6 +146,21 @@ pub fn note_cleanup(db: &Db, task_id: &str, sentence: &str) -> Result<()> {
     db.write(None, |w| w.update("tasks", task_id, json!({"cleanup": sentence})))
 }
 
+/// HT-110: Hersir's pull request check saw the checks on the card's open pull request `url` (number `number`) end, as `end`
+/// says: its activity says so, as Hersir ("saw CI on pull request #459 pass"), and the change makes the card's findings new
+/// once (`board::stamp`), so its project's Coordinator hears it in one check (`board::pull_events` reads it back).
+pub fn note_checks(db: &Db, task_id: &str, url: &str, number: u64, end: &crate::board::CiEnd) -> Result<()> {
+    let checks = if end.checks.is_empty() { String::new() } else { format!(": {}", end.checks.join(", ")) };
+    let said = match end.result.as_str() {
+        "passed" => format!("saw CI on pull request #{number} pass"),
+        "cancelled" => format!("saw CI on pull request #{number} end with a cancelled check{checks}"),
+        _ => format!("saw CI on pull request #{number} fail{checks}"),
+    };
+    let mut diff = json!({"pullRequest": url, "cleanup": said});
+    diff[crate::board::CI_ENDED] = serde_json::to_value(end)?;
+    db.write(None, |w| w.update("tasks", task_id, diff.clone()))
+}
+
 /// Notes in the card's activity that `actor` (the Chief's merge_pull_request, GA-86) merged its pull request `url`,
 /// with `head` as its latest commit. The card itself changes only when the PR check sees the merge (`merged`), as when
 /// you merge.
