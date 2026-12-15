@@ -762,6 +762,18 @@ pub async fn set_coordinators_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State
     Ok(())
 }
 
+/// HT-71: the pill under a Coordinator's text box: that Coordinator's own line, or None: Default again (the coordinators
+/// line), with its conversation's own Runs on cleared (`runs_on::set_coordinator`); its next turn runs on it. Refused,
+/// changing nothing, as `set_chief_runs_on` is.
+#[tauri::command]
+pub async fn set_coordinator_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,
+                                                  runs_on: Option<gizai_core::runs_on::RunsOn>) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_coordinator(&st.db, &st.you_id, &project_id, runs_on).map_err(e)).await?;
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
 /// HT-22: a project's own line (Settings → Defaults → Per project), or None: Default again, the agents' line.
 #[tauri::command]
 pub async fn set_project_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,
@@ -976,10 +988,11 @@ pub async fn coordinators(st: State<'_, AppState>) -> R<Vec<crate::coordinator::
     off(&st, |st| crate::coordinator::states(st)).await
 }
 /// HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
-/// stays in its own thread (`coordinator::send_yours`). Returns the thread's id.
+/// stays in its own thread (`coordinator::send_yours`). Returns the thread's id. HT-71: `files`, as `send_chat` takes them
+/// (checked by `check_files`), go to the Coordinator with the message.
 #[tauri::command]
-pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String) -> R<String> {
-    crate::coordinator::send_yours(&st, &project_id, &text).await
+pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String, files: Option<Vec<String>>) -> R<String> {
+    crate::coordinator::send_yours_with(&st, &project_id, &text, files.unwrap_or_default()).await
 }
 /// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
 /// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and

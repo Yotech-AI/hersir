@@ -547,13 +547,19 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
   it("is on the boxes the selectors name: the Chief's box is composer-tall and a Coordinator's text sits in coord-composer, while the board's box is neither", () => {
     const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
     expect(page).toMatch(/<div class="composer-box composer-tall"><div class="md-editor composer-editor">/);
-    // CoordinatorChat.tsx: its text box is the same MarkdownEditor with composer-editor, inside coord-composer
+    // CoordinatorChat.tsx (HT-71): its text box is the Chief's, the shared Composer (Composer.tsx: the tall box with the
+    // MarkdownEditor with composer-editor), inside coord-composer; it has no editor of its own
     const coord: string = fs.readFileSync(new URL("./CoordinatorChat.tsx", import.meta.url), "utf8");
     const start = coord.indexOf('<div className="coord-composer">');
     expect(start).toBeGreaterThan(-1);
-    const editor = coord.indexOf('<MarkdownEditor className="composer-editor"', start);
+    const editor = coord.indexOf("<Composer ", start);
     expect(editor).toBeGreaterThan(start);
     expect(coord.slice(start, editor)).not.toMatch(/<\/div>\s*<\/div>\s*<\/div>/);
+    expect(coord).not.toContain("<MarkdownEditor");
+    const shared: string = fs.readFileSync(new URL("./Composer.tsx", import.meta.url), "utf8");
+    const tall = shared.indexOf("composer-box composer-tall");
+    expect(tall).toBeGreaterThan(-1);
+    expect(shared.match(/<MarkdownEditor className="composer-editor"/g)).toHaveLength(1);
     // BoardAsk.tsx: the board's box is the shared composer, so its scroll bar stays
     const board: string = fs.readFileSync(new URL("../BoardAsk.tsx", import.meta.url), "utf8");
     expect(board).toContain("composer-box board-ask-box");
@@ -564,8 +570,12 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
 // GA-328 QA: on another computer's workspace the composer is that computer's Chief's: "Ask the Chief on PC. @ names a project"
 // (HT-9's words; the phone's are phone.test.tsx's).
 describe("the composer on another computer's workspace (GA-328)", () => {
-  const placeholder = () => (call(Composer, { ...composerEl.props, picker: <span className="picker-here" /> })
-    .find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder);
+  // HT-71: the thread gives the shared box its words (chiefWords), so it is drawn again for each workspace
+  const placeholder = () => {
+    const el = call(ChatThread, { threadId: "c1", agent: lead() }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
+    return call(Composer, { ...el.props, picker: <span className="picker-here" /> })
+      .find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder;
+  };
   it("says whose Chief it is; on this computer it is the Chief", async () => {
     const hosts = await import("../../lib/hosts");
     hosts.resetHosts();
