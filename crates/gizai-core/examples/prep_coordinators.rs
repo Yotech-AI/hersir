@@ -3,7 +3,8 @@
 //! Chief's answer and, after it, KADE's Coordinator's answer to a request the Chief handed on (HT-45's meta). KADE's Coordinator's
 //! own thread has that request ("From the Chief:"), its tool row and its answer. The Chief's next turn calls hand_to_coordinator
 //! for KADE (`fake-tool-calls.json` in the data folder's chat folder, which the first chat turn reads and removes) with a request
-//! the fake answers after 3 s (FAKE_CHAT_SLOW), so the probe sees KADE's Coordinator work on it.
+//! the fake answers after 3 s (FAKE_CHAT_SLOW), so the probe sees KADE's Coordinator work on it. Watching the boards (HT-64) is
+//! off, so no board check at the start takes that file first.
 //! usage: cargo run -p gizai-core --example prep_coordinators -- <data dir> <fake claude chat>
 use gizai_core::{chat, coordinator, db::Db, model::*, projects, seed::ensure_seed, settings, team};
 use serde_json::json;
@@ -14,6 +15,10 @@ fn main() {
     let db = Db::open(&dir.join("gizai.db")).unwrap();
     let s = ensure_seed(&db, "Jeffrey").unwrap();
     settings::set(&db, "claude_bin", fake).unwrap();
+    // HT-64: Hersir watches the boards and starts a board check of each project as it opens. Such a check is a chat turn of the
+    // fake too, so it would read and remove fake-tool-calls.json (below) before the Chief's turn, and the Chief would hand
+    // nothing on. The start checks the Chief's hand-over, not the board checks: watching the boards is off here.
+    settings::set(&db, "watch_boards", &false).unwrap();
     let chief = team::add_agent(&db, &s.you_id, &s.team_id,
         AgentInput { name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
     coordinator::ensure_all(&db, &s.you_id).unwrap();

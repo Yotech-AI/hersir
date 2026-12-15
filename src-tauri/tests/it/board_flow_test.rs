@@ -189,7 +189,7 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
 }
 
 #[tokio::test]
-async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are_paused_or_gizai_quits() {
+async fn no_check_runs_while_the_coordinator_is_paused_agents_are_paused_or_gizai_quits() {
     let t = setup().await;
     t.loose("Export invoices");
     let t0 = ids::now_ms();
@@ -197,12 +197,7 @@ async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are
     team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "paused").unwrap();
     assert!(t.beat(t0 + 2 * MIN).await.is_none());
     team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "active").unwrap();
-    // over its budget: $0.01 of $0.005 spent this month
-    t.set_coordinator(|i| i.budget_usd_micros = Some(5_000));
-    let r = core_board::create_run(&t.st.db, &t.coordinator, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
-    core_board::finish_run(&t.st.db, &r, "failed", 10_000, 0, 0, Some("x"), None).unwrap();
-    assert!(t.beat(t0 + 15 * MIN).await.is_none());
-    t.set_coordinator(|i| i.budget_usd_micros = None);
+    // HT-49: a monthly budget no longer stops a check (a_coordinators_saved_budget_it_used_up_no_longer_stops_its_check)
     // agents paused in Settings
     settings::set(&t.st.db, "agents_paused", &true).unwrap();
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
@@ -214,7 +209,7 @@ async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are
     assert!(t.beat(t0 + 35 * MIN).await.is_none());
     s.watch_boards = true;
     runs::save_settings(&t.st, &s).unwrap();
-    assert_eq!(t.checks().len(), 1, "only the one made by hand");
+    assert!(t.checks().is_empty(), "no check");
     assert!(t.calls().is_empty(), "Claude Code never started");
     // Gizai quits
     runs::mark_closing(&t.st);
@@ -510,10 +505,26 @@ async fn in_a_check_the_team_lead_never_starts_more_runs_than_the_agents_free_sl
 }
 
 #[tokio::test]
-async fn a_board_check_reads_its_coordinators_copy_of_the_code_and_its_own_folders_never_the_linked_folder() {
+async fn a_coordinators_saved_budget_it_used_up_no_longer_stops_its_check() {
+    // HT-49: over its budget as saved ($0.01 of $0.005 spent this month), the check still runs
+    let t = setup().await;
+    t.loose("Export invoices");
+    let t0 = ids::now_ms();
+    t.set_coordinator(|i| i.budget_usd_micros = Some(5_000));
+    let r = core_board::create_run(&t.st.db, &t.coordinator, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
+    core_board::finish_run(&t.st.db, &r, "failed", 10_000, 0, 0, Some("x"), None).unwrap();
+    let s = t.beat(t0 + 15 * MIN).await.expect("a check started");
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    assert!(!t.calls().is_empty(), "Claude Code started");
+    assert_eq!(team::agent(&t.st.db, &t.coordinator).unwrap().budget_usd_micros, Some(5_000), "the budget stays as saved");
+}
+
+#[tokio::test]
+async fn a_board_check_reads_its_coordinators_copy_of_the_code_never_its_saved_folders_or_the_linked_folder() {
     // GA-47: main's board check still passed the linked folders (repo_dirs, which GA-44 removed); after the merge it
     // gets what a chat turn gets: the Team Lead's copies of the code, then its own folders (GA-45), a missing one left out.
-    // HT-47: the check is KADE's Coordinator's: its own copy of KADE's code and its own folders.
+    // HT-47: the check is KADE's Coordinator's: its own copy of KADE's code and its own folders. HT-49: agents have no
+    // folders of Hersir's own any more: only the copy, and the folders saved in its form stay out.
     let t = setup().await;
     let repo = git_repo(t._tmp.path());
     projects::update(&t.st.db, &t.st.you_id, &t.project, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), status: Some("active".into()),
@@ -537,13 +548,15 @@ async fn a_board_check_reads_its_coordinators_copy_of_the_code_and_its_own_folde
     let at = argv.iter().position(|a| a == "--add-dir").unwrap();
     let dirs: Vec<&String> = argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
     let real = |p: &Path| p.canonicalize().unwrap().display().to_string();
-    assert_eq!(dirs, [&copy.display().to_string(), &real(&shared), &real(&out)], "its copy first, then its folders that are there");
+    assert_eq!(dirs, [&copy.display().to_string()], "only its copy");
+    for p in [real(&shared), real(&out), gone.display().to_string()] {
+        assert!(!argv.iter().any(|a| a.contains(&p)), "its saved folder {p} stays out: {argv:?}");
+    }
     assert!(!argv.contains(&repo.display().to_string()) && !argv.contains(&real(&repo)), "never the linked folder: {argv:?}");
-    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in each folder it reads, the
-    // read and change one too
+    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in the copy it reads
     assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
     let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
-    let rules: Vec<String> = [copy.display().to_string(), real(&shared), real(&out)].iter()
+    let rules: Vec<String> = [copy.display().to_string()].iter()
         .flat_map(|p| ["Edit", "Write"].map(|t| format!("{t}(/{p}/**)"))).collect();
     assert_eq!(refused.split(',').collect::<Vec<_>>(), rules, "only read: {argv:?}");
 }
