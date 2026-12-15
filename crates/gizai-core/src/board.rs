@@ -1003,8 +1003,9 @@ pub struct CardChange {
     pub kind: String,
     /// When (Unix ms).
     pub at: i64,
-    /// What happened, after the card's identifier: "moved from In progress to Testing after Backend Agent's run", "failed QA:
-    /// back in In progress", "came off hold: its pull request can merge again".
+    /// What happened, after the card's identifier: "moved from In progress to Testing after Backend Agent's run", "moved from To
+    /// do to In progress: Backend Agent started on it", "moved from Testing to To do by Sam", "failed QA: back in In
+    /// progress", "came off hold: its pull request can merge again", "came off hold: taken off by Sam".
     pub what: String,
 }
 
@@ -1061,15 +1062,17 @@ pub fn card_changes(db: &Db, project_id: &str, since: i64, lead: Option<&str>) -
                 && to == now_in && !matches!(category.as_str(), "review" | "deploy" | "done") {
                 let (kind, what) = match &by {
                     Some((kind, name)) if kind == "agent" => {
-                        // the move of a run's verdict (`workflow::apply_outcome`): QA's fail sends the card back
-                        let qa_fail: bool = c.query_row(
-                            "SELECT COALESCE((SELECT outcome = 'qa_fail' FROM runs WHERE task_id = ?1 AND agent_actor_id = ?2 AND deleted_at IS NULL
-                                              ORDER BY created_at DESC, id DESC LIMIT 1), 0)",
-                            rusqlite::params![task_id, actor], |r| r.get(0))?;
-                        if qa_fail {
-                            ("qa_failed", format!("failed QA: back in {to}"))
-                        } else {
-                            ("moved", format!("moved from {from} to {to} after {name}'s run"))
+                        // an agent moves a card when its run starts (`workflow::move_on_start`) and with its run's verdict
+                        // (`workflow::apply_outcome`), where QA's fail sends the card back
+                        let run: Option<(String, Option<String>)> = c.query_row(
+                            "SELECT status, outcome FROM runs WHERE task_id = ?1 AND agent_actor_id = ?2 AND deleted_at IS NULL
+                             ORDER BY created_at DESC, id DESC LIMIT 1",
+                            rusqlite::params![task_id, actor], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+                        match run {
+                            Some((_, Some(outcome))) if outcome == "qa_fail" => ("qa_failed", format!("failed QA: back in {to}")),
+                            Some((status, _)) if matches!(status.as_str(), "queued" | "running" | "waiting_approval") =>
+                                ("moved", format!("moved from {from} to {to}: {name} started on it")),
+                            _ => ("moved", format!("moved from {from} to {to} after {name}'s run")),
                         }
                     }
                     Some((_, name)) => ("moved", format!("moved from {from} to {to} by {name}")),

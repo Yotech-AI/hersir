@@ -179,7 +179,7 @@ pub fn happened(new: &[Finding], reached: &[Reached]) -> Vec<String> {
 /// CI on pull request #459 failed: CI / macos-15", "HT-14: pull request #461 was closed without a merge". An event a new finding
 /// already says (a card offered for a merge says how its CI ended) isn't said twice. Then, with the cards that reached Review,
 /// Deploy or Done, the earliest first, the changes that woke no one (`changes`): "HT-12 failed QA: back in In progress", "HT-13
-/// moved from In progress to Testing after Backend Agent's run", "HT-14 came off hold: taken off by Jeffrey"; a card with a new
+/// moved from In progress to Testing after Backend Agent's run", "HT-14 came off hold: taken off by Sam"; a card with a new
 /// finding is said by that finding.
 pub fn happened_with(new: &[Finding], reached: &[Reached], events: &[PullEvent], changes: &[CardChange]) -> Vec<String> {
     let mut lines: Vec<String> = new.iter().map(|f| format!("{} ({}): {}", f.task, f.column, f.reason)).collect();
