@@ -65,7 +65,7 @@ async fn a_builder_is_asked_for_the_cards_line_and_its_line_is_kept() {
     let (st, repo, kade, cli) = setup(tmp.path());
     let (task, prompt, _) = run(&st, &repo, &cli, "backend").await;
     let docs = prompt.find("## Docs").unwrap_or_else(|| panic!("the Docs section: {prompt}"));
-    assert!(docs < prompt.find("How this run works").unwrap_or(prompt.len()), "after the task, before the run's rules: {prompt}");
+    assert!(docs < prompt.find("## How this run works").unwrap_or(prompt.len()), "after the task, before the run's rules: {prompt}");
     assert!(prompt.contains("\"changelog\": {\"type\": \"Added\""), "{prompt}");
 
     merge(&st, &task);
