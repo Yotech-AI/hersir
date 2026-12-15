@@ -1,7 +1,7 @@
 //! Desktop notifications (Settings → Notifications): Gizai tells you when something needs you, also while its window
 //! is hidden. Four kinds, each with its own switch, all on by default:
-//! - a card goes on hold, and a card lands in Review or Deploy assigned to you: the cards in the Inbox
-//!   (`tasks::needs_you`);
+//! - a card goes on hold, a card lands in Review assigned to you, to no one or to an agent (HT-83: another person's stays
+//!   theirs), and a card lands in Deploy assigned to you: the cards in the Inbox (`tasks::needs_you`);
 //! - the Chief asks you something in the main chat, a question or an approval (HT-7, `chat::waiting_items`), and a chat gets
 //!   calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
@@ -194,7 +194,8 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
                 notice: Notice { kind: Kind::Hold, title: format!("{} is on hold: {why}", t.identifier), body: t.title.clone(), route: route.clone() },
             });
         }
-        if t.assignee_id.as_deref() != Some(you_id) {
+        // HT-83: in Review assigned to you, to no one or to an agent; in Deploy assigned to you
+        if !tasks::waits_for_you(&t, you_id) {
             continue;
         }
         let title = match t.state_category.as_str() {

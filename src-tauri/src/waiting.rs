@@ -6,7 +6,8 @@
 //! - HT-45: what a project's Coordinator asks in its own thread (`chat::coordinator_items`) and its calls that wait for Approve
 //!   there, with its project ("HT's Coordinator asks"); an answer or Approve here goes to its thread and continues it there;
 //! - the cards of `tasks::needs_you`: `run_for_me` (on hold, its agent asks you to run commands), `hold` (on hold for
-//!   you), `review` and `deploy` (in Review or Deploy, yours), with the pull request when GitHub can say.
+//!   you), `review` (in Review, assigned to you, to no one or to an agent: HT-83) and `deploy` (in Deploy, assigned to you),
+//!   with the pull request when GitHub or Bitbucket can say.
 //!
 //! - HT-17: what the CLI of the Chief's or a Coordinator's answer asks before a tool runs that your own CLI settings don't
 //!   allow (`asks::open`): `permission`, "The Chief asks to run a command" with the command (`commands`), or "HT's
