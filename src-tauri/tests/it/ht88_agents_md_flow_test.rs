@@ -258,7 +258,12 @@ async fn a_coordinators_first_turn_has_its_projects_agents_md_under_the_heading_
     let (_, done) = app_chat::send(&t.st, Some(main), "How are HT and GA?".into(), None).await.unwrap();
     assert_eq!(tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap().status, "succeeded");
     let chief = t.calls().pop().unwrap();
-    assert!(!prompt(&chief).contains("AGENTS.md") && !flag(&chief, "--append-system-prompt").unwrap().contains("AGENTS.md"), "{chief}");
+    // HT-90: the Chief's Memory intro names AGENTS.md (where a project's agents find what they need to know), but its turn
+    // has no AGENTS.md: no heading, no line from Hersir about one, and nothing of HT's or GA's file
+    for text in [prompt(&chief), flag(&chief, "--append-system-prompt").unwrap()] {
+        assert!(!text.contains("## AGENTS.md") && !text.contains("[Hersir: AGENTS.md") && !text.contains("This repository's AGENTS.md")
+            && !text.contains("HT rules") && !text.contains("GA rules") && !text.contains("before any cargo or npm command"), "{chief}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
