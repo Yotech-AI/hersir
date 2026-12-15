@@ -2629,7 +2629,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         // GA-221: Gizai ended Claude Code after a text with its HERSIR_RESULT line, and no result line came.
         _ => (Totals::default(), after_result && done_text),
     };
-    let own = chat::turn_cost(prev, now_totals);
+    // HT-101: Claude Code reports the session's totals so far; a CLI that speaks ACP the answer's own tokens
+    let (own, after) = if bin.spec.kind == gizai_agents::cli::Kind::Acp { chat::acp_turn_cost(prev, now_totals) }
+        else { (chat::turn_cost(prev, now_totals), now_totals.at_least(prev)) };
     // GA-221: an answer whose Claude Code Gizai ended once it was done has finished, as one whose Claude Code exited.
     let finished = ok && (exit == "exit:0" || after_result);
     // An answer that finished is done, also when Stop was pressed (or Gizai began quitting) just as it ended: Stop
@@ -2662,7 +2664,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // failed included, so the next message continues it. Its cumulative totals move on when it reported them (a total
     // it left out keeps the earlier one).
     if saw_init {
-        let totals = if result.is_some() { now_totals.at_least(prev) } else { prev };
+        let totals = if result.is_some() { after } else { prev };
         let _ = chat::record_session_on(&st.db, &thread.id, &session_seen, &plan.cli.id, totals);
         // HT-11 (A11): when this answer ended, how full the session's context is now (its last call to the model; without
         // one, its result's tokens) and how much room the model has; and that it knows today's date and the Memory as told.
