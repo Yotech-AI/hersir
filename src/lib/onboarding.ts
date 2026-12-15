@@ -1,12 +1,12 @@
 // The rules of the first start's onboarding (src/pages/OnboardingPage.tsx shows it): the coding CLIs found on this
-// computer, the repositories a scan found as groups to tick, the projects finishing makes from them, what the agents
-// may do, and the chat's first message.
+// computer, the repositories a scan found as groups to tick, the projects finishing makes from them, and the chat's
+// first message.
 import { CLAUDE_CODE } from "./clis";
 import { relTime } from "./format";
 import { suggestKey } from "./projectKey";
 import type { Cli, CliStatus, FoundRepo, Project } from "../types";
 
-export const STEPS = ["Welcome", "Projects", "Team", "Access", "Start"] as const;
+export const STEPS = ["Welcome", "Projects", "Team", "Start"] as const;
 
 /** The chat's first message when finishing made no projects, yours, word for word: finishing sends it
  *  (`gizai_core::onboarding::WELCOME`), and the last step shows it first, so nothing is sent in your name unseen. */
@@ -173,36 +173,6 @@ export function freeKey(name: string, taken: string[]): string {
   return key;
 }
 
-// ---- what the agents may do ----
-
-/** What the agents may do without asking, each level with the one before it. Balanced is one more folder under the
- *  Chief's Folders, set to read; Full speed is Claude Code's auto mode for every agent on Claude Code but the Chief.
- *  Both are an agent's own settings, so each can be changed later. */
-export type Access = "careful" | "balanced" | "auto";
-export const ACCESS: { key: Access; title: string; line: string }[] = [
-  { key: "careful", title: "Careful", line: "Agents edit files and run the commands of their role." },
-  { key: "balanced", title: "Balanced", line: "The Chief may also read everything in your projects folder." },
-  { key: "auto", title: "Full speed", line: "Agents on Claude Code also run commands without asking. It still stops risky ones." },
-];
-
-/** The projects folder as the Chief would get it, and why the agent form refuses it (check_agent_folders). */
-export type ChiefFolder = { path: string; problem: string | null };
-
-/** A level's line, or why it can't be picked: Full speed needs Claude Code, Balanced a folder the Chief may have. */
-export function accessLine(key: Access, claudeCode: boolean, folder: ChiefFolder | null): { line: string; off: boolean } {
-  if (key === "auto" && !claudeCode) return { line: "Needs Claude Code, which isn't installed.", off: true };
-  if (key !== "balanced") return { line: ACCESS.find((a) => a.key === key)!.line, off: false };
-  if (!folder) return { line: "Needs a projects folder: pick one on the Projects step.", off: true };
-  if (folder.problem) return { line: `The Chief can't read ${folder.path}: ${folder.problem}.`, off: true };
-  return { line: `The Chief may also read everything in ${folder.path}.`, off: false };
-}
-
-/** The level that holds for the one picked: the highest one under it that can be picked. */
-export function accessThatHolds(picked: Access, claudeCode: boolean, folder: ChiefFolder | null): Access {
-  if (picked === "auto" && claudeCode) return "auto";
-  return picked !== "careful" && folder && !folder.problem ? "balanced" : "careful";
-}
-
 // ---- the chat's first message ----
 
 /** The most projects the first message lists by name. */
@@ -210,8 +180,8 @@ const LISTED = 20;
 
 /** The chat's first message once finishing has made projects, yours, word for word: the last step shows it, so nothing
  *  is sent in your name unseen. It asks only for what the Chief can do: read its copies of the code, propose, plan
- *  cards. `folder`: where the projects came from, and `readable` whether the Chief may read it. */
-export function firstMessage(folder: string | null, projects: Pick<NewProject, "client" | "name" | "key">[], readable = false): string {
+ *  cards. `folder`: where the projects came from. */
+export function firstMessage(folder: string | null, projects: Pick<NewProject, "client" | "name" | "key">[]): string {
   const lines = projects.slice(0, LISTED).map((p) => `- ${oneLine(p.name)} (${p.key})${p.client ? `, for ${oneLine(p.client)}` : ""}`);
   if (projects.length > LISTED) lines.push(`- and ${projects.length - LISTED} more`);
   return [
@@ -219,7 +189,6 @@ export function firstMessage(folder: string | null, projects: Pick<NewProject, "
     ...lines,
     "",
     "Please read each project's README and CLAUDE.md in your copy of its code and propose a one-line goal for it. " +
-      "Then ask me what to build first, and put those cards on the board." +
-      (folder && readable ? ` You may read everything else in ${oneLine(folder)} too.` : ""),
+      "Then ask me what to build first, and put those cards on the board.",
   ].join("\n");
 }

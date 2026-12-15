@@ -78,6 +78,8 @@ Everything that needs you waits at the end of your chat with the Chief, under **
 
 A block you dealt with leaves; for a card a line stays in the chat, such as "You merged API-41". A merge by the Chief or a Coordinator leaves a line too, such as "HT Coordinator merged HT-61 · #459", and so does one made on GitHub or Bitbucket: "HT-61 was merged on GitHub · #459".
 
+**Hide for later** in a block's head takes it away from the end of the chat. It still waits, and the pill still counts it. While one or more are hidden, the pill has **Show 2 hidden**, which shows them again in their place and goes to the first of them; up and down go through the blocks that show. A hidden block stays hidden after a restart, until you show it again or it no longer waits; a card to review or deploy stays hidden until it leaves Review or Deploy. Something new that waits always shows, also about the same card. The notification of a question from the Chief, or from an agent before a tool runs, opens the chat at it and shows it again; a card's notification opens the card.
+
 ### Why a card is on hold
 
 - **Blocked:** a start that couldn't work ([When agents start](board.md#when-agents-start)), or a push that failed ([Hersir pushes after every run](testing.md#hersir-pushes-after-every-run)).

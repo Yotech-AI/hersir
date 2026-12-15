@@ -12,8 +12,10 @@
 //   and Merge (HT-26's mergeCard); deploy: Open card.
 // A block that is dealt with leaves on the next read of waiting(); for a card a note line stays in the chat (waitingDone:
 // "You merged API-41"). Above the text box the pill (`WaitingPill`): "3 waiting for you", "1 of 3", up and down.
+// HT-62: Hide for later in each block's head takes it away from the end of the chat; it still waits, and the pill still
+// counts it. While some are hidden the pill has "Show 2 hidden", and up and down step through the blocks that show.
 import { useState, type ReactNode } from "react";
-import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, GitMerge, MessageSquare, SquareKanban, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, MessageSquare, SquareKanban, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
   addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
   moveTask, updateTask, waitingDone,
@@ -24,7 +26,7 @@ import { openChatTerminal } from "../../lib/chatTerminal";
 import { keyBetween } from "../../lib/sortKey";
 import { usePending } from "../../lib/usePending";
 import {
-  blockAttr, callIdOf, cardIdOf, isChiefItem, permissionOf, pullLine, reviewLine, runForMeNote, waitingCount, waitingStep,
+  blockAttr, callIdOf, cardIdOf, isChiefItem, permissionOf, pullLine, reviewLine, runForMeNote, showHidden, waitingCount, waitingStep,
 } from "../../lib/waiting";
 import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
@@ -96,8 +98,11 @@ function OpenTerminal({ cardId, you, onError }: { cardId: string; you?: string; 
   );
 }
 
-/** One block. `current`: the one up and down are at. `onAnswer`: a ready answer, sent as the answer to this item. */
-function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; current: boolean; you?: string; onAnswer: (itemId: string, text: string) => Promise<void> }) {
+/** One block. `current`: the one up and down are at. `onAnswer`: a ready answer, sent as the answer to this item. `onHide`:
+ *  Hide for later (HT-62). */
+function Block({ w, at, current, you, onAnswer, onHide }: {
+  w: Waiting; at: number; current: boolean; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+}) {
   const [err, setErr] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
@@ -245,6 +250,10 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
     <section className={`waiting-block${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title} aria-current={current || undefined}>
       <div className="wf-head">
         <b>{w.title}</b>
+        {onHide && (
+          <button type="button" className="btn ghost sm" title="Hide for later" aria-label="Hide for later" onClick={() => onHide(w)}>
+            <EyeOff className="icon sm" />Hide for later</button>
+        )}
         {chief && (
           <BusyButton className="btn ghost sm icon-only" pending={pending} name="dismiss" busyLabel="" aria-label={`Dismiss ${w.title}`} title="Dismiss: it no longer waits for you"
             icon={<X className="icon sm" />} onClick={() => act("dismiss", () => dismissItem(w.id))} />
@@ -258,29 +267,43 @@ function Block({ w, at, current, you, onAnswer }: { w: Waiting; at: number; curr
   );
 }
 
-/** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. */
-export function WaitingForYou({ list, step, you, onAnswer }: { list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void> }) {
+/** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
+ *  blocks that show (HT-62: not the ones hidden for later). */
+export function WaitingForYou({ list, step, you, onAnswer, onHide }: {
+  list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+}) {
   if (list.length === 0) return null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
-      {list.map((w, i) => <Block key={w.id} w={w} at={i} current={i === step} you={you} onAnswer={onAnswer} />)}
+      {list.map((w, i) => <Block key={w.id} w={w} at={i} current={i === step} you={you} onAnswer={onAnswer} onHide={onHide} />)}
     </section>
   );
 }
 
 /** Above the text box: "3 waiting for you · 1 of 3", up and down; a click on the count goes to the block it is at.
- *  Nothing when nothing waits. */
-export function WaitingPill({ count, step, onStep }: { count: number; step: number; onStep: (to: number) => void }) {
+ *  Nothing when nothing waits. HT-62: `count` is all that waits, hidden or not; `shown` the blocks that show, which up and
+ *  down step through and "1 of 2" counts; while `hidden` is more than 0, "Show 2 hidden" (`onShowHidden`). */
+export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, onShowHidden }: {
+  count: number; shown?: number; hidden?: number; step: number; onStep: (to: number) => void; onShowHidden?: () => void;
+}) {
   if (count === 0) return null;
   return (
     <div className="waiting-pill" role="group" aria-label="Waiting for you">
-      <button type="button" className="wf-count" title="Go to it in the chat" onClick={() => onStep(step)}>{waitingCount(count)}</button>
-      <span className="wf-step" aria-live="polite">{waitingStep(step, count)}</span>
-      <button type="button" className="btn ghost sm icon-only" aria-label="Previous" title="Previous" disabled={step <= 0} onClick={() => onStep(step - 1)}>
-        <ChevronUp className="icon sm" /></button>
-      <button type="button" className="btn ghost sm icon-only" aria-label="Next" title="Next" disabled={step >= count - 1} onClick={() => onStep(step + 1)}>
-        <ChevronDown className="icon sm" /></button>
+      <button type="button" className="wf-count" title={shown > 0 ? "Go to it in the chat" : undefined} onClick={() => onStep(step)}>{waitingCount(count)}</button>
+      {shown > 0 && (
+        <>
+          <span className="wf-step" aria-live="polite">{waitingStep(step, shown)}</span>
+          <button type="button" className="btn ghost sm icon-only" aria-label="Previous" title="Previous" disabled={step <= 0} onClick={() => onStep(step - 1)}>
+            <ChevronUp className="icon sm" /></button>
+          <button type="button" className="btn ghost sm icon-only" aria-label="Next" title="Next" disabled={step >= shown - 1} onClick={() => onStep(step + 1)}>
+            <ChevronDown className="icon sm" /></button>
+        </>
+      )}
+      {hidden > 0 && onShowHidden && (
+        <button type="button" className="btn ghost sm wf-show" title={showHidden(hidden)} aria-label={showHidden(hidden)} onClick={onShowHidden}>
+          <Eye className="icon sm" />{showHidden(hidden)}</button>
+      )}
     </div>
   );
 }
