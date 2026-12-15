@@ -75,12 +75,6 @@ vi.mock("react", async (orig) => {
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 
-type Pending<T> = { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
-const pending = <T,>(): Pending<T> => {
-  let resolve!: (v: T) => void, reject!: (e: unknown) => void;
-  const promise = new Promise<T>((y, n) => { resolve = y; reject = n; });
-  return { promise, resolve, reject };
-};
 const a = vi.hoisted(() => ({
   lead: null as unknown, web: false, ws: null as unknown, went: [] as unknown[], links: 0,
   /** the api's calls, and what each answers (none: it never answers) */
@@ -153,8 +147,6 @@ const editorModule = async () => {
 };
 
 let M: typeof import("./BoardAsk");
-let S: typeof import("../lib/chatSide");
-let D: typeof import("../lib/drafts");
 
 // ---- the hook runtime ----
 let root: () => ReactNode = () => null;
@@ -216,50 +208,15 @@ function textOf(node: ReactNode): string {
 }
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const classed = (cls: string) => (x: Found) => typeof x.props.className === "string" && x.props.className.split(" ").includes(cls);
-const one = (pred: (f: Found) => boolean) => findAll(tree, pred)[0];
-const buttons = (label: string) => findAll(tree, (x) => x.type === "button" && x.props["aria-label"] === label);
-const button = (label: string) => {
-  const all = buttons(label);
-  if (all.length > 1) throw new Error(`${all.length} buttons labelled ${label}`);
-  return all[0];
-};
-const click = (label: string) => (button(label)!.props.onClick as () => void)();
 const editor = () => a.editor as { value: string; placeholder: string; disabled: boolean; ariaLabel: string; toolbar: boolean; pickerUp: boolean;
   className: string; onChange: (v: string) => void; onEnter?: (md: string) => void; onPasteNoText?: () => void };
-/** The red banner's text (a send that failed), or null. */
-const alertText = () => { const f = one((x) => x.props.className === "chat-banner bad"); return f ? squash(textOf(f.props.children as ReactNode)) : null; };
-/** The warning banner's text (files not added), or null. */
-const warnText = () => { const f = one((x) => x.props.className === "chat-banner warn"); return f ? squash(textOf(f.props.children as ReactNode)) : null; };
-/** The chips of the files added: each one's name and what is under it. */
-const chips = () => findAll(tree, (f) => f.type === "span" && f.props.className === "fname").map((f) => {
-  const [b, under] = f.props.children as ReactElement<{ children: ReactNode }>[];
-  return [squash(textOf(b.props.children)), squash(textOf(under.props.children))];
-});
 const called = (name: string) => a.calls.filter(([k]) => k === name).map(([, x]) => x);
 /** Types the text into the box, as the editor's onChange does. */
 const type = (text: string) => { editor().onChange(text); render(); };
 /** Enter in the box, as the editor's onEnter does. */
 const enter = (md: string) => { editor().onEnter!(md); };
-/** + opens its menu: the names of what is in it. */
-const openPlus = () => {
-  (one((f) => f.type === "span" && f.props["aria-haspopup"] === "menu")!.props.onClick as () => void)();
-  render();
-  return findAll(tree, (f) => f.type === "button" && f.props.role === "menuitem").map((f) => squash(textOf(f.props.children as ReactNode)));
-};
-const menuItem = (name: string) => (findAll(tree, (f) => f.type === "button" && f.props.role === "menuitem" && squash(textOf(f.props.children as ReactNode)) === name)[0]!
-  .props.onClick as () => void)();
-/** + → Add files, which picks `paths`. */
-async function addFiles(...paths: string[]) {
-  a.picked = paths;
-  openPlus();
-  menuItem("Add files");
-  await settle();
-}
-/** The pill's props (RunsOnPill). */
-const pill = () => h.drawn.get(P.RunsOnPill) as { who: string; value: unknown; onPick: (r: unknown) => Promise<void> } | undefined;
 let P: typeof import("./chat/RunsOnPill");
 let C: typeof import("./chat/Composer");
-const board = (chat: string) => ({ tabs: S.sideNow(chat).tabs.map(S.tabKey), current: S.sideNow(chat).current, open: S.sideNow(chat).open, pin: S.boardPinNow(chat) });
 /** What is on screen: the Tasks page with its box (on `project`), or another page (`shown` false). */
 const ui = { project: "p-kade" as string | null, shown: true };
 async function show(projectId: string | null = "p-kade") {
@@ -291,14 +248,10 @@ async function awayAndBack(projectId: string | null = ui.project) {
 }
 
 const CHIEF = { name: "Chief", status: "active", adapter: "claude_code", model: "opus", effort: "high" };
-const SPEC = "/home/me/Downloads/spec.pdf";
 const PASTED = "/home/me/.local/share/hersir/pasted/019a-1/pasted-image-2026-12-15_10-02-03.png";
-const PLACEHOLDER = "Ask the Chief about the board. @ names a project or a card";
 const MAC = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
 const PC = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
 const onMac = { hosts: [MAC, PC], selected: "this", switching: false, epoch: 1, went: null, error: null };
-const onPc = { ...onMac, selected: "pc" };
-const SPEC_THERE = "remote:01a22d4e-5046-760c-84b9-4fa1eae28790/spec.pdf";
 let clipboard: (string | null)[] = [];
 
 beforeEach(async () => {
@@ -325,8 +278,6 @@ beforeEach(async () => {
   vi.doMock("./MarkdownEditor", editorModule);
   vi.doMock("./chat/Composer", composerModule);
   M = await import("./BoardAsk");
-  S = await import("../lib/chatSide");
-  D = await import("../lib/drafts");
 });
 afterEach(() => { root = () => null; render(); vi.useRealTimers(); });
 /** The box's modules as BoardAsk loaded them (same module registry). */

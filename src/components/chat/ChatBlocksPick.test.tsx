@@ -178,11 +178,6 @@ async function show(node: () => ReactNode) {
   await settle();
   await settle();
 }
-/** A change to a table, as Hersir tells the window. */
-async function changed(table: string) {
-  for (const f of [...a.rowsChanged]) f(table);
-  await settle();
-}
 
 
 // Claude Code's model list, as the fixtures have it: "opus" is Opus 5.5 today
