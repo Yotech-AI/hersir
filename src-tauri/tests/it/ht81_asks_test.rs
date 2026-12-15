@@ -471,7 +471,10 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
     let lead = gizai_core::seed::role_template("lead");
     let coord = gizai_core::seed::role_template("coordinator");
     assert!(lead.contains(CHIEF_NOW) && coord.contains(COORDINATOR_NOW), "the templates have the card's lines");
-    let (old_lead, old_coord) = (lead.replacen(CHIEF_NOW, CHIEF_BEFORE, 1), coord.replacen(COORDINATOR_NOW, COORDINATOR_BEFORE, 1));
+    // HT-89: a Coordinator's template from before HT-81 had its line about notes in Memory too
+    let (old_lead, old_coord) = (lead.replacen(CHIEF_NOW, CHIEF_BEFORE, 1), coord.replacen(COORDINATOR_NOW, COORDINATOR_BEFORE, 1)
+        .replacen(gizai_core::seed::COORDINATOR_DECISIONS, gizai_core::seed::COORDINATOR_NOTES_BEFORE, 1));
+    assert!(old_coord.contains("Keep your project's notes in Memory under Projects/"), "{old_coord}");
     let edited = old_coord.replace("Read the project's code", "Read all of the project's code");
     // a Hersir from before HT-81: its Chief, HT's Coordinator and GA's, with the old texts; the step hasn't run on it
     let (chief, ht, ga) = {
@@ -488,14 +491,21 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
         save(&st, &chief, &old_lead);
         save(&st, &ht, &old_coord);
         save(&st, &ga, &edited);
-        st.db.write(None, |w| { w.conn().execute("DELETE FROM settings WHERE key = 'asks_in_instructions'", [])?; Ok(()) }).unwrap();
+        // HT-89: a Hersir from before HT-81 is from before HT-89 too, so neither step has run on it
+        st.db.write(None, |w| {
+            w.conn().execute("DELETE FROM settings WHERE key IN ('asks_in_instructions', 'agents_md_in_instructions')", [])?;
+            Ok(())
+        }).unwrap();
         (chief, ht, ga)
     };
     // the update starts
     let st = gizai_lib::test_state(dir.path());
     assert_eq!(instructions(&st, &chief), Some(lead.clone()));
     assert_eq!(instructions(&st, &ht), Some(coord.clone()));
-    assert_eq!(instructions(&st, &ga), Some(edited.clone()), "an edited text stays");
+    // an edited text keeps its old lines about asks; HT-89's step, after HT-81's, gives it the line about decisions
+    let edited_now = edited.replacen(gizai_core::seed::COORDINATOR_NOTES_BEFORE, gizai_core::seed::COORDINATOR_DECISIONS, 1);
+    assert_ne!(edited_now, edited);
+    assert_eq!(instructions(&st, &ga), Some(edited_now), "an edited text stays, but for HT-89's line");
     // once: the old text saved again stays at the next start
     save(&st, &chief, &old_lead);
     drop(st);

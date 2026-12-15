@@ -415,12 +415,14 @@ fn a_new_chief_and_a_new_coordinator_get_the_cards_lines_word_for_word() {
     assert_eq!(chief, seed::role_template("lead"));
 }
 
-/// The role's template from before HT-81, word for word: the template now with the card's old lines back.
+/// The role's template from before HT-81, word for word: the template now with the card's old lines back. HT-89: a
+/// Coordinator's had its line about notes in Memory then too.
 fn before(role: &str) -> String {
     let now = seed::role_template(role);
     let old = match role {
         "lead" => now.replacen(&format!("{CHIEF_NOW}\n"), &format!("{CHIEF_BEFORE}\n"), 1),
-        _ => now.replacen(&format!("{COORDINATOR_END}\n{COORDINATOR_ASK}\n"), &format!("{COORDINATOR_BEFORE}\n"), 1),
+        _ => now.replacen(&format!("{COORDINATOR_END}\n{COORDINATOR_ASK}\n"), &format!("{COORDINATOR_BEFORE}\n"), 1)
+            .replacen(seed::COORDINATOR_DECISIONS, seed::COORDINATOR_NOTES_BEFORE, 1),
     };
     assert_ne!(old, now, "{role}'s template has the card's lines");
     old

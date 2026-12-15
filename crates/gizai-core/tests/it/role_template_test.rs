@@ -94,26 +94,51 @@ fn devops_releases_and_deploys_by_the_projects_own_flow_without_our_projects() {
 }
 
 #[test]
-fn devops_keeps_a_projects_deploy_note_in_gizais_memory_not_in_claude_codes() {
-    // GA-85: the same content and format, in Deployments/<KEY>, reported as learned lines for the Team Lead to fold in.
+fn devops_keeps_a_projects_deploy_doc_in_its_repository_not_in_memory() {
+    // GA-85 kept the deploy note in Memory, Deployments/<KEY>, reported as learned lines. HT-89: Memory is the Chief's, so the
+    // DevOps Agent reads and updates the repository's deploy doc (docs/DEPLOY.md or its release doc, linked from AGENTS.md) in
+    // the card's pull request; the format stays.
     let o = role_template("devops");
-    let section = &o[o.find("## Memory: how each project is deployed").expect("its section")..o.find("## Outcomes").unwrap()];
-    for want in ["Each project has one deploy note in Hersir's Memory, Deployments/<KEY> (Deployments/KADE for project KADE)",
-                 "`type: deployment`, `project: <KEY>` and `applies_to: devops`", "comes into your run in the Memory section",
-                 "At the start of a run, read this project's deploy note there.", "the repo's own docs and workflows win",
-                 "Report what changed as `learned` lines on your result line", "The Chief folds them into the deploy note.",
-                 "No deploy note yet: also put the whole note, in the format above, in your summary",
+    let section = &o[o.find("## The deploy doc: how each project is deployed").expect("its section")..o.find("## Outcomes").unwrap()];
+    for want in ["Each project's repository says how it is deployed in its deploy doc: `docs/DEPLOY.md`, or its release doc (like \
+                  `docs/RELEASING.md`), linked from AGENTS.md. You read it, and you keep it right.",
+                 "At the start of a run, read this project's deploy doc.", "The repo's own workflows and scripts win",
+                 "write or correct it in a commit of its own on the card's branch, so it goes in with the card's pull request, and link it \
+                  from AGENTS.md", "A repository without a release doc gets `docs/DEPLOY.md`.",
                  // the format stays
                  "Deploy mode: manual (the team deploys it by hand) or agent", "Gotchas: what is easy to get wrong",
                  "Last checked: date, commit, and the files you read", "Never deploy a manual project"] {
         assert!(section.contains(want), "{want} missing in {section}");
     }
-    for gone in ["MEMORY.md", "memory directory", "deploy-<KEY>", "your memory", "If you cannot save memory"] {
+    for gone in ["MEMORY.md", "memory directory", "deploy-<KEY>", "your memory", "If you cannot save memory", "Deployments/", "deploy note",
+                 "learned", "Hersir's Memory", "## Memory", "The Chief folds"] {
         assert!(!o.contains(gone), "{gone}: {o}");
     }
-    assert!(o.contains("Find out how a project is deployed, for its deploy note in Hersir's Memory"), "{o}");
-    assert!(o.contains("'Memory:' with what you reported for the deploy note"), "{o}");
-    assert!(o.contains("Never put secret values in a learned line or a summary"), "{o}");
+    assert!(o.contains("Find out how a project is deployed, for its deploy doc in the repository (see The deploy doc: how each project is deployed)."), "{o}");
+    assert!(o.contains("Commit only release files (version numbers, lock files), the deploy doc and the merge commits that fix a pull request."), "{o}");
+    assert!(o.contains("'Deploy doc:' with what you changed in it (or that it was still right)."), "{o}");
+    assert!(o.contains("Never put secret values in the deploy doc or a summary"), "{o}");
+}
+
+#[test]
+fn every_working_role_has_the_agents_md_paragraph_and_no_memory_paragraph_or_learned_list() {
+    // HT-89: the roles' `## Memory` paragraph became an `## AGENTS.md` paragraph with the run line's rule (HT-88), word for word,
+    // without a `learned` list.
+    let paragraph = "## AGENTS.md\nWhen the repository has an AGENTS.md, 'How this run works' names it: it has the rules for every coding \
+agent, so read it first if your CLI didn't load it. What the next agent here needs to know (a command, a convention, a gotcha) goes in it, \
+in this card's pull request, in its section and within its limit of 10,000 characters; never a secret. A decision and its reasons go in \
+your summary, not in AGENTS.md: the Coordinator records them.\n";
+    assert_eq!(gizai_core::seed::AGENTS_MD_PARAGRAPH, paragraph);
+    for role in ["backend", "frontend", "qa", "devops", "design", "data"] {
+        let t = role_template(role);
+        assert_eq!(t.matches(paragraph).count(), 1, "{role}: {t}");
+        assert!(t.find(paragraph).unwrap() < t.find("When you finish, end your final message").unwrap(), "{role}: before the result line: {t}");
+        assert!(!t.contains("## Memory") && !t.contains("learned") && !t.contains("Hersir's Memory"), "{role}: {t}");
+    }
+    // the Chief's and the Coordinator's have no such paragraph: the Chief keeps its Memory, and the Coordinator records decisions
+    for role in ["lead", "coordinator"] {
+        assert!(!role_template(role).contains("## AGENTS.md\n"), "{role}");
+    }
 }
 
 #[test]

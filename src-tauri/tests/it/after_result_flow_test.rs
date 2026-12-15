@@ -75,11 +75,12 @@ async fn a_run_whose_cli_stays_quiet_after_its_result_succeeds_with_its_outcome_
     assert_eq!(said.iter().filter(|n| *n == NOTE).count(), 1, "{said:?}");
     // in the run's log too, where Show output reads it later
     assert!(std::fs::read_to_string(&run.log_path).unwrap().contains(NOTE));
-    // its Learned lines: in the agent's note for the card's project (GA-172)
-    let kade = gizai_core::memory::find(&a.st.db, "Agents/Backend Agent/KADE").unwrap().expect("its Learned lines were saved");
+    // its Learned lines: HT-89, shown on the run as a note, and no longer saved in Memory (GA-172 kept them in its KADE note)
+    let learned = said.iter().find(|n| n.starts_with(runs::LEARNED_NOT_KEPT)).unwrap_or_else(|| panic!("its learned lines on the run: {said:?}"));
     for line in ["Excel NL needs semicolons in a CSV.", "The exporter tests need --filter=InvoiceExport."] {
-        assert!(kade.body_md.contains(line), "{}", kade.body_md);
+        assert!(learned.contains(&format!("\n- {line}")), "{learned}");
     }
+    assert!(gizai_core::memory::find(&a.st.db, "Agents/Backend Agent/KADE").unwrap().is_none(), "nothing saved in Memory");
     assert!(runs::live(&a.st).is_empty());
 }
 

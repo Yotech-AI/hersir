@@ -304,15 +304,22 @@ async fn the_chiefs_chat_token_is_offered_only_the_cards_tools_and_a_coordinator
         assert!(!chief.contains(&n.to_string()), "{n} offered to the Chief");
     }
 
-    // HT's Coordinator, in its own thread: every tool but hand_to_coordinator, as before
+    // HT's Coordinator, in its own thread: every tool but hand_to_coordinator, as before. HT-89: and but the memory tools, which
+    // are the Chief's
     t.tell_chief("hello").await;
     let sent = gizai_lib::coordinator::send(&t.st, &t.ht, "Hello HT", &t.chief).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), sent.done).await.unwrap().unwrap();
     let coord = coordinator::of(&t.st.db, &t.ht).unwrap().unwrap();
-    let not_hand: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR).cloned().collect();
+    let not_hand: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && !tools::MEMORY_TOOLS.contains(&n.as_str()))
+        .cloned().collect();
+    assert_eq!(not_hand.len() + 1 + tools::MEMORY_TOOLS.len(), catalog.len());
     assert_eq!(t.offered(&coord.actor_id, json!({"chat": sent.thread_id, "project": t.ht})).await, not_hand);
     // a board check: the same
     assert_eq!(t.offered(&t.chief, json!({"check": "R1"})).await, not_hand);
+    // the Chief's chat turn and Claude Desktop keep every memory tool
+    for n in tools::MEMORY_TOOLS {
+        assert!(chief.contains(&n.to_string()), "{n}");
+    }
     // Claude Desktop: its catalog, with every tool of a project's work still in it
     let desktop = t.offered(&t.chief, json!({"client": tools::CLAUDE_DESKTOP})).await;
     assert_eq!(desktop, tools::desktop_catalog().into_iter().map(|d| d.name).collect::<Vec<_>>());
