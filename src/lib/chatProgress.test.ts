@@ -142,8 +142,8 @@ describe("the head: its state and time, with 'then' on an old answer", () => {
   });
 
   it("puts the CLI's letter in its badge", () => {
-    expect([cliLetter("claude_code", "Claude 2"), cliLetter("codex", "Codex"), cliLetter("gemini", "Gemini"), cliLetter("other", "ollama"), cliLetter("other", " "), cliLetter(null, null)])
-      .toEqual(["C", "X", "G", "O", "?", "?"]);
+    expect([cliLetter("claude_code", "Claude 2"), cliLetter("codex", "Codex"), cliLetter("other", "ollama"), cliLetter("other", " "), cliLetter(null, null)])
+      .toEqual(["C", "X", "O", "?", "?"]);
   });
 });
 

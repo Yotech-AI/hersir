@@ -109,7 +109,7 @@ describe("the Usage page", () => {
     ]);
     expect(rows(html, "tfoot")[0].slice(0, 5)).toEqual(["Total", "3 runs · 1 chat turn", "23K", "4K", "$0.60 + unknown"]);
     expect(html).toContain('href="#/agent/a-lead"');
-    expect(html).toContain("1 run reported no cost (Codex, Gemini and other CLIs don&#x27;t): its tokens count, its cost is unknown.");
+    expect(html).toContain("1 run reported no cost (Codex and other CLIs don&#x27;t): its tokens count, its cost is unknown.");
   });
 
   it("lists the projects and the chat turns on their own line, Chat (no project)", () => {
@@ -171,8 +171,8 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
         { key: "secondary", name: "Weekly limit", windowMinutes: 10_080, reading: null },
       ],
       agents: [] },
-    { cliId: "cli-4", name: "Gemini", kind: "gemini", readable: false, accountDir: null, leadChat: false, chats: 0, limits: [],
-      agents: [agent("a-gem", "Gemini Agent", "design")] },
+    { cliId: "cli-4", name: "OpenCode", kind: "other", readable: false, accountDir: null, leadChat: false, chats: 0, limits: [],
+      agents: [agent("a-oc", "OpenCode Agent", "design")] },
     { cliId: "cli-5", name: "Aider", kind: "other", readable: false, accountDir: null, leadChat: false, chats: 0, limits: [], agents: [] },
   ];
   const show = (data: CliLimits[] = limits) => {
@@ -205,7 +205,7 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
   it("has one block per coding CLI entry, in Settings' order, the two Claude Code accounts apart", () => {
     const html = show();
     const names = [...html.matchAll(/<section class="panel limits-block" aria-label="([^"]+)">/g)].map((m) => m[1]);
-    expect(names).toEqual(["Claude Code", "Claude Code 2", "Codex", "Gemini", "Aider"]);
+    expect(names).toEqual(["Claude Code", "Claude Code 2", "Codex", "OpenCode", "Aider"]);
     expect(block(html, "Claude Code")).toContain("~/.claude<");
     expect(block(html, "Claude Code 2")).toContain("~/.claude-2<");
     // The kind shows only when the name doesn't say it already.
@@ -263,16 +263,16 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     expect(codex).toContain("Codex writes these limits in its session log (~/.codex-work/sessions). Hersir reads the log of each run on Codex when the run ends.");
   });
 
-  it("says Hersir can't read Gemini's and an Other CLI's limits yet, with no table and no number", () => {
+  it("says Hersir can't read an Other CLI's limits yet, with no table and no number", () => {
     const html = show();
-    const gemini = block(html, "Gemini"), other = block(html, "Aider");
-    expect(gemini).toContain("Hersir can&#x27;t read Gemini&#x27;s limits yet.");
+    const openCode = block(html, "OpenCode"), other = block(html, "Aider");
+    expect(openCode).toContain("Hersir can&#x27;t read the limits of OpenCode yet: it reads Claude Code&#x27;s and Codex&#x27;s.");
     expect(other).toContain("Hersir can&#x27;t read the limits of Aider yet: it reads Claude Code&#x27;s and Codex&#x27;s.");
-    for (const b of [gemini, other]) {
+    for (const b of [openCode, other]) {
       expect(b).not.toContain("<table");
       expect(b).not.toContain("%");
     }
-    expect(gemini).toContain("Gemini Agent");
+    expect(openCode).toContain("OpenCode Agent");
   });
 
   it("says no run has reported an account's limits yet when none has, and shows no number", () => {

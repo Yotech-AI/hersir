@@ -54,7 +54,7 @@ describe("a running card's run in words (HT-42)", () => {
 
   it("leaves out what it doesn't know", () => {
     expect(runWords({ cliKind: null, cliName: null, model: null, sinceMs: now - 60_000 }, now)).toEqual({ cli: null, text: "1 min" });
-    expect(runWords({ cliKind: "gemini", model: null, sinceMs: null }, now)).toEqual({ cli: "G", text: "" });
+    expect(runWords({ cliKind: "codex", model: null, sinceMs: null }, now)).toEqual({ cli: "X", text: "" });
     expect(runWords({ cliName: "work account", model: "sonnet", sinceMs: null }, now)).toEqual({ cli: "W", text: "Sonnet" });
   });
 });

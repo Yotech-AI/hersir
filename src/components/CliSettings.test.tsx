@@ -118,7 +118,7 @@ describe("Settings → Coding CLIs (frame 05)", () => {
     expect(g).toContain("Codex Found on this computer Connect");
     expect(g).not.toContain("Connected");
     expect(g).not.toContain("Add another");
-    expect(group(html, "Gemini")).toBe("");
+    expect(group(render({ found: [] }), "Codex")).toBe("");
   });
 
   it("shows a row per account: its name, default on the first, its command and what runs on it", () => {

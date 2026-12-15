@@ -21,7 +21,7 @@ describe("Take screenshots in the agent form's CLI tools", () => {
   });
 
   it("stays as it is when the agent moves to another CLI, as the browser waits there too", () => {
-    for (const kind of ["claude_code", "codex", "gemini", "other"] as CliKind[]) {
+    for (const kind of ["claude_code", "codex", "other"] as CliKind[]) {
       expect(fitCliTools(tools({ webSearch: true, screenshots: true }), kind).screenshots, kind).toBe(true);
       expect(fitCliTools(tools({ screenshots: false }), kind).screenshots, kind).toBe(false);
     }

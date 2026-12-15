@@ -56,7 +56,7 @@ const CLIS: ChatCli[] = [
   { id: "claude_code", name: "Claude Code", kind: "claude_code" },
   { id: "cc2", name: "Claude Work", kind: "claude_code" },
   { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT },
-  { id: "gemini", name: "Gemini", kind: "gemini", problem: NO_CHAT },
+  { id: "aider", name: "Aider", kind: "other", problem: NO_CHAT },
 ];
 const OPUS_HIGH: RunsOn = { cli: "claude_code", model: "opus", effort: "high" };
 const TITLE = "What the Chief answers on. A change applies from the next message";
@@ -172,11 +172,11 @@ describe("the popover (HT-65)", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it("has one button per coding CLI on the rail, with its letter and its name in the title; Codex and Gemini disabled with why", () => {
+  it("has one button per coding CLI on the rail, with its letter and its name in the title; Codex and an Other CLI disabled with why", () => {
     const rail = part(opened(), "rop-rail");
     const buttons = [...rail.matchAll(/<button ([^>]*)>(.*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? "", letter: text(m[2] ?? "") }));
-    expect(buttons.map((b) => b.letter)).toEqual(["C", "C", "X", "G"]);
-    expect(buttons.map((b) => /title="([^"]*)"/.exec(b.attrs)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Gemini: ${NO_CHAT}`]);
+    expect(buttons.map((b) => b.letter)).toEqual(["C", "C", "X", "A"]);
+    expect(buttons.map((b) => /title="([^"]*)"/.exec(b.attrs)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Aider: ${NO_CHAT}`]);
     expect(buttons.map((b) => b.attrs.includes('disabled=""'))).toEqual([false, false, true, true]);
     // the line's own CLI is the one picked on the rail
     expect(buttons.map((b) => b.attrs.includes('aria-pressed="true"'))).toEqual([true, false, false, false]);
@@ -293,7 +293,7 @@ describe("the popover (HT-65)", () => {
 
 // HT-59 QA: the same pill for the Coordinators, beside the Chief's: "Coordinators · C Opus 5.5 · Max"; "Coordinators · mixed"
 // when they differ, its title then how many run on which ("28 on Opus 5.5 · Max, 2 on Sonnet 5.5 · High", from `counts`,
-// with each line's CLI when they run on more than one); the same popover, Codex and Gemini on its rail but not to pick.
+// with each line's CLI when they run on more than one); the same popover, Codex and an Other CLI on its rail but not to pick.
 describe("the Coordinators' pill (HT-59)", () => {
   const OPUS_MAX: RunsOn = { cli: "claude_code", model: "opus", effort: "max" };
   const SONNET_HIGH: RunsOn = { cli: "claude_code", model: "sonnet", effort: "high" };
@@ -329,12 +329,12 @@ describe("the Coordinators' pill (HT-59)", () => {
       .toContain('title="2 on Opus 5.5, 2 on Sonnet 5.5 · High"');
   });
 
-  it("opens the same popover: Codex and Gemini on the rail but disabled, with the chat runs on Claude Code only", () => {
+  it("opens the same popover: Codex and an Other CLI on the rail but disabled, with the chat runs on Claude Code only", () => {
     const h = opened({ ...COORDS, value: OPUS_MAX });
     expect(h).toMatch(/<div class="pop up right runs-on-pop" role="dialog" aria-label="Model and effort">/);
     const rail = part(h, "rop-rail");
     const buttons = [...rail.matchAll(/<button ([^>]*)>(.*?)<\/button>/g)].map((m) => m[1] ?? "");
-    expect(buttons.map((b) => /title="([^"]*)"/.exec(b)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Gemini: ${NO_CHAT}`]);
+    expect(buttons.map((b) => /title="([^"]*)"/.exec(b)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Aider: ${NO_CHAT}`]);
     expect(buttons.map((b) => b.includes('disabled=""'))).toEqual([false, false, true, true]);
     // Max ticked under Reasoning
     expect(rows(part(h, "rop-effort")).filter(([, on]) => on).map(([n]) => n)).toEqual(["Max"]);

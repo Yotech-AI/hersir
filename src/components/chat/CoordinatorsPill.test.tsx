@@ -76,7 +76,7 @@ const CLIS: ChatCli[] = [
   { id: "claude_code", name: "Claude Code", kind: "claude_code" },
   { id: "cc2", name: "Claude 2", kind: "claude_code" },
   { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only" },
-  { id: "gemini", name: "Gemini", kind: "gemini", problem: "the chat runs on Claude Code only" },
+  { id: "aider", name: "Aider", kind: "other", problem: "the chat runs on Claude Code only" },
 ];
 const OPUS_MAX: RunsOn = { cli: "claude_code", model: "opus", effort: "max" };
 const SONNET_HIGH: RunsOn = { cli: "claude_code", model: "sonnet", effort: "high" };

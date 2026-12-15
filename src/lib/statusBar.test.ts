@@ -38,7 +38,6 @@ describe("the words of a chip", () => {
   it("puts a letter in the CLI's badge: C for Claude Code", () => {
     expect(cliLetter("claude_code", "Claude 2")).toBe("C");
     expect(cliLetter("codex", "Codex")).toBe("X");
-    expect(cliLetter("gemini", "Gemini")).toBe("G");
     expect(cliLetter("other", "aider")).toBe("A");
     expect(cliLetter("other", "")).toBe("?");
     expect(cliLetter(undefined, undefined)).toBe("?");
