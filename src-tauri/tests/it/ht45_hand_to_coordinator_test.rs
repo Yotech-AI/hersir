@@ -297,7 +297,11 @@ async fn what_hts_coordinator_asks_waits_in_the_main_chat_with_ht_and_your_answe
     assert!(t.main_msgs().iter().all(|m| m.item.is_none()), "the question isn't copied");
     // its answer in the main chat says it asks
     assert_eq!(t.answers()[0].body_md.as_deref(), Some("Sure, on it.\n\nHere is the overview."));
-    assert!(t.from_coordinators().iter().all(|m| m.role != "tool"), "an ask_you row makes no block");
+    // HT-81: its ask_you row comes under its answer as a block, as its create_task rows do, and its result names the ask
+    let rows: Vec<ChatMessage> = t.from_coordinators().into_iter().filter(|m| m.role == "tool").collect();
+    assert_eq!(rows.iter().map(|m| m.tool_name.as_deref()).collect::<Vec<_>>(), vec![Some("mcp__hersir__ask_you")]);
+    let r: Value = serde_json::from_str(rows[0].tool.as_ref().unwrap()["result"].as_str().unwrap()).unwrap();
+    assert_eq!(r["item"]["id"].as_str(), Some(item.id.as_str()), "{r}");
     // Waiting for you lists it, with HT
     let w = waiting::entries(&t.st, true).unwrap();
     let mine: Vec<&waiting::Waiting> = w.iter().filter(|e| e.id == item.id).collect();

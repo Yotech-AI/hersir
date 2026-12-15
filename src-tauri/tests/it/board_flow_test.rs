@@ -309,7 +309,9 @@ async fn ask_you_and_start_chat_ask_in_the_main_chat_and_read_inbox_and_get_over
     let main = app_chat::main_chat(&t.st).unwrap().id;
     let asked = a["item"]["id"].as_str().unwrap().to_string();
     assert_eq!((a["link"]["id"].as_str(), a["link"]["item"].as_str()), (Some(main.as_str()), Some(asked.as_str())), "the link opens the chat at it");
-    assert_eq!(a["item"], json!({"id": asked, "title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"], "answers": ["Backend", "Wait until Monday"]}));
+    // HT-81: with the ready answer recommended, null when none
+    assert_eq!(a["item"], json!({"id": asked, "title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"], "answers": ["Backend", "Wait until Monday"],
+                                 "recommended": null}));
     assert!(a.get("took_the_place_of").is_none(), "{a}");
     // by its other name, about KADE-1 and another card, in any spelling: it takes the first one's place
     let b = t.tool("start_chat", json!({"title": "Also KADE-2", "kind": "approval", "tasks": ["KADE-2", "kade-1"], "body_md": "KADE-2 too."})).await.unwrap();
@@ -333,7 +335,8 @@ async fn ask_you_and_start_chat_ask_in_the_main_chat_and_read_inbox_and_get_over
     // wrong arguments say so, and nothing is asked
     for (args, why) in [
         (json!({"title": "x", "kind": "fyi", "tasks": ["KADE-1"], "body_md": "x"}), "question or an approval"),
-        (json!({"title": "x", "kind": "question", "tasks": [], "body_md": "x"}), "name the cards it is about (tasks), like [\"GA-12\"]"),
+        // HT-81: an ask may be about no card now; a recommended answer that names none of the ready answers is refused
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["CSV"], "recommended": 2}), "recommended is 2, but"),
         (json!({"title": "x", "kind": "question", "tasks": ["KADE-99"], "body_md": "x"}), "KADE-99"),
         (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["1", "2", "3", "4"]}), "give at most 3 ready answers, not 4"),
         (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["y".repeat(81)]}), "a ready answer is at most 80 characters"),
