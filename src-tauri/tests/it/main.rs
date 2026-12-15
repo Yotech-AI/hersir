@@ -79,6 +79,7 @@ mod ht48_coordinators_on_screen_test;
 mod ht46_lean_chief_test;
 mod ht47_coordinator_checks_test;
 mod ht64_board_watch_test;
+mod ht49_agent_basics_test;
 mod ht72_heartbeat_test;
 mod lead_files_test;
 mod lead_merge_test;

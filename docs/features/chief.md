@@ -23,7 +23,7 @@ Its chat runs on Claude Code ([Bring your own CLI](cli.md)).
 The Chief's answers run on your own Claude Code setup, as when you type `claude`: your settings, MCP servers, skills, hooks and permission mode. So do its board checks, its look at an agent's question and the answers of each project's Coordinator. Hersir sets no tools or permission rules of its own for them. It adds only its own tools (`mcp__hersir`), which never ask, and it keeps:
 
 - the model and effort from the agent form, and the limits per answer ([Limits per answer](#limits-per-answer));
-- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy and its own folders, a board check and the Chief's look at an agent's question the copies and the Chief's folders, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
+- the copies of the code and the folders a run reads read only, and Claude Code refuses an edit there: a Coordinator reads its own project's copy, a board check and the Chief's look at an agent's question the copies, and the Chief's chat none ([Copies of your code](#copies-of-your-code));
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
@@ -151,7 +151,7 @@ There is no choice per source any more: one switch decides for all of them ([Aut
 
 #### Auto
 
-The Chief's agent form → Permissions has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
+The Chief's agent form has one switch for its tools from outside Hersir (GA-418): **After the Chief uses a tool from outside Hersir:** with **Ask for my OK** or **Auto**. Ask for my OK is the default, also for a Chief saved before this switch existed: everything works as above, and the form says under it "What the Chief does after such a tool waits for your OK, until its answer ends." The Coordinators follow the same switch. Only the agent form changes it: the Chief can't, from chat (`update_agent` or `create_agent` with `outside_auto` or `outsideAuto` is refused, and nothing changes). Other agents' forms don't show it.
 
 Under **Auto** the form warns: "Nothing waits for your OK: what the Chief does runs at once in every chat, also after it used the web, the browser or an MCP server. What they return could steer the Chief." Choose it only when you trust every source the Chief has, like MCP servers you picked yourself. With Auto:
 
@@ -219,7 +219,12 @@ Minutes are whole minutes, rounded. Input tokens include the cache.
 
 ## The board check
 
-Agent settings → Chat → Check the board every 15 min, off until you turn it on; the minutes go from 5 to 1440. It looks for answered questions, held and stuck cards, and cards no agent will start.
+Settings → Runs has the board watch (HT-49):
+
+- **Coordinators watch their boards**, on by default: Hersir wakes a project's Coordinator when something happens on its board.
+- **The Chief's heartbeat**, under it: every N minutes the Chief looks across the boards for anything stuck. The minutes go from 5 to 1440; empty turns it off. It can't be changed while the switch above is off. The Chief's `update_agent` with `board_check_minutes` sets it too; `create_agent` refuses it.
+
+The board check looks for answered questions, held and stuck cards, and cards no agent will start.
 
 Only something new starts it. It gets agents going again (Continue or Run), and asks you what it can't decide in your chat with it, labelled Question or Approval: one for each card that needs you ([The chat](#the-chat)). Each waits for you at the end of the chat too ([What waits for you](#what-waits-for-you)), until you answer or dismiss it. You can also answer on the card.
 

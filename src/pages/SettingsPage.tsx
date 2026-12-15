@@ -9,6 +9,7 @@ import { AppearanceSettings } from "../components/AppearanceSettings";
 import { AskLeadSetting } from "../components/AskLeadSetting";
 import { BackupSettings } from "../components/BackupSettings";
 import { BitbucketSettings } from "../components/BitbucketSettings";
+import { BoardWatchSetting } from "../components/BoardWatchSetting";
 import { ClaudeDesktopSettings } from "../components/ClaudeDesktopSettings";
 import { CliSettings } from "../components/CliSettings";
 import { DefaultsSettings } from "../components/DefaultsSettings";
@@ -193,6 +194,8 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
             <Field label="Tool calls per chat answer" htmlFor="s-chat-calls" hint="20 to 500"><input id="s-chat-calls" className="input" type="number" min={20} max={500} value={s.maxChatToolCalls} onChange={(e) => setS({ ...s, maxChatToolCalls: Number(e.target.value) })} /></Field>
             <Field label="Pause all agents" hint={s.agentsPaused ? "Paused: no automatic starts from Auto columns. Run still works by hand." : "The agents on Auto columns take their cards by themselves."}>
               <label className="check"><input type="checkbox" checked={s.agentsPaused} onChange={(e) => { const next = { ...s, agentsPaused: e.target.checked }; setS(next); save(next); }} />Pause all agents</label></Field>
+            {/* HT-49: the board watch and the Chief's heartbeat, which left the Chief's agent form */}
+            <BoardWatchSetting s={s} setS={setS} save={save} say={say} />
             <MemorySetting say={say} />
             <AskLeadSetting say={say} />
           </FormSection>
