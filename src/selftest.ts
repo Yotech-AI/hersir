@@ -12,6 +12,7 @@ import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance"
 import { hardwareWebgl2, probeView, setWebglAllowed, showIn } from "./lib/terminals";
 import { OPENED_AT_KEY, OPENED_KEY, TABS_KEY, forgetFolder, openedAtOf, openedOf, rememberFolder } from "./lib/editor";
 import { openProjectsTab } from "./lib/chatSide";
+import { FOLLOW_NEAR } from "./components/chat/useFollow";
 import { shotUrlCount } from "./lib/shotUrls";
 import { tellMain } from "./lib/behind";
 import { boardDrawn, perfCalls, perfCount, perfFirst, perfFrames, perfHeard, perfOn } from "./lib/perf";
@@ -46,8 +47,9 @@ export async function dragProbe(from = "To do", to = "In progress") {
   if (!card || !target) return { moved: false, error: `no card in ${from} or no ${to} column` };
   // HT-42 QA (Figma hersir-slim, frame 23 Board): the board's controls are in the top bar (the project select, Board | List,
   // .board-tools; no island toolbar of GA-293), and the columns are lanes 12px in from the page's left and 4px under the
-  // top bar: 192 wide at the default size, 8 apart, strip (side) with radius 10 and padding 8, a head 28 high in sentence
-  // case. Checked before the drag; a miss makes the probe fail with what it saw in `island`.
+  // top bar: at least 192 wide at the default size (HT-75: the open columns share the board's width), 8 apart, strip (side)
+  // with radius 10 and padding 8, a head 28 high in sentence case. Checked before the drag; a miss makes the probe fail with
+  // what it saw in `island`.
   const island = (() => {
     const page = document.querySelector(".main > .page-island"), top = document.querySelector(".page-island .topbar.board-top"), cols = [...document.querySelectorAll(".board > .col:not(.rail)")];
     const col = cols[0], head = col?.querySelector(".col-head");
@@ -65,11 +67,42 @@ export async function dragProbe(from = "To do", to = "In progress") {
       col_w: Math.round(c.width * 10) / 10, gap: second ? Math.round((second.left - c.right) * 10) / 10 : null, col_bg: cs.backgroundColor, side, radius: cs.borderTopLeftRadius, pad: cs.paddingTop,
       head_h: Math.round(head.getBoundingClientRect().height * 10) / 10, caps: hs.textTransform, spacing: hs.letterSpacing };
     const ok = !seen.old_toolbar && seen.select && seen.tools && JSON.stringify(seen.views) === JSON.stringify(["Board", "List"]) && Math.abs(seen.first_in - 12) <= 0.6
-      && Math.abs(seen.col_under - 4) <= 0.6 && Math.abs(seen.col_w - 192) <= 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
+      && Math.abs(seen.col_under - 4) <= 0.6 && seen.col_w >= 192 - 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
       && seen.radius === "10px" && seen.pad === "8px" && Math.abs(seen.head_h - 28) <= 0.6 && seen.caps === "none" && (seen.spacing === "normal" || seen.spacing === "0px");
     return { ok, ...seen };
   })();
   if (!island.ok) return { moved: false, error: "the board's lanes and top bar (HT-42)", island };
+  // HT-75 QA: the open columns share the board's width, an equal share each and at least 192 at the default size, and a
+  // folded column stays 40. Where they fit, the last column ends 12px from the board's right edge (its padding) with no
+  // sideways scroll; where they don't, each is 192 and the board scrolls sideways. Measured in the cage's window, then with
+  // the app drawn 3396 wide (the big screen of HT-75, the sidebar open: wider than 192 and fitting) and 900 wide (the
+  // window's least size: 192 and scrolling), then as it was. A miss makes the probe fail with what it saw in `lanes`.
+  const lanes = (() => {
+    const app = document.querySelector<HTMLElement>(".app"), board = document.querySelector<HTMLElement>(".board:not(.compact)");
+    if (!app || !board) return { ok: false, error: `no ${!app ? "app" : "board"}` };
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const measure = () => {
+      const all = [...board.querySelectorAll<HTMLElement>(":scope > .col")], b = board.getBoundingClientRect();
+      const open = all.filter((c) => !c.classList.contains("rail")).map((c) => c.getBoundingClientRect().width);
+      const last = all[all.length - 1]?.getBoundingClientRect();
+      return { board: r1(b.width), open: open.length, min: r1(Math.min(...open)), max: r1(Math.max(...open)),
+        rails: all.filter((c) => c.classList.contains("rail")).map((c) => r1(c.getBoundingClientRect().width)),
+        fits: board.scrollWidth <= board.clientWidth + 1, right: last ? r1(b.right - last.right) : null };
+    };
+    type Lanes = ReturnType<typeof measure>;
+    const good = (m: Lanes) => m.open > 0 && m.min >= 192 - 0.6 && m.max - m.min <= 1 && m.rails.every((w) => Math.abs(w - 40) <= 0.6)
+      && (m.fits ? m.right != null && Math.abs(m.right - 12) <= 0.6 : Math.abs(m.max - 192) <= 0.6);
+    const was = app.style.width;
+    const here = measure();
+    app.style.width = "3396px";
+    const big = measure();
+    app.style.width = "900px";
+    const small = measure();
+    app.style.width = was;
+    const ok = good(here) && good(big) && big.fits && big.min > 192 + 0.6 && good(small) && !small.fits;
+    return { ok, here, big, small };
+  })();
+  if (!lanes.ok) return { moved: false, error: "the board's open columns share its width (HT-75)", lanes };
   const identifier = card.dataset.card ?? "";
   const r = card.getBoundingClientRect(), cr = target.getBoundingClientRect();
   const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = cr.left + cr.width / 2, y1 = cr.top + 40;
@@ -86,7 +119,7 @@ export async function dragProbe(from = "To do", to = "In progress") {
     if (stateName === to) break;
   }
   const onScreen = !!document.querySelector(`[data-col="${to}"] [data-card="${identifier}"]`);
-  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen };
+  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen, lanes };
 }
 
 /** Opens the task's description editor, links two items with the @ picker (GA-41), types like a keyboard would, saves with
@@ -1401,8 +1434,9 @@ const islandsState = () => {
     corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? (e.closest(".side") ? "side" : `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`) : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
-/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38). */
-const ISLANDS = { dark: { island: "rgb(26, 27, 30)", side: "rgb(20, 21, 24)", line: "rgb(46, 48, 54)" },
+/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38);
+ *  dark's darker since HT-68. */
+const ISLANDS = { dark: { island: "rgb(20, 21, 24)", side: "rgb(15, 16, 18)", line: "rgb(40, 42, 47)" },
   light: { island: "rgb(252, 252, 253)", side: "rgb(243, 244, 247)", line: "rgb(229, 231, 235)" } };
 /** The flat window in `theme`, with a top bar `bar` px high (52 at the defaults, 57 at the largest interface size). */
 const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
@@ -1871,7 +1905,10 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const small0 = smallThings();
   const row0 = { row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs };
   await showTasks("board");
-  const col0 = box(q(".col:not(.rail)")).w;
+  // HT-75: an open column takes its share of the board, so its width depends on the window; the Interface size grows its
+  // minimum (min-width, size-board-col: 192 at the default size), which is what these checks read.
+  const colMin = () => { const c = q(".board > .col:not(.rail)"); return c ? parseFloat(getComputedStyle(c).minWidth) : null; };
+  const col0 = colMin();
 
   // GA-290, flat since HT-38: every page's top bar sits at the window's top, 52px high, the page's width, no fill and no
   // line, its buttons (not primary or danger) with no fill until hovered; the page right under it, down to the window's
@@ -1953,7 +1990,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     await showTasks("list");
     out.tasks = { small: smallThings(), row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs, cut: cutOff(ROWS), wide: sideways([".side", ".side .nav-item", ".main", ".content", ".task-list", ".task-row"]) };
     await showTasks("board");
-    out.board = { col: box(q(".col:not(.rail)")).w, card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
+    out.board = { col: box(q(".col:not(.rail)")).w, col_min: colMin(), card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
     if (task) {
       await goTo(`#/task/${task.id}`, ".md-click");
       const blocks = [...document.querySelectorAll(".md-click")];
@@ -2015,7 +2052,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     const s = p.tasks?.small ?? {};
     const smallOk = Object.entries(small0).every(([k, v]) => v == null || (s[k] != null && s[k] - v >= -0.01 && s[k] - v <= 1.01));
     return smallOk && near(p.tasks?.title, (row0.title ?? 14) + 3, 0.01) && (p.tasks?.row ?? 0) >= (row0.row ?? 40) + 5
-      && near(p.board?.col, (col0 ?? 192) + 24, 0.5)
+      && near(col0, 192, 0.5) && near(p.board?.col_min, 192 + 24, 0.5) && (p.board?.col ?? 0) >= (p.board?.col_min ?? 216) - 0.6
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
       && (!chat || (p.chat?.user === 20 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 20) && near(p.chat?.col_max, 760 * 1.25 + 48, 0.5)))
@@ -2084,15 +2121,24 @@ async function appearanceKeptProbe() {
 }
 
 // ---------- GA-68: the Memory page ----------
-/** GA-68 on the demo data (no agents, no notes), route memory/shared: the sidebar's Memory has Shared notes (0) and Set up
- *  the Chief; the page says what memory is, and its tree has only the shared folders. Set up the Chief opens the
- *  agent form on the Team page with the Chief's name (GA-254). */
+/** The sidebar's foot rows (HT-41, HT-67): "<text>:<href>", with ":on" while marked. */
+const footRows = () => [...document.querySelectorAll(".side .side-foot-rows .nav-item")]
+  .map((e) => `${textOf(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
+/** The Memory page's Folder (HT-67), in its top bar. */
+const memFolder = () => q<HTMLSelectElement>('.topbar select[aria-label="Folder"]');
+const memFolderOptions = () => [...(memFolder()?.options ?? [])].map((o) => `${o.value}:${o.text}`);
+
+/** GA-68 on the demo data (no agents, no notes), route memory/shared: the page says what memory is, and its tree has only
+ *  the shared folders. HT-67: the sidebar has no Memory section (and so no Set up the Chief: Chat has its own); its foot
+ *  reads Usage, Memory, Users, Settings, Memory marked; the top bar's Folder has All notes and Shared, Shared selected.
+ *  From the board the foot's Memory opens #/memory, every note, in the window itself (no Settings window), marked there. */
 export async function memoryEmptyProbe() {
-  const items = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-    .map((e) => `${e.tagName.toLowerCase()}:${textOf(e)}:${e.getAttribute("href") ?? ""}`);
-  await waitFor(() => (items().length === 2 ? true : null), 6000);
-  const nav = items();
-  const navOk = JSON.stringify(nav) === JSON.stringify(["a:Shared notes0:#/memory/shared", "button:Set up the Chief:"]);
+  await waitFor(() => (footRows().length === 4 && memFolder() ? true : null), 6000);
+  const nav = footRows();
+  const navOk = JSON.stringify(nav) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+    && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]');
+  const folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
+  const folderOk = JSON.stringify(folder.options) === JSON.stringify([":All notes", "shared:Shared"]) && folder.value === "shared";
   const empty = await waitFor(() => q(".mem-empty"), 5000);
   const emptyText = textOf(empty);
   const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief and the agents keep for later")
@@ -2100,9 +2146,16 @@ export async function memoryEmptyProbe() {
   const top = [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
   const topOk = JSON.stringify(top) === JSON.stringify(["Clients", "Decisions", "Dependencies", "Deployments", "Lessons", "Projects", "Standards", "Workflows"]);
   const crumbs = textOf(q(".topbar .crumbs"));
-  [...document.querySelectorAll<HTMLButtonElement>('.side .nav-section[aria-label="Memory"] button.nav-item')][0]?.click();
-  const setUp = !!(await waitFor(() => (location.hash === "#/team" && q<HTMLInputElement>(".drawer #a-name")?.value === "Chief" ? true : null), 5000));
-  return { ok: navOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && setUp, nav_ok: navOk, nav, empty_ok: emptyOk, top_ok: topOk, top, crumbs, set_up: setUp };
+  // From another page: the foot's Memory opens every note in this window, and is marked there (not on the board)
+  location.hash = "#/board";
+  const onBoard = !!(await waitFor(() => (location.hash === "#/board" && !memFolder() && !footRows().some((r) => r.endsWith(":on")) ? true : null), 5000));
+  q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+  const opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" && footRows()[1] === "Memory:#/memory:on" ? true : null), 5000));
+  const noWindow = !q(".sw");
+  const allCrumbs = textOf(q(".topbar .crumbs"));
+  return { ok: navOk && folderOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && onBoard && opened && noWindow && allCrumbs === "Memory/All notes",
+    nav_ok: navOk, nav, folder_ok: folderOk, folder, empty_ok: emptyOk, top_ok: topOk, top, crumbs, on_board: onBoard, opened, no_window: noWindow,
+    all_crumbs: allCrumbs, hash: location.hash };
 }
 
 const MEMORY_PREFS = ["gizai.memory.mode", "gizai.memory.open", "gizai.memory.closed", "gizai.memory.panel", "gizai.memory.folders"];
@@ -2136,9 +2189,11 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
   return gone ? out : `${out}|stays`;
 }
 
-/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. The
- *  sidebar's Memory lists the Team Lead first with every note, then the Backend Agent with its own folder's two (its Notes
- *  and, since GA-172, its note for project KADE, Agents/Backend Agent/KADE) and Backend Agent 2 with its one. The note
+/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67:
+ *  the sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
+ *  Settings, Memory marked, and the top bar's Folder lists All notes (selected), Shared, the Backend Agent and Backend
+ *  Agent 2, not the Chief. The Backend Agent's folder is opened from Folder (its own two notes: its Notes and, since
+ *  GA-172, its note for project KADE, Agents/Backend Agent/KADE), every note from the foot's Memory, Shared from Folder. The note
  *  reads with its links: Deploy steps and an alias to its #Rollback heading, Backup plan dashed (no such note), Release
  *  checklist embedded, KADE-1 a card chip; the panel has its outgoing links (Backup plan with Make it), outline, properties
  *  and tags. Resting on a link previews the note, which closes when the mouse leaves the link and stays when it moves
@@ -2157,19 +2212,19 @@ export async function memoryProbe(noteId: string, agentId: string) {
   const prefs = Object.fromEntries(MEMORY_PREFS.map((k) => [k, localStorage.getItem(k)]));
   const out: Record<string, unknown> = {};
   try {
-    // The sidebar: the Team Lead first (every note, 8), then the Backend Agent (its own folder: Notes and KADE, 2) and
-    // Backend Agent 2 (its Notes, 1).
-    const nav = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-      .map((e) => ({ name: textOf(e.querySelector("span")), count: textOf(e.querySelector(".count")), href: e.getAttribute("href") }));
-    await waitFor(() => (nav().length === 3 && nav()[0]?.count === "8" ? true : null), 6000);
-    out.nav = nav();
-    const navOk = JSON.stringify(nav().map((n, i) => (i === 2 ? { ...n, href: "" } : n))) === JSON.stringify([
-      { name: "Chief", count: "8", href: "#/memory" }, { name: "Backend Agent", count: "2", href: `#/memory/agent/${agentId}` },
-      { name: "Backend Agent 2", count: "1", href: "" }]) && (nav()[2]?.href ?? "").startsWith("#/memory/agent/");
-    // right above Memory the Docs section, and right above that Agents
-    const docsNav = q('.side .nav-section[aria-label="Memory"]')?.previousElementSibling;
-    const navLabels = [docsNav?.previousElementSibling, docsNav].map((e) => textOf(e?.querySelector(".nav-label")));
-    out.above_memory = navLabels;
+    // HT-67: no Memory section in the sidebar; its foot reads Usage, Memory, Users, Settings, Memory marked on this note's
+    // page; the top bar's Folder: All notes (this page's, selected), Shared, then the Backend Agent and Backend Agent 2.
+    await waitFor(() => (footRows().length === 4 && memFolderOptions().length === 4 ? true : null), 6000);
+    out.nav = footRows();
+    out.folder = { options: memFolderOptions(), value: memFolder()?.value ?? null };
+    const folderNames = memFolderOptions().map((o) => o.slice(o.indexOf(":") + 1));
+    const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+      && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
+      && JSON.stringify(folderNames) === JSON.stringify(["All notes", "Shared", "Backend Agent", "Backend Agent 2"])
+      && memFolderOptions()[2] === `${agentId}:Backend Agent` && memFolder()?.value === "";
+    // the list's last sections: Agents, then Docs right under it
+    const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
+    out.last_sections = navLabels;
     const agentsFirst = JSON.stringify(navLabels) === JSON.stringify(["Agents", "Docs"]);
 
     // Read, with the panel and its sections open (a shot may have left them otherwise).
@@ -2372,13 +2427,19 @@ export async function memoryProbe(noteId: string, agentId: string) {
     // An agent's page: only its folder, its Notes and (GA-172) its note for project KADE; Recently changed says it wrote
     // the KADE note in a run on KADE-1.
     const sorted = (a: string[]) => [...a].sort();
-    location.hash = `#/memory/agent/${encodeURIComponent(agentId)}`;
-    await waitFor(() => (treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
+    // HT-67: from the card, the foot's Memory opens every note; there Folder opens the agent's folder
+    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+    out.foot_opened = !!(await waitFor(() => (location.hash === "#/memory" && memFolder()?.value === "" ? true : null), 5000));
+    const toAgent = memFolder();
+    if (toAgent) pickOption(toAgent, agentId);
+    await waitFor(() => (location.hash === `#/memory/agent/${encodeURIComponent(agentId)}` && treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
+    out.agent_hash = location.hash;
     out.agent_tree = treeNotes();
     out.agent_recent = textsOf(".mem-change");
     const agentOk = JSON.stringify(sorted(out.agent_tree as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
       && (out.agent_recent as string[]).length === 2 && (out.agent_recent as string[]).some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && !!q(`.side .nav-section[aria-label="Memory"] a.nav-item.on[href="#/memory/agent/${agentId}"]`);
+      && out.foot_opened === true && out.agent_hash === `#/memory/agent/${encodeURIComponent(agentId)}` && memFolder()?.value === agentId
+      && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent" && footRows()[1] === "Memory:#/memory:on";
     // its search keeps to its folder too: Backend Agent 2's notes say "learned" as well
     const agentSearch = q<HTMLInputElement>('input[aria-label="Search notes"]');
     if (agentSearch) typeInto(agentSearch, "learned");
@@ -2389,7 +2450,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const agentSearchOk = JSON.stringify(sorted(out.agent_search as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
       && out.agent_search_count === "2 notes";
     if (agentSearch) typeInto(agentSearch, "");
-    location.hash = "#/memory";
+    // the foot's Memory, from the agent's folder: every note again
+    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
     await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 9 ? true : null), 5000);
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
@@ -2419,7 +2481,9 @@ export async function memoryProbe(noteId: string, agentId: string) {
       && ["Decisions/Use SQLite", "Chief/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes", "Agents/Backend Agent 2/Notes"].every((p) => leadData.hits.includes(p));
     const typed = q<HTMLInputElement>('input[aria-label="Search notes"]');
     if (typed) typeInto(typed, "");
-    location.hash = "#/memory/shared";
+    // Shared, from Folder
+    const toShared = memFolder();
+    if (toShared) pickOption(toShared, "shared");
     await waitFor(() => (location.hash === "#/memory/shared" && textOf(q(".topbar .crumbs")) === "Memory/Shared notes" && q('input[aria-label="Search notes"]') ? true : null), 5000);
     await sleep(300);
     const sharedData = await searchFor("data", () => hitPaths().includes("Decisions/Use SQLite"));
@@ -4182,9 +4246,9 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   const isl = { files: filesIsland, code: codeIsland, term: termIsland, gap, status, rest: { bg: gap?.bg, line: restLine }, page: pageIsland ? getComputedStyle(pageIsland).backgroundColor : null,
     tab: selTab ? { bg: getComputedStyle(selTab).backgroundColor, radius: getComputedStyle(selTab).borderRadius, shadow: getComputedStyle(selTab).boxShadow, h: ht(selTab) } : null };
   out.islands = isl;
-  // HT-38: the three panes are one surface on bg (dark: rgb(26, 27, 30)), square, no shadow; the files a 1px line (dark:
-  // rgb(46, 48, 54)) on their right, the code and the panel none of their own (the handle is the line between them)
-  const BG = "rgb(26, 27, 30)", LINE = "rgb(46, 48, 54)";
+  // HT-38: the three panes are one surface on bg (dark since HT-68: rgb(20, 21, 24)), square, no shadow; the files a 1px
+  // line (dark: rgb(40, 42, 47)) on their right, the code and the panel none of their own (the handle is the line between them)
+  const BG = "rgb(20, 21, 24)", LINE = "rgb(40, 42, 47)";
   const flat = (b: ReturnType<typeof islandBox>, border: string) => !!b && b.bg === BG && b.radius === "0px" && b.border === border && b.shadow === "none";
   check(flat(filesIsland, "0px 1px 0px 0px") && filesIsland?.line === LINE && flat(codeIsland, "0px 0px 0px 0px") && flat(termIsland, "0px 0px 0px 0px"),
     `the files panel, the code and the terminal panel are flat on bg, square, no shadow, the files with a 1px line on their right (${JSON.stringify(out.islands)})`);
@@ -4194,7 +4258,7 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   check(isl.page === BG && isl.rest.bg === LINE && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
     `the page is solid bg and the handle at rest is the 1px line (${JSON.stringify(isl.rest)}, page ${isl.page})`);
   check(!!status && !!codeIsland && Math.abs(status.bottom - codeIsland.bottom) <= 0.6, `the status bar is at the code island's bottom, above the terminal panel (${JSON.stringify(status)})`);
-  check(isl.tab?.bg === "rgb(46, 49, 56)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
+  check(isl.tab?.bg === "rgb(41, 44, 50)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
     `the open file's tab is a pill in selected, 28px high, radius 6, without the accent line (${JSON.stringify(isl.tab)})`);
   // dragging (HT-38): the line in accent, 2px with its shadow above it, the pointer kept
   {
@@ -4516,8 +4580,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
-  const ISLAND_DARK = "rgb(26, 27, 30)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37
-  const LINE_DARK = "rgb(46, 48, 54)", SELECTED_DARK = "rgb(46, 49, 56)", SELECTED_LIGHT = "rgb(230, 233, 240)";
+  const ISLAND_DARK = "rgb(20, 21, 24)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37, dark's darker since HT-68
+  const LINE_DARK = "rgb(40, 42, 47)", SELECTED_DARK = "rgb(41, 44, 50)", SELECTED_LIGHT = "rgb(230, 233, 240)";
   // HT-38: one flat surface: bg, square corners, no border of its own (the 1px lines are the handle and the strip's)
   const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "0px" && l.border === "0px 0px 0px 0px";
   // the tool strip: the line on its left (1px), 6px either side of its 28px buttons (HT-38)
@@ -7189,6 +7253,55 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   return { ok: failed.length === 0, failed, ...out };
 }
 
+/** HT-60: in a conversation (`root`: its scroller `scroll`, its text box and Stop under `composer`), a message the fake
+ *  answers after 3 s with about 20 KB in small pieces (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM). Once the answer is well taller than
+ *  the view, a scroll up of yours (the wheel, then the scroll bar's place) while it streams: after a wait, what you read is
+ *  where you put it, more of the answer has come below it, and Jump to the latest shows; a click on it brings the end, the
+ *  button goes, and the chat follows the answer again. */
+async function scrollUpWhileStreamingProbe(root: string, scroll: string, composerSel: string) {
+  const out: Record<string, unknown> = {};
+  const s = q<HTMLElement>(`${root} ${scroll}`);
+  const box = q(`${root} ${composerSel} .cm-content`);
+  if (!s || !box) return { ok: false, error: `no conversation or text box in ${root}` };
+  const stop = () => q(`${root} ${composerSel} .stop-btn`);
+  const jump = () => q<HTMLButtonElement>(`${root} .btn.jump-latest`);
+  const below = () => s.scrollHeight - s.scrollTop - s.clientHeight;
+  typeIn(box, "FAKE_CHAT_SLOW FAKE_CHAT_STREAM Please write out the whole plan.");
+  await sleep(50);
+  enter(box);
+  // it streams, and the answer is well taller than the view; the chat follows it until you scroll
+  const tall = !!(await waitFor(() => (stop() && s.scrollHeight - s.clientHeight > s.clientHeight + 1500 ? true : null), 20000));
+  const followed = tall && below() < FOLLOW_NEAR;
+  out.streaming = { tall, followed, below: Math.round(below()), no_jump_yet: !jump() };
+  if (!tall) return { ok: false, failed_at: "the answer did not stream taller than the view", ...out };
+  // your scroll up: the wheel's event comes first, then the view moves up by more than a screen
+  s.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true, cancelable: true }));
+  s.scrollTop = Math.max(0, s.scrollTop - (s.clientHeight + 400));
+  const box0 = s.getBoundingClientRect();
+  const atTop = () => document.elementFromPoint(box0.left + box0.width / 2, box0.top + 24);
+  await nextFrame();
+  const read = atTop();
+  const readY = read?.getBoundingClientRect().top;
+  const heightThen = s.scrollHeight;
+  await sleep(1500);
+  const holds = !!read && read.isConnected && Math.abs((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) <= 4 && below() > s.clientHeight;
+  const grew = s.scrollHeight > heightThen;
+  const shows = !!jump() && jump()!.title === "Jump to the latest" && jump()!.getAttribute("aria-label") === "Jump to the latest";
+  out.scrolled_up = { holds, more_came_below: grew, jump_shows: shows, still_streaming: !!stop(), below: Math.round(below()),
+    moved: read ? Math.round((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) : null };
+  // Jump to the latest: to the end, the button goes, and it follows the answer again while it streams
+  jump()?.click();
+  const atEnd = !!(await waitFor(() => (below() < 2 && !jump() ? true : null), 2000));
+  const samples: number[] = [];
+  for (let i = 0; i < 4 && stop(); i++) { await sleep(200); samples.push(Math.round(below())); }
+  const follows = samples.every((b) => b < FOLLOW_NEAR) && !jump();
+  out.jumped = { at_end: atEnd, follows, samples };
+  const done = !!(await waitFor(() => (!stop() ? true : null), 30000));
+  out.done = done;
+  const ok = followed && holds && grew && shows && atEnd && follows && done;
+  return { ok, ...out };
+}
+
 /** HT-48, against prep_coordinators' data (route chat, MODE=coordinators): the Coordinators on screen. (1) In the main chat KADE's
  * Coordinator's answer has a head, KADE's colour dot and "KADE Coordinator", and no tool rows; the Chief's answer before it has
  * no head. (2) The side panel's Projects tab: Kade portal's block has the line "Coordinator idle" with Open. (3) A message to
@@ -7198,7 +7311,9 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
  * no tool rows, and the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages
  * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and
  * "KADE Coordinator is working…" in its own conversation, and the main chat no working line; Stop ends its turn. (6) A message
- * written there gets its answer in the tab, and nothing new in the main chat. */
+ * written there gets its answer in the tab, and nothing new in the main chat. HT-60: (7) in the main chat and (8) in KADE
+ * Coordinator's tab, a scroll up while a long answer streams holds, and Jump to the latest brings the end back
+ * (scrollUpWhileStreamingProbe). */
 export async function coordinatorsProbe() {
   const out: Record<string, unknown> = {};
   const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
@@ -7295,7 +7410,13 @@ export async function coordinatorsProbe() {
   out.reply = { sent, reply, answers: answers(), main_before: before, main_after: mainMsgs(), heads: heads().length };
   const replyOk = sent && reply && mainMsgs() === before && heads().length === 2;
 
-  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk };
+  // 7, 8. HT-60: a scroll up while the answer streams, in the main chat and in the Coordinator's conversation
+  const mainFollow = await scrollUpWhileStreamingProbe(".chat-main", ".chat-scroll", ".composer-box");
+  const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
+  out.scroll_up = { main: mainFollow, coordinator: coordFollow };
+
+  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }

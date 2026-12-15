@@ -1,4 +1,5 @@
-// GA-90 QA: the sidebar's Agents and Memory fold with a caret at the end of their heading. The sidebar is rendered to
+// GA-90 QA: the sidebar's Agents (and Terminal, Editor and Docs) fold with a caret at the end of their heading. HT-67: the
+// list has no Memory section any more; Memory is a row in the foot, below Usage. The sidebar is rendered to
 // HTML on the server with its data handed in (useData, the team, the live runs and the drawers are replaced). React's
 // useState keeps its values in `slots` by call order, so a caret's or a heading's click is tried on the element tree
 // (components called as functions) and the next render shows what it did; emptying `slots` is a reload, which reads
@@ -121,14 +122,14 @@ function tree(): ReactElement<Props>[] {
   walk(Sidebar(props));
   return all;
 }
-type Section = "editor" | "agents" | "docs" | "memory";
+type Section = "editor" | "agents" | "docs";
 const caret = (section: Section) => {
   const found = tree().filter((el) => el.type === "button" && el.props["aria-controls"] === `side-${section}`);
   expect(found).toHaveLength(1);
   return found[0]!.props as { onClick: () => void };
 };
 const heading = (section: Section) => {
-  const name = section === "agents" ? "Agents" : section === "editor" ? "Editor" : section === "docs" ? "Docs" : "Memory";
+  const name = section === "agents" ? "Agents" : section === "editor" ? "Editor" : "Docs";
   const found = tree().filter((el) => el.type === "span" && el.props.className === "fold" && [el.props.children].flat().includes(name));
   expect(found).toHaveLength(1);
   return found[0]!.props as { onClick: () => void };
@@ -136,7 +137,7 @@ const heading = (section: Section) => {
 
 /** A section of the rendered sidebar, from its heading to the next section. */
 function section(page: string, name: string): string {
-  const labelled = name === "Memory" || name === "Editor" || name === "Docs";
+  const labelled = name === "Editor" || name === "Docs";
   const start = page.indexOf(`<div class="nav-section"${labelled ? ` aria-label="${name}"` : ""}><div class="nav-label">${name === "Agents" || labelled ? '<span class="fold">' : ""}${name}`);
   expect(start, `the ${name} section`).toBeGreaterThan(-1);
   // the next section, or the foot (GA-391: no Company section there any more, so the last section ends where the foot begins)
@@ -152,37 +153,38 @@ beforeEach(() => {
   team([you, lead, backend, frontend, qa]);
 });
 
-describe("the carets on Agents and Memory (GA-90)", () => {
-  it("are at the right end of both headings, chevron down while open, saying they fold the section", () => {
+describe("the carets on Agents (GA-90; HT-67: Memory has none, it left the list)", () => {
+  it("is at the right end of Agents' heading, chevron down while open, saying it folds the section", () => {
     const page = html();
     expect(head(page, "Agents")).toMatch(/^<div class="nav-section"><div class="nav-label"><span class="fold">Agents<\/span><button aria-expanded="true" aria-controls="side-agents" aria-label="Fold Agents" title="Fold Agents"><svg[^>]*class="lucide lucide-chevron-down icon sm"[^>]*>.*<\/svg><\/button><\/div>$/);
-    expect(head(page, "Memory")).toMatch(/<span class="fold">Memory<\/span><button aria-expanded="true" aria-controls="side-memory" aria-label="Fold Memory" title="Fold Memory"><svg[^>]*class="lucide lucide-chevron-down icon sm"[^>]*>.*<\/svg><\/button><\/div>$/);
+    expect(page).not.toContain("Fold Memory");
   });
-  it("point at the section's list, which is there open or folded", () => {
+  it("points at the section's list, which is there open or folded; a Memory fold kept by an older Hersir changes nothing", () => {
     expect(html()).toContain('<div class="nav-list" id="side-agents">');
-    expect(html()).toContain('<div class="nav-list" id="side-memory">');
+    expect(html()).not.toContain("side-memory");
     store.set(KEY, "agents,memory");
     const page = reload();
     expect(page).toContain('<div class="nav-list" id="side-agents" hidden=""></div>');
-    expect(page).toContain('<div class="nav-list" id="side-memory" hidden=""></div>');
+    expect(page).not.toContain("side-memory");
+    expect(page).not.toContain('aria-label="Memory"');
   });
-  it("are only on Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory: Work and Projects have none, and Company is gone (GA-391)", () => {
+  it("are only on Terminal (GA-136), Editor (GA-113), Agents and Docs: Work and Projects have none, Company is gone (GA-391) and Memory too (HT-67)", () => {
     const page = html();
     // GA-291: Close sidebar has aria-expanded too (it controls the whole sidebar, #sidebar); since HT-41 the foot has no
     // button with your name (it opened a menu) any more; the carets are the rest
-    expect(page.match(/aria-expanded=/g)).toHaveLength(6);
+    expect(page.match(/aria-expanded=/g)).toHaveLength(5);
     expect(page.match(/aria-expanded="true" aria-controls="sidebar"/g)).toHaveLength(1);
     expect(page).not.toContain("aria-haspopup");
-    expect(page.match(/aria-expanded="(true|false)" aria-controls="side-/g)).toHaveLength(5);
-    expect(page.match(/lucide-chevron-(down|up)/g)).toHaveLength(5);
-    expect([...page.matchAll(/aria-controls="side-(\w+)"/g)].map((m) => m[1])).toEqual(["terminal", "editor", "agents", "docs", "memory"]);
+    expect(page.match(/aria-expanded="(true|false)" aria-controls="side-/g)).toHaveLength(4);
+    expect(page.match(/lucide-chevron-(down|up)/g)).toHaveLength(4);
+    expect([...page.matchAll(/aria-controls="side-(\w+)"/g)].map((m) => m[1])).toEqual(["terminal", "editor", "agents", "docs"]);
     expect(head(page, "Work")).toBe('<div class="nav-section"><div class="nav-label">Work</div>');
     expect(page).not.toContain("Company");
   });
   it("are buttons, so Tab reaches them and Enter or Space clicks them", () => {
     const page = html();
     expect(page).not.toMatch(/tabindex="-1"/);
-    expect(tree().filter((el) => el.type === "button" && String(el.props["aria-controls"] ?? "").startsWith("side-")).map((el) => typeof el.props.onClick)).toEqual(["function", "function", "function", "function", "function"]);
+    expect(tree().filter((el) => el.type === "button" && String(el.props["aria-controls"] ?? "").startsWith("side-")).map((el) => typeof el.props.onClick)).toEqual(["function", "function", "function", "function"]);
   });
 });
 
@@ -205,36 +207,26 @@ describe("folding and opening (GA-90)", () => {
     caret("agents").onClick();
     expect(section(html(), "Agents")).toBe(before);
   });
-  it("does the same for Memory: Fold Memory, then Show Memory, then every entry again", () => {
-    const before = section(html(), "Memory");
-    caret("memory").onClick();
-    const memory = section(html(), "Memory");
-    expect(memory).toMatch(/aria-expanded="false" aria-controls="side-memory" aria-label="Show Memory" title="Show Memory"><svg[^>]*class="lucide lucide-chevron-up icon sm"/);
-    expect(memory).toContain('<div class="nav-list" id="side-memory" hidden=""></div>');
-    expect(memory).not.toContain("nav-item");
-    caret("memory").onClick();
-    expect(section(html(), "Memory")).toBe(before);
-  });
   it("a click on the heading's text does what the caret does", () => {
     const before = html();
     heading("agents").onClick();
     expect(head(html(), "Agents")).toContain('aria-label="Show Agents"');
-    heading("memory").onClick();
-    expect(head(html(), "Memory")).toContain('aria-label="Show Memory"');
-    expect(store.get(KEY)).toBe("agents,memory");
+    heading("docs").onClick();
+    expect(head(html(), "Docs")).toContain('aria-label="Show Docs"');
+    expect(store.get(KEY)).toBe("agents,docs");
     heading("agents").onClick();
-    heading("memory").onClick();
+    heading("docs").onClick();
     expect(html()).toBe(before);
   });
   it("folding one leaves the other as it was", () => {
     const open = html();
-    caret("memory").onClick();
+    caret("docs").onClick();
     const page = html();
     expect(section(page, "Agents")).toBe(section(open, "Agents"));
     caret("agents").onClick();
-    caret("memory").onClick();
+    caret("docs").onClick();
     const now = html();
-    expect(section(now, "Memory")).toBe(section(open, "Memory"));
+    expect(section(now, "Docs")).toBe(section(open, "Docs"));
     expect(head(now, "Agents")).toContain('aria-expanded="false"');
   });
   it("Projects keeps its +, which opens New project, and Agents has no Add agent any more", () => {
@@ -252,7 +244,7 @@ describe("kept on this computer (GA-90)", () => {
   it("both start open on a computer that never folded them", () => {
     const page = reload();
     expect(head(page, "Agents")).toContain('aria-expanded="true"');
-    expect(head(page, "Memory")).toContain('aria-expanded="true"');
+    expect(head(page, "Docs")).toContain('aria-expanded="true"');
     expect(store.has(KEY)).toBe(false);
   });
   it("keeps a fold in gizai.sidebar.folded, and a reload shows it folded", () => {
@@ -260,23 +252,23 @@ describe("kept on this computer (GA-90)", () => {
     expect(store.get(KEY)).toBe("agents");
     const page = reload();
     expect(head(page, "Agents")).toContain('aria-label="Show Agents"');
-    expect(head(page, "Memory")).toContain('aria-label="Fold Memory"');
-    caret("memory").onClick();
-    expect(store.get(KEY)).toBe("agents,memory");
+    expect(head(page, "Docs")).toContain('aria-label="Fold Docs"');
+    caret("docs").onClick();
+    expect(store.get(KEY)).toBe("agents,docs");
     const both = reload();
     expect(head(both, "Agents")).toContain('aria-expanded="false"');
-    expect(head(both, "Memory")).toContain('aria-expanded="false"');
+    expect(head(both, "Docs")).toContain('aria-expanded="false"');
   });
   it("keeps an opened section open after a reload", () => {
     state.live = [run("be", 1)];
-    store.set(KEY, "agents,memory");
+    store.set(KEY, "agents,docs");
     reload();
     caret("agents").onClick();
-    expect(store.get(KEY)).toBe("memory");
+    expect(store.get(KEY)).toBe("docs");
     const page = reload();
     expect(head(page, "Agents")).toContain('aria-expanded="true"');
     expect(section(page, "Agents")).toContain("Backend Agent");
-    expect(head(page, "Memory")).toContain('aria-expanded="false"');
+    expect(head(page, "Docs")).toContain('aria-expanded="false"');
   });
   it("opens both, and still folds, when localStorage can't be used (private mode)", () => {
     vi.stubGlobal("localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
@@ -317,13 +309,12 @@ describe("the working tag on Agents (GA-90, HT-41)", () => {
     expect(agents).not.toContain("side-working");
     expect(agents).not.toContain("pulse");
   });
-  it("counts only the agents the sidebar lists, like their tags, and never shows on Memory", () => {
+  it("counts only the agents the sidebar lists, like their tags, and never shows in the foot", () => {
     state.live = [run("be", 1), run("other-team", 2)];
     caret("agents").onClick();
-    caret("memory").onClick();
     const page = html();
     expect(head(page, "Agents")).toContain(tag(1));
-    expect(head(page, "Memory")).not.toContain("side-working");
+    expect(page.slice(page.indexOf('<div class="side-foot"'))).not.toContain("side-working");
   });
 });
 
@@ -350,30 +341,28 @@ describe("nothing else changes (GA-90)", () => {
     const agents = section(html(), "Agents");
     expect(agents).toContain('<a class="nav-item" href="#/team"><span class="faint">No agents yet</span></a>');
   });
-  it("Memory has the Team Lead with every note first, then each agent's own count", () => {
-    const memory = section(html(), "Memory");
-    expect(memory).toMatch(/<a class="nav-item" href="#\/memory" title="Team Lead: every note \(its own, the shared folders and each agent&#x27;s\)">.*?<span>Team Lead<\/span><span class="meta"><span class="count" title="Notes">4<\/span><\/span><\/a>/);
-    expect(memory).toMatch(/href="#\/memory\/agent\/be" title="Backend Agent: its own folder">.*?<span class="count" title="Notes">2<\/span>/);
-    expect(memory).toMatch(/href="#\/memory\/agent\/qa" title="QA Agent: its own folder">.*?<span class="count" title="Notes">1<\/span>/);
-    expect(memory).toMatch(/href="#\/memory\/agent\/fe" title="Frontend Agent: its own folder">.*?<span class="count" title="Notes">0<\/span>/);
-    expect(memory).not.toContain("Set up the Chief");
+  // HT-67: no Memory section in the list: no Chief's row with every note, no agent's folder, no Shared notes, no Set up the
+  // Chief (Chat keeps its own), no note counts; the only way to Memory in the sidebar is the foot's row
+  it("has no Memory section in the list any more: no heading, no folders, no counts (HT-67)", () => {
+    const page = html();
+    const list = page.slice(0, page.indexOf('<div class="side-foot"'));
+    expect(list).not.toContain('aria-label="Memory"');
+    expect(list).not.toMatch(/<span class="fold">Memory/);
+    expect(list).not.toContain("#/memory");
+    expect(list).not.toContain('class="count" title="Notes"');
+    expect(page).not.toContain("Shared notes");
+    expect(page).not.toContain("every note");
+    expect(page.match(/href="#\/memory[^"]*"/g)).toEqual(['href="#/memory"']);
   });
-  it("Memory without a Chief has Shared notes and Set up the Chief, which opens the agent form on Team", () => {
+  it("has no Memory section without a Chief either, and no Set up the Chief (HT-67)", () => {
     team([you, backend, qa]);
-    const memory = section(html(), "Memory");
-    expect(memory).toMatch(/<a class="nav-item" href="#\/memory\/shared" title="The shared folders">.*?<span>Shared notes<\/span><span class="meta"><span class="count" title="Notes">1<\/span><\/span><\/a>/);
-    expect(memory).toMatch(/<button class="nav-item"><svg[^>]*class="lucide lucide-crown icon"[^>]*>.*?<\/svg><span>Set up the Chief<\/span><\/button>/);
-    const setUp = tree().find((el) => el.type === "button" && [el.props.children].flat().some((c) => (c as ReactElement<Props>)?.props?.children === "Set up the Chief"))!;
-    (setUp.props.onClick as () => void)();
-    expect(state.go).toHaveBeenCalledWith({ page: "team" });
-    expect(state.open).toHaveBeenCalledWith({ kind: "agent", teamId: "t1", preset: { name: "Chief", role: "lead", chat: true } });
+    const page = html();
+    expect(page).not.toContain('aria-label="Memory"');
+    expect(page).not.toContain("Set up the Chief");
+    expect(page).not.toContain("#/memory/shared");
+    expect(page.match(/href="#\/memory[^"]*"/g)).toEqual(['href="#/memory"']);
   });
-  it("keeps Memory's section label, folded or open", () => {
-    expect(html()).toContain('<div class="nav-section" aria-label="Memory">');
-    caret("memory").onClick();
-    expect(html()).toContain('<div class="nav-section" aria-label="Memory">');
-  });
-  it("keeps Projects and Work as they were; the foot has Usage, Users and Settings instead of Company (GA-391, HT-41)", () => {
+  it("keeps Projects and Work as they were; the foot has Usage, Memory, Users and Settings instead of Company (GA-391, HT-41, HT-67)", () => {
     const page = html();
     expect(section(page, "Projects")).toMatch(/<a class="nav-item" href="#\/project\/kade"><span class="dot" style="background:var\(--c-yellow\)"><\/span><span>Kade portal<\/span><\/a>/);
     expect(section(page, "Work")).toContain('href="#/tasks"');
@@ -382,31 +371,20 @@ describe("nothing else changes (GA-90)", () => {
   });
 });
 
-// GA-96: an agent that shares another agent's memory folder shows the group's folder and its count, titled so.
-describe("Memory entries for agents that share one folder (GA-96)", () => {
+// GA-96: an agent that shares another agent's memory folder. Since HT-67 the Memory page's Folder lists it
+// (MemoryScopePicker.test.tsx); the sidebar has no row for it, nor for its group's owner.
+describe("agents that share one memory folder (GA-96, HT-67)", () => {
   const be2 = agent("be2", "Backend Agent 2", "backend", { sharesMemoryWith: "be" });
-  const shop = agent("shop", "Shop Agent", "backend", { sharesMemoryWith: "other" });
   beforeEach(() => {
-    team([you, lead, backend, be2, qa, shop]);
-    state.data.notes = [
-      note("n1", "Standards/Rust style", "shared"), note("n2", "Agents/Backend Agent/Notes", "agent", "be"),
-      note("n3", "Agents/Backend Agent/Gotchas", "agent", "be"), note("n4", "Agents/QA Agent/Notes", "agent", "qa"),
-      note("n5", "Agents/Other Team Agent/Notes", "agent", "other"),
-    ];
+    team([you, lead, backend, be2, qa]);
+    state.data.notes = [note("n1", "Standards/Rust style", "shared"), note("n2", "Agents/Backend Agent/Notes", "agent", "be")];
   });
-
-  it("gives every member of a group the group's folder and its count, titled Shares <owner>'s folder", () => {
-    const memory = section(html(), "Memory");
-    expect(memory).toMatch(/href="#\/memory\/agent\/be2" title="Shares Backend Agent&#x27;s folder">.*?<span>Backend Agent 2<\/span><span class="meta"><span class="count" title="Notes">2<\/span>/);
-    expect(memory).toMatch(/href="#\/memory\/agent\/be" title="Backend Agent: its own folder, shared with Backend Agent 2">.*?<span class="count" title="Notes">2<\/span>/);
-    // an owner on another team: its folder's name from the notes
-    expect(memory).toMatch(/href="#\/memory\/agent\/shop" title="Shares Other Team Agent&#x27;s folder">.*?<span class="count" title="Notes">1<\/span>/);
-  });
-
-  it("leaves an agent that shares with nobody as it was", () => {
-    const memory = section(html(), "Memory");
-    expect(memory).toMatch(/href="#\/memory\/agent\/qa" title="QA Agent: its own folder">.*?<span class="count" title="Notes">1<\/span>/);
-    expect(memory).toMatch(/<span>Team Lead<\/span><span class="meta"><span class="count" title="Notes">5<\/span>/);
+  it("have no memory row in the sidebar: no folder, no Shares … folder", () => {
+    const page = html();
+    expect(page).not.toContain("#/memory/agent/");
+    expect(page).not.toContain("Shares ");
+    expect(page).not.toContain("&#x27;s folder");
+    expect(page).not.toContain("its own folder");
   });
 });
 
@@ -469,13 +447,13 @@ describe("the Editor section (GA-113)", () => {
     caret("editor").onClick();
     expect(section(html(), "Editor")).toBe(before);
   });
-  it("folds with a click on its heading's text too, and leaves Agents and Memory as they were", () => {
+  it("folds with a click on its heading's text too, and leaves Agents and Docs as they were", () => {
     const open = html();
     heading("editor").onClick();
     const page = html();
     expect(head(page, "Editor")).toContain('aria-label="Show Editor"');
     expect(section(page, "Agents")).toBe(section(open, "Agents"));
-    expect(section(page, "Memory")).toBe(section(open, "Memory"));
+    expect(section(page, "Docs")).toBe(section(open, "Docs"));
   });
   it("is remembered: kept in gizai.sidebar.folded, and a reload shows it folded", () => {
     caret("editor").onClick();
@@ -499,11 +477,12 @@ describe("the Docs section", () => {
     state.data.projects = [project("kade", "Kade portal", "var(--c-yellow)"), project("shop", "Shop", "var(--c-blue)")]
       .map((p) => ({ ...p, devDocs: on.includes(p.id) }));
   };
-  it("sits right below Agents, before Memory, and folds with its caret like them", () => {
+  it("sits right below Agents, as the list's last section (HT-67: Memory left it), and folds with its caret like Agents", () => {
     withDocs("kade");
     const page = reload();
     expect(page.indexOf('aria-label="Docs"')).toBeGreaterThan(page.indexOf('<span class="fold">Agents'));
-    expect(page.indexOf('aria-label="Docs"')).toBeLessThan(page.indexOf('aria-label="Memory"'));
+    expect(page.indexOf('<div class="nav-section"', page.indexOf('aria-label="Docs"'))).toBe(-1);
+    expect(page.indexOf('aria-label="Docs"')).toBeLessThan(page.indexOf('<div class="side-foot"'));
     expect(head(page, "Docs")).toMatch(/<span class="fold">Docs<\/span><button aria-expanded="true" aria-controls="side-docs" aria-label="Fold Docs" title="Fold Docs">/);
     caret("docs").onClick();
     const folded = section(html(), "Docs");
@@ -591,7 +570,7 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
     expect(rows[0]).toMatchObject({ href: "#/team", on: true, current: true });
     expect(rows.slice(1).some((r) => r.on)).toBe(false);
   });
-  it.each([[{ page: "tasks" }], [{ page: "agent", id: "be" }], [{ page: "usage" }], [{ page: "users" }], [{ page: "settings" }]])("Team is not marked elsewhere: %j", (route) => {
+  it.each([[{ page: "tasks" }], [{ page: "agent", id: "be" }], [{ page: "usage" }], [{ page: "memory" }], [{ page: "users" }], [{ page: "settings" }]])("Team is not marked elsewhere: %j", (route) => {
     expect(agentRows(render(route))[0]).toMatchObject({ href: "#/team", on: false, current: false });
   });
   it("an agent's page still marks only that agent", () => {
@@ -610,7 +589,9 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
     expect(agentRows(html())[0]!.text).toBe("Team");
   });
   // HT-41 (Figma frame 20): the foot is Usage, Users and Settings under a line, as the sidebar's rows, in place of the menu
-  // your name opened (GA-391); your name and email no longer show in the sidebar
+  // your name opened (GA-391); your name and email no longer show in the sidebar. HT-67: Memory, with the Brain icon, below
+  // Usage: Usage, Memory, Users, Settings. It links to #/memory (every note) in the window itself, and is marked on any
+  // Memory page (a folder, a note, the graph).
   /** The foot's rows: their link, whether marked, their icon, their text and their tooltip. */
   const footRows = (page: string) => {
     const foot = page.slice(page.indexOf('<div class="side-foot-rows">'));
@@ -620,25 +601,49 @@ describe("Team under Agents, and the foot's rows (GA-391, HT-41)", () => {
       title: /title="([^"]*)"/.exec(l)?.[1] ?? null,
     }));
   };
-  it("has no Company section; Usage, Users and Settings are the foot's rows, and nowhere else in the sidebar", () => {
+  it("has no Company section; Usage, Memory, Users and Settings are the foot's rows, and nowhere else in the sidebar (HT-67)", () => {
     const page = render();
     expect(page).not.toContain("Company");
     expect(footRows(page)).toEqual([
       { href: "#/usage", on: false, current: false, icon: "lucide-chart-column", text: "Usage", title: null },
+      { href: "#/memory", on: false, current: false, icon: "lucide-brain", text: "Memory", title: null },
       { href: "#/users", on: false, current: false, icon: "lucide-users", text: "Users", title: null },
       { href: "#/settings", on: false, current: false, icon: "lucide-settings", text: "Settings", title: "Settings (Ctrl ,)" },
     ]);
-    for (const h of ["#/usage", "#/users", "#/settings"]) expect(page.match(new RegExp(`href="${h}"`, "g"))).toHaveLength(1);
+    for (const h of ["#/usage", "#/memory", "#/users", "#/settings"]) expect(page.match(new RegExp(`href="${h}"`, "g"))).toHaveLength(1);
   });
-  it.each([["usage", "#/usage"], ["users", "#/users"], ["settings", "#/settings"]])("marks the foot's row of the page you are on (on, aria-current): %s", (p, h) => {
+  it("has the same four rows without a Chief, and with no agents at all (HT-67)", () => {
+    for (const members of [[you, backend, qa], [you]]) {
+      team(members);
+      expect(footRows(render()).map((r) => [r.text, r.href])).toEqual([["Usage", "#/usage"], ["Memory", "#/memory"], ["Users", "#/users"], ["Settings", "#/settings"]]);
+    }
+  });
+  it.each([["usage", "#/usage"], ["memory", "#/memory"], ["users", "#/users"], ["settings", "#/settings"]])("marks the foot's row of the page you are on (on, aria-current): %s", (p, h) => {
     const rows = footRows(render({ page: p }));
     expect(rows.filter((r) => r.on && r.current).map((r) => r.href)).toEqual([h]);
     expect(agentRows(render({ page: p }))[0]).toMatchObject({ on: false });
   });
-  it("ends the foot with its rows: the test-data tag first, then Usage, Users and Settings", () => {
+  // HT-67: every Memory page marks Memory, and only Memory: Shared, an agent's folder (one that is gone too), a note, the graph
+  it.each([
+    [{ page: "memory", scope: "shared" }], [{ page: "memory", scope: "be" }], [{ page: "memory", scope: "gone-agent" }],
+    [{ page: "memory", id: "n1" }], [{ page: "memory", scope: "be", id: "n2" }], [{ page: "memory", view: "graph" }],
+    [{ page: "memory", scope: "shared", view: "graph" }],
+  ])("marks Memory on every Memory page: %j (HT-67)", (route) => {
+    const page = render(route);
+    expect(footRows(page).filter((r) => r.on || r.current).map((r) => r.href)).toEqual(["#/memory"]);
+    expect(page.match(/class="nav-item on"/g)).toHaveLength(1);
+    // the row still opens every note, whichever folder is open
+    expect(footRows(page)[1]).toMatchObject({ href: "#/memory", text: "Memory" });
+  });
+  it.each([[{ page: "chat" }], [{ page: "tasks" }], [{ page: "team" }], [{ page: "agent", id: "be" }], [{ page: "doc", id: "d1" }], [{ page: "devdocs", id: "kade" }]])(
+    "doesn't mark Memory on another page: %j (HT-67)", (route) => {
+      expect(footRows(render(route)).find((r) => r.text === "Memory")).toMatchObject({ on: false, current: false });
+    });
+  it("ends the foot with its rows: the test-data tag first, then Usage, Memory, Users and Settings", () => {
     const page = render({ page: "tasks" }, { dataLabel: "qa", dataDir: "/tmp/qa" });
     const foot = page.slice(page.indexOf('<div class="side-foot">'));
     expect(foot).toMatch(/^<div class="side-foot"><div class="data-tag" title="\/tmp\/qa"><svg[^>]*lucide-flask-conical[^>]*>.*?<\/svg>Test data: qa<\/div><div class="side-foot-rows"><a class="nav-item" href="#\/usage">.*<\/a><\/div><\/div><\/aside>$/);
+    expect([...foot.matchAll(/<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1])).toEqual(["Usage", "Memory", "Users", "Settings"]);
   });
   it("shows neither your name nor your email any more, and no menu", () => {
     state.data.users = [{ ...JEFFREY, id: "u2", name: "Someone Else" }, JEFFREY];

@@ -161,8 +161,10 @@ fn the_board_checks_reads_search_their_indexes() {
     // the busy runs per agent, a card's last change, a person's answer after a hold, what the last check saw
     let busy = "SELECT agent_actor_id, count(*), max(COALESCE(started_at, created_at)) FROM runs
                                 WHERE task_id IS NOT NULL AND status IN ('queued','running','waiting_approval') GROUP BY agent_actor_id";
-    // GA-191: a card's last change is the newest of three lookups, each through its index
-    let not_lead = "(?2 IS NULL OR ch.actor_id IS NULL OR ch.actor_id <> ?2)";
+    // GA-191: a card's last change is the newest of three lookups, each through its index. HT-47: not by the lead, nor by
+    // any project's Coordinator
+    let not_lead = "(ch.actor_id IS NULL OR ((?2 IS NULL OR ch.actor_id <> ?2)
+        AND ch.actor_id NOT IN (SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL)))";
     let stamp_own = "SELECT ch.seq, ch.hlc FROM changes ch WHERE ch.row_id = ?1 AND {NOT_LEAD} ORDER BY ch.seq DESC LIMIT 1";
     let stamp_comments = "SELECT ch.seq, ch.hlc FROM comments m JOIN changes ch ON ch.row_id = m.id WHERE m.task_id = ?1 AND {NOT_LEAD}
                  ORDER BY ch.seq DESC LIMIT 1";
@@ -204,6 +206,12 @@ fn the_board_checks_reads_search_their_indexes() {
         let p = plan(&db, &sql);
         assert!(searches(&p, alias, index), "{name}: {p:?}");
         assert!(scans(&p, tables).is_empty(), "{name}: {p:?}");
+    }
+    // HT-47: the Coordinators a card's last change leaves out are found through agent_configs_coordinator, in each lookup
+    for (name, sql) in [("a card's own last change", stamp_own), ("its comments' last change", stamp_comments), ("its runs' last change", stamp_runs)] {
+        let p = plan(&db, &sql.replace("{NOT_LEAD}", not_lead));
+        assert!(searches(&p, "agent_configs", "agent_configs_coordinator"), "{name}: {p:?}");
+        assert!(scans(&p, &["agent_configs"]).is_empty(), "{name}: {p:?}");
     }
 }
 

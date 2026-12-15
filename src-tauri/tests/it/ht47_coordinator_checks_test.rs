@@ -11,6 +11,8 @@
 //! - A check waits while its Coordinator answers in its thread; your message sent there during a check goes after it; Stop
 //!   in the thread stops a check.
 //! - The Chief's own chat turns run no board check.
+//! - HT-64: Hersir looks at the boards every minute; the Coordinators' checks don't wait for the Chief's interval (15 minutes
+//!   here), only for two quiet minutes after the latest change (`board::QUIET_MS`).
 //! - An agent's question on an HT card goes to HT's Coordinator, in its thread: a fact it can check is answered on the card
 //!   and the agent goes on; one it can't goes to you, under Waiting for you. The Chief's CLI never runs.
 use std::path::{Path, PathBuf};
@@ -175,16 +177,19 @@ fn system_prompt(call: &Value) -> String {
 async fn one_beat_with_something_new_on_ht_and_ga_runs_a_check_in_each_coordinators_thread_and_one_that_only_reads_posts_nothing() {
     let t = setup().await;
     let t0 = ids::now_ms();
-    // empty boards: nothing starts, but the Chief's heartbeat looked
+    // empty boards: nothing starts
     assert!(t.beat(t0).await.is_empty());
-    assert_eq!(team::agent(&t.st.db, &t.chief).unwrap().board_checked_at, Some(t0));
     t.card(&t.ht, "Export invoices");
     t.card(&t.ga, "Import contacts");
-    // within the Chief's 15 minutes: nothing yet
-    assert!(t.beat(t0 + 5 * MIN).await.is_empty());
+    // HT-64: the cards just changed, so the checks wait for two quiet minutes; the Coordinators' checks don't wait for the
+    // Chief's interval (15 minutes), which stays as it was
+    let t1 = ids::now_ms();
+    assert!(t.beat(t1).await.is_empty());
+    assert!(t.beat(t1 + MIN).await.is_empty());
     assert_eq!(t.all_checks(), 0);
 
-    let s = t.beat(t0 + 15 * MIN).await;
+    let s = t.beat(t1 + 2 * MIN).await;
+    assert_eq!(team::agent(&t.st.db, &t.chief).unwrap().board_check_minutes, Some(15), "the Chief's interval is kept");
     assert_eq!(s.iter().map(|s| (s.project.as_str(), s.status.as_str())).collect::<Vec<_>>(), [("GA", "succeeded"), ("HT", "succeeded")], "{s:?}");
     assert_eq!(t.calls().len(), 2, "two Claude Codes");
     for (project, key, card, other) in [(&t.ht, "HT", "HT-1", "GA-1"), (&t.ga, "GA", "GA-1", "HT-1")] {
@@ -241,7 +246,9 @@ async fn a_project_with_nothing_new_since_its_last_check_gets_no_check_and_its_c
     let t0 = ids::now_ms();
     let ht1 = t.card(&t.ht, "Export invoices");
     t.card(&t.ga, "Import contacts");
-    assert_eq!(t.beat(t0).await.len(), 2);
+    // HT-64: two quiet minutes after the change
+    assert!(t.beat(t0).await.is_empty());
+    assert_eq!(t.beat(t0 + 2 * MIN).await.len(), 2);
     let n = t.calls().len();
     // nothing new anywhere: no check, nothing spent
     assert!(t.beat(t0 + 15 * MIN).await.is_empty());
@@ -272,7 +279,7 @@ async fn a_check_that_holds_a_card_posts_its_answer_in_the_main_chat_marked_with
     let t = setup().await;
     let card = t.card(&t.ht, "Export invoices");
     t.will_call(json!([["update_task", {"task": "HT-1", "hold": "blocked", "hold_reason": "The API key is missing"}]]));
-    let s = t.beat(ids::now_ms()).await;
+    let s = t.beat(ids::now_ms() + 2 * MIN).await;
     assert_eq!(s.len(), 1, "{s:?}");
     let s = &s[0];
     assert_eq!((s.project.as_str(), s.status.as_str()), ("HT", "succeeded"), "{s:?}");
@@ -299,7 +306,7 @@ async fn a_check_whose_only_change_was_refused_posts_nothing() {
     t.card(&t.ht, "Export invoices");
     // a check never moves a card to Done: refused, so it did nothing
     t.will_call(json!([["move_task", {"task": "HT-1", "column": "Done"}]]));
-    let s = t.beat(ids::now_ms()).await.remove(0);
+    let s = t.beat(ids::now_ms() + 2 * MIN).await.remove(0);
     assert_eq!(s.status, "succeeded", "{s:?}");
     assert_eq!(t.tool_rows(&t.thread(&t.ht)), [("move_task".to_string(), true)]);
     assert_eq!(s.posted, None);
@@ -314,7 +321,7 @@ async fn what_a_check_asks_waits_for_you_with_its_project_and_its_answer_comes_i
     t.card(&t.ht, "Export invoices");
     t.will_call(json!([["ask_you", {"title": "Who builds HT-1?", "kind": "question", "tasks": ["HT-1"],
                                     "body_md": "Nobody is on HT-1. I recommend the Backend Agent.", "answers": ["Backend", "Wait"]}]]));
-    let s = t.beat(ids::now_ms()).await.remove(0);
+    let s = t.beat(ids::now_ms() + 2 * MIN).await.remove(0);
     assert_eq!(s.status, "succeeded", "{s:?}");
     let thread = t.thread(&t.ht);
     // asked in HT's Coordinator's thread, from the check's run, not in the main chat
@@ -344,8 +351,8 @@ async fn a_check_waits_while_its_coordinator_answers_in_its_thread_and_a_message
     // HT's Coordinator answers in its thread
     let sent = gizai_lib::coordinator::send(&t.st, &t.ht, "FAKE_CHAT_WAIT How is HT?", &t.st.you_id).await.unwrap();
     t.waits().await;
-    // the beat checks GA only; HT's findings stay new
-    let s = t.beat(t0).await;
+    // the beat (two quiet minutes on) checks GA only; HT's findings stay new
+    let s = t.beat(t0 + 2 * MIN).await;
     assert_eq!(s.iter().map(|s| s.project.as_str()).collect::<Vec<_>>(), ["GA"], "{s:?}");
     t.go();
     let turn = tokio::time::timeout(Duration::from_secs(30), sent.done).await.expect("its turn ended").unwrap();
@@ -379,7 +386,7 @@ async fn a_check_waits_while_its_coordinator_answers_in_its_thread_and_a_message
 async fn stop_in_the_coordinators_thread_stops_its_check() {
     let t = setup().await;
     t.card(&t.ht, "FAKE_CHAT_HANG Export invoices");
-    let h = board::tick_all(&t.st, ids::now_ms()).await;
+    let h = board::tick_all(&t.st, ids::now_ms() + 2 * MIN).await;
     assert_eq!(h.len(), 1);
     let thread = coordinator::thread_id(&t.st.db, &t.ht).unwrap().expect("its thread");
     until("the check runs", || t.checks(&t.coordinator(&t.ht).actor_id).iter().any(|r| r.status == "running")).await;
@@ -418,8 +425,8 @@ async fn the_chiefs_own_chat_turns_run_no_board_check() {
         assert!(!sys.contains("checking the board") && !call["prompt"].as_str().unwrap().contains("Board check"), "{call}");
     }
     assert_eq!(team::agent(&t.st.db, &t.chief).unwrap().board_checked_at, None, "the heartbeat didn't run either");
-    // the heartbeat then checks both, by their Coordinators
-    let s = t.beat(ids::now_ms()).await;
+    // the heartbeat then checks both, by their Coordinators (HT-64: two quiet minutes on)
+    let s = t.beat(ids::now_ms() + 2 * MIN).await;
     assert_eq!(s.iter().map(|s| s.project.as_str()).collect::<Vec<_>>(), ["GA", "HT"]);
     assert!(t.checks(&t.chief).is_empty());
 }
@@ -592,7 +599,9 @@ async fn an_agents_question_on_an_ht_card_goes_to_hts_coordinator_which_answers_
     let log = q.coordinator_log();
     assert!(log.contains(&format!("You are {}, the Coordinator of HT (Hersir trimmed)", coordinator.name)), "{log}");
     assert!(log.contains("You only look things up") && log.contains("your read-only copy of HT's code"), "{log}");
-    assert!(log.contains(&format!("cwd>>{}<<cwd", q.st.data_dir.join("coordinators/HT").display())), "{log}");
+    // the folder as the CLI's shell sees it: on macOS the temp folder /var/… is a link to /private/var/…
+    let folder = q.st.data_dir.join("coordinators/HT").canonicalize().unwrap();
+    assert!(log.contains(&format!("cwd>>{}<<cwd", folder.display())), "{log}");
     assert!(!q.chief_dir.join("fake-lead.log").exists(), "the Chief didn't look");
     // the thread shows it as a turn and is free again
     let said: Vec<ChatMessage> = chat::messages(&q.st.db, &q.thread()).unwrap().into_iter().filter(|m| m.role == "agent").collect();
@@ -627,4 +636,29 @@ async fn a_question_hts_coordinator_cant_settle_reaches_your_waiting_for_you() {
     assert_eq!(e.project.as_ref().map(|p| p.id.as_str()), Some(q.ht.as_str()));
     assert!(tasks::needs_you(&q.st.db, &q.st.you_id).unwrap().iter().any(|t| t.id == q.task));
     assert!(!q.chief_dir.join("fake-lead.log").exists(), "the Chief didn't look");
+}
+
+// ---- HT-64: watching the boards off ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_watching_the_boards_off_an_agents_question_still_goes_to_hts_coordinator() {
+    let q = question_setup("Export the invoices. FAKE_ASKS LEAD_ANSWER");
+    let mut set = gizai_lib::runs::get_settings(&q.st);
+    assert!(set.watch_boards, "on by default");
+    set.watch_boards = false;
+    gizai_lib::runs::save_settings(&q.st, &set).unwrap();
+    assert!(!gizai_lib::runs::get_settings(&q.st).watch_boards);
+    let asked = q.asked().await;
+    let s = q.settled(&asked.id).await;
+    assert_eq!(s.state, "answered", "{:?}", s.reason);
+    let look = q.look(s.run_id.as_deref().expect("its run"));
+    q.request(&look.id, &asked.id);
+    assert_eq!(q.comments_by(&q.coordinator().actor_id).len(), 1, "HT's Coordinator answered on the card");
+    let (_, done) = s.continued.expect("the agent continued");
+    let summary = done.await.unwrap();
+    assert_eq!(summary.status, "succeeded", "{:?}", summary.error);
+    // and no board check meanwhile, also on a beat
+    assert!(board::tick_all(&q.st, ids::now_ms() + 15 * MIN).await.is_empty());
+    let checks: i64 = q.st.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM runs WHERE trigger='board_check'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(checks, 0);
 }

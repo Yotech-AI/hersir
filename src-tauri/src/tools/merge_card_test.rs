@@ -7,6 +7,8 @@
 //! - A pull request with a failed check is refused with the reason, and so are the other rules (conflicts, a check still
 //!   running, not in Review, QA's latest verdict a fail, Bitbucket, GitHub's own refusal): nothing merges, nothing moves,
 //!   no comment, and the words are for you, not the Chief's ("don't work around this").
+//! - HT-64: GitHub's own refusal (a conflict, or `gh pr merge` failing with GitHub's answer) puts the card on hold with
+//!   GitHub's words (`merge_conflict` for a conflict, else `blocked`); no answer from GitHub still changes nothing.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -205,6 +207,21 @@ impl T {
         assert!(self.wt.exists(), "its worktree stays");
         assert!(self.shown.lock().unwrap().is_empty(), "no notification");
     }
+    /// HT-64: GitHub refused the merge: `words` and the hold in the words said to you, and the card in Review on hold `hold`
+    /// (of the kind merge_refused) with GitHub's words; nothing merged, no comment, no notification.
+    fn held(&self, e: &str, hold: &str, words: &str) {
+        assert!(e.starts_with(&format!("KADE-1 isn't merged: {words}")), "expected {words:?} in: {e}");
+        assert!(e.ends_with(&format!("Hersir put it on hold ({hold}) with GitHub's words.")), "{e}");
+        assert!(!e.contains("don't work around this"), "the Chief's words aren't yours: {e}");
+        let t = self.task();
+        assert_eq!((t.state_name.as_str(), t.pr_state.as_deref(), t.hold.as_deref(), t.hold_kind.as_deref()),
+                   ("Review", None, Some(hold), Some(HOLD_MERGE_REFUSED)));
+        let reason = t.hold_reason.unwrap_or_default();
+        assert!(reason.starts_with("GitHub") && reason.contains(words), "{reason}");
+        assert!(self.comments().is_empty());
+        assert!(self.shown.lock().unwrap().is_empty());
+        assert!(self.wt.exists());
+    }
 }
 
 // ---- a merge ----
@@ -312,9 +329,12 @@ async fn merge_is_refused_with_the_reason_while_a_check_runs_on_conflicts_and_wi
     t.view(|v| { v["statusCheckRollup"][1] = job("macos-14", "IN_PROGRESS", Value::Null); v["mergeStateStatus"] = json!("UNSTABLE"); });
     let e = t.merge().await.unwrap_err();
     t.refused(&e, "1 of 4 checks on pull request #7 is still running (CI / macos-14): wait until it has finished", "Review");
+    // HT-64: a conflict puts the card on hold merge_conflict with GitHub's words
     t.view(|v| { v["mergeable"] = json!("CONFLICTING"); v["mergeStateStatus"] = json!("DIRTY"); });
     let e = t.merge().await.unwrap_err();
-    t.refused(&e, "KADE-1 isn't merged: pull request #7 has merge conflicts with main. Nothing changed.", "Review");
+    t.held(&e, "merge_conflict", "pull request #7 has merge conflicts with main (GitHub: mergeable CONFLICTING, merge state DIRTY)");
+    assert_eq!(t.merges(), 0);
+    tasks::update(&t.st.db, &t.st.you_id, &t.task, TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
     t.view(|v| v["statusCheckRollup"] = json!([]));
     let e = t.merge().await.unwrap_err();
     t.refused(&e, "no checks have run on pull request #7 yet", "Review");
@@ -344,17 +364,38 @@ async fn merge_is_refused_with_the_reason_when_the_card_isnt_ready() {
 }
 
 #[tokio::test]
-async fn merge_says_what_github_said_when_github_refuses_and_changes_nothing() {
+async fn merge_puts_the_card_on_hold_with_githubs_words_when_github_refuses_and_changes_nothing_without_an_answer() {
     let t = setup(true).await;
-    std::fs::write(t.gh.join("merge.err"), "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n").unwrap();
+    // no answer from GitHub (gh times out): nothing changes
+    std::fs::write(t.gh.join("merge.err"), "Post \"https://api.github.com/graphql\": dial tcp: i/o timeout\n").unwrap();
     let e = t.merge().await.unwrap_err();
-    assert!(e.starts_with("GitHub didn't merge pull request #7 of KADE-1: ") && e.contains("Head branch was modified"), "{e}");
+    assert!(e.starts_with("GitHub didn't merge pull request #7 of KADE-1: ") && e.contains("i/o timeout"), "{e}");
     assert!(e.ends_with("Nothing changed in Hersir."), "no 'tell the user' for you: {e}");
     let card = t.task();
-    assert_eq!((card.state_name.as_str(), card.pr_state.as_deref()), ("Review", None));
-    assert!(t.comments().is_empty());
-    assert!(t.shown.lock().unwrap().is_empty());
-    assert!(t.wt.exists());
+    assert_eq!((card.state_name.as_str(), card.pr_state.as_deref(), card.hold.as_deref()), ("Review", None, None));
+    // HT-64: GitHub refuses it: on hold blocked, with GitHub's words
+    std::fs::write(t.gh.join("merge.err"), "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n").unwrap();
+    let e = t.merge().await.unwrap_err();
+    t.held(&e, "blocked", "GitHub didn't merge pull request #7: GraphQL: Head branch was modified.");
+}
+
+#[tokio::test]
+async fn merge_changes_nothing_when_github_hit_its_rate_limit_or_gh_said_nothing() {
+    // HT-64 QA: GitHub didn't look at the merge (the shared account's rate limit, or gh failed without words): no hold
+    let t = setup(true).await;
+    for err in ["GraphQL: API rate limit already exceeded for user ID 1234567. (mergePullRequest)\n",
+                "HTTP 403: API rate limit exceeded for user ID 1234567. (https://api.github.com/graphql)\n", ""] {
+        std::fs::write(t.gh.join("merge.err"), err).unwrap();
+        let e = t.merge().await.unwrap_err();
+        let said = if err.is_empty() { "gh failed" } else { err.trim() };
+        assert!(e.starts_with("GitHub didn't merge pull request #7 of KADE-1: ") && e.contains(said), "{err:?}: {e}");
+        assert!(e.ends_with("Nothing changed in Hersir."), "{err:?}: {e}");
+        let card = t.task();
+        assert_eq!((card.state_name.as_str(), card.pr_state.as_deref(), card.hold.as_deref(), card.hold_kind.as_deref()),
+                   ("Review", None, None, None), "{err:?}");
+        assert!(t.comments().is_empty(), "{err:?}");
+        assert!(t.shown.lock().unwrap().is_empty(), "{err:?}");
+    }
 }
 
 #[tokio::test]

@@ -700,6 +700,14 @@ pub async fn claude_models(st: State<'_, AppState>, refresh: bool, cli: Option<S
     runs::models_for(&st, cli.as_deref(), refresh).await
 }
 
+/// HT-57: the file name of your shell (`os::user_shell`), like "fish", "bash" or "zsh"; "" when it is unknown. The window
+/// wraps the commands it asks you to run in `bash -c` when your shell is not bash, zsh or sh.
+#[tauri::command]
+pub async fn user_shell() -> String {
+    // command_path can read your login shell's PATH (Linux), so it runs off the async threads
+    tauri::async_runtime::spawn_blocking(|| gizai_agents::os::user_shell_name(&crate::runs::command_path())).await.unwrap_or_default()
+}
+
 /// HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on (`runs_on`).
 #[tauri::command]
 pub async fn runs_on_defaults(st: State<'_, AppState>) -> R<gizai_core::runs_on::Defaults> {

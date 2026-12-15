@@ -1,7 +1,9 @@
 //! GA-35 end to end with the fake `claude`: the board check on the Team Lead's heartbeat (only new findings start
 //! it, one check at a time, what skips it, three failures pause it; HT-47: by the project's Coordinator, in its thread), the check run itself, the tools check_board,
 //! ask_you and continue_agent_run, what a check may not do, and what the Chief asked in read_inbox and get_overview
-//! (HT-7: in the main chat, ht7_waiting_items_test.rs has the rest).
+//! (HT-7: in the main chat, ht7_waiting_items_test.rs has the rest). HT-64: Hersir looks every minute; the Coordinators'
+//! checks don't wait for the Chief's interval, only for two quiet minutes after the latest change, and Settings → Runs →
+//! watch the boards off starts none.
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -114,14 +116,17 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     // an empty board: nothing starts, nothing is spent
     assert!(t.beat(t0).await.is_none());
     assert!(t.checks().is_empty());
-    assert_eq!(t.lead().board_checked_at, Some(t0), "it looked");
-    // a card in To do with no agent on it; the interval hasn't passed yet
+    // a card in To do with no agent on it, just now: its check waits for two quiet minutes (HT-64)
     let card = t.loose("Export invoices");
-    assert!(t.beat(t0 + 5 * MIN).await.is_none(), "every 15 min");
+    let t1 = ids::now_ms();
+    assert!(t.beat(t1).await.is_none(), "it just changed");
+    assert!(t.beat(t1 + MIN).await.is_none(), "a minute later");
     assert!(t.checks().is_empty());
 
-    // the interval has passed: one check run with the new finding
-    let s = t.beat(t0 + 15 * MIN).await.expect("a check started");
+    // two quiet minutes: one check run with the new finding. The Coordinators' checks don't wait for the Chief's
+    // interval (15 minutes), which stays as it was.
+    let s = t.beat(t1 + 2 * MIN).await.expect("a check started");
+    assert_eq!(t.lead().board_check_minutes, Some(15), "the Chief's interval is kept");
     assert_eq!(s.status, "succeeded", "{s:?}");
     let checks = t.checks();
     assert_eq!(checks.len(), 1);
@@ -169,11 +174,18 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     let s = t.beat(t0 + 75 * MIN).await.expect("the changed card starts a check");
     assert_eq!(s.status, "succeeded");
     assert_eq!(t.checks().len(), 2);
-    // and the check off: nothing
+    // HT-64: the Chief's board check off doesn't stop the Coordinators' checks
     t.set_lead(|i| i.board_check_minutes = Some(0));
     comments::add(&t.st.db, &t.st.you_id, &card, "Another note", None).unwrap();
-    assert!(t.beat(t0 + 200 * MIN).await.is_none());
-    assert_eq!(t.checks().len(), 2);
+    assert_eq!(t.beat(t0 + 200 * MIN).await.expect("a check").status, "succeeded");
+    assert_eq!(t.checks().len(), 3);
+    // watching the boards off in Settings → Runs: nothing
+    let mut s = runs::get_settings(&t.st);
+    s.watch_boards = false;
+    runs::save_settings(&t.st, &s).unwrap();
+    comments::add(&t.st.db, &t.st.you_id, &card, "One more note", None).unwrap();
+    assert!(t.beat(t0 + 300 * MIN).await.is_none());
+    assert_eq!(t.checks().len(), 3);
 }
 
 #[tokio::test]
@@ -181,9 +193,9 @@ async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are
     let t = setup().await;
     t.loose("Export invoices");
     let t0 = ids::now_ms();
-    // HT-47: KADE's Coordinator paused
+    // HT-47: KADE's Coordinator paused (HT-64: two quiet minutes after the card, when its check would start)
     team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "paused").unwrap();
-    assert!(t.beat(t0).await.is_none());
+    assert!(t.beat(t0 + 2 * MIN).await.is_none());
     team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "active").unwrap();
     // over its budget: $0.01 of $0.005 spent this month
     t.set_coordinator(|i| i.budget_usd_micros = Some(5_000));
@@ -195,6 +207,13 @@ async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are
     settings::set(&t.st.db, "agents_paused", &true).unwrap();
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
     settings::set(&t.st.db, "agents_paused", &false).unwrap();
+    // HT-64: watching the boards off in Settings → Runs
+    let mut s = runs::get_settings(&t.st);
+    s.watch_boards = false;
+    runs::save_settings(&t.st, &s).unwrap();
+    assert!(t.beat(t0 + 35 * MIN).await.is_none());
+    s.watch_boards = true;
+    runs::save_settings(&t.st, &s).unwrap();
     assert_eq!(t.checks().len(), 1, "only the one made by hand");
     assert!(t.calls().is_empty(), "Claude Code never started");
     // Gizai quits
@@ -207,7 +226,7 @@ async fn no_check_runs_while_the_coordinator_is_paused_or_over_budget_agents_are
 async fn one_check_at_a_time_and_a_check_neither_blocks_chat_nor_takes_a_runs_at_once_slot() {
     let t = setup().await;
     t.loose("FAKE_CHAT_HANG while checking");
-    let t0 = ids::now_ms();
+    let t0 = ids::now_ms() + 2 * MIN;
     let h = board::tick(&t.st, t0).await.expect("a check started");
     until("the check runs", || t.checks().iter().any(|r| r.status == "running")).await;
     assert!(app_chat::checking(&t.st));
@@ -235,7 +254,8 @@ async fn one_check_at_a_time_and_a_check_neither_blocks_chat_nor_takes_a_runs_at
 async fn three_failed_checks_in_a_row_pause_the_check_until_the_agent_is_changed() {
     let t = setup().await;
     t.loose("FAKE_CHAT_CRASH on every check");
-    let t0 = ids::now_ms();
+    // HT-64: two quiet minutes after the card
+    let t0 = ids::now_ms() + 2 * MIN;
     for i in 0..3 {
         let s = t.beat(t0 + i * 15 * MIN).await.expect("a failed check leaves its findings new, so the next beat checks again");
         assert_eq!(s.status, "failed", "{s:?}");

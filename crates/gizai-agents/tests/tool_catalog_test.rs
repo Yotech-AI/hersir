@@ -2,6 +2,10 @@
 // only one of them), and the Web switches on each CLI's command line.
 // HT-20: the agent form has no Tools section any more, so Ask Claude Code again (`ask_claude`) and the tools a run's init
 // line named (`log_tools`) went, with their tests; the switches as saved still reach Codex's and Gemini's command lines.
+// HT-76: since HT-19 a card's Claude Code run goes on your CLI's own setup (`ClaudeArgs::own_setup`), and since HT-21
+// Hersir has no allowed commands of its own (`Bash(git status:*)` went). So a Claude Code run's command line is the same
+// whatever the Web and the Slash commands and skills switches say: your settings decide the web, your hooks, slash
+// commands and skills, and a tool they don't allow asks in the chat. Claude in Chrome stays out of every run.
 use gizai_agents::cli::{self, CliSpec, Kind, TaskRun, WebTools};
 use gizai_agents::tool_catalog::{self, how};
 
@@ -51,13 +55,35 @@ fn no_chrome(args: &[String]) {
     assert!(!args.iter().any(|a| a == "--chrome" || a.starts_with("--chrome=") || a == "--chrome-native-host"), "Claude in Chrome is never used: {args:?}");
 }
 
+/// HT-19: a card's Claude Code run's whole command line, starting its session (`--session-id`) or continuing it
+/// (`--resume`): the permission questions over stdio, the permission mode found (acceptEdits when none is set), and your
+/// settings with the project's (`--setting-sources user,project,local`).
+fn own_setup_line(start: &str) -> Vec<String> {
+    ["-p", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--permission-prompt-tool", "stdio", start, "S-1",
+     "--permission-mode", "acceptEdits", "--setting-sources", "user,project,local"].map(String::from).to_vec()
+}
+
+/// HT-19 and HT-21: nothing of Hersir's own on a Claude Code run's command line. No Claude in Chrome; no allowed tools
+/// (no web tools, no `SlashCommand` or `Skill`, no `Bash(git status:*)`) and no `--tools` list; no hooks or slash
+/// commands switched off (`--settings {"disableAllHooks":true}`, `--disable-slash-commands`): your hooks, slash commands
+/// and skills come with your settings; no MCP config of Hersir's and no `--strict-mcp-config`.
+fn nothing_of_hersirs(a: &[String]) {
+    no_chrome(a);
+    assert!(values(a, "--allowedTools").is_empty(), "no allowed tools of Hersir's: {a:?}");
+    let all = a.join(" ");
+    for gone in ["--allowedTools", "--tools", "--settings", "disableAllHooks", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config",
+                 "--restricted", "WebSearch", "WebFetch", "SlashCommand", "Skill", "Bash("] {
+        assert!(!all.contains(gone), "{gone} in {a:?}");
+    }
+}
+
 // ---- the Web switches on the command line ----
 
 #[test]
-fn a_claude_code_run_gets_websearch_and_webfetch_allowed_only_when_on_and_never_chrome() {
+fn a_claude_code_run_goes_by_your_settings_for_the_web_whatever_the_switches_and_never_gets_chrome() {
     let off = args_of(Kind::ClaudeCode, WebTools::default());
-    assert_eq!(values(&off, "--allowedTools"), ["Bash(git status:*)"], "off by default: {off:?}");
-    no_chrome(&off);
+    assert_eq!(off, own_setup_line("--session-id"), "off by default");
+    nothing_of_hersirs(&off);
     for (w, want) in [
         (web(true, false, &[]), vec!["WebSearch"]),
         (web(false, true, &[]), vec!["WebFetch"]),
@@ -67,12 +93,12 @@ fn a_claude_code_run_gets_websearch_and_webfetch_allowed_only_when_on_and_never_
         // a domain list with fetching off gives nothing
         (web(false, false, &["docs.rs"]), vec![]),
     ] {
+        // each switch keeps its own Claude Code rules
+        assert_eq!(tool_catalog::claude_web_rules(w.search, w.fetch, &w.fetch_domains), want, "{w:?}");
+        // but none of them reaches a run (HT-19): your Claude Code settings allow the web, or it asks in the chat
         let a = args_of(Kind::ClaudeCode, w.clone());
-        let allowed = values(&a, "--allowedTools");
-        assert_eq!(allowed.first().map(String::as_str), Some("Bash(git status:*)"), "the agent's own commands stay: {a:?}");
-        assert_eq!(&allowed[1..], want.as_slice(), "{w:?}: {a:?}");
-        no_chrome(&a);
-        assert!(!a.iter().any(|x| x == "--tools"), "a task run has no --tools list: {a:?}");
+        assert_eq!(a, off, "{w:?}: the Web switches change nothing on a Claude Code run");
+        nothing_of_hersirs(&a);
     }
 }
 
@@ -125,41 +151,37 @@ fn slash_args(kind: Kind, on: bool, resume: bool) -> Vec<String> {
 }
 
 #[test]
-fn a_claude_code_run_with_slash_commands_and_skills_on_goes_without_disable_slash_commands_and_allows_slashcommand_and_skill() {
+fn a_claude_code_run_with_slash_commands_and_skills_on_gets_yours_and_your_hooks_from_your_settings() {
     for resume in [false, true] {
         let a = slash_args(Kind::ClaudeCode, true, resume);
+        // your slash commands and skills come with your settings: none switched off, none allowed by Hersir
         assert!(!a.iter().any(|x| x == "--disable-slash-commands"), "resume {resume}: {a:?}");
-        assert_eq!(values(&a, "--allowedTools"), ["Bash(git status:*)", "SlashCommand", "Skill"], "resume {resume}: {a:?}");
-        // hooks stay off, settings come only from the user's
-        assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{a:?}");
-        assert_eq!(values(&a, "--setting-sources"), ["user"], "{a:?}");
+        assert!(values(&a, "--allowedTools").is_empty(), "resume {resume}: {a:?}");
+        // your hooks too (no disableAllHooks), and settings come from yours and the project's
+        assert!(values(&a, "--settings").is_empty(), "{a:?}");
+        assert_eq!(values(&a, "--setting-sources"), ["user,project,local"], "{a:?}");
         assert!(!a.iter().any(|x| x == "--restricted" || x == "--tools"), "{a:?}");
         assert_eq!(a.iter().any(|x| x == "--resume"), resume, "{a:?}");
-        no_chrome(&a);
+        nothing_of_hersirs(&a);
     }
-    // with the Web switches on too, each gives its own tools once
-    let a = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { prompt: "p".into(), session_id: "S-1".into(), web: web(true, false, &[]),
+    // with the Web switches on too, still nothing of Hersir's
+    let a = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { prompt: "p".into(), session_id: "S-1".into(), web: web(true, true, &["docs.rs"]),
                                                                 slash_commands: true, ..Default::default() }).args;
-    assert_eq!(values(&a, "--allowedTools"), ["WebSearch", "SlashCommand", "Skill"], "{a:?}");
+    assert_eq!(a, own_setup_line("--session-id"), "{a:?}");
 }
 
 #[test]
-fn a_claude_code_run_with_slash_commands_and_skills_off_has_the_same_command_line_as_before() {
+fn a_claude_code_run_has_the_same_command_line_with_slash_commands_and_skills_off_or_on() {
     for resume in [false, true] {
-        let a = slash_args(Kind::ClaudeCode, false, resume);
         let start = if resume { "--resume" } else { "--session-id" };
-        // the command line a task run had before GA-93, word for word (GA-318: the allowed tools as one argument)
-        let before = ["-p", "--output-format", "stream-json", "--verbose", start, "S-1", "--permission-mode", "acceptEdits", "--setting-sources", "user",
-                      "--strict-mcp-config", "--settings", r#"{"disableAllHooks":true}"#, "--disable-slash-commands", "--allowedTools=Bash(git status:*)"];
-        assert_eq!(a, before, "resume {resume}");
-        // on, it differs only in those three
-        let on = slash_args(Kind::ClaudeCode, true, resume);
-        assert!(on.contains(&"--allowedTools=Bash(git status:*),SlashCommand,Skill".to_string()), "resume {resume}: {on:?}");
-        let mut back: Vec<String> = on.into_iter().map(|x| x.replace(",SlashCommand,Skill", "")).collect();
-        let at = back.iter().position(|x| x == "--settings").unwrap() + 2;
-        back.insert(at, "--disable-slash-commands".into());
-        assert_eq!(back, a, "resume {resume}");
+        // the command line a task run has since HT-19, word for word
+        let off = slash_args(Kind::ClaudeCode, false, resume);
+        assert_eq!(off, own_setup_line(start), "resume {resume}");
+        nothing_of_hersirs(&off);
+        // on, it is the same: the switch no longer changes a Claude Code run
+        assert_eq!(slash_args(Kind::ClaudeCode, true, resume), off, "resume {resume}");
     }
+    // the switch's own Claude Code tools stay as they were
     assert!(tool_catalog::claude_slash_tools(false).is_empty());
     assert_eq!(tool_catalog::claude_slash_tools(true), ["SlashCommand", "Skill"]);
 }

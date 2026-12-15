@@ -129,6 +129,11 @@ pub fn merged(db: &Db, by: &str, task_id: &str, url: &str) -> Result<Option<Stri
         c.execute("UPDATE tasks SET pr_url=?2, pr_state='merged', updated_at=?3, updated_by=?4, version=version+1 WHERE id=?1",
                   rusqlite::params![task_id, url, ids::now_ms(), by])?;
         w.update("tasks", task_id, json!({"pullRequest": url, "prState": "merged"}))?;
+        // HT-64: merged after all (a person merged it on GitHub): the hold its refused merge put on comes off
+        if c.execute("UPDATE tasks SET hold=NULL, hold_reason=NULL, hold_at=NULL, hold_kind=NULL, version=version+1
+                      WHERE id=?1 AND hold IS NOT NULL AND hold_kind=?2", rusqlite::params![task_id, crate::model::HOLD_MERGE_REFUSED])? > 0 {
+            w.update("tasks", task_id, json!({"hold": null, "released": "merged"}))?;
+        }
         let Some((to_id, name)) = crate::workflow::merge_target(c, task_id)? else { return Ok(None) };
         tasks::move_in(w, by, task_id, &to_id, None)?;
         Ok(Some(name))

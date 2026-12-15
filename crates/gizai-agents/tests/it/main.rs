@@ -24,6 +24,7 @@ mod ga433_hersir_server_test;
 mod ga434_names_test;
 mod ht16_permission_prompt_test;
 mod ht19_own_setup_test;
+mod ht64_merge_refusal_test;
 mod git_folder_test;
 mod folders_cli_test;
 mod folders_cli_windows_test;

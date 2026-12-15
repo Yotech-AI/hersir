@@ -863,7 +863,8 @@ async fn a_board_check_gets_no_tool_from_outside_gizai_even_with_the_team_leads_
     gizai_core::tasks::create(&st.db, &st.you_id, TaskInput { project_id: project, title: "Export invoices".into(), state_id: Some(todo), ..Default::default() }).unwrap();
     // the Backend Agent on To do is paused: the card is a finding
     t.ok(None, "set_agent_status", json!({"agent": "Backend Agent", "status": "paused"})).await;
-    let h = gizai_lib::board::tick(&st, gizai_core::ids::now_ms()).await.expect("a check started");
+    // HT-64: two quiet minutes after the card
+    let h = gizai_lib::board::tick(&st, gizai_core::ids::now_ms() + 2 * 60_000).await.expect("a check started");
     let s = tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap();
     assert_eq!(s.status, "succeeded", "{s:?}");
     let check = last_call();

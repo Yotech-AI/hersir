@@ -1,0 +1,314 @@
+// Linux and macOS only: the checks run a Python script as a fake Claude Code.
+#![cfg(unix)]
+//! HT-64 QA: Hersir watches the boards every minute and wakes a project's Coordinator when something happens on its board.
+//! End to end with the fake Claude Code (never the real one), with the Chief's own board check empty.
+//! - A card put on hold in HT starts a check by HT's Coordinator within 3 minutes: two quiet minutes after the change.
+//! - Two changes a minute apart in one project go in one check; a project with nothing new gets none, and nothing is spent.
+//! - A card in Review on the hold of a refused merge wakes its project's Coordinator, with GitHub's words and the rule to ask you.
+//! - A check's message lists the cards that reached Review, Deploy or Done since the Coordinator's last check; those alone
+//!   start no check.
+//! - Settings → Runs → watch the boards is on by default; off, no check starts.
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use gizai_core::chat::ChatMessage;
+use gizai_core::model::*;
+use gizai_core::{chat, coordinator, ids, pulls, runs as core_runs, settings, tasks, team};
+use gizai_lib::{AppState, board, chat as app_chat, mcp, runs, tools};
+use serde_json::{Value, json};
+
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
+const MIN: i64 = 60_000;
+
+/// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
+fn shim() -> PathBuf {
+    static BUILT: std::sync::Once = std::sync::Once::new();
+    let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/debug/hersir-mcp"));
+    BUILT.call_once(|| {
+        if path.is_file() {
+            return;
+        }
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let ok = Command::new(cargo).args(["build", "-q", "-p", "gizai-mcp"])
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).status().map(|s| s.success()).unwrap_or(false);
+        assert!(ok && path.is_file(), "could not build hersir-mcp (the crate gizai-mcp)");
+    });
+    path
+}
+
+struct T {
+    st: AppState,
+    chief: String,
+    /// Projects HT and GA, which the Chief made, so each has its Coordinator.
+    ht: String,
+    ga: String,
+    _dir: tempfile::TempDir,
+    _server: tokio::task::JoinHandle<()>,
+}
+
+/// Hersir with the fake Claude Code, the Chief with its board check empty, Hersir's MCP server and projects HT and GA.
+async fn setup() -> T {
+    let dir = tempfile::tempdir().unwrap();
+    let mut st = gizai_lib::test_state(dir.path());
+    st.mcp_shim = Some(shim());
+    settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
+    let team_id = team::list(&st.db).unwrap()[0].id.clone();
+    let chief = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
+        name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), board_check_minutes: None, ..Default::default() }).unwrap();
+    assert_eq!(team::agent(&st.db, &chief).unwrap().board_check_minutes, None, "the Chief's board check is empty");
+    let server = mcp::start(&st).unwrap();
+    let mut made = vec![];
+    for (name, key) in [("Hersir trimmed", "HT"), ("Gizai", "GA")] {
+        let v = tools::call(&st, &chief, "create_project", json!({"name": name, "key": key})).await.unwrap();
+        made.push(v["project"]["id"].as_str().unwrap().to_string());
+    }
+    T { st, chief, ht: made[0].clone(), ga: made[1].clone(), _dir: dir, _server: server }
+}
+
+fn meta_kind(m: &ChatMessage) -> Option<&str> {
+    m.meta.as_ref().and_then(|x| x.get("kind")).and_then(Value::as_str)
+}
+
+impl T {
+    fn state(&self, category: &str) -> String {
+        let team = team::get(&self.st.db, &team::list(&self.st.db).unwrap()[0].id).unwrap();
+        team.states.iter().find(|s| s.category == category).unwrap().id.clone()
+    }
+    /// A card of `project` in the column of `category`. In To do, with no agent on it: a waiting finding at once.
+    fn card(&self, project: &str, category: &str, title: &str) -> String {
+        tasks::create(&self.st.db, &self.st.you_id, TaskInput { project_id: project.into(), title: title.into(),
+            state_id: Some(self.state(category)), ..Default::default() }).unwrap()
+    }
+    fn hold(&self, task: &str, why: &str) {
+        tasks::update(&self.st.db, &self.st.you_id, task, TaskPatch { hold: Some("blocked".into()), hold_reason: Some(why.into()),
+            ..Default::default() }).unwrap();
+    }
+    fn move_to(&self, task: &str, category: &str) {
+        std::thread::sleep(Duration::from_millis(3));
+        tasks::move_to(&self.st.db, &self.st.you_id, task, &self.state(category), "a1").unwrap();
+    }
+    /// One beat at `now`: every check it started, to its end, sorted by project key.
+    async fn beat(&self, now: i64) -> Vec<app_chat::CheckSummary> {
+        let mut out = vec![];
+        for h in board::tick_all(&self.st, now).await {
+            out.push(tokio::time::timeout(Duration::from_secs(30), h).await.expect("the check finished").unwrap());
+        }
+        out.sort_by(|a, b| a.project.cmp(&b.project));
+        out
+    }
+    fn projects(s: &[app_chat::CheckSummary]) -> Vec<&str> {
+        s.iter().map(|s| s.project.as_str()).collect()
+    }
+    fn coordinator(&self, project: &str) -> team::Member {
+        coordinator::of(&self.st.db, project).unwrap().expect("its Coordinator")
+    }
+    fn checks(&self, agent: &str) -> Vec<Run> {
+        core_runs::list_for_agent(&self.st.db, agent, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
+    }
+    fn all_checks(&self) -> i64 {
+        self.st.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM runs WHERE trigger='board_check'", [], |r| r.get(0))?)).unwrap()
+    }
+    /// Hersir's latest request for a board check in the project's Coordinator's thread.
+    fn request(&self, project: &str) -> String {
+        let thread = coordinator::thread_id(&self.st.db, project).unwrap().expect("its thread");
+        chat::messages(&self.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user" && meta_kind(m) == Some("board_check"))
+            .last().and_then(|m| m.body_md).unwrap_or_default()
+    }
+    /// What the fake Claude Code was started with, oldest first.
+    fn calls(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
+            .lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+    /// The prompt of the latest start of Claude Code.
+    fn prompt(&self) -> String {
+        self.calls().last().expect("a start of Claude Code")["prompt"].as_str().unwrap().to_string()
+    }
+    fn system_prompt(&self) -> String {
+        let call = self.calls().last().expect("a start of Claude Code").clone();
+        let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
+        argv[argv.iter().position(|a| a == "--append-system-prompt").expect("its rules") + 1].clone()
+    }
+    /// Sets the latest change of card `task` to `at` (Unix ms), as if it was made then: the board check counts two quiet
+    /// minutes from a card's latest change (`Finding::changed_at`, from the change's clock).
+    fn changed_at(&self, task: &str, at: i64) {
+        self.st.db.write(None, |w| {
+            let n = w.conn().execute("UPDATE changes SET hlc = ?1 || substr(hlc, instr(hlc, '-'))
+                               WHERE seq = (SELECT max(seq) FROM changes WHERE row_id = ?2)", rusqlite::params![at.to_string(), task])?;
+            assert_eq!(n, 1);
+            Ok(())
+        }).unwrap();
+    }
+}
+
+// ---- criterion 1 ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_chiefs_board_check_empty_a_card_put_on_hold_in_ht_starts_a_check_by_hts_coordinator_within_3_minutes() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "ready", "Export invoices");
+    // its first check saw it waiting
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    let n = t.calls().len();
+    assert!(t.beat(ids::now_ms() + 4 * MIN).await.is_empty(), "nothing new");
+
+    // QA puts it on hold
+    t.hold(&card, "The API key is missing");
+    let held = ids::now_ms();
+    assert!(t.beat(held).await.is_empty(), "the board may not be quiet yet");
+    assert!(t.beat(held + MIN).await.is_empty());
+    let s = t.beat(held + 2 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    assert_eq!(s[0].status, "succeeded", "{s:?}");
+    let agent = t.coordinator(&t.ht);
+    assert_eq!(t.checks(&agent.actor_id).len(), 2, "by HT's Coordinator");
+    assert!(t.checks(&t.chief).is_empty(), "not the Chief");
+    assert_eq!(t.calls().len(), n + 1);
+    let request = t.request(&t.ht);
+    assert!(request.starts_with("Board check of HT, ") && request.ends_with(": 1 new finding: HT-1 (held)."), "{request}");
+    let prompt = t.prompt();
+    assert!(prompt.contains("What happened since your last check (") && prompt.contains("- HT-1 (To do): On hold (blocked): The API key is missing"),
+            "{prompt}");
+    assert_eq!(team::agent(&t.st.db, &t.chief).unwrap().board_check_minutes, None, "still empty");
+}
+
+// ---- criterion 2 ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_changes_a_minute_apart_go_in_one_check_and_a_project_with_nothing_new_gets_none_and_nothing_is_spent() {
+    let t = setup().await;
+    let (a, b) = (t.card(&t.ht, "ready", "Export invoices"), t.card(&t.ht, "ready", "Export contacts"));
+    t.card(&t.ga, "ready", "Import contacts");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["GA", "HT"], "the first checks saw them waiting");
+    let n = t.calls().len();
+    let ga_checks = t.checks(&t.coordinator(&t.ga).actor_id).len();
+
+    // QA holds HT-1, and a minute later HT-2
+    let t0 = ids::now_ms() + 5 * MIN;
+    t.hold(&a, "The API key is missing");
+    t.changed_at(&a, t0);
+    assert!(t.beat(t0).await.is_empty());
+    t.hold(&b, "Which date format?");
+    t.changed_at(&b, t0 + MIN);
+    assert!(t.beat(t0 + MIN).await.is_empty());
+    assert!(t.beat(t0 + 2 * MIN).await.is_empty(), "two minutes after HT-1, one after HT-2: not quiet yet");
+    assert_eq!(t.calls().len(), n, "nothing spent while it waits");
+    // two quiet minutes after HT-2: one check with both, for HT only
+    let s = t.beat(t0 + 3 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    assert_eq!(t.calls().len(), n + 1, "one Claude Code");
+    let request = t.request(&t.ht);
+    assert!(request.ends_with(": 2 new findings: HT-1 (held), HT-2 (held)."), "{request}");
+    let prompt = t.prompt();
+    assert!(prompt.contains("- HT-1 (To do): On hold (blocked): The API key is missing\n- HT-2 (To do): On hold (blocked): Which date format?"),
+            "{prompt}");
+    // GA had nothing new: no check, nothing spent
+    assert_eq!(t.checks(&t.coordinator(&t.ga).actor_id).len(), ga_checks);
+    for m in [4, 10, 30] {
+        assert!(t.beat(t0 + m * MIN).await.is_empty(), "{m}: nothing new anywhere");
+    }
+    assert_eq!(t.calls().len(), n + 1);
+}
+
+// ---- criterion 3, in the board check ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_card_held_after_a_refused_merge_wakes_its_coordinator_with_githubs_words_and_the_rule_to_ask_you() {
+    let t = setup().await;
+    let card = t.card(&t.ht, "review", "Export invoices");
+    assert!(t.beat(ids::now_ms() + 2 * MIN).await.is_empty(), "a free card in Review is no finding");
+    let words = "GitHub refused the merge: pull request #7 has merge conflicts with main (GitHub: mergeable CONFLICTING, merge state DIRTY)";
+    assert!(tasks::hold_refused_merge(&t.st.db, &card, "merge_conflict", words).unwrap());
+    let s = t.beat(ids::now_ms() + 2 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    assert!(t.request(&t.ht).ends_with(": 1 new finding: HT-1 (held)."), "{}", t.request(&t.ht));
+    let prompt = t.prompt();
+    assert!(prompt.contains(&format!("- HT-1 (Review): On hold (merge_conflict): {words}")), "{prompt}");
+    let sys = t.system_prompt();
+    assert!(sys.contains("A card in Review held merge_conflict or blocked: GitHub refused its merge, in the words of the hold's reason.")
+            && sys.contains("and leave that hold to them."), "{sys}");
+    // the Coordinator only read: the hold stays for you
+    assert_eq!(tasks::get(&t.st.db, &card).unwrap().hold.as_deref(), Some("merge_conflict"));
+}
+
+// ---- criterion 4 ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checks_message_lists_the_cards_that_reached_review_deploy_or_done_since_the_last_check_and_those_alone_start_none() {
+    let t = setup().await;
+    let waiting = t.card(&t.ht, "ready", "Export invoices"); // HT-1
+    let before = t.card(&t.ht, "backlog", "Old work"); // HT-2
+    t.move_to(&before, "review");
+    // HT's first check, before the other cards moved
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    let first = t.checks(&t.coordinator(&t.ht).actor_id)[0].created_at;
+    assert_eq!(gizai_core::board::last_check_at(&t.st.db, &t.coordinator(&t.ht).actor_id).unwrap(), Some(first));
+    let n = t.calls().len();
+
+    // QA passes HT-3; HT-4 goes to Review; HT-5 is merged; HT-6 is done; GA-1 goes to Review on GA's board
+    let team_id = team::list(&t.st.db).unwrap()[0].id.clone();
+    let qa = team::add_agent(&t.st.db, &t.st.you_id, &team_id, AgentInput { name: "QA Agent".into(), role_key: "qa".into(), ..Default::default() }).unwrap();
+    let passed = t.card(&t.ht, "backlog", "Export contacts");
+    let r = core_runs::create(&t.st.db, &qa, &passed, "qa", "S", "/tmp", "/tmp", "gizai/x", "/tmp/r.jsonl").unwrap();
+    core_runs::finish(&t.st.db, &r, "succeeded", Some(&Outcome { outcome: "qa_pass".into(), summary: "Passed".into(), issues: vec![] }),
+                      1, 0, 0, None).unwrap();
+    t.move_to(&passed, "review");
+    let plain = t.card(&t.ht, "backlog", "Import contacts");
+    t.move_to(&plain, "review");
+    let merged = t.card(&t.ht, "backlog", "Invoice PDF");
+    t.move_to(&merged, "review");
+    std::thread::sleep(Duration::from_millis(3));
+    assert_eq!(pulls::merged(&t.st.db, &t.st.you_id, &merged, "https://github.com/acme/shop/pull/5").unwrap().as_deref(), Some("Deploy"));
+    let done = t.card(&t.ht, "backlog", "Readme");
+    t.move_to(&done, "done");
+    let ga = t.card(&t.ga, "backlog", "Import");
+    t.move_to(&ga, "review");
+    // those alone start no check, and nothing is spent
+    for m in [3, 5, 15] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "{m}");
+    }
+    assert_eq!(t.calls().len(), n);
+
+    // then HT-1 goes on hold: its check's message says what happened since the last check, one line per card
+    t.hold(&waiting, "The API key is missing");
+    let s = t.beat(ids::now_ms() + 2 * MIN).await;
+    assert_eq!(T::projects(&s), ["HT"], "{s:?}");
+    let prompt = t.prompt();
+    let lines = "- HT-1 (To do): On hold (blocked): The API key is missing\n\
+                 - HT-3 passed QA: waits for your review\n\
+                 - HT-4 is in Review: waits for your review\n\
+                 - HT-5 merged: waits in Deploy\n\
+                 - HT-6 is done\n\n";
+    assert!(prompt.contains("What happened since your last check (") && prompt.contains(lines), "{prompt}");
+    assert!(!prompt.contains("HT-2 ") && !prompt.contains("GA-1"), "HT-2 reached Review before the last check, GA-1 is GA's: {prompt}");
+    // the next check names only what happened since this one
+    t.hold(&waiting, "The API key is still missing");
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["HT"]);
+    let prompt = t.prompt();
+    assert!(prompt.contains("- HT-1 (To do): On hold (blocked): The API key is still missing\n\n") && !prompt.contains("HT-3"), "{prompt}");
+}
+
+// ---- criterion 5 ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watching_the_boards_is_on_by_default_and_off_starts_no_checks() {
+    let t = setup().await;
+    let mut set = runs::get_settings(&t.st);
+    assert!(set.watch_boards, "on by default");
+    let v = serde_json::to_value(&set).unwrap();
+    assert_eq!(v["watchBoards"], true, "the window gets it as watchBoards: {v}");
+    set.watch_boards = false;
+    runs::save_settings(&t.st, &set).unwrap();
+    assert!(!runs::get_settings(&t.st).watch_boards, "saved");
+    t.card(&t.ht, "ready", "Export invoices");
+    t.card(&t.ga, "ready", "Import contacts");
+    for m in [2, 5, 15, 60] {
+        assert!(t.beat(ids::now_ms() + m * MIN).await.is_empty(), "{m}");
+    }
+    assert_eq!(t.all_checks(), 0);
+    assert!(t.calls().is_empty(), "nothing spent");
+    // on again: what is new then starts its checks
+    set.watch_boards = true;
+    runs::save_settings(&t.st, &set).unwrap();
+    assert_eq!(T::projects(&t.beat(ids::now_ms() + 2 * MIN).await), ["GA", "HT"]);
+}
