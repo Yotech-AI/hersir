@@ -14,14 +14,17 @@
 // "You merged API-41"). Above the text box the pill (`WaitingPill`): "3 waiting for you", "1 of 3", up and down.
 // HT-62: Hide for later in each block's head takes it away from the end of the chat; it still waits, and the pill still
 // counts it. While some are hidden the pill has "Show 2 hidden", and up and down step through the blocks that show.
+// HT-70: under each block's text one row: on the left its links (each card it is about as a chip, which opens it beside the
+// chat, and the card's open pull request, which opens on GitHub or Bitbucket; `WaitingLinks`), on the right its actions in
+// one order for every kind (answers, Discard and Approve, Done, continue, Clear hold, Send back, Merge, Open in terminal),
+// the main one last as the primary button. The chips take the place of Open card.
 import { useState, type ReactNode } from "react";
-import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, MessageSquare, SquareKanban, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, MessageSquare, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
   addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, dismissItem, getProject, getTask, getTeam, listTasks, mergeCard,
   moveTask, updateTask, waitingDone,
 } from "../../api";
 import { go } from "../../router";
-import { useBesideChat } from "../../lib/besideChat";
 import { openChatTerminal } from "../../lib/chatTerminal";
 import { keyBetween } from "../../lib/sortKey";
 import { usePending } from "../../lib/usePending";
@@ -35,6 +38,7 @@ import { BusyButton } from "../BusyButton";
 import { MarkdownView } from "../MarkdownView";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
+import { WaitingLinks } from "./WaitingLinks";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
@@ -108,18 +112,11 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
   const pending = usePending<Act>((_, v) => v !== undefined, w.id);
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
-  const beside = useBesideChat();
   const card = cardIdOf(w);
   const call = callIdOf(w);
   const chief = isChiefItem(w);
-  const openCard = () => {
-    const id = w.card?.id;
-    if (!id) return;
-    if (beside) beside(id); else go({ page: "task", id });
-  };
   const did = (done: "merged" | "sent_back" | "continued" | "cleared") => (card ? waitingDone(card, done).catch(() => {}) : Promise.resolve());
   const act = (name: Act, run: () => Promise<unknown>) => { setErr(null); pending.act(name, run, fail); };
-  const openButton = w.card ? <button type="button" className="btn sm" onClick={openCard}><SquareKanban className="icon" />Open card</button> : null;
 
   let body: ReactNode = null;
   let buttons: ReactNode = null;
@@ -130,7 +127,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
         body = w.text ? <p className="wf-text">{w.text}</p> : null;
         buttons = (
           <>
-            <span className="grow" />
             <BusyButton className="btn sm" pending={pending} name="discard" busyLabel="Discarding…" icon={<X className="icon" />} title="Runs nothing"
               onClick={() => act("discard", () => discardPendingAction(call))}>Discard</BusyButton>
             <BusyButton className="btn sm primary" pending={pending} name="approve" busyLabel="Approving…" icon={<Check className="icon" />} title="Runs exactly this call, once"
@@ -138,16 +134,20 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
           </>
         );
       } else {
-        body = w.text ? <div className="wf-text"><MarkdownView md={w.text} /></div> : null;
+        body = (
+          <>
+            {w.text && <div className="wf-text"><MarkdownView md={w.text} /></div>}
+            <p className="wf-quiet">or type your own answer below</p>
+          </>
+        );
         buttons = (
           <>
             {(w.answers ?? []).map((a) => (
               <BusyButton key={a} className="btn sm" pending={pending} name="answer" busyLabel="Sending…" title="Sends this answer"
                 onClick={() => act("answer", () => onAnswer(w.id, a))}>{a}</BusyButton>
             ))}
-            <button type="button" className="btn sm ghost" title="Your next message answers this" onClick={() => go({ page: "chat", item: w.id })}>
+            <button type="button" className="btn sm primary" title="Your next message answers this" onClick={() => go({ page: "chat", item: w.id })}>
               <MessageSquare className="icon" />Answer</button>
-            <span className="wf-quiet">or type your own answer below</span>
           </>
         );
       }
@@ -163,7 +163,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
       );
       buttons = (
         <>
-          <span className="grow" />
           <BusyButton className="btn sm" pending={pending} name="deny" busyLabel="Denying…" icon={<Ban className="icon" />} disabled={!ask}
             title="It doesn't run: the agent goes on without it" onClick={() => answer("deny")}>Deny</BusyButton>
           <BusyButton className="btn sm" pending={pending} name="always" busyLabel="Allowing…" icon={<CheckCheck className="icon" />} disabled={!ask}
@@ -184,7 +183,6 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
       );
       buttons = (
         <>
-          <span className="grow" />
           {card && <OpenTerminal cardId={card} you={you} onError={setErr} />}
           {card && <BusyButton className="btn sm primary" pending={pending} name="continue" busyLabel="Continuing…" icon={<StepForward className="icon" />}
             title="You ran it: the run continues, and the agent checks that it worked" onClick={() => act("continue", () => continueAfterRunForMe(card).then(() => did("continued")))}>
@@ -194,21 +192,16 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
       break;
     case "hold":
       body = w.text ? <p className="wf-text">{w.text}</p> : null;
-      buttons = (
-        <>
-          <span className="grow" />
-          {openButton}
-          {card && <BusyButton className="btn sm primary" pending={pending} name="clear" busyLabel="Clearing…" title="Takes the hold off, so an agent can run it"
-            onClick={() => act("clear", () => updateTask(card, { hold: "" }).then(() => did("cleared")))}>Clear hold</BusyButton>}
-        </>
-      );
+      buttons = card ? (
+        <BusyButton className="btn sm primary" pending={pending} name="clear" busyLabel="Clearing…" title="Takes the hold off, so an agent can run it"
+          onClick={() => act("clear", () => updateTask(card, { hold: "" }).then(() => did("cleared")))}>Clear hold</BusyButton>
+      ) : null;
       break;
     case "review":
     case "deploy":
       body = (
         <>
           <p className="wf-line">{reviewLine(w)}</p>
-          {w.card && <p className="wf-card-title">{w.card.title}</p>}
           {w.pullRequest && <p className="wf-line wf-pull">{pullLine(w.pullRequest)}</p>}
           {w.text && <p className="wf-text">{w.text}</p>}
           {!!w.screenshots && <p className="wf-quiet">{shotCount(w.screenshots)}</p>}
@@ -225,27 +218,20 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
               onClick={() => act("back", () => sendBack(card, back.trim()).then(() => did("sent_back")))}>Send back</BusyButton>
           </div>
         </div>
-      ) : (
+      ) : w.kind === "review" && card ? (
         <>
-          <span className="grow" />
-          {openButton}
-          {w.kind === "review" && card && (
-            <>
-              <button type="button" className="btn sm" title="Back to In progress with your comment" disabled={!!pending.busy} onClick={() => { setErr(null); setBack(""); }}>
-                <Undo2 className="icon" />Send back</button>
-              <BusyButton className="btn sm primary" pending={pending} name="merge" busyLabel="Merging…" icon={<GitMerge className="icon" />}
-                title="Merges its pull request on GitHub; the card moves on" onClick={() => act("merge", () => mergeCard(card).then(() => did("merged")))}>Merge</BusyButton>
-            </>
-          )}
+          <button type="button" className="btn sm" title="Back to In progress with your comment" disabled={!!pending.busy} onClick={() => { setErr(null); setBack(""); }}>
+            <Undo2 className="icon" />Send back</button>
+          <BusyButton className="btn sm primary" pending={pending} name="merge" busyLabel="Merging…" icon={<GitMerge className="icon" />}
+            title={`Merges its pull request on ${w.pullRequest?.provider === "bitbucket" ? "Bitbucket" : "GitHub"}; the card moves on`} onClick={() => act("merge", () => mergeCard(card).then(() => did("merged")))}>Merge</BusyButton>
         </>
-      );
+      ) : null;
       break;
   }
 
-  // the card line: "SITE-44 · Tidy the footer links"; a card to review says it in its own lines
-  const cardLine = w.card && w.kind !== "review" && w.kind !== "deploy" ? (
-    <button type="button" className="link wf-card" title="Open the card beside the chat" onClick={openCard}>{w.card.id} · {w.card.title}</button>
-  ) : null;
+  // Send back's comment takes the place of the actions, under the links
+  const backForm = back !== null && !!card;
+  const links = w.links ?? [];
   return (
     <section className={`waiting-block${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title} aria-current={current || undefined}>
       <div className="wf-head">
@@ -259,9 +245,14 @@ function Block({ w, at, current, you, onAnswer, onHide }: {
             icon={<X className="icon sm" />} onClick={() => act("dismiss", () => dismissItem(w.id))} />
         )}
       </div>
-      {cardLine}
       {body}
-      {buttons && (back !== null && card ? buttons : <div className="wf-buttons">{buttons}</div>)}
+      {(links.length > 0 || (buttons && !backForm)) && (
+        <div className="wf-foot">
+          <WaitingLinks links={links} />
+          {buttons && !backForm && <div className="wf-buttons">{buttons}</div>}
+        </div>
+      )}
+      {backForm && buttons}
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );

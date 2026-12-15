@@ -127,6 +127,16 @@ export function pullLine(p: NonNullable<Waiting["pullRequest"]>): string {
   return `#${p.number} · +${p.added} −${p.removed} · ${p.files === 1 ? "1 file" : `${p.files} files`}`;
 }
 
+/** HT-70: a card's chip under a block: "HT-55 · The Chief chat shows no reply" (its title is cut short by the layout),
+ *  or its identifier alone when the title isn't known. */
+export const cardChip = (c: { id: string; title: string }): string => (c.title.trim() ? `${c.id} · ${c.title.trim()}` : c.id);
+
+/** HT-70: a pull request's link under a block: "Pull request #316". */
+export const pullLink = (n: number): string => `Pull request #${n}`;
+
+/** HT-70: where a pull request opens, for its link's tooltip: "Open pull request #316 on GitHub". */
+export const pullLinkTitle = (n: number, provider: string): string => `Open pull request #${n} on ${provider === "bitbucket" ? "Bitbucket" : "GitHub"}`;
+
 /** The quiet line under the commands of Run this for me. */
 export const runForMeNote = (commands: readonly string[]): string =>
   commands.some((c) => /(^|[\s;&|(])sudo\s/.test(c)) ? "Agents can't run sudo. Hersir never runs it for you." : "Hersir never runs it for you.";

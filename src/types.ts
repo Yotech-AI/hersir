@@ -984,12 +984,24 @@ export type Waiting = {
   id: string;
   kind: WaitingKind;
   project?: { id: string; name: string };
-  card?: { id: string; title: string };
+  card?: CardRef;
   title: string;          // "website asks", "shop-api asks you to run a command"
   text?: string;          // the question, or why the card is on hold
   answers?: string[];     // ready answers, at most three
   commands?: string[];    // run_for_me
-  pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };
+  pullRequest?: PullRequest;
   screenshots?: number;
   since: number;
+  /** HT-70: every card it is about (a held, run-for-me, review, deploy or permission card; the cards a question or an
+   *  approval names), each with its open pull request, or null. Empty when it is about no card. */
+  links: { card: CardRef; pullRequest: PullRequest | null }[];
 };
+/** HT-70: a card under Waiting for you: its identifier ("SITE-44") and title. */
+export type CardRef = { id: string; title: string };
+/** A card's pull request under Waiting for you. HT-70: `url` opens it; `provider` says where it is. On a link, lines and
+ *  files GitHub or Bitbucket didn't say are 0. */
+export type PullRequest = {
+  number: number; title: string; added: number; removed: number; files: number; qa?: string; url: string; provider: "github" | "bitbucket";
+};
+/** HT-70: one link under a block: the card and its open pull request. */
+export type WaitingLink = Waiting["links"][number];
