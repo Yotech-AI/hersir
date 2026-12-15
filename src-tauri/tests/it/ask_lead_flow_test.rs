@@ -344,9 +344,9 @@ async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_cards_and_no_
     let none = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
                                              answers: None, project: None };
     let names: Vec<String> = none.list().into_iter().map(|d| d.name).collect();
-    // HT-89: a token for no chat isn't the Chief's turn: no memory tools either
-    assert_eq!(names, all.iter().filter(|n| *n != gizai_lib::tools::HAND_TO_COORDINATOR && !gizai_lib::tools::MEMORY_TOOLS.contains(&n.as_str()))
-        .cloned().collect::<Vec<_>>());
+    // HT-89: a token for no chat isn't the Chief's turn: no memory tools either. HT-113: nor set_team_rules
+    assert_eq!(names, all.iter().filter(|n| *n != gizai_lib::tools::HAND_TO_COORDINATOR && *n != "set_team_rules"
+        && !gizai_lib::tools::MEMORY_TOOLS.contains(&n.as_str())).cloned().collect::<Vec<_>>());
     // the Chief's chat turn keeps them
     for name in gizai_lib::tools::MEMORY_TOOLS {
         assert!(chiefs.iter().any(|n| n == name), "{name} in the Chief's turn");

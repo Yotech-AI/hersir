@@ -20,14 +20,15 @@ const section = (md, title, level = 2) => {
 };
 
 const settings = read("docs/settings.md");
-const TABS = ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"];
+// HT-113: Team, with the team rules, after Runs
+const TABS = ["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "Team", "GitHub and Bitbucket", "Hersir Cloud"];
 const CLIS = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
 /** The table under ## The tabs: each row's tab and what it holds. */
 const rows = () => (section(settings, "The tabs") ?? "").split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Tab |"))
   .map((l) => l.split(" | ").map((c) => c.replace(/^\| ?| ?\|$/g, "")));
 
 describe("docs/settings.md → The tabs (HT-32)", () => {
-  it("lists the eight tabs in the window's order, and no Agents and runs", () => {
+  it("lists the nine tabs in the window's order, and no Agents and runs", () => {
     expect(rows().map(([tab]) => tab)).toEqual(TABS);
     // the window's own labels, word for word (lib/settingsWindow.ts)
     const items = /export const SETTINGS_ITEMS[^=]*=\s*\[([\s\S]*?)\n\];/.exec(read("src/lib/settingsWindow.ts"))?.[1] ?? "";

@@ -409,6 +409,17 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     }
     // HT-44: every project that isn't archived has its own Coordinator (once on upgrade: a second start makes none).
     coordinator::at_start(&db, &seed.you_id);
+    // HT-113, once: a team with no team rules gets the section "## Team rules…" of its Coordinators' instructions, else the
+    // notes in Standards/, else nothing. No agent's instructions change. When it fails, nothing changes: the next start tries again.
+    match gizai_core::team_rules::first_text(&db, &seed.you_id) {
+        Ok(Some(filled)) => {
+            for f in filled {
+                eprintln!("hersir: gave the team {} its first team rules ({} characters, from {})", f.team, f.chars, f.from);
+            }
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("hersir: putting in the first team rules failed: {e}"),
+    }
     timed.part("the seed");
     // GA-211: first, whatever a previous Gizai (one that crashed, or was killed) left running in this data folder's slice
     // for agent runs ends: its runs' CLIs and what they started, a browser started detached too. Linux with the slice; a
@@ -1003,7 +1014,7 @@ pub fn run(background: bool) {
             commands::move_tasks, commands::archive_tasks, commands::restore_tasks,
             commands::list_teams, commands::get_team, commands::check_repo,
             commands::list_docs, commands::get_doc, commands::create_doc, commands::save_doc, commands::rename_doc,
-            commands::doc_versions, commands::doc_version_body, commands::agent_notes, commands::memory_enabled, commands::set_memory_enabled,
+            commands::doc_versions, commands::doc_version_body, commands::agent_notes, commands::memory_enabled, commands::set_memory_enabled, commands::team_rules, commands::set_team_rules,
             commands::memory_notes, commands::memory_create, commands::memory_move, commands::memory_search, commands::memory_recent, commands::memory_size,
             commands::ask_lead_enabled, commands::set_ask_lead_enabled,
             commands::add_files, commands::list_files, commands::remove_file, commands::open_file,

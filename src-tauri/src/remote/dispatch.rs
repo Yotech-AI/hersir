@@ -319,6 +319,8 @@ remote_commands! {
     write set_memory_enabled = commands::set_memory_enabled [app st] (on: bool);
     read ask_lead_enabled = commands::ask_lead_enabled [st] ();
     write set_ask_lead_enabled = commands::set_ask_lead_enabled [app st] (on: bool);
+    // HT-113: Settings → Team's team rules, to read (changing them is the host's: every Coordinator gets them)
+    read team_rules = commands::team_rules [st] ();
     read docs_index = devdocs::docs_index [st] (project_id: String);
     read docs_source = devdocs::docs_source [st] (project_id: String, path: String);
     read docs_commit = devdocs::docs_commit [st] (project_id: String, hash: String);
@@ -439,6 +441,8 @@ pub const HOST_ONLY: &[&str] = &[
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
     "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
+    // HT-113: the team rules every Coordinator gets (as an agent's instructions)
+    "set_team_rules",
     // HT-22: Settings → Defaults, and a project's own line there
     "set_runs_on_defaults", "set_project_runs_on",
     // HT-65: the pill under the chat's text box (as Settings → Defaults)

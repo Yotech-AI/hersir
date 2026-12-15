@@ -18,6 +18,7 @@ import { EditorFoldersSetting } from "../components/EditorFoldersSetting";
 import { GithubSettings } from "../components/GithubSettings";
 import { LogsSetting } from "../components/LogsSetting";
 import { MemorySetting } from "../components/MemorySetting";
+import { TeamRulesSettings } from "../components/TeamRulesSettings";
 import { OldWorktrees } from "../components/OldWorktrees";
 import { QuitSettings } from "../components/QuitSettings";
 import { focusLimit, ScreenshotSettings } from "../components/ScreenshotSettings";
@@ -37,8 +38,8 @@ import { ComputersSettings } from "../components/ComputersSettings";
 /** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
  *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
  *  window's own, and Notifications are that computer's and may be changed from here. HT-32: Coding CLIs, Defaults and Runs
- *  are what Agents and runs was. */
-const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "clis", "defaults", "runs", "github", "cloud"];
+ *  are what Agents and runs was. HT-113: Team's rules go to every Coordinator, so they are changed on that computer too. */
+const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "clis", "defaults", "runs", "team", "github", "cloud"];
 
 /** The Runs fields whose refused value shows under its row too (GA-393). */
 type RunsLimit = "memory" | "perRun" | "cpu";
@@ -206,6 +207,8 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
           </FormSection>
           <ScreenshotSettings s={s} setS={setS} problem={shotsErr} />
         </>)}</div>
+        {/* HT-113: the team rules, saved with their own button */}
+        <div {...panel("team")}>{fields("team", <TeamRulesSettings say={say} />)}</div>
         <div {...panel("github")}>{fields("github", <>
           <GithubSettings s={s} setS={setS} save={save} say={say} savedAt={savedAt} />
           <BitbucketSettings say={say} />
