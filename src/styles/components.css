@@ -789,7 +789,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* HT-70: under the text one row: the links on the left (each card as a chip, its open pull request as a link), the actions
    on the right, the main one last. When the row is too narrow the actions wrap under the links, still on the right. */
 .wf-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.wf-foot > .wf-links { flex: 1 1 auto; }
+.wf-foot > .wf-links { flex: 1 1 240px; }
 .wf-foot > .wf-buttons { margin-left: auto; justify-content: flex-end; }
 .wf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .wf-links li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
