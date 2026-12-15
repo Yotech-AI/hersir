@@ -478,7 +478,7 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     // HT-46: the Chief's own tools are kept in its chat, a project's work in KADE's Coordinator's answer
     let coordinator = t.coordinator_marked(&format!("Look up the release notes in Otus and attach {} to KADE-1", f.display()));
     let th = |name: &str| if tools::chief_may(name) { thread.clone() } else { coordinator.clone() };
-    let calls: [(&str, Value); 16] = [
+    let calls: [(&str, Value); 19] = [
         ("start_agent_run", json!({"task": "KADE-1", "agent": "Backend Agent"})),
         ("continue_agent_run", json!({"task": "KADE-1", "note": "Use JSON."})),
         ("create_agent", json!({"name": "Otus Agent", "role": "backend", "model": "opus"})),
@@ -498,6 +498,10 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
         ("comment_on_task", json!({"task": "KADE-1", "body_md": "Otus says: Fridays."})),
         // a decision record on the project's Docs page
         ("record_decision", json!({"project": "KADE", "title": "Release on Fridays", "decision": "Releases go out on Fridays.", "task": "KADE-1"})),
+        // HT-111: a batch's tools
+        ("create_batch", json!({"project": "KADE", "name": "Website", "cards": ["KADE-1"]})),
+        ("add_to_batch", json!({"batch": "Website", "task": "KADE-1"})),
+        ("remove_from_batch", json!({"task": "KADE-1"})),
     ];
     assert_eq!(calls.iter().map(|(n, _)| *n).collect::<Vec<_>>(), tools::NOT_AFTER_OUTSIDE, "every tool in the list");
     let mut ids = vec![];
@@ -511,6 +515,11 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     // each preview: a plain line (not the fallback) and what it is about
     let v: Vec<Value> = ids.iter().zip(&calls).map(|(id, (name, _))| t.view(&th(name), id)).collect();
     let lines: Vec<&str> = v.iter().map(|x| x["preview"]["line"].as_str().unwrap()).collect();
+    // HT-111: the batch's tools have a plain line of their own too, not the fallback "Call <tool>"
+    for (line, (name, _)) in lines[16..].iter().zip(&calls[16..]) {
+        assert!(!line.starts_with("Call "), "{name}: a readable preview, not the fallback: {line}");
+    }
+    let lines = &lines[..16];
     assert_eq!(lines, [
         "Start Backend Agent on KADE-1", "Continue the run on KADE-1", "Add the agent Otus Agent (backend)", "Change Backend Agent's settings",
         "Pause Backend Agent", "Add the column Otus after Review", "Change the column Testing", "Attach brief.txt to KADE-1 Export",
@@ -558,11 +567,11 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     assert!(!team::all_agents(&t.st.db).unwrap().iter().any(|(_, m)| m.name == "Otus Agent"));
 
     // you discard the run starts, the merge, the archive and the comment, and approve the rest at once
-    for i in [0, 1, 12, 13, 14] {
+    for i in [0, 1, 12, 13, 14, 16, 17, 18] {
         pending::discard(&t.st, &ids[i]).unwrap();
     }
     let usual_checkout = t.call(Some(&t.thread("Update KADE")), "update_checkout", json!({"project": "KADE"})).await.unwrap_err();
-    let rest: Vec<String> = ids[2..12].iter().chain(&ids[15..]).cloned().collect();
+    let rest: Vec<String> = ids[2..12].iter().chain(&ids[15..16]).cloned().collect();
     // Approve all under each answer: the Chief's, then KADE's Coordinator's (attach_file and record_decision)
     let (chiefs, coordinators): (Vec<String>, Vec<String>) = rest.iter().cloned().partition(|id| of(true).contains(id));
     let mut done = pending::approve_all(&t.st, &chiefs).await.unwrap();
@@ -575,7 +584,7 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
                "{done:?}");
     // what each did, said in the chat
     let said: Vec<String> = done.iter().map(|a| a.result_md.clone().unwrap()).collect();
-    for (s, (x, _)) in said.iter().zip(v[2..12].iter().chain(&v[15..]).zip(calls[2..12].iter().chain(&calls[15..]))) {
+    for (s, (x, _)) in said.iter().zip(v[2..12].iter().chain(&v[15..16]).zip(calls[2..12].iter().chain(&calls[15..16]))) {
         assert!(s.starts_with(&format!("Approved: {}. ", lower_first(x["preview"]["line"].as_str().unwrap()))), "{s}");
     }
     assert_eq!(said[0], "Approved: add the agent Otus Agent (backend). Otus Agent is on the team.");
@@ -592,7 +601,9 @@ async fn every_tool_in_the_list_waits_with_a_readable_preview_and_approve_all_ru
     let notes: Vec<String> = t.notes(&coordinator).into_iter().map(|n| n.0).collect();
     assert_eq!(notes[..5], ["Discarded: start Backend Agent on KADE-1.", "Discarded: continue the run on KADE-1.", "Discarded: merge KADE-1's pull request.",
                             "Discarded: archive 0 cards in Done.", "Discarded: comment on KADE-1."]);
-    assert_eq!(notes[5..], [said[5].clone(), said[10].clone()], "{notes:?}");
+    // HT-111: the batch's three calls, discarded too
+    assert!(notes[5..8].iter().all(|n| n.starts_with("Discarded: ")), "{notes:?}");
+    assert_eq!(notes[8..], [said[5].clone(), said[10].clone()], "{notes:?}");
     // HT-45: there your last decision sends the Coordinator Hersir's message to go on, instead of the Chief's note
     let coordinator_said = || chat::messages(&t.st.db, &coordinator).unwrap().iter().any(|m| m.body_md.as_deref() == Some(pending::GO_ON));
     until("the Coordinator hears it may go on", coordinator_said).await;
