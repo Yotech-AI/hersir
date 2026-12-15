@@ -3,14 +3,14 @@
 // while it answers (Stop beside Send), HT-65's pill left of Send and only the @ hint under the box, HT-85's draft. What
 // only one chat has comes in by props: the Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text
 // (`takesAsked`), the words (`words`). What only a chat thread has (Stop, the queue's place) is behind props too, so a
-// box with no thread on screen (HT-78: the board's) can use it: without `onStop` there is no Stop.
+// box with no thread on screen (HT-78: the board's, under the board and the list) can use it: without `onStop` there is no
+// Stop. The board's box loads this module with import(): it holds the Markdown editor, which stays out of the start.
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
-import { addPaths, isUpload, keepUploads } from "../../lib/files";
+import { addPaths, isUpload } from "../../lib/files";
 import { clearDraft, onDraftCleared, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
 import { clearTyped, peekTyped } from "../../lib/askChief";
-import { useWorkspace } from "../../lib/hosts";
 import type { Pending } from "../../lib/usePending";
 import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
 import { PendingFileList, pickFiles } from "../FileDrop";
@@ -54,24 +54,9 @@ function startText(asked: string | null, kept: string): { text: string; at: numb
   return { text, at: end < 0 ? text.length : end };
 }
 
-/** Checks files to add to a message: a folder or a file over 1 GB is refused with why (`onNote`, "Not added: …"); the
- *  others of the same pick or drop are added: their paths (on another computer's workspace, their paths there once
- *  uploaded, GA-374; only those `remote:` paths, GA-381: a host that answers any other path adds nothing for it). */
-export function useFileCheck(onNote: (note: string | null) => void): (paths: string[]) => Promise<string[]> {
-  const ws = useWorkspace();
-  return async (paths: string[]) => {
-    if (paths.length === 0) return [];
-    try {
-      const answer = await checkFiles(paths);
-      const r = ws.remote ? keepUploads(paths.length, answer) : answer;
-      onNote(r.failed.length ? `Not added: ${r.failed.join("; ")}` : null);
-      return r.ok;
-    } catch (e) {
-      onNote(String(e));
-      return [];
-    }
-  };
-}
+// The check of files to add (a folder or a file over 1 GB refused with why; uploads on another computer's workspace) is in
+// lib/fileCheck.ts, so the board's box (HT-78) has it before this module, with the editor, has loaded.
+export { useFileCheck } from "../../lib/fileCheck";
 
 /** The box: files added at the top, the text, and under it a row with + on the left, `coordinators` (HT-59: the
  *  Coordinators' pill, beside the Chief's) and `picker` (HT-65: the pill with the model and effort), then Send (Stop, and
@@ -219,7 +204,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
   // right (Stop beside Send while it answers). HT-65: the pill with the model and effort left of Send, as T3 Code has it;
-  // under the box only the @ hint. The board's box keeps HT-40's one row: this box has a class of its own (.composer-tall).
+  // under the box only the @ hint. HT-78: the board's box is this one too.
   return (
     <>
       <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
