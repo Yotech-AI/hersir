@@ -868,10 +868,6 @@ a.member:hover { border-color: var(--line-2); }
 .limit-reached .limit-used { color: var(--danger); font-weight: 600; }
 .limit-reached .limit-used .track i { background: var(--danger); }
 .limits-note { margin: 8px 16px 0; font-size: var(--fs-sm); }
-.limits-agents { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 16px 0; font-size: var(--fs-sm); }
-.limits-agent { display: inline-flex; align-items: center; gap: 5px; color: var(--text); text-decoration: none; }
-.limits-agent:hover { text-decoration: underline; }
-.limits-agent .icon { width: 14px; height: 14px; color: var(--text-3); }
 
 /* ---- Memory (GA-68): the file explorer, the note and its panel. No teal or gold: those are for agents at work and
    "needs you". ---- */
