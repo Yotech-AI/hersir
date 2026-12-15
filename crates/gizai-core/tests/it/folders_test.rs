@@ -1,5 +1,5 @@
-// GA-45: an agent's folders (agent form → Permissions → Folders): what is refused and why, what is saved, what a run
-// gets, and when the Team Lead's update_checkout may update one.
+// GA-45: an agent's folders (agent form → Permissions → Folders): what is refused and why, what is saved and what a run
+// gets. HT-92: whether the Team Lead's update_checkout may update one went with HT-49 (gizai_core::folders::may_update).
 // Linux and macOS only: Unix paths and a symlink. Windows: folders_windows_test.rs.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -197,19 +197,6 @@ fn a_link_that_leads_to_a_refused_folder_is_skipped_at_run_time() {
     let (kept, notes) = folders::for_run(&list, &p);
     assert!(kept.is_empty());
     assert!(notes[0].starts_with(&format!("Skipped the folder {}: it leads to ~/.ssh", link.display())), "{notes:?}");
-}
-
-#[test]
-fn update_checkout_may_update_a_listed_folder_only_when_it_is_read_and_change() {
-    let p = places();
-    let list = [f("/srv/repos", "read"), f("/srv/repos/kade", "change"), f("/srv/shop", "read")];
-    assert_eq!(folders::may_update(&list, Path::new("/srv/repos/kade"), &p), Ok(()));
-    assert_eq!(folders::may_update(&list, Path::new("/srv/repos/kade/sub"), &p), Ok(()), "the closest folder that holds it counts");
-    let e = folders::may_update(&list, Path::new("/srv/shop"), &p).unwrap_err();
-    assert!(e.contains("/srv/shop is set to read") && e.contains("nothing changed"), "{e}");
-    assert!(folders::may_update(&list, Path::new("/srv/repos/other"), &p).is_err(), "inside a read folder");
-    assert_eq!(folders::may_update(&list, Path::new("/srv/elsewhere"), &p), Ok(()), "a folder outside the list: GA-44's own rules");
-    assert_eq!(folders::may_update(&[], Path::new("/srv/shop"), &p), Ok(()));
 }
 
 fn agent_input(name: &str, folders: Option<Vec<Folder>>) -> AgentInput {

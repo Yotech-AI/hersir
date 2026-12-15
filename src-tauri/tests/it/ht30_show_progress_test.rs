@@ -7,7 +7,8 @@
 //!   project says so.
 //! - Today's tokens ("3.4M tokens today") and the cards QA sent back today: runs on its cards only, today (UTC) only, a
 //!   deleted run left out, a card sent back twice counted once.
-//! - What waits for you: its cards on hold, its cards in Review for you, and what the Chief asks about its cards.
+//! - What waits for you: its cards on hold, its cards in Review (HT-83: every one unless another person reviews it), and
+//!   what the Chief asks about its cards.
 //! - Runs on its cards (a fake Claude Code that takes one step and waits): working with the agent, role, newest step
 //!   ("Edit: src/checkout/Shipping.tsx") and minutes, the CLI, model and effort; only QA running: testing; nine running:
 //!   eight listed, the longest running first, `running_count` 9, long titles and steps cut, and the whole result under the
@@ -124,10 +125,10 @@ async fn the_columns_add_up_to_the_projects_open_and_done_cards_furthest_along_f
     assert_eq!(v["project"], json!({"id": web, "key": "SHOP", "name": "shop-web", "color": null}));
     let at = v["at"].as_i64().expect("at: when it was taken");
     assert!(at >= before && at <= ids::now_ms(), "{at}");
-    // nothing runs or waits
+    // nothing runs; its one card in Review waits for you (HT-83: every card in Review does, unless another person reviews it)
     assert_eq!((v["state"].as_str(), &v["minutes"], &v["cli"], &v["model"], &v["effort"]), (Some("idle"), &Value::Null, &Value::Null, &Value::Null, &Value::Null));
     assert_eq!((v["running"].clone(), v["running_count"].as_i64()), (json!([]), Some(0)));
-    assert_eq!((v["tokens_today"].as_i64(), v["sent_back_today"].as_i64(), v["waiting"].as_i64()), (Some(0), Some(0), Some(0)));
+    assert_eq!((v["tokens_today"].as_i64(), v["sent_back_today"].as_i64(), v["waiting"].as_i64()), (Some(0), Some(0), Some(1)));
 
     // a card in Deploy comes between Done and Review; it is open
     t.cards(&web, "deploy", 1);
@@ -186,19 +187,22 @@ async fn todays_tokens_and_the_cards_qa_sent_back_today_count_this_projects_card
 }
 
 #[tokio::test]
-async fn what_waits_for_you_is_its_cards_on_hold_in_review_for_you_and_what_the_chief_asks_about_them() {
+async fn what_waits_for_you_is_its_cards_on_hold_every_card_in_review_another_person_doesnt_review_and_what_the_chief_asks_about_them() {
     let t = setup();
     let web = t.project("shop-web", "SHOP");
     let other = t.project("shop-api", "API");
     let held = t.cards(&web, "in_progress", 1).remove(0);
     tasks::update(&t.st.db, &t.st.you_id, &held, TaskPatch { hold: Some("blocked".into()), hold_reason: Some("Which carrier?".into()), ..Default::default() }).unwrap();
-    // two cards in Review for you; one in Review for an agent doesn't wait for you
+    // HT-83: three cards in Review wait for you: two assigned to you and one to no one; one another person reviews doesn't
     let review = t.column("review");
     for title in ["Shipping", "Coupons"] {
         tasks::create(&t.st.db, &t.st.you_id, TaskInput { project_id: web.clone(), title: title.into(), state_id: Some(review.clone()),
             assignee_id: Some(t.st.you_id.clone()), ..Default::default() }).unwrap();
     }
     t.cards(&web, "review", 1);
+    let anna = gizai_core::users::create(&t.st.db, &t.st.you_id, "Anna", None).unwrap();
+    tasks::create(&t.st.db, &t.st.you_id, TaskInput { project_id: web.clone(), title: "Anna reviews this".into(), state_id: Some(review.clone()),
+        assignee_id: Some(anna), ..Default::default() }).unwrap();
     // the Chief asks about one of its cards
     let asked = t.cards(&web, "ready", 1).remove(0);
     crate::main_chat::asks(&t.st, &t.lead, "Which payment provider?", "question", std::slice::from_ref(&asked), "Mollie or Stripe? I recommend Mollie.");
@@ -207,7 +211,7 @@ async fn what_waits_for_you_is_its_cards_on_hold_in_review_for_you_and_what_the_
     tasks::update(&t.st.db, &t.st.you_id, &theirs, TaskPatch { hold: Some("blocked".into()), hold_reason: Some("Which API?".into()), ..Default::default() }).unwrap();
     crate::main_chat::asks(&t.st, &t.lead, "REST or GraphQL?", "question", std::slice::from_ref(&theirs), "REST or GraphQL?");
 
-    assert_eq!(t.progress("SHOP").await["waiting"].as_i64(), Some(4), "1 on hold, 2 to review, 1 question");
+    assert_eq!(t.progress("SHOP").await["waiting"].as_i64(), Some(5), "1 on hold, 3 in Review, 1 question");
     assert_eq!(t.progress("API").await["waiting"].as_i64(), Some(2));
 }
 
