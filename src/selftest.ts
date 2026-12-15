@@ -790,26 +790,30 @@ const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box
 /** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
  * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
  * height (112 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
- * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge, a round Send (36) 9 px in from its right
- * edge, both 9 px up from its bottom, and right before Send the pill with the Chief's line (the CLI's letter, the model and
- * effort, a caret) and its title. Under the box, 6 px below it, a quiet 28 px row with only the @ hint: no Enter or Shift
- * Enter tips and no Runs on. A press on the hint, the box's edge or the room between + and the pill puts the cursor in the
- * text. The empty box has the same height when the chat first showed and a second later (`opened`, measured by chatProbe),
- * now, and back from the board, at once and a second later. */
+ * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its
+ * right edge, both 9 px up from its bottom, and nothing else. Under the box, 6 px below it, a quiet 28 px row: the @ hint
+ * on the left, whole, with no Enter or Shift Enter tips and no Runs on, and (HT-97) the pills on the right (pillsUnderBox):
+ * the Coordinators', then the Chief's with its line (the CLI's letter, the model and effort, a caret) and its title. A
+ * press on the hint, the box's edge or the room between + and Send puts the cursor in the text. The empty box has the same
+ * height when the chat first showed and a second later (`opened`, measured by chatProbe), now, and back from the board, at
+ * once and a second later. */
 async function composerLayoutProbe(opened: { first: number; later: number }) {
   const pillEl = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
   const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
-  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill in its row" };
+  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill under its box" };
   const rowEl = boxEl.querySelector(".composer-actions");
+  const pills = pillsUnderBox(boxEl, footEl);
   const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
     && boxEl.classList.contains("composer-tall")
     && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
-    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && !!rowEl?.contains(pillEl)
-    // HT-59: the Chief's pill, and the Coordinators' beside it before it
+    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && footEl.contains(pillEl)
+    // HT-59: the Chief's pill, and the Coordinators' beside it before it; HT-97: both under the box, none in its row
     && document.querySelectorAll('.runs-on-pill[data-who="chief"]').length === 1 && document.querySelectorAll(".runs-on-pill").length === 2
-    && !!rowEl?.querySelector('.runs-on-pill[data-who="Coordinators"]')
-    && !footEl.querySelector("select, button") && !document.querySelector('select[aria-label="Runs on"]');
+    && pills.pills.join() === "Coordinators,chief" && !rowEl?.querySelector(".runs-on-pill")
+    // in the row under the box, only the pills are buttons
+    && [...footEl.querySelectorAll("button")].every((b) => b.classList.contains("runs-on-pill-btn"))
+    && !footEl.querySelector("select") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
   const row = rectOf(rowEl)!;
@@ -830,22 +834,27 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   // + and Send in one row at the box's foot, + at the left and Send at the right
   const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
     && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
-  // HT-65: the pill right before Send, on Send's middle, far from +
-  const pillBeforeSend = pillR.right <= send.left + 0.5 && send.left - pillR.right <= 12 && Math.abs(mid(pillR) - mid(send)) <= 1 && pillR.left > plus.right + 100;
+  // HT-65, HT-97: the pill under the box, last on the right of the row under it, 10 px in from its right edge, on its middle
+  const pillUnder = pills.ok && pillR.top >= boxR.bottom && Math.abs(foot.right - pillR.right - 10) <= 1 && Math.abs(mid(pillR) - mid(foot)) <= 1;
+  // and in the box's row nothing between + and Send
+  const nothingBetween = !!rowEl && [...rowEl.querySelectorAll("button")].every((b) => b === sendEl || b.classList.contains("composer-plus"));
   const pillWords = { letter: textOf(pillEl.querySelector(".sb-cli")), line: textOf(pillEl.querySelector(".runs-on-pill-text")), title: pillEl.title };
   const pillSays = pillWords.letter === "C" && pillWords.line.length > 0 && !!pillEl.querySelector(".lucide-chevron-down")
     && pillWords.title === "What the Chief answers on. A change applies from the next message";
   const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5;
   const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
-  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5
+  // the hint whole, not cut, in this 760 wide box beside the two pills
+  const tipEl = footEl.querySelector<HTMLElement>(".composer-hint > span");
+  const whole = !!tipEl && tipEl.scrollWidth <= tipEl.clientWidth + 1 && tipEl.getBoundingClientRect().width > 0;
+  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5 && whole
     && !/Enter|Shift/.test(textOf(footEl));
   // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const cs = getComputedStyle(content);
   const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
   const twoLines = lines > 1.8 && lines < 2.2;
-  // A press on the @ hint, on the box's own edge, then on the room between + and the pill, focuses the text and keeps the
-  // press from doing anything else.
+  // A press on the @ hint, on the box's own edge, then on the room between + and Send, focuses the text and keeps the press
+  // from doing anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -865,16 +874,43 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   back.later = tallBoxHeight();
   const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
   const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
-  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && under && onlyAt && pillBeforeSend && pillSays && twoLines && tipFocuses
-    && edgeFocuses && rowFocuses && sameHeight;
-  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, row_under_box: under, only_at_hint: onlyAt,
-    hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_before_send: pillBeforeSend, pill_says: pillSays, pill: pillWords,
+  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && nothingBetween && under && onlyAt && pillUnder && pillSays
+    && twoLines && tipFocuses && edgeFocuses && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, nothing_between: nothingBetween, row_under_box: under,
+    only_at_hint: onlyAt, hint_whole: whole, hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_under: pillUnder, pills, pill_says: pillSays,
+    pill: pillWords,
     tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
     px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
       first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
       plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
       foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width),
-      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(send.left - pillR.right)] } };
+      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(pillR.height), round(foot.right - pillR.right)] } };
+}
+
+/** HT-97: the pills of a text box (`box` its .composer-box, `foot` the row under it) are under it, none in the box's own row
+ * (+, Stop and Send only): in .composer-pills, on the right of that row, 10 px in from its right edge, with the @ hint
+ * on their left, 10 px in from its left edge. Each pill is 24 px high, within the 28 px row, with 12 px words in the
+ * hint's colour (quiet, while the pointer isn't on it and it isn't open). `pills` lists each pill's data-who in order. */
+function pillsUnderBox(box: Element | null, foot: Element | null) {
+  const group = foot?.querySelector(".composer-pills") ?? null;
+  const pills = [...(group?.querySelectorAll<HTMLElement>(".runs-on-pill") ?? [])];
+  const hint = foot?.querySelector(".composer-hint") ?? null;
+  const footR = rectOf(foot), groupR = rectOf(group), hintR = rectOf(hint);
+  const hintColor = hint ? getComputedStyle(hint).color : null;
+  const sizes = pills.map((p) => {
+    const btn = p.querySelector<HTMLElement>(".runs-on-pill-btn");
+    const r = rectOf(btn);
+    const cs = btn ? getComputedStyle(btn) : null;
+    const within = !!r && !!footR && r.top >= footR.top - 0.5 && r.bottom <= footR.bottom + 0.5;
+    return { height: round(r?.height), font: cs?.fontSize ?? null, quiet: !!cs && cs.color === hintColor, within };
+  });
+  const small = sizes.length > 0 && sizes.every((s) => s.height === 24 && s.font === "12px" && s.quiet && s.within);
+  const noneInBox = !!box && !box.querySelector(".runs-on-pill, .composer-pills");
+  const right = !!footR && !!groupR && Math.abs(footR.right - groupR.right - 10) <= 1;
+  const hintLeft = !!footR && !!groupR && !!hintR && Math.abs(hintR.left - footR.left - 10) <= 1 && hintR.right <= groupR.left + 0.5;
+  const ok = noneInBox && small && right && hintLeft;
+  return { ok, pills: pills.map((p) => p.dataset.who ?? ""), none_in_box: noneInBox, small, right, hint_left: hintLeft, sizes,
+    px: { foot: [round(footR?.left), round(footR?.right)], group: [round(groupR?.left), round(groupR?.right)], hint: [round(hintR?.left), round(hintR?.right)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -1040,31 +1076,34 @@ async function chatPickerAndFilesProbe() {
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
-/** HT-65: the pill with the Chief's line in the text box's row, left of Send, and its popover. */
+/** HT-65: the pill with the Chief's line, under the text box on the right (HT-97), and its popover. */
 // HT-59: the Coordinators' pill comes first in that row (the demo data's projects have Coordinators): this is the Chief's
-const pill = () => document.querySelector('.composer-box .composer-actions .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
+const pill = () => document.querySelector('.composer-foot .composer-pills .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
 const pillPop = () => document.querySelector('.runs-on-pill[data-who="chief"] .runs-on-pop') as HTMLElement | null;
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
-/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill left of Send opens a popover upward over the chat:
- * one button per coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
+/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill under the text box opens a popover upward over the
+ * chat, from the row under the box: its right edge on the row's, and no wider than the row (HT-97). In it one button per
+ * coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
  * "Search models…" (it has the focus) and the models in the middle (one ticked; the first four, then Show more; typing
  * filters them), and Reasoning on the right with the model's name and the efforts, one ticked. ↓ in the search reaches the
  * first model and the next, ↑ goes back to the search; Esc closes it and gives the pill the focus, and so does a click
  * outside. On Claude Code 2's rail nothing is ticked, and Medium saves at once: the Chief's line in Settings → Defaults is
  * Claude Code 2 with Medium, the main chat has no Runs on of its own, the popover closes and the pill says Medium. Then,
- * while a slow answer is written, the row under the box keeps only the @ hint, Stop shows before Send, and the text box
+ * while a slow answer is written, the row under the box keeps the @ hint (and the pills), Stop shows before Send, and the text box
  * says the Chief reads a message at its next step (HT-63); Enter sends a message into that answer: it shows in the chat at
  * once, not queued, and as this fake doesn't read it, it is answered next by itself, once; that answer runs on Claude Code 2
  * ("Now on Claude Code 2."). */
 async function pillAndQueueProbe() {
   // The first answer's text shows before its turn has ended: wait for the turn to end.
   const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
-  if (!btn) return { ok: false, error: "no pill in the text box's row" };
+  if (!btn) return { ok: false, error: "no pill under the text box" };
   btn.click();
   const popEl = await waitFor(pillPop, 3000);
   if (!popEl) return { ok: false, error: "a click on the pill opened no popover" };
-  const upward = rectOf(popEl)!.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true";
+  const popR = rectOf(popEl)!, rowR = rectOf(btn.closest(".composer-foot"))!;
+  const upward = popR.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true"
+    && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5 && popR.right <= window.innerWidth;
   const railButtons = () => [...(pillPop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
   const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled }));
   const codexOff = rail.some((r) => r.title === "Codex: the chat runs on Claude Code only" && r.letter === "X" && r.disabled);
@@ -1148,7 +1187,7 @@ async function pillAndQueueProbe() {
     const line = textOf(document.querySelector(".chat-working"));
     return line && !line.startsWith("Starting") ? true : null;
   }, 4000));
-  // HT-65: while it answers, the row under the box keeps only the @ hint; Stop shows before Send (once typed). HT-63: the text
+  // HT-65: while it answers, the row under the box keeps the @ hint; Stop shows before Send (once typed). HT-63: the text
   // box says the Chief reads a message at its next step
   const hintWhile = textsOf(".composer-foot .composer-hint > span");
   const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
@@ -7649,7 +7688,7 @@ export async function coordinatorsProbe() {
 
   // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
   await waitFor(() => q(".chat-side-in .coord-chat .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
-  const sideBox = coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
+  const sideBox = await coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
   out.side_box = sideBox;
 
   // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
@@ -7663,17 +7702,20 @@ export async function coordinatorsProbe() {
 }
 
 /** HT-71: a Coordinator's conversation in `scope` (the side panel's tab, or a project's Coordinator tab) has the Chief chat's
- * text box: + (Add files or link an item) and Send in the box's bottom row, its pill (`data-who` its name) left of Send, the
- * @ hint under the box, the placeholder "Write to <name>" and no scroll bar in the box. Only its conversation scrolls: one
- * scroll bar, in `scope` and around it. */
-function coordinatorBoxProbe(scope: string, name: string) {
+ * text box: + (Add files or link an item) and Send in the box's bottom row, the placeholder "Write to <name>" and no scroll
+ * bar in the box, and under it the @ hint on the left and (HT-97) its pill (`data-who` its name) on the right, small
+ * (pillsUnderBox). A click on the pill opens its popover upward from that row, its right edge on the row's and no wider
+ * than the row, so the narrow side panel doesn't cut it off; Esc closes it. Only its conversation scrolls: one scroll bar,
+ * in `scope` and around it. */
+async function coordinatorBoxProbe(scope: string, name: string) {
   const root = q(scope);
   const composer = root?.querySelector(".coord-composer") ?? null;
   const box = composer?.querySelector(".composer-box.composer-tall") ?? null;
   const row = box?.querySelector(".composer-actions") ?? null;
+  const foot = composer?.querySelector(".composer-foot") ?? null;
   const plus = row?.querySelector<HTMLButtonElement>(".composer-plus") ?? null;
   const send = row?.querySelector<HTMLButtonElement>(".composer-send") ?? null;
-  const pill = row?.querySelector(`.runs-on-pill[data-who="${name}"]`) ?? null;
+  const pill = foot?.querySelector(`.composer-pills .runs-on-pill[data-who="${name}"]`) ?? null;
   const pillBtn = pill?.querySelector<HTMLButtonElement>(".runs-on-pill-btn") ?? null;
   const hints = [...(composer?.querySelectorAll(".composer-foot .composer-hint > span") ?? [])].map((h) => textOf(h));
   const placeholder = textOf(box?.querySelector(".cm-placeholder") ?? null);
@@ -7690,15 +7732,30 @@ function coordinatorBoxProbe(scope: string, name: string) {
   const scrollers = [...inside, ...around].map((e) => (typeof e.className === "string" ? e.className : e.tagName));
   const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
   const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box), hintR = r(composer?.querySelector(".composer-hint") ?? null);
-  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && pillR.right <= sendR.left + 0.5 && plusR.right < pillR.left
-    && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  const under = pillsUnderBox(box, foot);
+  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && under.ok && under.pills.join() === name && pillR.top >= boxR.bottom
+    && plusR.right < sendR.left && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  // its popover: upward from the row under the box, within the row (and so within the side panel), closed again with Esc
+  let popover: Record<string, unknown> = { opened: false };
+  if (pillBtn && foot) {
+    pillBtn.click();
+    const pop = await waitFor(() => pill?.querySelector<HTMLElement>(".runs-on-pop") ?? null, 3000);
+    const popR = r(pop), footR = r(foot), panel = r(root);
+    popover = { opened: !!pop, pop: popR && [round(popR.left), round(popR.right), round(popR.bottom)], foot: footR && [round(footR.left), round(footR.right), round(footR.top)],
+      upward: !!popR && !!footR && popR.bottom <= footR.top + 0.5,
+      in_row: !!popR && !!footR && Math.abs(popR.right - footR.right) <= 1 && popR.left >= footR.left - 0.5,
+      in_scope: !!popR && !!panel && popR.left >= panel.left - 0.5 && popR.right <= panel.right + 0.5 && popR.top >= panel.top - 0.5 };
+    pop?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    popover.closed = !!(await waitFor(() => (!pill?.querySelector(".runs-on-pop") ? true : null), 2000));
+  }
+  const popOk = popover.opened === true && popover.upward === true && popover.in_row === true && popover.in_scope === true && popover.closed === true;
   const out = {
     plus: plus?.getAttribute("aria-label") ?? null, send: send?.getAttribute("aria-label") ?? null, pill: textOf(pillBtn),
-    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed,
+    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed, under, popover,
   };
   const ok = out.plus === "Add files or link an item" && out.send === "Send" && !!pillBtn && out.pill_title === `What ${name} answers on. A change applies from the next message`
     && hints.length === 1 && hints[0] === "@ links a task, project, client or agent" && placeholder === `Write to ${name}` && boxBar === 0
-    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed;
+    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed && popOk;
   return { ok, ...out };
 }
 
@@ -7777,7 +7834,7 @@ async function projectCoordinatorProbe() {
   // HT-71: the same text box here, and one scroll bar. Back from Overview the box's editor loads with import() again: it can
   // come a moment after the tab, with its placeholder
   await waitFor(() => q(".main .content.project-coord .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
-  const projectBox = coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
+  const projectBox = await coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
   out.box = projectBox;
 
   const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, box: projectBox.ok, tabs: tabsOk };
