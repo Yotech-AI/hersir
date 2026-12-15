@@ -3,10 +3,12 @@
 //!
 //! Linux and macOS: `/bin/sh` first moves the CLI's input and output to descriptors 7 and 8 and gives the shell empty
 //! ones, so a startup file can neither read the CLI's input (an `exec fish` there would run a prompt as commands) nor
-//! print into its output. Then your shell (`$SHELL`, else your user's) runs as an interactive shell, on macOS as a
-//! login shell too, as Terminal starts it: it goes back to the run's folder (a startup file may `cd`), and runs the
-//! command with the CLI's arguments as they are (`"$@"`, never in the command's text) on the descriptors moved. Job
-//! control is off, so the CLI stays in the shell's process group and a stop ends both, and the shell writes no history.
+//! print into its output. bash as a login shell (macOS) closes descriptors 3 to 19 as it starts, so for it that bash
+//! itself moves them to 20 and 21 instead (`HIGH_FDS`). Then your shell (`$SHELL`, else your user's) runs as an
+//! interactive shell, on macOS as a login shell too, as Terminal starts it: it goes back to the run's folder (a startup
+//! file may `cd`), and runs the command with the CLI's arguments as they are (`"$@"`, never in the command's text) on
+//! the descriptors moved. Job control is off, so the CLI stays in the shell's process group and a stop ends both, and
+//! the shell writes no history.
 //! A login shell that can't take that line (fish, nushell, …) is replaced by bash: an alias that lives only there isn't
 //! seen, a script on your PATH is. What the startup file writes to the error output stays there, before the CLI's own.
 //!
@@ -19,9 +21,19 @@ use std::time::{Duration, Instant};
 
 use crate::os::{self, End};
 
-/// Where the CLI's input and output are while the shell starts (Linux and macOS).
-const INPUT_FD: u8 = 7;
-const OUTPUT_FD: u8 = 8;
+/// Where the CLI's input and output wait while the shell starts (Linux and macOS), and the shell that puts them there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fds {
+    input: u8,
+    output: u8,
+}
+
+/// 7 and 8, which every POSIX shell can name, put there by `/bin/sh`.
+const LOW_FDS: Fds = Fds { input: 7, output: 8 };
+/// 20 and 21, above what bash as a login shell closes as it starts: an interactive login bash closes descriptors 3 to
+/// 19 (`CLOSE_FDS_AT_LOGIN`; macOS's own bash 3.2 closes them, later ones mark them close-on-exec). Only bash names
+/// them for sure (dash, which can be `/bin/sh`, names 0 to 9 only), so that bash puts them there itself.
+const HIGH_FDS: Fds = Fds { input: 20, output: 21 };
 /// The run's folder, from `/bin/sh` to your shell's line, taken out before the command (Linux and macOS).
 const DIR_VAR: &str = "HERSIR_TYPED_DIR";
 /// Windows: how many arguments there are, and each one (`HERSIR_TYPED_ARG_0`, …).
@@ -92,21 +104,36 @@ impl Typed {
             return self.powershell_argv(args, mark);
         }
         let name = self.shell.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "sh".into());
-        let mut a = vec!["-c".to_string(),
-                         format!("{DIR_VAR}=$PWD; export {DIR_VAR}; exec {INPUT_FD}<&0 {OUTPUT_FD}>&1 </dev/null >/dev/null; exec \"$@\""),
-                         "hersir".into(), self.shell.display().to_string()];
+        // bash in POSIX mode reads no startup file of its own (BASH_ENV) before it moves them, as `/bin/sh` reads none
+        let (mover, mut a, fds) = if self.bash_login() {
+            (self.shell.clone(), vec!["--posix".to_string()], HIGH_FDS)
+        } else {
+            (PathBuf::from("/bin/sh"), vec![], LOW_FDS)
+        };
+        let Fds { input, output } = fds;
+        a.extend(["-c".to_string(),
+                  format!("{DIR_VAR}=$PWD; export {DIR_VAR}; exec {input}<&0 {output}>&1 </dev/null >/dev/null; exec \"$@\""),
+                  "hersir".into(), self.shell.display().to_string()]);
         a.extend(self.shell_args.iter().cloned());
-        a.extend(["-i".into(), "-c".into(), self.line(mark), name]);
+        a.extend(["-i".into(), "-c".into(), self.line(mark, fds), name]);
         a.extend(args.iter().cloned());
-        (PathBuf::from("/bin/sh"), a, vec![])
+        (mover, a, vec![])
+    }
+
+    /// Whether the shell is bash started as a login shell (`-l`, as on macOS), which closes descriptors 3 to 19 as it
+    /// starts (`HIGH_FDS`).
+    fn bash_login(&self) -> bool {
+        self.shell.file_stem().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("bash"))
+            && self.shell_args.iter().any(|a| a == "-l" || a == "--login")
     }
 
     /// What your shell runs (Linux and macOS): job control off, no history file, back to the run's folder, then the
-    /// command on the CLI's own input and output.
-    fn line(&self, mark: Option<&str>) -> String {
-        let mark = mark.map(|m| format!("printf '\\n%s\\n' '{m}' >&{OUTPUT_FD}; printf '\\n%s\\n' '{m}' >&2; ")).unwrap_or_default();
+    /// command on the CLI's own input and output, from where they waited (`fds`).
+    fn line(&self, mark: Option<&str>, fds: Fds) -> String {
+        let Fds { input, output } = fds;
+        let mark = mark.map(|m| format!("printf '\\n%s\\n' '{m}' >&{output}; printf '\\n%s\\n' '{m}' >&2; ")).unwrap_or_default();
         format!("set +m 2>/dev/null; unset HISTFILE; cd -- \"${DIR_VAR}\" || exit 126; unset {DIR_VAR}; {mark}{} \"$@\" \
-                 0<&{INPUT_FD} 1>&{OUTPUT_FD} {INPUT_FD}<&- {OUTPUT_FD}>&-", self.command.trim())
+                 0<&{input} 1>&{output} {input}<&- {output}>&-", self.command.trim())
     }
 
     /// Windows: PowerShell with your profile, the script as `-EncodedCommand`, the arguments in variables.

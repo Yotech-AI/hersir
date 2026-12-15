@@ -230,3 +230,65 @@ fn shells_that_cant_take_the_line_are_not_posix_shells() {
         assert!(!posix_shell(Path::new(sh)), "{sh}");
     }
 }
+
+/// HT-76: bash as a login shell, as Hersir starts it on a Mac (`-l`), closes descriptors 3 to 19 as it starts (macOS's
+/// own bash 3.2 closes them; later ones mark them close-on-exec), so a command waiting on 7 and 8 got
+/// "bash: 7: Bad file descriptor". Here the startup file closes them itself, on every Unix, so Linux's CI checks what
+/// only a Mac's bash does by itself: the CLI still gets its own input and output, for a try and for a run.
+mod a_login_bash_that_closes_descriptors_3_to_19 {
+    use super::*;
+
+    /// The startup file's first line: close 3 to 19, as macOS's bash does as a login shell.
+    const CLOSE: &str = "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 10>&- 11>&- 12>&- 13>&- 14>&- 15>&- 16>&- 17>&- 18>&- 19>&-\n";
+
+    /// `command` run by bash as a login shell, on Linux too.
+    fn login(command: &str) -> Typed {
+        Typed { shell: bash(), shell_args: vec!["-l".into()], command: command.into() }
+    }
+
+    #[test]
+    fn still_gives_the_cli_its_input_and_output_in_the_runs_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = fake(tmp.path(), "show.sh", "printf '%s\\n' \"$PWD\"\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\ncat\n");
+        let home = home(&format!("{CLOSE}alias show='sh {}'\necho noise\ncd /\n", show.display()));
+        // no shell reads a BASH_ENV file before the CLI's input and output are moved: it would take a line, or print
+        let bash_env = fake(tmp.path(), "bash_env.sh", "read -r stolen\necho 'from BASH_ENV'\n");
+        let run_dir = tempfile::tempdir().unwrap();
+        let args: Vec<String> = ["a b", "$HOME"].map(String::from).into();
+        let (bin, argv, more) = login("show").argv(&args, None);
+        let mut child = std::process::Command::new(bin).args(&argv).envs(more).env("HOME", home.path()).env("BASH_ENV", &bash_env)
+            .current_dir(run_dir.path())
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"the prompt\nits second line\n").unwrap();
+        let out = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && !err.contains("Bad file descriptor"), "{err}");
+        let dir = run_dir.path().canonicalize().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{}\n[a b]\n[$HOME]\nthe prompt\nits second line\n", dir.display()));
+    }
+
+    #[test]
+    fn can_be_tried_and_gives_the_first_line_it_printed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let version = fake(tmp.path(), "version.sh", "[ \"$1\" = --version ] || exit 9\necho '2.1.341 (Claude Code)'\n");
+        let home = home(&format!("{CLOSE}echo 'startup says hi'\nalias claude2='sh {}'\n", version.display()));
+        let got = login("claude2").try_once(&env_of(home.path()), Some(Kind::ClaudeCode), tmp.path());
+        assert_eq!(got, Ok("2.1.341 (Claude Code)".to_string()));
+    }
+
+    #[tokio::test]
+    async fn runs_the_cli_to_its_result() {
+        let home = home(&format!("{CLOSE}alias claude2='{FAKE_CLAUDE}'\necho 'welcome from the startup file'\n"));
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("r.jsonl");
+        let args = ClaudeArgs { typed: Some(login("claude2")), ..run_args("claude2", home.path(), "p") };
+        let mut h = spawn(&args, tmp.path(), &log, caps()).unwrap();
+        let evs = drain(&mut h).await;
+        assert!(evs.iter().any(|e| matches!(e, RunEvent::Result { .. })), "{evs:?}");
+        assert!(matches!(evs.last(), Some(RunEvent::Other { raw_type }) if raw_type == "exit:0"), "{evs:?}");
+        // the fake's six lines, and nothing of the startup file's
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.lines().count(), 6, "{text}");
+        assert!(!text.contains("welcome"), "{text}");
+    }
+}
