@@ -2568,7 +2568,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.backlinks = { linked: linked(), unlinked: unlinked() };
     const backlinksOk = JSON.stringify(out.backlinks) === JSON.stringify({ linked: ["Use SQLite"], unlinked: ["Flaky tests"] });
     buttonByText(memSection("Backlinks") ?? document, "Link")?.click();
-    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Use SQLite", "Flaky tests"]) && unlinked().length === 0 ? true : null), 5000));
+    // in the order of their paths: Chief/Flaky tests, then Chief/Use SQLite
+    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Flaky tests", "Use SQLite"]) && unlinked().length === 0 ? true : null), 5000));
     out.backlinks_after_link = { linked: linked(), unlinked: unlinked() };
 
     // Search: tag:, then words in a path: folder, marked.
