@@ -31,20 +31,28 @@ describe("waiting()", () => {
 
   it("is the card's type, word for word", () => {
     const type = /export type Waiting = \{([\s\S]*?)\n\};/.exec(typesTs)?.[1] ?? "";
-    const fields = type.split("\n").map((l) => l.replace(/\/\/.*$/, "").trim()).filter(Boolean);
+    // HT-70: its comments, // and /** */, left out
+    const fields = type.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/\/\/.*$/, "").trim()).filter(Boolean);
     expect(fields).toEqual([
       "id: string;",
       "kind: WaitingKind;",
       "project?: { id: string; name: string };",
-      "card?: { id: string; title: string };",
+      "card?: CardRef;",
       "title: string;",
       "text?: string;",
       "answers?: string[];",
       "commands?: string[];",
-      "pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };",
+      "pullRequest?: PullRequest;",
       "screenshots?: number;",
       "since: number;",
+      // HT-70: every card it is about, each with its open pull request, or null
+      "links: { card: CardRef; pullRequest: PullRequest | null }[];",
     ]);
+    // HT-70: card and pullRequest stay as they were; a pull request gets its link and where it is
+    expect(typesTs).toContain("export type CardRef = { id: string; title: string };");
+    const pr = /export type PullRequest = \{([\s\S]*?)\};/.exec(typesTs)?.[1] ?? "";
+    expect(pr.replace(/\s+/g, " ").trim()).toBe(
+      'number: number; title: string; added: number; removed: number; files: number; qa?: string; url: string; provider: "github" | "bitbucket";');
     expect(typesTs).toContain('export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";');
   });
 
@@ -56,6 +64,11 @@ describe("waiting()", () => {
     for (const field of ["pub number: u64", "pub title: String", "pub added: u64", "pub removed: u64", "pub files: u64", "pub qa: Option<String>"])
       expect(waitingRs).toContain(field);
     expect(waitingRs.match(/#\[serde\(skip_serializing_if = "Option::is_none"\)\]/g)?.length).toBe(8);
+    // HT-70: links always (empty when about no card), each link's pull request null when there is none; a pull request's url
+    // and provider always
+    expect(waitingRs).toContain("pub links: Vec<Link>,");
+    expect(waitingRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\npub struct Link \{\n    pub card: CardRef,\n    pub pull_request: Option<PullRequest>,\n\}/);
+    expect(waitingRs).toMatch(/pub qa: Option<String>,\n(\s*\/\/\/.*\n)*\s*pub url: String,\n(\s*\/\/\/.*\n)*\s*pub provider: String,\n\}/);
   });
 
   it("lives in waiting.rs, out of chat.rs", () => {
