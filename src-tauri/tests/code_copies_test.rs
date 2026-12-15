@@ -468,8 +468,9 @@ async fn an_update_and_a_card_preparation_of_the_same_project_wait_for_each_othe
 }
 
 #[tokio::test]
-async fn update_checkout_leaves_the_linked_folder_alone_when_the_team_leads_folders_set_it_to_read() {
-    // GA-47: PR #21 asked whichever of GA-44 and GA-45 merged second to call lead_may_update in update_checkout.
+async fn update_checkout_updates_the_linked_folder_whatever_the_chiefs_saved_folders_say() {
+    // HT-49: the Chief has no folders of Hersir's own any more, so a list saved before, with the linked folder set to read,
+    // no longer stops update_checkout (lead_may_update answers Ok). Before, GA-47 refused it here.
     let tmp = real_tempdir();
     let st = gizai_lib::test_state(tmp.path());
     let lead = lead(&st);
@@ -479,24 +480,15 @@ async fn update_checkout_leaves_the_linked_folder_alone_when_the_team_leads_fold
     set_project(&st, "KADE", Some(&herd), Some(gh.url()), "active");
     always_fetch(&st);
     let to = gh.push(&[("app.php", "<?php\n")], "on github");
+    assert_ne!(to, before);
     code::before_turn(&st, "warm-up").await;
     let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Update my folder").unwrap();
-    let set_folders = |path: &Path, access: &str| {
-        let m = team::agent(&st.db, &lead).unwrap();
-        team::update_agent(&st.db, &st.you_id, &lead, gizai_core::model::AgentInput { name: m.name, role_key: m.role_key,
-            folders: Some(vec![gizai_core::folders::Folder { path: path.display().to_string(), access: access.into() }]), ..Default::default() }).unwrap();
-    };
+    // a list saved before HT-49 that sets the linked folder to read
+    let m = team::agent(&st.db, &lead).unwrap();
+    team::update_agent(&st.db, &st.you_id, &lead, gizai_core::model::AgentInput { name: m.name, role_key: m.role_key,
+        folders: Some(vec![gizai_core::folders::Folder { path: herd.display().to_string(), access: "read".into() }]), ..Default::default() }).unwrap();
 
-    // the linked folder set to read: refused, and nothing starts
-    set_folders(&herd, "read");
-    let e = tools::call_in(&st, &lead, Some(&thread), "update_checkout", json!({"project": "KADE"})).await.unwrap_err();
-    assert!(e.contains("is set to read in the Chief's folders") && e.contains("nothing changed"), "{e}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(git_out(&herd, &["rev-parse", "HEAD"]), before, "the folder stays as it was");
-    assert!(chat::messages(&st.db, &thread).unwrap().iter().all(|m| m.role != "system"), "no update ran");
-
-    // set to read and change: the update runs as before
-    set_folders(&herd, "change");
+    // the update runs as it does without that list
     let r = tools::call_in(&st, &lead, Some(&thread), "update_checkout", json!({"project": "KADE"})).await.unwrap();
     assert_eq!(r["done"], "started", "{r}");
     for _ in 0..200 {
@@ -631,22 +623,8 @@ async fn update_checkout_with_stash_stashes_nothing_when_something_else_is_in_th
     std::fs::write(herd.join("package.json"), "{\"name\": \"wip\"}\n").unwrap();
     let thread = chat::create_thread(&st.db, &st.you_id, &lead, "Update my folder").unwrap();
     let now = || (git_out(&herd, &["rev-parse", "HEAD"]), git_out(&herd, &["branch", "--show-current"]), git_out(&herd, &["status", "--porcelain"]));
-    let set_folders = |access: &str| {
-        let m = team::agent(&st.db, &lead).unwrap();
-        team::update_agent(&st.db, &st.you_id, &lead, gizai_core::model::AgentInput { name: m.name, role_key: m.role_key,
-            folders: Some(vec![gizai_core::folders::Folder { path: herd.display().to_string(), access: access.into() }]), ..Default::default() }).unwrap();
-    };
 
-    // the linked folder set to read in the Team Lead's folders
-    set_folders("read");
-    let before = now();
-    let e = tools::call_in(&st, &lead, Some(&thread), "update_checkout", json!({"project": "KADE", "stash": true})).await.unwrap_err();
-    assert!(e.contains("is set to read in the Chief's folders") && e.contains("nothing changed"), "{e}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!((now(), stashes(&herd).len()), (before, 0), "nothing stashed, nothing changed");
-
-    // on another branch, not asked to switch
-    set_folders("change");
+    // on another branch, not asked to switch (HT-49 took out the refusal of a folder set to read in the Chief's folders)
     git(&herd, &["switch", "-q", "-c", "feature/x"]);
     let before = now();
     let e = tools::call_in(&st, &lead, Some(&thread), "update_checkout", json!({"project": "KADE", "stash": true})).await.unwrap_err();
