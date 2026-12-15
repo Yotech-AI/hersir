@@ -239,7 +239,7 @@ async fn merge_on_a_review_card_merges_its_pull_request_and_moves_the_card_on_as
     // gh: the card's pull request read, then merged once with a merge commit at the commit QA passed
     let calls = t.gh_calls();
     assert_eq!(calls[..3], [
-        format!("pr list --repo acme/shop --head {} --state all --limit 20 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit", t.branch),
+        format!("pr list --repo acme/shop --head {} --state all --limit 20 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus", t.branch),
         format!("pr view 7 --repo acme/shop --json {}", gizai_agents::github::DETAIL_FIELDS),
         format!("pr merge 7 --repo acme/shop --merge --match-head-commit {}", t.head),
     ], "{calls:?}");

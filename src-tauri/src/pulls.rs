@@ -13,6 +13,10 @@
 //! to Deploy (Done for a team without a Deploy column), where nothing starts by itself, and removes its worktree; first
 //! it saves the card's range for its Changes (`changes::save_at_merge`). Usable without a Tauri app (tests): the UI
 //! hears about changes through `AppState::notify`.
+//! HT-86: the same calls say whether a pull request conflicts with its base (gh's `mergeable` and `mergeStateStatus`; on
+//! Bitbucket the diffstat of a card in Review). A card in Review whose open pull request conflicts goes on hold
+//! `merge_conflict`, as after a refused merge, so its project's Coordinator sends it back to QA; that hold comes off once the
+//! pull request can merge again (`conflict_hold`).
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -132,6 +136,11 @@ pub struct PullChecks {
     /// HT-29: what gh (HT-83: or Bitbucket) last said about a pull request for the chat's rows, by its link, and when
     /// (`summary`).
     summaries: Mutex<HashMap<String, (Instant, Option<Summary>)>>,
+    /// HT-86: per card, the pull request and latest commit ("<url> <commit>") whose conflict put it on hold `merge_conflict`
+    /// (or found it on that hold), so a round puts that hold on once: taken off while the card is still in Review (by you, or
+    /// by its Coordinator just before it moves the card to Testing), it doesn't come back for the same commit. Forgotten once
+    /// the pull request can merge or the card is out of Review; kept in memory only.
+    conflicted: Mutex<HashMap<String, String>>,
 }
 
 /// What a round of the PR check asked GitHub or Bitbucket about a repository with.
@@ -727,7 +736,8 @@ fn due(last: Option<&Asked>, refs: &Result<Vec<(String, String)>, String>, follo
 /// one to show: an open one first, else the one Gizai follows, else the newest. A merge moves a Review card to Review's
 /// next column (`pulls::merged`) and cleans up, once: when Gizai followed that pull request, or when it has the
 /// branch's latest commit (so a card reopened after an earlier merge stays where it is). Whether it has that commit is
-/// asked once (`Via::has_tip`), for the move, the card's Changes and the clean-up.
+/// asked once (`Via::has_tip`), for the move, the card's Changes and the clean-up. HT-86: otherwise its hold follows
+/// whether that pull request conflicts with its base (`conflict_hold`).
 fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) -> Result<Checked, String> {
     let repo = Path::new(&card.repo_path);
     let followed = card.pr_url.as_deref().and_then(|u| prs.iter().find(|p| p.url == u));
@@ -758,8 +768,71 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
         }
     }
     out.changed = pulls::record(&st.db, None, &card.task_id, &pr.url, state, false).map_err(|e| e.to_string())?;
+    let conflicts = conflicts(st, via, card, pr);
+    if conflict_hold(st, card, pr, conflicts)? {
+        out.changed = true;
+    }
     out.pull = Some(info);
     Ok(out)
+}
+
+/// HT-86: whether `card`'s pull request `pr` conflicts with its base, as far as the PR check can say without another call to
+/// GitHub: there from the list it asked for anyway (`PullRequest::conflicts`, with gh's `mergeable` and `mergeStateStatus`).
+/// On Bitbucket, for a card in Review with an open pull request, from its diffstat (`bitbucket::pull_diffstat`, HT-83): one
+/// more call, made only when the PR check asks Bitbucket about the card anyway. None when that isn't known (GitHub still
+/// works it out, or Bitbucket couldn't say: the log says why, once).
+fn conflicts(st: &AppState, via: &Via, card: &PrCard, pr: &PullRequest) -> Option<bool> {
+    let login = match via {
+        Via::GitHub(_) => return pr.conflicts(),
+        Via::Bitbucket(login) => login,
+    };
+    if card.category != "review" || pr.state != "OPEN" {
+        return None;
+    }
+    let key = format!("conflicts {}", pr.url);
+    match bitbucket::pull_diffstat(login, &card.repo, pr.number) {
+        Ok(stat) => {
+            forget_error(st, &key);
+            Some(stat.conflicts)
+        }
+        Err(e) => {
+            log_once(st, &key, &format!("Bitbucket couldn't say whether pull request {} conflicts with {}: {e}", pr.url, card.default_branch));
+            None
+        }
+    }
+}
+
+/// HT-86: the card's hold after what GitHub or Bitbucket says of its pull request `pr` (`conflicts`). A card in Review whose
+/// open pull request conflicts goes on hold `merge_conflict` with "Pull request #463 conflicts with main: its Coordinator sends
+/// it back to QA." (`tasks::hold_conflicting_pull`, the base being the project's main branch, where Hersir opens it), once
+/// per pull request and latest commit (`PullChecks::conflicted`); a card already on hold keeps its hold. Once it can merge
+/// again, the hold a conflict put on comes off (`tasks::release_conflict`); other holds stay. Not known (UNKNOWN), nothing
+/// changes; a card in another column gets no hold. Returns whether the card changed.
+fn conflict_hold(st: &AppState, card: &PrCard, pr: &PullRequest, conflicts: Option<bool>) -> Result<bool, String> {
+    let in_review = card.category == "review";
+    if !in_review {
+        st.pulls.conflicted.lock().unwrap().remove(&card.task_id);
+    }
+    match conflicts {
+        Some(false) => {
+            st.pulls.conflicted.lock().unwrap().remove(&card.task_id);
+            tasks::release_conflict(&st.db, &card.task_id).map_err(|e| e.to_string())
+        }
+        Some(true) if in_review && pr.state == "OPEN" => {
+            let seen = format!("{} {}", pr.url, pr.head_ref_oid);
+            if st.pulls.conflicted.lock().unwrap().get(&card.task_id) == Some(&seen) {
+                return Ok(false);
+            }
+            let reason = format!("Pull request #{} conflicts with {}: its Coordinator sends it back to QA.", pr.number, card.default_branch);
+            let held = tasks::hold_conflicting_pull(&st.db, &card.task_id, &reason).map_err(|e| e.to_string())?;
+            // on that hold now, from this round or a refused merge: remembered; on another hold, asked about again next round
+            if held || tasks::get(&st.db, &card.task_id).is_ok_and(|t| t.held_for_conflict()) {
+                st.pulls.conflicted.lock().unwrap().insert(card.task_id.clone(), seen);
+            }
+            Ok(held)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// HT-83: the PR check saw `card`'s pull request `pr` merged: one line in the main chat says so, a note only you see (the
