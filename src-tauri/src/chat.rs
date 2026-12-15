@@ -2415,8 +2415,10 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // HT-17: its questions wait under Waiting for you, the Coordinator's with its project
     crate::asks::begin(st, &run_id, &thread.id, plan.project.as_ref().map(crate::asks::AskProject::of), handle.answers.clone());
     let stopped_early = st.chat.stopped.lock().unwrap().contains(&thread.id);
-    // HT-63: from now on a message sent in the chat goes into this answer (`save_in_answer`)
-    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; l.input = Some(handle.answers.clone()); });
+    // HT-63: from now on a message sent in the chat goes into this answer (`save_in_answer`). Not into one that answers Claude
+    // Desktop: its token has Claude Desktop's limits (GA-351), so your message waits in the queue and gets the normal rules.
+    let input = (!answers_desktop).then(|| handle.answers.clone());
+    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; l.input = input; });
     crate::stream::chat_draft(st, &thread.id, Draft::Block);
     if stopped_early {
         handle.stop.stop();
