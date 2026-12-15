@@ -141,13 +141,15 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   const send = async (typed?: string) => {
     const body = (typed ?? box.current?.text() ?? "").trim();
     const files = box.current?.files() ?? [];
+    // HT-23: the picks of the pills for the projects it names
+    const picks = box.current?.picks() ?? [];
     if ((!body && files.length === 0) || busy || !c) return;
     // HT-85: the box it was sent from; the conversation may have left the page before the send is done
     const from = draftKey;
     setBusy(true);
     setSendError(null);
     try {
-      await messageCoordinator(c.projectId, body, files);
+      await messageCoordinator(c.projectId, body, files, ...(picks.length ? [picks] : []));
       // its draft goes, also when the box went meanwhile (and the box empties if it is there again); a send that failed
       // keeps both
       clearDraft(from);
@@ -210,7 +212,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
             <div className="chat-banner warn" role="alert"><span>{fileNote}</span>
               <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
           )}
-          <Composer key={draftKey} box={box} draftKey={draftKey} words={coordinatorWords(name)} autoFocus={false}
+          <Composer key={draftKey} box={box} draftKey={draftKey} words={coordinatorWords(name)} autoFocus={false} picks
             onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
             working={working} disabled={gone} busy={busy} pending={pending} editor={editor}
             picker={c && runsOn ? (

@@ -43,6 +43,9 @@ export type Project = {
 /** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
  *  model and an effort; a null model or effort is the CLI's own default. */
 export type RunsOn = { cli: string; model?: string | null; effort?: string | null };
+/** HT-23: a pick sent with a chat message: the project named with @ (by its key) and the line its cards made from that
+ *  message run on. */
+export type RunsOnPick = { project: string; runsOn: RunsOn };
 /** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
 export type RunsOnDefaults = { chief: RunsOn; coordinators: RunsOn; agents: RunsOn };
 /** HT-59: what the Coordinators' next turns run on: the line, or null when they differ, and how many run on each line. */
