@@ -825,6 +825,13 @@ pub fn user_shell(path: &OsStr) -> (PathBuf, Vec<OsString>) {
     }
 }
 
+/// HT-57: the file name of your shell (`user_shell`), like "fish", "bash" or "zsh" ("pwsh.exe" or "cmd.exe" on Windows);
+/// "" when it has none. The window wraps the commands it asks you to run in `bash -c` when that is not a POSIX shell.
+pub fn user_shell_name(path: &OsStr) -> String {
+    let (shell, _) = user_shell(path);
+    shell.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// Linux and macOS: your login shell from the password database, when it is a program.
 #[cfg(unix)]
 fn password_shell() -> Option<PathBuf> {

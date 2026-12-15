@@ -212,12 +212,14 @@ describe("text on the glass stays readable over a light and a dark desktop (the 
     expect(failing).toEqual([]);
   });
 
-  it("measures what the notes measure: dark glass over white, light glass over black (HT-37's figures)", () => {
+  // HT-68 took the dark glass darker on purpose: over white, text-2 went from HT-37's 4.94, 4.82 and 5.06 (text 9.48) to the
+  // figures below; the notes keep HT-37's and say they are from before HT-68. Light is unchanged.
+  it("measures what the notes measure: dark glass over white (darker since HT-68), light glass over black (HT-37's figures)", () => {
     const dark = on("dark", WHITE);
-    expect(dark.text2[0]).toBeCloseTo(4.94, 1);
-    expect(dark.text2[1]).toBeCloseTo(4.82, 1);
-    expect(dark.text2[2]).toBeCloseTo(5.06, 1);
-    expect(dark.text[0]).toBeCloseTo(9.48, 1);
+    expect(dark.text2[0]).toBeCloseTo(7.04, 1);
+    expect(dark.text2[1]).toBeCloseTo(6.93, 1);
+    expect(dark.text2[2]).toBeCloseTo(7.62, 1);
+    expect(dark.text[0]).toBeCloseTo(13.52, 1);
     const light = on("light", BLACK);
     expect(light.text2[0]).toBeCloseTo(4.65, 1);
     expect(light.text2[1]).toBeCloseTo(4.55, 1);
@@ -227,6 +229,7 @@ describe("text on the glass stays readable over a light and a dark desktop (the 
     const contrastMd = islandsMd.slice(islandsMd.indexOf("**The glass, the worst case.**"), islandsMd.indexOf("**The islands keep their edge"));
     for (const s of ["text-2 4.94 at the top, 4.82 at", "5.06 in the glow; text 9.48", "Light glass over black: text-2 4.65, 4.55, 5.01 in the glow; text 12.47",
       "raised the light glass to 94%"]) expect(contrastMd.replace(/\s+/g, " ")).toContain(s);
+    expect(islandsMd.replace(/\s+/g, " ")).toContain("Light is unchanged. The figures below are from before HT-68.");
   });
   it("at round 3's 86% the card's light text-2 would fall under AA over black, and 93% would still miss it at the bottom", () => {
     const text2 = rgba(colour("light", "--text-2"));

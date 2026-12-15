@@ -48,10 +48,10 @@ const ratio = (a: RGBA, b: RGBA): number => { const [x, y] = [lum(a), lum(b)].so
 const surface = (theme: Theme, name: string): RGBA => over(rgba(colour(theme, name)), rgba(colour(theme, "island")));
 const contrast = (theme: Theme, fg: string, bg: string): number => ratio(rgba(colour(theme, fg)), surface(theme, bg));
 
-// The card's Build, steps 1 and 2, word for word
+// The card's Build, steps 1 and 2, word for word; HT-68 (a darker dark mode) took dark's surfaces and lines darker on purpose
 const DARK: Record<string, string> = {
-  island: "#1a1b1e", bg: "#1a1b1e", side: "#141518", raised: "#24262b", sunk: "#202226", bubble: "#2a2c32",
-  hover: "rgba(232, 233, 236, 0.075)", line: "#2e3036", "line-2": "#40434b", text: "#e8e9ec", "text-2": "#a5aab4",
+  island: "#141518", bg: "#141518", side: "#0f1012", raised: "#1f2125", sunk: "#191a1e", bubble: "#24262b",
+  hover: "rgba(232, 233, 236, 0.075)", line: "#282a2f", "line-2": "#3c3f46", text: "#e8e9ec", "text-2": "#a5aab4",
   accent: "#8faaf0", "accent-hover": "#a9bff7", focus: "#a9bff7", "accent-soft": "rgba(143, 170, 240, 0.14)", "on-accent": "#10141f",
   success: "#7cc8a4", "success-soft": "rgba(124, 200, 164, 0.16)", danger: "#f08b80", "danger-soft": "rgba(240, 139, 128, 0.13)",
   needs: "#e0a352", "needs-soft": "rgba(224, 163, 82, 0.16)", "st-testing": "#b6a3f5", "c-violet": "#b6a3f5",
@@ -64,14 +64,15 @@ const LIGHT: Record<string, string> = {
 // Step 4: what the card keeps at round 3's values (the developer moved light needs and needs-soft a hair, see below, and the
 // light glass's opacity to keep a check passing)
 const KEPT: Record<string, [string, string]> = {
-  float: ["#22242a", "#ffffff"], overlay: ["#22242a", "#ffffff"], selected: ["#2e3138", "#e6e9f0"],
+  // HT-68 took dark float, selected, the canvas and the glass darker on purpose; light keeps them
+  float: ["#1c1e22", "#ffffff"], overlay: ["#1c1e22", "#ffffff"], selected: ["#292c32", "#e6e9f0"],
   live: ["#2fd3c6", "#0b7d73"], "live-soft": ["rgba(47, 211, 198, 0.13)", "rgba(11, 125, 115, 0.10)"],
   warning: ["#dcd839", "#756a18"], "warning-soft": ["rgba(220, 216, 57, 0.13)", "rgba(117, 106, 24, 0.10)"],
-  "canvas-from": ["#26282e", "#ebedf1"], "canvas-to": ["#222b31", "#e2ecf1"], "canvas-glow": ["#2b3946", "#dce9f4"],
+  "canvas-from": ["#0b0c0e", "#ebedf1"], "canvas-to": ["#0a0e11", "#e2ecf1"], "canvas-glow": ["#111820", "#dce9f4"],
   "canvas-hover": ["rgba(255, 255, 255, 0.07)", "rgba(20, 22, 27, 0.07)"],
   // the glass keeps its colours and dark keeps 92%; light went from 86% to 94% (fix round 1) so text-2 keeps AA over black
-  "glass-from": ["rgba(38, 40, 46, 0.92)", "rgba(235, 237, 241, 0.94)"], "glass-to": ["rgba(34, 43, 49, 0.92)", "rgba(226, 236, 241, 0.94)"],
-  "glass-glow": ["rgba(43, 57, 70, 0.92)", "rgba(220, 233, 244, 0.94)"],
+  "glass-from": ["rgba(11, 12, 14, 0.92)", "rgba(235, 237, 241, 0.94)"], "glass-to": ["rgba(10, 14, 17, 0.92)", "rgba(226, 236, 241, 0.94)"],
+  "glass-glow": ["rgba(17, 24, 32, 0.92)", "rgba(220, 233, 244, 0.94)"],
   "st-backlog": ["#8a8e98", "#7f838d"], "st-todo": ["#60a5fa", "#2563eb"], "st-progress": ["#dcd839", "#756a18"],
   "c-blue": ["#6f97ff", "#6f97ff"], "c-teal": ["#3fb8a0", "#3fb8a0"], "c-yellow": ["#e3bd3c", "#e3bd3c"], "c-orange": ["#f29a4a", "#f29a4a"],
   "c-pink": ["#e77ab3", "#e77ab3"], "c-red": ["#f2706b", "#f2706b"],

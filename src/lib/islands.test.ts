@@ -110,10 +110,11 @@ describe("the tokens (design/islands, round 3)", () => {
   });
 
   // HT-37 brought round 3's dark island, bg, raised, hover, line, line-2 and side to Figma's hersir-slim; float, overlay,
-  // selected, text-3 and the scroll thumbs keep round 3's
-  it("have the card's values in dark: island and bg #1a1b1e (Figma's, HT-37), float and overlay #22242a, raised, side and text-3 as set", () => {
-    const want: Record<string, string> = { island: "#1a1b1e", bg: "#1a1b1e", float: "#22242a", overlay: "#22242a", raised: "#24262b", hover: "rgba(232, 233, 236, 0.075)",
-      selected: "#2e3138", line: "#2e3036", "line-2": "#40434b", side: "#141518", "text-3": "#8a8e98", "scroll-thumb": "#414348", "scroll-thumb-hover": "#696c72" };
+  // selected, text-3 and the scroll thumbs kept round 3's. HT-68 (a darker dark mode) took the surfaces, the lines and the
+  // thumb at rest darker on purpose; text-3, hover and the thumb under the pointer keep theirs.
+  it("have the card's values in dark: island and bg #141518 (HT-68), float and overlay #1c1e22, raised, side and text-3 as set", () => {
+    const want: Record<string, string> = { island: "#141518", bg: "#141518", float: "#1c1e22", overlay: "#1c1e22", raised: "#1f2125", hover: "rgba(232, 233, 236, 0.075)",
+      selected: "#292c32", line: "#282a2f", "line-2": "#3c3f46", side: "#0f1012", "text-3": "#8a8e98", "scroll-thumb": "#3c3e43", "scroll-thumb-hover": "#696c72" };
     for (const [name, value] of Object.entries(want)) expect([name, colour("dark", `--${name}`)]).toEqual([name, value]);
     expect(raw("dark", "--bg")).toBe("var(--island)");
     expect(raw("dark", "--overlay")).toBe("var(--float)");
@@ -134,11 +135,14 @@ describe("the tokens (design/islands, round 3)", () => {
     expect(parseInt(glow.slice(5, 7), 16)).toBeGreaterThan(parseInt(glow.slice(1, 3), 16)); // more blue than red
   });
 
-  it("in dark, the background is a clear step lighter than the islands (1.18 at the top, as the README measures)", () => {
+  // HT-68 turned this round on purpose: the background (the glass's tint and the web app's) is now dark's deepest surface,
+  // a step below the islands, and only its glow from the top left is a hair lighter than them
+  it("in dark since HT-68, the background is the deepest surface, a step below the islands (1.07 at the top)", () => {
     const island = colour("dark", "--island");
-    for (const c of ["--canvas-from", "--canvas-to", "--canvas-glow"]) expect(lum(colour("dark", c)), c).toBeGreaterThan(lum(island));
-    expect(contrast(colour("dark", "--canvas-from"), island)).toBeCloseTo(1.18, 1);
-    expect(contrast(colour("dark", "--canvas-glow"), island)).toBeCloseTo(1.48, 1);
+    for (const c of ["--canvas-from", "--canvas-to"]) expect(lum(colour("dark", c)), c).toBeLessThan(lum(island));
+    expect(lum(colour("dark", "--canvas-glow"))).toBeGreaterThan(lum(island));
+    expect(contrast(colour("dark", "--canvas-from"), island)).toBeCloseTo(1.07, 1);
+    expect(contrast(colour("dark", "--canvas-glow"), island)).toBeCloseTo(1.02, 1);
     // text-3 keeps AA on the island, on raised and on float; on the background faint text is text-2
     for (const s of ["--island", "--raised", "--float"]) expect(contrast(colour("dark", "--text-3"), colour("dark", s)), s).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colour("dark", "--text-2"), colour("dark", "--canvas-glow"))).toBeGreaterThanOrEqual(4.5);

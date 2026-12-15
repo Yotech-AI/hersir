@@ -5,7 +5,8 @@
 // panel. #/memory shows every note (the Team Lead's view), #/memory/shared the shared folders and
 // #/memory/agent/<id> one agent's own folder, or the folder it shares with other agents (GA-96) (router.ts). GA-69:
 // Notes | Graph switches to the graph of those notes (#/memory/graph and the like), and beside an open note the local
-// graph can take the panel's place.
+// graph can take the panel's place. HT-67: the sidebar's foot opens #/memory; the top bar's Folder picks the scope (All
+// notes, Shared, each agent), as the sidebar's Memory rows did.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -28,7 +29,7 @@ import {
 import { NotePane } from "../components/memory/NotePane";
 import { NoteView, type NoteLinks } from "../components/memory/NoteView";
 import { Drawer } from "../components/Drawer";
-import type { MemoryChange, MemoryHit, MemoryNote } from "../types";
+import type { Member, MemoryChange, MemoryHit, MemoryNote } from "../types";
 
 const OPEN_KEY = "gizai.memory.open";
 const FOLDERS_KEY = "gizai.memory.folders";
@@ -144,6 +145,7 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
           </> : <b>{scopeName}</b>}
         </div>
         <div className="actions">
+          <ScopePicker scope={route.scope} agents={agents} lead={lead} notes={notes} gone={agent ? undefined : own} graph={graphOn} />
           {route.id && !graphOn && <>
             <button className={`btn ghost icon-only mem-toggle${sidePanel ? " on" : ""}`} aria-pressed={sidePanel} aria-label={sidePanel ? "Hide the note's panel" : "Show the note's panel"}
               title={sidePanel ? "Hide the note's panel" : "Show the note's panel"} onClick={togglePanel}>
@@ -195,6 +197,29 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
       {newNote && <NewNoteDrawer scope={scope} notes={notes} start={newNote} onClose={() => setNewNote(null)} onCreate={create} />}
       {hover && <NotePreview hover={hover} links={links} onStay={() => window.clearTimeout(timers.current.hide)} onLeave={() => links.hover(null, null, null)} />}
     </>
+  );
+}
+
+/** Which notes the page shows (HT-67), now the sidebar has no Memory section: All notes (the Chief's view), Shared, then
+ *  each other agent (its own folder, or the one it shares, GA-96). A pick opens that scope's home, in the graph when the
+ *  graph shows. An agent that is gone, whose folder is still shown, keeps its own option. */
+function ScopePicker({ scope, agents, lead, notes, gone, graph }: {
+  scope?: string; agents: Member[]; lead: Member | null; notes: MemoryNote[]; gone?: string; graph: boolean;
+}) {
+  const others = agents.filter((a) => a.actorId !== lead?.actorId);
+  const value = scope ?? "";
+  const known = value === "" || value === "shared" || others.some((a) => a.actorId === value);
+  return (
+    <select className="chip" aria-label="Folder" title="Which notes this page shows" value={value}
+      onChange={(e) => go({ page: "memory", ...(e.target.value ? { scope: e.target.value } : {}), ...(graph ? { view: "graph" as const } : {}) })}>
+      <option value="">All notes</option>
+      <option value="shared">Shared</option>
+      {others.map((a) => {
+        const home = memoryHome(a, agents, notes);
+        return <option key={a.actorId} value={a.actorId}>{home.shares ? `${a.name} · ${home.name}'s folder` : a.name}</option>;
+      })}
+      {!known && <option value={value}>{gone ?? "Agent"}</option>}
+    </select>
   );
 }
 

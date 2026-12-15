@@ -379,6 +379,8 @@ remote_commands! {
     read resolve_runs_on = commands::resolve_runs_on [st] (card_id: String);
     read claude_models = commands::claude_models [st] (refresh: bool, cli: Option<String>);
     read role_template = commands::role_template [] (role: String) plain;
+    // HT-57: your shell's name, so the window wraps the commands it asks you to run in `bash -c` when it isn't bash
+    read user_shell = commands::user_shell [] () plain;
     // Usage and status (as they are), and Hersir Cloud's status for Settings → Hersir Cloud, read-only on a device; you
     // on this host (GA-374: the window's views for you use the shown host's own person)
     read you_id = commands::you_id [st] ();
