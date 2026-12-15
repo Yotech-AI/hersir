@@ -7,25 +7,19 @@ source from the list in section 10); **[I]** my judgement. Sources are named `[S
 
 ## 1. Summary
 
-- Every CLI on the new site can be driven without a screen today, and each has a way to stream its answer **and** ask
-  its permission questions to another program. For five of them that way is the same open protocol, **ACP** (Agent
-  Client Protocol): OpenCode, Grok Build, Muse Code, Antigravity and Gemini CLI. Codex has its own, `codex app-server`.
-  Claude Code keeps what Hersir has built.
-- So the recommendation is one shared adapter with three "wires": Claude Code's stream (there), ACP (new, one piece of
-  code for five CLIs and for any Other CLI that speaks it), and Codex's app server (new).
-- None of the CLIs' print modes (`codex exec`, `opencode run`, `grok -p`, `muse exec`, `agy -p`, `gemini -p`) can answer
-  a permission question: they deny, cancel or auto-approve. That is why the chat can't be built on them (A2).
-- Plan assumption A6 changes most: the Chief and the Coordinators run on every kind, and a Codex run *can* ask over the
-  app server. A2, A3, A5, A7 and A11 get a line per CLI.
-- **Gemini CLI:** Google replaced it with Antigravity CLI on 18 June 2026; a Google login on a free, Pro or Ultra plan no
-  longer works in it. Recommended: keep the kind for those who use it with an API key (it rides the ACP wire for free),
-  put no work of its own into it. Jefsev's choice.
-- **Other:** stays as it is for cards (plain text), and gets a second form, "speaks ACP", that can run the chat too.
-- Found on the way: Codex 0.175.0 marks `-c key=value` as deprecated (Hersir sets every Codex setting with it), its
-  effort levels no longer include `minimal`, and OpenCode 2 runs a background service that Hersir has to stay out of.
-- Nine cards: two for the shared adapter, one per CLI (Codex, OpenCode, Grok Build, Muse Code, Antigravity), one for the
-  screens and docs, one that moves Codex's card runs. Grok Build, Muse Code and Antigravity aren't installed here: their
-  facts come from their docs, and each of their cards starts from a recording of the real CLI that Jefsev makes.
+- All six CLIs on the new site can run without a screen, stream their answer and put their permission questions to
+  another program. Five do it over one open protocol, ACP: OpenCode, Grok Build, Muse Code, Antigravity and Gemini CLI.
+  Codex does it over its own `codex app-server`. Claude Code keeps what Hersir has.
+- Recommended: one shared adapter with three "wires": Claude Code's stream (there), ACP (new, one piece of code for five
+  CLIs and any Other that speaks it) and Codex's app server (new). The CLIs' print modes can't answer a question, so the
+  chat can't be built on them (A2).
+- A6 changes most: the Chief and the Coordinators run on every kind, and a Codex run can ask.
+- Gemini CLI was replaced by Antigravity on 18 June 2026: keep the kind, put no work of its own in it (Jefsev's choice).
+  Other stays for cards, and an Other that speaks ACP can run the chat too.
+- Found on the way: Codex 0.175.0 deprecated `-c key=value`, which every Codex run of Hersir is built from; OpenCode
+  allows everything by default, has no sandbox, and has a background service that Hersir's runs stay out of.
+- Nine cards: two for the adapter, one per CLI, one for the screens, one for Codex's card runs. Grok Build, Muse Code and
+  Antigravity aren't installed here: their facts are from their docs, and their cards start from a recording Jefsev makes.
 
 ## 2. The project now
 
@@ -106,8 +100,8 @@ temp folder, without a login and without sending a prompt.
 | CLI | Version here | What was run |
 | --- | --- | --- |
 | Claude Code | 2.1.341 | `claude --version`; the rest is Hersir's own code |
-| Codex CLI | 0.175.0 | `--help` of `codex`, `exec`, `exec resume`, `app-server`, `login`, `mcp add`; `codex login status`; `codex app-server generate-json-schema`; `initialize`, `account/read`, `model/list` and `account/rateLimits/read` on `codex app-server` |
-| OpenCode | 2.5.1 | `--help` of `opencode`, `run`, `acp`, `serve`, `auth list`, `mcp add`; `opencode auth list --format json --standalone` |
+| Codex CLI | 0.175.0 | `--help` of `codex`, `exec`, `exec resume`, `app-server`, `login`, `mcp add`; `codex login status`; `codex app-server generate-json-schema`; on `codex app-server`: `initialize`, `account/read`, `model/list`, `account/rateLimits/read`, and a `thread/start` with an MCP server in its `config` (no turn started); each `-c` key Hersir passes, with `login status` |
+| OpenCode | 2.5.1 | `--help` of `opencode`, `run`, `acp`, `serve`, `auth list`, `mcp add`; `opencode auth list --format json --standalone`; an ACP `initialize` on `opencode acp` |
 | Gemini CLI | 0.65.0 (mise's copy, no default set) | `--help`; an ACP `initialize` on `gemini --acp` |
 | Grok Build, Muse Code, Antigravity | not installed | nothing: their docs only |
 
@@ -141,38 +135,47 @@ What Hersir needs is the same list for each:
 | Tokens, cost, limits | yes | The result line's usage and `total_cost_usd`; `modelUsage.contextWindow`; `rate_limit_event` | `chat_stream.rs:131-148` [V] |
 | Can't | nothing | | |
 
-### 4.2 Codex CLI, version 0.175.0
+### 4.2 Codex CLI, version 0.175.0 here (0.177.4 current)
 
 | Need | Can it | How | Source |
 | --- | --- | --- | --- |
-| Login | yes | `codex login` (ChatGPT account), `--with-api-key`, `--device-auth`. `codex login status` prints "Not logged in" and exits 1 without one. On the app server, `account/read` answers `{"account":null,"requiresOpenaiAuth":true}` | [V here] |
-| Start and read, one shot | partly | `codex exec --json [-m] [-s] [-C] [--add-dir] -` with the prompt on stdin: `thread.started`, `item.started/completed`, `turn.completed`. Text comes per finished message, and nothing can be answered | [V here], `cli.rs:686` [V] |
-| Start and read, with text as written | yes | `codex app-server` (JSON-RPC on stdio, marked experimental in its help): `initialize`, `thread/start`, `turn/start`; notifications `item/agentMessage/delta`, `item/started`, `item/completed`, `item/commandExecution/outputDelta`, `turn/completed` | [V here: its own schema, 294 files] |
-| Sessions | yes | `codex exec resume <id>`; on the app server `thread/resume`, `thread/fork`, `ephemeral: true` for a session that isn't kept, `thread/compact/start` | [V here] |
-| MCP | yes | `codex mcp add <name> [--env] -- <command>` or `--url`; per run through `thread/start`'s `config` (or `-c mcp_servers.…` on `exec`); `mcpServerStatus/list` says whether a server started. An MCP call is an `mcp_tool_call` item with `server` and `tool` | [V here], `cli.rs:705` [V] |
-| Permissions | yes, on the app server | The server asks: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `mcpServer/elicitation/request`. Answers: `accept`, `acceptForSession`, `acceptWithExecpolicyAmendment`, `decline`, `cancel`. `approvalPolicy`: untrusted, on-request, never, or a granular object ("on-failure" is gone). `codex exec` can't ask | [V here] |
-| Sandbox | yes | read-only, workspace-write, danger-full-access (`-s` on `exec`, `sandbox` on `thread/start`); `codex sandbox`; on Windows `windowsSandbox/setupStart` | [V here] |
-| Your settings | yes | `$CODEX_HOME/config.toml`, profiles (`-p`), `--ignore-user-config`, `--ignore-rules`; `baseInstructions` and `developerInstructions` on `thread/start` for Hersir's own instructions | [V here] |
-| Models, effort | yes | `model/list` answers without a login: gpt-6.2-sol (default), gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5, each with its own effort levels (low, medium, high, xhigh, max, and for most ultra). `turn/start` takes `model` and `effort` | [V here] |
-| Tokens, cost, limits | partly | `thread/tokenUsage/updated` with `last`, `total` and `modelContextWindow`; `account/rateLimits/read` and `account/rateLimits/updated` with `primary` and `secondary` windows (`usedPercent`, `resetsAt`). No cost in money | [V here] |
-| Can't | | Answer a question in `codex exec`. Give a cost. `-c key=value` is marked "Deprecated. Override a legacy configuration key." in every command's help of 0.175.0, and Hersir sets all of a Codex run with it (`cli.rs:236-257`) | [V here] |
+| Login | yes | `codex login` (ChatGPT account), `--with-api-key`, `--device-auth`; kept in `$CODEX_HOME/auth.json` or the system keyring. `codex login status` exits 0 with a login; without one it prints "Not logged in" and exits 1. On the app server, `account/read` answers `{"account":null,"requiresOpenaiAuth":true}` | [V here], [S-C3] |
+| Start and read, one shot | partly | `codex exec --json [-m] [-s] [-C] [--add-dir] -` with the prompt on stdin: `thread.started`, `item.started/completed`, `turn.completed`. Text comes per finished message: `exec` filters the deltas out | [V here], [S-C8], `cli.rs:686` [V] |
+| Start and read, with text as written | yes | `codex app-server` (JSON-RPC on stdio, one object per line, without the `"jsonrpc"` field): `initialize`, `initialized`, `thread/start`, `turn/start`; notifications `item/agentMessage/delta`, `item/started`, `item/completed`, `item/commandExecution/outputDelta`, `turn/completed` | [V here: its own schema, 294 files], [S-C5] |
+| Sessions | yes | `codex exec resume <id>`; on the app server `thread/resume`, `thread/fork`, `ephemeral: true` for a session that isn't kept, `thread/compact/start`. Kept under `$CODEX_HOME/sessions` | [V here], [S-C1] |
+| MCP | yes | `[mcp_servers.<name>]` in `config.toml`, `codex mcp add`. **For one session: `thread/start`'s `config: {"mcp_servers": {…}}`.** Tried here without a login: the thread started and Codex reported the server as "starting" (`mcpServer/startupStatus/updated`). A server's tools can be set to need no question (`default_tools_approval_mode`). An MCP call is an item with `server` and `tool` | [V here], [S-C4], `cli.rs:705` [V] |
+| Permissions | yes, on the app server only | The server asks: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `mcpServer/elicitation/request`. Answers: `accept`, `acceptForSession`, `acceptWithExecpolicyAmendment`, `decline`, `cancel`. `approvalPolicy`: `on-request`, `never` or a granular object (the docs call `untrusted` unsupported and `on-failure` deprecated). `codex exec` refuses every question: "command execution approval is not supported in exec mode" | [V here], [S-C5], [S-C9] |
+| Sandbox | yes | read-only, workspace-write, danger-full-access (`-s` on `exec`, `sandbox` on `thread/start`); Seatbelt on macOS, bwrap and seccomp on Linux, its own on Windows. `--full-auto` is no longer supported | [V here], [S-C6] |
+| Your settings | yes | `$CODEX_HOME/config.toml`, a profile file (`-p <name>`), `--ignore-user-config`, `--ignore-rules`. A project's `.codex/config.toml`, hooks and rules load only for a project you trusted. `baseInstructions` and `developerInstructions` on `thread/start` for Hersir's own instructions | [V here], [S-C7] |
+| Models, effort | yes | `model/list` answers without a login: gpt-6.2-sol (default in 0.175.0), gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5, each with its own effort levels (low, medium, high, xhigh, max, and for most ultra). `turn/start` takes `model` and `effort` | [V here] |
+| Tokens, cost, limits | partly | `thread/tokenUsage/updated` with `last`, `total` and `modelContextWindow`; `account/rateLimits/read` and `account/rateLimits/updated` with `primary` and `secondary` windows (`usedPercent`, `resetsAt`). A limit that is hit ends the turn as failed with `usageLimitExceeded` (an open issue says it sometimes comes as "other", with the reset time only in the text). No cost in money | [V here], [S-C5], [S-C10] |
+| Can't | | Ask a question or stream text in `codex exec`. Give a cost. **`-c key=value` is deprecated since 0.175.0** ("Deprecated. Override a legacy configuration key."): it takes only a frozen list of old keys. Every key Hersir passes today (`cli.rs:236-257`) is still on that list (tried here: each is accepted, a made-up key is refused), so Codex runs work now, but no new setting can go in that way. `codex mcp-server` is gone | [V here], [S-C2], [S-C11] |
+
+The app server is marked experimental: OpenAI's command reference says it is "primarily for development and debugging and
+may change without notice" [S-C2]. Against that: it is what Codex's own editor extension and OpenAI's Python SDK talk to
+[S-C12], the `codex-acp` adapter is built on it too [S-C13], and each version can print its own schema
+(`codex app-server generate-json-schema`). OpenAI's TypeScript SDK wraps `codex exec`, so it has no text as written and no
+questions either [S-C12].
 
 ### 4.3 OpenCode, version 2.5.1
 
 | Need | Can it | How | Source |
 | --- | --- | --- | --- |
-| Login | yes | `opencode auth` (many providers, and your own keys); `opencode auth list --format json --standalone` answers `[]` without one | [V here] |
-| Start and read, one shot | partly | `opencode run --format json [--model provider/model#variant] [--session <id>] [--agent] [--auto] [--archived] <message>`. `--auto` approves what isn't denied; nothing can be answered | [V here] |
-| Start and read, with questions | yes | `opencode acp`: an ACP server on stdio | [V here], [S-A2] |
-| Sessions | yes | `--session <id>` ("to continue, or to create if it does not exist"), `--continue`, `--fork`; kept in `opencode.db` under `$XDG_DATA_HOME/opencode` | [V here] |
-| MCP | yes | `opencode mcp add <name> [--url] [--env] [--header] [--global] -- <command>`; per run through ACP's `session/new` | [V here], [S-A1] |
-| Permissions | yes, over ACP | ACP's `session/request_permission`. No sandbox of its own was found in its help | [V here: no sandbox flag], [S-A1] |
-| Your settings | yes | Its config under `$XDG_CONFIG_HOME/opencode`, and a project's own | [V here: the folders it made] |
-| Models, effort | yes | `opencode models`; a model's variant after `#` | [V here] |
-| Tokens, cost, limits | partly | `opencode stats`; over ACP `usage_update` (tokens in context, the window, a cost) when it sends it | [V here], [S-A1] |
-| Can't | | Answer a question in `opencode run`. **OpenCode 2 runs a background service** (`opencode serve --service`; one runs here on 127.0.0.1:49374). Every command joins it unless it gets `--standalone`; with another home folder and without it, even `auth list` tried to start a second service on the same port and failed. `opencode acp` takes no `--standalone` | [V here] |
+| Login | yes | `opencode auth login [provider]`, in a terminal: OpenAI (a key or a ChatGPT plan), GitHub Copilot, OpenCode Go, local models, Bedrock, Vertex, OpenRouter and more, or a provider's key in the environment. Kept in `opencode.db`. `opencode auth list --format json --standalone` answers `[]` without one (tried here), else each provider with its connections | [V here], [S-O2] |
+| Start and read, one shot | partly | `opencode run --standalone --format json [--model provider/model#variant] [--session <id>] [--agent] [--auto] <message>`. Whole parts, no text as written; a call that would ask is refused ("This non-interactive run cannot ask the user for permission"), or approved with `--auto` | [V here], [S-O3] |
+| Start and read, with questions | yes | `opencode acp`: ACP version 1 on stdio, with **a private server of its own**. Its `initialize` answered here: `loadSession`, MCP over http (not sse), sessions with `resume`, `fork`, `list`, `close`, `delete` and `additionalDirectories`, one way to sign in ("Run `opencode auth login` in the terminal"), and no system prompt ability. Text comes as `agent_message_chunk`, tools as `tool_call` and `tool_call_update` | [V here], [S-O4] |
+| Sessions | yes | Ids like `ses_…`; `--session <id>` continues it, or makes it; `--continue`, `--fork`; over ACP `session/load` and `session/resume`; kept in `opencode.db` under `$XDG_DATA_HOME/opencode` | [V here], [S-O3] |
+| MCP | yes | `mcp.servers.<name>` in `opencode.json`, `opencode mcp add`. For one run: ACP's `session/new` `mcpServers` (stdio or http), or the variable `OPENCODE_CONFIG_CONTENT`. Tools are named `<server>_<tool>`: Hersir's are `hersir_<tool>` | [V here], [S-O4], [S-O5] |
+| Permissions | yes, over ACP | The options are once, always and reject ("always" only when it can be saved). **Its default is to allow everything** but reading `.env` files: it asks only what your own `permissions` list says to ask | [S-O4], [S-O6] |
+| Sandbox | no | "`shell` runs with the host user's filesystem, process, and network authority" | [S-O6] |
+| Your settings | yes | `~/.config/opencode/opencode.json`, and a project's own `opencode.json` or `.opencode/` (`OPENCODE_DISABLE_PROJECT_CONFIG=1` leaves that out). It reads `AGENTS.md`, and `CLAUDE.md` when there is none. No system prompt over ACP: Hersir's instructions go in `OPENCODE_CONFIG_CONTENT` (`instructions`), or in front of the first prompt | [S-O1], [S-O7] |
+| Models, effort | yes | `opencode models`; `provider/model#variant`; over ACP the session's `model`, `effort` and `mode` options | [V here], [S-O4] |
+| Tokens, cost, limits | partly | Tokens and a cost in dollars per step; over ACP `usage_update` with `used`, `size` and `cost`. Plan limits only for OpenCode's own Go plan | [S-O4], [S-O8] |
+| Can't | | Ask or stream in `opencode run`. Sandbox anything. Report a ChatGPT or Claude plan's limits. **OpenCode 2 runs a background service** (`opencode serve --service`; one runs here on 127.0.0.1:49374): `run`, `auth` and the rest join it, with your own sessions, unless they get `--standalone`. With another home folder and without it, `auth list` tried to start a second service on the same port and failed (seen here). `opencode acp` isn't touched by this: it started its own server in the scratch home, and your service was left alone | [V here], [S-O1] |
 
-The web research on OpenCode's docs was still running when this was written: see section 9, "What I couldn't check".
+OpenCode 2 changed most names of version 1 (`permission` → `permissions`, `mcp.<name>` → `mcp.servers.<name>`, the
+`auth.json` file → the database, `@opencode-ai/sdk` → `@opencode/client`) [S-O9]. One of its providers, "Claude Agent",
+runs your local `claude` program inside OpenCode: for Hersir that is a circle, and nothing to build on.
 
 ### 4.4 Grok Build, version 2.0.21 (docs), 1.0.112 (the open repository)
 
@@ -270,7 +273,7 @@ Goose, Qwen Code and some fifty more. Muse Code and Antigravity aren't on the li
 | --- | --- | --- | --- |
 | Claude Code | Nothing new: it moves onto the shared adapter unchanged | Nothing new | Nothing new |
 | Codex | The app-server wire: `thread/start` or `thread/resume` with Hersir's server in `config`, `developerInstructions`, `approvalPolicy: on-request`; questions to the chat; limits and context from its notifications; models from `model/list` | The same with `ephemeral: true`; every question answered `decline` at once | Today's `codex exec` stays at first (A6). A later card moves it to the app server, which also ends the use of `-c` |
-| OpenCode | The ACP wire with the preset `opencode acp`; a way to keep it off your background service (see 6.6); the login check | The same; a question answered `reject_once` at once | The ACP wire too: no `opencode run` parser is built |
+| OpenCode | The ACP wire with the preset `opencode acp` (its own private server, so your background service is left alone); Hersir's instructions through `OPENCODE_CONFIG_CONTENT` or in front of the first prompt; Hersir's tools read as `hersir_<tool>`; the login check with `--standalone` | The same; a question answered with reject at once | The ACP wire too: no `opencode run` parser is built |
 | Grok Build | The ACP wire with `grok agent stdio`; Hersir's tool's name read from `use_tool`'s input; `authenticate` with the cached login | The same | The ACP wire |
 | Muse Code | The ACP wire with `muse acp` | The same | The ACP wire |
 | Antigravity | The ACP wire with `agy acp`; Hersir's instructions in front of the session's first message when it takes no system prompt; `agy login --status` | The same | The ACP wire |
@@ -348,10 +351,11 @@ Each CLI's one-shot mode: `codex exec --json`, `opencode run --format json`, `gr
   it [S-A3]. It brings `futures`, `futures-concurrency`, `anyhow`, `tracing` and its own schema crate, and wants to own
   the read and write loop, which Hersir's `spawn_exec` already is (limits, logs, the memory slice, ending the process
   tree). **[I]** Write the small client by hand, with the schema's own names; about 15 message shapes are used.
-- **Risks:** `codex app-server` is marked experimental, and Muse Code's ACP too; Grok Build, Muse Code and Antigravity
-  release every few days. A CLI's ACP may leave out a part (a system prompt, `usage_update`, `auth/status`): the adapter
-  asks what it can do and Hersir shows the rest as "can't" (6.5). The fake CLIs can drift from the real ones: recordings
-  of the real CLIs are kept as fixtures (6.8).
+- **Risks:** `codex app-server` is marked experimental (the `codex-acp` adapter of option B is built on it as well, so
+  that risk is the same either way), and Muse Code's ACP too; Grok Build, Muse Code and Antigravity release every few
+  days. A CLI's ACP may leave out a part (a system prompt, `usage_update`, `auth/status`): the adapter
+  asks what it can do and Hersir shows the rest as "can't" (7.5). The fake CLIs can drift from the real ones: recordings
+  of the real CLIs are kept as fixtures (7.7).
 - **Size:** the adapter and the ACP wire are two large cards; then a small to medium card per CLI.
 
 **Why C.** It is the only option where the chat on another CLI keeps A2 (questions come to the chat) and A5 (Hersir's
@@ -489,14 +493,15 @@ pub struct Abilities {
 | A board check | `session/close` and `session/delete` after it, where the agent has them |
 
 What ACP can't give: a message during an answer (`says` is false: it waits in the queue), plan limits (`limits` false),
-and for some agents a cost.
+and for some agents a cost. OpenCode says in its `initialize` that it can be steered during an answer
+(`_meta.steering.supported`), outside the protocol's own part: left for later.
 
 ### 7.3 The Codex wire
 
 | Hersir | `codex app-server` |
 | --- | --- |
 | Start | `initialize` with Hersir as the client, `initialized` |
-| A new session | `thread/start` with `cwd`, `model`, `approvalPolicy: "on-request"`, `sandbox: "workspace-write"` (the Chief's own folder holds only its notes), `developerInstructions`, `config: {"mcp_servers": {"hersir": …}}`, `ephemeral` for a check |
+| A new session | `thread/start` with `cwd`, `model`, `approvalPolicy: "on-request"`, `sandbox: "workspace-write"` (the Chief's own folder holds only its notes), `developerInstructions`, `config: {"mcp_servers": {"hersir": {"command": …, "args": [], "env": {…}}}}` (tried here: Codex starts that server for the thread), `ephemeral` for a check |
 | Resume | `thread/resume` with the thread's id |
 | The prompt | `turn/start` with `threadId`, `input: [{"type":"text","text":…}]`, `effort` |
 | Text as written | `item/agentMessage/delta` |
@@ -525,7 +530,7 @@ scratch `CODEX_HOME` and keeps the needed files as a fixture.
 | `crates/gizai-agents/src/cli.rs` | `Kind` gets `OpenCode`, `Grok`, `Muse`, `Antigravity`, `Acp`; card runs of those go through `kinds` |
 | `crates/gizai-agents/src/run_env.rs` | The login keys each kind keeps: `XAI_API_KEY`, `META_API_KEY`, and OpenCode's providers' |
 | `crates/gizai-core/src/clis.rs` | `KINDS`; `chat_problem` answers from the kind's abilities; `efforts` for the new kinds; `CODEX_EFFORTS` without a fixed list where the CLI lists its own |
-| `src-tauri/src/chat.rs`, `coordinator.rs` | `own_setup` builds a `Turn`; `attempt_once`, the board check, the heartbeat and the look at a question start the plan's kind's wire. The five refusals "needs a Claude Code CLI" (`chat.rs:788-790`, `coordinator.rs:104`, `chat.rs:3276`) go |
+| `src-tauri/src/chat.rs`, `coordinator.rs` | `own_setup` builds a `Turn`; `attempt_once`, the board check, the heartbeat and the look at a question start the plan's kind's wire. The refusals "needs a Claude Code CLI" (`chat.rs:788-790`, `coordinator.rs:104`, `chat.rs:3276`) go |
 | `src-tauri/src/clis.rs` | `KNOWN` gets `opencode`, `grok`, `muse`, `agy`; `CliStatus` gets `can` and `login` |
 | `src-tauri/src/limits.rs`, `crates/gizai-core/src/limits.rs` | Codex's limits from the wire |
 | `src/types.ts`, `src/lib/clis.ts`, `src/components/CliSettings.tsx`, `src/components/chat/RunsOnPill.tsx`, `src/lib/runsOnPill.ts`, `src/components/DefaultsSettings.tsx`, `src/components/AgentForm.tsx` | The new kinds, their labels and letters, what each can't do |
@@ -608,6 +613,7 @@ Runs on, under the text box (the pill's popover)
 | …take a message during an answer | Your message waits in the queue, as it does today when an answer takes none |
 | …say how full its context is | The status bar shows no context share for that chat, and a fresh session comes after 12 quiet hours only |
 | …report limits | Usage → Subscription: "<name> doesn't report your plan's limits to Hersir" |
+| …sandbox or ask by default (OpenCode) | Its row in Settings: "OpenCode allows everything unless your OpenCode permissions say ask or deny." |
 | …report a cost | The cost shows as a dash, as for Codex today |
 | …list its models | The model is a text box, as for Gemini and Other today |
 | …take effort levels | No effort choice, as for Gemini today (`clis.rs:212`) |
@@ -629,10 +635,12 @@ now and gold for "needs you"; each text is one line of about 80 characters (`src
 - **Your CLI's own rules decide** (A3), as for Claude Code since HT-19. What that means per CLI is in section 8. Two
   things to know: Grok Build and Muse Code read parts of your Claude Code setup by themselves, and OpenCode's background
   service is shared with your own OpenCode windows.
-- **OpenCode's service.** `opencode acp` takes no `--standalone` [V here]. The OpenCode card must find the way to run it
-  without joining or starting your background service (a private `XDG_STATE_HOME` and port for Hersir's runs, or
-  `opencode serve --stdio`), and if there is none, say so and run on your service with your knowledge. This is that
-  card's first step, with a recording.
+- **OpenCode's service.** `opencode acp` starts a private server of its own and leaves your background service alone
+  [V here, and its source S-O4]. Every other OpenCode command Hersir runs (`auth list`, `models`) gets `--standalone`,
+  so it never joins, starts or stops the service your own OpenCode windows use.
+- **OpenCode asks little and has no sandbox.** Its default allows everything but reading `.env` files [S-O6]. On
+  OpenCode a card's run may do what you may, unless your own `permissions` say ask or deny. That is A3 as it stands (the
+  CLI's own rules decide), and the screens say it (7.5).
 - **Vendor terms.** Google's allow it by name [S-AG11]. For the others Hersir runs the unmodified CLI with your own
   login, as it does with Claude Code and Codex now.
 
@@ -670,7 +678,7 @@ now and gold for "needs you"; each text is one line of about 80 characters (`src
 | | Today | After |
 | --- | --- | --- |
 | **A2** questions come to the chat | Claude Code only | Every kind that runs the chat: ACP's `session/request_permission` and Codex's approval requests become the same question. Always allow is there when the CLI offers it. A run nobody watches still gets Deny at once |
-| **A3** your CLI's own setup | Claude Code: your settings and the project's (HT-19) | The same rule for each: the CLI starts as when you type it. Codex reads `config.toml`; OpenCode its own and the project's config; Grok Build its own **and your Claude Code setup**, a project's only when you trusted the folder; Muse Code its own and your Claude and Codex skills; Antigravity its own under `~/.gemini`. Gemini CLI keeps its guards (`.gemini`, `.env`) |
+| **A3** your CLI's own setup | Claude Code: your settings and the project's (HT-19) | The same rule for each: the CLI starts as when you type it. Codex reads `config.toml`, and a project's only when you trusted it; OpenCode its own and the project's config, and **allows everything by default, without a sandbox**; Grok Build its own **and your Claude Code setup**, a project's only when you trusted the folder; Muse Code its own and your Claude and Codex skills; Antigravity its own under `~/.gemini`. Gemini CLI keeps its guards (`.gemini`, `.env`) |
 | **A5** Hersir's tools need no question | `--allowedTools=mcp__hersir` | Claude Code: the same. The others: the wire answers a question about Hersir's own tool itself |
 | **A6** Codex keeps its three settings, the chat stays on Claude Code | Both | **The chat runs on every kind that can** (`Abilities::chat`). A Codex chat turn asks (`on-request`) in place of `never`. A Codex card's run keeps the three settings until card 9 moves it to the app server; then its questions come to the chat as Claude Code's do, and the sandbox stays `workspace-write` |
 | **A7** Claude Code's auto memory is off | `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | Claude Code: the same. The others' own memories (Gemini's `save_memory`, Codex's, Muse Code's) are not Hersir's to switch: each CLI card turns its one off where the CLI has a switch for one run, and says so in the docs where it has none |
@@ -683,9 +691,16 @@ Also changed, though not an assumption: "With only Codex installed, Hersir … r
 
 ## 9. Proposed cards
 
-Two cards for the shared adapter, then a card per CLI. Cards 2 and 3 can be built at the same time; so can 4 to 7,
-since each adds a file of its own and one row in two tables (`kinds/mod.rs`, `KNOWN`); card 8 can be built beside 2 to
-7. `src-tauri/src/chat.rs` is changed by card 1 only, which keeps it out of the per-CLI cards.
+Two cards for the shared adapter, then a card per CLI.
+
+- **Order:** 1 → 2 → 4 → 5 → 6 → 7, with 3 beside 2, 8 beside 2 to 7, and 9 last.
+- **At the same time:** 2 and 3 (their own files, both after 1); 8 with any of 2 to 7 (frontend only, on card 1's
+  contract).
+- **Cards 4 to 7** each add a file of their own (`kinds/<kind>.rs`), and a few lines in the same six files:
+  `kinds/mod.rs`, `cli.rs` (`Kind`), `run_env.rs`, `prompt.rs`, `src-tauri/src/clis.rs` (`KNOWN`) and `fake-acp.cjs`. So
+  they are chained in this plan, as the HT plan chains cards that share files. They can be built at once if speed
+  matters more: the changes are additions, and each merges main in before its pull request.
+- `src-tauri/src/chat.rs` is changed by card 1 only, which keeps it out of the per-CLI cards.
 
 **Before cards 5, 6 and 7 start:** Jefsev installs that CLI, signs in, and runs `scripts/record-cli.mjs` once (card 2
 builds it). Without a recording the card can still be built from the docs, and says in its result what wasn't checked
@@ -771,12 +786,15 @@ for it (`prompt.rs:430`). Each: out of scope is anything in `chat.rs` and the sc
 **Card 4. OpenCode** · backend · To do · builds on: 2
 
 - **Why:** it is on the site, it is installed here, and today it is only an Other preset.
-- **Build:** the kind `opencode` (`opencode acp`). First step: how Hersir's runs stay off your background service
-  (7.6), written down in the card's result. Login from `opencode auth list --format json`. Models from the session's
-  options, else `opencode models`. The Other preset goes from `KNOWN`.
+- **Build:** the kind `opencode` (`opencode acp`). Hersir's instructions through `OPENCODE_CONFIG_CONTENT`
+  (`instructions`), else in front of the first prompt. Hersir's tools read as `hersir_<tool>`. Login from `opencode auth
+  list --format json --standalone`. Models and effort from the session's options. The line in Settings that OpenCode
+  allows everything by default. The Other preset goes from `KNOWN`. A recording of its `initialize` (no login needed) as
+  a fixture; a full one when Jefsev signs it in.
 - **Acceptance:**
   - [ ] The flow tests of card 2 with `FAKE_KIND=opencode`.
-  - [ ] No Hersir run starts, stops or changes the service your own OpenCode uses; a test with a fake service checks it.
+  - [ ] Every OpenCode command Hersir starts other than `acp` has `--standalone`: no Hersir run joins, starts or stops the
+        service your own OpenCode uses.
   - [ ] An OpenCode entry saved as Other before keeps running as it did.
 
 **Card 5. Grok Build** · backend · To do · builds on: 2 · needs Jefsev's recording
@@ -832,9 +850,9 @@ screen) · builds on: 1 · can be built beside 2 to 7
 
 - **Grok Build, Muse Code and Antigravity are not installed here:** everything about them is from their docs, read
   through a web tool. Their ACP modes were not tried. Grok Build's event shapes are from the 1.x repository only.
-- **OpenCode's docs and Codex's docs on the web:** those two readings were still running when this was written; what is
-  here on both was checked on the installed programs instead, which is the stronger source. `opencode acp` was not
-  started, because it would have joined or started the background service next to Jefsev's own.
+- **Codex and OpenCode:** checked on the installed programs up to the point where a login or a prompt is needed. Not
+  seen: a real turn, a real approval request, how Codex names an MCP tool to the model, what the modes of
+  `default_tools_approval_mode` mean, and whether `OPENCODE_CONFIG_CONTENT` reaches `opencode acp`'s own server.
 - **Whether Muse Code works in the Netherlands**, and what Grok Build's and Antigravity's plans cost.
 - **No prompt was sent to any CLI,** so no real answer, tool call or permission question was seen: the recordings are
   for that.
@@ -844,8 +862,8 @@ screen) · builds on: 1 · can be built beside 2 to 7
 
 1. **Gemini CLI: keep or drop?** Recommended: keep, off the site, with the "replaced by Antigravity" line (5.1).
 2. **Codex through its own app server (recommended) or through the `codex-acp` adapter?** The app server is inside
-   `codex` and gives limits and models, but is marked experimental. The adapter would save card 3's wire, and cost you an
-   extra program to install.
+   `codex` and gives limits and models, but OpenAI marks it experimental. The adapter would save card 3's wire, cost you
+   an extra program to install, and is itself built on the same app server.
 3. **Will you install Grok Build, Muse Code and Antigravity, sign in, and run the recording script once each?** It
    costs one small turn per CLI. Recommended: yes, before their cards start; else those cards are built from docs alone.
 4. **Muse Code over ACP takes an account login only, no API key.** Good enough to start? Recommended: yes; Meta's own
@@ -866,6 +884,42 @@ All read on 15 December 2026.
 
 **On this computer [V here]:** Claude Code 2.1.341, Codex CLI 0.175.0 (`/usr/lib/openai-codex/bin/codex`), OpenCode
 2.5.1 (`/usr/lib/opencode/opencode`), Gemini CLI 0.65.0 (mise): their `--help`, and the commands in section 3.
+
+**Codex CLI** (source at tag `rust-v0.175.0`; docs for 0.177.x; developers.openai.com/codex now redirects to
+learn.chatgpt.com/docs)
+
+- [S-C1] https://learn.chatgpt.com/docs/non-interactive-mode
+- [S-C2] https://learn.chatgpt.com/docs/developer-commands?surface=cli
+- [S-C3] https://learn.chatgpt.com/docs/auth
+- [S-C4] https://learn.chatgpt.com/docs/extend/mcp?surface=cli, https://learn.chatgpt.com/docs/config-file/config-reference
+- [S-C5] https://learn.chatgpt.com/docs/app-server, and the files under
+  https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/app-server-protocol/schema/typescript/v2/
+- [S-C6] https://learn.chatgpt.com/docs/agent-approvals-security
+- [S-C7] https://learn.chatgpt.com/docs/config-file/config-advanced, https://learn.chatgpt.com/docs/hooks
+- [S-C8] https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/exec/src/exec_events.rs
+- [S-C9] https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/exec/src/lib.rs
+- [S-C10] https://github.com/openai/codex/issues/62416 (a user's report, 0.169.x)
+- [S-C11] https://github.com/openai/codex/pull/65357, and `codex-rs/utils/cli/src/legacy_fields.rs` at `rust-v0.175.0`
+- [S-C12] https://learn.chatgpt.com/docs/codex-sdk
+- [S-C13] https://github.com/agentclientprotocol/codex-acp (Apache-2.0)
+- Also: https://github.com/openai/codex/releases (Apache-2.0)
+
+**OpenCode** (source at tag `v2.5.1` under https://raw.githubusercontent.com/anomalyco/opencode/v2.5.1/; the repository
+moved from sst/opencode to anomalyco/opencode; MIT)
+
+- [S-O1] https://opencode.ai/docs/cli/, https://opencode.ai/docs/config, `packages/cli/src/server-process.ts`
+- [S-O2] https://opencode.ai/docs/cli/providers/, https://opencode.ai/docs/providers,
+  `packages/cli/src/commands/handlers/auth/list.ts`
+- [S-O3] `packages/cli/src/commands/commands.ts`, `packages/cli/src/run/noninteractive.ts`,
+  `packages/cli/src/session-target.ts`
+- [S-O4] https://opencode.ai/docs/cli/acp/, `packages/cli/src/acp/` (`agent.ts`, `service.ts`, `sessions.ts`,
+  `translate.ts`, `permission.ts`, `turn.ts`)
+- [S-O5] https://opencode.ai/docs/mcp-servers, `packages/core/src/config.ts`
+- [S-O6] https://opencode.ai/docs/permissions
+- [S-O7] https://opencode.ai/docs/instructions/
+- [S-O8] `packages/schema/src/token-usage.ts`, `packages/schema/src/usage-limits.ts`
+- [S-O9] https://opencode.ai/docs/migrate-v1/
+- Also: https://api.github.com/repos/anomalyco/opencode/releases/tags/v2.5.1 (published 9 December 2026)
 
 **ACP**
 
