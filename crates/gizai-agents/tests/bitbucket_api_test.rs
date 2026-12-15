@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use gizai_agents::bitbucket::{self, Login, SCOPES};
-use gizai_agents::github::{Commit, PullRequest};
+use gizai_agents::github::{CheckState, Commit, PullRequest};
 use gizai_agents::secrets::{Keychain, MemoryKeychain};
 
 /// Logins the fake API knows, as (email, API token). Every token holds SECRET, so no error text may.
@@ -227,6 +227,44 @@ fn answer(r: &Seen) -> Option<(u16, String)> {
         }
         ("GET", "/repositories/acme/merged/pullrequests/8/diff") => (302, "/2.0/repositories/acme/merged/pullrequests/8/diff".to_string()),
         ("GET", p) if p.starts_with("/repositories/acme/merged/diff/") => (200, MERGED_DIFF.to_string()),
+        // HT-83: a pull request's statuses (builds) and its diffstat, in a repository of their own
+        ("GET", p) if p.starts_with("/repositories/acme/builds/pullrequests/") && p.ends_with("/statuses") => {
+            let n = p.trim_start_matches("/repositories/acme/builds/pullrequests/").trim_end_matches("/statuses");
+            let st = |key: &str, state: &str, updated: &str| json!({"type": "commitstatus", "key": key, "state": state, "name": key,
+                "created_on": "2026-12-01T10:00:00+00:00", "updated_on": updated});
+            let values = match n {
+                "1" => vec![],
+                "2" => vec![st("build", "SUCCESSFUL", "2026-12-01T10:05:00+00:00"), st("lint", "SUCCESSFUL", "2026-12-01T10:06:00+00:00")],
+                "3" => vec![st("build", "SUCCESSFUL", "2026-12-01T10:05:00+00:00"), st("lint", "INPROGRESS", "2026-12-01T10:06:00+00:00")],
+                "4" => vec![st("build", "INPROGRESS", "2026-12-01T10:05:00+00:00"), st("lint", "FAILED", "2026-12-01T10:06:00+00:00")],
+                "5" => vec![st("build", "SUCCESSFUL", "2026-12-01T10:05:00+00:00"), st("deploy", "STOPPED", "2026-12-01T10:06:00+00:00")],
+                // the same build run again: its newest status counts, in whatever order Bitbucket lists them
+                "6" => vec![st("build", "SUCCESSFUL", "2026-12-02T09:00:00+00:00"), st("build", "FAILED", "2026-12-01T10:05:00+00:00")],
+                "7" => vec![st("build", "FAILED", "2026-12-01T10:05:00+00:00"), st("build", "SUCCESSFUL", "2026-12-02T09:00:00+00:00")],
+                _ => return Some((404, error("Pull request not found"))),
+            };
+            (200, json!({"pagelen": 50, "page": 1, "size": values.len(), "values": values}).to_string())
+        }
+        // Bitbucket sends a pull request's diffstat to the repository's diffstat of its merge with the base
+        ("GET", "/repositories/acme/builds/pullrequests/1/diffstat") => (302, format!("{}/repositories/acme/builds/diffstat/a1a1:b1b1?from_pullrequest_id=1&topic=true", server())),
+        ("GET", "/repositories/acme/builds/pullrequests/2/diffstat") => (302, "/2.0/repositories/acme/builds/diffstat/a2a2:b2b2?from_pullrequest_id=2&topic=true".to_string()),
+        ("GET", "/repositories/acme/builds/pullrequests/3/diffstat") => (302, "/2.0/repositories/acme/builds/diffstat/a3a3:b3b3?from_pullrequest_id=3&topic=true".to_string()),
+        ("GET", "/repositories/acme/builds/pullrequests/6/diffstat") => (302, "https://evil.example/steal?token=x".to_string()),
+        ("GET", p) if p.starts_with("/repositories/acme/builds/diffstat/") => {
+            let file = |status: &str, added: u64, removed: u64, path: &str| json!({"type": "diffstat", "status": status, "lines_added": added,
+                "lines_removed": removed, "old": {"path": path, "type": "commit_file"}, "new": {"path": path, "type": "commit_file"}});
+            let page = match p.trim_start_matches("/repositories/acme/builds/diffstat/") {
+                "a1a1:b1b1" => json!({"pagelen": 500, "page": 1, "size": 3, "values": [file("modified", 10, 2, "a.rs"), file("added", 5, 0, "b.rs"),
+                    file("removed", 0, 7, "c.rs")]}),
+                // a file with a conflict, and more files than the first page holds
+                "a2a2:b2b2" => json!({"pagelen": 2, "page": 1, "size": 12, "next": "https://api.bitbucket.org/2.0/x?page=2",
+                    "values": [file("modified", 3, 1, "a.rs"), file("merge conflict", 4, 4, "b.rs")]}),
+                // changed on one side and deleted on the other; no size: the files on the page
+                "a3a3:b3b3" => json!({"pagelen": 500, "page": 1, "values": [file("renamed", 0, 0, "d.rs"), file("remote deleted", 2, 0, "e.rs")]}),
+                _ => return Some((404, error("Not found"))),
+            };
+            (200, page.to_string())
+        }
         ("GET", "/repositories/acme/gone/pullrequests") => (404, error("Repository acme/gone not found")),
         ("GET", "/repositories/acme/locked/pullrequests") => (403, error("Your credentials lack one or more required privilege scopes.")),
         ("POST", "/repositories/acme/bad/pullrequests") => (400, error("There are no changes to be pulled")),
@@ -564,4 +602,55 @@ fn bitbucket_refusing_a_description_change_says_why_without_the_token() {
     assert!(e.contains("log in to Bitbucket again in Settings → Bitbucket"), "{e}");
     no_secret(&e);
     assert!(requests(|r| r.method == "PUT" && r.path.starts_with("/2.0/repositories/acme/edit-refused/")).is_empty());
+}
+
+// ---- HT-83: a pull request's builds and diffstat for the chat's rows ----
+
+#[test]
+fn a_pull_requests_statuses_stand_together_as_githubs_checks_do_failed_then_running_then_passed_and_none_without_any() {
+    server();
+    let checks = |n: u64| bitbucket::pull_checks(&login(GOOD), "acme/builds", n);
+    assert_eq!(checks(1), Ok(None), "no statuses: nothing to tell");
+    assert_eq!(checks(2), Ok(Some(CheckState::Passed)), "every one SUCCESSFUL");
+    assert_eq!(checks(3), Ok(Some(CheckState::Running)), "one INPROGRESS");
+    assert_eq!(checks(4), Ok(Some(CheckState::Failed)), "one FAILED wins over one that runs");
+    assert_eq!(checks(5), Ok(Some(CheckState::Failed)), "STOPPED counts as failed");
+    assert_eq!(checks(6), Ok(Some(CheckState::Passed)), "a build run again: its newest status counts");
+    assert_eq!(checks(7), Ok(Some(CheckState::Passed)), "also when Bitbucket lists the newest last");
+    let asked = requests(|r| r.path == "/2.0/repositories/acme/builds/pullrequests/2/statuses");
+    assert_eq!(asked.len(), 1);
+    assert_eq!((asked[0].method.as_str(), values(&pairs(&asked[0].query), "pagelen")), ("GET", vec!["50"]));
+    assert_eq!(asked[0].authorization, basic(GOOD), "the login goes in the Authorization header");
+
+    let e = checks(99).unwrap_err();
+    assert!(e.starts_with("Bitbucket has no repository acme/builds"), "a 404 says what it always says: {e}");
+    let e = bitbucket::pull_checks(&login(REFUSED), "acme/builds", 2).unwrap_err();
+    assert!(e.contains("log in to Bitbucket again"), "{e}");
+    no_secret(&e);
+}
+
+#[test]
+fn a_pull_requests_diffstat_gives_its_lines_files_and_conflicts_through_bitbuckets_redirect_and_the_login_goes_nowhere_else() {
+    server();
+    let stat = |n: u64| bitbucket::pull_diffstat(&login(GOOD), "acme/builds", n);
+    assert_eq!(stat(1), Ok(bitbucket::Diffstat { additions: 15, deletions: 9, files: 3, conflicts: false }), "absolute redirect");
+    assert_eq!(stat(2), Ok(bitbucket::Diffstat { additions: 7, deletions: 5, files: 12, conflicts: true }),
+               "a merge conflict; the files are its size, the lines those of the first page");
+    assert_eq!(stat(3), Ok(bitbucket::Diffstat { additions: 2, deletions: 0, files: 2, conflicts: true }),
+               "remote deleted is a conflict; without a size, the files on the page");
+    let followed = requests(|r| r.path.starts_with("/2.0/repositories/acme/builds/diffstat/"));
+    let got: Vec<(&str, &str)> = followed.iter().map(|r| (r.path.as_str(), r.query.as_str())).collect();
+    assert_eq!(got, [("/2.0/repositories/acme/builds/diffstat/a1a1:b1b1", "from_pullrequest_id=1&topic=true"),
+                     ("/2.0/repositories/acme/builds/diffstat/a2a2:b2b2", "from_pullrequest_id=2&topic=true"),
+                     ("/2.0/repositories/acme/builds/diffstat/a3a3:b3b3", "from_pullrequest_id=3&topic=true")]);
+    assert!(followed.iter().all(|r| r.authorization == basic(GOOD)));
+    let e = stat(6).unwrap_err();
+    assert_eq!(e, "Bitbucket sent Hersir elsewhere for that diffstat (https://evil.example/steal), and Hersir only takes your login to Bitbucket's API");
+    assert!(stat(99).is_err(), "no such pull request");
+    let e = bitbucket::pull_diffstat(&login(REFUSED), "acme/builds", 1).unwrap_err();
+    assert!(e.contains("log in to Bitbucket again"), "{e}");
+    no_secret(&e);
+    // pull_diff keeps its own words (it shares the redirect code now)
+    let e = bitbucket::pull_diff(&login(GOOD), "acme/merged", 6).unwrap_err();
+    assert!(e.starts_with("Bitbucket sent Hersir elsewhere for that diff ("), "{e}");
 }
