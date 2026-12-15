@@ -42,6 +42,15 @@ describe("what the Chief asks you", () => {
     expect(invoked).toEqual([["send_chat", { threadId: "c1", text: "JSON", cli: null, files: [], answersItem: "m1" }],
                              ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [] }],
                              ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [] }]]);
+    // HT-23: the picks of the pills for the projects named with @ go along, beside what it answers; none: left out
+    invoked.length = 0;
+    const picks = [{ project: "SITE", runsOn: { cli: "claude_code", model: "opus", effort: "high" } }];
+    await api.sendChat("c1", "JSON", null, [], "m1", picks);
+    await api.sendChat("c1", "Hello", null, [], undefined, picks);
+    await api.sendChat("c1", "Hello", null, [], undefined, []);
+    expect(invoked).toEqual([["send_chat", { threadId: "c1", text: "JSON", cli: null, files: [], answersItem: "m1", picks }],
+                             ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [], picks }],
+                             ["send_chat", { threadId: "c1", text: "Hello", cli: null, files: [] }]]);
   });
 
   it("both commands are registered with Tauri, and take and answer what api.ts says", () => {
@@ -50,13 +59,14 @@ describe("what the Chief asks you", () => {
     expect(handler).toMatch(/commands::dismiss_item\b/);
     expect(commandsRs).toContain("pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>>");
     expect(commandsRs).toContain("pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()>");
-    expect(commandsRs).toMatch(/pub async fn send_chat\([^)]*answers_item: Option<String>\) -> R<String>/);
+    // HT-23 adds `picks` after it
+    expect(commandsRs).toMatch(/pub async fn send_chat\([^)]*answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>\) -> R<String>/);
   });
 
   it("another device may call them, and send_chat takes the item from one", () => {
     expect(dispatchRs).toContain("read waiting_items = commands::waiting_items [st] ();");
     expect(dispatchRs).toContain("write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);");
-    expect(dispatchRs).toMatch(/write send_chat = commands::send_chat \[st\] \([^)]*answers_item: Option<String>\) @ Chat\(thread_id\);/);
+    expect(dispatchRs).toMatch(/write send_chat = commands::send_chat \[st\] \([^)]*answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>\) @ Chat\(thread_id\);/);
   });
 
   it("is read again when a message changes: a new one, an answer, or ×", () => {
