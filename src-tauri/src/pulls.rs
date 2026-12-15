@@ -744,6 +744,7 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
         };
         if seen || tip_in {
             out.moved_to = pulls::merged(&st.db, &st.you_id, &card.task_id, &pr.url).map_err(|e| e.to_string())?;
+            merged_line(st, card, pr);
             // the card's range, so its Changes still show the whole card once its worktree and branch are gone (GA-106)
             crate::changes::save_at_merge(st, card, pr, tip.as_deref().filter(|_| tip_in));
             let sentence = clean_up(st, card, tip.as_deref(), tip_in);
@@ -759,6 +760,37 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest]) 
     out.changed = pulls::record(&st.db, None, &card.task_id, &pr.url, state, false).map_err(|e| e.to_string())?;
     out.pull = Some(info);
     Ok(out)
+}
+
+/// HT-83: the PR check saw `card`'s pull request `pr` merged: one line in the main chat says so, a note only you see (the
+/// Chief's next turn doesn't hear it, as HT-12's "You merged API-41"). Merged by the Chief or a Coordinator
+/// (`pulls::note_merged_by`): "HT Coordinator merged HT-61 · #459"; on GitHub or Bitbucket itself: "HT-61 was merged on
+/// GitHub · #459". Merged by you in Hersir: no line here (HT-12's "You merged" says it). A merge gets one line, also
+/// when a later round sees it again; without a main chat nothing is written. What fails here only goes to the log.
+fn merged_line(st: &AppState, card: &PrCard, pr: &PullRequest) {
+    let main = match gizai_core::chat::main_thread_id(&st.db) {
+        Ok(Some(main)) => main,
+        Ok(None) => return,
+        Err(e) => return eprintln!("hersir: the merge of {} leaves no line in the chat: {e}", card.identifier),
+    };
+    let by = match pulls::merged_by(&st.db, &card.task_id, &pr.url) {
+        Ok(by) => by,
+        Err(e) => return eprintln!("hersir: the merge of {} leaves no line in the chat: {e}", card.identifier),
+    };
+    if by.as_ref().is_some_and(|(id, _)| *id == st.you_id) || pulls::has_merged_line(&st.db, &main, &pr.url).unwrap_or(true) {
+        return;
+    }
+    let line = match &by {
+        Some((_, name)) => format!("{name} merged {} · #{}", card.identifier, pr.number),
+        None => {
+            let host = gizai_core::repo_url::provider_name(&card.provider).unwrap_or("GitHub");
+            format!("{} was merged on {host} · #{}", card.identifier, pr.number)
+        }
+    };
+    crate::chat::note(st, &main, &line, serde_json::json!({
+        "kind": pulls::MERGED_LINE, "card": card.task_id, "identifier": card.identifier, "number": pr.number, "url": pr.url,
+        "provider": card.provider, "by": by.map(|(_, name)| name),
+    }));
 }
 
 /// After a merge: removes the card's worktree with its runs' temp folder (`worktree::remove_card_worktree_with`: only
