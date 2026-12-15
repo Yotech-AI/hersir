@@ -2248,7 +2248,6 @@ fn after_result_note(cli: &str) -> String {
              Something the run started was probably still running in the background, such as a server.")
 }
 
-/// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
 /// HT-89: the note on a run whose result line has a `learned` list (`outcome::learned`): the lines as the agent wrote them, under
 /// a line that says they aren't kept, as Memory is the Chief's. A line that looks like a secret (`memory::secret_in`) isn't shown.
 /// None without lines.
@@ -2267,6 +2266,7 @@ pub fn learned_note(lines: &[String]) -> Option<String> {
 pub const LEARNED_NOT_KEPT: &str = "What this run learned isn't kept: Memory is the Chief's. What the next agent here needs goes in the \
 repository's AGENTS.md.";
 
+/// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
 fn note_run(st: &AppState, run_id: &str, text: &str) {
     if let Ok(run) = core_runs::get(&st.db, run_id) {
         use std::io::Write;

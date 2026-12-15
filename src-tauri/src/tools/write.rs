@@ -1051,9 +1051,8 @@ pub(crate) fn stop_run(cx: &Cx, a: &Args) -> Result<Value, String> {
 
 // ---- docs, files, people ----
 
-/// record_decision: a numbered decision record on a project's Docs page, after the project's own records. Only for a
-/// project with Docs on and its Decisions shown: elsewhere the decision belongs in Memory.
-/// HT-89: also for a project whose Docs is off, or hides Decisions (Edit project → Docs): the record is kept all the same, and its
+/// record_decision: a numbered decision record on a project's Docs page, after the project's own records. HT-89: also for a
+/// project whose Docs is off, or hides Decisions (Edit project → Docs): the record is kept all the same, and its
 /// Docs page shows it once Docs and its Decisions are on (`shows` says so). Before, it was refused and sent to Memory.
 pub(crate) fn record_decision(cx: &Cx, a: &Args) -> Result<Value, String> {
     let project = resolve::project(cx, &a.req("project")?)?;

@@ -943,8 +943,8 @@ pub fn catalog() -> Vec<ToolDef> {
              &[TASK, ("agent", "string", "Agent name; omit to use the assigned agent or the column's first agent")], &["task"]),
         tool("stop_agent_run", "Stops the agent working on a task right now.", &[TASK], &["task"]),
         tool("create_doc", "Adds a doc to a project, optionally with its first text.", &[PROJECT, ("title", "string", "Doc title"), ("body_md", "string", "Text (Markdown)")], &["project", "title"]),
-        tool("record_decision", "Records a decision about a project with Docs on, numbered after its own decision records, on its Docs page \
-(Decisions): the title, the decision, its context, consequences and the alternatives weighed. Accepted unless proposed. One that \
+        tool("record_decision", "Records a decision about a project, numbered after its own decision records, on its Docs page \
+(Decisions; shown once its Docs and Decisions are on): the title, the decision, its context, consequences and the alternatives weighed. Accepted unless proposed. One that \
 replaces an older record names its number in supersedes. For decisions made or put forward, not for every answer.",
              &[("project", "string", "The project's key or name"), ("title", "string", "A short title, like \"Use Postgres, not MySQL\""),
                ("decision", "string", "What was decided (Markdown)"), ("context", "string", "What led to it (Markdown)"),
