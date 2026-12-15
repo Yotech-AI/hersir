@@ -805,7 +805,7 @@ fn shares_memory_with_a_name_in_the_file_or_its_own_folder_noted() {
     stray.shares_memory_with = Some("Nobody".into());
     f.agents.push(stray);
     let plan = templates::preview(&db, &file(&f)).unwrap();
-    assert!(plan.notes.iter().any(|n| n.contains("Nobody") && n.contains("Stray") && n.contains("own memory folder")), "{:?}", plan.notes);
+    assert!(plan.notes.iter().any(|n| n.contains("Nobody") && n.contains("Stray") && n.contains("shares memory with no agent")), "{:?}", plan.notes);
     let t = team::get(&db, &templates::import(&db, &s.you_id, &file(&f), "Small team").unwrap()).unwrap();
     let (builder, checker, stray) = (member(&t, "Builder"), member(&t, "Checker"), member(&t, "Stray"));
     assert_eq!(memory::folder_owner(&db, &checker.actor_id).unwrap(), builder.actor_id);

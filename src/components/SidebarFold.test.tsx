@@ -371,8 +371,8 @@ describe("nothing else changes (GA-90)", () => {
   });
 });
 
-// GA-96: an agent that shares another agent's memory folder. Since HT-67 the Memory page's Folder lists it
-// (MemoryScopePicker.test.tsx); the sidebar has no row for it, nor for its group's owner.
+// GA-96: an agent that shares another agent's memory folder. HT-67 put it in the Memory page's Folder picker, which went
+// with HT-90 (Memory is the Chief's: MemoryChiefOnly.test.tsx); the sidebar has no row for it, nor for its group's owner.
 describe("agents that share one memory folder (GA-96, HT-67)", () => {
   const be2 = agent("be2", "Backend Agent 2", "backend", { sharesMemoryWith: "be" });
   beforeEach(() => {

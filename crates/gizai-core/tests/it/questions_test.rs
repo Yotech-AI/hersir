@@ -419,23 +419,21 @@ fn the_team_leads_run_on_a_question_has_no_card_reads_as_question_and_keeps_the_
 // ---- memory ----
 
 // HT-90 QA: the tests of `questions::remember` and `learn_from_person` (an answer kept in `Decisions/<project>` or a shared
-// note the Chief named) went: nothing in Hersir calls them since HT-89 (answers stay on the card), and HT-90 refuses a new note
-// outside Chief/, so they can't save there any more. What stays: an answered question teaches nothing.
+// note the Chief named) went with the code: nothing in Hersir called them since HT-89 (answers stay on the card), and HT-90
+// refuses a new note outside Chief/. What stays: an answered question, and what people write on the card after it, keep
+// no note in Memory.
 #[test]
-fn ht90_an_answer_is_no_longer_kept_in_a_decisions_note() {
+fn ht90_an_answered_question_keeps_no_note_in_memory() {
     let q = setup();
-    let (r, _) = q.ask();
-    let e = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "Use CSV.", None, None, "2026-10-10").unwrap_err().to_string();
-    assert!(e.contains("Decisions/ is not a memory folder"), "{e}");
-    assert!(q.note("Decisions/Kade").is_none());
-}
-
-#[test]
-fn an_answered_question_teaches_nothing_new_when_the_agent_starts_again() {
-    let q = setup();
+    let notes = |q: &Q| -> i64 {
+        q.db.read(|c| Ok(c.query_row("SELECT count(*) FROM docs WHERE kind = 'memory' AND deleted_at IS NULL", [], |r| r.get(0))?)).unwrap()
+    };
+    let before = notes(&q);
     let (r, _) = q.ask();
     assert!(questions::answering(&q.db, &r, "CSV", None).unwrap());
     questions::answered(&q.db, &r).unwrap();
     q.person_says("Thanks.");
-    assert!(questions::learn_from_person(&q.db, &q.task, "no-run-yet", "2026-10-10").unwrap().is_none(), "only an escalated question");
+    assert!(q.note("Decisions/Kade").is_none());
+    assert!(q.note("Decisions/General").is_none());
+    assert_eq!(notes(&q), before, "no new note at all");
 }

@@ -3,7 +3,7 @@
 // the outline, New note's templates, the [[ autocomplete and the search's highlights.
 import { describe, expect, it } from "vitest";
 import {
-  agentFolder, AGENTS, backlinks, buildTree, findFolder, findWikiTrigger, foldersTo, frontmatterBlock, hasTag, highlight, inScope, isNoteFolder,
+  agentFolder, AGENTS, ARCHIVE, backlinks, buildTree, findFolder, findWikiTrigger, foldersTo, frontmatterBlock, hasTag, highlight, inScope, isArchived, isChiefFolder, isNoteFolder,
   isOwnFolder, LEAD, leadOf, linkedNote, linkMention, linkTarget, memoryScope, moveTarget, newNotePath, NOTE_TYPES, noteCount, notesIn,
   noteTemplate, outgoing, outline, properties, property, propertyLine, rebase, resolve, scopedQuery, scopeRoots, searchWords, section, setProperty,
   SHARED_FOLDERS, tagCounts, tags, TASK_REF, titleProblem, today, TYPE_FOLDER, TYPE_HINT, TYPE_NAME, unlinkedMentions, WIKI_ROWS, wikilinks,
@@ -33,7 +33,9 @@ describe("buildTree: the file explorer's folders and notes", () => {
     note("Decisions/Use SQLite"),
     note("Loose"),
   ];
-  const tree = buildTree(notes, [...scopeRoots({ kind: "all" }), "Projects/Empty", "  ", "/Workflows/Draft/"]);
+  // The folders before HT-90, given as such: buildTree still sorts them so (older notes, outside Chief/), while scopeRoots
+  // gives only Chief/ since HT-90.
+  const tree = buildTree(notes, [LEAD, ...SHARED_FOLDERS, AGENTS, "Projects/Empty", "  ", "/Workflows/Draft/"]);
 
   it("puts the Chief's folder first and Agents last at the top, the shared folders by name between them", () => {
     expect(tree.folders.map((f) => f.name)).toEqual([
@@ -131,14 +133,27 @@ describe("foldersTo, moveTarget and rebase", () => {
 });
 
 describe("isNoteFolder and isOwnFolder", () => {
-  it("a note goes in a shared folder, an agent's folder or the Chief's, or a folder inside one", () => {
-    for (const f of [...SHARED_FOLDERS, "lessons", "Lessons/Sub", "Chief", "chief/Sub", "Agents/Backend", "agents/backend/Sub"])
-      expect(isNoteFolder(f), f).toBe(true);
-    for (const f of ["", "Agents", "Agents/", "Other", "Other/Lessons", "/Lessons"]) expect(isNoteFolder(f), f).toBe(false);
+  // HT-90: Memory is the Chief's: a new note goes in Chief/ or a folder in it, never in its archive (read only), nor in
+  // the shared folders or an agent's folder of before.
+  it("a note goes in Chief/ or a folder inside it, outside Chief/Archive/", () => {
+    for (const f of ["Chief", "chief", "Chief/Sub", "chief/sub/Deep", "Chief/Archived", "Chief/Sub/Archive"]) expect(isNoteFolder(f), f).toBe(true);
+    for (const f of [...SHARED_FOLDERS, "", "Agents", "Agents/Backend", "agents/backend/Sub", "Lessons/Sub", "Other", "Other/Chief", "/Chief",
+      "Chiefs", "Chief/Archive", "chief/archive", "Chief/Archive/Lessons", "Chief/Archive/Agents/QA Agent"]) expect(isNoteFolder(f), f).toBe(false);
   });
-  it("only a folder inside a memory folder is the user's own (renamed, moved), never a memory folder itself", () => {
-    for (const f of ["Lessons/Sub", "Lessons/Sub/Deep", "Chief/Sub", "Agents/Backend/Sub"]) expect(isOwnFolder(f), f).toBe(true);
-    for (const f of ["Lessons", "Chief", "Agents", "Agents/Backend", "Other/Sub", ""]) expect(isOwnFolder(f), f).toBe(false);
+  it("only a folder inside Chief/, outside its archive, is the user's own (renamed, moved), never Chief/ itself", () => {
+    for (const f of ["Chief/Sub", "Chief/Sub/Deep", "chief/Prefs"]) expect(isOwnFolder(f), f).toBe(true);
+    for (const f of ["Chief", "Chief/Archive", "Chief/Archive/Lessons", "Lessons", "Lessons/Sub", "Agents/Backend/Sub", "Other/Sub", ""])
+      expect(isOwnFolder(f), f).toBe(false);
+  });
+  it("isArchived: Chief/Archive/ and what is in it, case ignored; a folder only named like it is not", () => {
+    expect(ARCHIVE).toBe("Chief/Archive");
+    for (const p of ["Chief/Archive", "chief/archive", "Chief/Archive/Old idea", "Chief/Archive/Agents/QA Agent/Notes", "CHIEF/ARCHIVE/Imported/x"])
+      expect(isArchived(p), p).toBe(true);
+    for (const p of ["Chief", "Chief/Archived", "Chief/Archive idea", "Archive", "Lessons/Archive", "Chief/Sub/Archive", ""]) expect(isArchived(p), p).toBe(false);
+  });
+  it("isChiefFolder: Chief/ and every folder in it, archive included: where a note can be moved", () => {
+    for (const f of ["Chief", "chief", "Chief/Sub", "Chief/Archive", "Chief/Archive/Lessons"]) expect(isChiefFolder(f), f).toBe(true);
+    for (const f of ["", "Chiefs", "Lessons", "Agents/Backend", "Other/Chief"]) expect(isChiefFolder(f), f).toBe(false);
   });
 });
 
@@ -236,11 +251,12 @@ describe("scopes: which notes a Memory page shows", () => {
     expect(inScope(note("Agents/Renamed/X", "", { ownerId: "a1" }), backend)).toBe(true);
     expect(inScope(note("Lessons/Y", "", { ownerId: "a2" }), backend)).toBe(false);
   });
-  it("scopeRoots: the folders a scope always shows", () => {
-    expect(scopeRoots({ kind: "all" })).toEqual([LEAD, ...SHARED_FOLDERS, AGENTS]);
-    expect(scopeRoots({ kind: "shared" })).toEqual([...SHARED_FOLDERS]);
+  it("scopeRoots: the folders a scope always shows, since HT-90 only Chief/ (the shared folders are empty)", () => {
+    expect(scopeRoots({ kind: "all" })).toEqual([LEAD]);
+    expect(scopeRoots({ kind: "shared" })).toEqual([]);
     expect(scopeRoots(backend)).toEqual(["Agents/Backend"]);
-    scopeRoots({ kind: "shared" }).push("X");
+    scopeRoots({ kind: "all" }).push("X");
+    expect(scopeRoots({ kind: "all" })).toEqual([LEAD]);
     expect(SHARED_FOLDERS).toHaveLength(8);
   });
   it("leadOf: the lead that answers in Chat, else the first lead, else null", () => {
@@ -363,8 +379,15 @@ describe("resolve, linkedNote and linkTarget: the note a link finds", () => {
     expect(newNotePath("Decisions/Use Postgres", "Lessons")).toBe("Decisions/Use Postgres");
     expect(newNotePath("/Clients/Kade/", "Lessons")).toBe("Clients/Kade");
     expect(newNotePath("New idea", "Decisions")).toBe("Decisions/New idea");
-    expect(newNotePath(" New idea ", "")).toBe("Lessons/New idea");
+    expect(newNotePath(" New idea ", "")).toBe("Chief/New idea");
     expect(newNotePath("New idea", "", "Team Lead")).toBe("Team Lead/New idea");
+  });
+  it("newNotePath (HT-90): a link in an archived note makes its note in Chief/, as the archive is read only", () => {
+    expect(newNotePath("New idea", "Chief/Archive")).toBe("Chief/New idea");
+    expect(newNotePath("New idea", "chief/archive/Lessons")).toBe("Chief/New idea");
+    expect(newNotePath("New idea", "Chief/Archive/Agents/QA Agent", "Chief/Prefs")).toBe("Chief/Prefs/New idea");
+    expect(newNotePath("New idea", "Chief/Prefs")).toBe("Chief/Prefs/New idea");
+    expect(newNotePath("New idea", "Chief/Archived")).toBe("Chief/Archived/New idea");
   });
 });
 
@@ -703,12 +726,12 @@ describe("New note: types and templates", () => {
       expect(TYPE_HINT[t], t).toBeTruthy();
     }
   });
-  it("puts each type but note in its own shared folder; note has none", () => {
+  it("puts each type but note in Chief/ (HT-90), never in a shared folder or the archive; note has none", () => {
     expect(TYPE_FOLDER.note).toBeNull();
-    const folders = NOTE_TYPES.filter((t) => t !== "note").map((t) => TYPE_FOLDER[t]);
-    for (const f of folders) expect((SHARED_FOLDERS as readonly (string | null)[]).includes(f), String(f)).toBe(true);
-    expect(new Set(folders).size).toBe(folders.length);
-    expect([...folders].sort()).toEqual([...SHARED_FOLDERS].sort());
+    for (const t of NOTE_TYPES.filter((x) => x !== "note")) {
+      expect(TYPE_FOLDER[t], t).toBe(LEAD);
+      expect(isNoteFolder(TYPE_FOLDER[t]!), t).toBe(true);
+    }
   });
   for (const type of NOTE_TYPES) {
     it(`starts a ${type} with its properties, its title and its headings`, () => {

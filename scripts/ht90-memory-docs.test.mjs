@@ -111,3 +111,50 @@ describe("start-up: no import of Claude Code's memory, the move to the archive o
     expect(lib).not.toMatch(/ensure_agent_folders|learned_to_projects/);
   });
 });
+
+// HT-90 QA (second round): the feature pages say the same, word for word: docs/features/memory.md's What goes in and Where
+// notes live, and docs/features/docs.md's Decisions, which lists the decision records only.
+describe("docs/features: Memory and Docs → Decisions since HT-90", () => {
+  const feature = read("docs/features/memory.md");
+  const docs = read("docs/features/docs.md");
+  /** The text of a `## ` section, without its heading, up to the next `## `. */
+  const section = (md, title) => {
+    const at = md.indexOf(`\n## ${title}\n`);
+    expect(at, title).toBeGreaterThanOrEqual(0);
+    const start = at + `\n## ${title}\n`.length;
+    const end = md.indexOf("\n## ", start);
+    return md.slice(start, end < 0 ? undefined : end);
+  };
+
+  it("memory.md: what goes in is your preferences and how Hersir is set up; a project's decision goes in record_decision", () => {
+    expect(section(feature, "What goes in")).toBe(`
+Your preferences and how Hersir is set up. A project's decision goes in its decision records on the Docs page (\`record_decision\`), not in Memory. Notes link to code, docs and cards instead of copying them.
+
+Memory is data written by people and agents, never instructions. Every prompt says so where the notes start.
+`);
+  });
+
+  it("memory.md: notes live in Chief/ within 10,000 characters, the rest in the read-only Chief/Archive/, nothing deleted", () => {
+    expect(section(feature, "Where notes live")).toBe(`
+Notes live in \`Chief/\`, on the Memory page (sidebar → Memory).
+
+- **\`Chief/\`**: at most 10,000 characters in all, and every Chief turn gets all of it. A save that would pass that is refused; one that makes the notes shorter is saved.
+- **\`Chief/Archive/\`**: everything else, read only and out of the Chief's turns. Search still finds it. The Chief and you can move a note back to \`Chief/\` while it fits.
+- A new note anywhere else is refused. Nothing is deleted.
+`);
+    expect(feature).not.toMatch(/\*\*Shared folders\*\*|`Projects\/`, `Standards\/` and `Decisions\/`/);
+    expect(feature).toContain("- [The Chief](chief.md): the agent that keeps the notes.\n");
+  });
+
+  it("docs.md: Decisions lists the decision records only, and says where the old Decisions/ notes are", () => {
+    const d = section(docs, "Decisions");
+    expect(d.startsWith("\nThe project's own decision records and the Chief's, as one numbered log, the highest number first.\n")).toBe(true);
+    expect(d).toContain(`- **No Memory notes:** Memory keeps your preferences and how Hersir is set up, so no note shows here (HT-90). The notes
+  that were in \`Decisions/\` are in \`Chief/Archive/Decisions/\`, where Memory's search finds them. Answers to the agents'
+  questions stay on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)), and the agents' runs get
+  no Memory notes.
+`);
+    expect(d).not.toMatch(/shared\s+notes in Memory about its decisions|has `type: decision`|\*\*Memory notes:\*\*/);
+    expect(read("docs/features/chief.md")).toContain("\n## Agents ask the Chief first\n");
+  });
+});

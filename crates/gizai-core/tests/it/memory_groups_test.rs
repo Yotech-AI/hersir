@@ -8,8 +8,6 @@ use gizai_core::{seed, team};
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
-const DAY: &str = "2026-10-11";
-
 struct F {
     db: Db,
     you: String,
@@ -145,10 +143,6 @@ fn migration_0016_on_a_v070_database_keeps_every_agent_on_its_own_folder_after_a
     assert_eq!(memory::ensure_groups(&db, "you").unwrap(), 0);
     let n = memory::find(&db, "Agents/Backend Agent 2/Notes").unwrap().unwrap();
     assert_eq!((n.owner_id.as_deref(), n.current_version, n.body_md.as_str()), (Some("be2"), 1, "# Notes\n\n## Learned\n\n- 2026-10-10 (GA-2): Two.\n"));
-    // an agent alone keeps writing as before: no name on its lines
-    memory::learned(&db, "be2", "GA-3", &["Three.".into()], None, DAY).unwrap();
-    assert_eq!(memory::find(&db, "Agents/Backend Agent 2/Notes").unwrap().unwrap().body_md,
-               "# Notes\n\n## Learned\n\n- 2026-10-10 (GA-2): Two.\n- 2026-10-11 (GA-3): Three.\n");
     // the backup is the schema 15 database, without the column
     let old = Connection::open(dir.path().join("backups").join(&snaps[0])).unwrap();
     let (old_v, has): (i64, i64) = (old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap(),
