@@ -5,17 +5,18 @@
 //!   parses only the files whose text changed since its last view (`KEPT`).
 //! - Commits: main's newest, as a card's changes measure from it.
 //! - Changelog: the project's merged cards (`gizai_core::devdocs::changelog`), by month.
-//! - Decisions: the shared Memory notes about the project's decisions (`gizai_core::devdocs::decisions`).
+//! - Decisions: the project's own decision records and those kept in Hersir (`gizai_core::devdocs::decision_records`); HT-90:
+//!   no Memory notes.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gizai_agents::worktree;
-use gizai_core::devdocs::{self, Baseline, ChangelogEntry, DecisionNote, DecisionRecord};
+use gizai_core::devdocs::{self, Baseline, ChangelogEntry, DecisionRecord};
 use gizai_core::model::Project;
 use gizai_docs::index::{self, Change, CommitPatches, Decision, DocChanges, Index, Input, Problem, Release, Section, Since, SourceFile};
-use gizai_docs::{content, markdown, Kept, Reference};
+use gizai_docs::{markdown, Kept, Reference};
 
 use crate::AppState;
 
@@ -74,9 +75,8 @@ pub fn index_of(st: &AppState, project: &Project) -> Result<Index, String> {
     };
     input.changelog.extend(merged);
     input.changelog.sort_by(|a, b| b.unreleased.cmp(&a.unreleased).then_with(|| b.date.cmp(&a.date)));
-    // the project's own records, the Chief's, and the decisions noted in Memory as one log, the latest first
+    // the project's own records and those kept in Hersir as one log, the latest first (HT-90: no notes from Memory)
     input.decisions.extend(devdocs::decision_records(&st.db, &project.id).map_err(|e| e.to_string())?.iter().map(record));
-    input.decisions.extend(devdocs::decisions(&st.db, project).map_err(|e| e.to_string())?.iter().flat_map(decisions_of));
     newest_first(&mut input.decisions);
     input.built_at = iso(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64));
     input.duration_ms = started.elapsed().as_millis() as u64;
@@ -152,33 +152,6 @@ fn releases(merged: &[ChangelogEntry]) -> Vec<Release> {
             });
         }
     }
-    out
-}
-
-/// A decision note's decisions: the Chief made them, so they count as accepted. A log (`- 2026-11-03: …` a line,
-/// `content::log_entries`) is a decision a line, the note's last line first, each with an id that stays as the note
-/// grows; any other note is one decision, without its heading when it repeats the title (the page shows the title).
-fn decisions_of(note: &DecisionNote) -> Vec<Decision> {
-    let heading = format!("# {}", note.title);
-    let body = note.body_md.trim_start().strip_prefix(heading.as_str()).filter(|rest| rest.is_empty() || rest.starts_with('\n'))
-        .unwrap_or(&note.body_md);
-    let today = crate::tools::ymd(note.updated_at);
-    let one = |id: String, title: String, date: String, md: &str| {
-        let rendered = markdown::render(md);
-        Decision { id, number: String::new(), title, date, status: "accepted".into(), sections: vec![], related_files: vec![],
-            file: note.path.clone(), html: rendered.html, headings: rendered.headings }
-    };
-    let entries = content::log_entries(body, &today);
-    if entries.is_empty() {
-        return vec![one(note.id.clone(), note.title.clone(), today, body)];
-    }
-    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut out: Vec<Decision> = entries.iter().map(|e| {
-        let n = seen.entry(e.date.as_str()).or_default();
-        *n += 1;
-        one(format!("{}-{}-{n}", note.id, e.date.replace('-', "")), e.title.clone(), e.date.clone(), &e.body)
-    }).collect();
-    out.reverse();
     out
 }
 

@@ -139,7 +139,7 @@ export const saveDoc = (id: string, bodyMd: string, baseVersion: number) => invo
 export const renameDoc = (id: string, title: string) => invoke<void>("rename_doc", { id, title });
 export const docVersions = (id: string) => invoke<T.DocVersion[]>("doc_versions", { id });
 export const docVersionBody = (id: string, version: number) => invoke<string>("doc_version_body", { id, version });
-/** An agent's own notes in Memory (the Chief's Chief/Notes is made the first time); null when it has none. */
+/** The Chief's own notes in Memory, Chief/Notes (made the first time); null for an agent that isn't the Chief (HT-90). */
 export const agentNotes = (agentId: string) => invoke<T.MemoryNote | null>("agent_notes", { agentId });
 /** The Memory page (GA-68), as you: every note by path, with their text when `text`. */
 export const memoryNotes = (text = false) => invoke<T.MemoryNote[]>("memory_notes", { text });
@@ -151,6 +151,8 @@ export const memoryMove = (id: string, to: string) => invoke<T.MemoryNote>("memo
 export const memorySearch = (query: string, limit?: number) => invoke<T.MemoryHit[]>("memory_search", { query, limit: limit ?? null });
 /** Notes by their last saved version, newest first, with who wrote it. */
 export const memoryRecent = (limit?: number) => invoke<T.MemoryChange[]>("memory_recent", { limit: limit ?? null });
+/** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, of its limit. */
+export const memorySize = (): Promise<T.MemorySize> => invoke<T.MemorySize>("memory_size");
 /** Memory for every agent (Settings → Runs). */
 export const memoryEnabled = () => invoke<boolean>("memory_enabled");
 export const setMemoryEnabled = (on: boolean) => invoke<void>("set_memory_enabled", { on });

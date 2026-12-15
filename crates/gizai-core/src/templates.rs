@@ -776,19 +776,6 @@ fn agents_of(c: &FileColumn) -> impl Iterator<Item = &str> {
     c.agents.iter().map(|a| a.trim()).filter(|a| !a.is_empty())
 }
 
-/// 120345 → "120,345".
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out
-}
-
 /// Refuses a template a team can't be made from, saying why: no columns, more than 50 agents or 30 columns,
 /// instructions over 100,000 characters, an unknown kind, two columns or agents with one name (ignoring case), a next
 /// column or a column's agent that isn't in it, agents or Auto on a backlog, review, done or cancelled column, an Auto
@@ -811,8 +798,8 @@ fn check(f: &TemplateFile) -> Result<()> {
     for a in &f.agents {
         let n = a.instructions_md.as_deref().map_or(0, |t| t.chars().count());
         if n > MAX_INSTRUCTIONS {
-            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), thousands(n),
-                              thousands(MAX_INSTRUCTIONS)));
+            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), crate::util::thousands(n),
+                              crate::util::thousands(MAX_INSTRUCTIONS)));
         }
     }
     for (i, c) in f.columns.iter().enumerate() {
@@ -1311,7 +1298,7 @@ fn make_in(w: &Writer, actor: &str, m: &Made) -> Result<String> {
     // The agents, then the folders they share (each one's owner is there by then).
     let mut agent_ids: Vec<String> = vec![];
     for (a, p) in m.agents.iter().zip(&m.plan.agents) {
-        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref(), a.shares.is_none())?);
+        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref())?);
     }
     for (a, id) in m.agents.iter().zip(&agent_ids) {
         if let Some(owner) = a.shares {

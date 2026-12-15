@@ -1,5 +1,6 @@
-//! The memory tools (GA-19): the Chief lists, searches, reads, writes, appends to and moves the notes in Gizai's
-//! Memory (`gizai_core::memory`), as itself, so the activity feed shows it did. The Chief sees every scope.
+//! The memory tools (GA-19): the Chief lists, searches, reads, writes, appends to and moves the notes in Hersir's
+//! Memory (`gizai_core::memory`), as itself, so the activity feed shows it did. HT-90: its notes are in `Chief/`, within
+//! `memory::LIMIT` characters; `Chief/Archive/` keeps the rest, read only, and search and read still find it.
 use gizai_core::memory::{self, Note, Who};
 use serde_json::{Value, json};
 
@@ -40,7 +41,9 @@ pub(crate) fn list(cx: &Cx, a: &Args) -> Result<Value, String> {
     let notes: Vec<Value> = memory::list(cx.db(), &who).map_err(err)?.iter()
         .filter(|n| folder.as_ref().is_none_or(|f| n.path.to_lowercase().starts_with(f.as_str())))
         .map(note_json).collect();
-    Ok(json!({"notes": notes, "shared_folders": memory::SHARED_FOLDERS, "own_folders": [format!("{}/", memory::LEAD), format!("{}/<agent name>/", memory::AGENTS)]}))
+    let chars = memory::size(cx.db()).map_err(err)?;
+    Ok(json!({"notes": notes, "folder": format!("{}/", memory::LEAD), "archive": format!("{}/", memory::ARCHIVE), "chars": chars,
+              "limit": memory::LIMIT}))
 }
 
 pub(crate) fn search(cx: &Cx, a: &Args) -> Result<Value, String> {

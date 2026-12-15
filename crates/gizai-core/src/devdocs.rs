@@ -1,14 +1,13 @@
 //! Docs, the sidebar's section of a project's developer docs (switched on per project), what Hersir keeps for it: the
 //! Changelog, the project's merged cards newest first, each with the line its builder wrote (`set_change`); the
-//! Decisions, the records the Chief keeps (`record_decision`) and the shared memory notes about the project's
-//! decisions; and the baseline "Changed in the docs" compares with. What the page reads from the project's files is
+//! Decisions, the records the Chief and the Coordinators keep (`record_decision`; HT-90: no Memory notes any more); and the
+//! baseline "Changed in the docs" compares with. What the page reads from the project's files is
 //! in `gizai_docs`.
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::db::Db;
-use crate::model::Project;
-use crate::{ids, memory, Error, Result};
+use crate::{ids, Error, Result};
 
 /// The sections of a project's Docs page a person can switch off in the project form, as the page names them.
 pub const SECTIONS: [&str; 6] = ["reference", "guides", "api", "changelog", "decisions", "mcp"];
@@ -46,53 +45,6 @@ pub fn changelog(db: &Db, project_id: &str) -> Result<Vec<ChangelogEntry>> {
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     })
-}
-
-/// A decision note, as Docs → Decisions shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DecisionNote {
-    pub id: String,
-    /// Folder and title, like `Decisions/Kade portal`.
-    pub path: String,
-    pub title: String,
-    /// Its text without its properties (Markdown).
-    pub body_md: String,
-    pub updated_at: i64,
-}
-
-/// The shared memory notes about `project`'s decisions, newest first: in `Decisions/`, or of `type: decision`, with the
-/// project's key or name (any case) as `project:`. An agent's own notes and the Chief's aren't shared, so never these.
-pub fn decisions(db: &Db, project: &Project) -> Result<Vec<DecisionNote>> {
-    let notes: Vec<(String, String, String, i64)> = db.read(|c| {
-        let mut st = c.prepare("SELECT id, path, body_md, updated_at FROM docs WHERE kind = 'memory' AND deleted_at IS NULL
-                                ORDER BY updated_at DESC, rowid DESC")?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-    })?;
-    let about = |v: &String| v.eq_ignore_ascii_case(&project.key) || v.eq_ignore_ascii_case(&project.name);
-    Ok(notes.into_iter().filter_map(|(id, path, body, updated_at)| {
-        let folder = path.split('/').next().and_then(memory::folder_type)?;
-        let props = memory::properties(&body);
-        let decision = folder == "decision" || props.get("type").is_some_and(|t| t.iter().any(|v| v.eq_ignore_ascii_case("decision")));
-        let ours = props.get("project").is_some_and(|p| p.iter().any(about));
-        (decision && ours).then(|| DecisionNote {
-            title: memory::title_of(&path).to_string(), body_md: without_properties(&body).to_string(), id, path, updated_at,
-        })
-    }).collect())
-}
-
-/// `body` without the YAML properties at its start (between `---` lines) and the blank lines after them.
-fn without_properties(body: &str) -> &str {
-    let Some(rest) = body.strip_prefix("---\n") else { return body };
-    let after = match rest.strip_prefix("---\n") {
-        Some(after) => after,
-        None => match rest.find("\n---\n") {
-            Some(end) => &rest[end + 5..],
-            None => return body,
-        },
-    };
-    after.trim_start_matches('\n')
 }
 
 /// The kinds of change Keep a Changelog names: a card's changelog line is one of them.

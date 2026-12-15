@@ -309,6 +309,7 @@ remote_commands! {
     write memory_move = commands::memory_move [app st] (id: String, to: String);
     read memory_search = commands::memory_search [st] (query: String, limit: Option<usize>);
     read memory_recent = commands::memory_recent [st] (limit: Option<usize>);
+    read memory_size = commands::memory_size [st] ();
     read memory_enabled = commands::memory_enabled [st] ();
     write set_memory_enabled = commands::set_memory_enabled [app st] (on: bool);
     read ask_lead_enabled = commands::ask_lead_enabled [st] ();
