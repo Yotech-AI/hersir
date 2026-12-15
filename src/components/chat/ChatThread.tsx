@@ -5,7 +5,8 @@
 // pasted into the text) on the left and Send, or Stop and Queue while the Chief answers, on the right. Under the box a quiet
 // row with the tips and Runs on (the coding CLI the chat's answers run on).
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
-// the pill with their count and up and down (components/chat/WaitingForYou.tsx).
+// the pill with their count and up and down (components/chat/WaitingForYou.tsx). HT-62: a block hidden for later leaves the
+// end of the chat and still counts in the pill, which shows them again; an address with its item shows that one again.
 // HT-39: while the Chief answers, under the last message Hersir's mark and "The Chief is answering", quiet, with no pulse.
 // HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
 // by itself when it is done (HT-45), its own conversation shows it working, and so do the side panel and the status bar.
@@ -30,7 +31,7 @@ import { MessageGroup, UserBubble } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { answeringItem, blockAttr, fromCoordinator, nextStep, useWaiting, useWaitingItems } from "../../lib/waiting";
+import { answeringItem, blockAttr, fromCoordinator, isHidden, nextStep, useHiddenWaits, useWaiting, useWaitingItems } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { Avatar } from "../Avatar";
 import { BusyButton } from "../BusyButton";
@@ -269,6 +270,9 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   // HT-12: everything that waits for you, at the end of the chat you write in (not an earlier one)
   const waitingList = useWaiting(!readOnly && !!threadId);
   const waits = readOnly || !threadId ? [] : waitingList ?? [];
+  // HT-62: the blocks hidden for later still wait and count in the pill; the others show, and up and down go through those
+  const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingList);
+  const shownWaits = useMemo(() => waits.filter((w) => !isHidden(w, hiding.hidden)), [waits, hiding.hidden]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
@@ -301,14 +305,21 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
   const ws = useWorkspace();
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
-  const waitAt = Math.min(waitStep, Math.max(0, waits.length - 1));
+  const waitAt = Math.min(waitStep, Math.max(0, shownWaits.length - 1));
   const toWaiting = (to: number) => {
-    const at = nextStep(to, 0, waits.length);
+    const at = nextStep(to, 0, shownWaits.length);
     setWaitStep(at);
     const block = scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
     if (!block) return;
     follow.unpin();
     if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  // HT-62: the block to scroll to once it shows again (Show 2 hidden: the first of them; an address naming a hidden item)
+  const [reveal, setReveal] = useState<string | null>(null);
+  const showHidden = () => {
+    const ids = hiding.show();
+    const first = waits.find((w) => ids.includes(w.id));
+    if (first) setReveal(first.id);
   };
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
@@ -324,7 +335,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     follow.follow();
     seen.current = s.scrollHeight;
     follow.sync();
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, waits.length]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length]);
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
   const content = useRef<HTMLDivElement>(null);
@@ -504,6 +515,30 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
     follow.unpin();
     virt.scrollToIndex(at, { align: "start" });
   }, [target, groups, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  // HT-62: an address naming an item hidden for later (its notification, #/chat?item=<id>) shows it again and goes to its
+  // block, not to the message it was asked in: once for each address, so hiding it again keeps it hidden.
+  const revealedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!item || revealedFor.current === item || !waitingList) return;
+    revealedFor.current = item;
+    if (!hiding.hidden.some((h) => h.id === item)) return;
+    hiding.show([item]);
+    if (target) openedAt.current = target;
+    setReveal(item);
+  }, [item, waitingList]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the block shows once the render after showing it is done (and the chat's messages are there, so it stays in its place)
+  useEffect(() => {
+    if (!reveal || !loaded) return;
+    const at = shownWaits.findIndex((w) => w.id === reveal);
+    if (at < 0) {
+      if (!waits.some((w) => w.id === reveal)) setReveal(null); // it waits no longer
+      return;
+    }
+    if (!scroller.current?.querySelector(`[${blockAttr}="${at}"]`)) return;
+    // at the next frame: a scroll in the render that brought the blocks back is undone as the chat settles
+    const frame = requestAnimationFrame(() => { setReveal(null); toWaiting(at); });
+    return () => cancelAnimationFrame(frame);
+  }, [reveal, loaded, shownWaits]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
   // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over. HT-28: a search
   // hit can be months back, so it asks for the most a page holds (500) at a time.
@@ -699,7 +734,7 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
           )}
           {callsUnder("")}
           {queueBits}
-          <WaitingForYou list={waits} step={waitAt} you={youId} onAnswer={answerItem} />
+          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} />
         </div>
       </div>
       {readOnly && sendError && (
@@ -719,7 +754,8 @@ export function ChatThread({ threadId, thread, agent, youId, onCreated, item, at
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            <WaitingPill count={waits.length} step={waitAt} onStep={toWaiting} />
+            <WaitingPill count={waits.length} shown={shownWaits.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+              onShowHidden={showHidden} />
             <Composer box={box} files={files} onAddFiles={addFiles} onRemoveFile={(p) => setFiles((f) => f.filter((x) => x !== p))} onNote={setFileNote}
               onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}

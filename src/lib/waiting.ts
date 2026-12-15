@@ -3,7 +3,7 @@
 // at once (peekFetch in lib/share.ts).
 // HT-12: everything that waits for you (waiting()), the blocks under Waiting for you at the end of the main chat, and what
 // their buttons read.
-import { useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mainChat, waiting, waitingItems } from "../api";
 import { useData } from "./useData";
 import type { ChatItem, Waiting } from "../types";
@@ -126,3 +126,68 @@ export const runForMeNote = (commands: readonly string[]): string =>
 
 /** The attribute with a block's place in the list (0: the oldest), which up and down above the text box scroll to. */
 export const blockAttr = "data-waiting";
+
+// ---------- HT-62: Hide for later ----------
+// A block hidden for later leaves the end of the chat and still counts in the pill. Kept on this computer in localStorage
+// (hersir.waiting.hidden) as the item's id with its `since`, so a new item with the same id (the same card again) shows.
+// An entry is dropped once its item no longer waits. localStorage is read inside try/catch: the tests run in Node.
+
+export const HIDDEN_KEY = "hersir.waiting.hidden";
+
+/** A hidden block: the item's id and when it started to wait. */
+export type HiddenWait = { id: string; since: number };
+
+/** The hidden blocks in what localStorage keeps; nothing kept, or something unreadable, is none. */
+export function hiddenOf(kept: string | null): HiddenWait[] {
+  try {
+    const list: unknown = JSON.parse(kept ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.filter((h): h is HiddenWait => !!h && typeof h === "object" && typeof (h as HiddenWait).id === "string"
+      && typeof (h as HiddenWait).since === "number");
+  } catch { return []; }
+}
+
+/** Whether `w` is hidden in `hidden`: the same id and the same `since`. */
+export const isHidden = (w: Pick<Waiting, "id" | "since">, hidden: readonly HiddenWait[]): boolean =>
+  hidden.some((h) => h.id === w.id && h.since === w.since);
+
+/** Of `hidden`, the ones that still wait in `waits`. */
+export const stillHidden = (hidden: readonly HiddenWait[], waits: readonly Pick<Waiting, "id" | "since">[]): HiddenWait[] =>
+  hidden.filter((h) => waits.some((w) => w.id === h.id && w.since === h.since));
+
+/** The pill's button while some are hidden: "Show 2 hidden". */
+export const showHidden = (n: number): string => `Show ${n} hidden`;
+
+function readHidden(): HiddenWait[] { try { return hiddenOf(localStorage.getItem(HIDDEN_KEY)); } catch { return []; } }
+function keepHidden(list: readonly HiddenWait[]) {
+  try {
+    if (list.length) localStorage.setItem(HIDDEN_KEY, JSON.stringify(list)); else localStorage.removeItem(HIDDEN_KEY);
+  } catch { /* private mode */ }
+}
+
+/** The blocks hidden for later, of `waits` (null: not known yet, so nothing is dropped). `hide` and `show` keep the list;
+ *  `show` with no ids shows them all and answers the ids it showed. */
+export function useHiddenWaits(waits: readonly Waiting[] | null): {
+  hidden: HiddenWait[]; hide: (w: Pick<Waiting, "id" | "since">) => void; show: (ids?: readonly string[]) => string[];
+} {
+  const [hidden, setHidden] = useState<HiddenWait[]>(readHidden);
+  const now = useRef(hidden);
+  now.current = hidden;
+  const put = useCallback((next: HiddenWait[]) => { now.current = next; setHidden(next); keepHidden(next); }, []);
+  // what no longer waits is dropped, so a hidden list doesn't grow for ever
+  useEffect(() => {
+    if (!waits) return;
+    const kept = stillHidden(now.current, waits);
+    if (kept.length !== now.current.length) put(kept);
+  }, [waits, put]);
+  const hide = useCallback((w: Pick<Waiting, "id" | "since">) => {
+    if (isHidden(w, now.current)) return;
+    put([...now.current, { id: w.id, since: w.since }]);
+  }, [put]);
+  const show = useCallback((ids?: readonly string[]) => {
+    const shown = now.current.filter((h) => !ids || ids.includes(h.id));
+    if (shown.length) put(now.current.filter((h) => !shown.includes(h)));
+    return shown.map((h) => h.id);
+  }, [put]);
+  return useMemo(() => ({ hidden, hide, show }), [hidden, hide, show]);
+}
