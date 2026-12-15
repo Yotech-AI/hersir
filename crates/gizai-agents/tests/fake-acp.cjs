@@ -29,9 +29,10 @@
 // "<tool>: denied", "<tool>: cancelled"), then "Done: <identifier>." or "Here is the overview."; with no MCP servers "Done.". A
 // prompt that names HERSIR_RESULT (a card's run) ends that message with a HERSIR_RESULT line (ready_for_testing).
 //
-// FAKE_KIND picks a CLI's habits (none: every ability, Hersir's tool named mcp__hersir__<tool>):
-// - opencode: loadSession, no resume, close or delete, no system prompt (Hersir's instructions come in front of the first
-//   prompt); Hersir's tools named hersir_<tool>; authMethods opencode-login.
+// FAKE_KIND picks a CLI's habits (none: every ability, more folders included, Hersir's tool named mcp__hersir__<tool>):
+// - opencode: as OpenCode 2.5.1 answers `initialize` (tests/fixtures/opencode-2.5.1-initialize.jsonl): loadSession, resume,
+//   close, delete and additionalDirectories, no system prompt (Hersir's instructions come in front of the first prompt);
+//   Hersir's tools named hersir_<tool>; authMethods opencode-login.
 // - grok: resume and close, a system prompt; Hersir's tools through `use_tool` ({server_name, tool_name, arguments}).
 // - muse: loadSession, a system prompt; the options allow_once, allow_session, abort.
 // - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>.
@@ -68,8 +69,8 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const end = (code) => process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
 
 const HABITS = {
-  "": { load: true, resume: true, close: true, delete: true, systemPrompt: true, name: (t) => `mcp__hersir__${t}` },
-  opencode: { load: true, resume: false, close: false, delete: false, systemPrompt: false, name: (t) => `hersir_${t}`,
+  "": { load: true, resume: true, close: true, delete: true, systemPrompt: true, additionalDirectories: true, name: (t) => `mcp__hersir__${t}` },
+  opencode: { load: true, resume: true, close: true, delete: true, systemPrompt: false, additionalDirectories: true, name: (t) => `hersir_${t}`,
               auth: [{ id: "opencode-login", name: "Login", description: "Run `opencode auth login` in the terminal" }] },
   grok: { load: false, resume: true, close: true, delete: false, systemPrompt: true, name: () => "use_tool", useTool: true,
           auth: [{ id: "cached", name: "Cached login", description: "The login grok keeps" }] },
@@ -303,7 +304,7 @@ async function handle(m) {
   switch (method) {
     case "initialize": {
       const sessionCapabilities = {};
-      for (const k of ["resume", "close", "delete", "systemPrompt"]) if (habits[k]) sessionCapabilities[k] = {};
+      for (const k of ["resume", "close", "delete", "systemPrompt", "additionalDirectories"]) if (habits[k]) sessionCapabilities[k] = {};
       return reply(id, {
         protocolVersion: 1,
         agentCapabilities: { loadSession: habits.load, promptCapabilities: { image: false, audio: false, embeddedContext: true },

@@ -4,8 +4,8 @@
 //!
 //! - `initialize` (protocol version 1, no file or terminal abilities of Hersir's: the CLI uses its own), then `authenticate`
 //!   when the kind names a method the CLI offers (`Habits::auth_method`);
-//! - a new session (`session/new` with the turn's folder, Hersir's MCP server and the folders it reads, the instructions as a
-//!   system prompt when the CLI takes one), or the turn's session again: `session/resume` where the CLI has it, else
+//! - a new session (`session/new` with the turn's folder, Hersir's MCP server, the folders it reads when the CLI takes more
+//!   (`additionalDirectories`), the instructions as a system prompt when the CLI takes one), or the turn's session again: `session/resume` where the CLI has it, else
 //!   `session/load`, whose replay of the conversation is dropped;
 //! - the model and the effort through `session/set_config_option`, for the session's options of category `model` and
 //!   `thought_level`, one after the other;
@@ -143,6 +143,8 @@ struct Can {
     close: bool,
     delete: bool,
     system_prompt: bool,
+    /// It takes more folders for a session (`additionalDirectories`)
+    dirs: bool,
     auth_methods: Vec<String>,
 }
 
@@ -243,7 +245,7 @@ impl AcpWire {
             Some(_) => self.fail(out, "this CLI can't resume a session (its initialize has neither loadSession nor resume)".into()),
             None => {
                 let mut params = json!({"cwd": self.cwd(), "mcpServers": self.mcp_servers()});
-                if !self.turn.dirs.is_empty() {
+                if self.can.dirs && !self.turn.dirs.is_empty() {
                     params["additionalDirectories"] = json!(self.turn.dirs);
                 }
                 if self.can.system_prompt && let Some(i) = self.turn.instructions.as_ref().filter(|i| !i.trim().is_empty()) {
@@ -378,6 +380,7 @@ impl AcpWire {
                     close: has(&session, "close"),
                     delete: has(&session, "delete"),
                     system_prompt: has(&session, "systemPrompt"),
+                    dirs: has(&session, "additionalDirectories"),
                     auth_methods: result.get("authMethods").and_then(Value::as_array).into_iter().flatten()
                         .filter_map(|m| m.get("id").and_then(Value::as_str)).map(str::to_string).collect(),
                 };
@@ -759,4 +762,66 @@ impl Wire<crate::stream::RunEvent> for RunWire {
     fn finish(&mut self) -> Vec<crate::stream::RunEvent> {
         self.0.finish().iter().flat_map(crate::stream::run_events).collect()
     }
+}
+
+/// HT-101: a recording of `scripts/record-cli.mjs` (`tests/fixtures/<kind>-<version>.jsonl`), read back through the wire: the
+/// lines the CLI wrote go in as they came, each question is allowed once as the recording's was, and the wire's own lines are
+/// checked against what the recording sent, one by one, by their method (and for a response, its id). A recording that ended
+/// early (`--only initialize`) checks only what it has. The turn is the recording's: its prompt, in its folder, without MCP
+/// servers, model or effort.
+#[derive(Debug, Clone, Default)]
+pub struct Replayed {
+    /// The chat's events the wire gave.
+    pub events: Vec<ChatEvent>,
+    /// The lines the wire wrote, as JSON.
+    pub sent: Vec<Value>,
+}
+
+/// Reads `recording` back through the wire with `habits` (see `Replayed`). Err: a line that isn't JSON, a recording without its
+/// header, or a line the wire wrote that isn't the one the recording sent at that place.
+pub fn replay(recording: &str, habits: Habits) -> Result<Replayed, String> {
+    let mut rows = recording.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str::<Value>(l).map_err(|e| format!("not JSON: {e}: {l}")));
+    let header = rows.next().ok_or("an empty recording")??;
+    if header.get("recording").and_then(Value::as_str) != Some("acp") {
+        return Err(format!("not a recording of an ACP turn: {header}"));
+    }
+    let turn = Turn { prompt: header.get("prompt").and_then(Value::as_str).unwrap_or_default().to_string(), cwd: "<cwd>".into(), ..Turn::default() };
+    let mut wire = AcpWire::new(turn, habits);
+    let mut out = Replayed::default();
+    let write = |out: &mut Replayed, lines: Vec<String>| -> Result<(), String> {
+        for l in lines {
+            out.sent.push(serde_json::from_str(l.trim()).map_err(|e| format!("the wire wrote a line that isn't JSON: {e}: {l}"))?);
+        }
+        Ok(())
+    };
+    let first = wire.open();
+    write(&mut out, first)?;
+    let mut expected: Vec<Value> = vec![];
+    for row in rows {
+        let row = row?;
+        if let Some(sent) = row.get("sent") {
+            expected.push(sent.clone());
+        } else if let Some(got) = row.get("got") {
+            let Out { events, write: lines, .. } = wire.line(&got.to_string());
+            write(&mut out, lines)?;
+            for e in &events {
+                if let ChatEvent::PermissionAsk { request_id, .. } = e {
+                    let line = wire.answer(request_id, Answer::Allow { updated_permissions: vec![] }).into_iter().collect();
+                    write(&mut out, line)?;
+                }
+            }
+            out.events.extend(events);
+        }
+    }
+    let what = |v: &Value| match v.get("method").and_then(Value::as_str) {
+        Some(m) => m.to_string(),
+        None => format!("the response to {}", v.get("id").cloned().unwrap_or(Value::Null)),
+    };
+    for (i, want) in expected.iter().enumerate() {
+        let Some(got) = out.sent.get(i) else { return Err(format!("the recording sent {} at line {}, the wire nothing", what(want), i + 1)) };
+        if what(got) != what(want) || (got.get("method").is_none() && got.get("id") != want.get("id")) {
+            return Err(format!("the recording sent {} as message {}, the wire {}", what(want), i + 1, what(got)));
+        }
+    }
+    Ok(out)
 }
