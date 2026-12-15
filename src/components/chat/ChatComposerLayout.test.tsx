@@ -53,6 +53,7 @@ vi.mock("./useChat", () => ({
 }));
 
 const { ChatThread } = await import("./ChatThread");
+const { clearDraft, saveDraft } = await import("../../lib/drafts");
 
 const lead = (status = "active") => ({ actorId: "lead", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "lead", status, isLead: false,
   allowedTools: [], chatEnabled: true }) as Member;
@@ -178,7 +179,10 @@ describe("the chat's composer is one tall box, with the text across it and a row
   });
 
   it("shows files you added as removable chips at the top of the box, above the text and its row", () => {
-    const html = composer({ files: ["/home/you/invoice 2026.pdf"] });
+    // HT-85: the files are the composer's own, from its draft when it is drawn
+    saveDraft(composerEl.props.draftKey as string, { text: "", files: ["/home/you/invoice 2026.pdf"], pasted: [] });
+    const html = composer();
+    clearDraft(composerEl.props.draftKey as string);
     const start = at(html, '<div class="composer-box composer-tall"');
     const chips = at(html, '<ul class="files compact"');
     expect(chips).toBeGreaterThan(start);

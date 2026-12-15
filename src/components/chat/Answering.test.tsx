@@ -12,16 +12,13 @@ const h = vi.hoisted(() => ({ calls: [] as [string, unknown[]][], fails: null as
   files: [] as string[], cleared: 0, typed: "", enter: null as null | ((md: string) => void), working: false }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
-  // the files added to the message, which a server render can't add: the thread's first list of nothing
-  const useState = ((init: unknown) => {
-    if (Array.isArray(init) && init.length === 0 && h.files.length) { const files = h.files; h.files = []; return R.useState(files); }
-    return R.useState(init);
-  }) as typeof R.useState;
-  // the composer's text, as the thread reaches it
+  // the composer's text, as the thread reaches it; its files are the composer's own (HT-85: from its draft, see `thread`).
+  // HT-85: a send that worked empties the box by clearing its draft, which tells the box (`h.cleared`, see beforeEach)
   const useImperativeHandle = ((ref: { current: unknown } | null, make: () => object) => {
-    if (ref && "clear" in make()) ref.current = { text: () => h.typed, set: () => {}, clear: () => { h.cleared++; } };
+    const box = make();
+    if (ref && "clear" in box) ref.current = { ...box, text: () => h.typed, set: () => {} };
   }) as typeof R.useImperativeHandle;
-  return { ...R, useState, useImperativeHandle, default: { ...R, useState, useImperativeHandle } };
+  return { ...R, useImperativeHandle, default: { ...R, useImperativeHandle } };
 });
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -50,16 +47,28 @@ vi.mock("./Answering", async (orig) => {
   return { Answering: (p: Parameters<typeof Answering>[0]) => { bar.props = p; return Answering(p); } };
 });
 const { ChatThread } = await import("./ChatThread");
+const { onDraftCleared, readDraft, resetDrafts, saveDraft } = await import("../../lib/drafts");
+// HT-85: the box of the chat c1 is told when its draft is cleared (a send that worked): it empties
+let stopCleared: () => void = () => {};
 const { MessageGroup } = await import("./ChatMessage");
 
 const lead = (status = "active") => ({ actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status, isLead: false, allowedTools: [], chatEnabled: true }) as Member;
 const READY = "Use *CSV*,  \"now\"";
 const item = (o: Partial<ChatItem> = {}): ChatItem => ({ id: "m1", threadId: "c1", bodyMd: "Which format?", createdAt: 0, kind: "question", title: "CSV or JSON?",
   taskIds: ["t1", "t2"], tasks: ["KADE-1", "KADE-2"], answers: [READY, "Wait"], waiting: true, answer: null, closed: null, recommended: null, ...o });
-const thread = (at: string | undefined = "m1", status?: string) => renderToStaticMarkup(<ChatThread threadId="c1" agent={lead(status)} item={at} />);
+// the files added to the message, which a server render can't add (HT-85: the composer holds them): the box's draft has them
+// when it is drawn
+function withFiles() {
+  if (h.files.length) saveDraft("c1", { text: "", files: h.files, pasted: [] });
+  h.files = [];
+}
+const thread = (at: string | undefined = "m1", status?: string) => { withFiles(); return renderToStaticMarkup(<ChatThread threadId="c1" agent={lead(status)} item={at} />); };
 const settled = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
+  resetDrafts();
+  stopCleared();
+  stopCleared = onDraftCleared("c1", () => { h.cleared++; });
   Object.assign(h, { calls: [], fails: null, items: [item()], asked: [], files: [], cleared: 0, typed: "", enter: null, working: false });
   bar.props = null;
 });
@@ -136,6 +145,8 @@ describe("sending the answer", () => {
     await settled();
     expect(h.calls).toEqual([["sendChat", ["c1", READY, null, [], "m1"]]]);
     expect(h.cleared).toBe(0);
+    // HT-85: the box's draft, with the file you added, stays for a next message
+    expect(readDraft("c1")?.files).toEqual(["/tmp/plan.pdf"]);
   });
 
   it("also while the Chief answers: it waits in the queue as your message", async () => {
@@ -154,6 +165,8 @@ describe("sending the answer", () => {
     await settled();
     expect(h.calls).toEqual([["sendChat", ["c1", "JSON, see the plan", null, ["/tmp/plan.pdf"], "m1"]]]);
     expect(h.cleared).toBe(1);
+    // HT-85: and its draft
+    expect(readDraft("c1")).toBeNull();
   });
 
   it("a message answers nothing once the item no longer waits, and a send that fails keeps what you typed", async () => {

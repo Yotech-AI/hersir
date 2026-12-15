@@ -1507,6 +1507,59 @@ export async function waitingHideProbe(phase: "a" | "b") {
   return { ok, phase, still, before, after };
 }
 
+/** HT-85, against prep_chats' data (route chat): the Chief chat's text box keeps its draft. Phase a: text typed in the box is
+ * still there after the board and back, and localStorage (hersir.chat.drafts) keeps it. Phase b, a restart on the same
+ * WebKit storage: the text is back; then the box is emptied, and its draft goes (the later starts share this storage). */
+export async function chatDraftProbe(phase: "a" | "b") {
+  const TEXT = "Draft kept while I look at the board";
+  const box = () => q(".composer-tall .cm-content");
+  // the box's text, without its placeholder
+  const text = () => [...(box()?.querySelectorAll(".cm-line") ?? [])]
+    .map((l) => [...l.childNodes].filter((n) => !(n instanceof Element && n.classList.contains("cm-placeholder"))).map((n) => n.textContent ?? "").join(""))
+    .join("\n");
+  const kept = () => { try { return localStorage.getItem("hersir.chat.drafts"); } catch { return null; } };
+  const key = (el: HTMLElement, k: string, ctrl = false) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: ctrl, metaKey: false, bubbles: true, cancelable: true }));
+  // empties the box as the keyboard would (Ctrl+A, Backspace)
+  const empty = async () => {
+    const el = box()!;
+    el.focus();
+    key(el, "a", true);
+    key(el, "Backspace");
+    if (text() !== "") { document.execCommand("selectAll"); document.execCommand("delete"); }
+    return !!(await waitFor(() => (text() === "" ? true : null), 2000));
+  };
+  if (!(await waitFor(box, 8000))) return { ok: false, phase, error: "the chat's text box did not show", hash: location.hash };
+  await sleep(300);
+  if (phase === "a") {
+    // a draft an earlier run of this script left (its phase b failed) goes first
+    const leftover = text();
+    const before = leftover === "" || (await empty()) ? text() : leftover;
+    typeIn(box()!, TEXT);
+    await sleep(600); // the draft is saved once typing stops for a moment
+    const typed = text();
+    const keptTyped = (kept() ?? "").includes(TEXT);
+    location.hash = "#/board";
+    const left = !!(await waitFor(() => (box() ? null : true), 4000));
+    const board = !!(await waitFor(() => q(".col:not(.rail)"), 5000));
+    await sleep(300);
+    location.hash = "#/chat";
+    const backBox = !!(await waitFor(box, 5000));
+    const back = !!(await waitFor(() => (text() === TEXT ? true : null), 3000));
+    const after = text();
+    const ok = before === "" && typed === TEXT && keptTyped && left && board && backBox && back;
+    return { ok, phase, leftover, before, typed, kept_typed: keptTyped, left, board, back, after };
+  }
+  // b: after a restart
+  const back = !!(await waitFor(() => (text() === TEXT ? true : null), 4000));
+  const restarted = text();
+  const emptied = await empty();
+  await sleep(700); // the empty box's draft goes once typing stops for a moment
+  const left = kept();
+  const ok = back && emptied && !(left ?? "").includes(TEXT);
+  return { ok, phase, back, restarted, emptied, kept: left };
+}
+
 // ---------- GA-42: Settings → Appearance ----------
 type Box = { fs: number | null; h: number | null; w: number | null; family: string };
 const box = (el: Element | null | undefined): Box => {
