@@ -1,6 +1,7 @@
 // HT-62 QA: docs/features/chief.md says what Hide for later does, word for word, under What waits for you: the block leaves
 // the end of the chat and still counts, Show 2 hidden brings them back, up and down go through the blocks that show, hidden
-// stays hidden after a restart, a card to review or deploy until it leaves Review or Deploy, something new always shows,
+// stays hidden after a restart, a card to review until it leaves Review or its pull request is merged or closed (HT-93:
+// no card waits in Deploy), something new always shows,
 // and which notifications show a hidden item again. The window's words are the ones the doc names
 // (src/components/chat/WaitingForYou.tsx, src/lib/waiting.ts), and the notifications open what the doc says
 // (src-tauri/src/notifications.rs).
@@ -16,7 +17,7 @@ const blocks = read("src/components/chat/WaitingForYou.tsx");
 const waiting = read("src/lib/waiting.ts");
 const notifications = read("src-tauri/src/notifications.rs");
 
-const HIDE = `**Hide for later** in a block's head takes it away from the end of the chat. It still waits, and the pill still counts it. While one or more are hidden, the pill has **Show 2 hidden**, which shows them again in their place and goes to the first of them; up and down go through the blocks that show. A hidden block stays hidden after a restart, until you show it again or it no longer waits; a card to review or deploy stays hidden until it leaves Review or Deploy. Something new that waits always shows, also about the same card. The notification of a question from the Chief, or from an agent before a tool runs, opens the chat at it and shows it again; a card's notification opens the card.`;
+const HIDE = `**Hide for later** in a block's head takes it away from the end of the chat. It still waits, and the pill still counts it. While one or more are hidden, the pill has **Show 2 hidden**, which shows them again in their place and goes to the first of them; up and down go through the blocks that show. A hidden block stays hidden after a restart, until you show it again or it no longer waits; a card to review stays hidden until it leaves Review or its pull request is merged or closed. Something new that waits always shows, also about the same card. The notification of a question from the Chief, or from an agent before a tool runs, opens the chat at it and shows it again; a card's notification opens the card.`;
 
 describe("the Chief's doc on Hide for later (HT-62)", () => {
   it("says it word for word, once, under What waits for you, after the blocks you dealt with and before Why a card is on hold", () => {

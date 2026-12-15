@@ -55,6 +55,7 @@ mod ht72_heartbeat_core_test;
 mod ht73_board_summary_core_test;
 mod ht81_asks_core_test;
 mod ht83_review_waits_core_test;
+mod ht93_deploy_and_merged_core_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;

@@ -178,9 +178,8 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_what_the_chief_asks_with
     let r = get(&format!("waiting:{review}:"));
     assert_eq!(r.key, format!("waiting:{review}:review"));
     assert_eq!(r.notice, Notice { kind: Kind::Waiting, title: format!("{} waits for your review", t.ident(&review)), body: "Review me".into(), route: format!("#/task/{review}") });
-    let d = get(&format!("waiting:{deploy}:"));
-    assert_eq!(d.key, format!("waiting:{deploy}:deploy"));
-    assert_eq!(d.notice.title, format!("{} is merged and waits for deploy", t.ident(&deploy)));
+    // HT-93: a card in Deploy is no item, though it is yours
+    assert!(!items.iter().any(|i| i.key.contains(&deploy) || i.notice.title.contains("waits for deploy")), "{:?}", keys(&items));
 
     // HT-7: each opens the chat at what was asked
     let q = get(&format!("item:{question}"));
@@ -193,8 +192,8 @@ fn the_inbox_gives_held_cards_cards_waiting_for_you_and_what_the_chief_asks_with
     let r = get(&format!("waiting:{agents_review}:"));
     assert_eq!(r.notice.title, format!("{} waits for your review", t.ident(&agents_review)), "HT-83: an agent's card in Review");
 
-    // nothing else: not someone else's review, not a closed card's hold, not a plain card
-    assert_eq!(items.len(), 8, "{:?}", keys(&items));
+    // nothing else: not someone else's review, not a closed card's hold, not a plain card, not (HT-93) a card in Deploy
+    assert_eq!(items.len(), 7, "{:?}", keys(&items));
     assert!(!items.iter().any(|i| i.notice.body == "Someone else's review"), "{items:?}");
     assert!(!items.iter().any(|i| i.key.contains(&done)), "a Done card's hold isn't in the Inbox");
 }
@@ -226,14 +225,14 @@ fn at_start_the_inbox_counts_as_seen_and_each_new_item_notifies_once() {
     t.hold(&card, "blocked", Some("The build server is down"));
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} is on hold: The build server is down", t.ident(&card))]);
 
-    // a card that lands in Review assigned to you, then Deploy, then back in Review
+    // a card that lands in Review assigned to you, then Deploy (HT-93: nothing), then back in Review
     let mine = t.card("Profile page", "in_progress", Some(t.st.you_id.clone()));
     assert!(notifications::look(&t.st).is_empty(), "In progress doesn't need you");
     t.move_to(&mine, "review");
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} waits for your review", t.ident(&mine))]);
     assert!(notifications::look(&t.st).is_empty());
     t.move_to(&mine, "deploy");
-    assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} is merged and waits for deploy", t.ident(&mine))]);
+    assert!(notifications::look(&t.st).is_empty(), "HT-93: no \"is merged and waits for deploy\": {:?}", t.shown());
     t.move_to(&mine, "review");
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} waits for your review", t.ident(&mine))], "back in Review: again");
     // HT-83: an agent's card in Review waits for you too (a card the Chief or a Coordinator made gets that agent) ...
@@ -292,7 +291,7 @@ fn a_kind_that_is_switched_off_doesnt_notify_and_its_items_still_count_as_seen()
     assert_eq!(t.titles(&notifications::look(&t.st)), [format!("{} is on hold: yes", t.ident(&other))]);
     // Waiting off
     t.set_switches(Switches { waiting: false, ..Switches::default() });
-    t.card("Mine too", "deploy", Some(t.st.you_id.clone()));
+    t.card("Mine too", "review", Some(t.st.you_id.clone()));
     assert!(notifications::look(&t.st).is_empty());
     assert_eq!(t.shown().len(), 2, "{:?}", t.shown());
 }

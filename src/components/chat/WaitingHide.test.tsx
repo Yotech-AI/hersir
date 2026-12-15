@@ -9,9 +9,11 @@
 //   the item no longer waits it is dropped, and something new with the same id (the same card again) shows.
 // - An address naming a hidden item (its notification, #/chat?item=<id>) shows that one again and goes to its block, once
 //   per address: hidden again, it stays hidden.
-// QA round 2 (the fix round): a card to review or deploy stays hidden while a comment or an edit moves its time; a failed
+// QA round 2 (the fix round): a card to review stays hidden while a comment or an edit moves its time; a failed
 // read of the list drops nothing; a block hidden on another computer's workspace is that workspace's; an agent run's question
 // opened from its notification (#/chat?item=permission:<run>:<question>) goes to its block, shown again when hidden.
+// HT-93: a card in Deploy no longer waits (waiting() has no deploy kind): a hidden review that moves to Deploy is dropped, and
+// so is a card to deploy hidden before the update.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
@@ -203,9 +205,6 @@ const hold = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `hold:t${n
 /** Card n to review, its time moved by its last change (a comment, a label, an edit). */
 const review = (n: number, since = n): Waiting => ({ id: `review:t${n}`, kind: "review", project: { id: "p1", name: "billing" },
   card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready for review`, since, links: linkTo(n) });
-/** Card n to deploy. */
-const deploy = (n: number, since = n): Waiting => ({ id: `deploy:t${n}`, kind: "deploy", project: { id: "p1", name: "billing" },
-  card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `BILL-${n} is ready to deploy`, since, links: linkTo(n) });
 /** An agent run's question before a tool runs (HT-19). */
 const runAsk = (n: number): Waiting => ({ id: `permission:r${n}:fake-ask-1`, kind: "permission", project: { id: "p1", name: "billing" },
   card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n, links: linkTo(n) });
@@ -467,7 +466,7 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
   });
 });
 
-describe("a card to review or deploy (QA round 2)", () => {
+describe("a card to review (QA round 2)", () => {
   it("hidden, it stays hidden while a comment, a label or an edit moves its time, and still counts", async () => {
     h.list = [hold(1), review(2)];
     await mount();
@@ -500,18 +499,26 @@ describe("a card to review or deploy (QA round 2)", () => {
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready for review"]);
   });
 
-  it("from Review to Deploy it is a new item: its block shows, and the hidden review is dropped", async () => {
+  it("HT-93: from Review to Deploy it leaves the list: no block shows, the pill doesn't count it, the hidden review is dropped", async () => {
     h.list = [hold(1), review(2)];
     await mount();
     await click(hideOf("BILL-2 is ready for review"));
-    await waits([hold(1), deploy(2, 60)]);
-    expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is ready to deploy"]);
-    expect(kept.has("hersir.waiting.hidden")).toBe(false);
-    // hidden in Deploy, it stays hidden after a comment there too
-    await click(hideOf("BILL-2 is ready to deploy"));
-    await waits([hold(1), deploy(2, 61)]);
+    expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
+    // merged: the PR check moved it to Deploy, and the next read of waiting() no longer has it
+    await waits([hold(1)]);
     expect(shown()).toEqual(["BILL-1 is on hold"]);
-    expect(keptHidden()).toEqual([{ id: "deploy:t2", since: 60 }]);
+    expect(inPill("wf-count")?.textContent).toBe("1 waiting for you");
+    expect(inPill("wf-show")).toBeUndefined();
+    expect(kept.has("hersir.waiting.hidden")).toBe(false);
+  });
+
+  it("HT-93: a card to deploy hidden before the update is dropped at the first read, which has no deploy entry", async () => {
+    kept.set("hersir.waiting.hidden", JSON.stringify([{ id: "deploy:t2", since: 60 }, { id: "review:t3", since: 3 }]));
+    h.list = [hold(1), review(3, 50)];
+    await mount();
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
+    expect(keptHidden()).toEqual([{ id: "review:t3", since: 3 }]);
   });
 
   it("a card on hold is still matched by its time: on hold again later, it shows", async () => {

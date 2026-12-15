@@ -1,6 +1,7 @@
 // HT-12 QA: the blocks under "Waiting for you" (Figma frames 25 and 12) and the pill above the text box.
-// - Each of the seven kinds renders from a fixture with its head line, its card, its text and its buttons (a call that waits
-//   for Approve is the eighth fixture: an approval with Discard and Approve); nothing waits: no section and no pill.
+// - Each of the six kinds renders from a fixture with its head line, its card, its text and its buttons (a call that waits
+//   for Approve is the seventh fixture: an approval with Discard and Approve); nothing waits: no section and no pill.
+//   HT-93: no deploy kind: a card in Deploy no longer waits for you, so it has no block.
 // - The buttons call what Hersir has today: a ready answer goes as the answer to its item, Answer opens #/chat?item=<id>, ×
 //   dismisses; Approve and Discard the call; Done, continue continues the run as the card's Run panel does
 //   (continue_after_run_for_me) and leaves a note line; Clear hold, Merge and Send back (a comment, then In progress) each
@@ -96,8 +97,6 @@ const W: Record<string, Waiting> = {
   review: { id: "review:t7", kind: "review", project: { id: "p2", name: "shop-api" }, card: { id: "API-41", title: "Refunds through the payment provider" },
     title: "shop-api is ready for your review", pullRequest: REVIEW_PR, screenshots: 4,
     since: NOW - 38 * MIN, links: [link("API-41", "Refunds through the payment provider", REVIEW_PR)] },
-  deploy: { id: "deploy:t8", kind: "deploy", project: { id: "p5", name: "docs" }, card: { id: "DOCS-9", title: "Release notes" }, title: "docs is ready to deploy",
-    since: NOW - 3 * 60 * MIN, links: [link("DOCS-9", "Release notes")] },
 };
 const ALL = Object.values(W);
 const sent: [string, string][] = [];
@@ -212,15 +211,6 @@ describe("each kind renders from a fixture, with its buttons", () => {
     expect(bare).not.toContain("screenshot");
   });
 
-  it("deploy: its id and wait, the title, and its card's chip; no buttons", () => {
-    const b = one(W.deploy!);
-    expect(b).toContain("<b>docs is ready to deploy</b>");
-    expect(b).toContain('<p class="wf-line">DOCS-9 · 3 h</p>');
-    expect(chipsOf(b)).toEqual(["DOCS-9 · Release notes"]);
-    expect(buttonsOf(b)).toEqual([]);
-    expect(b).not.toContain("wf-buttons");
-  });
-
   it("all of them in one section, in the list's order, each with its place; the one up and down are at is marked", () => {
     const s = html(ALL, 2);
     expect(s.startsWith('<section class="waiting-for-you" aria-label="Waiting for you"><h3 class="wf-title">Waiting for you</h3>')).toBe(true);
@@ -241,7 +231,7 @@ describe("each kind renders from a fixture, with its buttons", () => {
 // HT-70 QA: one row under each block's text: its links on the left, its actions on the right in one order, the main one last
 describe("HT-70: each block has its links on the left and its actions on the right, the main one last", () => {
   const MAIN: Record<string, string | null> = { question: "Answer", approval: "Answer", call: "Approve", permission: "Allow (off)", run_for_me: "Done, continue",
-    hold: "Clear hold", review: "Merge", deploy: null };
+    hold: "Clear hold", review: "Merge" };
 
   it("every kind: the row after the text, the links first, then the actions; the main action last and the only primary", () => {
     for (const [kind, w] of Object.entries(W)) {
@@ -445,9 +435,7 @@ describe("the buttons call what Hersir has today", () => {
     expect(buttonsOf(s.slice(s.indexOf("<textarea")))).toEqual(["Cancel", "Send back (off)"]);
   });
 
-  it("a card to deploy has no buttons, only its links; a Chief item no note line", async () => {
-    expect(buttons(draw(W.deploy!))).toEqual([]);
-    expect(linksOf(draw(W.deploy!))).toEqual(W.deploy!.links);
+  it("a Chief item no note line", async () => {
     await click(draw(W.approval!), "Dismiss shop-api asks for your OK");
     expect(called()).toEqual([["dismissItem", "m2"]]);
   });
@@ -530,9 +518,11 @@ describe("the pill above the text box", () => {
 
 describe("what lib/waiting reads for them", () => {
   it("a card's entry names its card, a call its pending action; a Chief item is neither", () => {
-    expect(ALL.map((w) => w8.cardIdOf(w))).toEqual([null, null, null, null, "t5", "t6", "t7", "t8"]);
-    expect(ALL.map((w) => w8.callIdOf(w))).toEqual([null, null, "pa9", null, null, null, null, null]);
-    expect(ALL.map((w) => w8.isChiefItem(w))).toEqual([true, true, false, false, false, false, false, false]);
+    expect(ALL.map((w) => w8.cardIdOf(w))).toEqual([null, null, null, null, "t5", "t6", "t7"]);
+    expect(ALL.map((w) => w8.callIdOf(w))).toEqual([null, null, "pa9", null, null, null, null]);
+    expect(ALL.map((w) => w8.isChiefItem(w))).toEqual([true, true, false, false, false, false, false]);
+    // HT-93: deploy is no card's kind any more (waiting() sends none)
+    expect(w8.cardIdOf({ id: "deploy:t8", kind: "deploy" as string as Waiting["kind"] })).toBeNull();
     expect(w8.cardIdOf({ id: "review:", kind: "review" })).toBeNull();
     expect(w8.callIdOf({ id: "call:" })).toBeNull();
   });

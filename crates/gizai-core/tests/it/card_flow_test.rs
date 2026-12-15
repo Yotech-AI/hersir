@@ -457,13 +457,15 @@ fn only_the_devops_role_can_answer_deployed() {
     assert_eq!(g.hold.as_deref(), Some("needs_decision"));
 }
 
+/// HT-93: a card in Deploy doesn't wait for you, also when it is yours: deploying is your own later step, on the board.
 #[test]
-fn a_deploy_card_assigned_to_you_is_in_the_inbox_and_counts_as_open() {
+fn a_deploy_card_assigned_to_you_is_not_in_the_inbox_and_still_counts_as_open() {
     let b = board();
     let t = b.card("Deploy", 0);
     assert!(!tasks::needs_you(&b.db, &b.you).unwrap().iter().any(|x| x.id == t), "nobody's");
     b.patch(&t, TaskPatch { assignee_id: Some(b.you.clone()), ..Default::default() });
-    assert!(tasks::needs_you(&b.db, &b.you).unwrap().iter().any(|x| x.id == t));
+    assert!(!tasks::needs_you(&b.db, &b.you).unwrap().iter().any(|x| x.id == t), "yours: still not");
+    assert!(!tasks::waits_for_you(&b.task(&t), &b.you));
     let open = tasks::list(&b.db, &TaskFilter { open_only: true, ..Default::default() }).unwrap();
     assert!(open.iter().any(|x| x.id == t && x.state_category == "deploy"));
 }

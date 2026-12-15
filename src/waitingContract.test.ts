@@ -55,7 +55,9 @@ describe("waiting()", () => {
     const pr = /export type PullRequest = \{([\s\S]*?)\};/.exec(typesTs)?.[1] ?? "";
     expect(pr.replace(/\s+/g, " ").trim()).toBe(
       'number: number; title: string; added: number; removed: number; files: number; qa?: string; url: string; provider: "github" | "bitbucket";');
-    expect(typesTs).toContain('export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review" | "deploy";');
+    // HT-93: no deploy kind: a card in Deploy no longer waits for you
+    expect(typesTs).toContain('export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review";');
+    expect(typesTs).not.toMatch(/WaitingKind = [^;]*"deploy"/);
   });
 
   it("the Rust side sends the same names: camelCase, and what an entry doesn't have left out", () => {
