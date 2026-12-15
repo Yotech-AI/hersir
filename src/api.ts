@@ -230,6 +230,12 @@ export const threadRunsOn = (threadId: string): Promise<T.RunsOn> => invoke<T.Ru
 /** HT-65: the pill under the chat's text box: the chief line becomes `r`, the Chief goes on Default, the main chat's own
  *  Runs on is cleared. Refused, changing nothing, for a CLI that can't run the chat or an effort it doesn't take. */
 export const setChiefRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_chief_runs_on", { runsOn: r });
+/** HT-59: what every Coordinator's next turn runs on, or null when they differ; `counts` says how many run on each line. */
+export const coordinatorsRunsOn = (): Promise<{ line: T.RunsOn | null; counts: { line: T.RunsOn; n: number }[] }> =>
+  invoke<T.CoordinatorsRunsOn>("coordinators_runs_on");
+/** HT-59: the Coordinators' pill: the coordinators line becomes `r`, every Coordinator goes on Default, each Coordinator
+ *  conversation's own Runs on is cleared. Refused, changing nothing, as `setChiefRunsOn` is. */
+export const setCoordinatorsRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_coordinators_runs_on", { runsOn: r });
 
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");
@@ -565,6 +571,9 @@ export const sendChat = (threadId: string | null, text: string, cli?: string | n
   invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}) });
 /** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
 export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-81: one ask, waiting or not, by its id (the message's: ask_you's `item.id`, also in the result of a Coordinator's ask_you
+ *  block under its answer in the main chat), with `answer`, `closed` and `recommended`. */
+export const chatItem = (id: string) => invoke<T.ChatItem>("chat_item", { id });
 /** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
  *  on hold, to review or to deploy. The blocks under Waiting for you at the end of the main chat. */
 export const waiting = () => invoke<T.Waiting[]>("waiting");

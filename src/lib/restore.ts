@@ -49,5 +49,5 @@ export function resultText(r: NonNullable<RestoreStatus["result"]>, now: number)
   if (!r.ok) return `The restore failed: ${r.message.replace(/[.\s]+$/, "")}. Hersir started with today's data.`;
   const made = snapshotMadeAt(r.snapshot);
   return `Restored the backup of ${made === null ? r.snapshot : backupWhen(made, now)} from ${r.fromComputer.trim() || "another computer"}. `
-    + "Agents are paused: resume them in Settings → Agents and runs. Today's data was saved as a backup first.";
+    + "Agents are paused: resume them in Settings → Runs. Today's data was saved as a backup first.";
 }

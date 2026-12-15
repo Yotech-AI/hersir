@@ -32,6 +32,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   resolve_runs_on: ["tasks", "actors", "projects", "settings", "workflow_states"],
   // HT-65: a chat's own Runs on, its agent's line, Settings → Defaults (and Settings → Coding CLIs)
   thread_runs_on: ["chat_threads", "actors", "settings"],
+  // HT-59: each Coordinator's line and its conversation's own Runs on
+  coordinators_runs_on: ["chat_threads", "actors", "settings"],
   list_projects: ["projects", "clients", "tasks", "runs"],
   get_project: ["projects", "clients", "tasks", "runs"],
   list_users: ["actors", "tasks"],
@@ -46,6 +48,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   main_chat: CHATS,
   // what the Chief asks names its cards by their identifiers, which never change: a card's write doesn't read it again
   waiting_items: ["chat_messages", "chat_threads"],
+  // HT-81: one ask; your answer to it may wait in the chat's queue, which sends "chat_messages" too
+  chat_item: ["chat_messages", "chat_threads"],
   // HT-12: what the Chief asks, the calls that wait for Approve, and the cards that need you (a run's end sends "tasks")
   waiting: ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"],
   // HT-25: a run's start sends "runs", its end "tasks"; what the Chief asks "chat_messages"; the agents' effort "team"

@@ -175,7 +175,7 @@ scene 1 board "The board, and a quick look at a card's live run" board \
 scene 2 chat "The Chief's chat: a request, the cards it made, Approve" "chat/$THREAD" \
   "wait:1500" 'approve@2500=.pending-actions .pa-card .pa-actions .btn.primary'
 scene 3 clis "Bring your own CLI: Claude Code and Codex in Settings → Coding CLIs, then Usage → Subscription" settings/appearance \
-  "wait:1000" 'agents-tab=.sw-side .sw-item:text(Agents and runs)' 'usage=.sw-side .sw-group-row:text(Usage)'
+  "wait:1000" 'agents-tab=.sw-side .sw-item:text(Coding CLIs)' 'usage=.sw-side .sw-group-row:text(Usage)'
 scene 4 review "Tested before you see it: a card in Review with its pull request and QA's result" board \
   "wait:2000" 'open-card=[data-card="NWS-2"]' 'scroll:.tabs button.tab:text(Runs)' 'runs=.tabs button.tab:text(Runs)'
 # The Editor on ~/Projects/hersir, Hersir's own front end: src and src/components open in the tree, then RunForMe.tsx in its

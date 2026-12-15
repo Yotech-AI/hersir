@@ -59,7 +59,10 @@ fn the_lead_keeps_its_template() {
                            projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you \
                            handed on, and don't wait for it.\n"), "{lead}");
     assert!(lead.contains("\n- Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n"), "{lead}");
-    assert!(lead.contains("\n- When you need a decision, ask the user with ask_you, with your recommendation. Releases and deploys stay the user's.\n"), "{lead}");
+    // HT-81: one ask per decision, with ready answers and the recommendation marked, and close_ask
+    assert!(lead.contains("\n- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your \
+                           recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close \
+                           it with close_ask and say why. Releases and deploys stay the user's.\n"), "{lead}");
     assert!(lead.contains("\nWhen you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: \
                            needs_decision.\n"), "{lead}");
     assert!(!lead.contains("routing"), "labels don't route any more (GA-49): {lead}");

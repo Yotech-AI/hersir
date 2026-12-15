@@ -1,15 +1,16 @@
 // The Settings window's sidebar (GA-389): a group per page, its icon the one the sidebar's Company section had, with the
 // page's tabs as its items, word for word and in this order. A group's row opens its first item; Users has no items, so its
 // row opens it. Team comes between Usage and Users (GA-390).
-import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Settings, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartColumn, Cloud, FolderKanban, Gauge, GitPullRequest, Palette, Play, Settings, SlidersHorizontal, SquareTerminal, Users, type LucideIcon } from "lucide-react";
 import { SETTINGS_TABS, USAGE_TABS, type Route, type SettingsTab, type UsageTab } from "../router";
 import type { TabDef } from "../components/Tabs";
 
-/** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. */
+/** Settings' tabs (GA-42), in the address as #/settings/<tab>; General opens first. HT-32: Agents and runs is split into
+ *  Coding CLIs (the accounts, HT-15), Defaults (HT-22) and Runs (the limits, Pause all agents, Ask the Chief first, screenshots). */
 export const SETTINGS_ITEMS: readonly TabDef<SettingsTab>[] = [
   ["general", SlidersHorizontal, "General"], ["appearance", Palette, "Appearance"], ["notifications", Bell, "Notifications"],
-  ["agents", Bot, "Agents and runs"], ["github", GitPullRequest, "GitHub and Bitbucket"],
-  ["cloud", Cloud, "Hersir Cloud"],
+  ["clis", SquareTerminal, "Coding CLIs"], ["defaults", Bot, "Defaults"], ["runs", Play, "Runs"],
+  ["github", GitPullRequest, "GitHub and Bitbucket"], ["cloud", Cloud, "Hersir Cloud"],
 ];
 
 /** Usage's tabs (GA-33, GA-62), in the address as #/usage/<tab>; Subscription opens first. */

@@ -87,7 +87,7 @@ describe("the time in a snapshot's name", () => {
 describe("the result after the start", () => {
   it("ok: the card's text word for word, with the time from the snapshot's name", () => {
     expect(resultText(result({}), NOW)).toBe(
-      "Restored the backup of today 11:00 from work-laptop. Agents are paused: resume them in Settings → Agents and runs. Today's data was saved as a backup first.");
+      "Restored the backup of today 11:00 from work-laptop. Agents are paused: resume them in Settings → Runs. Today's data was saved as a backup first.");
   });
   it("ok: the time of the backup, not of the restart (`at`)", () => {
     expect(resultText(result({ at: at(27, 13), snapshot: "gizai-manual-20261026-090000-000-ce82a749" }), NOW)).toContain("the backup of yesterday 09:00 from");

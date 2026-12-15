@@ -107,11 +107,13 @@ describe("lib/askChief", () => {
   });
 });
 
+// HT-80: a project's page opens on its Coordinator's conversation; Ask the Chief for a card is on its Overview,
+// #/project/<id>/overview.
 describe("a project's page", () => {
-  const ask = () => call(ProjectPage, { id: "p-kade" }).filter((e) => e.type === "button" && text(e) === ASK_CHIEF_FOR_CARD);
+  const ask = () => call(ProjectPage, { id: "p-kade", view: "overview" }).filter((e) => e.type === "button" && text(e) === ASK_CHIEF_FOR_CARD);
 
   it("has one quiet line, Ask the Chief for a card, before Open tasks, and no New task", () => {
-    const all = call(ProjectPage, { id: "p-kade" });
+    const all = call(ProjectPage, { id: "p-kade", view: "overview" });
     expect(ask()).toHaveLength(1);
     expect(ask()[0]!.props.className).toBe("link");
     const actions = all.find((e) => e.props.className === "actions")!;

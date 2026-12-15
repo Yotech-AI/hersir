@@ -225,7 +225,11 @@
 #     main chat (HT-55); its answer comes in by itself and the line is idle again, without a reload; a click on the head opens
 #     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
 #     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
-#     there gets its answer in the tab and nothing new in the main chat.
+#     there gets its answer in the tab and nothing new in the main chat. HT-80: a click on Kade portal on the Projects page
+#     opens its page (#/project/<id>) on the Coordinator tab, the first of Coordinator, Overview and Time tracking, with the
+#     same conversation; a message there gets its answer there; only the conversation scrolls, its text box at the page's
+#     foot, at most 760 wide; Overview is #/project/<id>/overview, Time tracking #/project/<id>/time, and Back and Forward go
+#     between the three tabs.
 # 28. Hide for later (HT-62), against prep_chats' Chief and its question "Which database?" under Waiting for you, in two
 #     starts on the same WebKit storage: (a) Hide for later in its block's head takes the block away from the end of the
 #     chat, the pill still says "1 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a

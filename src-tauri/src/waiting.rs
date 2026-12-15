@@ -86,6 +86,10 @@ pub struct Waiting {
     /// Ready answers, at most three.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answers: Option<Vec<String>>,
+    /// HT-81: for an ask (question, approval): the ready answer the one who asked marked, 1 for the first, null when none. Left
+    /// out of every other entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<Option<i64>>,
     /// run_for_me: what its agent asks you to run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<String>>,
@@ -194,6 +198,7 @@ pub fn card_entry(t: &Task) -> Waiting {
         card: Some(card),
         text: if held { t.hold_reason.clone().filter(|r| !r.trim().is_empty()) } else { None },
         answers: None,
+        recommended: None,
         commands: if kind == "run_for_me" { Some(t.run_for_me.clone()) } else { None },
         pull_request: None,
         screenshots: None,
@@ -213,6 +218,7 @@ pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
         title: crate::asks::title(&a.ask, a.project.as_ref()),
         text: if command.is_some() { None } else { Some(a.ask.what()) },
         answers: None,
+        recommended: None,
         commands: command.map(|c| vec![c]),
         pull_request: None,
         screenshots: None,
@@ -235,6 +241,7 @@ pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waitin
         title: a.ask.title(&a.agent_name),
         text: if command.is_some() { None } else { Some(a.ask.what()) },
         answers: None,
+        recommended: None,
         commands: command.map(|c| vec![c]),
         pull_request: None,
         screenshots: None,
@@ -264,6 +271,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 .or_else(|| i.ask.tasks.first().map(|id| CardRef { id: id.clone(), title: i.ask.title.clone() })),
             text: Some(if i.body_md.trim().is_empty() { i.ask.title.clone() } else { i.body_md.clone() }),
             answers: if answers.is_empty() { None } else { Some(answers) },
+            recommended: Some(i.ask.recommended),
             commands: None,
             pull_request: None,
             screenshots: None,
@@ -288,6 +296,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 .or_else(|| i.ask.tasks.first().map(|id| CardRef { id: id.clone(), title: i.ask.title.clone() })),
             text: Some(if i.body_md.trim().is_empty() { i.ask.title.clone() } else { i.body_md.clone() }),
             answers: if answers.is_empty() { None } else { Some(answers) },
+            recommended: Some(i.ask.recommended),
             commands: None,
             pull_request: None,
             screenshots: None,
@@ -312,6 +321,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 },
                 text: Some(line),
                 answers: None,
+                recommended: None,
                 commands: None,
                 pull_request: None,
                 screenshots: None,

@@ -97,8 +97,10 @@ describe("RunsOn and the pill", () => {
   });
 
   it("RunsOnPill takes the card's props in src/components/chat/RunsOnPill.tsx", () => {
-    expect(pillTsx).toContain("type Props = { who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void> };");
-    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick }: Props)");
+    // HT-59 adds `counts`, optional, for the Coordinators' title when they differ; the four props stay as HT-65 gave them
+    expect(pillTsx).toMatch(/type Props = \{\s*who: string; value: RunsOn \| null; clis: ChatCli\[\]; onPick: \(r: RunsOn\) => Promise<void>;/);
+    expect(pillTsx).toMatch(/\n\s*counts\?: \{ line: RunsOn; n: number \}\[\];\n\};/);
+    expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts }: Props)");
   });
 
   it("the chat's text box gives it the chat's line (threadRunsOn) and saves a pick with setChiefRunsOn; set_chat_cli isn't used there", () => {

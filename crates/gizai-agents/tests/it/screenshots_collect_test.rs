@@ -329,7 +329,7 @@ fn past_the_per_run_limit_the_first_by_name_are_kept() {
     assert_eq!(why(&c, "04-screen.png"), "over the limit of 3 a run");
     assert_eq!(why(&c, "05-screen.png"), "over the limit of 3 a run");
     assert_eq!((c.kept, c.found, c.over_limit), (3, 5, Some(3)));
-    assert_eq!(c.note().unwrap(), "Hersir kept 3 of 5 screenshots (Settings → Agents and runs → Screenshots allows 3 a run). Left out: \
+    assert_eq!(c.note().unwrap(), "Hersir kept 3 of 5 screenshots (Settings → Runs → Screenshots allows 3 a run). Left out: \
 04-screen.png: over the limit of 3 a run; 05-screen.png: over the limit of 3 a run; notes.txt: not a PNG, JPEG or WebP image.");
 }
 

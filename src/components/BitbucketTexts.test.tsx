@@ -140,10 +140,11 @@ describe("the board badge", () => {
   });
 });
 
+// HT-80: the Repository row is on the project's Overview, #/project/<id>/overview (#/project/<id> is its Coordinator's tab)
 describe("the project page", () => {
   const page = (repoUrl: string | null) => {
     data.push(project(repoUrl), []);
-    try { return renderToStaticMarkup(<ProjectPage id="p1" />); } finally { data.length = 0; }
+    try { return renderToStaticMarkup(<ProjectPage id="p1" view="overview" />); } finally { data.length = 0; }
   };
   it("labels a Bitbucket link Bitbucket", () => {
     const html = page(BB);

@@ -1073,7 +1073,7 @@ span.mem-tag { cursor: default; }
 .shot-size .input { flex: none; }
 .shot-size .shot-name { width: 200px; }
 .shot-size .shot-px { width: 96px; }
-/* Settings → Agents and runs → Screenshots → Preview ports: from and to. */
+/* Settings → Runs → Screenshots → Preview ports: from and to. */
 .shot-ports > .input { flex: 0 0 120px; }
 /* The card's Properties → Screenshots: Screenshots before Review as the Testing row has it, then under it what it
    follows and the way back to the project's switch. */
@@ -1086,6 +1086,13 @@ span.mem-tag { cursor: default; }
    Hersir) filling the rest */
 .docs-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .content.docs-page { display: flex; flex-direction: column; overflow: hidden; }
+/* HT-80: a project's Coordinator tab. The conversation fills the page under the tabs, down to the window's foot; only it
+   scrolls (the page doesn't), its scroll bar at the page's right edge. Its messages and text box are centred and at most 760
+   wide, like the Chief chat's column (.chat-col); the side panel's own sizes stay as they are. */
+.content.project-coord { display: flex; flex-direction: column; overflow: hidden; }
+.project-coord .coord-scroll { padding: 24px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 0; }
+.project-coord .coord-composer { padding: 8px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 16px; }
+.project-coord .coord-composer .composer-editor { max-height: 240px; }
 .docs-page > .dd-shell { flex: 1; }
 
 /* ---------- Hersir on your other computers (GA-328; GA-317's design: design/hersir-cloud.md, sheets B and C) ---------- */

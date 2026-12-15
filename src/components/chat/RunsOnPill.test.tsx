@@ -61,7 +61,7 @@ const CLIS: ChatCli[] = [
 const OPUS_HIGH: RunsOn = { cli: "claude_code", model: "opus", effort: "high" };
 const TITLE = "What the Chief answers on. A change applies from the next message";
 
-type Props = { who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void> };
+type Props = { who: string; value: RunsOn | null; clis: ChatCli[]; onPick: (r: RunsOn) => Promise<void>; counts?: { line: RunsOn; n: number }[] };
 const props = (over: Partial<Props> = {}): Props => ({ who: "", value: OPUS_HIGH, clis: CLIS, onPick: () => Promise.resolve(), ...over });
 
 /** The pill as HTML, its state (open, picked, rail, query, folded, error) from `states` as far as it goes. */
@@ -138,10 +138,12 @@ describe("the pill (HT-65)", () => {
 
   it("says mixed, without a letter, when the ones it sets differ; who goes before the line (HT-59's Coordinators)", () => {
     const mixed = html({ value: null, who: "Coordinators" });
-    expect(text(mixed)).toBe("Coordinators mixed");
+    expect(text(mixed)).toBe("Coordinators · mixed");
     expect(mixed).not.toContain('class="sb-cli"');
     expect(mixed).toContain('title="What Coordinators answer on. A change applies from the next message"');
-    expect(text(html({ who: "Coordinators" }))).toBe("C Coordinators Opus 5.5 · High");
+    // HT-59: "Coordinators · C Opus 5.5 · Max": who first, then the CLI's letter and the line
+    expect(text(html({ who: "Coordinators" }))).toBe("Coordinators · C Opus 5.5 · High");
+    expect(html({ who: "Coordinators" })).toContain('<span class="runs-on-pill-who">Coordinators ·</span><span class="sb-cli" aria-hidden="true">C</span><span class="runs-on-pill-text">Opus 5.5 · High</span>');
   });
 
   it("keeps a pick shown until the chat reads the new line back", () => {
@@ -286,5 +288,78 @@ describe("the popover (HT-65)", () => {
     (enter.props.onKeyDown as (e: unknown) => void)({ key: "Enter", target: null, preventDefault: vi.fn(), stopPropagation: vi.fn() });
     await settle();
     expect(onPick).toHaveBeenLastCalledWith({ cli: "claude_code", model: "sonnet", effort: "high" });
+  });
+});
+
+// HT-59 QA: the same pill for the Coordinators, beside the Chief's: "Coordinators · C Opus 5.5 · Max"; "Coordinators · mixed"
+// when they differ, its title then how many run on which ("28 on Opus 5.5 · Max, 2 on Sonnet 5.5 · High", from `counts`,
+// with each line's CLI when they run on more than one); the same popover, Codex and Gemini on its rail but not to pick.
+describe("the Coordinators' pill (HT-59)", () => {
+  const OPUS_MAX: RunsOn = { cli: "claude_code", model: "opus", effort: "max" };
+  const SONNET_HIGH: RunsOn = { cli: "claude_code", model: "sonnet", effort: "high" };
+  const COORDS = { who: "Coordinators" };
+
+  it("reads Coordinators · C Opus 5.5 · Max with every Coordinator on one line, and says whose it is", () => {
+    const h = html({ ...COORDS, value: OPUS_MAX, counts: [{ line: OPUS_MAX, n: 30 }] });
+    expect(text(h)).toBe("Coordinators · C Opus 5.5 · Max");
+    expect(h).toContain('<div class="runs-on-pill" data-who="Coordinators">');
+    expect(h).toContain('aria-label="Coordinators: Claude Code, Opus 5.5 · Max"');
+    // one line: the title says what it sets, not counts
+    expect(h).toContain('title="What Coordinators answer on. A change applies from the next message"');
+    // the Chief's pill has no who and stays as HT-65 made it
+    expect(text(html({ value: OPUS_MAX }))).toBe("C Opus 5.5 · Max");
+    expect(html({ value: OPUS_MAX })).toContain('data-who="chief"');
+  });
+
+  it("reads Coordinators · mixed when they differ, its title how many run on which, the line most run on first", () => {
+    const h = html({ ...COORDS, value: null, counts: [{ line: OPUS_MAX, n: 28 }, { line: SONNET_HIGH, n: 2 }] });
+    expect(text(h)).toBe("Coordinators · mixed");
+    expect(h).toContain('title="28 on Opus 5.5 · Max, 2 on Sonnet 5.5 · High"');
+    expect(h).toContain('aria-label="Coordinators: mixed"');
+    expect(h).not.toContain('class="sb-cli"');
+  });
+
+  it("names each line's account in the title when they run on more than one", () => {
+    const work: RunsOn = { cli: "cc2", model: "sonnet", effort: "high" };
+    const h = html({ ...COORDS, value: null, counts: [{ line: OPUS_MAX, n: 3 }, { line: work, n: 1 }] });
+    expect(h).toContain('title="3 on Claude Code · Opus 5.5 · Max, 1 on Claude Work · Sonnet 5.5 · High"');
+    // a line with the CLI's own model and effort
+    const own: RunsOn = { cli: "claude_code", model: null, effort: null };
+    expect(html({ ...COORDS, value: null, counts: [{ line: own, n: 2 }, { line: SONNET_HIGH, n: 2 }] }))
+      .toContain('title="2 on Opus 5.5, 2 on Sonnet 5.5 · High"');
+  });
+
+  it("opens the same popover: Codex and Gemini on the rail but disabled, with the chat runs on Claude Code only", () => {
+    const h = opened({ ...COORDS, value: OPUS_MAX });
+    expect(h).toMatch(/<div class="pop up right runs-on-pop" role="dialog" aria-label="Model and effort">/);
+    const rail = part(h, "rop-rail");
+    const buttons = [...rail.matchAll(/<button ([^>]*)>(.*?)<\/button>/g)].map((m) => m[1] ?? "");
+    expect(buttons.map((b) => /title="([^"]*)"/.exec(b)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Gemini: ${NO_CHAT}`]);
+    expect(buttons.map((b) => b.includes('disabled=""'))).toEqual([false, false, true, true]);
+    // Max ticked under Reasoning
+    expect(rows(part(h, "rop-effort")).filter(([, on]) => on).map(([n]) => n)).toEqual(["Max"]);
+    // mixed: the popover opens on Claude Code, nothing ticked
+    const m = opened({ ...COORDS, value: null, counts: [{ line: OPUS_MAX, n: 28 }, { line: SONNET_HIGH, n: 2 }] });
+    expect(rows(part(m, "rop-models")).some(([, on]) => on)).toBe(false);
+  });
+
+  it("a pick of Claude 2, Sonnet 5.5 and High saves that line at once (onPick); a refusal shows under it", async () => {
+    const onPick = vi.fn((_: RunsOn) => Promise.resolve());
+    let p = popover({ ...COORDS, value: OPUS_MAX, onPick }, ["cc2"]);
+    (button(p.els, "Sonnet 5.5").props.onClick as () => void)();
+    await settle();
+    expect(onPick).toHaveBeenLastCalledWith({ cli: "cc2", model: "sonnet", effort: "max" });
+    p = popover({ ...COORDS, value: { cli: "cc2", model: "sonnet", effort: "max" }, onPick });
+    (button(p.els, "High").props.onClick as () => void)();
+    await settle();
+    expect(onPick).toHaveBeenLastCalledWith({ cli: "cc2", model: "sonnet", effort: "high" });
+    expect(p.sets).toContainEqual({ i: 0, v: false });
+    // refused: the words under it, and the pill goes back to the line it had
+    const no = vi.fn((_: RunsOn) => Promise.reject("Coordinators: the chat runs on Claude Code only, not Codex"));
+    p = popover({ ...COORDS, value: OPUS_MAX, onPick: no });
+    (button(p.els, "Sonnet 5.5").props.onClick as () => void)();
+    await settle();
+    expect(p.sets).toContainEqual({ i: 1, v: null });
+    expect(p.sets).toContainEqual({ i: 5, v: "Coordinators: the chat runs on Claude Code only, not Codex" });
   });
 });

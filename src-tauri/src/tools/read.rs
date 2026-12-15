@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Args, Cx, err, resolve, ymd};
 
-/// The run time limit (Settings → Agents and runs) in ms: an interrupted run counts at most this, as on the project's
+/// The run time limit (Settings → Runs) in ms: an interrupted run counts at most this, as on the project's
 /// Time tracking tab (GA-331).
 fn max_run_ms(cx: &Cx) -> i64 {
     i64::try_from(crate::runs::get_settings(cx.st).max_run_minutes).unwrap_or(i64::MAX / 60_000).saturating_mul(60_000)
@@ -154,10 +154,18 @@ pub(crate) fn overview(cx: &Cx) -> Result<Value, String> {
     }))
 }
 
-/// HT-7: what the Chief asked the user in the chat that still waits for their answer, newest first.
+/// HT-7: what the Chief asked the user in the chat that still waits for their answer, newest first. HT-81: each with its id (for
+/// close_ask), and with the caller's own asks that still wait wherever they were asked: a Coordinator's in its own thread.
 fn waiting_items(cx: &Cx) -> Result<Vec<Value>, String> {
-    Ok(gizai_core::chat::waiting_items(cx.db()).map_err(err)?.into_iter().map(|i| json!({
-        "title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks, "since": ymd(i.created_at),
+    let mut items = gizai_core::chat::waiting_items(cx.db()).map_err(err)?;
+    for own in gizai_core::chat::waiting_items_of(cx.db(), cx.actor).map_err(err)? {
+        if !items.iter().any(|i| i.id == own.id) {
+            items.push(own);
+        }
+    }
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(items.into_iter().map(|i| json!({
+        "id": i.id, "title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks, "since": ymd(i.created_at),
     })).collect())
 }
 

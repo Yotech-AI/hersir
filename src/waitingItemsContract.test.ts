@@ -4,6 +4,7 @@
 // answers something, so a computer with an older Hersir still takes the rest.
 import { describe, expect, it, vi } from "vitest";
 import { READS } from "./lib/tables";
+import type { ChatItem } from "./types";
 import libRs from "../src-tauri/src/lib.rs?raw";
 import commandsRs from "../src-tauri/src/commands.rs?raw";
 import dispatchRs from "../src-tauri/src/remote/dispatch.rs?raw";
@@ -11,11 +12,15 @@ import chatRs from "../crates/gizai-core/src/chat.rs?raw";
 import migration from "../crates/gizai-core/migrations/0028_waiting_items.sql?raw";
 
 const invoked: [string, unknown][] = [];
+// HT-81: one ask, closed by the HT Coordinator that asked it, with its recommendation
+const closedItem = { id: "m2", threadId: "c2", bodyMd: "Merge HT-76?", createdAt: 2, kind: "approval", title: "Merge HT-76", taskIds: [], tasks: [],
+  answers: ["Merge", "Wait"], answeredAt: null, dismissedAt: 3, waiting: false, answer: null, recommended: 1,
+  closed: { by: "HT Coordinator", reason: "You merged HT-76, so this no longer matters" } };
 const item = { id: "m1", threadId: "c1", bodyMd: "CSV or JSON?", createdAt: 1, kind: "question", title: "Format", taskIds: ["t1"], tasks: ["KADE-1"],
   answers: ["CSV", "JSON"], answeredAt: null, dismissedAt: null, waiting: true };
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args?: unknown) => {
   invoked.push([cmd, args]);
-  return Promise.resolve(cmd === "waiting_items" ? [item] : cmd === "send_chat" ? "c1" : null);
+  return Promise.resolve(cmd === "waiting_items" ? [item] : cmd === "chat_item" ? closedItem : cmd === "send_chat" ? "c1" : null);
 } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
@@ -65,5 +70,34 @@ describe("what the Chief asks you", () => {
 
   it("an answer to what has one already is refused in plain words", () => {
     expect(chatRs).toContain('"You answered this already."');
+  });
+
+  // ---- HT-81: chatItem(id), one ask waiting or not ----
+
+  it("chatItem names the ask by its id and gives it back with answer, closed and recommended", async () => {
+    invoked.length = 0;
+    const got: ChatItem = await api.chatItem("m2");
+    expect(got).toEqual(closedItem);
+    expect(invoked).toEqual([["chat_item", { id: "m2" }]]);
+  });
+
+  it("chat_item is registered with Tauri, takes the id and answers one ChatItem, and another device may read it", () => {
+    const handler = /generate_handler!\[([\s\S]*?)\]\)/.exec(libRs)?.[1] ?? "";
+    expect(handler).toMatch(/commands::chat_item\b/);
+    expect(commandsRs).toContain("pub async fn chat_item(st: State<'_, AppState>, id: String) -> R<gizai_core::chat::ChatItem>");
+    expect(dispatchRs).toContain("read chat_item = commands::chat_item [st] (id: String);");
+    expect(dispatchRs).not.toMatch(/HOST_ONLY[^;]*"chat_item"/);
+  });
+
+  it("chat_item is read again when a message changes, and its answer may wait in the queue", () => {
+    expect(READS.chat_item).toEqual(expect.arrayContaining(["chat_messages", "chat_threads"]));
+  });
+
+  it("the ask's JSON has answer, closed and recommended, from the message and its meta, with no migration", () => {
+    expect(chatRs).toMatch(/pub struct ChatItem \{[\s\S]*?pub answer: Option<String>,/);
+    expect(chatRs).toMatch(/pub struct Ask \{[\s\S]*?pub recommended: Option<i64>,[\s\S]*?pub closed: Option<Closed>,/);
+    expect(chatRs).toMatch(/pub struct Closed \{\s*pub by: String,\s*pub reason: String,\s*\}/);
+    // a closed or recommended ask needs no column of its own: 0028's columns, and the meta beside the title
+    for (const column of ["recommended", "closed"]) expect(migration).not.toMatch(new RegExp(`ADD COLUMN ${column}\\b`));
   });
 });

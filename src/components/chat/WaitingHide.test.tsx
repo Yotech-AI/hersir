@@ -424,7 +424,7 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
   it("shows that one again and goes to its block, not the other hidden ones", async () => {
     h.list = [hold(1), question(2), hold(3)];
     h.asked = [{ id: "m2", threadId: "c1", kind: "question", title: "The Chief asks 2", taskIds: [], tasks: [], answers: [], waiting: true, bodyMd: "",
-      createdAt: 2 } as ChatItem];
+      createdAt: 2, answer: null, closed: null, recommended: null } as ChatItem];
     await mount();
     await click(hideOf("The Chief asks 2"));
     await click(hideOf("BILL-3 is on hold"));

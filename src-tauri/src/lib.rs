@@ -263,7 +263,7 @@ fn card_folders(db: &Db, dir: &std::path::Path) {
 }
 
 /// Housekeeping (README → Your data): the chat tools' dead tokens, and the run and chat logs in `dir` older than 30 days,
-/// go; then old screenshots, as Settings → Agents and runs → Screenshots says, and the blobs no row uses any more
+/// go; then old screenshots, as Settings → Runs → Screenshots says, and the blobs no row uses any more
 /// (GA-182); and files from other devices after 24 hours (GA-374, also every hour: `remote::sweep_now_and_then`). When
 /// Gizai starts (`open_state`) and once a day while it runs.
 pub fn housekeeping(db: &Db, dir: &std::path::Path) {
@@ -334,6 +334,13 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(0) => {}
         Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
         Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
+    }
+    // HT-81, once: a Chief or Coordinator whose saved instructions are its role's template from before word for word gets the
+    // new one, which asks with ask_you and closes what no longer matters with close_ask.
+    match gizai_core::seed::asks_in_instructions(&db, &seed.you_id) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: gave {n} agents the new instructions about asks (they had the old template word for word)"),
+        Err(e) => eprintln!("hersir: giving the Chief and the Coordinators the new instructions about asks failed: {e}"),
     }
     // HT-3, once: Hersir has no terminal app any more, so the key it signed in with goes (its rows in `api_tokens`), before
     // the socket listens (`mcp::start`).
@@ -979,7 +986,7 @@ pub fn run(background: bool) {
             commands::ask_lead_enabled, commands::set_ask_lead_enabled,
             commands::add_files, commands::list_files, commands::remove_file, commands::open_file,
             commands::add_team, commands::add_agent, commands::update_agent, commands::set_agent_status, commands::check_agent_folders,
-            commands::runs_on_defaults, commands::set_runs_on_defaults, commands::thread_runs_on, commands::set_chief_runs_on, commands::set_project_runs_on, commands::resolve_runs_on,
+            commands::runs_on_defaults, commands::set_runs_on_defaults, commands::thread_runs_on, commands::set_chief_runs_on, commands::coordinators_runs_on, commands::set_coordinators_runs_on, commands::set_project_runs_on, commands::resolve_runs_on,
             commands::rename_state, commands::add_state, commands::set_column, commands::add_column_agent, commands::remove_column_agent,
             commands::column_removal, commands::remove_state, commands::list_labels, commands::save_label, commands::remove_label,
             commands::add_branch, commands::remove_branch, commands::role_template,
@@ -990,7 +997,7 @@ pub fn run(background: bool) {
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
             commands::usage_summary, commands::you_id, commands::user_shell, commands::project_time, commands::subscription_limits,
             commands::list_chat_threads, commands::get_chat_thread, commands::main_chat,
-            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_agent,
+            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::chat_item, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,
             commands::check_files, commands::item_id, pasted::paste_clipboard_image,
             commands::set_chat_cli, commands::answer_chat_on, commands::chat_clis,

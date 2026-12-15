@@ -195,7 +195,7 @@ pub fn caption_from_name(name: &str, sizes: &[String]) -> String {
     clean_caption(&caption)
 }
 
-/// What a run's screenshots are held to (Settings → Agents and runs → Screenshots) and the project's size names (for
+/// What a run's screenshots are held to (Settings → Runs → Screenshots) and the project's size names (for
 /// captions made from file names).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
@@ -236,7 +236,7 @@ pub struct Collected {
 
 impl Collected {
     /// What the run's output says about it, or None when the folder was empty and nothing was left out: "Gizai kept 12
-    /// of 15 screenshots (Settings → Agents and runs → Screenshots allows 12 a run). Left out: 13-board.png: over the
+    /// of 15 screenshots (Settings → Runs → Screenshots allows 12 a run). Left out: 13-board.png: over the
     /// limit of 12 a run; notes.txt: not a PNG, JPEG or WebP image."
     pub fn note(&self) -> Option<String> {
         if self.found == 0 && self.left_out.is_empty() {
@@ -248,7 +248,7 @@ impl Collected {
         } else if self.found == 0 {
             "Hersir kept no screenshots.".to_string()
         } else {
-            let limit = self.over_limit.map(|n| format!(" (Settings → Agents and runs → Screenshots allows {n} a run)")).unwrap_or_default();
+            let limit = self.over_limit.map(|n| format!(" (Settings → Runs → Screenshots allows {n} a run)")).unwrap_or_default();
             format!("Hersir kept {} of {} {}{limit}.", self.kept, self.found, word(self.found))
         };
         if !self.left_out.is_empty() {

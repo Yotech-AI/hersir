@@ -211,7 +211,9 @@ async function taskPickerProbe(content: HTMLElement) {
     click_keeps_edit_focused: keptOpen, chips, at_name_stays_mention: mention };
 }
 
-/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. */
+/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. HT-80: a
+ * project opens on its Coordinator's tab (Overview for one without a Coordinator), so the page's name is read from its top
+ * bar (Projects / <name>), which every tab has. */
 async function shownChipsProbe() {
   const chips = await waitFor(() => { const c = [...document.querySelectorAll(".md-click a.item-chip, .prose a.item-chip")] as HTMLElement[]; return c.length >= 2 ? c : null; }, 3000);
   if (!chips) return { ok: false, error: "no chips in the saved description" };
@@ -219,7 +221,7 @@ async function shownChipsProbe() {
   const project = chips.find((c) => c.classList.contains("kind-project"));
   project?.click();
   const opened = await waitFor(() => (window.location.hash.startsWith("#/project/") ? window.location.hash : null), 3000);
-  const page = await waitFor(() => textOf(document.querySelector(".entity-head h1")) || null, 3000);
+  const page = await waitFor(() => (document.querySelector(".project-head") ? textOf(document.querySelector(".project-head")?.parentElement?.querySelector(".topbar .crumbs b")) || null : null), 3000);
   const ok = kinds.includes("kind-task") && !!opened && !!page && page === textOf(project);
   return { ok, kinds, chip_texts: chips.map((c) => textOf(c)), opened, page };
 }
@@ -1940,7 +1942,8 @@ export async function appearanceProbe(phase: "set" | "kept") {
     nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") } };
-  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "GitHub and Bitbucket", "Hersir Cloud"])
+  // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
+  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"])
     && tabs.selected === "Appearance" && JSON.stringify(tabs.shown) === '["Appearance"]';
   const controlsOk = JSON.stringify(controls.groups) === JSON.stringify(["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"])
     && JSON.stringify(controls.fonts) === JSON.stringify(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"])
@@ -1975,7 +1978,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     return !!(await waitFor(() => (textOf(q('.sw-side .sw-item[aria-current="page"]')) === label ? true : null), 3000));
   };
   const shownPanels = () => [...document.querySelectorAll(".settings-panel")].filter((p) => p.getClientRects().length > 0).map((p) => p.getAttribute("aria-label"));
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const onAgents = { address: location.hash, shown: shownPanels() };
   const runsAtOnce = q<HTMLInputElement>("#s-max");
   const before = runsAtOnce?.value ?? "";
@@ -1985,12 +1988,12 @@ export async function appearanceProbe(phase: "set" | "kept") {
   await tabTo("General");
   const onGeneral = { address: location.hash, shown: shownPanels(), quit_first: textOf(q('.settings-panel[aria-label="General"] .form-section > header h3')),
     value: q<HTMLInputElement>("#s-max")?.value };
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const back = q<HTMLInputElement>("#s-max")?.value;
   if (runsAtOnce) typeInto(runsAtOnce, before); // nothing was saved; put the field back as it was
   await tabTo("Appearance");
   const switching = { on_agents: onAgents, on_general: onGeneral, back, edited, address: location.hash };
-  const switchingOk = onAgents.address === "#/settings/agents" && JSON.stringify(onAgents.shown) === '["Agents and runs"]' && !!runsAtOnce
+  const switchingOk = onAgents.address === "#/settings/runs" && JSON.stringify(onAgents.shown) === '["Runs"]' && !!runsAtOnce
     && onGeneral.address === "#/settings/general" && JSON.stringify(onGeneral.shown) === '["General"]' && onGeneral.quit_first === "Quit"
     && onGeneral.value === edited && back === edited && switching.address === "#/settings/appearance" && !!appearancePanel()?.getClientRects().length;
 
@@ -7522,8 +7525,88 @@ export async function coordinatorsProbe() {
   const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
   out.scroll_up = { main: mainFollow, coordinator: coordFollow };
 
+  // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
+  const projectPage = await projectCoordinatorProbe();
+  out.project_page = projectPage;
+
   const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
-    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok };
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok, project_page: projectPage.ok };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-80, the last step of coordinatorsProbe: a click on Kade portal on the Projects page opens its page (#/project/<id>) on
+ * the Coordinator tab, the first of Coordinator, Overview and Time tracking. It shows KADE's Coordinator's conversation, the
+ * side panel's (its earlier messages are there), and a message written there gets its answer there. The page doesn't scroll
+ * on this tab, the conversation does, and its text box sits at the page's foot, at most 760 wide. Overview is
+ * #/project/<id>/overview and Time tracking #/project/<id>/time; Back and Forward go between the three tabs. */
+async function projectCoordinatorProbe() {
+  const out: Record<string, unknown> = {};
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".main")).slice(0, 400) });
+  if (!(await goTo("#/projects", ".main > .page-island tbody tr", 8000))) return fail("the Projects page shows no projects");
+  const row = [...document.querySelectorAll<HTMLElement>(".main > .page-island tbody tr")].find((r) => textOf(r).includes("Kade portal"));
+  if (!row) return fail("no Kade portal on the Projects page");
+  row.click();
+  const id = await waitFor(() => /^#\/project\/([^/?]+)$/.exec(location.hash)?.[1] ?? null, 5000);
+  if (!id) return fail("a click on Kade portal didn't open #/project/<id>");
+  const at = (view?: string) => `#/project/${id}${view ? "/" + view : ""}`;
+  const tabs = () => [...document.querySelectorAll(".project-head .island-tabs .tab")].map((t) => textOf(t));
+  const tabOn = () => textOf(q('.project-head .island-tabs .tab[aria-selected="true"]'));
+  const page = () => q(".main .content.project-coord");
+  const conv = () => q(".main .content.project-coord .coord-chat");
+  const shown = !!(await waitFor(() => (tabOn() === "Coordinator" && textOf(conv()).includes("Check the KADE board") ? true : null), 8000));
+  out.opened = { hash: location.hash, tabs: tabs(), on: tabOn(), crumbs: textOf(q(".main .topbar .crumbs")),
+    same_conversation: textOf(conv()).includes("Hello KADE") && textOf(conv()).includes("KADE has three open cards.") };
+  const openedOk = shown && JSON.stringify(tabs()) === JSON.stringify(["Coordinator", "Overview", "Time tracking"])
+    && (out.opened as { same_conversation: boolean }).same_conversation && textOf(q(".main .topbar .crumbs b")) === "Kade portal";
+
+  // a message written there goes to KADE's Coordinator, and its answer shows there
+  const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
+  const had = answers();
+  const box = q(".main .content.project-coord .coord-composer .cm-content");
+  if (!box) return fail("no text box on the Coordinator tab");
+  typeIn(box, "Hello from Kade portal's page");
+  enter(box);
+  const sent = !!(await waitFor(() => (textOf(conv()).includes("Hello from Kade portal's page") ? true : null), 5000));
+  const reply = !!(await waitFor(() => (answers() > had && !q(".main .content.project-coord .stop-btn") && !q(".main .content.project-coord .chat-working") ? true : null), 20000));
+  out.message = { sent, reply, answers: answers(), had };
+
+  // only the conversation scrolls; its text box at the page's foot, at most 760 wide
+  await sleep(300);
+  const p = page(), scroll = q(".main .content.project-coord .coord-scroll"), composer = q(".main .content.project-coord .coord-composer");
+  const boxEl = q(".main .content.project-coord .coord-composer .composer-box");
+  const island = q(".main > .page-island");
+  const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+  out.layout = { page_overflow: p ? getComputedStyle(p).overflowY : null, page_scrolls: p ? p.scrollHeight > p.clientHeight + 1 : null,
+    scroll_overflow: scroll ? getComputedStyle(scroll).overflowY : null, scroll_h: scroll?.clientHeight ?? null, content_h: scroll?.scrollHeight ?? null,
+    composer_bottom: r(composer)?.bottom ?? null, page_bottom: r(p)?.bottom ?? null, island_bottom: r(island)?.bottom ?? null,
+    box_w: r(boxEl)?.width ?? null, page_w: r(p)?.width ?? null };
+  const l = out.layout as Record<string, number | string | boolean | null>;
+  const layoutOk = l.page_overflow === "hidden" && l.page_scrolls === false && l.scroll_overflow === "auto"
+    && typeof l.composer_bottom === "number" && typeof l.page_bottom === "number" && typeof l.island_bottom === "number"
+    && Math.abs(l.composer_bottom - l.page_bottom) <= 1 && Math.abs(l.page_bottom - l.island_bottom) <= 1
+    && typeof l.box_w === "number" && l.box_w > 0 && l.box_w <= 761;
+
+  // each tab its address; Back and Forward go between them
+  const click = (name: string) => [...document.querySelectorAll<HTMLElement>(".project-head .island-tabs .tab")].find((t) => textOf(t) === name)?.click();
+  const reach = (hash: string, tab: string) => waitFor(() => (location.hash === hash && tabOn() === tab ? true : null), 4000);
+  const steps: [string, boolean][] = [];
+  click("Overview");
+  steps.push(["overview", !!(await reach(at("overview"), "Overview")) && !!(await waitFor(() => (textOf(q(".main .entity-head h1")) === "Kade portal" ? true : null), 4000))]);
+  click("Time tracking");
+  steps.push(["time", !!(await reach(at("time"), "Time tracking"))]);
+  history.back();
+  steps.push(["back to overview", !!(await reach(at("overview"), "Overview"))]);
+  history.back();
+  steps.push(["back to coordinator", !!(await reach(at(), "Coordinator")) && !!(await waitFor(() => conv(), 4000))]);
+  history.forward();
+  steps.push(["forward to overview", !!(await reach(at("overview"), "Overview"))]);
+  click("Coordinator");
+  steps.push(["coordinator", !!(await reach(at(), "Coordinator"))]);
+  out.tabs = Object.fromEntries(steps);
+  const tabsOk = steps.every(([, ok]) => ok);
+
+  const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, tabs: tabsOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
 }
