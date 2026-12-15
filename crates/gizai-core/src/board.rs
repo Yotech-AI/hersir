@@ -804,6 +804,13 @@ pub fn last_check_at(db: &Db, agent_id: &str) -> Result<Option<i64>> {
     })
 }
 
+/// HT-110: the cards the board check offers for a merge (`may_merge`) when it doesn't know how their pull requests' checks stand,
+/// by id: Hersir's pull request check follows those checks (the app's `pulls::follow_ci`), and only those, so that costs a call
+/// of GitHub's only where it counts.
+pub fn may_merge_cards(db: &Db) -> Result<std::collections::HashSet<String>> {
+    db.read(|c| Ok(may_merge(c, &Context::default())?.into_iter().map(|f| f.task_id).collect()))
+}
+
 /// HT-110: a project with open findings whose Coordinator had no board check for this long gets one quiet check, a safety check
 /// (`safety_due`), even with nothing new.
 pub const SAFETY_CHECK_MS: i64 = 2 * 60 * 60_000;

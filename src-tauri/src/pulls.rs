@@ -17,8 +17,9 @@
 //! Bitbucket the diffstat of a card in Review). A card in Review whose open pull request conflicts goes on hold
 //! `merge_conflict`, as after a refused merge, so its project's Coordinator sends it back to QA; that hold comes off once the
 //! pull request can merge again (`conflict_hold`).
-//! HT-110: for a card in Review with an open pull request on GitHub, it follows how the pull request's checks stand (`follow_ci`):
-//! every round while they run, else when it asks GitHub about the repository anyway. The board check doesn't offer such a card to
+//! HT-110: for a card in Review with an open pull request on GitHub that its Coordinator may merge (QA passed it, its project lets
+//! it merge: `board::may_merge_cards`), it follows how the pull request's checks stand (`follow_ci`, one `gh pr view`): every round
+//! while they run, else when it asks GitHub about the repository anyway. The board check doesn't offer such a card to
 //! its Coordinator while they run (`ci_states`); when they end (passed, failed or cancelled), the card's activity says so
 //! (`pulls::note_checks`), which wakes its Coordinator once.
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -638,8 +639,9 @@ pub async fn check_all(st: &AppState) -> Vec<Checked> {
 /// next round (the log says why, once).
 pub async fn check_all_at(st: &AppState, now: Instant) -> Vec<Checked> {
     let all = pulls::to_check(&st.db).unwrap_or_default();
-    // HT-110: a card that left Review (or the PR check) has no checks to follow any more
-    st.pulls.ci.lock().unwrap().retain(|id, _| all.iter().any(|c| c.task_id == *id && c.category == "review"));
+    // HT-110: a card that left Review, or that its Coordinator may no longer merge, has no checks to follow any more
+    let merge = gizai_core::board::may_merge_cards(&st.db).unwrap_or_default();
+    st.pulls.ci.lock().unwrap().retain(|id, _| merge.contains(id) && all.iter().any(|c| c.task_id == *id && c.category == "review"));
     let cards: Vec<PrCard> = all.into_iter().filter(|c| !is_live(st, &c.task_id)).collect();
     if cards.is_empty() {
         return vec![];
@@ -824,9 +826,10 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest], 
     if conflict_hold(st, card, pr, conflicts)? {
         out.changed = true;
     }
-    // HT-110: how the checks on the open pull request of a card in Review stand
+    // HT-110: how the checks stand on the open pull request of a card in Review that its Coordinator may merge
+    let may_merge = || gizai_core::board::may_merge_cards(&st.db).is_ok_and(|cards| cards.contains(&card.task_id));
     match via {
-        Via::GitHub(gh) if card.category == "review" && pr.state == "OPEN" => {
+        Via::GitHub(gh) if card.category == "review" && pr.state == "OPEN" && may_merge() => {
             if follow_ci(st, gh, card, pr.number, &pr.url, now) {
                 out.changed = true;
             }
