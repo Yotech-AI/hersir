@@ -9,11 +9,11 @@ Research for HT-69 by the R&D Agent, 14 December 2026. A plan, no code.
 ## 1. Summary
 
 - **Memory today** is one store with three kinds of reader: every agent's card run (a Memory block of up to 10,000 characters, chosen by project, client and role), the Chief (its own `Chief/` notes in full plus the paths of all others), and since HT-44 each project's Coordinator (as an agent). Agents write it only through `learned` lines on their result line; the Chief, the Coordinators' answers to questions and people write the rest. The full map with file and line is in [section 2](#2-what-uses-memory-today).
-- **Two findings that matter for the plan.** (1) The notes reach runs by `applies_to:` and `project:`, so a note about one package can fill a run on another project: this very run (HT) got 4,191 characters about the Twill AI assistant, cut to fit. (2) Coordinators are told to keep notes in `Projects/`, but the write rule only lets an agent write its own folder, so those writes are refused ([2.4](#24-gaps-found-on-the-way)).
-- **The sizes of Jefsev's Memory** could not be read in this run: the repository's rules forbid opening `~/.local/share/gizai`. A read-only query is ready ([2.7](#27-sizes-of-jefsevs-memory)) for Jefsev to run; this run continues when it is done.
+- **Jefsev's Memory is 477 notes and 7.56 million characters** (7,988 versions), read on 15 Dec with a read-only query Jefsev ran ([2.7](#27-sizes-of-jefsevs-memory)). Agents' folders hold 3.5 million (QA alone 1.5 million, one note of 300,231), the Chief's archive 2.5 million, the shared folders 0.93 million; the Chief's live notes are 3,114 characters. A run sees at most 6,000 characters of it in full, under 0.1%: most of what agents learned is never read again.
+- **Findings that matter for the plan** ([2.4](#24-gaps-found-on-the-way)). (1) Notes reach runs by `applies_to:` and `project:`, so a note about one package can fill a run on another project: this very run (HT) got 4,191 characters about the Twill AI assistant, cut to fit. (2) Coordinators are told to keep notes in `Projects/`, but the write rule only lets an agent write its own folder, so those writes are refused. (3) The Chief's prompt counts `Chief/Archive/` as live notes: two archived notes fill its 6,000 characters in every session.
 - **How the CLIs read AGENTS.md:** Codex reads it natively (32 KiB for all files together). Claude Code reads it natively since 2.1.277, **only when the project has no CLAUDE.md**; otherwise a CLAUDE.md that imports it (`@AGENTS.md`) is the documented way. Gemini reads `GEMINI.md` unless `context.fileName` names AGENTS.md.
 - **`--setting-sources user`** (every card run on Claude Code in v0.24.0, the release Jefsev runs, GA-263) **skips the repository's CLAUDE.md**, per Anthropic's SDK docs; the CLI page doesn't say it outright. On main, HT-19 (merged today) starts card runs with `user,project,local`, so they load it. The Chief and Coordinators work in folders of their own, so they never load a repository's file.
-- **Recommendation:** project knowledge goes in each repository's AGENTS.md, which agents keep up to date in their own pull requests within a limit of 10,000 characters of the project's own text. Decisions go to the project's Docs (decision records). Hersir's Memory becomes the Chief's: `Chief/` with a limit of 10,000 characters that all goes into every Chief turn, and `Archive/` for everything else, out of every prompt.
+- **Recommendation:** project knowledge goes in each repository's AGENTS.md, which agents keep up to date in their own pull requests within a limit of 10,000 characters of the project's own text. Decisions go to the project's Docs (decision records). Hersir's Memory becomes the Chief's: `Chief/` with a limit of 10,000 characters that all goes into every Chief turn, and `Chief/Archive/` (where the Chief already keeps 59 old notes) for everything else, out of every prompt and the limit. Nothing is deleted. The agents' 3.5 million characters are archived, not carried over; each project's Coordinator distils its shared notes into the project's AGENTS.md card.
 - **Build cards:** five for HT in two features ([section 6](#6-proposed-cards)), plus one AGENTS.md card per other project for the Chief to make.
 
 ## 2. What uses Memory today
@@ -69,6 +69,8 @@ The instructions that make agents write: the same `## Memory` paragraph in `crat
 2. **Notes reach runs they don't fit.** `applies_to: all` gives a note to every run on every project (`memory.rs:2218-2240`). This run (HT-69) got `Dependencies/Twill AI assistant` (4,191 characters, cut at about 2,000), a package with no Hersir project, and two `Lessons/` notes by path [V, this run's own prompt].
 3. **A Coordinator's chat gets the agents' intro**, which asks for a `learned` list on a HERSIR_RESULT line (`memory.rs:2336-2339`), which a chat answer doesn't have [V].
 4. **Some texts still say Team Lead**, like the sidebar's comment (`src/components/Sidebar.tsx:263-265`) [V]. Harmless.
+5. **The Chief's prompt counts its archive as live notes.** `prompt_block` takes every note under `Chief/` (but `Chief/Imported/`) as the Chief's own, `Notes` first and the rest by path (`memory.rs:2302-2316`), and shows them in full until 6,000 characters are used (`:2347-2378`). With `Chief/Notes` at 3,114 characters, the next two by path, both in `Chief/Archive/` (1,346 and 1,161), fill the rest in every session, and the 4,000 characters of paths after them are almost all archive titles, so the shared and agents' notes are never listed [V: the code and the sizes in 2.7; I: which two notes, worked out by hand].
+6. **Agents' notes grow without end.** Each `learned` line is appended, never pruned, and each append saves a new version of the whole note (`docs.rs`, `doc_versions.body_md`): QA's biggest note is 300,231 characters, and agents' folders hold 18,180 dated lines. A run reads the newest 3,000 characters of its own notes at most (2.7) [V].
 
 ### 2.5 The Memory page, the sidebar, the switches
 
@@ -94,13 +96,49 @@ The instructions that make agents write: the same `## Memory` paragraph in `crat
 
 ### 2.7 Sizes of Jefsev's Memory
 
-**Not read in this run.** The card asks for them read only, but this repository's rules say "Don't open, copy or change `~/.local/share/gizai`" (`CLAUDE.md`, Never), and my run's rules forbid an installed app's data. So the numbers come from a query Jefsev runs:
+**How they were read.** This repository's rules say "Don't open, copy or change `~/.local/share/gizai`" (`CLAUDE.md`, Never), so I wrote a query and Jefsev ran it on 15 December 2026: `sqlite3 -readonly …/gizai.db < memory-sizes.sql`. It reads folders, counts and lengths only, never a note's text. The query and its output stay in the card's worktree, not committed. Characters as SQLite's `length()` counts them. This doc names folders, agents and project keys, no note titles [V].
 
-- `memory-sizes.sql` in this card's worktree (not committed) reads only folders, counts and lengths, never a note's text, with `sqlite3 -readonly`: per folder (`Agents/<name>` and `Chief/<sub>` one level deeper) the notes, characters, the biggest note, the dated `- 20…` lines (learned lines and answers), and how many have `applies_to:` or `project:`; per top folder; all of Memory with its versions; the Chief's own notes by path; agents' notes per project; and the decision records per project.
+**All of Memory: 477 notes, 7,562,402 characters, 7,988 versions.** Each version keeps the note's whole text (`doc_versions.body_md`, `crates/gizai-core/migrations/0001_init.sql:173-181`), so the database holds a good deal more than that [I: the versions' size wasn't measured].
 
-What this run's own prompt shows [V]: `Agents/R&D Agent/Notes` is at version 17 with an empty `## Learned` list (its lines moved to notes per project, GA-172); `Projects/HT` (version 6) is shown in full; `Dependencies/Twill AI assistant` has 4,191 characters; `Lessons/Commands for Jefsev must work in fish` 874 and `Lessons/Never write to the real CLI settings - tests use a scratch HOME (14 Dec)` 2,053.
+| Folder | Notes | Characters | Biggest note | Dated lines (`- 20…`) | With `applies_to:` | With `project:` |
+|---|---:|---:|---:|---:|---:|---:|
+| `Agents/` (7 agents, 30 Coordinators) | 139 | 3,516,271 | 300,231 | 18,180 | 1 | 102 |
+| `Chief/Notes` | 1 | 3,114 | 3,114 | 0 | 0 | 0 |
+| `Chief/Archive/` | 59 | 2,500,770 | 706,454 | 25 | 5 | 33 |
+| `Chief/Imported/` (from Claude Code's memory) | 209 | 612,825 | 22,263 | 0 | 0 | 0 |
+| `Projects/` | 18 | 567,955 | 89,690 | 104 | 16 | 17 |
+| `Deployments/` | 10 | 172,142 | 118,305 | 69 | 10 | 10 |
+| `Decisions/` | 25 | 158,854 | 41,415 | 268 | 12 | 22 |
+| `Lessons/` | 10 | 20,182 | 8,818 | 1 | 8 | 3 |
+| `Dependencies/` | 1 | 4,191 | 4,191 | 0 | 1 | 0 |
+| `Workflows/` | 2 | 3,017 | 2,518 | 1 | 1 | 1 |
+| `Standards/` | 2 | 1,786 | 1,170 | 1 | 1 | 1 |
+| `Clients/` | 1 | 1,295 | 1,295 | 0 | 1 | 0 |
+| **All** | **477** | **7,562,402** | 706,454 | | | |
 
-<!-- SIZES: the table from memory-sizes.txt goes here. -->
+The shared folders together: 69 notes, 929,422 characters.
+
+| Agent's folder | Notes | Characters | Biggest note | Dated lines |
+|---|---:|---:|---:|---:|
+| `Agents/QA Agent` | 26 | 1,547,967 | 300,231 | 8,065 |
+| `Agents/Backend Agent` | 24 | 823,986 | 152,820 | 4,266 |
+| `Agents/Frontend Agent` | 21 | 747,051 | 190,549 | 3,899 |
+| `Agents/Design Agent` | 11 | 192,218 | 61,494 | 1,016 |
+| `Agents/DevOps Agent` | 14 | 125,461 | 63,578 | 642 |
+| `Agents/R&D Agent` | 9 | 42,594 | 19,159 | 231 |
+| `Agents/Cyber Security Agent` | 4 | 11,721 | 8,682 | 58 |
+| `Agents/HT Coordinator` | 1 | 18,186 | 18,186 | 0 |
+| `Agents/DSO Coordinator`, `Agents/SDH Coordinator` | 1 each | 1,471 and 1,379 | | 2 and 1 |
+| the 27 other Coordinators' folders | 1 each | 156 to 159 each (the empty template) | | 0 |
+
+**Agents' notes per project** (`Agents/<name>/<KEY>`, all agents together): GA 672,419 (7 notes), DSO 649,857 (7), SDH 415,499 (6), UNIV 375,706 (5), OO 357,670 (6), YO 240,520 (4), DU 130,624 (4), HT 118,537 (4), DST 92,642 (6), GW 77,307 (4), QC 62,947, APPI 57,610, BEYO 57,063, DOVE 35,863, MN 33,408, EUQR 32,820, HC 23,327, then 11 projects under 10,000 each; the agents' `Notes`: 37 notes, 28,559. **Decision records** on Docs pages (`record_decision`): UNIV 16, SDH 3, DSO 1.
+
+**What the numbers say** [I]:
+- A card run gets at most 6,000 characters of notes in full, 3,000 of them its own (`memory.rs:33-38`): under 0.1% of Memory. On GA, an agent's own GA note averages 96,000 characters (672,419 over 7 notes), so a run sees its newest 3% or so. The rest of 18,180 learned lines is kept but not read.
+- The Chief's live notes fit easily: `Chief/Notes` is 3,114 characters. Its archive (2.5 million) is where the size is, and it leaks into its prompt (gap 5).
+- What is worth carrying into repositories is in the shared notes: 929,422 characters, mostly `Projects/` (18 notes, about 31,500 each) and `Deployments/` (10, about 17,200 each). Too long to paste into cards as they are; each project's Coordinator can read and distil them (it reads the shared folders, `memory.rs:127-132`).
+- `Chief/Imported/` holds 209 notes from Claude Code's own memory that wait to be sorted (GA-85).
+- 30 Coordinators, so 30 active projects; only HT's Coordinator wrote notes of size (in its own folder, as `Projects/` is refused: gap 1).
 
 ## 3. How each CLI reads AGENTS.md
 
