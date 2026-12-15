@@ -4,6 +4,9 @@
 // - A Question or Approval message in the chat shows the same links under its text: the cards it names, in its order, as
 //   they are now (getTask), each with its open pull request (pullRequestsFor, open or draft only); without ids, its
 //   identifiers with no title; a card that is gone is left out. A message that asks nothing has none.
+// - HT-82 QA (changed on purpose): such a message is its ask block (AskBlock) in place of HT-7's line above it: the links are
+//   in the block's head, above its text. A Coordinator's ask_you call under its answer in the main chat (HT-81) is the block
+//   of the ask it made, with what the call said it asked; any other call stays its tool card.
 // Rendered to HTML on the server; the clicks are the handlers of the elements a component returns.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
@@ -128,16 +131,58 @@ describe("a Question or an Approval in the chat shows the same links", () => {
     bodyMd: "CSV or JSON?", createdAt: 0, item });
   const render = (m: ChatMessage) => html(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "Chief", items: [m] }} agentRole="lead" />);
 
-  it("under its text, the links of the cards it names", () => {
+  // HT-82 changed this on purpose: the message is its ask block, with the links in its head, above the text
+  it("in its block's head, above its text, the links of the cards it names", () => {
     h.links = LINKS.slice(0, 1);
     const s = render(message(ask()));
-    expect(s).toContain('<div class="msg-ask">');
-    expect(s).toContain('<ul class="wf-links" aria-label="Cards and pull requests">');
-    expect(s.indexOf("CSV or JSON?")).toBeLessThan(s.indexOf('class="wf-links"'));
+    expect(s).not.toContain("msg-ask");
+    expect(s).toContain('<div class="chat-msg agent"><section class="ask-block" aria-label="Which format?">');
+    expect(s).toContain('<b class="ask-title">Which format?</b><span class="ask-who">Question · The Chief asks</span><ul class="wf-links" aria-label="Cards and pull requests">');
+    expect(s.indexOf('class="wf-links"')).toBeLessThan(s.indexOf("CSV or JSON?"));
+    expect(s).toContain('<div class="ask-text"><div class="prose"><p>CSV or JSON?</p></div></div>');
     expect(s).toContain("HT-55 · The Chief chat shows no reply");
     expect(s).toContain("Pull request #316");
     // an approval too
     expect(render(message(ask({ kind: "approval" })))).toContain('class="wf-links"');
+  });
+
+  // HT-82 QA: a Coordinator's answer in the main chat with its ask_you call (HT-81: the copy of the call, its result naming
+  // the ask by item.id): the ask's block under the answer's text, with what the call said it asked
+  it("a Coordinator's ask_you call under its answer is the block of its ask; a refused one and other calls stay tool cards", () => {
+    const META = { kind: "coordinator", project: "HT", thread: "ht-thread" };
+    const answer: ChatMessage = { id: "a1", threadId: "c1", role: "agent", authorId: "coord", authorName: "HT Coordinator", bodyMd: "HT-61 is merged.",
+      createdAt: 0, meta: META } as ChatMessage;
+    const call = (o: Partial<ChatMessage> = {}, result: unknown = JSON.stringify({ ok: true, item: { id: "ask-9", title: "Close HT-62?", kind: "question",
+      tasks: ["HT-62"], answers: ["Close it", "Keep it open"], recommended: 1 } })): ChatMessage =>
+      ({ id: "t1", threadId: "c1", role: "tool", authorName: "HT Coordinator", toolName: "mcp__hersir__ask_you", bodyMd: null, createdAt: 1, meta: META,
+        tool: { input: { title: "Close HT-62?" }, result, isError: false }, ...o }) as ChatMessage;
+    const group = (items: ChatMessage[]) => html(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "HT Coordinator", items, coordinator: "HT" }} agentRole="lead" />);
+    const s = group([answer, call()]);
+    expect(s).toContain('<section class="ask-block" aria-label="Close HT-62?">');
+    expect(s).toContain('<b class="ask-title">Close HT-62?</b><span class="ask-who">Question · HT Coordinator asks</span>');
+    expect(s.indexOf("HT-61 is merged.")).toBeLessThan(s.indexOf('class="ask-block"'));
+    expect([...s.matchAll(/<span class="ask-words">([^<]*)<\/span>/g)].map(([, w]) => w)).toEqual(["Close it", "Keep it open", "Type your own answer"]);
+    expect(s.match(/ask-pick">Recommended</g)).toHaveLength(1);
+    expect(s.indexOf("Recommended")).toBeLessThan(s.indexOf("Keep it open"));
+    // start_chat, the tool's other name, too
+    expect(group([answer, call({ toolName: "mcp__hersir__start_chat" })])).toContain('class="ask-block"');
+    // a refused call, one without its result, or another tool: no block
+    expect(group([answer, call({ tool: { input: {}, isError: false } } as Partial<ChatMessage>)])).not.toContain("ask-block");
+    expect(group([answer, call({ tool: { input: {}, result: "no", isError: true } } as Partial<ChatMessage>)])).not.toContain("ask-block");
+    expect(group([answer, call({ toolName: "mcp__hersir__create_task" })])).not.toContain("ask-block");
+    // the Chief's own ask_you call in its answer is no block: its ask is the message it posted
+    expect(html(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "Chief", items: [{ ...answer, meta: null, authorName: "Chief" }, { ...call(), meta: null }] }}
+      agentRole="lead" />)).not.toContain("ask-block");
+  });
+
+  // HT-82 QA: in a Coordinator's own conversation (CoordinatorChat, through MessageGroup) its ask is the same block, saying
+  // that Coordinator asks
+  it("in a Coordinator's own conversation, its ask is the same block: Question · HT Coordinator asks", () => {
+    const own: ChatMessage = { ...message(ask({ answers: ["Close it", "Keep it"], recommended: 2 })), authorId: "coord", authorName: "HT Coordinator" };
+    const s = html(<MessageGroup g={{ side: "agent", key: "g", at: 0, author: "HT Coordinator", items: [own] }} agentRole="coordinator" />);
+    expect(s).toContain('<b class="ask-title">Which format?</b><span class="ask-who">Question · HT Coordinator asks</span>');
+    expect([...s.matchAll(/<span class="ask-words">([^<]*)<\/span>/g)].map(([, w]) => w)).toEqual(["Close it", "Keep it", "Type your own answer"]);
+    expect(s.indexOf("Recommended")).toBeGreaterThan(s.indexOf("Keep it"));
   });
 
   it("a message that asks nothing has no links, and asks for none", () => {

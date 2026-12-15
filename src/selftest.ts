@@ -1377,14 +1377,18 @@ export async function usageProbe() {
  * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
  * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
  * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
- * Back to the chat goes to #/chat. Waiting for you, at the end of the chat, lists the question (HT-12); its Answer opens the chat
- * at it, the text box saying that the next message answers it. #/inbox, gone with HT-13, opens the chat. */
+ * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. HT-82: the question is its block in the chat, where
+ * it was asked (its title, "Question · The Chief asks", its text, Type your own answer and ×); as the block under the chat's
+ * last answer, Waiting for you at the end of the chat leaves it out (only GFW-2's Ready for review, HT-83) and the pill still
+ * counts it. Its Type your own answer opens the chat at it, the text box saying that the next message answers it, the
+ * message in view; so does its address (#/chat?item=<id>) opened from another page, as its notification opens it. */
 export async function chatArchiveProbe() {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
   const crumbs = () => textOf(q(".topbar .crumbs"));
   const noList = () => !q(".chat-threads") && ![...document.querySelectorAll("button, a")].some((b) => textOf(b) === "New chat" || b.getAttribute("aria-label") === "New chat");
-  const asked = () => [...document.querySelectorAll<HTMLElement>(".chat-msg.agent")].find((m) => textOf(m.querySelector(".msg-ask")).includes("Which database?")) ?? null;
+  // HT-82: the question is its ask block in the chat (labelled by its title, also when it is folded)
+  const asked = () => [...document.querySelectorAll<HTMLElement>(".chat-msg.agent")].find((m) => m.querySelector(".ask-block")?.getAttribute("aria-label") === "Which database?") ?? null;
   const inView = (el: Element | null) => {
     const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
     return !!r && !!s && r.height > 0 && r.bottom > s.top && r.top < s.bottom;
@@ -1452,42 +1456,58 @@ export async function chatArchiveProbe() {
   q<HTMLAnchorElement>(".chat-read-only a")?.click();
   const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  // 4. the question under Waiting for you (HT-12), and #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew
+  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. HT-82: the question is its block in the chat,
+  // which Waiting for you leaves out as the block under the chat's last answer; the pill still counts it.
   await goTo("#/projects", ".page-island .topbar");
   location.hash = "#/inbox";
   const inboxGone = !!(await waitFor(() => (location.hash === "#/inbox" && q(".chat-main") && says("Hello from chat 1") && q(".composer-box") ? true : null), 5000));
-  const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")];
-  const block = await waitFor(() => blocks().find((b) => textOf(b).includes("Postgres or SQLite for the portal?")) ?? null, 5000);
-  const answer = block ? [...block.querySelectorAll<HTMLButtonElement>(".wf-buttons button")].find((b) => textOf(b) === "Answer") ?? null : null;
-  const waiting = { head: textOf(block?.querySelector(".wf-head b")), text: textOf(block?.querySelector(".wf-text")), blocks: blocks().length, answer: !!answer,
-    title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
-  answer?.click();
+  const askBlock = () => asked()?.querySelector<HTMLElement>(".ask-block") ?? null;
+  const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block, .waiting-for-you .ask-block")];
+  // HT-83: the demo data's GFW-2, in Review, waits for your review too
+  await waitFor(() => (askBlock() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
+  const block = askBlock();
+  const own = block ? [...block.querySelectorAll<HTMLButtonElement>(".ask-row")].find((b) => textOf(b) === "Type your own answer") ?? null : null;
+  const waiting = { head: textOf(block?.querySelector(".ask-title")), who: textOf(block?.querySelector(".ask-who")), text: textOf(block?.querySelector(".ask-text")),
+    own: !!own, dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
+    count: textOf(q(".waiting-pill .wf-count")), title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
+  own?.click();
   const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
   await sleep(300);
-  const sc = q(".chat-scroll"), ar = asked()?.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
+  // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
+  const where = () => {
+    const sc = q(".chat-scroll"), ar = asked()?.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
+    return ar && sr ? [Math.round(ar.top - sr.top), Math.round(ar.bottom - sr.top), Math.round(sr.height), sc!.scrollTop, sc!.scrollHeight] : null;
+  };
   const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1"),
-    // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
-    at: ar && sr ? [Math.round(ar.top - sr.top), Math.round(ar.bottom - sr.top), Math.round(sr.height), sc!.scrollTop, sc!.scrollHeight] : null };
-  // HT-83: the demo data's GFW-2, in Review, waits for your review too
-  const itemOk = inboxGone && atIt && waiting.title === "Waiting for you" && waiting.blocks === 2 && waiting.head === "The Chief asks"
-    && waiting.text === "Postgres or SQLite for the portal?" && waiting.answer && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main;
+    at: where() };
+  // its address opened from another page, as its notification opens it: the chat is drawn anew at it
+  const address = location.hash;
+  await goTo("#/projects", ".page-island .topbar");
+  location.hash = address;
+  const again = !!(await waitFor(() => (location.hash === address && asked() && q(".answering") ? true : null), 5000));
+  await sleep(500);
+  const notified = { in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), at: where() };
+  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "2 waiting for you"
+    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?" && waiting.own
+    && waiting.dismiss && atIt && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main
+    && again && notified.in_view && notified.answering === "Which database?";
 
   const ok = mainOk && opened && allOk && rowOk && listCrumbs === "Chat/Earlier chats" && focused && chatNavOn && listNoBox && searchOnTop && hitOk && percentOk && none
     && earlierOk && back && itemOk;
   return { ok, main_ok: mainOk, main: one, opened, all: all.length, all_ok: allOk, row_ok: rowOk, row: textOf(firstRow), crumbs: listCrumbs, focused, focused_el: focusedEl,
     chat_nav_on: chatNavOn, list_no_box: listNoBox, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
-    earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item };
+    earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item, notified };
 }
 
 /** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
- * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. Phase a:
+ * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. HT-82: the question is the block under the
+ * chat's last answer, which Waiting for you leaves out, so the block to hide is GFW-2's Ready for review. Phase a:
  * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "2 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
 export async function waitingHideProbe(phase: "a" | "b") {
-  const question = "Postgres or SQLite for the portal?";
-  const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => textOf(b).includes(question)) ?? null;
+  const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => b.getAttribute("aria-label") === "Ready for review") ?? null;
   const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")),
     blocks: [...document.querySelectorAll(".waiting-for-you .waiting-block")].map((x) => textOf(x).slice(0, 80)) });
   const kept = () => { try { return localStorage.getItem("hersir.waiting.hidden"); } catch { return null; } };
@@ -1495,22 +1515,23 @@ export async function waitingHideProbe(phase: "a" | "b") {
     const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
     return !!r && !!s && r.height > 0 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
   };
-  const asked = () => [...document.querySelectorAll(".chat-msg.agent")].some((m) => textOf(m.querySelector(".msg-ask")).includes("Which database?"));
+  const asked = () => [...document.querySelectorAll(".chat-msg.agent")].some((m) => m.querySelector(".ask-block")?.getAttribute("aria-label") === "Which database?");
   if (!(await waitFor(() => (q(".composer-box") && asked() && q(".waiting-pill .wf-count") ? true : null), 8000))) {
     return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
   }
   if (phase === "a") {
     const b = await waitFor(block, 5000);
     const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
+    // HT-82: Ready for review has no × (the question's block, with Hide for later before ×, is in the chat, not here)
     const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
-      before_dismiss: !!hide && !!hide.nextElementSibling && (hide.nextElementSibling.getAttribute("aria-label") ?? "").startsWith("Dismiss") };
+      last: !!hide && !hide.nextElementSibling };
     const before = pill();
     hide?.click();
     const gone = !!(await waitFor(() => (!block() && pill().show === "Show 1 hidden" ? true : null), 4000));
     await sleep(300);
     const after = { ...pill(), block: !!block(), kept: kept() };
     const keptOk = !!after.kept && after.kept.includes('"since"');
-    const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.before_dismiss
+    const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.last
       && before.count === "2 waiting for you" && before.show === "" && gone && after.count === "2 waiting for you" && !after.block && keptOk;
     return { ok, phase, button, before, gone, after, kept_ok: keptOk };
   }

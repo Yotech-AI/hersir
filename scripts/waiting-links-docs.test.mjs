@@ -45,7 +45,9 @@ describe("the Chief's doc on the links under each block (HT-70)", () => {
     expect(waiting).toContain("export const pullLink = (n: number): string => `Pull request #${n}`;");
     expect(waiting).toContain('`Open pull request #${n} on ${provider === "bitbucket" ? "Bitbucket" : "GitHub"}`');
     expect(links).toContain('<ItemChip kind="task" itemKey={l.card.id}>');
-    expect(message).toContain("{item && <AskLinks ask={item} />}");
+    // HT-82 changed this on purpose: a question or an approval in the chat is its block (AskBlock), with the links in its head
+    expect(message).toContain("{item && id ? <AskBlock id={id} who={who ?? CHIEF_ASKS} seed={item} text={md} /> : <MarkdownView md={md} />}");
+    expect(read("src/components/chat/AskBlock.tsx")).toContain("<AskLinks ask={{ taskIds: a.taskIds ?? [], tasks: a.tasks ?? [] }} />");
   });
 });
 
