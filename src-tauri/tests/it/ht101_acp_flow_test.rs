@@ -385,4 +385,14 @@ async fn a_cards_run_on_the_kind_ends_with_its_result_line_read_and_a_stopped_ru
     assert_eq!(request(&call, "session/resume")["sessionId"].as_str(), Some(session.as_str()), "{call}");
     assert!(!methods(&call).contains(&"session/new".to_string()));
     assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{:?}", s.error);
+
+    // not signed in: the run couldn't start working, so the card goes on hold with the kind's sign-in line
+    let task3 = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
+    tasks::update(&st.db, &st.you_id, &task3, TaskPatch { description_md: Some("FAKE_NOT_LOGGED_IN".into()), ..Default::default() }).unwrap();
+    let s = gizai_lib::runs::run_once(&st, &task3, None, None).await.unwrap();
+    assert_eq!(s.status, "failed", "{s:?}");
+    assert!(s.error.as_deref().is_some_and(|e| e.contains(SIGN_IN)), "{s:?}");
+    let card = tasks::get(&st.db, &task3).unwrap();
+    assert!(card.hold.is_some(), "the card is on hold: {card:?}");
+    assert!(card.hold_reason.as_deref().is_some_and(|r| r.contains("Not signed in:")), "{:?}", card.hold_reason);
 }
