@@ -4,7 +4,8 @@
 //   HT-93: no deploy kind: a card in Deploy no longer waits for you, so it has no block.
 // - The buttons call what Hersir has today: a ready answer goes as the answer to its item, Answer opens #/chat?item=<id>, ×
 //   dismisses; Approve and Discard the call; Done, continue continues the run as the card's Run panel does
-//   (continue_after_run_for_me) and leaves a note line; Clear hold, Merge and Send back (a comment, then In progress) each
+//   (continue_after_run_for_me) and leaves a note line; Clear hold, Merge and Send back (a comment, then the builder's column
+//   and agent: HT-114, lib/sendBack) each
 //   leave theirs; Open in terminal opens one in the card's worktree, else the folder picker. A failure says why in the
 //   block, and writes no note.
 // - HT-70: under its text each block has one row: on the left its links (each card as a chip, with its open pull request
@@ -35,6 +36,8 @@ const h = vi.hoisted(() => ({
   direct: false, slots: [] as unknown[], at: 0,
   beside: null as null | ((id: string) => void), went: [] as unknown[], terminals: [] as unknown[][], folders: null as EditorFolder[] | null,
   copied: [] as string[],
+  // HT-114: answers of the api that a test changes (listRuns, taskActivity, getTeam), over the ones below
+  over: {} as Record<string, unknown>,
   // HT-84: what a row opened: a pull request in the browser, a card beside the chat or its page
   opened: [] as string[],
 }));
@@ -53,12 +56,27 @@ vi.mock("react", async (orig) => {
   const useMemo = ((f: () => unknown, deps: Parameters<typeof R.useMemo>[1]) => (h.direct ? f() : R.useMemo(f, deps))) as typeof R.useMemo;
   return { ...R, useState, useEffect, useMemo, default: { ...R, useState, useEffect, useMemo } };
 });
-// the api: every call kept in order; what Send back reads answers as a card of shop-api's team
+// the api: every call kept in order; what Send back reads answers as a card of shop-api's team. HT-114: My team's board
+// (Backlog, Research, Design, To do, In progress, Testing, Review), the card's runs (Backend Agent's in In progress, then
+// QA's) and its moves (To do → In progress as Backend Agent's run started, In progress → Testing, Testing → Review)
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
+  const T = 1_797_000_000_000, M = 60_000;
+  const moved = (at: number, from: string, to: string) => ({ at, table: "tasks", op: "update", diff: { column: [from, to] } });
+  const agent = (actorId: string, name: string, roleKey: string) => ({ actorId, name, kind: "agent", roleKey, status: "active" });
   const answers: Record<string, unknown> = {
-    getTask: { id: "t7", projectId: "p2" }, getProject: { id: "p2", teamId: "team1" },
-    getTeam: { id: "team1", states: [{ id: "s-todo", category: "ready" }, { id: "s-prog", category: "in_progress" }, { id: "s-rev", category: "review" }] },
+    getTask: { id: "t7", projectId: "p2", stateName: "Review", assigneeId: "a-qa" }, getProject: { id: "p2", teamId: "team1" },
+    getTeam: { id: "team1", states: [
+      { id: "s-backlog", name: "Backlog", category: "backlog", sortKey: "a0" }, { id: "s-res", name: "Research", category: "in_progress", sortKey: "a1" },
+      { id: "s-des", name: "Design", category: "in_progress", sortKey: "a2" }, { id: "s-todo", name: "To do", category: "ready", sortKey: "a3" },
+      { id: "s-prog", name: "In progress", category: "in_progress", sortKey: "a4" }, { id: "s-test", name: "Testing", category: "testing", sortKey: "a5" },
+      { id: "s-rev", name: "Review", category: "review", sortKey: "a6" }],
+    members: [agent("a-be", "Backend Agent", "backend"), agent("a-rd", "R&D Agent", "research"), agent("a-qa", "QA Agent", "qa")] },
+    listRuns: [
+      { id: "r2", agentId: "a-qa", agentName: "QA Agent", createdAt: T + 40 * M, startedAt: T + 40 * M, endedAt: T + 50 * M },
+      { id: "r1", agentId: "a-be", agentName: "Backend Agent", createdAt: T + M, startedAt: T + M, endedAt: T + 30 * M },
+    ],
+    taskActivity: [moved(T + M, "To do", "In progress"), moved(T + 30 * M, "In progress", "Testing"), moved(T + 50 * M, "Testing", "Review")],
     listTasks: [{ id: "x1", stateId: "s-prog", sortKey: "a0" }, { id: "x2", stateId: "s-prog", sortKey: "a5" }, { id: "x3", stateId: "s-todo", sortKey: "z9" },
       { id: "t7", stateId: "s-prog", sortKey: "zz" }],
   };
@@ -66,7 +84,7 @@ vi.mock("../../api", async (orig) => {
   for (const [k, v] of Object.entries(real)) {
     out[k] = typeof v !== "function" ? v : (...a: unknown[]) => {
       h.calls.push([k, a]);
-      return h.fail[k] ? Promise.reject(new Error(h.fail[k])) : Promise.resolve(answers[k] ?? null);
+      return h.fail[k] ? Promise.reject(new Error(h.fail[k])) : Promise.resolve((k in h.over ? h.over[k] : answers[k]) ?? null);
     };
   }
   return out;
@@ -122,7 +140,7 @@ const sent: [string, string][] = [];
 const onAnswer = async (item: string, text: string) => { sent.push([item, text]); };
 
 beforeEach(() => {
-  Object.assign(h, { calls: [], fail: {}, direct: false, slots: [], at: 0, beside: null, went: [], terminals: [], folders: null, copied: [], opened: [] });
+  Object.assign(h, { calls: [], fail: {}, direct: false, slots: [], at: 0, beside: null, went: [], terminals: [], folders: null, copied: [], opened: [], over: {} });
   busy.runs = []; busy.acts = []; sent.length = 0;
   vi.stubGlobal("navigator", { clipboard: { writeText: (t: string) => { h.copied.push(t); return Promise.resolve(); } } });
 });
@@ -512,7 +530,8 @@ describe("the buttons call what Hersir has today", () => {
     expect(row.indexOf("wf-row-error")).toBeLessThan(row.indexOf("</li>"));
   });
 
-  it("Send back asks what should change, then comments and moves the card to the end of In progress, then the note line", async () => {
+  // HT-114 changed this on purpose: Send back reads the card's runs and moves, comments, assigns its builder, then moves it
+  it("Send back asks what should change, then comments, assigns Backend Agent and moves the card to the end of In progress, never Research, then the note line", async () => {
     await click(drawRow(W.review!), "Send back");
     expect(called()).toEqual([]);
     let form = drawRow(W.review!);
@@ -523,7 +542,8 @@ describe("the buttons call what Hersir has today", () => {
     form = drawRow(W.review!);
     await click(form, "Send back");
     const moved = called().find(([k]) => k === "moveTask")!;
-    expect(called().map(([k]) => k)).toEqual(["getTask", "getProject", "getTeam", "addComment", "listTasks", "moveTask", "waitingDone"]);
+    expect(called().map(([k]) => k)).toEqual(["getTask", "listRuns", "taskActivity", "getProject", "getTeam", "addComment", "updateTask", "listTasks", "moveTask", "waitingDone"]);
+    expect(called().find(([k]) => k === "updateTask")).toEqual(["updateTask", "t7", { assigneeId: "a-be" }]);
     expect(called().find(([k]) => k === "addComment")).toEqual(["addComment", "t7", "Round refunds to the cent."]);
     expect(moved.slice(0, 3)).toEqual(["moveTask", "t7", "s-prog"]);
     expect(String(moved[3]) > "a5").toBe(true);
@@ -546,6 +566,56 @@ describe("the buttons call what Hersir has today", () => {
     const box = elements(drawRow(W.review!)).find((e) => e.type === "textarea")!;
     (box.props.onKeyDown as (e: unknown) => void)({ key: "Escape" });
     expect(rowHtml(drawRow(W.review!))).not.toContain("<textarea");
+  });
+
+  // HT-114: Send back's title and placeholder come from where it goes (read with useOnCards: its useState is the row's third)
+  const SLOT_TO = 52;
+  const backend = { column: { id: "s-prog", name: "In progress", category: "in_progress", sortKey: "a4" }, agentName: "Backend Agent", agentId: "a-be", off: null };
+  it("HT-114: Send back's title and the comment's placeholder name the column and the agent", async () => {
+    drawRow(W.review!);
+    expect([h.slots[50], h.slots[51], h.slots[SLOT_TO]], "err, back and where it goes, not read yet").toEqual([null, null, undefined]);
+    expect(find(drawRow(W.review!), "Send back").props.title).toBe("Back to its builder with your comment");
+    h.slots[SLOT_TO] = backend;
+    expect(find(drawRow(W.review!), "Send back").props.title).toBe("Back to In progress, to Backend Agent, with your comment");
+    await click(drawRow(W.review!), "Send back");
+    const box = elements(drawRow(W.review!)).find((e) => e.type === "textarea")!;
+    expect(box.props.placeholder).toBe("What should change? The card goes back to In progress, to Backend Agent, with your comment.");
+    // paused: the column, and no one assigned
+    h.slots[SLOT_TO] = { ...backend, agentId: null, off: "paused" };
+    expect(elements(drawRow(W.review!)).find((e) => e.type === "textarea")!.props.placeholder)
+      .toBe("What should change? The card goes back to In progress with your comment. Backend Agent is paused, so no one is assigned.");
+  });
+
+  it("HT-114: a card without a building run: Send back says so under the row, asks nothing and posts nothing", async () => {
+    drawRow(W.review!);
+    h.slots[SLOT_TO] = null;
+    expect(find(drawRow(W.review!), "Send back").props.title).toBe("This card has no builder's run yet; move it with Move to.");
+    await click(drawRow(W.review!), "Send back");
+    const row = rowHtml(drawRow(W.review!));
+    expect(row).not.toContain("<textarea");
+    expect(row).toContain('<p class="wf-error wf-row-error" role="alert">This card has no builder&#x27;s run yet; move it with Move to.</p>');
+    expect(called()).toEqual([]);
+  });
+
+  it("HT-114: pressed before it was read, on a card without a building run: nothing posted or moved, the line under the row, no note line", async () => {
+    h.over.listRuns = [{ id: "r2", agentId: "a-qa", agentName: "QA Agent", createdAt: 1, startedAt: 1, endedAt: 2 }];
+    await click(drawRow(W.review!), "Send back");
+    (elements(drawRow(W.review!)).find((e) => e.type === "textarea")!.props.onChange as (e: unknown) => void)({ target: { value: "Fix it." } });
+    await click(drawRow(W.review!), "Send back");
+    expect(called().map(([k]) => k)).toEqual(["getTask", "listRuns", "taskActivity", "getProject", "getTeam"]);
+    expect(rowHtml(drawRow(W.review!))).toContain("This card has no builder&#x27;s run yet; move it with Move to.");
+  });
+
+  it("HT-114: its builder paused: the comment, then the same column (In progress), and no one assigned", async () => {
+    // the team as the api answers it, with Backend Agent paused
+    const team = await (await import("../../api")).getTeam("team1") as { members: { actorId: string; status: string }[] };
+    h.calls = [];
+    h.over.getTeam = { ...team, members: team.members.map((m) => (m.actorId === "a-be" ? { ...m, status: "paused" } : m)) };
+    await click(drawRow(W.review!), "Send back");
+    (elements(drawRow(W.review!)).find((e) => e.type === "textarea")!.props.onChange as (e: unknown) => void)({ target: { value: "Fix it." } });
+    await click(drawRow(W.review!), "Send back");
+    expect(called().map(([k]) => k)).toEqual(["getTask", "listRuns", "taskActivity", "getProject", "getTeam", "addComment", "listTasks", "moveTask", "waitingDone"]);
+    expect(called().find(([k]) => k === "moveTask")!.slice(0, 3)).toEqual(["moveTask", "t7", "s-prog"]);
   });
 
   // HT-82: × on an ask's block dismisses it and writes no note line (AskBlock.test.tsx clicks it); the approval's block is one

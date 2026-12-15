@@ -8,6 +8,11 @@
 //   - Send back makes the foot the comment box with "Send back": your comment is posted, then the card moves to the bottom
 //     of In progress (moveTask, as dragging it there does); when the move fails the box stays and says the comment is posted;
 // - a card not in Review has neither Send back nor Merge.
+// HT-114 QA (changed on purpose): on a board of Backlog, Research, Design, To do, In progress, Testing, Review, Send back
+// goes to the column of the card's last building run (lib/sendBack), here the Frontend Agent's in In progress, never the
+// first work column (Research): your comment, then the card assigned to that agent (updateTask), then the move. Its title
+// and the box's placeholder name the column and the agent; the builder paused: the same column and no one assigned; no
+// building run: no box, nothing posted, and "This card has no builder's run yet; move it with Move to." in the foot.
 // HT-23 QA: a card made from a request on another model has its own pick (resolveRunsOn from "card"): Ran on ends with
 // "this card only" and says the pick's effort, and before its first run the card shows Runs on with its pick. A line from
 // the agent, the project or the default changes nothing of the above.
@@ -101,6 +106,8 @@ function fire(target: FakeNode, type: string) {
 const MIN = 60_000;
 const api = vi.hoisted(() => ({
   task: null as Task | null, comments: [] as Comment[], runs: [] as Run[], tasks: [] as Task[], live: [] as LiveRun[], calls: [] as unknown[][],
+  /** HT-114: the card's change log (taskActivity), its moves from column to column */
+  activity: [] as unknown[],
   merge: null as null | (() => Promise<Record<string, unknown>>), move: null as null | (() => Promise<void>),
   /** HT-23: what resolveRunsOn answers for the card; null: it never answers (the cases before HT-23) */
   line: null as null | Record<string, unknown>,
@@ -127,6 +134,8 @@ vi.mock("../../api", async (orig) => {
   out.addComment = async (...a: unknown[]) => { api.calls.push(["addComment", ...a]); return "c-new"; };
   out.listTasks = async (filter: unknown) => { api.calls.push(["listTasks", filter]); return [...api.tasks]; };
   out.moveTask = (...a: unknown[]) => { api.calls.push(["moveTask", ...a]); return api.move ? api.move() : Promise.resolve(); };
+  out.taskActivity = async () => [...api.activity];
+  out.updateTask = async (...a: unknown[]) => { api.calls.push(["updateTask", ...a]); };
   return out;
 });
 const reads = vi.hoisted(() => ({ reloads: new Set<() => void>() }));
@@ -168,7 +177,11 @@ const { keyBetween } = await import("../../lib/sortKey");
 // ---- the card ----
 const team = {
   id: "team1", name: "Team", labels: [],
+  // HT-114: My team's board, where Research is the first work column
   states: [
+    { id: "s-backlog", name: "Backlog", category: "backlog", sortKey: "a0" },
+    { id: "s-research", name: "Research", category: "in_progress", sortKey: "a0V" },
+    { id: "s-design", name: "Design", category: "in_progress", sortKey: "a0k" },
     { id: "s-todo", name: "To do", category: "ready", sortKey: "a1" },
     { id: "s-prog", name: "In progress", category: "in_progress", sortKey: "a2" },
     { id: "s-test", name: "Testing", category: "testing", sortKey: "a3" },
@@ -192,6 +205,10 @@ const run = (o: Partial<Run> = {}): Run => ({
 } as unknown as Run);
 /** Newest first, as list_runs gives them: QA's 8 minutes, then the Frontend Agent's 30. */
 const RUNS = [run({ id: "r2", agentId: "a-qa", agentName: "QA Agent", outcome: "qa_pass", startedAt: T0 + HOUR(), endedAt: T0 + HOUR() + 8 * MIN, inputTokens: 11_000, outputTokens: 1_000 }), run()];
+/** HT-114: its moves: To do → In progress as the Frontend Agent's run starts, In progress → Testing as it ends, Testing →
+ *  Review as QA passes it. */
+const moved = (at: number, from: string, to: string) => ({ at, table: "tasks", op: "update", diff: { column: [from, to] } });
+const ACTIVITY = [moved(T0, "To do", "In progress"), moved(T0 + 30 * MIN, "In progress", "Testing"), moved(T0 + HOUR() + 8 * MIN, "Testing", "Review")];
 function HOUR() { return 60 * MIN; }
 
 // ---- rendering ----
@@ -208,7 +225,7 @@ const write = async () => { await act(async () => { for (const f of [...reads.re
 const click = async (n: FakeNode | undefined) => { expect(n, "the element to click").toBeTruthy(); act(() => { fire(n!, "click"); }); await settle(); };
 
 beforeEach(() => {
-  api.calls = []; api.live = []; api.comments = []; api.merge = null; api.move = null; editor.props = null; api.line = null;
+  api.calls = []; api.live = []; api.comments = []; api.merge = null; api.move = null; editor.props = null; api.line = null; api.activity = ACTIVITY;
   api.tasks = [card({ id: "t1", identifier: "DU-1", stateId: "s-prog", sortKey: "a5" }), card({ id: "t2", identifier: "DU-2", stateId: "s-prog", sortKey: "a7" }),
     card({ id: "t3", identifier: "DU-3", stateId: "s-test", sortKey: "z" })];
   container = doc.createElement("div");
@@ -301,7 +318,7 @@ describe("the foot of a card in Review", () => {
     const merge = buttonIn(foot(), "Merge")!;
     expect(cls(merge)).toEqual(expect.arrayContaining(["btn", "primary"]));
     expect(merge.getAttribute("title")).toBe("Merges its pull request on GitHub; the card moves on");
-    expect(buttonIn(foot(), "Send back")!.getAttribute("title")).toBe("Back to In progress with your comment, as dragging it there does");
+    expect(buttonIn(foot(), "Send back")!.getAttribute("title")).toBe("Back to In progress, to Frontend Agent, with your comment");
   });
 
   it("a card not in Review has neither Send back nor Merge", async () => {
@@ -358,10 +375,10 @@ describe("Merge", () => {
 });
 
 describe("Send back", () => {
-  it("makes the foot the comment box; Send back posts your comment, then moves the card to the bottom of In progress", async () => {
+  it("makes the foot the comment box; Send back posts your comment, then assigns its builder and moves the card to the bottom of In progress", async () => {
     await draw(card());
     await click(buttonIn(foot(), "Send back"));
-    expect(text(container.all().find((n) => cls(n).includes("md-editor")))).toBe("What should change? The card goes back to In progress with your comment.");
+    expect(text(container.all().find((n) => cls(n).includes("md-editor")))).toBe("What should change? The card goes back to In progress, to Frontend Agent, with your comment.");
     expect(footButtons()).toEqual(["Send back", "Cancel"]);
     await act(async () => { editor.props!.onChange("The header overlaps the menu on a phone."); });
     await settle();
@@ -369,10 +386,11 @@ describe("Send back", () => {
     await settle();
     expect(api.calls).toEqual([
       ["addComment", "t45", "The header overlaps the menu on a phone."],
+      ["updateTask", "t45", { assigneeId: "a-dev" }],
       ["listTasks", { projectId: "p1" }],
       ["moveTask", "t45", "s-prog", keyBetween("a7", null)],
     ]);
-    expect((api.calls[2][3] as string) > "a7", "below the column's last card").toBe(true);
+    expect((api.calls[3][3] as string) > "a7", "below the column's last card").toBe(true);
     // the box closed: the foot's buttons again
     expect(footButtons()).toEqual(["Comment", "Send back", "Move to", "Merge"]);
   });
@@ -394,6 +412,51 @@ describe("Send back", () => {
     await click(buttonIn(foot(), "Cancel"));
     expect(api.calls).toEqual([]);
     expect(footButtons()).toEqual(["Comment", "Send back", "Move to", "Merge"]);
+  });
+
+  it("HT-114: never the first work column: a research card goes back to Research with its R&D agent", async () => {
+    const rd = { ...team, members: [...team.members, { actorId: "a-rd", name: "R&D Agent", kind: "agent", status: "active", roleKey: "research", handle: "rd", isLead: false, chatEnabled: false }] } as Team;
+    const was = team.members;
+    team.members = rd.members;
+    try {
+      api.activity = [moved(T0, "To do", "Research"), moved(T0 + 30 * MIN, "Research", "Review")];
+      await draw(card({ assigneeId: "a-rd" } as Partial<Task>), [run({ agentId: "a-rd", agentName: "R&D Agent" })]);
+      expect(buttonIn(foot(), "Send back")!.getAttribute("title")).toBe("Back to Research, to R&D Agent, with your comment");
+      await click(buttonIn(foot(), "Send back"));
+      await act(async () => { editor.props!.onChange("Two more sources."); });
+      await act(async () => { editor.props!.onSave("Two more sources."); });
+      await settle();
+      // the R&D Agent is the assignee already: no updateTask
+      expect(api.calls.map((c) => c[0])).toEqual(["addComment", "listTasks", "moveTask"]);
+      expect(api.calls.at(-1)!.slice(0, 3)).toEqual(["moveTask", "t45", "s-research"]);
+    } finally { team.members = was; }
+  });
+
+  it("HT-114: its builder paused: the same column, no one assigned, and the title and placeholder say so", async () => {
+    const was = team.members;
+    team.members = was.map((m) => (m.actorId === "a-dev" ? { ...m, status: "paused" } : m));
+    try {
+      await draw(card());
+      expect(buttonIn(foot(), "Send back")!.getAttribute("title")).toBe("Back to In progress with your comment. Frontend Agent is paused, so no one is assigned.");
+      await click(buttonIn(foot(), "Send back"));
+      expect(text(container.all().find((n) => cls(n).includes("md-editor"))))
+        .toBe("What should change? The card goes back to In progress with your comment. Frontend Agent is paused, so no one is assigned.");
+      await act(async () => { editor.props!.onChange("Fix it."); });
+      await act(async () => { editor.props!.onSave("Fix it."); });
+      await settle();
+      expect(api.calls.map((c) => c[0])).toEqual(["addComment", "listTasks", "moveTask"]);
+      expect(api.calls.at(-1)!.slice(0, 3)).toEqual(["moveTask", "t45", "s-prog"]);
+    } finally { team.members = was; }
+  });
+
+  it("HT-114: a card without a building run: no box, nothing posted or moved, and the line under the buttons", async () => {
+    await draw(card(), [RUNS[0]!]);
+    expect(buttonIn(foot(), "Send back")!.getAttribute("title")).toBe("This card has no builder's run yet; move it with Move to.");
+    await click(buttonIn(foot(), "Send back"));
+    expect(container.all().find((n) => cls(n).includes("md-editor"))).toBeUndefined();
+    expect(footButtons()).toEqual(["Comment", "Send back", "Move to", "Merge"]);
+    expect(text(alert())).toBe("This card has no builder's run yet; move it with Move to.");
+    expect(api.calls).toEqual([]);
   });
 
   it("Comment stays a plain comment: it posts and doesn't move the card", async () => {
