@@ -22,6 +22,7 @@ pub mod git;
 pub mod github;
 pub mod glass;
 pub mod hand;
+pub mod heartbeat;
 pub mod limits;
 // Hersir's own log: one file per start in <data>/logs (GA-281).
 pub mod logs;
@@ -942,7 +943,8 @@ pub fn run(background: bool) {
             // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and Hersir
             // looks at the boards (HT-64: every minute, in code); only new findings wake a project's Coordinator, once they
             // have settled (HT-47, HT-64). The cards start on their own (GA-191): the board check doesn't wait for a card's
-            // fetch and install.
+            // fetch and install. HT-72: then the Chief's heartbeat, when it is due: a quick look across the boards for what is
+            // stuck, which gives the Chief a short turn only for what is new.
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
@@ -950,6 +952,7 @@ pub fn run(background: bool) {
                     let st = state.clone();
                     tauri::async_runtime::spawn(async move { runs::pull(&st).await; });
                     let _ = board::tick_all(&state, gizai_core::ids::now_ms()).await;
+                    let _ = heartbeat::tick(&state, gizai_core::ids::now_ms()).await;
                 }
             });
             Ok(())

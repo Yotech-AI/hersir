@@ -346,6 +346,16 @@ pub fn sort(items: &mut [Stuck]) {
     items.sort_by_key(|i| order(&i.kind));
 }
 
+/// Whether `run_id` is a turn of the Chief's heartbeat: a board check of the Chief's (`board::create_run`: role lead, in no chat).
+/// Its calls of Hersir's tools have the Chief's tools and a check's rules, hand_to_coordinator among them (the app's `tools`).
+/// A Coordinator's board check runs in its own thread.
+pub fn is_heartbeat_run(db: &Db, run_id: &str) -> Result<bool> {
+    db.read(|c| {
+        Ok(c.query_row("SELECT 1 FROM runs WHERE id=?1 AND trigger='board_check' AND chat_thread_id IS NULL AND role_key='lead'", [run_id],
+                       |_| Ok(())).optional()?.is_some())
+    })
+}
+
 /// When the run `run_id` started (its start, else when it was made); None when there is no such run.
 pub fn run_started_at(db: &Db, run_id: &str) -> Result<Option<i64>> {
     db.read(|c| Ok(c.query_row("SELECT COALESCE(started_at, created_at) FROM runs WHERE id=?1", [run_id], |r| r.get(0)).optional()?))

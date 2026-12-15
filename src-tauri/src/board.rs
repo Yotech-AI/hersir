@@ -148,7 +148,7 @@ const REQUEST_CARDS: usize = 8;
 /// Why no check may run now, for any project: watching the boards is off in Settings (HT-64), agents are paused in Settings, or
 /// Hersir is quitting. HT-47: a Coordinator that is paused or over its budget, and a project whose check still runs, are skipped
 /// one by one (`check_project`).
-fn blocked(st: &AppState) -> Option<String> {
+pub(crate) fn blocked(st: &AppState) -> Option<String> {
     if !crate::runs::watch_boards(st) {
         return Some("watching the boards is off in Settings".into());
     }
