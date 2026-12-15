@@ -180,8 +180,15 @@ export type Member = {
 export type AgentFolder = { path: string; access: "read" | "change" };
 /** What the agent form shows next to a folder: why it's refused, or a warning. `path` as it would be saved. */
 export type FolderCheck = { path: string; error?: string | null; warning?: string | null };
-/** A coding CLI agents run on (Settings → Coding CLIs); "claude_code" is the built-in Claude Code. */
-export type CliKind = "claude_code" | "codex" | "other";
+/** A coding CLI agents run on (Settings → Coding CLIs); "claude_code" is the built-in Claude Code. HT-100: the kinds of
+ *  docs/research/every-coding-cli.md; Settings offers those Hersir can start (`KINDS` in src/lib/clis.ts). */
+export type CliKind = "claude_code" | "codex" | "opencode" | "grok" | "muse" | "antigravity" | "acp" | "other";
+
+/** What a kind of CLI can do as Hersir drives it (gizai_agents::wire::Abilities). */
+export type CliCan = {
+  chat: boolean; asks: boolean; alwaysAllow: boolean; textAsWritten: boolean; says: boolean;
+  context: boolean; limits: boolean; cost: boolean; models: boolean;
+};
 export type Cli = {
   /** Empty for a new one: saving gives it an id. */
   id: string; name: string; kind: CliKind;
@@ -197,8 +204,15 @@ export type Cli = {
 };
 /** A CLI and the program that would run; `problem` when it isn't found, or (HT-15) what the shell said when the command
  *  you type didn't start. `version`: what that command printed for --version. `chief`: the chat with the Chief runs on
- *  it; `agents`: the other agents on it, by name. */
-export type CliStatus = Cli & { path?: string | null; problem?: string | null; version?: string | null; chief?: boolean; agents?: string[] };
+ *  it; `agents`: the other agents on it, by name. HT-100: `can`, what its kind can do; `login` and `loginHint`, below. */
+export type CliStatus = Cli & {
+  path?: string | null; problem?: string | null; version?: string | null; chief?: boolean; agents?: string[];
+  can: CliCan;
+  /** "yes", "no" or "unknown" (the CLI has no way to tell, or wasn't asked yet). */
+  login: "yes" | "no" | "unknown";
+  /** What to type to sign in, like `codex login`; null for a kind without one. */
+  loginHint: string | null;
+};
 /** A model Claude Code offers (its /model list). */
 export type ModelOption = { value: string; resolvedModel?: string | null; displayName: string; description: string; supportsEffort: boolean; effortLevels: string[] };
 export type Wakeup = "manual" | "on_assign" | "heartbeat";
@@ -922,7 +936,8 @@ export type QueuedMessage = { id: string; threadId: string; bodyMd: string; crea
    *  `{answers: "<item id>"}` for the answer to what the Chief asked (HT-7). */
   meta?: ChatNoteMeta | null };
 /** A coding CLI in Runs on under the chat's text box; `problem`: why it can't run the chat. */
-export type ChatCli = { id: string; name: string; kind: CliKind; problem?: string | null };
+/** HT-100: `can`, what its kind can do as Hersir drives it. */
+export type ChatCli = { id: string; name: string; kind: CliKind; problem?: string | null; can: CliCan };
 export type ChatEvent =
   | { kind: "delta"; threadId: string; text: string; seq: number }
   | { kind: "block"; threadId: string; seq: number }

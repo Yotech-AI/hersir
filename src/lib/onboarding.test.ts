@@ -6,6 +6,7 @@
 // band.test.ts.
 import { describe, expect, it } from "vitest";
 import type { Cli, CliStatus, FoundRepo } from "../types";
+import { CAN_NOTHING } from "./clis";
 import * as onboarding from "./onboarding";
 import { agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, clientName, cliRows, clisToSave, defaultPicks, firstMessage,
   freeKey, groupRepos, isActive, KNOWN_CLIS, noChatNote, ownerOf, picksLine, projectsToMake, repoLine, STEPS, WELCOME } from "./onboarding";
@@ -14,7 +15,7 @@ const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const read = (path: string): string => fs.readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
 const cli = (id: string, name: string, kind: Cli["kind"], command: string): Cli => ({ id, name, kind, command, env: [], args: "" });
-const status = (c: Cli, path: string | null = c.command): CliStatus => ({ ...c, path, problem: null });
+const status = (c: Cli, path: string | null = c.command): CliStatus => ({ ...c, path, problem: null, can: CAN_NOTHING, login: "unknown", loginHint: null });
 const CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), "/home/me/.local/bin/claude");
 const NO_CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), null);
 const CODEX = cli("", "Codex", "codex", "/bin/codex");

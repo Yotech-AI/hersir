@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback } from "react";
 import type { ChatCli, ModelOption, RunsOn } from "../../types";
+import { CAN_NOTHING } from "../../lib/clis";
 
 // useState: the next of `fake.states` when there is one, else its initial value. Called as a function (`fake.on`): its
 // setter writes down what it was given in `fake.sets`, effects don't run, refs are plain objects.
@@ -53,10 +54,10 @@ const MODELS: ModelOption[] = [
 listed.models = MODELS;
 const NO_CHAT = "the chat runs on Claude Code only";
 const CLIS: ChatCli[] = [
-  { id: "claude_code", name: "Claude Code", kind: "claude_code" },
-  { id: "cc2", name: "Claude Work", kind: "claude_code" },
-  { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT },
-  { id: "aider", name: "Aider", kind: "other", problem: NO_CHAT },
+  { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+  { id: "cc2", name: "Claude Work", kind: "claude_code", can: CAN_NOTHING },
+  { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT, can: CAN_NOTHING },
+  { id: "aider", name: "Aider", kind: "other", problem: NO_CHAT, can: CAN_NOTHING },
 ];
 const OPUS_HIGH: RunsOn = { cli: "claude_code", model: "opus", effort: "high" };
 const TITLE = "What the Chief answers on. A change applies from the next message";

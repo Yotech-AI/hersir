@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { addAgent, claudeModels, getAgent, getTeam, listClis, roleTemplate, runsOnDefaults, saveAgentCliTools, updateAgent } from "../api";
 import { go } from "../router";
 import { draftFrom, inputFrom, isLeadDraft, ROLES, roleLabel, type AgentDraft, type AgentPreset } from "../lib/agents";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf } from "../lib/clis";
+import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
 import { effortChoices, findModel, modelHint } from "../lib/models";
@@ -65,7 +65,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   const [modelsErr, setModelsErr] = useState<string | null>(null);
   const [clis, setClis] = useState<CliStatus[] | null>(null);
   useEffect(() => {
-    listClis().then(setClis).catch(() => setClis([{ id: CLAUDE_CODE, name: "Claude Code", kind: "claude_code", command: "", env: [], args: "" }]));
+    listClis().then(setClis).catch(() => setClis([CLAUDE_STAND_IN]));
   }, []);
   // HT-22: Settings → Defaults, for the line "Default" follows; the agent's project when it is a Coordinator
   const [defaults, setDefaults] = useState<RunsOnDefaults | null>(null);

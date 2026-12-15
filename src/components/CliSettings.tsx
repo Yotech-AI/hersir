@@ -8,9 +8,13 @@ import type { Cli, CliKind, CliStatus } from "../types";
 /** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. */
 const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex"];
 /** What an account of each kind is called on screen: "Add another Claude account". */
-const ACCOUNT: Record<CliKind, string> = { claude_code: "Claude", codex: "Codex", other: "CLI" };
+const ACCOUNT: Record<CliKind, string> = {
+  claude_code: "Claude", codex: "Codex", opencode: "OpenCode", grok: "Grok", muse: "Muse", antigravity: "Antigravity", acp: "CLI", other: "CLI",
+};
 /** The program each kind usually has: the built-in Claude Code's command when none is set, and the examples. */
-const PROGRAM: Record<CliKind, string> = { claude_code: "claude", codex: "codex", other: "" };
+const PROGRAM: Record<CliKind, string> = {
+  claude_code: "claude", codex: "codex", opencode: "opencode", grok: "grok", muse: "muse", antigravity: "agy", acp: "", other: "",
+};
 /** The Program field's example (Other CLIs): a name, or a path as this system writes one. */
 const programHint = () => (typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent || "")
   ? "opencode or C:\\…\\npm\\opencode.cmd" : "opencode or /usr/local/bin/opencode");
