@@ -15,7 +15,7 @@ With only Codex installed, Hersir adds it under Settings → Coding CLIs and run
 **Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
 
 - **The Chief:** answers you and hands out the work. Its line is a Claude Code account.
-- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too.
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too. The second pill in the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
 - **Agents:** the agents that work the cards on the board.
 - **Per project:** a project can have its own line. Default follows the agents' line.
 
@@ -25,7 +25,7 @@ A card's run uses, in this order: the card's own pick, the agent's own line, the
 
 The upgrade to this keeps every agent on what it ran on: the lines start as the Chief's and as most agents' were, and only an agent on the same line as its row goes on Default.
 
-For a project where nothing runs, the status bar and the Projects panel beside the chat show its own line, else the agents' default.
+For a project where nothing runs, the Projects panel beside the chat shows its own line, else the agents' default. The status bar's chips show only a project's name, time and cards: a chip's tooltip names the account, model and effort it runs on.
 
 ## Another account
 
@@ -56,7 +56,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 
 - MCP sign-ins and values, and your Bitbucket login, stay in your system's keychain.
 - Hersir never stores a GitHub token or password: pushes go over SSH with your keys, or over HTTPS with gh's login.
-- An agent's folders never include `/`, your home folder, Hersir's data or folders with keys ([Folders](tools.md#folders)).
+- Agents have no folders of Hersir's own: a run gets its card's worktree, its temp folder and a Coordinator's copy of its project's code, and any other folder only from your CLI's own settings ([Folders](tools.md#folders)).
 - **A run gets no other program's keys.** Hersir's environment may hold keys for other programs. A run gets none of the variables named `*_API_KEY`, `*_TOKEN`, `*SECRET*`, `*PASSWORD*` or `AWS_*`, except the ones its own CLI signs in with and the ones its lines in Settings → Coding CLIs set:
   - Claude Code: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_TRUSTED_DEVICE_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_AWS_API_KEY` and `AWS_BEARER_TOKEN_BEDROCK`, and every `AWS_` one when `CLAUDE_CODE_USE_BEDROCK` is on (Amazon Bedrock).
   - Codex: `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
