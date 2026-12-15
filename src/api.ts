@@ -236,6 +236,10 @@ export const coordinatorsRunsOn = (): Promise<{ line: T.RunsOn | null; counts: {
 /** HT-59: the Coordinators' pill: the coordinators line becomes `r`, every Coordinator goes on Default, each Coordinator
  *  conversation's own Runs on is cleared. Refused, changing nothing, as `setChiefRunsOn` is. */
 export const setCoordinatorsRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_coordinators_runs_on", { runsOn: r });
+/** HT-71: a Coordinator's own pill, under its text box: that Coordinator's own line, or null for Default (the coordinators
+ *  line), with its conversation's own Runs on cleared. Refused, changing nothing, as `setChiefRunsOn` is. */
+export const setCoordinatorRunsOn = (projectId: string, r: T.RunsOn | null): Promise<void> =>
+  invoke<void>("set_coordinator_runs_on", { projectId, runsOn: r });
 
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");
@@ -589,8 +593,10 @@ export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
 /** HT-48: what each project's Coordinator does now, in the projects' order. */
 export const coordinators = () => invoke<T.CoordinatorState[]>("coordinators");
 /** HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
- *  stays in its own thread. Returns that thread's id; refused for an archived project or a Coordinator that can't answer now. */
-export const messageCoordinator = (projectId: string, text: string) => invoke<string>("message_coordinator", { projectId, text });
+ *  stays in its own thread. Returns that thread's id; refused for an archived project or a Coordinator that can't answer now.
+ *  HT-71: `files` (paths, as `sendChat` takes them, checked by `checkFiles`) go to the Coordinator with the message. */
+export const messageCoordinator = (projectId: string, text: string, files?: string[]): Promise<string> =>
+  invoke<string>("message_coordinator", { projectId, text, files: files ?? [] });
 /** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may
  *  merge switch; refused with the reason (failing checks, conflicts, QA not on its latest commit). */
 export const mergeCard = (cardId: string) => invoke<Record<string, unknown>>("merge_card", { cardId });
