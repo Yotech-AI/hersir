@@ -2471,6 +2471,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // what its init line lists (Read, Glob and Grep are always there).
     let tools: Vec<String> = ["Read", "Glob", "Grep"].iter().map(|s| s.to_string()).collect();
     let mut turn = TurnTools::of(&tools);
+    // HT-101: a CLI on ACP's wire lists no tools as it starts, and its wire gives a tool's use only once the call runs or has
+    // ended (`wires::acp`): each tool from outside Hersir it uses marks the answer
+    let lists_tools = bin.spec.kind == gizai_agents::cli::Kind::ClaudeCode;
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
     // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
     // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
@@ -2566,7 +2569,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 // HT-18: the answer is marked before the stream is read on, so every call of Hersir's tools after it in this
                 // answer sees the mark (`wait_shown`). GA-289: a tool the turn doesn't have, which Claude Code refuses
                 // without running it, marks nothing; a tool the turn has after it still marks.
-                if turn.marks(&name) {
+                if turn.marks(&name) || (!lists_tools && marks_answer(&name)) {
                     mark_answer(st, &run_id, &name);
                 }
             }
