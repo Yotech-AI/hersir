@@ -814,7 +814,12 @@ export type PendingAction = { id: string; threadId: string; runId?: string | nul
  *  and `tasks`, their identifiers, in the same order) and up to three ready answers, each sent as written. `waiting`: it still
  *  waits for you, so you didn't answer it (`answeredAt`) or dismiss it (`dismissedAt`). */
 export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: string[]; tasks: string[]; answers: string[];
-  answeredAt?: number | null; dismissedAt?: number | null; waiting: boolean };
+  answeredAt?: number | null; dismissedAt?: number | null; waiting: boolean;
+  /** HT-81: the ready answer the one who asked marked as recommended, 1 for the first; null when none. */
+  recommended?: number | null;
+  /** HT-81: the one who asked closed it with close_ask, as it no longer mattered: `by`, its name ("HT Coordinator"), and why.
+   *  It has `dismissedAt` then too; one you dismissed has null here. */
+  closed?: { by: string; reason: string } | null };
 /** HT-25: one project's chip in the chat's status bar (statusBar). `asks`: something of the project waits for your answer;
  *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
  *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
@@ -837,8 +842,11 @@ export type ProjectStatus = {
 export type CoordinatorState = { projectId: string; key: string; color?: string; name: string; threadId: string | null;
   state: "idle" | "working" | "waits"; working: boolean; request?: string; handed: boolean };
 /** HT-7: a message of the Chief's in the main chat that asks you something (waitingItems). `id` is the message's: the address
- *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. */
-export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number };
+ *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. HT-81: `chatItem(id)` gives one, waiting or not:
+ *  `answer`, the first line of your message that answered it (at most 80 characters), null while none; `closed` and
+ *  `recommended` as on `ChatAsk`. A list (waitingItems) has `answer` null, as what waits has none. */
+export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number; answer: string | null;
+  closed: { by: string; reason: string } | null; recommended: number | null };
 /** role: user | agent | tool | system. Tool messages carry `tool` = {id, input, result?, isError?}. */
 export type ChatMessage = { id: string; threadId: string; role: string; authorId?: string | null; authorName?: string | null;
   bodyMd?: string | null; runId?: string | null; toolName?: string | null; tool?: Record<string, unknown> | null; createdAt: number;
@@ -988,6 +996,7 @@ export type Waiting = {
   title: string;          // "website asks", "shop-api asks you to run a command"
   text?: string;          // the question, or why the card is on hold
   answers?: string[];     // ready answers, at most three
+  recommended?: number | null;  // HT-81: question, approval: the ready answer marked as recommended, 1 for the first
   commands?: string[];    // run_for_me
   pullRequest?: { number: number; title: string; added: number; removed: number; files: number; qa?: string };
   screenshots?: number;

@@ -46,6 +46,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   main_chat: CHATS,
   // what the Chief asks names its cards by their identifiers, which never change: a card's write doesn't read it again
   waiting_items: ["chat_messages", "chat_threads"],
+  // HT-81: one ask; your answer to it may wait in the chat's queue, which sends "chat_messages" too
+  chat_item: ["chat_messages", "chat_threads"],
   // HT-12: what the Chief asks, the calls that wait for Approve, and the cards that need you (a run's end sends "tasks")
   waiting: ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"],
   // HT-25: a run's start sends "runs", its end "tasks"; what the Chief asks "chat_messages"; the agents' effort "team"

@@ -103,10 +103,22 @@ pub struct Ask {
     pub answers: Vec<String>,
     /// You sent a message that answers it, or one waits in the chat's queue.
     pub answered_at: Option<i64>,
-    /// You dismissed it, or a newer item on its cards took its place (`add_item`).
+    /// You dismissed it, or a newer item on its cards took its place (`add_item`), or the one who asked closed it (`close_item`).
     pub dismissed_at: Option<i64>,
     /// It waits for you: neither answered nor dismissed.
     pub waiting: bool,
+    /// HT-81: the ready answer the one who asked marked as its recommendation, 1 for the first; None when none.
+    pub recommended: Option<i64>,
+    /// HT-81: the one who asked closed it, as it no longer mattered (`close_item`): who, by name, and why. It has `dismissed_at`
+    /// then too; one you dismissed has None here.
+    pub closed: Option<Closed>,
+}
+
+/// HT-81: who closed an ask with close_ask (`close_item`), by name, like "HT Coordinator", and why, in one short sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Closed {
+    pub by: String,
+    pub reason: String,
 }
 
 impl Ask {
@@ -120,7 +132,8 @@ impl Ask {
 }
 
 /// HT-7: an item on its own (`waiting_items`): the message that asks, as the Inbox and the chat list it. Its JSON is flat:
-/// `{id, threadId, bodyMd, createdAt, kind, title, taskIds, tasks, answers, answeredAt, dismissedAt, waiting}`.
+/// `{id, threadId, bodyMd, createdAt, kind, title, taskIds, tasks, answers, answeredAt, dismissedAt, waiting, recommended, closed,
+/// answer}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatItem {
@@ -131,13 +144,17 @@ pub struct ChatItem {
     pub created_at: i64,
     #[serde(flatten)]
     pub ask: Ask,
+    /// HT-81: the first line of your message that answered it, at most `ANSWER_MAX` characters; None while none did. Only
+    /// `item` (one item by its id) looks it up: what waits has none, and a list leaves it None.
+    pub answer: Option<String>,
 }
 
 impl ChatMessage {
     /// HT-7: the message as an item; None for one that asks nothing.
     pub fn as_item(&self) -> Option<ChatItem> {
         let ask = self.item.clone()?;
-        Some(ChatItem { id: self.id.clone(), thread_id: self.thread_id.clone(), body_md: self.body_md.clone().unwrap_or_default(), created_at: self.created_at, ask })
+        Some(ChatItem { id: self.id.clone(), thread_id: self.thread_id.clone(), body_md: self.body_md.clone().unwrap_or_default(), created_at: self.created_at,
+                        ask, answer: None })
     }
 }
 
@@ -646,6 +663,8 @@ pub struct NewItem {
     pub answers: Vec<String>,
     /// The run that asks: a board check's, or an answer's in the chat.
     pub run_id: Option<String>,
+    /// HT-81: which of `answers` the one who asks recommends, 1 for the first; None for none.
+    pub recommended: Option<i64>,
 }
 
 /// HT-7: an item that landed in the main chat (`add_item`).
@@ -675,6 +694,24 @@ fn ready_answers(answers: &[String]) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// HT-81: which of the ready answers kept (`kept`, as `ready_answers` gives them from `given`) the one who asks recommends:
+/// `recommended` counts in `given`, 1 for the first, and names that answer where it is kept. A number that names none of them
+/// (0, past the last, an empty one, or with no ready answers at all) is refused with why. None: no recommendation.
+fn recommended_of(given: &[String], kept: &[String], recommended: Option<i64>) -> Result<Option<i64>> {
+    let Some(n) = recommended else { return Ok(None) };
+    if kept.is_empty() {
+        return Err(Error::Invalid(format!("recommended is {n}, but there are no ready answers to recommend: give them (answers), or leave \
+                                           recommended out. Nothing was asked.")));
+    }
+    let named = usize::try_from(n).ok().filter(|i| *i >= 1).and_then(|i| given.get(i - 1))
+        .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).and_then(|a| kept.iter().position(|k| *k == a));
+    match named {
+        Some(i) => Ok(Some(i as i64 + 1)),
+        None => Err(Error::Invalid(format!("recommended is {n}, but that names none of the {} ready answers: give 1 for the first, up to {}, \
+                                            or leave it out. Nothing was asked.", kept.len(), kept.len()))),
+    }
+}
+
 /// HT-7: the Chief asks you something in the main chat `thread_id` (`main_thread`): a message of its with what it asks (`Ask`),
 /// which waits for you until you answer it (`answer_meta`) or dismiss it (`dismiss_item`). One item per card waits: an item
 /// from an earlier run whose cards are all among the new one's gives its place to it, so asking again about a card doesn't
@@ -688,9 +725,10 @@ pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem) -> Resu
         return Err(Error::Invalid("write what you ask (body_md)".into()));
     }
     let answers = ready_answers(&new.answers)?;
+    let recommended = recommended_of(&new.answers, &answers, new.recommended)?;
     db.write(Some(agent_id), |w| {
         let earlier = items_in(w.conn(), &format!("m.thread_id = ?1 AND m.author_actor_id = ?2 AND {ITEM_WAITS}"), &[&thread_id, &agent_id])?;
-        let id = insert_item(w, agent_id, thread_id, new, &answers, None)?;
+        let id = insert_item(w, agent_id, thread_id, &NewItem { recommended, ..new.clone() }, &answers, None)?;
         let mut replaced = vec![];
         for m in earlier.into_iter().filter(|m| gives_place(m, new)) {
             w.conn().execute("UPDATE chat_messages SET dismissed_at=?2 WHERE id=?1", rusqlite::params![m.id, ids::now_ms()])?;
@@ -702,18 +740,22 @@ pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem) -> Resu
 }
 
 /// Whether the waiting item `m` gives its place to `new` (`add_item`): it is about cards, all of them among `new`'s, and
-/// another run asked it.
+/// another run asked it. HT-81: so one about no card never gives its place, and one about no card takes no other's.
 fn gives_place(m: &ChatMessage, new: &NewItem) -> bool {
     let cards = m.item.as_ref().map(|i| i.task_ids.as_slice()).unwrap_or_default();
     !cards.is_empty() && cards.iter().all(|id| new.task_ids.contains(id)) && (new.run_id.is_none() || m.run_id != new.run_id)
 }
 
 /// Puts an item in a chat as the Chief's message, inside a write; `answers` as `ready_answers` gives them. `from`: the chat it
-/// was asked in before HT-7 and when (`lead_chats_to_items`). Returns the message's id.
+/// was asked in before HT-7 and when (`lead_chats_to_items`). HT-81: `new.recommended` (checked already, `recommended_of`)
+/// goes in the message's meta beside its title. Returns the message's id.
 fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answers: &[String], from: Option<(&str, i64)>) -> Result<String> {
     let mut meta = serde_json::json!({"title": title_from(&new.title)});
     if let Some((chat, _)) = from {
         meta["chat"] = chat.into();
+    }
+    if let Some(n) = new.recommended {
+        meta[RECOMMENDED] = n.into();
     }
     let id = insert_message(w, &NewMessage { thread_id: thread_id.into(), role: "agent".into(), author_id: Some(agent_id.into()),
                                              body_md: Some(new.body_md.trim().into()), run_id: new.run_id.clone(), meta: Some(meta), ..Default::default() })?;
@@ -722,6 +764,11 @@ fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answe
     w.update("chat_messages", &id, serde_json::json!({"kind": new.kind, "tasks": new.task_ids}))?;
     Ok(id)
 }
+
+/// HT-81: the keys in an item's meta (beside `title`) for the ready answer recommended (1 for the first) and, once the one who
+/// asked closed it (`close_item`), `{"by": "<its actor id>", "name": "<its name then>", "reason": "…"}`.
+const RECOMMENDED: &str = "recommended";
+const CLOSED: &str = "closed";
 
 /// HT-7: a message that is an item and waits for you, as SQL on `chat_messages m`: the words of 0028's index, so SQLite uses it.
 const ITEM_WAITS: &str = "m.kind IS NOT NULL AND m.answered_at IS NULL AND m.dismissed_at IS NULL AND m.deleted_at IS NULL";
@@ -741,6 +788,13 @@ pub fn waiting_items(db: &Db) -> Result<Vec<ChatItem>> {
     Ok(db.read(|c| items_in(c, &filter, &[]))?.iter().filter_map(ChatMessage::as_item).collect())
 }
 
+/// HT-81: what `asker` asked you that still waits for you, in any chat (a Coordinator's in its own thread, the Chief's in the
+/// main chat), the newest first: read_waiting lists them with their ids, so it can close one (`close_item`).
+pub fn waiting_items_of(db: &Db, asker: &str) -> Result<Vec<ChatItem>> {
+    let filter = format!("{ITEM_WAITS} AND m.author_actor_id = ?1 AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = m.thread_id AND t.deleted_at IS NULL)");
+    Ok(db.read(|c| items_in(c, &filter, &[&asker]))?.iter().filter_map(ChatMessage::as_item).collect())
+}
+
 /// HT-45: what the projects' Coordinators asked you in their own threads that still waits for you, the newest first. The main
 /// chat's Waiting for you lists them too, and an answer there goes to the Coordinator's thread; `waiting_items` leaves them out.
 pub fn coordinator_items(db: &Db) -> Result<Vec<ChatItem>> {
@@ -756,7 +810,68 @@ pub fn item(db: &Db, id: &str) -> Result<ChatItem> {
 fn get_item(c: &rusqlite::Connection, id: &str) -> Result<ChatItem> {
     c.query_row("SELECT 1 FROM chat_messages WHERE id=?1 AND kind IS NOT NULL AND deleted_at IS NULL", [id], |_| Ok(())).optional()?
         .ok_or_else(|| Error::NotFound(format!("item {id}")))?;
-    get_message(c, id)?.as_item().ok_or_else(|| Error::NotFound(format!("item {id}")))
+    let mut item = get_message(c, id)?.as_item().ok_or_else(|| Error::NotFound(format!("item {id}")))?;
+    item.answer = answer_of(c, id)?;
+    Ok(item)
+}
+
+/// HT-81: the first line of your message that answered the item `id` (`answer_meta`), sent or still in a chat's queue, at
+/// most `ANSWER_MAX` characters (cut with "…"); the first such message when there are more. None while none did.
+fn answer_of(c: &rusqlite::Connection, id: &str) -> Result<Option<String>> {
+    let body: Option<Option<String>> = c.query_row(
+        "SELECT body_md FROM (
+           SELECT body_md, created_at, 0 AS queued, rowid AS n FROM chat_messages
+             WHERE role = 'user' AND deleted_at IS NULL AND json_extract(meta_json, '$.answers') = ?1
+           UNION ALL
+           SELECT body_md, created_at, 1, rowid FROM chat_queue WHERE json_extract(meta_json, '$.answers') = ?1)
+         ORDER BY created_at, queued, n LIMIT 1", [id], |r| r.get(0)).optional()?;
+    Ok(body.map(|b| first_line(b.as_deref().unwrap_or_default(), ANSWER_MAX)))
+}
+
+/// HT-81: the first line of `text` with words in it, trimmed, at most `max` characters: a longer one is cut and ends in "…".
+fn first_line(text: &str, max: usize) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+    shorten_keep_lines(line, max)
+}
+
+/// HT-81: why `close_item` refuses: the ask is another's.
+pub fn not_yours(asker: &str) -> String {
+    format!("That ask is {asker}'s: only the one who asked closes it. Nothing changed.")
+}
+
+/// HT-81: the one who asked (`asker`, the agent's actor id) closes its ask `id` that still waits for you and no longer matters,
+/// with why (`reason`, one short sentence): it no longer waits (`dismissed_at`), and the chat shows it closed with the reason
+/// (`Ask::closed`, kept in the message's meta beside its title). Another's ask, or one that no longer waits (answered,
+/// dismissed, closed, or a newer one took its place), is refused with why, and nothing changes.
+pub fn close_item(db: &Db, asker: &str, id: &str, reason: &str) -> Result<ChatItem> {
+    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    if reason.is_empty() {
+        return Err(Error::Invalid("say why it no longer matters (reason), in one short sentence for the user. Nothing changed.".into()));
+    }
+    db.write(Some(asker), |w| {
+        let c = w.conn();
+        let item = get_item(c, id).map_err(|_| Error::Invalid(format!("There is no ask {id}: give its id as ask_you returned it (item.id) or \
+                                                                       read_waiting lists it. Nothing changed.")))?;
+        let (author, name): (Option<String>, Option<String>) = c.query_row(
+            "SELECT m.author_actor_id, a.name FROM chat_messages m LEFT JOIN actors a ON a.id = m.author_actor_id WHERE m.id = ?1",
+            [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if author.as_deref() != Some(asker) {
+            return Err(Error::Invalid(not_yours(name.as_deref().unwrap_or("someone else"))));
+        }
+        if !item.ask.waiting {
+            let why = if item.ask.closed.is_some() { "you closed it already" }
+                else if item.ask.answered_at.is_some() { "the user answered it" }
+                else { "the user dismissed it, or a newer ask about its cards took its place" };
+            return Err(Error::Invalid(format!("That ask no longer waits: {why}. Nothing changed.")));
+        }
+        let by: String = c.query_row("SELECT COALESCE(name, '') FROM actors WHERE id = ?1", [asker], |r| r.get(0)).optional()?.unwrap_or_default();
+        let meta: Option<String> = c.query_row("SELECT meta_json FROM chat_messages WHERE id = ?1", [id], |r| r.get(0))?;
+        let mut meta = meta.and_then(|m| serde_json::from_str::<Value>(&m).ok()).filter(Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+        meta[CLOSED] = serde_json::json!({"by": asker, "name": by, "reason": reason});
+        c.execute("UPDATE chat_messages SET dismissed_at = ?2, meta_json = ?3 WHERE id = ?1", rusqlite::params![id, ids::now_ms(), meta.to_string()])?;
+        w.update("chat_messages", id, serde_json::json!({"closed": true}))?;
+        get_item(c, id)
+    })
 }
 
 /// HT-7: you dismissed an item: it no longer waits for you, and stays in the chat to read. Once is enough: again changes
@@ -852,8 +967,16 @@ fn msg_row(r: &rusqlite::Row) -> rusqlite::Result<ChatMessage> {
             let title = meta.as_ref().and_then(|m| m.get("title")).and_then(Value::as_str).map(str::to_string)
                 .unwrap_or_else(|| title_from(body_md.as_deref().unwrap_or_default()));
             let (answered_at, dismissed_at): (Option<i64>, Option<i64>) = (r.get(14)?, r.get(15)?);
+            // HT-81: from its meta, beside its title. Only the one who asked closes it (`close_item`), so it is who closed it: by
+            // its name now, else as it was then.
+            let recommended = meta.as_ref().and_then(|m| m.get(RECOMMENDED)).and_then(Value::as_i64);
+            let author: Option<String> = r.get(4)?;
+            let closed = meta.as_ref().and_then(|m| m.get(CLOSED)).filter(|c| c.is_object()).map(|c| Closed {
+                by: author.filter(|a| !a.is_empty()).or_else(|| c.get("name").and_then(Value::as_str).map(str::to_string)).unwrap_or_default(),
+                reason: c.get("reason").and_then(Value::as_str).unwrap_or_default().to_string(),
+            });
             Some(Ask { kind, title, task_ids: list(r.get(12)?), tasks: vec![], answers: list(r.get(13)?), answered_at, dismissed_at,
-                       waiting: answered_at.is_none() && dismissed_at.is_none() })
+                       waiting: answered_at.is_none() && dismissed_at.is_none(), recommended, closed })
         }
     };
     Ok(ChatMessage { id: r.get(0)?, thread_id: r.get(1)?, role: r.get(2)?, author_id: r.get(3)?, author_name: r.get(4)?, body_md,

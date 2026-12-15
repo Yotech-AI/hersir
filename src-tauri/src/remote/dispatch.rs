@@ -338,6 +338,8 @@ remote_commands! {
     read get_chat_thread = commands::get_chat_thread [st] (thread_id: String);
     read main_chat = commands::main_chat [st] ();
     read waiting_items = commands::waiting_items [st] ();
+    // HT-81: one ask, waiting or not
+    read chat_item = commands::chat_item [st] (id: String);
     read waiting = commands::waiting [st] ();
     read status_bar = commands::status_bar [st] ();
     read work_between = commands::work_between [st] (since: i64, until: i64);
