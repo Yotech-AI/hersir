@@ -9,7 +9,8 @@
 // - run_for_me: the commands with Copy, Open in terminal (in the card's worktree beside the chat, else the folder picker)
 //   and Done, continue, which continues the run as on the card's Run panel;
 // - hold: why, Open card and Clear hold, as on the card's Properties;
-// - review: a card to review, Send back (a comment, then the card goes back to In progress, as beside the chat) and Merge
+// - review: a card to review, Send back (a comment, then the card goes back to its builder's column and agent, as beside
+//   the chat; HT-114, lib/sendBack) and Merge
 //   (HT-26's mergeCard); HT-84: all of them are one block, a row per card (below). HT-93: a card in Deploy has no block
 //   (deploying is your own step, on the board).
 // A block that is dealt with leaves on the next read of waiting(); for a card a note line stays in the chat (waitingDone:
@@ -32,11 +33,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
-  addComment, answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, getProject, getTask, getTeam, listTasks, mergeCard,
-  moveTask, pullRequestsFor, updateTask, waitingDone,
+  answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, mergeCard, pullRequestsFor, updateTask, waitingDone,
 } from "../../api";
 import { openChatTerminal } from "../../lib/chatTerminal";
-import { keyBetween } from "../../lib/sortKey";
+import { loadSendBack, NO_BUILDER_RUN, sendBack, sendBackPlaceholder, sendBackTitle, type SendBackTo } from "../../lib/sendBack";
 import { usePending } from "../../lib/usePending";
 import {
   blockAttr, callIdOf, cardCount, cardIdOf, isChiefItem, mergeOff, NO_PULL_REQUEST, OPEN_ON_BITBUCKET, permissionOf, READY_FOR_REVIEW,
@@ -59,19 +59,6 @@ import { AskBlock, AskContext } from "./AskBlock";
 import { waitingAsker } from "../../lib/asks";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
-
-/** Send back: your comment on the card, then the card to the bottom of its team's In progress column, as Send back beside
- *  the chat does (HT-26). */
-async function sendBack(cardId: string, comment: string): Promise<void> {
-  const task = await getTask(cardId);
-  const project = task.projectId ? await getProject(task.projectId) : null;
-  const team = await getTeam(project?.teamId ?? null);
-  const back = team.states.find((s) => s.category === "in_progress");
-  if (!back) throw new Error("This card's team has no In progress column to send it back to");
-  await addComment(cardId, comment);
-  const others = (await listTasks({ projectId: task.projectId ?? undefined })).filter((t) => t.stateId === back.id && t.id !== cardId);
-  await moveTask(cardId, back.id, keyBetween(others.map((t) => t.sortKey).sort().pop() ?? null, null));
-}
 
 /** The commands of Run this for me (or a permission's), each in a monospace box with Copy. `forYou`: commands you run
  *  yourself, wrapped in `bash -c` when your shell isn't bash, zsh or sh (HT-57), with a quiet line under them. */
@@ -263,7 +250,9 @@ function rowOf(w: Waiting, read: PullRow | undefined): { r: PullRow; pull: boole
 }
 
 /** One card's row: what its pull request says, and on the right Send back and Merge (on Bitbucket Open on Bitbucket; without
- *  a pull request Open card). Send back's comment, and a refusal, show under the row. */
+ *  a pull request Open card). Send back's comment, and a refusal, show under the row. HT-114: Send back's title and the
+ *  comment's placeholder name the column and the agent the card goes back to (lib/sendBack, read again after each change
+ *  to a card); a card without a builder's run says so under the row instead of asking what should change. */
 function ReviewRow({ w, read }: { w: Waiting; read: PullRow | undefined }) {
   const [err, setErr] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
@@ -271,6 +260,13 @@ function ReviewRow({ w, read }: { w: Waiting; read: PullRow | undefined }) {
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   const act = (name: Act, run: () => Promise<unknown>) => { setErr(null); pending.act(name, run, fail); };
   const card = cardIdOf(w);
+  // undefined until read; null: no building run
+  const to = useOnCards<SendBackTo | null | undefined>(card ?? "", () => loadSendBack(card!), undefined);
+  const pressBack = () => {
+    if (to === null) { setErr(NO_BUILDER_RUN); return; }
+    setErr(null);
+    setBack("");
+  };
   const { r, pull } = rowOf(w, read);
   const Icon = pull ? ICONS[r.state] ?? GitPullRequest : GitPullRequest;
   const off = pull ? mergeOff(r) : null;
@@ -288,8 +284,8 @@ function ReviewRow({ w, read }: { w: Waiting; read: PullRow | undefined }) {
             <button type="button" className="btn sm" title="Opens the card beside the chat" onClick={(e) => openCard(e, r.identifier)}>
               <ArrowUpRight className="icon" />Open card</button>
           )}
-          <button type="button" className={`btn sm${pull ? "" : " primary"}`} title="Back to In progress with your comment" disabled={!!pending.busy}
-            onClick={() => { setErr(null); setBack(""); }}><Undo2 className="icon" />Send back</button>
+          <button type="button" className={`btn sm${pull ? "" : " primary"}`} title={sendBackTitle(to)} disabled={!!pending.busy}
+            onClick={pressBack}><Undo2 className="icon" />Send back</button>
           {pull && bitbucket && (
             <button type="button" className="btn sm primary" title="Hersir merges on GitHub only: merge it on Bitbucket"
               onClick={() => openUrl(r.url).catch(fail)}><SquareArrowOutUpRight className="icon" />{OPEN_ON_BITBUCKET}</button>
@@ -305,7 +301,7 @@ function ReviewRow({ w, read }: { w: Waiting; read: PullRow | undefined }) {
       {back !== null && card && (
         <div className="wf-back wf-row-back">
           <textarea className="input" aria-label={`What should change in ${r.identifier}`} rows={2} autoFocus value={back}
-            placeholder="What should change? The card goes back to In progress with your comment."
+            placeholder={sendBackPlaceholder(to)}
             onChange={(e) => setBack(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBack(null); }} />
           <div className="wf-buttons">
             <span className="grow" />

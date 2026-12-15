@@ -13,7 +13,7 @@
 // - HT-26 (Figma frame 22): the fields Ran on (the CLI, model and effort of the card's last run: "C · Claude 2 · Opus 5.5
 //   · High") and Time (all its runs: "38 min · 212k tokens"); HT-23: a card made from a request on another model shows its
 //   own pick there, with "this card only" (before its first run as Runs on); in Review the foot has Send back (the foot becomes the comment
-//   box: your comment, then the card goes back to In progress, as dragging it there does) and Merge, the primary button
+//   box: your comment, then the card goes back to its builder's column and agent; HT-114, lib/sendBack) and Merge, the primary button
 //   (mergeCard: the Chief's merge rules but its Chief may merge switch; refused with the reason, shown in the foot).
 // It reloads as the card's page does (useData: a write to the card, its comments or its runs). A card that is gone, or
 // archived, keeps its tab, which says so.
@@ -21,7 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Check, ChevronDown, CircleCheck, CircleX, GitMerge, MessageSquare, Play, SquareKanban, StepForward, Undo2, X } from "lucide-react";
 import {
   addComment, cardChanges, continueRun, getProject, getTask, getTeam, itemId, listClis, listComments, listRuns, listTasks, mergeCard, moveTask, onRunsChanged,
-  resolveRunsOn, startRun, suggestAgent, updateTask,
+  resolveRunsOn, startRun, suggestAgent, taskActivity, updateTask,
 } from "../../api";
 import type { CardChanges, Comment, Member, Run, Task, Team } from "../../types";
 import { cliLetter, effortLabel, modelLabel } from "../../lib/statusBar";
@@ -35,6 +35,7 @@ import { relTime, textEnd } from "../../lib/format";
 import { modKey } from "../../lib/keys";
 import { holdName } from "../../lib/holds";
 import { keyBetween } from "../../lib/sortKey";
+import { NO_BUILDER_RUN, sendBack, sendBackPlaceholder, sendBackTitle, sendBackTo } from "../../lib/sendBack";
 import { badgeOf, canContinue, withText, withTitle } from "../../lib/runs";
 import { answerOf } from "../../lib/screenshots";
 import { keptPreview, loadPreview } from "../../lib/itemPreview";
@@ -222,7 +223,7 @@ function CardView({ id }: { id: string }) {
           {runList.slice(0, RUNS_SHOWN).map((r) => <RunLine key={r.id} r={r} n={runNumber(runList, r.id)} taskId={id} />)}
         </section>
       </div>
-      {team ? <CardFoot task={task} team={team} runs={runList} live={!!live} columns={columns} />
+      {team ? <CardFoot task={task} team={team} runs={runList} runsRead={!!runs} live={!!live} columns={columns} />
         : <div className="chat-card-foot" />}
     </div>
   );
@@ -371,14 +372,19 @@ function Verdict({ run, n, comment, taskId }: { run: Run; n: number; comment: Co
 
 /** Comment, Run or Continue, and Move to; with Comment the foot is the comment box until it posts or Cancel. In Review
  *  (HT-26): Comment, Send back, Move to and Merge; with Send back the foot is the comment box, whose Send back posts the
- *  comment and moves the card to the bottom of In progress. */
-function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team; runs: Run[]; live: boolean; columns: Team["states"] }) {
+ *  comment and moves the card to the bottom of the column of its last building run, assigned to that run's agent (HT-114,
+ *  lib/sendBack). Send back's title and the box's placeholder name both; a card without a building run says so under the
+ *  buttons instead of opening the box. */
+function CardFoot({ task, team, runs, runsRead, live, columns }: {
+  task: Task; team: Team; runs: Run[]; runsRead: boolean; live: boolean; columns: Team["states"];
+}) {
   const [writing, setWriting] = useState<false | "comment" | "back">(false);
   const [err, setErr] = useState<string | null>(null);
+  const [noBuilder, setNoBuilder] = useState(false);
   const [suggested, setSuggested] = useState<string | null>(null);
   // asked again when the hold changes: a held card has no agent to run it, so Run shows once Clear hold took it off
   useEffect(() => { suggestAgent(task.id).then(setSuggested, () => setSuggested(null)); }, [task.id, task.stateId, task.assigneeId, task.hold]);
-  useEffect(() => { setErr(null); }, [task.id]);
+  useEffect(() => { setErr(null); setNoBuilder(false); }, [task.id]);
   const agents = team.members.filter((m) => m.kind === "agent" && m.status === "active");
   const suggestedName = agents.find((a) => a.actorId === suggested)?.name;
   const last = runs[0];
@@ -399,14 +405,23 @@ function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team;
     try { await moveTo(stateId); } catch (e) { fail(e); }
   };
   const review = task.stateCategory === "review" && !task.archivedAt;
-  const back = columns.find((c) => c.category === "in_progress") ?? null;
+  // HT-114: where Send back sends it (its change log is read in Review only); undefined until read, null: no building run
+  const { data: activity } = useData(() => (review ? taskActivity(task.id) : Promise.resolve(null)), [task.id, review]);
+  const back = review && activity && runsRead ? sendBackTo(runs, activity, task.stateName, team) : undefined;
+  const pressBack = () => {
+    setErr(null);
+    if (back === null) { setNoBuilder(true); return; }
+    setNoBuilder(false);
+    setWriting("back");
+  };
   // Merge spins until the card left Review, or the call failed
   const merging = usePending<"merge">((_, v) => v !== undefined || task.stateCategory !== "review", task.id);
   const merge = () => { setErr(null); merging.act("merge", () => mergeCard(task.id), fail); };
 
-  if (writing === "back" && back) {
-    return <CardComposer taskId={task.id} done={() => setWriting(false)} action="Send back" placeholder={`What should change? The card goes back to ${back.name} with your comment.`}
-      after={() => moveTo(back.id)} />;
+  if (writing === "back") {
+    return <CardComposer taskId={task.id} done={() => setWriting(false)} action="Send back"
+      placeholder={sendBackPlaceholder(back)}
+      send={(md, posted) => sendBack(task.id, md, posted)} />;
   }
   if (writing) return <CardComposer taskId={task.id} done={() => setWriting(false)} />;
   return (
@@ -414,8 +429,8 @@ function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team;
       {err && <p className="err t-small" role="alert">{err}</p>}
       <div className="row">
         <button type="button" className="btn sm" onClick={() => setWriting("comment")}><MessageSquare className="icon" />Comment</button>
-        {review && back && (
-          <button type="button" className="btn sm" title={`Back to ${back.name} with your comment, as dragging it there does`} onClick={() => { setErr(null); setWriting("back"); }}>
+        {review && (
+          <button type="button" className="btn sm" title={sendBackTitle(back)} onClick={pressBack}>
             <Undo2 className="icon" />Send back
           </button>
         )}
@@ -443,15 +458,17 @@ function CardFoot({ task, team, runs, live, columns }: { task: Task; team: Team;
             disabled={live} title={live ? "An agent is working on it: merge once its run has ended" : "Merges its pull request on GitHub; the card moves on"}>Merge</BusyButton>
         )}
       </div>
+      {review && noBuilder && <p className="err t-small" role="alert">{NO_BUILDER_RUN}</p>}
     </div>
   );
 }
 
 /** The comment box in the foot: the text box, then Comment and Cancel. Ctrl+Enter (Cmd+Enter) posts, Escape cancels; once
- *  posted the comment shows under Comments and the box closes. HT-26: Send back's box names its button `action` and, once
- *  the comment is posted, does `after` (the move back); when that fails the box stays with why. */
-function CardComposer({ taskId, done, action = "Comment", placeholder, after }: {
-  taskId: string; done: () => void; action?: string; placeholder?: string; after?: () => Promise<void>;
+ *  posted the comment shows under Comments and the box closes. HT-26: Send back's box names its button `action`; HT-114:
+ *  its `send` posts the comment (calling `posted` once it is) and moves the card back; when that fails the box stays with
+ *  why. */
+function CardComposer({ taskId, done, action = "Comment", placeholder, send }: {
+  taskId: string; done: () => void; action?: string; placeholder?: string; send?: (md: string, posted: () => void) => Promise<unknown>;
 }) {
   const [first] = useState(() => drafts.get(taskId) ?? "");
   const [text, setText] = useState(first);
@@ -463,11 +480,10 @@ function CardComposer({ taskId, done, action = "Comment", placeholder, after }: 
     setBusy(true);
     setErr(null);
     let posted = false;
+    const kept = () => { posted = true; drafts.delete(taskId); };
     try {
-      await addComment(taskId, md);
-      posted = true;
-      drafts.delete(taskId);
-      await after?.();
+      if (send) await send(md, kept);
+      else { await addComment(taskId, md); kept(); }
       done();
     } catch (e) {
       const why = String(e).replace(/^Error:\s*/, "");
