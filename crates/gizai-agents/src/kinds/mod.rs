@@ -71,6 +71,10 @@ pub struct Row {
     /// Hersir's own tool that a tool name in its output names (Claude Code: `mcp__hersir__<tool>` → `<tool>`); None for any
     /// other name.
     pub hersir_tool: fn(&str) -> Option<&str>,
+    /// HT-104: the program in its ACP mode, whose answer to `initialize` gives its version for its row in Settings → Coding CLIs
+    /// (`kinds::acp::version`); None: Hersir reads no version of a program of this kind (an account that is the command you
+    /// type shows what its `--version` printed, HT-15).
+    pub version: Option<fn(&CliSpec) -> Exec>,
 }
 
 /// Every kind, in the order Settings lists them.

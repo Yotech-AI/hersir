@@ -26,7 +26,8 @@ pub struct CliStatus {
     pub path: Option<String>,
     pub problem: Option<String>,
     /// HT-15: what the CLI printed for `--version` when an account that is the command you type was tried (`try_typed`);
-    /// None for one that is a program, or that didn't start (then `problem` says what the shell said).
+    /// None for one that didn't start (then `problem` says what the shell said). HT-104: for a program, the version its answer
+    /// to ACP's `initialize` gives, for a kind that reads it so (`program_version`: Grok Build); else None.
     pub version: Option<String>,
     /// What runs on it: the chat with the Chief (its Runs on, else the Chief's own CLI) ...
     pub chief: bool,
@@ -94,7 +95,48 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
         None if cli.command.trim().is_empty() => Some(format!("{} not found: set its program", cli.name)),
         None => Some(format!("{} not found", cli.command.trim())),
     };
-    with_kind(cli, found.map(|p| shown(&p, &home())), problem, None, chief, agents)
+    let version = found.as_deref().and_then(|bin| program_version(&cli, bin, path));
+    with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents)
+}
+
+/// HT-104: whether Hersir reads the version of `cli`, a program, from the CLI itself (`kinds::Row::version`).
+fn reads_version(cli: &Cli) -> bool {
+    !cli.shell && cli.id != core_clis::CLAUDE_CODE && Kind::parse(&cli.kind).is_some_and(|k| kinds::row(k).version.is_some())
+}
+
+/// HT-104: the versions read from CLIs (`program_version`), by kind and program, with its size and time, so an update is read
+/// again.
+static VERSIONS: Mutex<Option<HashMap<String, (Instant, Result<Option<String>, String>)>>> = Mutex::new(None);
+
+/// HT-104: the version of `cli`, a program found at `bin`, for a kind that reads it from the CLI itself (`kinds::Row::version`:
+/// Grok Build, from its answer to ACP's `initialize`, `gizai_agents::kinds::acp::version`). It starts as a run starts it (its
+/// lines, your login shell's PATH `path` and Hersir's switches for its kind, as `launch` makes them), in the system's temp
+/// folder, and gets nothing but `initialize`. A read of the program as it is now counts for as long as Hersir runs; one that
+/// failed, for `TRIED_FAILED`. None: its kind reads none, or it didn't answer (a run on it says why). Blocks for up to
+/// `kinds::acp::VERSION_LIMIT`: call it off the async threads.
+fn program_version(cli: &Cli, bin: &Path, path: &std::ffi::OsStr) -> Option<String> {
+    if !reads_version(cli) {
+        return None;
+    }
+    let kind = Kind::parse(&cli.kind)?;
+    let start = kinds::row(kind).version?;
+    let stamp = std::fs::metadata(bin).map(|m| format!("{} {:?}", m.len(), m.modified().ok())).unwrap_or_default();
+    let key = format!("{}\n{}\n{stamp}", cli.kind, bin.display());
+    if let Some((at, got)) = VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
+        && (got.is_ok() || at.elapsed() < TRIED_FAILED) {
+        return got.clone().ok().flatten();
+    }
+    let mut env = core_clis::env_pairs(cli, &home());
+    if !env.iter().any(|(k, _)| k == "PATH") {
+        env.push(("PATH".into(), path.to_string_lossy().into_owned()));
+    }
+    let spec = CliSpec { kind, bin: bin.to_path_buf(), env: kind_env(kind, cli, env), args: cli.args.clone() };
+    let got = kinds::acp::version(&start(&spec), &std::env::temp_dir(), kinds::acp::VERSION_LIMIT);
+    if let Err(e) = &got {
+        eprintln!("hersir: {}'s version isn't known: {e}", cli.name.trim());
+    }
+    VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(key, (Instant::now(), got.clone()));
+    got.ok().flatten()
 }
 
 /// What runs on each CLI: the chat with the Chief and the other agents (`CliStatus::chief`, `agents`).
@@ -203,12 +245,17 @@ pub fn list(st: &AppState) -> Result<Vec<CliStatus>, String> {
 }
 
 /// `list` with the programs looked up in `path`. The accounts that are the command you type and weren't tried in the last
-/// while are tried side by side first.
+/// while are tried side by side first, and (HT-104) the programs whose version Hersir reads from the CLI itself are read.
 fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, String> {
     let all = core_clis::list(&st.db).map_err(|e| e.to_string())?;
     std::thread::scope(|s| {
         for c in all.iter().filter(|c| c.shell) {
             s.spawn(move || { let _ = try_typed(c, path, false); });
+        }
+        // one read per program: two accounts of one program share it
+        let mut seen = std::collections::HashSet::new();
+        for c in all.iter().filter(|c| reads_version(c) && seen.insert((c.kind.clone(), c.command.trim().to_string()))) {
+            s.spawn(move || { let _ = resolve_program(&c.command, path).map(|bin| program_version(c, &bin, path)); });
         }
     });
     let on = RunsOn::read(st);

@@ -13,9 +13,13 @@
 //!   permission rules in Claude Code's settings files and Claude Code's plugins aren't among those cells: Grok Build reads them
 //!   in any case.
 //! - A7: its own memory across sessions is off in Hersir's runs (`GROK_MEMORY=0`, for that run only).
+//! - Its version: 1.x has no ACP `agentInfo` and gives it in `initialize`'s `_meta.agentVersion` (1.0.112), which Hersir reads
+//!   as it reads `agentInfo.version` (`wires::acp::agent_version`). Its row in Settings → Coding CLIs shows it, read from an
+//!   `initialize` of its own (`version`, `kinds::acp::version`). Version 1.x and 2.x both start: the same `grok agent stdio`,
+//!   ACP version 1 and the same variables, so no version is turned away.
 //!
-//! Checked on Grok Build 1.0.112 (its `--help` and the user guide in its program) and in the docs of 2.x
-//! (docs.grok.com/build): both start with `grok agent stdio` and take the same variables. No turn was sent to the real CLI.
+//! Checked on Grok Build 1.0.112 (its `--help`, the user guide in its program, and Jefsev's recording of a turn,
+//! `tests/fixtures/grok-1.0.112.jsonl`) and in the docs of 2.x (docs.grok.com/build), which take the same command and variables.
 use serde_json::Value;
 
 use crate::cli::{CliSpec, Kind, TaskRun};
@@ -40,6 +44,7 @@ pub const ROW: Row = Row {
     login_check: None,
     models: Models::None,
     hersir_tool,
+    version: Some(version),
 };
 
 /// The arguments that start its ACP mode.
@@ -138,6 +143,12 @@ fn namespaced(name: &str) -> Option<String> {
 /// switches (`run_env`) already in it (`CliSpec::env`, as Hersir's Settings → Coding CLIs makes it).
 fn program(cli: &CliSpec, typed: Option<Typed>) -> Exec {
     Exec { bin: cli.bin.clone(), args: ARGS.map(String::from).to_vec(), env: cli.env.clone(), kind: Some(cli.kind), typed, ..Exec::default() }
+}
+
+/// The program whose answer to `initialize` gives its version for its row in Settings (`Row::version`, `kinds::acp::version`):
+/// its ACP mode, as a run starts it.
+pub fn version(cli: &CliSpec) -> Exec {
+    program(cli, None)
 }
 
 /// A card's run: the program; the prompt goes in through the wire (`cli::Parser::for_run`, `kinds::acp::run_wire`).
