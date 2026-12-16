@@ -17,6 +17,13 @@ export const CLAUDE_STAND_IN: CliStatus = {
 /** Settings → Coding CLIs' first line (HT-32, Figma frame 05): Hersir has no settings of its own for what a CLI settles. */
 export const CLIS_TEXT = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
 
+/** HT-103: OpenCode's line in Settings → Coding CLIs (the backend's `kinds::opencode::SETTINGS_LINE`): it asks only what your
+ *  own OpenCode permissions say to ask, and has no sandbox. */
+export const OPENCODE_ALLOWS = "OpenCode allows everything unless your OpenCode permissions say ask or deny.";
+
+/** HT-103: a CLI's line when it says you aren't signed in to it (`CliStatus::login` "no"), around what to type (`loginHint`). */
+export const NOT_SIGNED_IN = ["Not signed in. Type", "in a terminal, then open this page again."] as const;
+
 /** HT-100: every kind has its name; Settings offers only those in `KINDS`. */
 export const KIND_LABEL: Record<CliKind, string> = {
   claude_code: "Claude Code", codex: "Codex", opencode: "OpenCode", grok: "Grok Build", muse: "Muse Code", antigravity: "Antigravity",
