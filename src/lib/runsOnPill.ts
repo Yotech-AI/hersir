@@ -66,9 +66,15 @@ export function startsFolded(models: ModelOption[], current: string | null | und
 /** Whether `m` is the model a line saved (an empty one is the CLI's own default). */
 export const isModel = (m: ModelOption, current: string | null | undefined, models: ModelOption[]) => findModel(current, models) === m;
 
-/** The efforts the popover offers for the model on that kind of CLI, as the agent form offers them. */
+/** HT-102: whether the popover lists that kind of CLI's models (claude_models): Claude Code's, and Codex's from its app server. */
+export const listsModels = (kind: ChatCli["kind"]) => kind === "claude_code" || kind === "codex";
+
+/** The efforts the popover offers for the model on that kind of CLI, as the agent form offers them. HT-102: on Codex the
+ *  picked model's own, as Codex lists them (its default model's when none is picked); its fixed list until they are in. */
 export function effortsFor(kind: ChatCli["kind"], model: string | null | undefined, models: ModelOption[] | null): string[] {
-  return kind === "claude_code" ? effortChoices(model, models) : EFFORTS_BY_KIND[kind];
+  if (kind === "claude_code") return effortChoices(model, models);
+  if (kind === "codex" && models && models.length > 0) return (findModel(model, models) ?? models[0]).effortLevels;
+  return EFFORTS_BY_KIND[kind];
 }
 
 /** The line a model's pick saves: that model on `cliId`, the effort kept when the model takes it (`efforts`). */

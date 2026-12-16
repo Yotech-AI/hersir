@@ -9,7 +9,7 @@ Each agent runs on the coding CLI you pick, like Claude Code or Codex, on your o
 - **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
 - **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form, or Default ([Defaults](#defaults)).
 
-With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent but the Chief on it.
+With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent on it, the Chief too ([Codex](#codex)).
 
 ## Defaults
 
@@ -118,6 +118,18 @@ Usage → Subscription, the tab the page opens on, has a block per coding CLI in
 - Other CLIs say Hersir can't read their limits yet.
 
 The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (`$CODEX_HOME/sessions`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
+
+## Codex
+
+The Chief and the Coordinators can answer on Codex. Hersir starts it as `codex app-server` for each answer, a board check and the heartbeat. A card's run on Codex still runs `codex exec`, with the three things Hersir sets for it ([Tools per agent](tools.md)).
+
+- **It asks in the chat.** What Codex's sandbox or rules don't allow comes to the chat as a question with Allow, Always allow and Deny. Always allow counts for the rest of that session. A board check nobody watches gets Deny at once. Hersir's own tools never ask.
+- **A message during an answer** goes into it, as with Claude Code.
+- **Model and effort:** the pill under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
+- **Limits:** a chat answer on Codex reports your plan's two windows itself, so Usage → Subscription shows them after the answer.
+- **Signing in:** Settings → Coding CLIs says when you aren't signed in: type `codex login` in a terminal. An answer that fails for it says the same.
+- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's pill until you update it.
+- Hersir's MCP server goes in for that answer only, never in Codex's own settings.
 
 ## Read more
 

@@ -16,7 +16,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
 import { useModels } from "../../lib/modelList";
 import {
-  cliOf, countsTitle, defaultEffort, effortsFor, FIRST_MODELS, isModel, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
+  cliOf, countsTitle, defaultEffort, effortsFor, FIRST_MODELS, isModel, listsModels, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
   railTitle, startsFolded,
 } from "../../lib/runsOnPill";
 import { cliLetter, effortLabel } from "../../lib/statusBar";
@@ -54,7 +54,7 @@ export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, 
   const line = picked ?? value;
   const cliId = line?.cli || CLAUDE_CODE;
   const kind = kindOf(cliId, clis);
-  const models = useModels(cliId, kind === "claude_code");
+  const models = useModels(cliId, listsModels(kind));
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -124,7 +124,7 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
   const usable = clis.filter((c) => !c.problem);
   const [rail, setRail] = useState(() => value?.cli || usable[0]?.id || CLAUDE_CODE);
   const kind = kindOf(rail, clis);
-  const models = useModels(rail, kind === "claude_code");
+  const models = useModels(rail, listsModels(kind));
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,7 +144,7 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
     onPick(r).then(() => then?.()).catch((e) => setError(String(e)));
   };
   // HT-71: the default line in words, by its own CLI's models when that is the one shown
-  const defaultModels = useModels(byDefault?.line.cli || CLAUDE_CODE, !!byDefault && kindOf(byDefault.line.cli || CLAUDE_CODE, clis) === "claude_code");
+  const defaultModels = useModels(byDefault?.line.cli || CLAUDE_CODE, !!byDefault && listsModels(kindOf(byDefault.line.cli || CLAUDE_CODE, clis)));
   const pickOne = (m: ModelOption) => {
     const id = m.value === "default" ? null : m.value;
     save(pickModel(value, rail, id, effortsFor(kind, id, models)));
