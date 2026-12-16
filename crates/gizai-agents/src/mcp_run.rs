@@ -67,6 +67,12 @@ pub fn config(servers: Vec<(String, Value)>) -> Value {
 /// Windows has no modes: the file is in your own profile (Gizai's data folder), whose inherited ACL lets only you,
 /// SYSTEM and Administrators read it.
 pub fn write_config(path: &Path, config: &Value) -> std::io::Result<()> {
+    write_private(path, config.to_string().as_bytes())
+}
+
+/// Writes `bytes` to a new file at `path` that only you may read (0600; on Windows as `write_config` says), in place of one
+/// that was there. HT-103: OpenCode's file of Hersir's instructions too (`kinds::opencode::instructions_file`).
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
@@ -78,7 +84,7 @@ pub fn write_config(path: &Path, config: &Value) -> std::io::Result<()> {
     #[cfg(unix)]
     options.mode(0o600);
     let mut f = options.open(path)?;
-    f.write_all(config.to_string().as_bytes())
+    f.write_all(bytes)
 }
 
 /// The MCP servers in a Claude Code init line (`system`/`init`, `mcp_servers`): (name, status), like ("otus", "connected").

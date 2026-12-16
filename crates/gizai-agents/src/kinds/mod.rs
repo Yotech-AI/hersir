@@ -7,12 +7,17 @@
 //! only) and HT-101's Other that speaks ACP (`acp`: the chat, the board checks and cards, on ACP's wire). gizai-core keeps
 //! which kinds run the chat as well (`gizai_core::clis::chat_problem`), as it doesn't depend on this
 //! crate: the two say the same.
+//!
+//! HT-103: OpenCode (`opencode`, `opencode acp` on ACP's wire with its own habits), and whether you are signed in to a kind
+//! that has a command for it (`signed_in`).
 pub mod acp;
 pub mod claude_code;
 pub mod codex;
+pub mod opencode;
 pub mod other;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::cli::{CliSpec, Kind, TaskRun};
 use crate::process::Exec;
@@ -49,7 +54,7 @@ pub type ChatStart = fn(&CliSpec, Option<Typed>, &Turn, &ChatRun) -> Result<(Exe
 /// One kind of coding CLI.
 pub struct Row {
     pub kind: Kind,
-    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp.
+    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode.
     pub key: &'static str,
     /// What it can do as Hersir drives it; the screens read it (`CliStatus::can`, `ChatCli::can`).
     pub can: Abilities,
@@ -61,8 +66,9 @@ pub struct Row {
     pub keeps: &'static [&'static str],
     /// What to type in a terminal to sign in, like `codex login`; None for a kind without one.
     pub login_hint: Option<&'static str>,
-    /// The arguments of the command that says whether you are signed in (exit 0: yes), like `login status`; None: Hersir has
-    /// no such check for it yet, and whether you are signed in is unknown (`CliStatus::login`).
+    /// The arguments of the command that says whether you are signed in (exit 0: yes; HT-103: OpenCode's answer is read,
+    /// `opencode::signed_in`), like `login status`; None: Hersir has no such check for it yet, and whether you are signed in
+    /// is unknown (`CliStatus::login`, `signed_in`).
     pub login_check: Option<&'static [&'static str]>,
     /// Where its models come from.
     pub models: Models,
@@ -72,13 +78,14 @@ pub struct Row {
 }
 
 /// Every kind, in the order Settings lists them.
-pub static ROWS: [Row; 4] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW];
+pub static ROWS: [Row; 5] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW];
 
 /// The row of `kind`.
 pub fn row(kind: Kind) -> &'static Row {
     match kind {
         Kind::ClaudeCode => &ROWS[0],
         Kind::Codex => &ROWS[1],
+        Kind::OpenCode => &ROWS[4],
         Kind::Other => &ROWS[2],
         Kind::Acp => &ROWS[3],
     }
@@ -92,4 +99,70 @@ pub fn of_key(key: &str) -> Option<&'static Row> {
 /// What the kind saved as `key` can do; a key Hersir doesn't know can do nothing.
 pub fn can(key: &str) -> Abilities {
     of_key(key).map(|r| r.can).unwrap_or_default()
+}
+
+/// HT-103: how long the command that says whether you are signed in (`Row::login_check`) may take.
+pub const LOGIN_LIMIT: Duration = Duration::from_secs(20);
+
+/// HT-103: whether you are signed in to the CLI `spec`, by its kind's command for it (`Row::login_check`), started as a run of
+/// it starts (its environment, without the keys of Hersir's environment it doesn't keep; through your shell for an account
+/// that is the command you type, `typed`) in `cwd`: Some(true) or Some(false), as the kind reads the answer (OpenCode its list,
+/// `opencode::signed_in`; any other its exit code). None: the kind has no such command, or it didn't start, or didn't finish
+/// within `LOGIN_LIMIT` (then it is ended with what it started). It blocks: call it off the async threads.
+pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bool> {
+    use std::io::Read;
+    let args = row(spec.kind).login_check?;
+    let exec = Exec { bin: spec.bin.clone(), args: args.iter().map(|a| a.to_string()).collect(), env: spec.env.clone(), kind: Some(spec.kind),
+                      ..Exec::default() };
+    let exec = match typed {
+        Some(t) => t.wrap(exec),
+        None => exec,
+    };
+    let mut cmd = crate::os::command(&exec.bin);
+    for name in crate::run_env::left_out_now(exec.kind, &exec.env) {
+        cmd.env_remove(name);
+    }
+    cmd.args(&exec.args).envs(exec.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(cwd)
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let (mut child, tree) = crate::os::spawn_tree(&mut cmd, false).ok()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and couldn't read its answer");
+        let _ = child.wait();
+        return None;
+    };
+    let reader = std::thread::spawn(move || {
+        let mut bytes = vec![];
+        let _ = stdout.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let until = Instant::now() + LOGIN_LIMIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and it didn't answer within 20 seconds");
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    // what it left running would keep its output open
+    if tree.alive() {
+        tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and it left something running");
+    }
+    let out = reader.join().unwrap_or_default();
+    match spec.kind {
+        Kind::OpenCode => opencode::signed_in(&out),
+        _ => Some(status.success()),
+    }
+}
+
+/// HT-103: the arguments an account of `kind` that is the command you type is tried with before it is saved
+/// (`typed::Typed::try_once`): `--version`, and OpenCode's `--standalone` so the try never touches its background service.
+pub fn version_args(kind: Option<Kind>) -> Vec<String> {
+    match kind {
+        Some(Kind::OpenCode) => opencode::VERSION.map(String::from).to_vec(),
+        _ => vec!["--version".to_string()],
+    }
 }

@@ -1,12 +1,14 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { findClis, listClis, saveClis } from "../api";
-import { CLAUDE_CODE, cliSummary, KIND_LABEL, parseEnv } from "../lib/clis";
+import { CLAUDE_CODE, cliSummary, KIND_LABEL, NOT_SIGNED_IN, OPENCODE_ALLOWS, parseEnv } from "../lib/clis";
 import { cliLetter } from "../lib/statusBar";
 import type { Cli, CliKind, CliStatus } from "../types";
 
-/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. */
-const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex"];
+/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. HT-103: OpenCode. */
+const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "opencode"];
+/** HT-103: a group's own line under its name: what the CLI allows. */
+const KIND_LINE: Partial<Record<CliKind, string>> = { opencode: OPENCODE_ALLOWS };
 /** What an account of each kind is called on screen: "Add another Claude account". */
 const ACCOUNT: Record<CliKind, string> = {
   claude_code: "Claude", codex: "Codex", opencode: "OpenCode", grok: "Grok", muse: "Muse", antigravity: "Antigravity", acp: "CLI", other: "CLI",
@@ -111,7 +113,8 @@ export function CliSettings() {
         <span className="cl-name"><span className="cl-title"><b>{c.name}</b>{isDefault && <span className="badge">default</span>}
           <span className="mono faint cl-cmd" title={commandOf(c)}>{commandOf(c)}</span></span>
           {before && c.env.length > 0 && <span className="hint">Its lines from before stay as they are.</span>}
-          {c.problem && <span className="warn">{c.problem}</span>}</span>
+          {c.problem && <span className="warn">{c.problem}</span>}
+          {!c.problem && c.login === "no" && c.loginHint && <span className="warn">{NOT_SIGNED_IN[0]} <span className="mono">{c.loginHint}</span> {NOT_SIGNED_IN[1]}</span>}</span>
         {runsOnLine(c) && <span className="faint cl-on">{runsOnLine(c)}</span>}
         {c.shell && <button className="btn ghost sm" disabled={busy}
           onClick={() => editAccount({ id: c.id, kind: c.kind, name: c.name, command: c.command })}>Edit</button>}
@@ -137,6 +140,7 @@ export function CliSettings() {
               {rows.length === 0 && here.map((f) => (
                 <button key={f.command} className="btn sm cl-connect" disabled={busy} onClick={() => connect(f)}>Connect</button>))}
             </div>
+            {KIND_LINE[kind] && <span className="hint cl-line">{KIND_LINE[kind]}</span>}
             {rows.length > 0 && <ul>{rows.map((c, i) => row(c, i === 0))}</ul>}
             {rows.length > 0 && (accountForm(kind) || (
               <button className="btn ghost sm cl-add" disabled={busy}

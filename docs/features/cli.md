@@ -5,6 +5,7 @@ Each agent runs on the coding CLI you pick, like Claude Code or Codex, on your o
 ## Pick a CLI per agent
 
 - **Claude Code, Codex**, or any other coding CLI, whose output Hersir reads as text.
+- **OpenCode**, found on this computer with Connect, which runs the chat, board checks and cards ([OpenCode](#opencode)).
 - **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
 - **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form, or Default ([Defaults](#defaults)).
 
@@ -60,6 +61,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 - **A run gets no other program's keys.** Hersir's environment may hold keys for other programs. A run gets none of the variables named `*_API_KEY`, `*_TOKEN`, `*SECRET*`, `*PASSWORD*` or `AWS_*`, except the ones its own CLI signs in with and the ones its lines in Settings → Coding CLIs set:
   - Claude Code: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_TRUSTED_DEVICE_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_AWS_API_KEY` and `AWS_BEARER_TOKEN_BEDROCK`, and every `AWS_` one when `CLAUDE_CODE_USE_BEDROCK` is on (Amazon Bedrock).
   - Codex: `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
+  - OpenCode: `OPENCODE_API_KEY`. A provider's key it reads from your environment goes in its lines too.
   - Another CLI: none. Give it its key in its lines in Settings → Coding CLIs.
 
   A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs. An account that is the command you type also gets what your shell's startup file sets for it.
@@ -77,6 +79,18 @@ The Chief's chat runs on Claude Code. The pill under the chat's text box, on the
 - **Other CLIs** run with their output read as text.
 
 Which tools each CLI can use: [Tools per agent](tools.md).
+
+## OpenCode
+
+Hersir starts OpenCode as `opencode acp`, which runs the chat, board checks and cards.
+
+- **It asks little.** OpenCode allows everything unless your OpenCode permissions say ask or deny, and it has no sandbox. A question it asks comes to the chat as Claude Code's do.
+- **Your own OpenCode is left alone.** Every OpenCode command Hersir starts runs with a private server of its own (`--standalone`), never the background service your own OpenCode windows use.
+- **Signing in:** Settings → Coding CLIs says when you aren't signed in to any provider: type `opencode auth login` in a terminal. Until then OpenCode answers on its own free models. An answer OpenCode refuses for a missing login says the same.
+- **Hersir's instructions** for the Chief and the Coordinators reach OpenCode as an instructions file of their own, on top of yours.
+- **Model:** type it as `provider/model`, as `opencode models` lists them. The effort is OpenCode's own for that model.
+- OpenCode has no memory of its own across sessions, so there is nothing for Hersir to switch off.
+- An OpenCode you added as an Other CLI before stays one, and runs as it did.
 
 ## AGENTS.md
 
