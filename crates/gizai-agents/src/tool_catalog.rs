@@ -110,7 +110,7 @@ fn rows(kind: Kind) -> &'static [Row] {
     match kind {
         Kind::ClaudeCode => &CLAUDE,
         Kind::Codex => &CODEX,
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => &[],
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => &[],
     }
 }
 
@@ -119,7 +119,7 @@ pub fn source_note(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some(CODEX_NOTE),
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => Some("This CLI runs with its own settings: Hersir has no catalog of its tools and passes it none."),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => Some("This CLI runs with its own settings: Hersir has no catalog of its tools and passes it none."),
     }
 }
 
@@ -201,7 +201,7 @@ pub fn web_support(kind: Kind) -> (Option<&'static str>, Option<&'static str>, O
     match kind {
         Kind::ClaudeCode => (None, None, None),
         Kind::Codex => (None, Some("Codex has no tool that fetches a page: only web search."), Some("Codex has no tool that fetches a page.")),
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => (Some(OTHER), Some(OTHER), Some(OTHER)),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => (Some(OTHER), Some(OTHER), Some(OTHER)),
     }
 }
 
@@ -213,7 +213,7 @@ pub fn slash_support(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some("Hersir has no checked per-run switch for Codex's slash commands and skills: they stay off for Codex agents."),
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => Some(OTHER),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => Some(OTHER),
     }
 }
 

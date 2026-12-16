@@ -980,6 +980,7 @@ fn kind_name(kind: &str) -> &str {
         "codex" => "Codex",
         "opencode" => "OpenCode",
         "antigravity" => "Antigravity",
+        "muse" => "Muse Code",
         "other" => "Other",
         k => k,
     }

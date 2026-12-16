@@ -11,13 +11,14 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
 
-const KEYS = "  - Grok Build: `XAI_API_KEY`.\n  - Antigravity: `GEMINI_API_KEY`.\n  - Another CLI: none.";
+// HT-105 QA: Muse Code's line comes after it
+const KEYS = "  - Grok Build: `XAI_API_KEY`.\n  - Antigravity: `GEMINI_API_KEY`.\n  - Muse Code: none.";
 const GETS = "- **Antigravity** (`agy`) runs the chat, board checks and cards. Its questions have Allow and Deny. Type `agy login` in a "
   + "terminal to sign in: it keeps the login in your system's keyring, and when it can't reach one, its row in Settings → Coding CLIs "
   + "says what `agy` said. Its own memory stays as your Antigravity settings have it: it has no switch for one run. Hersir never "
-  + "writes in `~/.gemini`.\n- **Other CLIs** run with their output read as text.";
-const CHIEF_CLI = "The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build or Antigravity.";
-const CHIEF = "Its chat runs on Claude Code, Codex, OpenCode, Grok Build or Antigravity ([Bring your own CLI](cli.md)).";
+  + "writes in `~/.gemini`.\n- **Muse Code** (`muse`)";
+const CHIEF_CLI = "The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code.";
+const CHIEF = "Its chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code ([Bring your own CLI](cli.md)).";
 
 describe("the docs on Antigravity (HT-107)", () => {
   const cli = read("docs/features/cli.md");
@@ -28,7 +29,7 @@ describe("the docs on Antigravity (HT-107)", () => {
     expect(kind).toContain('pub const KEEPS: &[&str] = &["GEMINI_API_KEY"];');
   });
 
-  it("cli.md: its line under What each CLI gets, word for word, last before Other CLIs", () => {
+  it("cli.md: its line under What each CLI gets, word for word, right before Muse Code's (HT-105)", () => {
     const gets = cli.slice(cli.indexOf("## What each CLI gets"));
     expect(gets).toContain(GETS);
     expect(kind).toContain('pub const LOGIN: &str = "agy login";');

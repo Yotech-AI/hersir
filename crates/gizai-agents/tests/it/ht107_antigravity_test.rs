@@ -95,8 +95,8 @@ fn its_row_runs_the_chat_asks_without_always_allow_and_signs_in_with_agy_login()
     assert_eq!(Kind::parse("antigravity"), Some(Kind::Antigravity));
     assert_eq!(Kind::Antigravity.key(), "antigravity");
     assert!(Kind::Antigravity.speaks_acp());
-    assert_eq!(kinds::ROWS.len(), 7, "HT-107: Antigravity after Grok Build");
-    assert_eq!(kinds::ROWS[6].key, "antigravity", "last in Settings' order");
+    assert_eq!(kinds::ROWS.len(), 8, "HT-107: Antigravity after Grok Build; HT-105: Muse Code after it");
+    assert_eq!(kinds::ROWS[6].key, "antigravity", "before HT-105's Muse Code in Settings' order");
     let row = kinds::row(Kind::Antigravity);
     assert_eq!((row.key, row.kind), ("antigravity", Kind::Antigravity));
     assert!(row.can.chat && row.can.asks && !row.can.always_allow, "{:?}", row.can);

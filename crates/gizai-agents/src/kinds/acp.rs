@@ -6,11 +6,11 @@
 //! to it nor lists its models. Cursor, GitHub Copilot CLI, Kiro and the others on ACP's list run this way without a kind each.
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{ChildStdin, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::cli::{CliSpec, Kind, TaskRun, split_args};
 use crate::kinds::{ChatRun, Models, Row};
@@ -94,6 +94,58 @@ pub const VERSION_LIMIT: Duration = Duration::from_secs(10);
 /// stdin end may first do what it does at the end of a turn). Ok(None): it answered without a version. Err: it didn't start,
 /// ended first, answered with an error, or didn't answer in time. Blocks: call it off the async threads.
 pub fn version(exec: &Exec, cwd: &Path, limit: Duration) -> Result<Option<String>, String> {
+    talk(exec, cwd, "Hersir read a coding CLI's version from its answer to initialize", |stdin, rx| {
+        send(stdin, &initialize_line(), "initialize")?;
+        match response(rx, acp::ID_INITIALIZE, "initialize", Instant::now() + limit)? {
+            Ok(result) => Ok(acp::agent_version(&result)),
+            Err(e) => Err(format!("it answered initialize with an error: {}", said(&e))),
+        }
+    })
+}
+
+/// HT-105: whether the CLI opens a session for you, for a kind that has no other way to say whether you are signed in (Muse
+/// Code, `kinds::muse::sign_in`). `exec`, the program in its ACP mode with a run's environment, starts in `cwd` and gets
+/// Hersir's `initialize`, then `session/new` in `cwd` without MCP servers: no login of Hersir's (`authenticate`), no prompt, so
+/// no model is asked anything. Ok(true): a session opened; it is closed and deleted at once where the CLI has that
+/// (`sessionCapabilities.close`, `delete`). Ok(false): the CLI said you need to sign in first (`wires::acp::needs_sign_in`), as
+/// Muse Code does without an account login. Err: it didn't start, ended first, answered with another error, or didn't answer
+/// within `limit`. Then it ends with everything it started, before its stdin closes. Blocks: call it off the async threads.
+pub fn session_opens(exec: &Exec, cwd: &Path, limit: Duration) -> Result<bool, String> {
+    talk(exec, cwd, "Hersir asked a coding CLI whether you are signed in", |stdin, rx| {
+        let deadline = Instant::now() + limit;
+        send(stdin, &initialize_line(), "initialize")?;
+        let init = match response(rx, acp::ID_INITIALIZE, "initialize", deadline)? {
+            Ok(result) => result,
+            Err(e) if acp::needs_sign_in(&e) => return Ok(false),
+            Err(e) => return Err(format!("it answered initialize with an error: {}", said(&e))),
+        };
+        let params = json!({"cwd": cwd.display().to_string(), "mcpServers": []});
+        send(stdin, &request(acp::ID_NEW, "session/new", params), "session/new")?;
+        let session = match response(rx, acp::ID_NEW, "session/new", deadline)? {
+            Ok(result) => result.get("sessionId").and_then(Value::as_str).map(str::to_string),
+            Err(e) if acp::needs_sign_in(&e) => return Ok(false),
+            Err(e) => return Err(format!("it answered session/new with an error: {}", said(&e))),
+        };
+        // the session was for this check only
+        let caps = init.pointer("/agentCapabilities/sessionCapabilities").cloned().unwrap_or(Value::Null);
+        let has = |k: &str| caps.get(k).is_some_and(|x| !x.is_null() && x != &Value::Bool(false));
+        if let Some(s) = session {
+            for (id, method, can) in [(acp::ID_CLOSE, "session/close", "close"), (acp::ID_DELETE, "session/delete", "delete")] {
+                if has(can) && send(stdin, &request(id, method, json!({"sessionId": s})), method).is_ok() {
+                    let _ = response(rx, id, method, Instant::now() + Duration::from_secs(2));
+                }
+            }
+        }
+        Ok(true)
+    })
+}
+
+/// A talk with a CLI in its ACP mode outside a turn (`version`, `session_opens`): `exec` starts in `cwd`, without the keys of
+/// Hersir's environment its kind doesn't keep (through your shell for an account that is the command you type), and `with`
+/// writes to its stdin and reads its lines on stdout as they come in. Once `with` returns, the CLI ends with everything it
+/// started (`why` says why, in the log), before its stdin closes. Err: it didn't start, or what `with` said.
+fn talk<R>(exec: &Exec, cwd: &Path, why: &str, with: impl FnOnce(&mut ChildStdin, &mpsc::Receiver<String>) -> Result<R, String>)
+    -> Result<R, String> {
     let wrapped = exec.typed.as_ref().map(|t| t.wrap(exec.clone()));
     let exec = wrapped.as_ref().unwrap_or(exec);
     let mut cmd = os::command(&exec.bin);
@@ -115,13 +167,10 @@ pub fn version(exec: &Exec, cwd: &Path, limit: Duration) -> Result<Option<String
             }
         });
     }
-    let first = AcpWire::new(Turn::default(), acp::ANY).open().concat();
-    let got = match stdin.as_mut().map(|s| s.write_all(first.as_bytes()).and_then(|()| s.flush())) {
-        Some(Ok(())) => initialize_answer(&rx, limit),
-        Some(Err(e)) => Err(format!("it didn't take initialize: {e}")),
+    let got = match stdin.as_mut() {
+        Some(s) => with(s, &rx),
         None => Err("it has no stdin".into()),
     };
-    let why = "Hersir read a coding CLI's version from its answer to initialize";
     tree.end_for(End::Terminate, why);
     let settled = Instant::now() + Duration::from_secs(2);
     while matches!(child.try_wait(), Ok(None)) && Instant::now() < settled {
@@ -135,24 +184,45 @@ pub fn version(exec: &Exec, cwd: &Path, limit: Duration) -> Result<Option<String
     got
 }
 
-/// The version in the CLI's answer to Hersir's `initialize` (`acp::ID_INITIALIZE`), as its lines come in on `rx`; what else it
-/// writes first (a notification, a request of its own) is passed over.
-fn initialize_answer(rx: &mpsc::Receiver<String>, limit: Duration) -> Result<Option<String>, String> {
-    let deadline = Instant::now() + limit;
+/// Hersir's `initialize`, as a turn sends it.
+fn initialize_line() -> String {
+    AcpWire::new(Turn::default(), acp::ANY).open().concat()
+}
+
+/// A request of Hersir's, as one line.
+fn request(id: i64, method: &str, params: Value) -> String {
+    format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+}
+
+/// Writes `line` (the request `what`) to the CLI's stdin. Err: it didn't take it.
+fn send(stdin: &mut ChildStdin, line: &str, what: &str) -> Result<(), String> {
+    stdin.write_all(line.as_bytes()).and_then(|()| stdin.flush()).map_err(|e| format!("it didn't take {what}: {e}"))
+}
+
+/// The CLI's response to Hersir's request `id` (the request `what`), as its lines come in on `rx` until `deadline`: Ok(result),
+/// or Err(the error it answered with). What else it writes first (a notification, a request of its own, a response to another
+/// id) is passed over. Err: it didn't answer in time, or ended first.
+fn response(rx: &mpsc::Receiver<String>, id: i64, what: &str, deadline: Instant) -> Result<Result<Value, Value>, String> {
+    // the time it had, in whole seconds (rounded up: 10 for a limit of 10 seconds that started a moment ago)
+    let limit = deadline.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
     loop {
         let line = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(line) => line,
-            Err(RecvTimeoutError::Timeout) => return Err(format!("it didn't answer initialize within {} seconds", limit.as_secs())),
-            Err(RecvTimeoutError::Disconnected) => return Err("it ended before it answered initialize".into()),
+            Err(RecvTimeoutError::Timeout) => return Err(format!("it didn't answer {what} within {limit} seconds")),
+            Err(RecvTimeoutError::Disconnected) => return Err(format!("it ended before it answered {what}")),
         };
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
-        if v.get("method").is_some() || v.get("id").and_then(Value::as_i64) != Some(acp::ID_INITIALIZE) {
+        if v.get("method").is_some() || v.get("id").and_then(Value::as_i64) != Some(id) {
             continue;
         }
-        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
-            let said = e.get("message").and_then(Value::as_str).unwrap_or("no message");
-            return Err(format!("it answered initialize with an error: {said}"));
-        }
-        return Ok(acp::agent_version(v.get("result").unwrap_or(&Value::Null)));
+        return Ok(match v.get("error").filter(|e| !e.is_null()) {
+            Some(e) => Err(e.clone()),
+            None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        });
     }
+}
+
+/// The message of an error a CLI answered with, as the error says it.
+fn said(error: &Value) -> String {
+    error.get("message").and_then(Value::as_str).unwrap_or("no message").to_string()
 }
