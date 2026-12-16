@@ -24,10 +24,12 @@ pub struct CliStatus {
     pub cli: Cli,
     /// As Settings shows it: `~/…` (on Windows `~\…`) in your home folder.
     pub path: Option<String>,
+    /// Why it can't run: not found, or (HT-102) a Codex too old for the chat (`gizai_agents::kinds::codex::old_line`).
     pub problem: Option<String>,
     /// HT-15: what the CLI printed for `--version` when an account that is the command you type was tried (`try_typed`);
     /// None for one that didn't start (then `problem` says what the shell said). HT-104: for a program, the version its answer
-    /// to ACP's `initialize` gives, for a kind that reads it so (`program_version`: Grok Build); else None.
+    /// to ACP's `initialize` gives, for a kind that reads it so (`program_version`: Grok Build; HT-102: Codex, from its app
+    /// server's); else None.
     pub version: Option<String>,
     /// What runs on it: the chat with the Chief (its Runs on, else the Chief's own CLI) ...
     pub chief: bool,
@@ -140,7 +142,10 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
         None if cli.command.trim().is_empty() => Some(format!("{} not found: set its program", cli.name)),
         None => Some(format!("{} not found", cli.command.trim())),
     };
-    let version = found.as_deref().and_then(|bin| program_version(&cli, bin, path));
+    let read = found.as_deref().and_then(|bin| program_version(&cli, bin, path));
+    // HT-102: a Codex too old for the chat says so in its row, and is greyed out in the chat's pills (`chat::clis`)
+    let problem = problem.or_else(|| read.as_ref().filter(|r| r.too_old).map(|r| kinds::codex::old_line(r.version.as_deref())));
+    let version = read.and_then(|r| r.version);
     let login = if found.is_some() { login(st, &cli) } else { "unknown" };
     with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents, login)
 }
@@ -152,15 +157,24 @@ fn reads_version(cli: &Cli) -> bool {
 
 /// HT-104: the versions read from CLIs (`program_version`), by kind, program (with its size and time, so an update is read
 /// again) and environment lines.
-static VERSIONS: Mutex<Option<HashMap<String, (Instant, Result<Option<String>, String>)>>> = Mutex::new(None);
+static VERSIONS: Mutex<Option<HashMap<String, (Instant, Result<Read, String>)>>> = Mutex::new(None);
+
+/// HT-104: what Hersir read of a program from the CLI itself (`program_version`): its version, and HT-102 whether it is too old
+/// to run the chat (a Codex whose app server doesn't speak its version 2 protocol, `kinds::codex::Probe::v2`).
+#[derive(Debug, Clone, Default)]
+struct Read {
+    version: Option<String>,
+    too_old: bool,
+}
 
 /// HT-104: the version of `cli`, a program found at `bin`, for a kind that reads it from the CLI itself (`kinds::Row::version`:
-/// Grok Build, from its answer to ACP's `initialize`, `gizai_agents::kinds::acp::version`). It starts as a run starts it (its
+/// Grok Build, from its answer to ACP's `initialize`, `gizai_agents::kinds::acp::version`; HT-102: Codex, from its app server's
+/// answer to `initialize`, and whether that app server is too old for the chat, `gizai_agents::kinds::codex::probe`). It starts as a run starts it (its
 /// lines, your login shell's PATH `path` and Hersir's switches for its kind, as `launch` makes them), in the system's temp
 /// folder, and gets nothing but `initialize`. A read of the program as it is now counts for as long as Hersir runs; one that
 /// failed, for `TRIED_FAILED`. None: its kind reads none, or it didn't answer (a run on it says why). Blocks for up to
 /// `kinds::acp::VERSION_LIMIT`: call it off the async threads.
-fn program_version(cli: &Cli, bin: &Path, path: &std::ffi::OsStr) -> Option<String> {
+fn program_version(cli: &Cli, bin: &Path, path: &std::ffi::OsStr) -> Option<Read> {
     if !reads_version(cli) {
         return None;
     }
@@ -170,19 +184,23 @@ fn program_version(cli: &Cli, bin: &Path, path: &std::ffi::OsStr) -> Option<Stri
     let key = format!("{}\n{}\n{stamp}\n{}", cli.kind, bin.display(), cli.env.join("\n"));
     if let Some((at, got)) = VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
         && (got.is_ok() || at.elapsed() < TRIED_FAILED) {
-        return got.clone().ok().flatten();
+        return got.clone().ok();
     }
     let mut env = core_clis::env_pairs(cli, &home());
     if !env.iter().any(|(k, _)| k == "PATH") {
         env.push(("PATH".into(), path.to_string_lossy().into_owned()));
     }
     let spec = CliSpec { kind, bin: bin.to_path_buf(), env: kind_env(kind, cli, env), args: cli.args.clone() };
-    let got = kinds::acp::version(&start(&spec), &std::env::temp_dir(), kinds::acp::VERSION_LIMIT);
+    let got = match kind {
+        Kind::Codex => kinds::codex::probe(&start(&spec), &std::env::temp_dir(), kinds::codex::PROBE_LIMIT)
+            .map(|p| Read { version: p.version, too_old: !p.v2 }),
+        _ => kinds::acp::version(&start(&spec), &std::env::temp_dir(), kinds::acp::VERSION_LIMIT).map(|version| Read { version, too_old: false }),
+    };
     if let Err(e) = &got {
         eprintln!("hersir: {}'s version isn't known: {e}", cli.name.trim());
     }
     VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(key, (Instant::now(), got.clone()));
-    got.ok().flatten()
+    got.ok()
 }
 
 /// What runs on each CLI: the chat with the Chief and the other agents (`CliStatus::chief`, `agents`).
