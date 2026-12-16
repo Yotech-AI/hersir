@@ -40,7 +40,14 @@
 //   the id "skills-reload", which Hersir never sent. With FAKE_GROK_AGENT_INFO=<version> in its environment it answers as a
 //   Grok Build that gives ACP's `agentInfo` with that version (as 2.x may), and no `_meta.agentVersion`.
 // - muse: loadSession, a system prompt; the options allow_once, allow_session, abort.
-// - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>.
+// - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>. HT-107 QA: with FAKE_AGY_META=1
+//   in its environment it answers as Antigravity 1.5.32 did in Jefsev's recording (the HT-107 card's notes): `agentInfo`
+//   "Antigravity ACP Server" 1.5.32, `agentCapabilities._meta.antigravity` with `systemPrompt.append: true` (a system prompt
+//   in a session's `_meta.antigravity.systemPrompt.append`: recorded as instructions "_meta"), authMethods oauth-personal,
+//   gemini-api-key and agent-platform; its questions have string ids and the options allow (allow_once) and deny
+//   (reject_once) alone; the answer's tokens only in the result's `_meta.antigravity.turnUsage`. It calls a tool of an MCP
+//   server not named in the session's `_meta.antigravity.eagerMcpServers` (or any, with FAKE_AGY_LAZY=1) through
+//   `call_mcp_tool` ({ServerName, ToolName, Arguments}). It records `eager` (the servers named) and `metaPrompt` (the text).
 //
 // The prompt steers it, with the words the Claude Code fakes use. ACP opens the session before the prompt comes, so what fails
 // as the session opens is steered by the turn before, or by the environment:
@@ -84,10 +91,14 @@ const HABITS = {
   antigravity: { load: true, resume: true, close: false, delete: false, systemPrompt: false, name: (t) => `mcp_hersir_${t}` },
 };
 const habits = HABITS[kind] || HABITS[""];
+// HT-107 QA: Antigravity 1.5.32's own additions (FAKE_AGY_META=1)
+const agy = kind === "antigravity" && process.env.FAKE_AGY_META === "1";
+const agyLazy = process.env.FAKE_AGY_LAZY === "1";
 
 // HT-104: the Grok Build switches of its environment (GROK_*), and its HOME
 const grokEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("GROK_") || k === "HOME"));
-const record = { argv, kind, cwd: process.cwd(), requests: [], prompts: [], answers: [], instructions: null, session: null, mcp: [], env: grokEnv };
+const record = { argv, kind, cwd: process.cwd(), requests: [], prompts: [], answers: [], instructions: null, session: null, mcp: [], env: grokEnv,
+                 eager: null, metaPrompt: null };
 const sessionsFile = path.join(dir, "fake-acp-sessions.json");
 const sessions = () => { try { return JSON.parse(fs.readFileSync(sessionsFile, "utf8")); } catch { return {}; } };
 const keep = (id, turn, lost) => {
@@ -120,12 +131,15 @@ const say = (messageId, text) => {
 let nextAsk = 100;
 const asked = new Map();
 const askHersir = (params) => new Promise((resolve) => {
-  const id = nextAsk++;
+  // HT-107 QA: Antigravity's request ids are strings ("1")
+  const id = agy ? String(nextAsk++ - 99) : nextAsk++;
   asked.set(id, resolve);
   out({ jsonrpc: "2.0", id, method: "session/request_permission", params });
 });
 
-const permissionOptions = (noAlways) => habits.muse
+const permissionOptions = (noAlways) => agy
+  ? [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }]
+  : habits.muse
   ? [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }, { optionId: "allow_session", name: "Allow for this session", kind: "allow_session" },
      { optionId: "abort", name: "Abort", kind: "abort" }]
   : [{ optionId: "allow-once", name: "Allow", kind: "allow_once" },
@@ -205,6 +219,17 @@ const endServers = () => Promise.race([
 
 // ---- the conversation ----
 
+/** HT-107 QA: what a session's `_meta.antigravity` gave: the system prompt's addition and the servers loaded from the start. */
+function agyMeta(params) {
+  const own = params._meta && params._meta.antigravity;
+  if (!agy || !own) return;
+  if (own.systemPrompt && typeof own.systemPrompt.append === "string") {
+    record.instructions = "_meta";
+    record.metaPrompt = own.systemPrompt.append;
+  }
+  if (Array.isArray(own.eagerMcpServers)) record.eager = own.eagerMcpServers;
+}
+
 function opened(id, params, session) {
   state.session = session;
   if (habits.grok) {
@@ -263,8 +288,11 @@ async function answer(id, params) {
     const m = prompt.match(/create task (.+?) in ([A-Za-z0-9]+)/);
     const [name, args] = m ? ["create_task", { project: m[2], title: m[1] }] : ["get_overview", {}];
     const callId = "call_hersir_1";
-    const title = habits.name(name);
-    const input = habits.useTool ? { tool_name: `${server.name}__${name}`, tool_input: args } : args;
+    // HT-107 QA: Antigravity loads a server's tools only when it is named in eagerMcpServers; else through call_mcp_tool
+    const lazy = agy && (agyLazy || !(record.eager || []).includes(server.name));
+    const title = lazy ? "call_mcp_tool" : habits.name(name);
+    const input = habits.useTool ? { tool_name: `${server.name}__${name}`, tool_input: args }
+      : lazy ? { ServerName: server.name, ToolName: name, Arguments: args } : args;
     update({ sessionUpdate: "tool_call", toolCallId: callId, title, kind: "other", status: "pending", rawInput: input });
     const opts = permissionOptions(false);
     const response = await askHersir({ sessionId: state.session, toolCall: { toolCallId: callId, title, kind: "other", rawInput: input }, options: opts });
@@ -295,7 +323,9 @@ async function answer(id, params) {
   }
   say("msg_2", final);
   keep(state.session, { prompt, answer: final });
-  reply(id, { stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 100, totalTokens: 1100 } });
+  const usage = { inputTokens: 1000, outputTokens: 100, totalTokens: 1100 };
+  // HT-107 QA: Antigravity gives the answer's tokens in its _meta (turnUsage), not in ACP's usage
+  reply(id, agy ? { stopReason: "end_turn", _meta: { antigravity: { turnUsage: usage } } } : { stopReason: "end_turn", usage });
 }
 
 async function handle(m) {
@@ -324,12 +354,16 @@ async function handle(m) {
       return reply(id, {
         protocolVersion: 1,
         agentCapabilities: { loadSession: habits.load, promptCapabilities: { image: false, audio: false, embeddedContext: true },
-                             mcpCapabilities: { http: false, sse: false }, sessionCapabilities },
-        authMethods: habits.auth || [],
+                             mcpCapabilities: { http: false, sse: false }, sessionCapabilities,
+                             ...(agy ? { _meta: { antigravity: { systemPrompt: { append: true }, tier: { name: "<plan>", id: "free-tier" },
+                                                                 autoReview: false, turnUsage: true } } } : {}) },
+        authMethods: agy ? [{ id: "oauth-personal", name: "Log in with Google" }, { id: "gemini-api-key", name: "Use Gemini API key" },
+                            { id: "agent-platform", name: "Agent Platform" }] : habits.auth || [],
         // HT-104 QA: FAKE_GROK_AGENT_INFO=<version> answers as a Grok Build that gives ACP's agentInfo (2.x), without _meta's version
         ...(habits.grok && process.env.FAKE_GROK_AGENT_INFO
           ? { agentInfo: { name: "grok", title: "Grok Build", version: process.env.FAKE_GROK_AGENT_INFO }, _meta: { defaultAuthMethodId: "cached_token" } }
           : habits.grok ? { _meta: { agentVersion: "1.0.112", defaultAuthMethodId: "cached_token" } }
+          : agy ? { agentInfo: { name: "Antigravity ACP Server", version: "1.5.32" } }
           : { agentInfo: { name: kind || "fake-acp", title: "Fake ACP", version: "0.0.1" } }),
       });
     }
@@ -342,6 +376,7 @@ async function handle(m) {
         state.systemPrompt = params.systemPrompt;
         record.instructions = "system prompt";
       }
+      agyMeta(params);
       await startServers(params.mcpServers);
       const all = sessions();
       const session = `fake-acp-${Object.keys(all).length + 1}-${process.pid}`;
@@ -355,6 +390,7 @@ async function handle(m) {
       const known = sessions()[params.sessionId];
       if (lostSession || !known || known.lost) return fail(id, -32002, "Session not found");
       state.session = params.sessionId;
+      agyMeta(params);
       await startServers(params.mcpServers);
       if (method === "session/load") {
         for (const [i, t] of known.turns.entries()) {
