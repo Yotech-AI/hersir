@@ -501,7 +501,10 @@ impl AcpWire {
                 self.end_block(out);
                 self.stage = Stage::Done;
                 let stop = result.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_string();
-                let u = result.get("usage").cloned().unwrap_or(Value::Null);
+                // HT-107: Antigravity gives the turn's tokens in its `_meta` too (`turnUsage`), with ACP's names
+                let u = result.get("usage").filter(|u| u.is_object())
+                    .or_else(|| result.pointer(&format!("/_meta/{ANTIGRAVITY}/turnUsage")).filter(|u| u.is_object()))
+                    .cloned().unwrap_or(Value::Null);
                 let n = |keys: &[&str]| keys.iter().find_map(|k| u.get(*k).and_then(Value::as_i64)).unwrap_or(0);
                 let (input, output) = (n(&["inputTokens", "input_tokens"]), n(&["outputTokens", "output_tokens"]));
                 let cache_read = n(&["cachedReadTokens", "cacheReadTokens", "cache_read_tokens"]);
