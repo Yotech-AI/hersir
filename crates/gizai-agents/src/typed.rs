@@ -170,14 +170,16 @@ if ($ok) {{ exit 0 }} else {{ exit 1 }}
         crate::process::Exec { bin, args, env, typed: None, ..exec }
     }
 
-    /// Tries the command once with `--version`, through the shell as a run would start it, in `cwd` with `env` on top of
+    /// Tries the command once with `--version` (HT-103: OpenCode's with `--standalone`, `kinds::version_args`), through the
+    /// shell as a run would start it, in `cwd` with `env` on top of
     /// Hersir's environment (without the variables `run_env` keeps from a run of `kind`): Ok with the first line it
     /// printed, else Err with what the shell said. It ends when the shell does, or after `TRY_LIMIT`, whatever a startup
     /// file left running in the background. It blocks: call it off the async threads.
     pub fn try_once(&self, env: &[(String, String)], kind: Option<crate::cli::Kind>, cwd: &Path) -> Result<String, String> {
         let command = self.command.trim();
         let mark = mark();
-        let (bin, args, more) = self.argv(&["--version".to_string()], Some(&mark));
+        // HT-103: OpenCode's with `--standalone` (`kinds::version_args`)
+        let (bin, args, more) = self.argv(&crate::kinds::version_args(kind), Some(&mark));
         let mut cmd = os::command(&bin);
         for name in crate::run_env::left_out_now(kind, env) {
             cmd.env_remove(name);
