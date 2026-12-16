@@ -397,3 +397,38 @@ describe("Settings → Coding CLIs: OpenCode and Grok Build side by side (HT-103
     expect([...html.matchAll(/<input type="checkbox"/g)].length).toBe(1);
   });
 });
+
+// HT-107 QA: Antigravity (`agy`) found on this computer has a group of its own, last of the groups, with Found on this
+// computer and Connect, which saves it as it was found; added, its row says what `agy login --status` said when it couldn't
+// tell whether you are signed in (the row's problem), or that you aren't, with `agy login`.
+describe("Settings → Coding CLIs: Antigravity (HT-107)", () => {
+  const agyFound: Cli = { id: "", name: "Antigravity", kind: "antigravity", command: "/home/u/.local/bin/agy", env: [], args: "" };
+  const agy = (login: CliStatus["login"], problem: string | null = null): CliStatus => ({ id: "a1", name: "Antigravity", kind: "antigravity",
+    command: "/home/u/.local/bin/agy", env: [], args: "", path: "~/.local/bin/agy", problem, version: "1.5.32", chief: false, agents: [],
+    can: CAN_NOTHING, login, loginHint: "agy login" });
+  const SAID = "`agy login --status` said: Error: failed to retrieve token: secret keyring is locked";
+
+  it("found on this computer: a group of its own, after Codex, with Found on this computer and Connect", () => {
+    const html = render({ list: [builtIn], found: [codexFound, agyFound] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "Codex", "Antigravity"]);
+    expect(text(group(html, "Antigravity"))).toContain("Antigravity Found on this computer Connect");
+  });
+
+  it("Connect saves it as it was found", async () => {
+    calls.length = 0;
+    answers.saveClis = () => list;
+    tree({ list: [builtIn], found: [agyFound] }).button("Connect")[0].onClick();
+    await flush();
+    expect(saved()[0].at(-1)).toEqual(agyFound);
+  });
+
+  it("added: Connected with its version; without a keyring its row says what agy said, not the sign-in line", () => {
+    const ok = render({ list: [builtIn, agy("yes")], found: [] });
+    expect(text(group(ok, "Antigravity"))).toContain("Antigravity 1.5.32 Connected");
+    const k = row(render({ list: [builtIn, agy("unknown", SAID)], found: [] }), "Antigravity");
+    expect(k).toContain('<span class="warn">`agy login --status` said: Error: failed to retrieve token: secret keyring is locked</span>');
+    expect(text(k)).not.toContain("Not signed in");
+    const no = row(render({ list: [builtIn, agy("no")], found: [] }), "Antigravity");
+    expect(no).toContain('<span class="warn">Not signed in. Type <span class="mono">agy login</span> in a terminal, then open this page again.</span>');
+  });
+});
