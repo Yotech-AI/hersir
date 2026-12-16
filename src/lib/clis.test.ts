@@ -32,7 +32,9 @@ describe("coding CLIs", () => {
 
   it("has the same effort levels as the backend", () => {
     expect(EFFORTS_BY_KIND.claude_code).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(EFFORTS_BY_KIND.codex).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
+    // HT-102: the levels Codex's models take; the backend also keeps minimal, which an agent may have saved before and which
+    // runs as low, but the screens don't offer it
+    expect(EFFORTS_BY_KIND.codex).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
     expect(EFFORTS_BY_KIND.other).toEqual([]);
   });
 
