@@ -18,8 +18,9 @@
 //! tool may run (`session/request_permission`) is a `ChatEvent::PermissionAsk` whose answer picks the option of its kind
 //! (`Wire::answer`): Allow `allow_once`, Always allow `allow_always` (none: `allow_session`, then as Allow), Deny `reject_once`
 //! (none: `abort`, then the outcome `cancelled`). A question about Hersir's own tool is answered by the wire at once (allow
-//! once) and never shown (A5). Hersir's tool reads as `mcp__hersir__<tool>`, whatever the CLI calls it (`Habits::tool_name`). Stop sends `session/cancel`, with
-//! `cancelled` for each question that waits. A message during an answer isn't something ACP takes (`say`: None).
+//! once) and never shown (A5). Hersir's tool reads as `mcp__hersir__<tool>`, whatever the CLI calls it (`Habits::tool_name`).
+//! Stop sends `session/cancel`, with `cancelled` for each question that waits. A message during an answer isn't something ACP
+//! takes (`say`: None).
 //!
 //! Each request of Hersir's has an id of its own step (`ID_*`), so a response says what it answers, also when a finished
 //! run's log is read again without the turn (`AcpWire::reader`).
