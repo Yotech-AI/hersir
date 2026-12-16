@@ -34,10 +34,10 @@ fn abilities_serialize_in_the_screens_words_word_for_word() {
 
 #[test]
 fn every_kind_has_its_row_in_settings_order_and_a_key_hersir_doesnt_know_can_nothing() {
-    // HT-101: an Other that speaks ACP is a kind of its own; HT-103: OpenCode too
-    assert_eq!(kinds::ROWS.iter().map(|r| r.key).collect::<Vec<_>>(), ["claude_code", "codex", "other", "acp", "opencode"]);
+    // HT-101: an Other that speaks ACP is a kind of its own; HT-103: OpenCode too; HT-104: Grok Build too
+    assert_eq!(kinds::ROWS.iter().map(|r| r.key).collect::<Vec<_>>(), ["claude_code", "codex", "other", "acp", "opencode", "grok"]);
     for (kind, key) in [(Kind::ClaudeCode, "claude_code"), (Kind::Codex, "codex"), (Kind::Other, "other"), (Kind::Acp, "acp"),
-                        (Kind::OpenCode, "opencode")] {
+                        (Kind::OpenCode, "opencode"), (Kind::Grok, "grok")] {
         let row = kinds::row(kind);
         assert_eq!((row.kind, row.key), (kind, key));
         assert_eq!(kinds::of_key(key).map(|r| r.key), Some(key));
@@ -49,7 +49,7 @@ fn every_kind_has_its_row_in_settings_order_and_a_key_hersir_doesnt_know_can_not
         assert_eq!(run_env::own(kind), row.keeps, "{key}");
     }
     // Gemini CLI is gone (HT-99), and the kinds of later cards aren't here yet
-    for key in ["gemini", "grok", "muse", "antigravity", "", "Claude_Code"] {
+    for key in ["gemini", "muse", "antigravity", "", "Claude_Code"] {
         assert!(kinds::of_key(key).is_none(), "{key}");
         assert_eq!(kinds::can(key), Abilities::default(), "{key}");
     }

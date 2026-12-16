@@ -20,8 +20,8 @@ use gizai_core::{chat, settings, tasks, team};
 use gizai_lib::{AppState, chat as app_chat, mcp};
 use serde_json::{Value, json};
 
-const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-acp.cjs");
-const SIGN_IN: &str = "Not signed in: sign in to this CLI in a terminal, as its own docs say, then try again.";
+pub(crate) const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-acp.cjs");
+pub(crate) const SIGN_IN: &str = "Not signed in: sign in to this CLI in a terminal, as its own docs say, then try again.";
 
 /// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
 fn shim() -> PathBuf {
@@ -39,31 +39,73 @@ fn shim() -> PathBuf {
     path
 }
 
-struct T {
-    st: AppState,
-    chief: String,
-    main: String,
+pub(crate) struct T {
+    pub(crate) st: AppState,
+    pub(crate) chief: String,
+    pub(crate) main: String,
     /// The fake's own folder (FAKE_ACP_DIR): its calls and sessions.
-    fake: PathBuf,
-    _dir: tempfile::TempDir,
+    pub(crate) fake: PathBuf,
+    /// HT-104 QA: the CLI's id.
+    pub(crate) cli: String,
+    pub(crate) _dir: tempfile::TempDir,
     _server: tokio::task::JoinHandle<()>,
+}
+
+/// HT-104 QA: the kinds of fake habits these flows run with. Grok Build (`grok`) is a kind of its own, started as
+/// `<command> agent stdio`: here a script that starts the fake (`grok_command`), on Linux and macOS.
+pub(crate) fn kinds() -> Vec<&'static str> {
+    ["", "opencode", "grok", "antigravity"].into_iter().filter(|k| cfg!(unix) || *k != "grok").collect()
+}
+
+/// HT-104 QA: a program in `dir` that starts the fake with its arguments, as `grok` would be (Linux and macOS).
+#[cfg(unix)]
+pub(crate) fn grok_command(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("grok");
+    std::fs::write(&path, format!("#!/bin/sh\nexec node '{FAKE}' \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.display().to_string()
+}
+#[cfg(not(unix))]
+pub(crate) fn grok_command(_dir: &Path) -> String {
+    unreachable!("Grok Build's fake runs on Linux and macOS")
+}
+
+/// HT-104 QA: the entry for the fake of habits `kind`: Grok Build (kind `grok`, its switch `claude_setup`) for "grok", else an
+/// Other that speaks ACP.
+pub(crate) fn entry(dir: &Path, fake: &Path, kind: &str, claude_setup: bool, env: &[String]) -> Cli {
+    let mut e = vec![format!("FAKE_ACP_DIR={}", fake.display()), format!("FAKE_KIND={kind}")];
+    e.extend(env.iter().cloned());
+    if kind == "grok" {
+        Cli { name: "Grok (fake)".into(), kind: "grok".into(), command: grok_command(dir), env: e, claude_setup, ..Default::default() }
+    } else {
+        Cli { name: "Fake ACP".into(), kind: "acp".into(), command: "node".into(), args: format!("'{FAKE}' acp"), env: e, ..Default::default() }
+    }
 }
 
 /// Hersir with the Chief on an ACP CLI saved through save_clis, of the fake's habits `kind` ("" for every ability), project KADE,
 /// Hersir's MCP server and the main chat.
-async fn setup(kind: &str) -> T {
+pub(crate) async fn setup(kind: &str) -> T {
+    setup_with(kind, false, &[]).await
+}
+
+/// HT-104 QA: `setup`, with Grok Build's switch and more lines for the entry.
+pub(crate) async fn setup_with(kind: &str, claude_setup: bool, env: &[String]) -> T {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
     st.mcp_shim = Some(shim());
     let fake = dir.path().join("fake");
     std::fs::create_dir_all(&fake).unwrap();
     let mut list: Vec<Cli> = gizai_lib::clis::list(&st).unwrap().into_iter().map(|c| c.cli).collect();
-    list.push(Cli { name: "Fake ACP".into(), kind: "acp".into(), command: "node".into(), args: format!("'{FAKE}' acp"),
-                    env: vec![format!("FAKE_ACP_DIR={}", fake.display()), format!("FAKE_KIND={kind}")], ..Default::default() });
+    let mine = entry(dir.path(), &fake, kind, claude_setup, env);
+    let want = mine.kind.clone();
+    list.push(mine);
     let saved = gizai_lib::clis::save(&st, list).unwrap();
-    let acp = saved.iter().find(|c| c.cli.kind == "acp").expect("saved");
+    let acp = saved.iter().find(|c| c.cli.kind == want).expect("saved");
     assert_eq!(acp.problem, None, "node is found: {:?}", acp.problem);
-    assert_eq!(acp.cli.args, format!("'{FAKE}' acp"), "its arguments are kept");
+    if want == "acp" {
+        assert_eq!(acp.cli.args, format!("'{FAKE}' acp"), "its arguments are kept");
+    }
     assert!(acp.can.chat, "{:?}", acp.can);
     let cli = acp.cli.id.clone();
     projects_kade(&st);
@@ -72,7 +114,7 @@ async fn setup(kind: &str) -> T {
         name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true), adapter: cli.clone(), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
     let main = app_chat::main_chat(&st).unwrap().id;
-    T { st, chief, main, fake, _dir: dir, _server: server }
+    T { st, chief, main, fake, cli, _dir: dir, _server: server }
 }
 
 fn projects_kade(st: &AppState) {
@@ -80,33 +122,33 @@ fn projects_kade(st: &AppState) {
 }
 
 impl T {
-    async fn send(&self, text: &str) -> tokio::task::JoinHandle<app_chat::TurnSummary> {
+    pub(crate) async fn send(&self, text: &str) -> tokio::task::JoinHandle<app_chat::TurnSummary> {
         app_chat::send(&self.st, Some(self.main.clone()), text.into(), None).await.unwrap().1
     }
-    async fn turn(&self, text: &str) -> app_chat::TurnSummary {
+    pub(crate) async fn turn(&self, text: &str) -> app_chat::TurnSummary {
         let done = self.send(text).await;
         tokio::time::timeout(Duration::from_secs(60), done).await.expect("turn finished").unwrap()
     }
-    async fn ok(&self, text: &str) -> app_chat::TurnSummary {
+    pub(crate) async fn ok(&self, text: &str) -> app_chat::TurnSummary {
         let s = self.turn(text).await;
         assert_eq!(s.status, "succeeded", "{s:?}");
         s
     }
     /// One line per start of the fake: {argv, kind, requests, prompts, answers, instructions, session, mcp}.
-    fn calls(&self) -> Vec<Value> {
+    pub(crate) fn calls(&self) -> Vec<Value> {
         std::fs::read_to_string(self.fake.join("fake-acp-calls.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
-    fn last(&self) -> Value {
+    pub(crate) fn last(&self) -> Value {
         self.calls().pop().expect("a start of the fake")
     }
-    fn session(&self) -> Option<String> {
+    pub(crate) fn session(&self) -> Option<String> {
         chat::get_thread(&self.st.db, &self.main).unwrap().session_id
     }
     /// The Chief's last answer in the main chat.
-    fn answer(&self) -> String {
+    pub(crate) fn answer(&self) -> String {
         chat::messages(&self.st.db, &self.main).unwrap().into_iter().rev().find(|m| m.role == "agent").and_then(|m| m.body_md).unwrap_or_default()
     }
-    async fn until(&self, what: &str, ok: impl Fn() -> bool) {
+    pub(crate) async fn until(&self, what: &str, ok: impl Fn() -> bool) {
         let t0 = Instant::now();
         while !ok() {
             assert!(t0.elapsed() < Duration::from_secs(30), "waited 30 s for {what}");
@@ -115,17 +157,17 @@ impl T {
     }
 }
 
-fn methods(call: &Value) -> Vec<String> {
+pub(crate) fn methods(call: &Value) -> Vec<String> {
     call["requests"].as_array().unwrap().iter().map(|r| r["method"].as_str().unwrap().to_string()).collect()
 }
 
-fn request<'a>(call: &'a Value, method: &str) -> &'a Value {
+pub(crate) fn request<'a>(call: &'a Value, method: &str) -> &'a Value {
     &call["requests"].as_array().unwrap().iter().find(|r| r["method"] == method).unwrap_or_else(|| panic!("{method} in {call}"))["params"]
 }
 
 #[tokio::test]
 async fn a_chat_answer_streams_calls_hersirs_tool_without_a_question_and_the_next_message_resumes_its_session() {
-    for kind in ["", "opencode", "grok", "antigravity"] {
+    for kind in kinds() {
         let t = setup(kind).await;
         t.ok("What is on the board?").await;
         // the answer as it was written, block by block: its first message, Hersir's tool (through Hersir's own server), its last
@@ -138,7 +180,8 @@ async fn a_chat_answer_streams_calls_hersirs_tool_without_a_question_and_the_nex
         assert!(t.answer().starts_with("Here is the overview."), "{kind}: {}", t.answer());
         let one = t.last();
         assert_eq!(one["mcp"], json!(["hersir"]), "{kind}: {one}");
-        assert_eq!(one["argv"], json!(["acp"]), "{kind}");
+        let argv = if kind == "grok" { json!(["agent", "stdio"]) } else { json!(["acp"]) };
+        assert_eq!(one["argv"], argv, "{kind}");
         let new = request(&one, "session/new");
         assert_eq!(new["mcpServers"][0]["name"], "hersir", "{kind}");
         // its question about Hersir's tool was answered by the wire, and never showed
@@ -319,7 +362,7 @@ async fn not_signed_in_the_answer_fails_with_the_kinds_sign_in_line() {
 
 // ---- a card's run ----
 
-fn git_repo(dir: &Path) -> PathBuf {
+pub(crate) fn git_repo(dir: &Path) -> PathBuf {
     let repo = dir.join("repo");
     std::fs::create_dir(&repo).unwrap();
     for a in [&["init", "-q", "-b", "main"][..], &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i"][..]] {

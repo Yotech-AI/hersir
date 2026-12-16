@@ -4,7 +4,8 @@
 //! the chat starts on it. Each kind's part is a module of its own; a new kind is a module and a row here.
 //!
 //! The rows are the kinds as they are today: Claude Code, Codex (`codex exec`, card runs only), Other (plain text, card runs
-//! only) and HT-101's Other that speaks ACP (`acp`: the chat, the board checks and cards, on ACP's wire). gizai-core keeps
+//! only), HT-101's Other that speaks ACP (`acp`: the chat, the board checks and cards, on ACP's wire) and HT-104's Grok Build
+//! (`grok`, on ACP's wire with its own habits). gizai-core keeps
 //! which kinds run the chat as well (`gizai_core::clis::chat_problem`), as it doesn't depend on this
 //! crate: the two say the same.
 //!
@@ -14,6 +15,7 @@ pub mod acp;
 pub mod claude_code;
 pub mod codex;
 pub mod opencode;
+pub mod grok;
 pub mod other;
 
 use std::path::{Path, PathBuf};
@@ -54,7 +56,7 @@ pub type ChatStart = fn(&CliSpec, Option<Typed>, &Turn, &ChatRun) -> Result<(Exe
 /// One kind of coding CLI.
 pub struct Row {
     pub kind: Kind,
-    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode.
+    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode, grok.
     pub key: &'static str,
     /// What it can do as Hersir drives it; the screens read it (`CliStatus::can`, `ChatCli::can`).
     pub can: Abilities,
@@ -75,10 +77,14 @@ pub struct Row {
     /// Hersir's own tool that a tool name in its output names (Claude Code: `mcp__hersir__<tool>` → `<tool>`); None for any
     /// other name.
     pub hersir_tool: fn(&str) -> Option<&str>,
+    /// HT-104: the program in its ACP mode, whose answer to `initialize` gives its version for its row in Settings → Coding CLIs
+    /// (`kinds::acp::version`); None: Hersir reads no version of a program of this kind (an account that is the command you
+    /// type shows what its `--version` printed, HT-15).
+    pub version: Option<fn(&CliSpec) -> Exec>,
 }
 
 /// Every kind, in the order Settings lists them.
-pub static ROWS: [Row; 5] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW];
+pub static ROWS: [Row; 6] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW, grok::ROW];
 
 /// The row of `kind`.
 pub fn row(kind: Kind) -> &'static Row {
@@ -88,6 +94,7 @@ pub fn row(kind: Kind) -> &'static Row {
         Kind::OpenCode => &ROWS[4],
         Kind::Other => &ROWS[2],
         Kind::Acp => &ROWS[3],
+        Kind::Grok => &ROWS[5],
     }
 }
 

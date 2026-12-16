@@ -26,6 +26,7 @@ mod ga434_names_test;
 mod ht100_wire_test;
 mod ht101_acp_wire_test;
 mod ht103_opencode_test;
+mod ht104_grok_test;
 mod ht16_permission_prompt_test;
 mod ht61_steps_test;
 mod ht63_user_lines_test;

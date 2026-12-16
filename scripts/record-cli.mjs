@@ -14,7 +14,8 @@
 // prompt is answered, stdin closes. `--only initialize` stops after `initialize`, which needs no login.
 //
 // Every line both ways goes to crates/gizai-agents/tests/fixtures/<kind>-<version>.jsonl (with `--only initialize`:
-// <kind>-<version>-initialize.jsonl), the version from the CLI's `agentInfo`: first a header line
+// <kind>-<version>-initialize.jsonl), the version from the CLI's `agentInfo`, else its `_meta.agentVersion` (Grok Build 1.x
+// has no `agentInfo`), as Hersir's wire reads it (`wires::acp::agent_version`): first a header line
 // {"recording": "acp", kind, version, command, only, prompt, recorded}, then one line per message, {"sent": …} for what Hersir's
 // side wrote and {"got": …} for what the CLI wrote. Before it is saved: your home folder becomes "~", the turn's folder "<cwd>",
 // email addresses "<email>", and what looks like a key or a token (sk-…, xai-…, gh?_…, a JWT, a long run of letters and digits,
@@ -163,7 +164,8 @@ readline.createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line"
   if (m.method !== undefined) return;
   if (m.error) return finish(1, `${command[0]} answered request ${m.id} with an error: ${JSON.stringify(m.error)}`);
   if (m.id === ID.initialize) {
-    header.version = m.result?.agentInfo?.version || "unknown";
+    header.version = [m.result?.agentInfo?.version, m.result?._meta?.agentVersion]
+      .map((v) => (typeof v === "string" ? v.trim() : "")).find((v) => v) || "unknown";
     if (only) return finish(0);
     return request(ID.new, "session/new", { cwd, mcpServers: [] });
   }

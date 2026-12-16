@@ -474,10 +474,15 @@ fn caps() -> Caps {
 
 /// A turn of the fake, to its end: its events, each question answered with `answer` as it comes.
 async fn run(fake: &Fake, exec: &Exec, t: Turn, answer: impl Fn(&str) -> Answer) -> Vec<ChatEvent> {
+    run_with(fake, exec, t, acp::ANY, answer).await
+}
+
+/// HT-104 QA: `run` with a kind's habits (Grok Build's for the fake's `grok`).
+async fn run_with(fake: &Fake, exec: &Exec, t: Turn, habits: Habits, answer: impl Fn(&str) -> Answer) -> Vec<ChatEvent> {
     let cwd = fake.dir.path().join("work");
     std::fs::create_dir_all(&cwd).unwrap();
     let t = Turn { cwd: cwd.clone(), ..t };
-    let mut h = process::spawn_exec::<ChatEvent, _>(exec, &cwd, &fake.log(), caps(), AcpWire::new(t, acp::ANY)).unwrap();
+    let mut h = process::spawn_exec::<ChatEvent, _>(exec, &cwd, &fake.log(), caps(), AcpWire::new(t, habits)).unwrap();
     let mut evs = vec![];
     while let Some(e) = tokio::time::timeout(Duration::from_secs(30), h.events.recv()).await.expect("the fake answered in time") {
         if let ChatEvent::PermissionAsk { request_id, tool, .. } = &e {
@@ -517,7 +522,9 @@ async fn with_the_fake_an_answer_streams_uses_hersirs_tool_ends_and_the_next_tur
         let exec = fake.exec(kind, &[]);
         let server = mcp_server(fake.dir.path());
         let t = Turn { prompt: "What is on the board?".into(), mcp: vec![server.clone()], ..turn() };
-        let evs = run(&fake, &exec, t.clone(), |tool| panic!("{kind}: asked about {tool}")).await;
+        // HT-104: Grok Build is a kind of its own, with its habits (Hersir's tool through `use_tool`)
+        let habits = if kind == "grok" { kinds::grok::HABITS } else { acp::ANY };
+        let evs = run_with(&fake, &exec, t.clone(), habits, |tool| panic!("{kind}: asked about {tool}")).await;
         assert_eq!(result(&evs), (false, "Here is the overview.".into()), "{kind}: {evs:?}");
         // as it is written: the text comes in parts before the result
         let deltas: Vec<&str> = evs.iter().filter_map(|e| match e { ChatEvent::Delta { text } => Some(text.as_str()), _ => None }).collect();
@@ -539,7 +546,7 @@ async fn with_the_fake_an_answer_streams_uses_hersirs_tool_ends_and_the_next_tur
         assert_eq!(calls[0]["prompts"][0].as_str().unwrap().starts_with("You are the Chief.\n\n"), !system, "{kind}: {}", calls[0]["prompts"]);
 
         // the next message: the same session again, the prompt alone
-        let evs = run(&fake, &exec, Turn { session: Some(session_id.clone()), prompt: "And now?".into(), ..t }, |_| panic!()).await;
+        let evs = run_with(&fake, &exec, Turn { session: Some(session_id.clone()), prompt: "And now?".into(), ..t }, habits, |_| panic!()).await;
         assert_eq!(result(&evs).0, false, "{kind}: {evs:?}");
         assert!(evs.iter().any(|e| matches!(e, ChatEvent::Init { session_id: s, .. } if *s == session_id)), "{kind}");
         let calls = fake.calls();

@@ -215,6 +215,9 @@ export type Cli = {
   /** HT-15: `command` is what you type in a terminal (an alias, a function or a script), started through your own shell
    *  and tried once before it is saved. Absent or false: a program, started directly. */
   shell?: boolean;
+  /** HT-104, Grok Build only: its runs load your Claude Code setup (skills, rules, MCP servers and hooks). Absent or false:
+   *  off, as Hersir starts it by default. */
+  claudeSetup?: boolean;
 };
 /** A CLI and the program that would run; `problem` when it isn't found, or (HT-15) what the shell said when the command
  *  you type didn't start. `version`: what that command printed for --version. `chief`: the chat with the Chief runs on

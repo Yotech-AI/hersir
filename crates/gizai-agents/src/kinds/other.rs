@@ -20,6 +20,7 @@ pub const ROW: Row = Row {
     login_check: None,
     models: Models::None,
     hersir_tool: |_| None,
+    version: None,
 };
 
 /// A card's run: its own arguments (`other_args`), the prompt on stdin when no argument takes it.

@@ -21,6 +21,7 @@ pub const ROW: Row = Row {
     login_check: None,
     models: Models::None,
     hersir_tool,
+    version: None,
 };
 
 /// The variables with a secret's name that Codex reads to sign in, as its own code has them (Codex 0.163.0).

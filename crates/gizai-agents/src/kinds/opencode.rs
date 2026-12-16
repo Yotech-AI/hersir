@@ -54,6 +54,7 @@ pub const ROW: Row = Row {
     login_check: Some(&LOGIN_CHECK),
     models: Models::None,
     hersir_tool,
+    version: None,
 };
 
 /// The arguments that start its ACP mode, with a private server of its own.

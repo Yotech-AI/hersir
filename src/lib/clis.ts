@@ -24,6 +24,10 @@ export const OPENCODE_ALLOWS = "OpenCode allows everything unless your OpenCode 
 /** HT-103: a CLI's line when it says you aren't signed in to it (`CliStatus::login` "no"), around what to type (`loginHint`). */
 export const NOT_SIGNED_IN = ["Not signed in. Type", "in a terminal, then open this page again."] as const;
 
+/** HT-104: the switch on a Grok Build account (`Cli::claude_setup`): Grok Build reads your Claude Code setup unless it is off,
+ *  and in Hersir's runs it is off unless this is on. */
+export const GROK_CLAUDE_SETUP = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+
 /** HT-100: every kind has its name; Settings offers only those in `KINDS`. */
 export const KIND_LABEL: Record<CliKind, string> = {
   claude_code: "Claude Code", codex: "Codex", opencode: "OpenCode", grok: "Grok Build", muse: "Muse Code", antigravity: "Antigravity",
