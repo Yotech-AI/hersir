@@ -33,7 +33,11 @@
 // - opencode: as OpenCode 2.5.1 answers `initialize` (tests/fixtures/opencode-2.5.1-initialize.jsonl): loadSession, resume,
 //   close, delete and additionalDirectories, no system prompt (Hersir's instructions come in front of the first prompt);
 //   Hersir's tools named hersir_<tool>; authMethods opencode-login.
-// - grok: resume and close, a system prompt; Hersir's tools through `use_tool` ({server_name, tool_name, arguments}).
+// - grok: as Grok Build 1.0.112 answers (docs/research/every-coding-cli.md, 4.4; HT-104): resume and close, a system prompt; no
+//   `agentInfo`, its version in `initialize`'s `_meta.agentVersion`; authMethods cached_token and grok.com; Hersir's tools through
+//   `use_tool` ({tool_name: "<server>__<tool>", tool_input}). As a session opens: its `_x.ai/*` notifications (session/setup, a
+//   user MCP server `server-1` with `_x.ai/mcp/server_status` unavailable), an `AuthRequired` line on stderr, and a reply with
+//   the id "skills-reload", which Hersir never sent.
 // - muse: loadSession, a system prompt; the options allow_once, allow_session, abort.
 // - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>.
 //
@@ -72,14 +76,17 @@ const HABITS = {
   "": { load: true, resume: true, close: true, delete: true, systemPrompt: true, additionalDirectories: true, name: (t) => `mcp__hersir__${t}` },
   opencode: { load: true, resume: true, close: true, delete: true, systemPrompt: false, additionalDirectories: true, name: (t) => `hersir_${t}`,
               auth: [{ id: "opencode-login", name: "Login", description: "Run `opencode auth login` in the terminal" }] },
-  grok: { load: false, resume: true, close: true, delete: false, systemPrompt: true, name: () => "use_tool", useTool: true,
-          auth: [{ id: "cached", name: "Cached login", description: "The login grok keeps" }] },
+  grok: { load: false, resume: true, close: true, delete: false, systemPrompt: true, name: () => "use_tool", useTool: true, grok: true,
+          auth: [{ id: "cached_token", name: "Cached token", description: "Cached token from ~/.grok/auth.json" },
+                 { id: "grok.com", name: "grok.com", description: "Sign in with grok.com" }] },
   muse: { load: true, resume: false, close: false, delete: false, systemPrompt: true, name: (t) => `mcp__hersir__${t}`, muse: true },
   antigravity: { load: true, resume: true, close: false, delete: false, systemPrompt: false, name: (t) => `mcp_hersir_${t}` },
 };
 const habits = HABITS[kind] || HABITS[""];
 
-const record = { argv, kind, cwd: process.cwd(), requests: [], prompts: [], answers: [], instructions: null, session: null, mcp: [] };
+// HT-104: the Grok Build switches of its environment (GROK_*), and its HOME
+const grokEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("GROK_") || k === "HOME"));
+const record = { argv, kind, cwd: process.cwd(), requests: [], prompts: [], answers: [], instructions: null, session: null, mcp: [], env: grokEnv };
 const sessionsFile = path.join(dir, "fake-acp-sessions.json");
 const sessions = () => { try { return JSON.parse(fs.readFileSync(sessionsFile, "utf8")); } catch { return {}; } };
 const keep = (id, turn, lost) => {
@@ -199,6 +206,14 @@ const endServers = () => Promise.race([
 
 function opened(id, params, session) {
   state.session = session;
+  if (habits.grok) {
+    const x = (method, p) => out({ jsonrpc: "2.0", method, params: p });
+    x("_x.ai/session/setup", { sessionId: session, phase: "mcp" });
+    x("_x.ai/mcp/servers_updated", { servers: [{ name: "server-1", url: "https://mcp.example.com/server-1" }] });
+    x("_x.ai/mcp/server_status", { name: "server-1", status: "unavailable", error: "AuthRequired" });
+    log("ERROR mcp server server-1: AuthRequired");
+    out({ jsonrpc: "2.0", id: "skills-reload", result: { skills: [] } });
+  }
   record.session = session;
   keep(session);
   reply(id, { sessionId: session, configOptions: options() });
@@ -248,7 +263,7 @@ async function answer(id, params) {
     const [name, args] = m ? ["create_task", { project: m[2], title: m[1] }] : ["get_overview", {}];
     const callId = "call_hersir_1";
     const title = habits.name(name);
-    const input = habits.useTool ? { server_name: server.name, tool_name: name, arguments: args } : args;
+    const input = habits.useTool ? { tool_name: `${server.name}__${name}`, tool_input: args } : args;
     update({ sessionUpdate: "tool_call", toolCallId: callId, title, kind: "other", status: "pending", rawInput: input });
     const opts = permissionOptions(false);
     const response = await askHersir({ sessionId: state.session, toolCall: { toolCallId: callId, title, kind: "other", rawInput: input }, options: opts });
@@ -310,7 +325,8 @@ async function handle(m) {
         agentCapabilities: { loadSession: habits.load, promptCapabilities: { image: false, audio: false, embeddedContext: true },
                              mcpCapabilities: { http: false, sse: false }, sessionCapabilities },
         authMethods: habits.auth || [],
-        agentInfo: { name: kind || "fake-acp", title: "Fake ACP", version: "0.0.1" },
+        ...(habits.grok ? { _meta: { agentVersion: "1.0.112", defaultAuthMethodId: "cached_token" } }
+          : { agentInfo: { name: kind || "fake-acp", title: "Fake ACP", version: "0.0.1" } }),
       });
     }
     case "authenticate":

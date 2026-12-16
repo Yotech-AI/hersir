@@ -287,3 +287,45 @@ describe("A CLI saved as Gemini (HT-99)", () => {
     expect(added.at(-1)).toEqual({ id: "", name: "Aider", kind: "other", command: "aider", env: [], args: "--message {prompt}" });
   });
 });
+
+// HT-104 QA: a Grok Build account has a switch, one line, that loads your Claude Code setup in Hersir's runs; it is off unless
+// saved on, and each change saves the list at once with the switch on that account only.
+describe("Settings → Coding CLIs: Grok Build (HT-104)", () => {
+  const grok: CliStatus = { id: "g1", name: "Grok Build", kind: "grok", command: "grok", env: [], args: "", shell: true, path: null,
+    problem: null, version: "1.0.112", chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: "grok login" };
+  const SWITCH = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+
+  it("shows Grok Build in a group of its own with the switch on its account, off unless saved on", async () => {
+    const { GROK_CLAUDE_SETUP } = await import("../lib/clis");
+    expect(GROK_CLAUDE_SETUP).toBe(SWITCH);
+    expect(SWITCH.length).toBeLessThanOrEqual(80);
+    const html = render({ list: [...list, grok], found: [] });
+    const g = group(html, "Grok Build");
+    expect(g).not.toBe("");
+    const r = row(html, "Grok Build");
+    expect(text(r)).toContain(SWITCH);
+    expect(r).toMatch(/<input type="checkbox"(?![^>]*checked)[^>]*>/);
+    expect(row(render({ list: [...list, { ...grok, claudeSetup: true }], found: [] }), "Grok Build")).toMatch(/<input type="checkbox"[^>]*checked/);
+    // no switch on another kind's account
+    expect(text(row(html, "Claude 2"))).not.toContain(SWITCH);
+  });
+
+  it("switching it saves the list at once, with claudeSetup on the Grok Build account only", async () => {
+    calls.length = 0;
+    answers.saveClis = () => [...list, { ...grok, claudeSetup: true }];
+    const { t } = tree({ list: [...list, grok], found: [] });
+    const boxes = findAll(t, (p) => p.type === "checkbox" && typeof p.onChange === "function") as { onChange: (e: unknown) => void }[];
+    expect(boxes.length).toBe(1);
+    boxes[0].onChange({ target: { checked: true } });
+    await flush();
+    const sent = saved().pop()!;
+    expect(sent.find((c) => c.id === "g1")?.claudeSetup).toBe(true);
+    expect(sent.filter((c) => c.id !== "g1").every((c) => c.claudeSetup === undefined)).toBe(true);
+    // off again: left out
+    calls.length = 0;
+    const on = tree({ list: [...list, { ...grok, claudeSetup: true }], found: [] });
+    (findAll(on.t, (p) => p.type === "checkbox")[0] as { onChange: (e: unknown) => void }).onChange({ target: { checked: false } });
+    await flush();
+    expect(saved().pop()!.find((c) => c.id === "g1")?.claudeSetup).toBe(false);
+  });
+});

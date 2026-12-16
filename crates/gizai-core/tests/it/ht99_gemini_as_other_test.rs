@@ -42,7 +42,7 @@ fn raw(db: &Db) -> Value {
 fn the_text_arguments_are_the_cards_word_for_word() {
     assert_eq!(clis::GEMINI_AS_OTHER, AS_TEXT);
     // HT-101: an Other that speaks ACP is a kind of its own; gemini stays gone
-    assert_eq!(clis::KINDS, ["claude_code", "codex", "other", "acp"]);
+    assert_eq!(clis::KINDS, ["claude_code", "codex", "other", "acp", "grok"], "HT-104: Grok Build is a kind");
 }
 
 #[test]
@@ -53,11 +53,11 @@ fn a_cli_saved_as_gemini_lists_as_other_with_its_id_and_the_arguments_to_run_as_
                [("claude_code", "claude_code"), ("g1", "other"), ("g2", "other")]);
     assert_eq!(all[1], Cli {
         id: "g1".into(), name: "Gemini".into(), kind: "other".into(), command: "/usr/bin/gemini".into(),
-        env: vec!["GEMINI_API_KEY=abc".into(), "HOME_DIR=~/.gem".into()], args: AS_TEXT.into(), shell: false,
+        env: vec!["GEMINI_API_KEY=abc".into(), "HOME_DIR=~/.gem".into()], args: AS_TEXT.into(), shell: false, claude_setup: false,
     });
     assert_eq!(all[2], Cli {
         id: "g2".into(), name: "Gemini work".into(), kind: "other".into(), command: "gemini-work".into(),
-        env: vec![], args: "-p {prompt} --yolo".into(), shell: true,
+        env: vec![], args: "-p {prompt} --yolo".into(), shell: true, claude_setup: false,
     }, "arguments of its own and shell stay");
     assert_eq!(clis::get(&db, "g1").unwrap(), all[1]);
     assert_eq!(clis::get(&db, " g2 ").unwrap().kind, "other");
