@@ -425,6 +425,10 @@ async fn a_card_run_on_every_cli_hears_the_run_line_with_agents_md_and_nothing_n
     for has in [true, false] {
         let tmp = tempfile::tempdir().unwrap();
         let st = gizai_lib::test_state(tmp.path());
+        // HT-120: only the runs this test starts run. A run's end has the queue take the agent's next card, and the next
+        // card made here waits in To do (on Auto): the queue could claim it first, and run_once then found it "already
+        // starting" (macOS CI, aa728393).
+        gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
         let repo = repo(&tmp.path().join("repo"), has.then_some(md.as_str()));
         for (name, kind, command) in [("QA Claude Code", "claude_code", FAKE_CLAUDE), ("QA Codex", "codex", FAKE_CLI),
                                       ("QA Plain", "other", FAKE_CLI)] {

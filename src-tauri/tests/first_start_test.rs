@@ -63,7 +63,8 @@ fn a_new_install_gets_five_agents_on_claude_code_or_on_codex_when_only_codex_is_
     }
     let open = |name: &str| gizai_lib::open_state(tmp.path().join(name), Arc::new(|_| {})).unwrap();
 
-    // 1. Only Codex: it is added under Settings → Coding CLIs and runs everyone but the Chief, who chats on Claude Code.
+    // 1. Only Codex: it is added under Settings → Coding CLIs and runs everyone, the Chief too (HT-102: Codex runs the chat
+    // on its app server).
     let codex_only = bin_with(&tmp.path().join("codex-only"), &["codex"]);
     set_path(&codex_only);
     let st = open("codex-data");
@@ -73,7 +74,7 @@ fn a_new_install_gets_five_agents_on_claude_code_or_on_codex_when_only_codex_is_
     assert_eq!((cx.name.as_str(), cx.kind.as_str()), ("Codex", "codex"));
     assert_eq!(cx.command, codex_only.join("codex").display().to_string(), "the program the login shell found");
     assert!(!cx.id.is_empty());
-    assert_eq!(agents(&st), on(&cx.id, clis::CLAUDE_CODE));
+    assert_eq!(agents(&st), on(&cx.id, &cx.id));
     assert_eq!(team::chat_agent(&st.db).unwrap().unwrap().name, "Chief");
     assert_eq!(gizai_core::settings::get::<String>(&st.db, "claude_bin").unwrap(), None, "looking for Claude Code saves nothing");
     let t = team::get(&st.db, &team::list(&st.db).unwrap()[0].id).unwrap();
@@ -85,13 +86,13 @@ fn a_new_install_gets_five_agents_on_claude_code_or_on_codex_when_only_codex_is_
         assert_eq!(tools, "[]", "{}", m.name);
         assert_eq!((m.model.as_deref(), m.effort.as_deref(), m.max_runs), (None, None, 1), "{}", m.name);
     }
-    // Started again, now with Claude Code installed too: nothing changes.
+    // Started again, now with Claude Code installed too: nothing changes (the Chief stays on Codex too).
     drop(st);
     set_path(&bin_with(&tmp.path().join("both"), &["claude", "codex"]));
     data_lock::released_blocking(&tmp.path().join("codex-data"));
     let st = open("codex-data");
     assert_eq!(clis::list(&st.db).unwrap().len(), 2);
-    assert_eq!(agents(&st), on(&cx.id, clis::CLAUDE_CODE));
+    assert_eq!(agents(&st), on(&cx.id, &cx.id));
     drop(st);
 
     // 2. Claude Code and Codex: all five on Claude Code, and no CLI added.

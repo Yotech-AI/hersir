@@ -185,8 +185,8 @@ fn seed_in(w: &Writer, you_name: &str) -> Result<SeedIds> {
 }
 
 /// The five agents of a new install (see `ensure_seed_with_agents`), reporting to you. HT-22: on Default, with the lines of
-/// Settings → Defaults set to what they run on: the agents' line on Codex when it was found, the Chief's and the
-/// Coordinators' on Claude Code.
+/// Settings → Defaults set to what they run on: all three lines (the Chief's, the Coordinators' and the agents') on Codex
+/// when it was found (HT-102), else on Claude Code.
 fn add_default_agents(w: &Writer, ids: &SeedIds, codex: Option<Cli>) -> Result<()> {
     let codex = match codex {
         Some(cli) => crate::clis::save_in(w, vec![cli])?.into_iter().next(),
