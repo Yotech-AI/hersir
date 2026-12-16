@@ -72,9 +72,9 @@ fn checks_login(cli: &Cli) -> bool {
 
 /// HT-103: whether you are signed in to `cli`: "yes", "no" or "unknown", by its kind's command (`kinds::signed_in`), started
 /// as a run on it starts (`launch`), in your home folder. "unknown" for a kind without such a command, a CLI that isn't found,
-/// and a command that didn't answer. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts, unless `fresh`. Blocks
-/// for as long as the command takes (at most `kinds::LOGIN_LIMIT`): call it off the async threads.
-pub fn login(st: &AppState, cli: &Cli, fresh: bool) -> &'static str {
+/// and a command that didn't answer. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts. Blocks for as long as
+/// the command takes (at most `kinds::LOGIN_LIMIT`): call it off the async threads.
+fn login(st: &AppState, cli: &Cli) -> &'static str {
     let word = |got: Option<bool>| match got {
         Some(true) => "yes",
         Some(false) => "no",
@@ -84,7 +84,7 @@ pub fn login(st: &AppState, cli: &Cli, fresh: bool) -> &'static str {
         return "unknown";
     }
     let key = format!("{}\n{}\n{}\n{}\n{}", cli.id, cli.kind.trim(), cli.command.trim(), cli.shell, cli.env.join("\n"));
-    if !fresh && let Some((at, got)) = LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
+    if let Some((at, got)) = LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
         && at.elapsed() < if *got == Some(true) { LOGIN_YES } else { LOGIN_OTHER } {
         return word(*got);
     }
@@ -126,7 +126,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
             Ok(v) => (Some(v).filter(|v| !v.is_empty()), git_bash_problem(&cli, path)),
             Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
         };
-        let login = login(st, &cli, false);
+        let login = login(st, &cli);
         return with_kind(cli, None, problem, version, chief, agents, login);
     }
     let found = if cli.id == core_clis::CLAUDE_CODE {
@@ -139,7 +139,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
         None if cli.command.trim().is_empty() => Some(format!("{} not found: set its program", cli.name)),
         None => Some(format!("{} not found", cli.command.trim())),
     };
-    let login = if found.is_some() { login(st, &cli, false) } else { "unknown" };
+    let login = if found.is_some() { login(st, &cli) } else { "unknown" };
     with_kind(cli, found.map(|p| shown(&p, &home())), problem, None, chief, agents, login)
 }
 
@@ -258,7 +258,7 @@ fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, Stri
             s.spawn(move || { let _ = try_typed(c, path, false); });
         }
         for c in all.iter().filter(|c| checks_login(c)) {
-            s.spawn(move || { let _ = login(st, c, false); });
+            s.spawn(move || { let _ = login(st, c); });
         }
     });
     let on = RunsOn::read(st);
