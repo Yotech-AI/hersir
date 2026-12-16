@@ -3,8 +3,8 @@
 // line. Each change saves at once (`setRunsOnDefaults`, `setProjectRunsOn`); the next run on it starts on the new line.
 import { useEffect, useState } from "react";
 import { listClis, listProjects, runsOnDefaults, setProjectRunsOn, setRunsOnDefaults } from "../api";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
-import { effortChoices, findModel } from "../lib/models";
+import { CLAUDE_CODE, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
+import { effortsFor, findModel, listsModels } from "../lib/models";
 import { useModels } from "../lib/modelList";
 import { BUILTIN, DEFAULT_ROWS, DEFAULTS_TEXT, DEFAULTS_TITLE, defaultChoice, lineText, onCli, PER_PROJECT, PER_PROJECT_NOTE, sameLine } from "../lib/runsOn";
 import { effortLabel } from "../lib/statusBar";
@@ -12,21 +12,25 @@ import { useData } from "../lib/useData";
 import type { CliStatus, Project, RunsOn, RunsOnDefaults } from "../types";
 import { Field, FormSection } from "./Form";
 
-/** Runs on, Model and Effort for one line. `chat`: only Claude Code accounts (the Chief's and the Coordinators' chat needs
- *  one). `only`: just the Model and Effort (the account is picked elsewhere). */
+/** Runs on, Model and Effort for one line. `chat`: only the CLIs that can run the chat (the Chief's and the Coordinators'
+ *  lines; HT-102: Codex too). `only`: just the Model and Effort (the account is picked elsewhere). The model is picked from
+ *  the CLI's own list on Claude Code and Codex (typed on Codex when its list couldn't be asked), typed on another kind; the
+ *  efforts are the picked model's own (`effortsFor`). */
 export function RunsOnFields({ value, onChange, clis, chat, label, only, disabled }: {
   value: RunsOn; onChange: (r: RunsOn) => void; clis: CliStatus[] | null; chat?: boolean; label: string; only?: "modelEffort"; disabled?: boolean;
 }) {
   const cliId = value.cli || CLAUDE_CODE;
   const kind = kindOf(cliId, clis);
   const claude = kind === "claude_code";
-  const models = useModels(cliId, claude);
+  const models = useModels(cliId, listsModels(kind));
+  // Claude Code's list, or Codex's once it is in; a Codex whose list couldn't be asked gets a text box
+  const picks = claude || (listsModels(kind) && (!models || models.length > 0));
   const [typed, setTyped] = useState(value.model ?? "");
   useEffect(() => setTyped(value.model ?? ""), [value.model]);
-  const offered = (clis ?? []).filter((c) => !chat || c.kind === "claude_code");
+  const offered = (clis ?? []).filter((c) => !chat || c.kind === "claude_code" || c.can.chat);
   const found = findModel(value.model, models);
   const unknown = !!models && !!value.model && !found;
-  const levels = claude ? effortChoices(value.model, models) : EFFORTS_BY_KIND[kind];
+  const levels = effortsFor(kind, value.model, models);
   const set = (r: Partial<RunsOn>) => onChange({ ...value, ...r });
   return (
     <div className="runs-on-fields">
@@ -37,14 +41,14 @@ export function RunsOnFields({ value, onChange, clis, chat, label, only, disable
           {clis && !offered.some((c) => c.id === cliId) && <option value={cliId}>{cliId} (missing)</option>}
         </select>
       )}
-      {claude ? (
+      {picks ? (
         <select className="select" aria-label={`${label}: model`} disabled={disabled || !models} value={unknown ? value.model ?? "" : found && found.value !== "default" ? found.value : ""}
           onChange={(e) => {
             const model = e.target.value || null;
-            const fits = !value.effort || effortChoices(model, models).includes(value.effort);
+            const fits = !value.effort || effortsFor(kind, model, models).includes(value.effort);
             set({ model, effort: fits ? value.effort ?? null : null });
           }}>
-          <option value="">{models ? "Claude Code's default" : "Asking for its models…"}</option>
+          <option value="">{models ? `${KIND_LABEL[kind]}'s default` : "Asking for its models…"}</option>
           {models?.filter((m) => m.value !== "default").map((m) => <option key={m.value} value={m.value}>{m.displayName}</option>)}
           {unknown && <option value={value.model ?? ""}>{value.model} (not offered)</option>}
         </select>

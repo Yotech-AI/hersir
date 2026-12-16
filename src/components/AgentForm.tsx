@@ -6,7 +6,7 @@ import { draftFrom, inputFrom, isLeadDraft, ROLES, roleLabel, type AgentDraft, t
 import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
-import { effortChoices, findModel, modelHint } from "../lib/models";
+import { effortChoices, effortsFor, findModel, listsModels, modelHint } from "../lib/models";
 import { defaultChoice, defaultLineName, defaultLineOf } from "../lib/runsOn";
 import { effortLabel, modelLabel } from "../lib/statusBar";
 import type { CliStatus, ModelOption, RunsOnDefaults } from "../types";
@@ -20,7 +20,7 @@ import { useWorkspace } from "../lib/hosts";
 
 /** HT-22: the choice "Default" in Runs on, Model and Effort. */
 const DEFAULT = "__default";
-const EFFORT_LABEL: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const EFFORT_LABEL: Record<string, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
 const MODEL_EXAMPLE: Record<string, string> = { codex: "gpt-5-codex", other: "provider/model" };
 
 /** The model picker: Claude Code's own list, an "Other model id…" escape, and a refresh. */
@@ -76,7 +76,8 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
   // On Default it runs on its default line's account: that account's kind and models
   const cliId = (d?.runsOnDefault ? line.cli : d?.cli) || CLAUDE_CODE;
   const kind = kindOf(cliId, clis);
-  // Claude Code's model list, asked from the CLI the agent runs on (another account can offer other models).
+  // Claude Code's model list, asked from the CLI the agent runs on (another account can offer other models). HT-102: Codex's
+  // too, from its app server, for its models' own efforts.
   const asked = useRef("");
   const loadModels = (refresh = false) => {
     setModelsErr(null);
@@ -86,7 +87,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
     claudeModels(refresh, cliId === CLAUDE_CODE ? null : cliId).then((m) => mine(() => setModels(m))).catch((e) => mine(() => setModelsErr(String(e))));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (kind === "claude_code") loadModels(); }, [cliId, kind]);
+  useEffect(() => { if (listsModels(kind)) loadModels(); }, [cliId, kind]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const edited = useRef(!isNew); // once the instructions are edited, a role change no longer replaces them
@@ -169,7 +170,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
           </>}
           <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : d.runsOnDefault ? follows : "Settings → Coding CLIs adds Codex, other CLIs and more accounts"}
             warn={clis && !cli ? "This CLI is no longer in Settings: pick another" : cli?.problem
-              ?? (d.chat && clis && kind !== "claude_code" ? "The Chief's chat runs on Claude Code: pick a Claude Code account" : null)}>
+              ?? (d.chat && cli && kind !== "claude_code" && !cli.can.chat ? `${cli.name} can't run the Chief's chat: pick another CLI` : null)}>
             <select id="a-cli" className="select" value={d.runsOnDefault ? DEFAULT : d.cli} disabled={!clis} onChange={(e) => pickCli(e.target.value)}>
               {!clis && <option value={d.runsOnDefault ? DEFAULT : d.cli}>Loading…</option>}
               {clis && <option value={DEFAULT}>{defaultChoice(line, clis)}</option>}
@@ -181,13 +182,13 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
             <Field label="Model" htmlFor="a-model" hint={follows}>
               <select id="a-model" className="select" value={DEFAULT} onChange={(e) => { if (e.target.value !== DEFAULT) ownFrom({ model: e.target.value === "default" ? "" : e.target.value }); }}>
                 <option value={DEFAULT}>Default · {modelLabel(line.model) || `${cliName}'s default`}</option>
-                {kind === "claude_code" && models?.filter((m) => m.value !== "default").map((m) => <option key={m.value} value={m.value}>{m.displayName}</option>)}
+                {listsModels(kind) && models?.filter((m) => m.value !== "default").map((m) => <option key={m.value} value={m.value}>{m.displayName}</option>)}
               </select></Field>
             {(kind === "claude_code" || kind === "codex") && (
               <Field label="Effort" htmlFor="a-effort" hint={follows}>
                 <select id="a-effort" className="select" value={DEFAULT} onChange={(e) => { if (e.target.value !== DEFAULT) ownFrom({ effort: e.target.value }); }}>
                   <option value={DEFAULT}>Default · {effortLabel(line.effort) || `${cliName} decides`}</option>
-                  {(kind === "codex" ? EFFORTS_BY_KIND.codex : effortChoices(line.model, models)).map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
+                  {effortsFor(kind, line.model, models).map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
                 </select></Field>
             )}
           </>) : kind === "claude_code" ? (
@@ -195,15 +196,27 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
               onChange={(v) => { set("model", v); if (d.effort && models && !effortChoices(v, models).includes(d.effort)) set("effort", ""); }} />
           ) : (
             <Field label="Model" htmlFor="a-model" hint={kind === "other" ? `Empty: ${cliName}'s default. Used where its arguments say {model}.` : `Empty: ${cliName}'s default model`}>
-              <input id="a-model" className="input" value={d.model} onChange={(e) => set("model", e.target.value)} placeholder={MODEL_EXAMPLE[kind]} /></Field>
+              {/* HT-102: Codex's own models to pick from, as its app server lists them; any other name can be typed */}
+              <input id="a-model" className="input" value={d.model} onChange={(e) => set("model", e.target.value)} placeholder={MODEL_EXAMPLE[kind]}
+                list={kind === "codex" && models?.length ? "a-model-list" : undefined} />
+              {kind === "codex" && !!models?.length && (
+                <datalist id="a-model-list">{models.map((m) => <option key={m.value} value={m.value}>{m.displayName}</option>)}</datalist>
+              )}</Field>
           )}
-          {!d.runsOnDefault && kind === "codex" && (
-            <Field label="Effort" htmlFor="a-effort" hint="How hard it reasons: higher is slower and uses more of your plan">
-              <select id="a-effort" className="select" value={d.effort} onChange={(e) => set("effort", e.target.value)}>
-                <option value="">Codex decides</option>
-                {EFFORTS_BY_KIND.codex.map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
-              </select></Field>
-          )}
+          {!d.runsOnDefault && kind === "codex" && (() => {
+            // HT-102: the model's own levels, as Codex lists them; minimal, saved before, runs as low
+            const levels = effortsFor(kind, d.model, models);
+            const bad = !!d.effort && !levels.includes(d.effort);
+            return (
+              <Field label="Effort" htmlFor="a-effort" hint="How hard it reasons: higher is slower and uses more of your plan"
+                warn={!bad ? null : d.effort === "minimal" ? "Codex no longer takes minimal: it runs on low. Pick another level" : `This model doesn't take ${d.effort}; pick another level`}>
+                <select id="a-effort" className="select" value={d.effort} onChange={(e) => set("effort", e.target.value)}>
+                  <option value="">Codex decides</option>
+                  {levels.map((l) => <option key={l} value={l}>{EFFORT_LABEL[l] ?? l}</option>)}
+                  {bad && <option value={d.effort}>{EFFORT_LABEL[d.effort] ?? d.effort} (not offered)</option>}
+                </select></Field>
+            );
+          })()}
           {!d.runsOnDefault && kind === "claude_code" && (() => {
             const levels = effortChoices(d.model, models);
             const bad = !!d.effort && !levels.includes(d.effort);

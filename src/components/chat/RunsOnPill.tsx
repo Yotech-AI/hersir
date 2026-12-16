@@ -136,8 +136,9 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
   const found = matchModels(models ?? [], query);
   const fold = !query.trim() && (folded ?? startsFolded(models ?? [], current));
   const shown = fold ? found.slice(0, FIRST_MODELS) : found;
-  // the chat's CLIs are all Claude Code accounts, which take the same models: the line's model on any of them
-  const model = value?.model ?? null;
+  // the line's model on any CLI of its own kind (Claude Code accounts take the same models); HT-102: on another kind (Codex's
+  // rail for a line on Claude Code) that CLI's own default
+  const model = kindOf(value?.cli || CLAUDE_CODE, clis) === kind ? value?.model ?? null : null;
   const efforts = effortsFor(kind, model, models);
   const save = (r: RunsOn, then?: () => void) => {
     setError(null);
@@ -194,9 +195,9 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
             onChange={(e) => setQuery(e.target.value)} />
         </label>
         <div className="rop-list" role="group" aria-label="Models" data-nav="models">
-          {kind !== "claude_code" && <div className="rop-note">{cliOf(rail, clis)?.name ?? rail} has no model list.</div>}
-          {kind === "claude_code" && !models && <div className="rop-note">Asking for its models…</div>}
-          {models && kind === "claude_code" && models.length === 0 && <div className="rop-note">Its models couldn't be listed.</div>}
+          {!listsModels(kind) && <div className="rop-note">{cliOf(rail, clis)?.name ?? rail} has no model list.</div>}
+          {listsModels(kind) && !models && <div className="rop-note">Asking for its models…</div>}
+          {models && listsModels(kind) && models.length === 0 && <div className="rop-note">Its models couldn't be listed.</div>}
           {models && models.length > 0 && found.length === 0 && <div className="rop-note">No model matches.</div>}
           {shown.map((m) => {
             const on = here && isModel(m, current, models ?? []);
@@ -224,7 +225,7 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
             const on = here && (value?.effort ?? null) === l;
             return (
               <button key={l ?? ""} type="button" data-nav-item className="rop-opt" aria-pressed={on}
-                onClick={() => save(pickEffort(value, rail, l), onClose)}>
+                onClick={() => save({ ...pickEffort(value, rail, l), model }, onClose)}>
                 <span className="rop-name">{l ? effortLabel(l) : defaultEffort(kind)}</span>
                 {on && <Check className="icon sm check" aria-hidden />}
               </button>

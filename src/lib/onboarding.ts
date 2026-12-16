@@ -51,6 +51,14 @@ export function cliRows(listed: CliStatus[], found: Cli[]): CliRow[] {
 /** Whether Claude Code is installed: list_clis found its program. */
 export const claudeCodeFound = (listed: CliStatus[]) => !!listed.find((c) => c.id === CLAUDE_CODE)?.path;
 
+/** HT-102: whether the Chief can answer once the onboarding is done: the CLI it runs on (`chief`) is found and can run the
+ *  chat. With only Codex installed, the first start put the Chief on Codex. Without a CLI marked as the Chief's: Claude Code. */
+export function chiefCliFound(listed: CliStatus[]): boolean {
+  const chief = listed.find((c) => c.chief);
+  if (!chief || chief.id === CLAUDE_CODE) return claudeCodeFound(listed);
+  return !!chief.path && !chief.problem;
+}
+
 /** What the first step saves in Settings → Coding CLIs (save_clis takes the whole list, without the built-in Claude
  *  Code): what is listed, plus the ones found. Null when none is new. */
 export function clisToSave(listed: CliStatus[], found: Cli[]): Cli[] | null {
