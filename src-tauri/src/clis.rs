@@ -244,9 +244,10 @@ pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
     list_in(st, &crate::runs::fresh_command_path())
 }
 
-/// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments.
-const KNOWN: [(&str, &str, &str, &str); 4] = [
+/// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments. HT-104: Grok Build.
+const KNOWN: [(&str, &str, &str, &str); 5] = [
     ("codex", "codex", "Codex", ""),
+    ("grok", "grok", "Grok Build", ""),
     ("opencode", "other", "OpenCode", "run -m {model} {prompt}"),
     ("cursor-agent", "other", "Cursor Agent", "-p --force --output-format text --model {model} {prompt}"),
     ("crush", "other", "Crush", "run --quiet"),
@@ -276,7 +277,7 @@ fn find_in(have: &[Cli], path: &std::ffi::OsStr) -> Vec<Cli> {
         .filter_map(|(program, kind, name, args)| {
             let found = resolve_program(program, path)?;
             Some(Cli { id: String::new(), name: name.to_string(), kind: kind.to_string(), command: found.display().to_string(),
-                       env: vec![], args: args.to_string(), shell: false })
+                       env: vec![], args: args.to_string(), shell: false, claude_setup: false })
         })
         .collect()
 }
@@ -311,7 +312,8 @@ pub fn launch(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<
     if cli.shell && bin_override.is_none() {
         let path = crate::runs::command_path();
         let typed = typed(cli, &path).ok_or("not an account that is the command you type")?;
-        return Ok(Launch { spec: CliSpec { kind, bin: typed.shell.clone(), env: typed_env(cli, &path), args: cli.args.clone() }, typed: Some(typed) });
+        let env = kind_env(kind, cli, typed_env(cli, &path));
+        return Ok(Launch { spec: CliSpec { kind, bin: typed.shell.clone(), env, args: cli.args.clone() }, typed: Some(typed) });
     }
     let mut env = core_clis::env_pairs(cli, &home());
     let bin = if cli.id == core_clis::CLAUDE_CODE {
@@ -327,7 +329,17 @@ pub fn launch(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<
         }
         bin.ok_or_else(|| format!("{} not found ({}): set its program in Settings → Coding CLIs", cli.name, cli.command))?
     };
-    Ok(Launch { spec: CliSpec { kind, bin, env, args: cli.args.clone() }, typed: None })
+    Ok(Launch { spec: CliSpec { kind, bin, env: kind_env(kind, cli, env), args: cli.args.clone() }, typed: None })
+}
+
+/// HT-104: a run's environment `env` (the entry's lines and PATH) with what Hersir sets for its kind: on Grok Build its memory
+/// off and, unless the entry's switch is on, your Claude Code setup off, each for that run only and where your lines don't set
+/// it (`gizai_agents::kinds::grok::run_env`).
+fn kind_env(kind: Kind, cli: &Cli, env: Vec<(String, String)>) -> Vec<(String, String)> {
+    match kind {
+        Kind::Grok => kinds::grok::run_env(&env, cli.claude_setup),
+        _ => env,
+    }
 }
 
 /// The CLI an agent runs on (its `adapter`; none = Claude Code).

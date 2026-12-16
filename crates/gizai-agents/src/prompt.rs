@@ -385,7 +385,7 @@ fn may_sleep(r: &RunRules) -> bool {
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Other | Kind::Acp => false,
+        Kind::Other | Kind::Acp | Kind::Grok => false,
     }
 }
 
@@ -446,6 +446,14 @@ pub fn rules_section(r: &RunRules) -> String {
         Kind::Acp => {
             lines.push(CLAUDE_ASKS.into());
             lines.push(temp_line(temp, None, false));
+        }
+        // HT-104: Grok Build asks through ACP's wire as well, by its own rules: its settings in ~/.grok and the project's
+        // .grok, and the permission rules of Claude Code's settings files, which it always reads. Your Claude Code skills,
+        // rules, MCP servers and hooks are off in its runs unless its entry's switch is on (`kinds::grok::run_env`).
+        Kind::Grok => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(GROK_SETUP.into());
         }
     }
     lines.extend(waiting_lines(r));
@@ -533,6 +541,10 @@ pub fn with_batch(prompt: &str, batch: Option<&BatchRun>) -> String {
 
 /// HT-19: what a Claude Code run may do, in "How this run works": its CLI's own settings decide, and a question goes to the
 /// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
+/// HT-104: what a run on Grok Build has of your setup (`kinds::grok`).
+pub const GROK_SETUP: &str = "This run is on Grok Build: its memory across sessions is off, and Claude Code's skills, MCP servers and \
+hooks are loaded only when its entry in Settings → Coding CLIs says so.";
+
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
 
