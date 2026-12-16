@@ -80,7 +80,8 @@ pub const ANY: Habits = Habits { login_hint: None, auth_method: None, tool_name 
 
 /// Hersir's tool in a name the CLIs on ACP give a tool of the MCP server `hersir`, as `mcp__hersir__<tool>`: as Claude Code
 /// names it (`mcp__hersir__<tool>`, through an adapter), Antigravity's `mcp_hersir_<tool>`, OpenCode's `hersir_<tool>`, and
-/// `hersir.<tool>` or `hersir/<tool>`; Grok Build's `use_tool` with the server and the tool in its input. Any other name as it is.
+/// `hersir.<tool>` or `hersir/<tool>`; a `use_tool` with the server and the tool in its input. Any other name as it is. HT-104:
+/// Grok Build's own names (`hersir__<tool>`, also in `use_tool`'s `tool_name`) are its kind's (`kinds::grok::tool_name`).
 pub fn tool_name(name: &str, input: &Value) -> String {
     if crate::mcp_run::hersir_tool(name).is_some() {
         return name.to_string();
@@ -476,9 +477,12 @@ impl AcpWire {
         let call_id = call.get("toolCallId").and_then(Value::as_str).unwrap_or_default().to_string();
         let known = self.calls.get(&call_id).cloned();
         let input = call.get("rawInput").filter(|i| !i.is_null()).cloned().or_else(|| known.as_ref().map(|c| c.input.clone())).unwrap_or(Value::Null);
-        let name = match raw_name(&call) {
-            Some(n) => (self.habits.tool_name)(&n, &input),
-            None => known.map(|c| c.name).unwrap_or_default(),
+        // HT-104: a question that gives its tool only a title (a label like "Read") names it as its call did as it started
+        let named = NAMES.iter().any(|p| call.pointer(p).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()));
+        let name = match (raw_name(&call), known) {
+            (_, Some(k)) if !named && !k.name.is_empty() => (self.habits.tool_name)(&k.name, &input),
+            (Some(n), _) => (self.habits.tool_name)(&n, &input),
+            (None, k) => k.map(|c| c.name).unwrap_or_default(),
         };
         let options: Vec<(String, String)> = params.get("options").and_then(Value::as_array).into_iter().flatten()
             .filter_map(|o| Some((o.get("optionId")?.as_str()?.to_string(), o.get("kind").and_then(Value::as_str).unwrap_or_default().to_string())))
@@ -607,9 +611,13 @@ fn id_key(id: &Value) -> String {
     }
 }
 
-/// The name a tool call gives its tool: its `name` (or `_meta`'s), else its title.
+/// Where a tool call gives its tool's name, not a title (`raw_name`).
+const NAMES: [&str; 5] = ["/name", "/_meta/toolName", "/_meta/tool_name", "/_meta/name", "/toolName"];
+
+/// The name a tool call gives its tool: its `name` (or `_meta`'s, or HT-104 Grok Build's `toolName`, an xAI addition beside
+/// a title like "Read" for `read_file`), else its title.
 fn raw_name(call: &Value) -> Option<String> {
-    ["/name", "/_meta/toolName", "/_meta/tool_name", "/_meta/name", "/title"].iter()
+    NAMES.iter().chain(&["/title"])
         .find_map(|p| call.pointer(p).and_then(Value::as_str).filter(|s| !s.trim().is_empty())).map(str::to_string)
 }
 
