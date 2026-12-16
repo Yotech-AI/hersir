@@ -81,8 +81,8 @@ pub struct Row {
     /// What to type in a terminal to sign in, like `codex login`; None for a kind without one.
     pub login_hint: Option<&'static str>,
     /// The arguments of the command that says whether you are signed in (exit 0: yes; HT-103: OpenCode's answer is read,
-    /// `opencode::signed_in`; HT-105: Muse Code's ACP mode, asked to open a session, `muse::sign_in`), like `login status`; None: Hersir has no such check for it yet, and whether you are signed in
-    /// is unknown (`CliStatus::login`, `signed_in`).
+    /// `opencode::signed_in`; HT-105: Muse Code's ACP mode, asked to open a session, `muse::sign_in`), like `login status`;
+    /// None: Hersir has no such check for it yet, and whether you are signed in is unknown (`CliStatus::login`, `signed_in`).
     pub login_check: Option<&'static [&'static str]>,
     /// Where its models come from.
     pub models: Models,
