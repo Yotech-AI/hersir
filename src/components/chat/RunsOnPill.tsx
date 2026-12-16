@@ -133,10 +133,11 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
   // HT-106: no list of models (its kind lists none, or it couldn't be asked): the model is typed
   const typing = !why && (!listsModels(kind) || (!!models && models.length === 0));
   const savedOn = (id: string) => (value && (value.cli || CLAUDE_CODE) === id ? value.model ?? "" : "");
-  const [typed, setTyped] = useState(() => savedOn(rail));
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // HT-106: the model's text box (after the others, so their order stays)
+  const [typed, setTyped] = useState(() => savedOn(rail));
   const search = useRef<HTMLInputElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   // the search (or the model's text box); a greyed CLI has neither, so its button in the rail
