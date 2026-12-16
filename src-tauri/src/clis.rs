@@ -24,7 +24,9 @@ pub struct CliStatus {
     pub cli: Cli,
     /// As Settings shows it: `~/…` (on Windows `~\…`) in your home folder.
     pub path: Option<String>,
-    /// Why it can't run: not found, or (HT-102) a Codex too old for the chat (`gizai_agents::kinds::codex::old_line`).
+    /// Why it can't run: not found, or (HT-102) a Codex too old for the chat (`gizai_agents::kinds::codex::old_line`), or
+    /// (HT-107) what its sign-in check said when it couldn't tell whether you are signed in (`gizai_agents::kinds::SignIn::said`:
+    /// Antigravity's `agy login --status` on Linux without a keyring).
     pub problem: Option<String>,
     /// HT-15: what the CLI printed for `--version` when an account that is the command you type was tried (`try_typed`);
     /// None for one that didn't start (then `problem` says what the shell said). HT-104: for a program, the version its answer
@@ -65,7 +67,7 @@ const LOGIN_YES: Duration = Duration::from_secs(10 * 60);
 const LOGIN_OTHER: Duration = Duration::from_secs(30);
 
 /// HT-103: the answers of the last while, by the CLI's id, kind, command, shell and lines.
-static LOGINS: Mutex<Option<HashMap<String, (Instant, Option<bool>)>>> = Mutex::new(None);
+static LOGINS: Mutex<Option<HashMap<String, (Instant, kinds::SignIn)>>> = Mutex::new(None);
 
 /// HT-103: whether `cli`'s kind has a command that says whether you are signed in (`kinds::Row::login_check`: OpenCode's
 /// `opencode auth list --format json --standalone`).
@@ -73,31 +75,33 @@ fn checks_login(cli: &Cli) -> bool {
     Kind::parse(cli.kind.trim()).is_some_and(|k| kinds::row(k).login_check.is_some())
 }
 
-/// HT-103: whether you are signed in to `cli`: "yes", "no" or "unknown", by its kind's command (`kinds::signed_in`), started
+/// HT-103: whether you are signed in to `cli`: "yes", "no" or "unknown", by its kind's command (`kinds::sign_in`), started
 /// as a run on it starts (`launch`), in your home folder. "unknown" for a kind without such a command, a CLI that isn't found,
-/// and a command that didn't answer. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts. Blocks for as long as
-/// the command takes (at most `kinds::LOGIN_LIMIT`): call it off the async threads.
-fn login(st: &AppState, cli: &Cli) -> &'static str {
-    let word = |got: Option<bool>| match got {
+/// and a command that didn't answer. HT-107: with what the command said when it couldn't tell (`kinds::SignIn::said`), for the
+/// CLI's row. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts. Blocks for as long as the command takes (at
+/// most `kinds::LOGIN_LIMIT`): call it off the async threads.
+fn login(st: &AppState, cli: &Cli) -> (&'static str, Option<String>) {
+    let word = |got: &kinds::SignIn| (match got.signed_in {
         Some(true) => "yes",
         Some(false) => "no",
         None => "unknown",
-    };
+    }, got.said.clone());
     if !checks_login(cli) {
-        return "unknown";
+        return ("unknown", None);
     }
     let key = format!("{}\n{}\n{}\n{}\n{}", cli.id, cli.kind.trim(), cli.command.trim(), cli.shell, cli.env.join("\n"));
     if let Some((at, got)) = LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
-        && at.elapsed() < if *got == Some(true) { LOGIN_YES } else { LOGIN_OTHER } {
-        return word(*got);
+        && at.elapsed() < if got.signed_in == Some(true) { LOGIN_YES } else { LOGIN_OTHER } {
+        return word(got);
     }
-    let got = launch(st, cli, None).ok().and_then(|l| {
+    let got = launch(st, cli, None).ok().map(|l| {
         let home = PathBuf::from(home());
         let cwd = if home.is_dir() { home } else { std::env::temp_dir() };
-        kinds::signed_in(&l.spec, l.typed.as_ref(), &cwd)
-    });
+        kinds::sign_in(&l.spec, l.typed.as_ref(), &cwd)
+    }).unwrap_or_default();
+    let answer = word(&got);
     LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(key, (Instant::now(), got));
-    word(got)
+    answer
 }
 
 fn home() -> String {
@@ -129,8 +133,9 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
             Ok(v) => (Some(v).filter(|v| !v.is_empty()), git_bash_problem(&cli, path)),
             Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
         };
-        let login = login(st, &cli);
-        return with_kind(cli, None, problem, version, chief, agents, login);
+        // HT-107: a sign-in check that couldn't tell says what the CLI said
+        let (login, said) = login(st, &cli);
+        return with_kind(cli, None, problem.or(said), version, chief, agents, login);
     }
     let found = if cli.id == core_clis::CLAUDE_CODE {
         crate::runs::claude_bin(st, None).ok()
@@ -146,7 +151,9 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
     // HT-102: a Codex too old for the chat says so in its row, and is greyed out in the chat's pills (`chat::clis`)
     let problem = problem.or_else(|| read.as_ref().filter(|r| r.too_old).map(|r| kinds::codex::old_line(r.version.as_deref())));
     let version = read.and_then(|r| r.version);
-    let login = if found.is_some() { login(st, &cli) } else { "unknown" };
+    let (login, said) = if found.is_some() { login(st, &cli) } else { ("unknown", None) };
+    // HT-107: a sign-in check that couldn't tell (Antigravity's without a keyring) says what the CLI said
+    let problem = problem.or(said);
     with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents, login)
 }
 
@@ -360,9 +367,11 @@ pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
 }
 
 /// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments. HT-103: OpenCode is a kind of its
-/// own (`opencode acp`); an OpenCode saved as Other before stays one, and runs as it did. HT-104: Grok Build.
-const KNOWN: [(&str, &str, &str, &str); 5] = [
+/// own (`opencode acp`); an OpenCode saved as Other before stays one, and runs as it did. HT-104: Grok Build. HT-107:
+/// Antigravity (`agy`), Google's CLI, where Gemini CLI was before HT-99.
+const KNOWN: [(&str, &str, &str, &str); 6] = [
     ("codex", "codex", "Codex", ""),
+    ("agy", "antigravity", "Antigravity", ""),
     ("grok", "grok", "Grok Build", ""),
     ("opencode", "opencode", "OpenCode", ""),
     ("cursor-agent", "other", "Cursor Agent", "-p --force --output-format text --model {model} {prompt}"),

@@ -5,8 +5,9 @@ import { CLAUDE_CODE, cliSummary, GROK_CLAUDE_SETUP, KIND_LABEL, NOT_SIGNED_IN, 
 import { cliLetter } from "../lib/statusBar";
 import type { Cli, CliKind, CliStatus } from "../types";
 
-/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. HT-103: OpenCode. HT-104: Grok Build. */
-const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "opencode", "grok"];
+/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. HT-103: OpenCode. HT-104: Grok Build.
+ *  HT-107: Antigravity. */
+const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "opencode", "grok", "antigravity"];
 /** HT-103: a group's own line under its name: what the CLI allows. */
 const KIND_LINE: Partial<Record<CliKind, string>> = { opencode: OPENCODE_ALLOWS };
 /** What an account of each kind is called on screen: "Add another Claude account". */
