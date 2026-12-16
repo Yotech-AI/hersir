@@ -21,7 +21,8 @@
 //! Checked on Codex 0.175.0 in a scratch home, without a login and without a turn: the app server's own schema (`codex
 //! app-server generate-json-schema`, the shapes the wire reads are in tests/fixtures/codex-app-server-0.175.0/), its answers to
 //! `initialize`, `model/list`, `account/read` and `account/rateLimits/read`, and a `thread/start` with Hersir's MCP server in
-//! its `config` (with `default_tools_approval_mode`), which it took. No prompt was sent to the real CLI.
+//! its `config` (with `default_tools_approval_mode`), which it took (all in that folder's probe.jsonl, paths cut out). No prompt
+//! was sent to the real CLI.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::Stdio;
