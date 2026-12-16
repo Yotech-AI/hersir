@@ -1331,7 +1331,7 @@ export async function usageProbe() {
     && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Weekly limit", "35%", subscription.claude2[0]?.[2]], ["Fable limit", "Not reported yet", ""]])
     && asOf(subscription.claude2[0]) && subscription.claude2[0]?.[2] !== ""
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
-    && subscription.other.includes("Hersir can't read the limits of OpenCode yet: it reads Claude Code's and Codex's.") && subscription.other_tables === 0
+    && subscription.other.includes("OpenCode doesn't report your plan's limits to Hersir.") && subscription.other_tables === 0
     && same(subscription.agents, [0, 0, 0, 0])
     && subscription.leftovers.length === 0
     && same(subscription.states, [["limit-near", "limit-unread"], ["limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
