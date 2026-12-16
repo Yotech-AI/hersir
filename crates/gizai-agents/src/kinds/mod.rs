@@ -125,7 +125,11 @@ pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bo
     cmd.args(&exec.args).envs(exec.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(cwd)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let (mut child, tree) = crate::os::spawn_tree(&mut cmd, false).ok()?;
-    let mut stdout = child.stdout.take()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and couldn't read its answer");
+        let _ = child.wait();
+        return None;
+    };
     let reader = std::thread::spawn(move || {
         let mut bytes = vec![];
         let _ = stdout.read_to_end(&mut bytes);

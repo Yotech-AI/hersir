@@ -86,7 +86,7 @@ Hersir starts OpenCode as `opencode acp`, which runs the chat, board checks and 
 
 - **It asks little.** OpenCode allows everything unless your OpenCode permissions say ask or deny, and it has no sandbox. A question it asks comes to the chat as Claude Code's do.
 - **Your own OpenCode is left alone.** Every OpenCode command Hersir starts runs with a private server of its own (`--standalone`), never the background service your own OpenCode windows use.
-- **Signing in:** Settings → Coding CLIs says when you aren't signed in: type `opencode auth login` in a terminal. An answer that fails for that says the same.
+- **Signing in:** Settings → Coding CLIs says when you aren't signed in to any provider: type `opencode auth login` in a terminal. Until then OpenCode answers on its own free models. An answer OpenCode refuses for a missing login says the same.
 - **Hersir's instructions** for the Chief and the Coordinators reach OpenCode as an instructions file of their own, on top of yours.
 - **Model:** type it as `provider/model`, as `opencode models` lists them. The effort is OpenCode's own for that model.
 - OpenCode has no memory of its own across sessions, so there is nothing for Hersir to switch off.
