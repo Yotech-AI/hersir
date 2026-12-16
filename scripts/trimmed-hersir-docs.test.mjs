@@ -74,8 +74,14 @@ describe("What left Hersir, and where to find it now (the card's notes of the ne
     ]);
   });
 
-  it("it names the version that runs now, which the next release follows", () => {
-    expect(JSON.parse(read("package.json")).version).toBe("0.24.0");
+  // HT-121: 0.24.0 is the last version before the trimmed Hersir, so the version that runs now is later, by its numbers
+  // (as strings, "0.9.0" would come after "0.24.0" and "0.100.0" before it).
+  it("the version that runs now is later than 0.24.0, the last one before the trimmed Hersir, which it names", () => {
+    const version = JSON.parse(read("package.json")).version;
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const [now, named] = [version, "0.24.0"].map((v) => v.split(".").map(Number));
+    const differs = now.findIndex((n, i) => n !== named[i]);
+    expect(differs > -1 && now[differs] > named[differs], `${version} is later than 0.24.0`).toBe(true);
   });
 
   it("its links reach their docs and sections", () => {
