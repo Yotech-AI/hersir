@@ -112,7 +112,7 @@ describe("RunsOn and the pill", () => {
     expect(pillTsx).toMatch(/\n\s*title\?: string;\n\};/);
     expect(pillTsx).toContain("type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?: string; title?: string };");
     expect(pillTsx).toContain("export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, title: ownTitle }: Props)");
-    expect(pillTsx).toContain('<div className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>');
+    expect(pillTsx).toContain('<div ref={popRef} className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>');
   });
 
   it("the chat's text box gives it the chat's line (threadRunsOn) and saves a pick with setChiefRunsOn; set_chat_cli isn't used there", () => {

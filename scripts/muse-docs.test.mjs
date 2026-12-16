@@ -18,9 +18,12 @@ const GETS = "- **Muse Code** (`muse`) runs the chat, board checks and cards. It
   + "your Meta account, not an API key: type `muse` in a terminal and sign in with your browser (`/login` in it asks again). Until "
   + "you do, its row in Settings → Coding CLIs says you aren't signed in. Its own memory stays as your Muse Code settings have it: "
   + "it has no switch for one run. Hersir never writes in `~/.config/muse`. Hersir's part for it is built from Meta's docs.\n"
-  + "- **Other CLIs** run with their output read as text.";
-const CHIEF_CLI = "The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code.";
-const CHIEF = "Its chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code ([Bring your own CLI](cli.md)).";
+  // HT-106: Other's two forms
+  + "- **Other CLIs** have two forms. One that reads plain text runs cards only. One that speaks ACP runs the chat, board checks and "
+  + "cards, started with its arguments, like `acp`.";
+// HT-106: any account that can run the chat, an ACP Other too
+const CHIEF_CLI = "The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP.";
+const CHIEF = "Its chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP ([Bring your own CLI](cli.md)). So does each Coordinator's.";
 
 describe("the docs on Muse Code (HT-105)", () => {
   const cli = read("docs/features/cli.md");

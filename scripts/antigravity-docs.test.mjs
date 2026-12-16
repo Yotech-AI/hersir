@@ -17,8 +17,9 @@ const GETS = "- **Antigravity** (`agy`) runs the chat, board checks and cards. I
   + "terminal to sign in: it keeps the login in your system's keyring, and when it can't reach one, its row in Settings → Coding CLIs "
   + "says what `agy` said. Its own memory stays as your Antigravity settings have it: it has no switch for one run. Hersir never "
   + "writes in `~/.gemini`.\n- **Muse Code** (`muse`)";
-const CHIEF_CLI = "The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code.";
-const CHIEF = "Its chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code ([Bring your own CLI](cli.md)).";
+// HT-106: any account that can run the chat, an ACP Other too
+const CHIEF_CLI = "The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP.";
+const CHIEF = "Its chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP ([Bring your own CLI](cli.md)). So does each Coordinator's.";
 
 describe("the docs on Antigravity (HT-107)", () => {
   const cli = read("docs/features/cli.md");

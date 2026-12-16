@@ -125,6 +125,28 @@ describe("Settings → Defaults", () => {
     expect(text(html)).not.toContain("(not offered)");
   });
 
+  // HT-106 QA: the Chief and the Coordinators take any account that can run the chat (`can.chat`): every kind but an Other
+  // that reads plain text, an ACP Other too. One you aren't signed in to is still offered, and says so; the agents get every CLI.
+  it("HT-106: offers the Chief and the Coordinators any account that can run the chat, and says when you aren't signed in", () => {
+    projects = [];
+    const chatCan = { ...CAN_NOTHING, chat: true };
+    const on = (c: CliStatus, more: Partial<CliStatus> = {}) => ({ ...c, can: chatCan, ...more }) as CliStatus;
+    const all = [cli("claude_code", "Claude Code", "claude_code"), on(cli("cx", "Codex", "codex")), on(cli("oc", "OpenCode", "opencode"), { login: "no" }),
+      on(cli("gk", "Grok Build", "grok"), { login: "yes" }), on(cli("mu", "Muse Code", "muse")), on(cli("ag", "Antigravity", "antigravity")),
+      on(cli("me", "my-agent", "acp")), cli("ai", "aider", "other"),
+      // not found: still offered, the row in Coding CLIs says why
+      on(cli("g2", "Grok 2", "grok"), { login: "no", problem: "`grok2` isn't found" })];
+    const onMuse: RunsOnDefaults = { chief: { cli: "mu", model: null, effort: null }, coordinators: { cli: "me", model: null, effort: null },
+      agents: { cli: "ai", model: null, effort: null } };
+    const html = render({ d: onMuse, clis: all });
+    expect(text(html)).not.toContain("(missing)");
+    const chat = ["Claude Code", "Codex", "OpenCode · not signed in", "Grok Build", "Muse Code", "Antigravity", "my-agent (Other)", "Grok 2 (Grok Build)"];
+    expect(options(html, "The Chief: runs on")).toEqual(chat);
+    expect(options(html, "Coordinators: runs on")).toEqual(chat);
+    expect(options(html, "Agents: runs on")).toEqual([...chat.slice(0, 7), "aider (Other)", chat[7]]);
+    expect(text(html)).not.toMatch(/\b(Inbox|New task|New chat|Gemini)\b/);
+  });
+
   it("says No projects yet without any", () => {
     projects = [];
     expect(text(render())).toContain("No projects yet.");

@@ -12,7 +12,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
 
 const FIRST_START = "With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent on it, the Chief too ([Codex](#codex)).";
-const CHIEF_LINE = "- **The Chief:** answers you and hands out the work. Its line is on a CLI that runs the chat, like Claude Code or Codex.";
+// HT-106: any account that can run the chat
+const CHIEF_LINE = "- **The Chief:** answers you and hands out the work. Its line is on any account that can run the chat.";
 const GETS = "- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and its sandbox blocks what it doesn't allow.";
 const SECTION = `## Codex
 
@@ -39,7 +40,7 @@ describe("Bring your own CLI says how the Chief runs on Codex (HT-102)", () => {
 
   it("Defaults: the Chief's and the Coordinators' lines are on a CLI that runs the chat, not only Claude Code", () => {
     expect(cli).toContain(`\n${CHIEF_LINE}\n`);
-    expect(cli).toContain("runs its board. On a CLI that runs the chat too.");
+    expect(cli).toContain("runs its board. On any account that can run the chat too.");
     expect(cli).not.toContain("Its line is a Claude Code account.");
     expect(cli).not.toContain("A Claude Code account too.");
   });

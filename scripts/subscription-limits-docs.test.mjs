@@ -28,7 +28,7 @@ const SUBSCRIPTION = `Usage → Subscription, the tab the page opens on, has a b
 
 - A Claude Code account shows its weekly and Fable limits; a Codex account its plan's two windows (usually 5 hours and a week).
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
-- Other CLIs say Hersir can't read their limits yet.
+- Any other CLI says it doesn't report your plan's limits to Hersir.
 
 The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (\`$CODEX_HOME/sessions\`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
 `;
