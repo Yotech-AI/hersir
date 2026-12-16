@@ -12,8 +12,9 @@ use crate::{Error, Result, ids, settings};
 pub const CLAUDE_CODE: &str = "claude_code";
 /// The kinds of CLI Gizai knows how to start and read. HT-101: `acp` is an Other that speaks ACP, the Agent Client Protocol,
 /// with the arguments that start that mode (`gizai_agents::kinds::acp`). HT-103: `opencode` is OpenCode (`opencode acp`,
-/// `gizai_agents::kinds::opencode`). HT-104: `grok` is Grok Build (`grok agent stdio`, `gizai_agents::kinds::grok`).
-pub const KINDS: [&str; 6] = ["claude_code", "codex", "other", "acp", "opencode", "grok"];
+/// `gizai_agents::kinds::opencode`). HT-104: `grok` is Grok Build (`grok agent stdio`, `gizai_agents::kinds::grok`). HT-107:
+/// `antigravity` is Antigravity, Google's CLI (`agy acp`, `gizai_agents::kinds::antigravity`).
+pub const KINDS: [&str; 7] = ["claude_code", "codex", "other", "acp", "opencode", "grok", "antigravity"];
 /// HT-99: the arguments an entry saved as `gemini` (a kind Hersir no longer has) runs with as Other, when it has none of
 /// its own (`as_read`). Without a model, `-m {model}` is left out (`gizai_agents::cli::other_args`).
 pub const GEMINI_AS_OTHER: &str = "-p {prompt} --output-format text -m {model}";
@@ -31,6 +32,7 @@ pub struct Cli {
     pub id: String,
     pub name: String,
     /// claude_code | codex | other | acp (HT-101: an Other that speaks ACP) | opencode (HT-103: OpenCode) | grok (HT-104: Grok Build)
+    /// | antigravity (HT-107: Antigravity)
     pub kind: String,
     /// The program: a path, or a name found in your login shell's PATH. For the built-in Claude Code, empty = found when needed.
     /// With `shell`: the command you type, as you type it (`claude2`, `~/bin/claude-work`), one line.
@@ -246,8 +248,8 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
 /// HT-100: the kinds that can run the chat, as their abilities say (`gizai_agents::wire::Abilities::chat`, in the table of
 /// `gizai_agents::kinds`). gizai-core doesn't depend on gizai-agents, so it keeps this list of its own: a kind that comes to
 /// run the chat goes in both. HT-101: an Other that speaks ACP (`acp`). HT-103: OpenCode (`opencode`). HT-104: Grok Build (`grok`).
-/// HT-102: Codex (`codex`), on its own app server.
-pub const CHAT_KINDS: [&str; 5] = ["claude_code", "codex", "acp", "opencode", "grok"];
+/// HT-102: Codex (`codex`), on its own app server. HT-107: Antigravity (`antigravity`).
+pub const CHAT_KINDS: [&str; 6] = ["claude_code", "codex", "acp", "opencode", "grok", "antigravity"];
 
 /// Why a kind can't run the chat (`chat_problem`): the kinds that can are Claude Code and, since HT-101, an Other that speaks ACP
 /// (`CHAT_KINDS`); these words name only the first until the screens say what each CLI can do. The screens match these words

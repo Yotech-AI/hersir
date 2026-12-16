@@ -26,6 +26,12 @@
 //!
 //! HT-104: the CLI's version is in its answer to `initialize` (`agent_version`): ACP's `agentInfo.version`, or, as Grok Build
 //! 1.x gives it (it has no `agentInfo`), `_meta.agentVersion`.
+//!
+//! HT-107: what Antigravity adds to ACP in `_meta.antigravity` (`ANTIGRAVITY`). Its `initialize` says it takes a system
+//! prompt (`agentCapabilities._meta.antigravity.systemPrompt.append`): Hersir's instructions then go in `_meta.antigravity`'s
+//! `systemPrompt` (`{"append": …}`) with the session, new or again, not in front of the first prompt. It loads the tools of
+//! the MCP servers a client gives it only when its model asks for them (`call_mcp_tool`): Hersir's own server is named in
+//! `_meta.antigravity.eagerMcpServers`, so its tools are in the session from the start, as `mcp_hersir_<tool>`.
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
@@ -59,6 +65,9 @@ pub const ID_DELETE: i64 = 10;
 
 /// ACP's error code for a CLI that needs you to sign in first (`auth_required`).
 pub const AUTH_REQUIRED: i64 = -32000;
+
+/// HT-107: the key of Antigravity's additions to ACP in `_meta` (`initialize`'s `agentCapabilities._meta`, a session's `_meta`).
+pub const ANTIGRAVITY: &str = "antigravity";
 
 /// JSON-RPC's error code for a method the other side doesn't have.
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -155,6 +164,12 @@ struct Can {
     close: bool,
     delete: bool,
     system_prompt: bool,
+    /// HT-107: it takes a system prompt in `_meta.antigravity.systemPrompt` (`{"append": …}`), as Antigravity says in its
+    /// `initialize` (`agentCapabilities._meta.antigravity.systemPrompt.append`)
+    meta_prompt: bool,
+    /// HT-107: its `initialize` has Antigravity's additions (`agentCapabilities._meta.antigravity`): a session names the MCP
+    /// servers whose tools it loads from the start (`eagerMcpServers`)
+    antigravity: bool,
     /// It takes more folders for a session (`additionalDirectories`)
     dirs: bool,
     auth_methods: Vec<String>,
@@ -249,16 +264,46 @@ impl AcpWire {
         self.turn.cwd.display().to_string()
     }
 
+    /// The turn's instructions, when it has any.
+    fn instructions(&self) -> Option<&String> {
+        self.turn.instructions.as_ref().filter(|i| !i.trim().is_empty())
+    }
+
+    /// HT-107: a session's `_meta` for a CLI with Antigravity's additions (`Can::antigravity`, `Can::meta_prompt`): the
+    /// instructions as the system prompt's addition (`systemPrompt.append`), and Hersir's MCP server among the turn's as one
+    /// whose tools are loaded from the start (`eagerMcpServers`). None for any other CLI, or when there is neither.
+    fn session_meta(&self) -> Option<Value> {
+        let mut own = serde_json::Map::new();
+        if self.can.meta_prompt && !self.can.system_prompt && let Some(i) = self.instructions() {
+            own.insert("systemPrompt".into(), json!({"append": i}));
+        }
+        let eager: Vec<&str> = self.turn.mcp.iter().map(|m| m.name.as_str()).filter(|n| crate::mcp_run::is_hersir(n)).collect();
+        if self.can.antigravity && !eager.is_empty() {
+            own.insert("eagerMcpServers".into(), json!(eager));
+        }
+        (!own.is_empty()).then(|| json!({ANTIGRAVITY: own}))
+    }
+
+    /// `params` with the session's `_meta` (`session_meta`), when it has one.
+    fn with_meta(&self, mut params: Value) -> Value {
+        if let Some(meta) = self.session_meta() {
+            params["_meta"] = meta;
+        }
+        params
+    }
+
     /// After `initialize` (and `authenticate`): the session, new or the turn's own again.
     fn open_session(&mut self, out: &mut Out) {
         self.stage = Stage::Opening;
         match self.turn.session.clone() {
             Some(s) if self.can.resume => {
-                out.write.push(self.request(ID_RESUME, "session/resume", json!({"sessionId": s, "cwd": self.cwd(), "mcpServers": self.mcp_servers()})));
+                let params = self.with_meta(json!({"sessionId": s, "cwd": self.cwd(), "mcpServers": self.mcp_servers()}));
+                out.write.push(self.request(ID_RESUME, "session/resume", params));
             }
             Some(s) if self.can.load => {
                 self.loading = true;
-                out.write.push(self.request(ID_LOAD, "session/load", json!({"sessionId": s, "cwd": self.cwd(), "mcpServers": self.mcp_servers()})));
+                let params = self.with_meta(json!({"sessionId": s, "cwd": self.cwd(), "mcpServers": self.mcp_servers()}));
+                out.write.push(self.request(ID_LOAD, "session/load", params));
             }
             // No Init: the chat starts a new session with a hand-over (`chat::attempt_once`'s caller)
             Some(_) => self.fail(out, "this CLI can't resume a session (its initialize has neither loadSession nor resume)".into()),
@@ -267,9 +312,10 @@ impl AcpWire {
                 if self.can.dirs && !self.turn.dirs.is_empty() {
                     params["additionalDirectories"] = json!(self.turn.dirs);
                 }
-                if self.can.system_prompt && let Some(i) = self.turn.instructions.as_ref().filter(|i| !i.trim().is_empty()) {
+                if self.can.system_prompt && let Some(i) = self.instructions() {
                     params["systemPrompt"] = json!({"mode": "append", "text": i});
                 }
+                let params = self.with_meta(params);
                 self.new_session = true;
                 out.write.push(self.request(ID_NEW, "session/new", params));
             }
@@ -329,11 +375,12 @@ impl AcpWire {
         self.prompt(out);
     }
 
-    /// The prompt, with Hersir's instructions in front of it in a new session of a CLI that takes no system prompt.
+    /// The prompt, with Hersir's instructions in front of it in a new session of a CLI that takes no system prompt (HT-107: nor
+    /// one in `_meta.antigravity`).
     fn prompt(&mut self, out: &mut Out) {
         self.stage = Stage::Prompting;
-        let text = match self.turn.instructions.as_ref().filter(|i| !i.trim().is_empty()) {
-            Some(i) if self.new_session && !self.can.system_prompt => format!("{i}\n\n{}", self.turn.prompt),
+        let text = match self.instructions() {
+            Some(i) if self.new_session && !self.can.system_prompt && !self.can.meta_prompt => format!("{i}\n\n{}", self.turn.prompt),
             _ => self.turn.prompt.clone(),
         };
         let session = self.session.clone().unwrap_or_default();
@@ -394,7 +441,11 @@ impl AcpWire {
                 let caps = result.get("agentCapabilities").cloned().unwrap_or(Value::Null);
                 let session = caps.get("sessionCapabilities").cloned().unwrap_or(Value::Null);
                 let has = |v: &Value, k: &str| v.get(k).is_some_and(|x| !x.is_null() && x != &Value::Bool(false));
+                // HT-107: Antigravity's additions
+                let own = caps.pointer(&format!("/_meta/{ANTIGRAVITY}")).filter(|o| o.is_object());
                 self.can = Can {
+                    meta_prompt: own.and_then(|o| o.pointer("/systemPrompt/append")).and_then(Value::as_bool).unwrap_or(false),
+                    antigravity: own.is_some(),
                     load: caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false),
                     resume: has(&session, "resume"),
                     close: has(&session, "close"),
@@ -450,7 +501,10 @@ impl AcpWire {
                 self.end_block(out);
                 self.stage = Stage::Done;
                 let stop = result.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn").to_string();
-                let u = result.get("usage").cloned().unwrap_or(Value::Null);
+                // HT-107: Antigravity gives the turn's tokens in its `_meta` too (`turnUsage`), with ACP's names
+                let u = result.get("usage").filter(|u| u.is_object())
+                    .or_else(|| result.pointer(&format!("/_meta/{ANTIGRAVITY}/turnUsage")).filter(|u| u.is_object()))
+                    .cloned().unwrap_or(Value::Null);
                 let n = |keys: &[&str]| keys.iter().find_map(|k| u.get(*k).and_then(Value::as_i64)).unwrap_or(0);
                 let (input, output) = (n(&["inputTokens", "input_tokens"]), n(&["outputTokens", "output_tokens"]));
                 let cache_read = n(&["cachedReadTokens", "cacheReadTokens", "cache_read_tokens"]);

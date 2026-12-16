@@ -46,7 +46,7 @@ const anchors = (md) => [...md.matchAll(/^#{1,6} (.+)$/gm)].map(([, h]) => h.toL
 
 describe("chief.md: Your own Claude Code setup (HT-17)", () => {
   it("the section, word for word, right after the line on Bring your own CLI", () => {
-    expect(chief).toContain(`Its chat runs on Claude Code, Codex, OpenCode or Grok Build ([Bring your own CLI](cli.md)).\n\n${SECTION}\nOn a new install,`);
+    expect(chief).toContain(`Its chat runs on Claude Code, Codex, OpenCode, Grok Build or Antigravity ([Bring your own CLI](cli.md)).\n\n${SECTION}\nOn a new install,`);
   });
 
   it("says what the Chief may now do, and that its prompt still leaves building to the agents", () => {

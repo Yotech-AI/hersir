@@ -72,10 +72,10 @@ fn its_row_runs_the_chat_signs_in_with_grok_login_and_keeps_the_xai_key() {
     assert_eq!(Kind::parse("grok"), Some(Kind::Grok));
     assert_eq!(Kind::Grok.key(), "grok");
     assert!(Kind::Grok.speaks_acp() && Kind::Acp.speaks_acp() && Kind::OpenCode.speaks_acp() && !Kind::ClaudeCode.speaks_acp());
-    assert_eq!(kinds::ROWS.len(), 6, "HT-103: OpenCode, then HT-104: Grok Build");
+    assert_eq!(kinds::ROWS.len(), 7, "HT-103: OpenCode, then HT-104: Grok Build, then HT-107: Antigravity");
     let row = kinds::row(Kind::Grok);
     assert_eq!((row.key, row.kind), ("grok", Kind::Grok));
-    assert_eq!(kinds::ROWS[5].key, "grok", "last in Settings' order");
+    assert_eq!(kinds::ROWS[5].key, "grok", "before HT-107's Antigravity in Settings' order");
     assert!(row.can.chat && row.can.asks && row.can.always_allow, "{:?}", row.can);
     assert!(kinds::can("grok").chat);
     assert_eq!(row.login_hint, Some("grok login"));
@@ -383,7 +383,8 @@ fn fake_grok(dir: &std::path::Path, env: &[(&str, &str)]) -> Exec {
 fn only_grok_builds_and_codexs_rows_read_a_version_from_initialize() {
     // HT-102: Codex's app server gives its version in its answer to `initialize` too
     for row in &kinds::ROWS {
-        assert_eq!(row.version.is_some(), matches!(row.kind, Kind::Grok | Kind::Codex), "{}", row.key);
+        // HT-107: Antigravity's too (`agentInfo.version`)
+        assert_eq!(row.version.is_some(), matches!(row.kind, Kind::Grok | Kind::Codex | Kind::Antigravity), "{}", row.key);
     }
 }
 

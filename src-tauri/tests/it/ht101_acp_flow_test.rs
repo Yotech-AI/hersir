@@ -71,13 +71,41 @@ pub(crate) fn grok_command(_dir: &Path) -> String {
     unreachable!("Grok Build's fake runs on Linux and macOS")
 }
 
+/// HT-107 QA: a program `agy` in `dir`, as Antigravity's would be (Linux and macOS): `agy login --status` answers as the
+/// entry's FAKE_AGY_LOGIN says (none: signed in, exit 0; `no`: exit 1; `nokeyring`: exit 1 with the error agy gives without a
+/// keyring; `odd`: exit 2), anything else starts the fake with its arguments (`agy acp`).
+#[cfg(unix)]
+pub(crate) fn agy_command(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("agy");
+    std::fs::write(&path, format!("#!/bin/sh\n\
+if [ \"$1 $2\" = \"login --status\" ]; then\n\
+  case \"$FAKE_AGY_LOGIN\" in\n\
+    no) echo 'You are not signed in. Run agy login.' >&2; exit 1 ;;\n\
+    nokeyring) echo 'Checking your login'; echo 'Error: failed to retrieve token: secret keyring is locked' >&2; exit 1 ;;\n\
+    odd) echo 'unexpected: boom' >&2; exit 2 ;;\n\
+    *) echo 'Signed in with Google'; exit 0 ;;\n\
+  esac\n\
+fi\n\
+exec node '{FAKE}' \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.display().to_string()
+}
+#[cfg(not(unix))]
+pub(crate) fn agy_command(_dir: &Path) -> String {
+    unreachable!("Antigravity's fake runs as `agy` on Linux and macOS")
+}
+
 /// HT-104 QA: the entry for the fake of habits `kind`: Grok Build (kind `grok`, its switch `claude_setup`) for "grok", else an
-/// Other that speaks ACP.
+/// Other that speaks ACP. HT-107 QA: Antigravity (kind `antigravity`, `agy_command`) for "antigravity" on Linux and macOS; on
+/// Windows an Other that speaks ACP with its habits.
 pub(crate) fn entry(dir: &Path, fake: &Path, kind: &str, claude_setup: bool, env: &[String]) -> Cli {
     let mut e = vec![format!("FAKE_ACP_DIR={}", fake.display()), format!("FAKE_KIND={kind}")];
     e.extend(env.iter().cloned());
     if kind == "grok" {
         Cli { name: "Grok (fake)".into(), kind: "grok".into(), command: grok_command(dir), env: e, claude_setup, ..Default::default() }
+    } else if kind == "antigravity" && cfg!(unix) {
+        Cli { name: "Antigravity (fake)".into(), kind: "antigravity".into(), command: agy_command(dir), env: e, ..Default::default() }
     } else {
         Cli { name: "Fake ACP".into(), kind: "acp".into(), command: "node".into(), args: format!("'{FAKE}' acp"), env: e, ..Default::default() }
     }

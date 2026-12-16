@@ -385,7 +385,7 @@ fn may_sleep(r: &RunRules) -> bool {
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok => false,
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => false,
     }
 }
 
@@ -461,6 +461,13 @@ pub fn rules_section(r: &RunRules) -> String {
             lines.push(CLAUDE_ASKS.into());
             lines.push(temp_line(temp, None, false));
             lines.push(GROK_SETUP.into());
+        }
+        // HT-107: Antigravity asks through ACP's wire as well, by its own permission rules in ~/.gemini. Its settings and your
+        // login are there too, which no run of Hersir's writes (`kinds::antigravity`).
+        Kind::Antigravity => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(ANTIGRAVITY_SETUP.into());
         }
     }
     lines.extend(waiting_lines(r));
@@ -551,6 +558,11 @@ pub fn with_batch(prompt: &str, batch: Option<&BatchRun>) -> String {
 /// HT-104: what a run on Grok Build has of your setup (`kinds::grok`).
 pub const GROK_SETUP: &str = "This run is on Grok Build: its memory across sessions is off, and Claude Code's skills, MCP servers and \
 hooks are loaded only when its entry in Settings → Coding CLIs says so.";
+
+/// HT-107: what a run on Antigravity has of your setup (`kinds::antigravity`): its own settings, rules and MCP servers, kept
+/// in ~/.gemini with your login, which a run doesn't write.
+pub const ANTIGRAVITY_SETUP: &str = "This run is on Antigravity, with its own settings, rules and MCP servers: never write in ~/.gemini, \
+where Antigravity keeps them and the user's login.";
 
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";

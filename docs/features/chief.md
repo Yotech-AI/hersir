@@ -16,7 +16,7 @@ The Chief talks with you and keeps you up to date; each project's Coordinator do
 
 Any other of Hersir's tools from the Chief's chat is refused, and nothing changes: `create_task`, say, gets "create_task is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator." That holds whatever its instructions say: a Chief whose instructions you saved keeps them as they are, and a new Chief starts with the new ones. Claude Desktop keeps every tool it had ([Claude Desktop](claude-desktop.md)).
 
-Its chat runs on Claude Code, Codex, OpenCode or Grok Build ([Bring your own CLI](cli.md)).
+Its chat runs on Claude Code, Codex, OpenCode, Grok Build or Antigravity ([Bring your own CLI](cli.md)).
 
 ## Your own Claude Code setup
 
