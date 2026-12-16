@@ -10,6 +10,7 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Cli, CliStatus } from "../types";
 import { CAN_NOTHING } from "../lib/clis";
+import opencodeRs from "../../crates/gizai-agents/src/kinds/opencode.rs?raw";
 
 const queue: unknown[] = [];
 // Direct: components are called as functions; each useState's setter records what it is given, in `sets[i]`.
@@ -285,5 +286,50 @@ describe("A CLI saved as Gemini (HT-99)", () => {
     expect(edited.find((c) => c.id === "o1")).toEqual({ id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run -m {model} {prompt}" });
     expect(edited.find((c) => c.id === "g1")?.shell).toBe(true);
     expect(added.at(-1)).toEqual({ id: "", name: "Aider", kind: "other", command: "aider", env: [], args: "--message {prompt}" });
+  });
+});
+
+// HT-103: OpenCode is a CLI of its own: a group with its line on what it allows, and on a row you aren't signed in to, what to
+// type. The line is the backend's (`kinds::opencode::SETTINGS_LINE`) word for word.
+describe("OpenCode (HT-103)", () => {
+  const LINE = "OpenCode allows everything unless your OpenCode permissions say ask or deny.";
+  const oc = (login: CliStatus["login"], problem: string | null = null): CliStatus => ({ id: "oc1", name: "OpenCode", kind: "opencode",
+    command: "/usr/bin/opencode", env: [], args: "", path: "/usr/bin/opencode", problem, version: null, chief: false, agents: ["Backend Agent"],
+    can: CAN_NOTHING, login, loginHint: "opencode auth login" });
+  const ocFound: Cli = { id: "", name: "OpenCode", kind: "opencode", command: "/usr/bin/opencode", env: [], args: "" };
+
+  it("has a group of its own, after Codex, with its line on what it allows", () => {
+    const html = render({ list: [builtIn, oc("yes")], found: [codexFound] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "Codex", "OpenCode"]);
+    const g = group(html, "OpenCode");
+    expect(g).toContain(`<span class="hint cl-line">${LINE}</span>`);
+    expect(text(g)).toContain("Connected");
+    expect(text(group(html, "Claude Code"))).not.toContain(LINE);
+    expect(text(group(html, "Codex"))).not.toContain(LINE);
+  });
+
+  it("shows its line and Connect when it is found on this computer but not added", () => {
+    const g = text(group(render({ list: [builtIn], found: [ocFound] }), "OpenCode"));
+    expect(g).toContain("OpenCode Found on this computer Connect");
+    expect(g).toContain(LINE);
+  });
+
+  it("says on a row you aren't signed in to what to type, and nothing when you are or it is unknown", () => {
+    const r = row(render({ list: [builtIn, oc("no")], found: [] }), "OpenCode");
+    expect(r).toContain('<span class="warn">Not signed in. Type <span class="mono">opencode auth login</span> in a terminal, then open this page again.</span>');
+    for (const login of ["yes", "unknown"] as const) {
+      expect(text(row(render({ list: [builtIn, oc(login)], found: [] }), "OpenCode"))).not.toContain("Not signed in");
+    }
+    // a CLI that isn't found says that, not the sign-in line
+    const gone = text(row(render({ list: [builtIn, oc("no", "/usr/bin/opencode not found")], found: [] }), "OpenCode"));
+    expect(gone).toContain("/usr/bin/opencode not found");
+    expect(gone).not.toContain("Not signed in");
+  });
+
+  it("is the backend's line, about 80 characters", async () => {
+    const { OPENCODE_ALLOWS } = await import("../lib/clis");
+    expect(OPENCODE_ALLOWS).toBe(LINE);
+    expect(opencodeRs).toContain(`pub const SETTINGS_LINE: &str = "${LINE}";`);
+    expect(LINE.length).toBeLessThanOrEqual(85);
   });
 });
