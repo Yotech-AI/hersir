@@ -46,6 +46,12 @@ impl Kind {
         }
     }
 
+    /// HT-117 (as HT-104 has it): whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, and
+    /// OpenCode. ACP gives an answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`).
+    pub fn speaks_acp(self) -> bool {
+        matches!(self, Kind::Acp | Kind::OpenCode)
+    }
+
     /// Whether a stopped run can continue its session (a plain-text CLI has none Gizai knows).
     pub fn can_resume(self) -> bool {
         self != Kind::Other
