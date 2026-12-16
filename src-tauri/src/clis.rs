@@ -104,8 +104,8 @@ fn reads_version(cli: &Cli) -> bool {
     !cli.shell && cli.id != core_clis::CLAUDE_CODE && Kind::parse(&cli.kind).is_some_and(|k| kinds::row(k).version.is_some())
 }
 
-/// HT-104: the versions read from CLIs (`program_version`), by kind and program, with its size and time, so an update is read
-/// again.
+/// HT-104: the versions read from CLIs (`program_version`), by kind, program (with its size and time, so an update is read
+/// again) and environment lines.
 static VERSIONS: Mutex<Option<HashMap<String, (Instant, Result<Option<String>, String>)>>> = Mutex::new(None);
 
 /// HT-104: the version of `cli`, a program found at `bin`, for a kind that reads it from the CLI itself (`kinds::Row::version`:
@@ -121,7 +121,7 @@ fn program_version(cli: &Cli, bin: &Path, path: &std::ffi::OsStr) -> Option<Stri
     let kind = Kind::parse(&cli.kind)?;
     let start = kinds::row(kind).version?;
     let stamp = std::fs::metadata(bin).map(|m| format!("{} {:?}", m.len(), m.modified().ok())).unwrap_or_default();
-    let key = format!("{}\n{}\n{stamp}", cli.kind, bin.display());
+    let key = format!("{}\n{}\n{stamp}\n{}", cli.kind, bin.display(), cli.env.join("\n"));
     if let Some((at, got)) = VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
         && (got.is_ok() || at.elapsed() < TRIED_FAILED) {
         return got.clone().ok().flatten();
@@ -252,9 +252,9 @@ fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, Stri
         for c in all.iter().filter(|c| c.shell) {
             s.spawn(move || { let _ = try_typed(c, path, false); });
         }
-        // one read per program: two accounts of one program share it
+        // one read per program and lines: two accounts that start it alike share it
         let mut seen = std::collections::HashSet::new();
-        for c in all.iter().filter(|c| reads_version(c) && seen.insert((c.kind.clone(), c.command.trim().to_string()))) {
+        for c in all.iter().filter(|c| reads_version(c) && seen.insert((c.kind.clone(), c.command.trim().to_string(), c.env.clone()))) {
             s.spawn(move || { let _ = resolve_program(&c.command, path).map(|bin| program_version(c, &bin, path)); });
         }
     });
