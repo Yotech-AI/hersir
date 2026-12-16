@@ -11,7 +11,8 @@
 // with import() when the box is first drawn, so it stays out of the files a start loads (GA-190), as TasksPage is in it.
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { chatAgent, chatClis, mainChat, sendChat, setChiefRunsOn, threadRunsOn } from "../api";
+import { chatAgent, mainChat, sendChat, setChiefRunsOn, threadRunsOn } from "../api";
+import { loadChatClis } from "../lib/chatClis";
 import { go } from "../router";
 import { useData } from "../lib/useData";
 import { openBoardOn } from "../lib/chatSide";
@@ -69,7 +70,7 @@ export function BoardAsk({ projectId }: { projectId: string | null }) {
   useEffect(() => {
     if (!shown) return;
     let alive = true;
-    chatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([]));
+    loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([]));
     return () => { alive = false; };
   }, [shown]);
   // the main chat's id never changes (HT-6): got once, outside the read that reloads

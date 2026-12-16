@@ -13,8 +13,9 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const chief = read("docs/features/chief.md");
 const cli = read("docs/features/cli.md");
 
-const PILL = "- **Model and effort:** the pill under the text box, on the right, shows what the Chief answers on, like **C Opus 5.5 · High**: the CLI's letter, the model and the effort. A click opens it upward over the chat: the coding CLIs on the left (one that can't run the chat, such as an Other CLI or a Codex too old for it, is greyed, and its tooltip says why), the models in the middle with a search and **Show more**, and **Reasoning** on the right with the efforts that model takes. The current ones are ticked. A pick saves at once, as the Chief's line in Settings → Defaults ([Defaults](cli.md#defaults)), and the next message runs on it; another Claude Code account gets the conversation handed over. ↑ and ↓ move, Enter picks, Esc closes. An answer that hits a usage limit offers Answer on another account, which moves the Chief's line to that account. The hint for @ stays on the left of that row.";
-const NEEDS = "The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat).";
+// HT-106: a CLI that isn't a choice is greyed with its reason; a text box for a CLI that lists no models
+const PILL = "- **Model and effort:** the pill under the text box, on the right, shows what the Chief answers on, like **C Opus 5.5 · High**: the CLI's letter, the model and the effort. A click opens it upward over the chat: the coding CLIs on the left (one that isn't a choice is greyed with its reason, like \"not signed in\", \"reads plain text only\" or a Codex too old for the chat: its tooltip says why, and so does the popover when you pick it), the models in the middle with a search and **Show more** (a text box for a CLI that lists none), and **Reasoning** on the right with the efforts that model takes. The current ones are ticked. A pick saves at once, as the Chief's line in Settings → Defaults ([Defaults](cli.md#defaults)), and the next message runs on it; another Claude Code account gets the conversation handed over. ↑ and ↓ move, Enter picks, Esc closes. An answer that hits a usage limit offers Answer on another account, which moves the Chief's line to that account. The hint for @ stays on the left of that row.";
+const NEEDS = "The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat). An account that can't is greyed out there with its reason, like \"not signed in\".";
 
 /** The heading ids of a Markdown file, as GitHub makes them. */
 const ids = (md) => [...md.matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-"));
@@ -46,5 +47,23 @@ describe("the docs on the pill (HT-65)", () => {
   it("each link reaches its section", () => {
     expect(ids(cli)).toContain("defaults");
     expect(ids(chief)).toContain("the-chat");
+  });
+});
+
+// HT-106 QA: cli.md says the signed-in dot with Check again, a line per thing a CLI can't do, and Other's two forms, and that
+// the Chief and the Coordinators take any account that can run the chat; the words the screens use, word for word.
+describe("the docs on every CLI and what it can do (HT-106)", () => {
+  const SIGNED = "- **Signed in or not:** an account's row has a dot with its words, signed in or not signed in, when its CLI can tell. Not signed in says what to type in a terminal, and **Check again** asks the CLI again. Hersir never signs you in.";
+  const CANT = "- **What a CLI can't do:** its group says so, a line each, like \"Grok Build doesn't report your plan's limits to Hersir.\"";
+  const COORDS = "- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too.";
+  it("cli.md: the signed-in dot, Check again and the can't lines, word for word", () => {
+    expect(cli).toContain(`\n${SIGNED}\n`);
+    expect(cli).toContain(`\n${CANT}\n`);
+    expect(cli).toContain(`\n${COORDS} `);
+  });
+  it("names no Gemini and none of the old words in the lines it changed", () => {
+    for (const t of [SIGNED, CANT, COORDS]) expect(t).not.toMatch(/Gemini|Inbox|New task|New chat/);
+    expect(cli).not.toContain("Hersir can't read their limits yet");
+    expect(cli).not.toContain("run with their output read as text");
   });
 });

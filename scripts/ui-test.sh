@@ -276,6 +276,13 @@
 #     gh says merged) makes it "2 of 3 merged into the feature branch" on the page as it is, and SHOP-3's makes the QA card
 #     "Batch: Checkout" in Testing, under the batch's name without the mark, and "With QA" in both lanes (a still,
 #     batch-qa-dark.png). No Inbox, New task or New chat on the page.
+# 33. the chat on an Other that speaks ACP (HT-106), against prep_acp_chat's data: the Chief's line is my-agent, the fake ACP
+#     CLI (crates/gizai-agents/tests/fake-acp.cjs, run by node), beside aider, an Other that reads plain text. The Chief's pill
+#     shows M; a message is answered there ("Sure, on it.", Hersir's get_overview with no question, "Here is the overview.").
+#     The pill's popover has Claude Code and my-agent as choices (my-agent with a text box for the model), aider greyed with
+#     "reads plain text only: …", which it says in place of its models when picked; Esc closes it. Settings → Coding CLIs shows
+#     both forms with their letters and my-agent's can't lines; Settings → Defaults offers the Chief and the Coordinators my-agent,
+#     not aider. No Gemini, Inbox, New task or New chat.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -484,4 +491,9 @@ DATA=$PWD/.devdata/uitest ROUTE="board/project/$SHOP" MODE=batch GZ_SHOTS=$PWD/.
 [ -s .devdata/uitest-shots/batch-dark.png ] || { echo "UI FAIL: no still of the batch on the board in dark"; fail=1; }
 [ -s .devdata/uitest-shots/batch-light.png ] || { echo "UI FAIL: no still of the batch on the board in light"; fail=1; }
 [ -s .devdata/uitest-shots/batch-qa-dark.png ] || { echo "UI FAIL: no still of the batch with QA"; fail=1; }
+fresh
+# HT-106: the Chief on an Other that speaks ACP (the fake, run by node), beside an Other that reads plain text (prep_acp_chat)
+NODE=$(node -e 'process.stdout.write(process.execPath)')
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_acp_chat -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" "$NODE" "$PWD/crates/gizai-agents/tests/fake-acp.cjs")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=acp-chat TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 exit $fail

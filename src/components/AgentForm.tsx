@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { addAgent, claudeModels, getAgent, getTeam, listClis, roleTemplate, runsOnDefaults, saveAgentCliTools, updateAgent } from "../api";
 import { go } from "../router";
 import { draftFrom, inputFrom, isLeadDraft, ROLES, roleLabel, type AgentDraft, type AgentPreset } from "../lib/agents";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
+import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL, kindOf, CLAUDE_STAND_IN, canChat } from "../lib/clis";
 import { cliToolsToSave, fitCliTools, sameCliTools } from "../lib/cliTools";
 import { modKey } from "../lib/keys";
 import { effortChoices, effortsFor, findModel, listsModels, modelHint } from "../lib/models";
@@ -170,7 +170,7 @@ export function AgentDrawer({ teamId, agentId, preset, onClose }: { teamId?: str
           </>}
           <Field label="Runs on" htmlFor="a-cli" hint={cli?.problem ? null : d.runsOnDefault ? follows : "Settings → Coding CLIs adds Codex, other CLIs and more accounts"}
             warn={clis && !cli ? "This CLI is no longer in Settings: pick another" : cli?.problem
-              ?? (d.chat && cli && kind !== "claude_code" && !cli.can.chat ? `${cli.name} can't run the Chief's chat: pick another CLI` : null)}>
+              ?? (d.chat && cli && !canChat(cli) ? `${cli.name} can't run the Chief's chat: pick another CLI` : null)}>
             <select id="a-cli" className="select" value={d.runsOnDefault ? DEFAULT : d.cli} disabled={!clis} onChange={(e) => pickCli(e.target.value)}>
               {!clis && <option value={d.runsOnDefault ? DEFAULT : d.cli}>Loading…</option>}
               {clis && <option value={DEFAULT}>{defaultChoice(line, clis)}</option>}

@@ -257,11 +257,11 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     expect(codex).toContain("Codex writes these limits in its session log (~/.codex-work/sessions). Hersir reads the log of each run on Codex when the run ends.");
   });
 
-  it("says Hersir can't read an Other CLI's limits yet, with no table and no number", () => {
+  it("says an Other CLI doesn't report your plan's limits to Hersir (HT-106), with no table and no number", () => {
     const html = show();
     const openCode = block(html, "OpenCode"), other = block(html, "Aider");
-    expect(openCode).toContain("Hersir can&#x27;t read the limits of OpenCode yet: it reads Claude Code&#x27;s and Codex&#x27;s.");
-    expect(other).toContain("Hersir can&#x27;t read the limits of Aider yet: it reads Claude Code&#x27;s and Codex&#x27;s.");
+    expect(openCode).toContain("OpenCode doesn&#x27;t report your plan&#x27;s limits to Hersir.");
+    expect(other).toContain("Aider doesn&#x27;t report your plan&#x27;s limits to Hersir.");
     for (const b of [openCode, other]) {
       expect(b).not.toContain("<table");
       expect(b).not.toContain("%");

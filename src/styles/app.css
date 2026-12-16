@@ -290,6 +290,17 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cl-add { justify-self: start; margin: 4px 12px 8px 28px; }
 /* HT-103: a group's own line under its name (OpenCode: what it allows) */
 .cli-list .cli-group .cl-line { padding: 0 12px 8px 36px; }
+/* HT-106: what a CLI can't do, a quiet line each; the signed-in mark, a dot with its words; what to type and Check again */
+.cli-list .cl-cant { display: grid; gap: 2px; }
+/* under the group's own line (OpenCode's), as one block with it */
+.cli-list .cli-group .hint.cl-line:has(+ .cl-cant.cl-more) { padding-bottom: 2px; }
+.cli-list .cl-login { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+.cli-list .cl-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.cli-list .cl-login.yes .cl-dot { background: var(--success); }
+.cli-list .cl-login.no .cl-dot { border: 1.5px solid var(--warning); }
+.cli-list .cl-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cli-list .cli-edit .cl-forms { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text); }
+.cli-list .cli-edit .cl-forms label.check { display: inline-flex; color: var(--text); }
 .cli-list .cli-group .cli-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 12px 12px 36px; }
 /* Settings → Defaults (HT-22, Figma frame 15): Who / Runs on / Model / Effort, then a row per project */
 .defaults-table { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-l); border-collapse: separate; border-spacing: 0; overflow: hidden; }

@@ -56,7 +56,7 @@ const codexFound: Cli = { id: "", name: "Codex", kind: "codex", command: "/usr/b
 const list = [builtIn, claude2, before, broken];
 
 type Account = { id: string; kind: Cli["kind"]; name: string; command: string };
-type OtherForm = { id: string; name: string; command: string; env: string; args: string };
+type OtherForm = { id: string; name: string; command: string; env: string; args: string; kind?: "other" | "acp" };
 type State = { list?: CliStatus[]; found?: Cli[]; err?: string | null; msg?: string | null; account?: Account | null; other?: OtherForm | null;
   busy?: boolean };
 const ERR = 2, ACCOUNT = 4, OTHER = 5; // their places among CliSettings' useState calls
@@ -71,7 +71,9 @@ const group = (html: string, label: string) => {
   return at < 0 ? "" : html.slice(at, html.indexOf("</section>", at));
 };
 const row = (html: string, name: string) => {
-  const at = html.indexOf(`<span class="cl-title"><b>${name}</b>`);
+  // HT-106: an Other CLI's row has its letter before its name
+  const m = new RegExp(`<span class="cl-title">(?:<span class="sb-cli" aria-hidden="true">.</span>)?<b>${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</b>`).exec(html);
+  const at = m ? m.index : -1;
   return at < 0 ? "" : html.slice(html.lastIndexOf("<li", at), html.indexOf("</li>", at));
 };
 
@@ -247,12 +249,13 @@ describe("A CLI saved as Gemini (HT-99)", () => {
   const openCode: CliStatus = { id: "o1", name: "OpenCode", kind: "other", command: "opencode", env: [], args: "run {prompt}", path: "/usr/bin/opencode",
     problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: null };
   const withIt = [builtIn, asOther, openCode];
-  const form: OtherForm = { id: "g1", name: "Gemini", command: "gemini", env: "GOOGLE_CLOUD_PROJECT=p", args: AS_TEXT };
+  const form: OtherForm = { id: "g1", name: "Gemini", command: "gemini", env: "GOOGLE_CLOUD_PROJECT=p", args: AS_TEXT, kind: "other" };
 
   it("is listed among the Other CLIs with its program, its arguments and what runs on it", () => {
     const html = render({ list: withIt, found: [] });
     expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "Other CLIs"]);
-    expect(text(row(group(html, "Other CLIs"), "Gemini"))).toBe(`Gemini GOOGLE_CLOUD_PROJECT=p gemini ${AS_TEXT} Backend Agent Edit Remove`);
+    // HT-106: with its letter, and its form: it reads plain text
+    expect(text(row(group(html, "Other CLIs"), "Gemini"))).toBe(`G Gemini GOOGLE_CLOUD_PROJECT=p gemini ${AS_TEXT} Reads plain text: cards only Backend Agent Edit Remove`);
     expect(text(html)).not.toMatch(/Gemini (CLI|account)|no longer|removed|moved/i);
   });
 
@@ -316,7 +319,7 @@ describe("OpenCode (HT-103)", () => {
 
   it("says on a row you aren't signed in to what to type, and nothing when you are or it is unknown", () => {
     const r = row(render({ list: [builtIn, oc("no")], found: [] }), "OpenCode");
-    expect(r).toContain('<span class="warn">Not signed in. Type <span class="mono">opencode auth login</span> in a terminal, then open this page again.</span>');
+    expect(r).toContain('<span class="warn">Not signed in. Type <span class="mono">opencode auth login</span> in a terminal, then Check again.</span>');
     for (const login of ["yes", "unknown"] as const) {
       expect(text(row(render({ list: [builtIn, oc(login)], found: [] }), "OpenCode"))).not.toContain("Not signed in");
     }
@@ -429,6 +432,142 @@ describe("Settings → Coding CLIs: Antigravity (HT-107)", () => {
     expect(k).toContain('<span class="warn">`agy login --status` said: Error: failed to retrieve token: secret keyring is locked</span>');
     expect(text(k)).not.toContain("Not signed in");
     const no = row(render({ list: [builtIn, agy("no")], found: [] }), "Antigravity");
-    expect(no).toContain('<span class="warn">Not signed in. Type <span class="mono">agy login</span> in a terminal, then open this page again.</span>');
+    expect(no).toContain('<span class="warn">Not signed in. Type <span class="mono">agy login</span> in a terminal, then Check again.</span>');
+  });
+});
+
+// HT-106 QA: Settings → Coding CLIs shows every kind, a group each in the card's order (Claude Code, Codex, OpenCode, Grok
+// Build, Muse Code, Antigravity) with its letter, then the Other CLIs. Each row has a signed-in mark from `login`: a dot with
+// its words ("signed in", "not signed in"), none for "unknown" or a row with a problem. Not signed in says what to type, then
+// Check again, which asks the CLIs again (list_clis) and says what it found; Hersir never signs in for you. Under each group,
+// a line per thing its CLI can't do (`cantLines`, from `can`). Other has two forms: reads plain text (cards only) or speaks
+// ACP (chat and cards), with its arguments.
+describe("Settings → Coding CLIs shows every CLI and what it can do (HT-106)", () => {
+  const CHATS = { ...CAN_NOTHING, chat: true, asks: true, alwaysAllow: true, textAsWritten: true, context: true };
+  const st = (id: string, kind: CliStatus["kind"], name: string, over: Partial<CliStatus> = {}): CliStatus => ({ id, name, kind, command: id, env: [],
+    args: "", path: `/usr/bin/${id}`, problem: null, version: null, chief: false, agents: [], can: CHATS, login: "unknown", loginHint: null, ...over });
+  const oc = st("opencode", "opencode", "OpenCode", { login: "no", loginHint: "opencode auth login", can: { ...CHATS, cost: true } });
+  const grok = st("grok", "grok", "Grok Build", { login: "yes" });
+  const muse = st("muse", "muse", "Muse Code", { login: "no", loginHint: "muse" });
+  const agy = st("agy", "antigravity", "Antigravity", { can: { ...CHATS, alwaysAllow: false } });
+  const codex = st("codex", "codex", "Codex", { login: "yes", can: { ...CHATS, says: true, limits: true, models: true } });
+  const acp = st("mine", "acp", "my-agent", { args: "acp", shell: false });
+  const plain = st("aider", "other", "aider", { args: "--message {prompt}", can: CAN_NOTHING });
+  const every = [builtIn, codex, oc, grok, muse, agy, acp, plain];
+
+  it("has a group per kind in the card's order, each with its letter, then the Other CLIs with both forms", () => {
+    const html = render({ list: every, found: [] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1]))
+      .toEqual(["Claude Code", "Codex", "OpenCode", "Grok Build", "Muse Code", "Antigravity", "Other CLIs"]);
+    const letters = ["Claude Code", "Codex", "OpenCode", "Grok Build", "Muse Code", "Antigravity"]
+      .map((g) => /class="sb-cli"[^>]*>([^<]*)</.exec(group(html, g))?.[1]);
+    expect(letters).toEqual(["C", "X", "O", "G", "M", "A"]);
+    expect(text(row(group(html, "Other CLIs"), "my-agent"))).toMatch(/^M my-agent \/usr\/bin\/mine acp Speaks ACP: chat and cards /);
+    expect(text(row(group(html, "Other CLIs"), "aider"))).toMatch(/^A aider \/usr\/bin\/aider --message \{prompt\} Reads plain text: cards only /);
+    expect(text(html)).not.toMatch(/\b(Inbox|New task|New chat|Gemini)\b/);
+  });
+
+  it("marks each row signed in or not with a dot and its words; nothing while unknown or when the row has a problem", () => {
+    const html = render({ list: every, found: [] });
+    expect(row(html, "Grok Build")).toContain('<span class="cl-login yes"><span class="cl-dot" aria-hidden="true"></span>signed in</span>');
+    expect(row(html, "OpenCode")).toContain('<span class="cl-login no"><span class="cl-dot" aria-hidden="true"></span>not signed in</span>');
+    for (const n of ["Antigravity", "my-agent", "aider", "Claude Code"]) expect(row(html, n), n).not.toContain("cl-login");
+    const gone = row(render({ list: [builtIn, { ...grok, problem: "`grok` isn't found" }], found: [] }), "Grok Build");
+    expect(gone).not.toContain("cl-login");
+    expect(gone).toContain("`grok` isn&#x27;t found");
+  });
+
+  it("says what to type when you aren't signed in, with Check again; none when you are", () => {
+    const html = render({ list: every, found: [] });
+    expect(text(row(html, "OpenCode"))).toContain("Not signed in. Type opencode auth login in a terminal, then Check again. Check again");
+    expect(text(row(html, "Muse Code"))).toContain("Not signed in. Type muse in a terminal, then Check again. Check again");
+    expect(text(row(html, "Grok Build"))).not.toContain("Check again");
+    expect(text(html)).not.toMatch(/sign in for you|Sign in\b/);
+  });
+
+  it("Check again asks the CLIs again (list_clis), shows what they say now and that you're signed in", async () => {
+    calls.length = 0;
+    answers.listClis = () => [builtIn, { ...oc, login: "yes" }];
+    const { button, got } = tree({ list: every, found: [] });
+    const again = button("Check again");
+    expect(again).toHaveLength(2);
+    again[0].onClick();
+    expect(got[7]).toEqual(["opencode"]);
+    await flush();
+    expect(calls.filter(([k]) => k === "listClis")).toHaveLength(1);
+    expect(calls.some(([k]) => k === "saveClis")).toBe(false);
+    expect(got[0]).toEqual([[builtIn, { ...oc, login: "yes" }]]);
+    expect(got[3]).toEqual([null, "Signed in to OpenCode."]);
+    expect(got[7]).toEqual(["opencode", null]);
+    // still not signed in: it says so
+    answers.listClis = () => [builtIn, oc];
+    const t2 = tree({ list: every, found: [] });
+    t2.button("Check again")[0].onClick();
+    await flush();
+    expect(t2.got[3]).toEqual([null, "OpenCode says you aren't signed in yet."]);
+    delete answers.listClis;
+  });
+
+  it("while it asks, its button says Checking… and both Check again buttons wait", () => {
+    const html = render({ list: every, found: [] }).replace(/>Check again</, ">x<");
+    expect(html).toContain(">Check again<");
+    queue.push(...states({ list: every, found: [] }), "opencode");
+    let checking: string;
+    try { checking = renderToStaticMarkup(<CliSettings />); } finally { queue.length = 0; }
+    expect(text(row(checking, "OpenCode"))).toContain("Checking…");
+    expect(row(checking, "Muse Code")).toMatch(/<button class="btn ghost sm" disabled="">Check again<\/button>/);
+  });
+
+  it("says under each group what its CLI can't do, a line each; none for Claude Code", () => {
+    const html = render({ list: every, found: [] });
+    const hints = (g: string) => [...group(html, g).matchAll(/<span class="cl-cant[^"]*">((?:<span class="hint">[^<]*<\/span>)+)<\/span>/g)]
+      .flatMap((m) => [...(m[1] ?? "").matchAll(/<span class="hint">([^<]*)<\/span>/g)].map((x) => text(x[1] ?? "")));
+    expect(hints("Claude Code")).toEqual([]);
+    expect(hints("Codex")).toEqual(["Codex doesn't report what a run costs: Usage shows a dash."]);
+    expect(hints("OpenCode")).toEqual([
+      "A message you send while OpenCode answers waits in the queue.",
+      "OpenCode doesn't report your plan's limits to Hersir.",
+      "OpenCode lists no models and no effort levels: you type the model.",
+    ]);
+    // OpenCode's own line first, as one block with them
+    const g = group(html, "OpenCode");
+    expect(g.indexOf("OpenCode allows everything")).toBeLessThan(g.indexOf("waits in the queue"));
+    expect(g).toContain('class="cl-cant cl-line cl-more"');
+    expect(hints("Antigravity")[0]).toBe("Antigravity asks with Allow and Deny only: it has no Always allow.");
+    // an ACP Other says its own; a plain-text Other's form says it all
+    expect(text(row(html, "my-agent"))).toContain("A message you send while my-agent answers waits in the queue.");
+    expect(text(row(html, "aider"))).not.toMatch(/can't|doesn't|waits in the queue/);
+  });
+
+  it("Other's form asks which of the two it is, plain text first; ACP changes the arguments' example and hint", () => {
+    const blank = { id: "", name: "", command: "", env: "", args: "" };
+    const plainForm = render({ list: [builtIn], found: [], other: blank });
+    expect(plainForm).toContain('role="radiogroup" aria-label="What it speaks"');
+    expect(text(plainForm)).toContain("Reads plain text: cards only Speaks ACP: chat and cards");
+    expect([...plainForm.matchAll(/<input type="radio" name="cl-form"( checked="")?/g)].map((m) => !!m[1])).toEqual([true, false]);
+    expect(plainForm).toContain('placeholder="run -m {model} {prompt}"');
+    const acpForm = render({ list: [builtIn], found: [], other: { ...blank, kind: "acp" } });
+    expect([...acpForm.matchAll(/<input type="radio" name="cl-form"( checked="")?/g)].map((m) => !!m[1])).toEqual([false, true]);
+    expect(acpForm).toContain('placeholder="acp"');
+    expect(text(acpForm)).toContain("What starts its ACP mode, like acp, --acp or agent stdio.");
+  });
+
+  it("picking Speaks ACP and saving adds it as kind acp with its arguments; editing an ACP one keeps it ACP", async () => {
+    calls.length = 0;
+    answers.saveClis = () => [builtIn];
+    const blank = { id: "", name: "my-agent", command: "~/bin/my-agent", env: "", args: "acp" };
+    const t = tree({ list: [builtIn], found: [], other: blank });
+    const radios = findAll(t.t, (p) => p.type === "radio") as { onChange: () => void }[];
+    expect(radios).toHaveLength(2);
+    radios[1].onChange();
+    expect(t.got[OTHER]).toEqual([{ ...blank, kind: "acp" }]);
+    tree({ list: [builtIn], found: [], other: { ...blank, kind: "acp" } }).button("Add CLI")[0].onClick();
+    await flush();
+    expect(saved().at(-1)).toEqual([{ id: "", name: "my-agent", kind: "acp", command: "~/bin/my-agent", env: [], args: "acp" }]);
+    // Edit on an ACP row opens the form on ACP
+    const e = tree({ list: [builtIn, acp], found: [] });
+    e.button("Edit")[0].onClick();
+    expect(e.got[OTHER]).toEqual([{ id: "mine", name: "my-agent", command: "mine", env: "", args: "acp", kind: "acp" }]);
+    delete answers.saveClis;
   });
 });

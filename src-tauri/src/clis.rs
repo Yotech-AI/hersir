@@ -62,10 +62,11 @@ fn with_kind(cli: Cli, path: Option<String>, problem: Option<String>, version: O
     CliStatus { path, problem, version, chief, agents, can: kinds::can(&cli.kind), login, login_hint: row.and_then(|r| r.login_hint), cli }
 }
 
-/// HT-103: how long whether you are signed in to a CLI is kept (`login`): "yes" for `LOGIN_YES`, "no" or "unknown" for
-/// `LOGIN_OTHER` (you may be signing in just then).
+/// HT-103: how long whether you are signed in to a CLI is kept (`login`): "yes" for `LOGIN_YES`, "unknown" for
+/// `LOGIN_UNKNOWN` (a check that didn't answer may have taken `kinds::LOGIN_LIMIT`). HT-106: "no" isn't kept: you may be
+/// signing in in a terminal just then, and Check again (list_clis) asks the CLI again.
 const LOGIN_YES: Duration = Duration::from_secs(10 * 60);
-const LOGIN_OTHER: Duration = Duration::from_secs(30);
+const LOGIN_UNKNOWN: Duration = Duration::from_secs(30);
 
 /// HT-103: the answers of the last while, by the CLI's id, kind, command, shell and lines.
 static LOGINS: Mutex<Option<HashMap<String, (Instant, kinds::SignIn)>>> = Mutex::new(None);
@@ -79,8 +80,8 @@ fn checks_login(cli: &Cli) -> bool {
 /// HT-103: whether you are signed in to `cli`: "yes", "no" or "unknown", by its kind's command (`kinds::sign_in`), started
 /// as a run on it starts (`launch`), in your home folder. "unknown" for a kind without such a command, a CLI that isn't found,
 /// and a command that didn't answer. HT-107: with what the command said when it couldn't tell (`kinds::SignIn::said`), for the
-/// CLI's row. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts. Blocks for as long as the command takes (at
-/// most `kinds::LOGIN_LIMIT`): call it off the async threads.
+/// CLI's row. A "yes" or "unknown" of the last while (`LOGIN_YES`, `LOGIN_UNKNOWN`) counts; a "no" is asked again. Blocks for
+/// as long as the command takes (at most `kinds::LOGIN_LIMIT`): call it off the async threads.
 fn login(st: &AppState, cli: &Cli) -> (&'static str, Option<String>) {
     let word = |got: &kinds::SignIn| (match got.signed_in {
         Some(true) => "yes",
@@ -91,8 +92,13 @@ fn login(st: &AppState, cli: &Cli) -> (&'static str, Option<String>) {
         return ("unknown", None);
     }
     let key = format!("{}\n{}\n{}\n{}\n{}", cli.id, cli.kind.trim(), cli.command.trim(), cli.shell, cli.env.join("\n"));
+    let kept = |got: &kinds::SignIn| match got.signed_in {
+        Some(true) => LOGIN_YES,
+        Some(false) => Duration::ZERO,
+        None => LOGIN_UNKNOWN,
+    };
     if let Some((at, got)) = LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
-        && at.elapsed() < if got.signed_in == Some(true) { LOGIN_YES } else { LOGIN_OTHER } {
+        && at.elapsed() < kept(got) {
         return word(got);
     }
     let got = launch(st, cli, None).ok().map(|l| {
@@ -127,7 +133,8 @@ pub fn resolve_program(command: &str, path: &std::ffi::OsStr) -> Option<PathBuf>
     std::env::split_paths(path).map(|d| d.join(&c)).find(|p| crate::runs::executable(p))
 }
 
-fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliStatus {
+/// `cli`'s row. `signed_in`: whether you are signed in to it, as `list_in` asked it (`login`) beside the others.
+fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn, signed_in: (&'static str, Option<String>)) -> CliStatus {
     let (chief, agents) = on.of(&cli.id);
     if cli.shell {
         let (version, problem) = match try_typed(&cli, path, false) {
@@ -135,7 +142,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
             Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
         };
         // HT-107: a sign-in check that couldn't tell says what the CLI said
-        let (login, said) = login(st, &cli);
+        let (login, said) = signed_in;
         return with_kind(cli, None, problem.or(said), version, chief, agents, login);
     }
     let found = if cli.id == core_clis::CLAUDE_CODE {
@@ -152,7 +159,7 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
     // HT-102: a Codex too old for the chat says so in its row, and is greyed out in the chat's pills (`chat::clis`)
     let problem = problem.or_else(|| read.as_ref().filter(|r| r.too_old).map(|r| kinds::codex::old_line(r.version.as_deref())));
     let version = read.and_then(|r| r.version);
-    let (login, said) = if found.is_some() { login(st, &cli) } else { ("unknown", None) };
+    let (login, said) = if found.is_some() { signed_in } else { ("unknown", None) };
     // HT-107: a sign-in check that couldn't tell (Antigravity's without a keyring) says what the CLI said
     let problem = problem.or(said);
     with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents, login)
@@ -318,24 +325,24 @@ pub fn list(st: &AppState) -> Result<Vec<CliStatus>, String> {
 
 /// `list` with the programs looked up in `path`. The accounts that are the command you type and weren't tried in the last
 /// while are tried side by side first, (HT-103) the CLIs whose kind says whether you are signed in are asked beside them
-/// (`login`), and (HT-104) the programs whose version Hersir reads from the CLI itself are read.
+/// (`login`, once per list: HT-106, its answer goes to the CLI's row as it is), and (HT-104) the programs whose version
+/// Hersir reads from the CLI itself are read.
 fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, String> {
     let all = core_clis::list(&st.db).map_err(|e| e.to_string())?;
-    std::thread::scope(|s| {
+    let signed_in: Vec<(&'static str, Option<String>)> = std::thread::scope(|s| {
         for c in all.iter().filter(|c| c.shell) {
             s.spawn(move || { let _ = try_typed(c, path, false); });
         }
-        for c in all.iter().filter(|c| checks_login(c)) {
-            s.spawn(move || { let _ = login(st, c); });
-        }
+        let asked: Vec<_> = all.iter().map(|c| checks_login(c).then(|| s.spawn(move || login(st, c)))).collect();
         // one read per program and lines: two accounts that start it alike share it
         let mut seen = std::collections::HashSet::new();
         for c in all.iter().filter(|c| reads_version(c) && seen.insert((c.kind.clone(), c.command.trim().to_string(), c.env.clone()))) {
             s.spawn(move || { let _ = resolve_program(&c.command, path).map(|bin| program_version(c, &bin, path)); });
         }
+        asked.into_iter().map(|h| h.and_then(|h| h.join().ok()).unwrap_or(("unknown", None))).collect()
     });
     let on = RunsOn::read(st);
-    Ok(all.into_iter().map(|c| status(st, c, path, &on)).collect())
+    Ok(all.into_iter().zip(signed_in).map(|(c, l)| status(st, c, path, &on, l)).collect())
 }
 
 /// Saves the CLIs added in Settings; returns the full list as `list` does, with your login shell's PATH read again, so

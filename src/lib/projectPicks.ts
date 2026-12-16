@@ -3,7 +3,7 @@
 // holds for the cards made for that project from this message only, also those its Coordinator makes from the Chief's
 // hand-over in that turn. The words and the reading of the text are here, pure, so they are tested.
 import type { ChatCli, ModelOption, Project, RunsOn, RunsOnPick } from "../types";
-import { CLAUDE_CODE } from "./clis";
+import { CLAUDE_CODE, onlyCantChat } from "./clis";
 import { ITEM_LINK_SOURCE, parseItemUrl } from "./itemLinks";
 import { pillText } from "./runsOnPill";
 
@@ -54,9 +54,10 @@ export function sameLine(a: RunsOn | null | undefined, b: RunsOn | null | undefi
 }
 
 /** The CLIs a project's pill offers: every one of Settings → Coding CLIs, as the chat lists them, except that a card's run
- *  may be on a CLI that isn't Claude Code (only the chat needs Claude Code). */
+ *  may be on a CLI that can't run the chat (HT-106: an Other that reads plain text). One you aren't signed in to, or that
+ *  isn't found, stays greyed with its reason. */
 export function agentClis(clis: readonly ChatCli[]): ChatCli[] {
-  return clis.map((c) => (c.problem === "the chat runs on Claude Code only" ? { ...c, problem: null } : c));
+  return clis.map((c) => (onlyCantChat(c) ? { ...c, problem: null } : c));
 }
 
 /** The end of the line under the answer for cards made with a pick: "Opus 5.5 · High, this card only" (`n` cards: "these

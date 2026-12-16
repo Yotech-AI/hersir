@@ -4,7 +4,8 @@
 // Defaults). Its popover is HT-65's, with a first choice "Back to the project's default". A pick holds for this message
 // only (the Composer keeps it until it is sent, and forgets it once the project is no longer named): the pill is then
 // in the accent colour and ends with "this request".
-import { chatClis, listProjects, runsOnDefaults } from "../../api";
+import { listProjects, runsOnDefaults } from "../../api";
+import { loadChatClis } from "../../lib/chatClis";
 import { useEffect, useState } from "react";
 import { useData } from "../../lib/useData";
 import { agentClis, BACK_TO_DEFAULT, BACK_TO_DEFAULT_TITLE, projectLine, projectPillTitle, sameLine, type Picks } from "../../lib/projectPicks";
@@ -25,7 +26,7 @@ export function ProjectPills({ keys, picks, onPick }: {
   const [clis, setClis] = useState<ChatCli[]>([]);
   useEffect(() => {
     let alive = true;
-    chatClis().then((c) => alive && setClis(c)).catch(() => {});
+    loadChatClis().then((c) => alive && setClis(c)).catch(() => {});
     return () => { alive = false; };
   }, []);
   if (!projects.data) return null;

@@ -1032,6 +1032,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .rop-cli:hover:not(:disabled), .rop-cli.on { background: var(--hover); }
 .rop-cli.on .sb-cli { border-color: var(--accent); color: var(--text); }
 .rop-cli:disabled { opacity: .45; cursor: default; }
+/* HT-106: a CLI that isn't a choice: greyed, and picked in the rail it says why in place of its models */
+.rop-cli.off .sb-cli { opacity: .45; }
+.rop-cli.off.on .sb-cli { opacity: .7; border-color: var(--line-2); }
 .rop-models { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
 .rop-search { position: relative; flex: none; padding: 8px; border-bottom: 1px solid var(--line); }
 .rop-search > .icon { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
@@ -1048,6 +1051,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .rop-title { font-size: 13px; font-weight: 600; color: var(--text); }
 .rop-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
 .rop-note { padding: 6px 8px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.45; }
+.rop-note.rop-why { color: var(--text-2); }
+/* HT-106: the model's text box, for a CLI that lists no models */
+.rop-search.rop-typed .input, .rop-search.rop-typed .input:focus { padding-left: 10px; border-color: var(--line-2); }
 .rop-error { grid-column: 1 / -1; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; }
 .chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .chat-msg.user.queued .bubble { border-style: dashed; color: var(--text-2); }

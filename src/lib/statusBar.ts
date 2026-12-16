@@ -1,6 +1,7 @@
 // HT-25: the words of the chat's status bar (components/chat/StatusBar.tsx), and how it folds. HT-36: idle projects always
 // fold into "+N idle" beside busy ones; the busy chips go compact, then fold into "+N more", when they don't fit.
-import type { ProjectStatus } from "../types";
+import type { CliKind, ProjectStatus } from "../types";
+import { KIND_LETTER } from "./clis";
 
 /** The dot's name per state, as the bar's key names them. */
 export const STATE_NAME: Record<ProjectStatus["state"], string> = {
@@ -28,8 +29,9 @@ export function effortLabel(effort: string | null | undefined): string {
 
 /** The letter in the CLI's badge: C for Claude Code, X for Codex, else the first letter of its name. */
 export function cliLetter(kind: string | null | undefined, account: string | null | undefined): string {
-  if (kind === "claude_code") return "C";
-  if (kind === "codex") return "X";
+  // HT-106: each kind's own letter (C, X, O, G, M, A); an Other CLI, plain text or ACP, its name's first
+  const own = KIND_LETTER[(kind ?? "") as CliKind];
+  if (own) return own;
   return (account ?? "").trim().charAt(0).toUpperCase() || "?";
 }
 

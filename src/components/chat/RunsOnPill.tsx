@@ -1,9 +1,11 @@
 // HT-65: the pill with what the chat runs on: the CLI's letter, then the model and effort in words ("C Opus 5.5 · High")
 // and a caret. HT-97: it sits under the chat's text box, small and on the right of the row with the @ hint (Composer).
 // It opens a popover upward over the chat, towards the left so the window's right edge doesn't cut it off: a rail of the
-// coding CLIs on the left (one that can't run the chat disabled, its title says why), the picked CLI's models in the
+// coding CLIs on the left (HT-106: one that isn't a choice greyed, its title says why, and picked in the rail it says why in
+// place of its models: `chatReason`, from `loadChatClis`), the picked CLI's models in the
 // middle (a search, the first four, then Show more) and Reasoning on the right (the efforts that CLI takes for the
-// model), the current ones ticked. A pick saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside
+// model), the current ones ticked. HT-106: a CLI that lists no models (or whose list couldn't be asked) gets a text box for the
+// model, as Settings → Defaults has, and Enter or Use saves it. A pick saves at once (`onPick`). Up and down move, Enter picks, Esc or a click outside
 // closes. HT-59 puts the same pill beside it for the Coordinators (`who` "Coordinators", before the line: "Coordinators ·
 // C Opus 5.5 · Max"; `value` null when theirs differ: "Coordinators · mixed", and its title says how many run on which,
 // from `counts`). HT-71: a Coordinator's own pill has a first choice above the rest: "Default · Opus 5.5 · Max"
@@ -125,11 +127,21 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
   const [rail, setRail] = useState(() => value?.cli || usable[0]?.id || CLAUDE_CODE);
   const kind = kindOf(rail, clis);
   const models = useModels(rail, listsModels(kind));
+  // HT-106: the rail's CLI isn't a choice: why, in place of its models and efforts
+  const railCli = cliOf(rail, clis);
+  const why = railCli?.problem ?? null;
+  // HT-106: no list of models (its kind lists none, or it couldn't be asked): the model is typed
+  const typing = !why && (!listsModels(kind) || (!!models && models.length === 0));
+  const savedOn = (id: string) => (value && (value.cli || CLAUDE_CODE) === id ? value.model ?? "" : "");
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // HT-106: the model's text box (after the others, so their order stays)
+  const [typed, setTyped] = useState(() => savedOn(rail));
   const search = useRef<HTMLInputElement>(null);
-  useEffect(() => { search.current?.focus(); }, []);
+  const popRef = useRef<HTMLDivElement>(null);
+  // the search (or the model's text box); a greyed CLI has neither, so its button in the rail
+  useEffect(() => { (search.current ?? popRef.current?.querySelector<HTMLElement>(".rop-cli.on"))?.focus(); }, []);
   // the line's own CLI: its model and effort are ticked there only
   const here = !!value && (value.cli || CLAUDE_CODE) === rail;
   const current = here ? value?.model : undefined;
@@ -150,6 +162,13 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
     const id = m.value === "default" ? null : m.value;
     save(pickModel(value, rail, id, effortsFor(kind, id, models)));
   };
+  // HT-106: the typed model (empty: the CLI's own default); with no effort to pick after it, the popover closes
+  const typedModel = typed.trim() || null;
+  const typedOn = here && (value?.model ?? null) === typedModel;
+  const pickTyped = () => {
+    const levels = effortsFor(kind, typedModel, models);
+    save(pickModel(value, rail, typedModel, levels), levels.length === 0 ? onClose : undefined);
+  };
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
     if (e.key === "Escape") {
@@ -166,11 +185,12 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
       e.preventDefault();
     } else if (e.key === "Enter" && el === search.current) {
       e.preventDefault();
-      if (shown[0]) pickOne(shown[0]);
+      if (typing) pickTyped();
+      else if (shown[0]) pickOne(shown[0]);
     }
   };
   return (
-    <div className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
+    <div ref={popRef} className="pop up right runs-on-pop" role="dialog" aria-label="Model and effort" onKeyDown={onKey}>
       {byDefault && (
         <div className="rop-default">
           <button type="button" className="rop-opt" aria-pressed={byDefault.on} title={byDefault.title ?? "The coordinators line of Settings → Defaults"}
@@ -182,37 +202,54 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
       )}
       <div className="rop-rail" role="group" aria-label="Coding CLIs" data-nav="rail">
         {clis.map((c) => (
-          <button key={c.id} type="button" data-nav-item className={`rop-cli${c.id === rail ? " on" : ""}`} disabled={!!c.problem}
-            title={railTitle(c)} aria-label={railTitle(c)} aria-pressed={c.id === rail} onClick={() => { setRail(c.id); setQuery(""); setFolded(null); }}>
+          <button key={c.id} type="button" data-nav-item className={`rop-cli${c.id === rail ? " on" : ""}${c.problem ? " off" : ""}`}
+            aria-disabled={c.problem ? true : undefined} title={railTitle(c)} aria-label={railTitle(c)} aria-pressed={c.id === rail}
+            onClick={() => { setRail(c.id); setQuery(""); setFolded(null); setTyped(savedOn(c.id)); }}>
             <span className="sb-cli" aria-hidden>{cliLetter(c.kind, c.name)}</span>
           </button>
         ))}
       </div>
       <div className="rop-models">
-        <label className="rop-search">
-          <Search className="icon sm" aria-hidden />
-          <input ref={search} className="input" type="text" value={query} placeholder="Search models…" aria-label="Search models"
-            onChange={(e) => setQuery(e.target.value)} />
-        </label>
-        <div className="rop-list" role="group" aria-label="Models" data-nav="models">
-          {!listsModels(kind) && <div className="rop-note">{cliOf(rail, clis)?.name ?? rail} has no model list.</div>}
-          {listsModels(kind) && !models && <div className="rop-note">Asking for its models…</div>}
-          {models && listsModels(kind) && models.length === 0 && <div className="rop-note">Its models couldn't be listed.</div>}
-          {models && models.length > 0 && found.length === 0 && <div className="rop-note">No model matches.</div>}
-          {shown.map((m) => {
-            const on = here && isModel(m, current, models ?? []);
-            return (
-              <button key={m.value} type="button" data-nav-item className="rop-opt" aria-pressed={on} title={m.description || undefined}
-                onClick={() => pickOne(m)}>
-                <span className="rop-name">{optionName(m)}</span>
-                {on && <Check className="icon sm check" aria-hidden />}
-              </button>
-            );
-          })}
-          {fold && found.length > FIRST_MODELS && (
-            <button type="button" data-nav-item className="rop-opt rop-more" onClick={() => setFolded(false)}>Show more</button>
-          )}
-        </div>
+        {why ? (
+          <div className="rop-list" role="group" aria-label="Models">
+            <div className="rop-note rop-why">{railTitle(railCli!)}</div>
+          </div>
+        ) : typing ? (<>
+          <label className="rop-search rop-typed">
+            <input ref={search} className="input" type="text" value={typed} placeholder={`${KIND_LABEL[kind]}'s default`} aria-label="Model"
+              onChange={(e) => setTyped(e.target.value)} />
+          </label>
+          <div className="rop-list" role="group" aria-label="Models" data-nav="models">
+            <div className="rop-note">{railCli?.name ?? KIND_LABEL[kind]} lists no models: type one, or leave it empty for its default.</div>
+            <button type="button" data-nav-item className="rop-opt" aria-pressed={typedOn} onClick={pickTyped}>
+              <span className="rop-name">{typedModel ? `Use ${typedModel}` : `Use ${KIND_LABEL[kind]}'s default`}</span>
+              {typedOn && <Check className="icon sm check" aria-hidden />}
+            </button>
+          </div>
+        </>) : (<>
+          <label className="rop-search">
+            <Search className="icon sm" aria-hidden />
+            <input ref={search} className="input" type="text" value={query} placeholder="Search models…" aria-label="Search models"
+              onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <div className="rop-list" role="group" aria-label="Models" data-nav="models">
+            {!models && <div className="rop-note">Asking for its models…</div>}
+            {models && models.length > 0 && found.length === 0 && <div className="rop-note">No model matches.</div>}
+            {shown.map((m) => {
+              const on = here && isModel(m, current, models ?? []);
+              return (
+                <button key={m.value} type="button" data-nav-item className="rop-opt" aria-pressed={on} title={m.description || undefined}
+                  onClick={() => pickOne(m)}>
+                  <span className="rop-name">{optionName(m)}</span>
+                  {on && <Check className="icon sm check" aria-hidden />}
+                </button>
+              );
+            })}
+            {fold && found.length > FIRST_MODELS && (
+              <button type="button" data-nav-item className="rop-opt rop-more" onClick={() => setFolded(false)}>Show more</button>
+            )}
+          </div>
+        </>)}
       </div>
       <div className="rop-effort">
         <div className="rop-head">
@@ -220,8 +257,8 @@ function RunsOnPopover({ value, clis, onPick, onClose, byDefault }: {
           <span className="rop-model">{modelName(model, models)}</span>
         </div>
         <div className="rop-list" role="group" aria-label="Reasoning" data-nav="efforts">
-          {efforts.length === 0 && <div className="rop-note">This model takes no effort level.</div>}
-          {efforts.length > 0 && [null, ...efforts].map((l) => {
+          {!why && efforts.length === 0 && <div className="rop-note">This model takes no effort level.</div>}
+          {!why && efforts.length > 0 && [null, ...efforts].map((l) => {
             const on = here && (value?.effort ?? null) === l;
             return (
               <button key={l ?? ""} type="button" data-nav-item className="rop-opt" aria-pressed={on}

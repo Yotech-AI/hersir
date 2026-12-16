@@ -1105,10 +1105,12 @@ async function pillAndQueueProbe() {
   const upward = popR.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true"
     && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5 && popR.right <= window.innerWidth;
   const railButtons = () => [...(pillPop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
-  const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled }));
-  const codexOff = rail.some((r) => r.title === "Codex: the chat runs on Claude Code only" && r.letter === "X" && r.disabled);
+  // HT-106: a CLI that isn't a choice is greyed (aria-disabled, so a click says why), not disabled. Codex runs the chat since
+  // HT-102: on the rail with its letter, a choice, or greyed with its own reason (not found, not signed in, too old) here
+  const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled || b.getAttribute("aria-disabled") === "true" }));
+  const codexOn = rail.some((r) => r.letter === "X" && (r.disabled ? r.title.startsWith("Codex: ") : r.title === "Codex"));
   const accounts = rail.filter((r) => !r.disabled).map((r) => r.title);
-  const railOk = codexOff && accounts.includes("Claude Code") && accounts.includes("Claude Code 2");
+  const railOk = codexOn && accounts.includes("Claude Code") && accounts.includes("Claude Code 2");
   // the models: the account's list (claude_models, from the fake): the first four, then Show more, one ticked
   const rowsOf = (sel: string) => textsOf(sel, pillPop() ?? document);
   const listed = !!(await waitFor(() => (rowsOf(".rop-models .rop-opt").length > 1 ? true : null), 8000));
@@ -1329,7 +1331,7 @@ export async function usageProbe() {
     && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Weekly limit", "35%", subscription.claude2[0]?.[2]], ["Fable limit", "Not reported yet", ""]])
     && asOf(subscription.claude2[0]) && subscription.claude2[0]?.[2] !== ""
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
-    && subscription.other.includes("Hersir can't read the limits of OpenCode yet: it reads Claude Code's and Codex's.") && subscription.other_tables === 0
+    && subscription.other.includes("OpenCode doesn't report your plan's limits to Hersir.") && subscription.other_tables === 0
     && same(subscription.agents, [0, 0, 0, 0])
     && subscription.leftovers.length === 0
     && same(subscription.states, [["limit-near", "limit-unread"], ["limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
@@ -8322,4 +8324,94 @@ export async function batchProbe() {
   const checks = { group: groupOk, marks: marksOk, themes: themesOk, merge_two: twoOk, with_qa: qaOk, words: wordsOk };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
+}
+
+// HT-106 QA: GIZAI_SELFTEST_MODE=acp-chat on route chat (prep_acp_chat's data): the Chief's line is "my-agent", an Other that
+// speaks ACP (the fake, crates/gizai-agents/tests/fake-acp.cjs), and "aider" is an Other that reads plain text.
+// 1. The Chief's pill shows my-agent's letter, M.
+// 2. A message is answered on the fake ACP CLI: "Sure, on it.", then Hersir's get_overview with no question shown, then
+//    "Here is the overview.".
+// 3. The pill's popover: Claude Code and my-agent are choices; aider is greyed with its own reason, "reads plain text only: the
+//    chat needs a CLI that streams its answer and takes Hersir's tools", in its title, and picked on the rail it says that in
+//    place of its models, with nothing to pick; my-agent, which lists no models, has a text box for the model. Esc closes it.
+// 4. Settings → Coding CLIs: the Other CLIs with their letters and forms ("Speaks ACP: chat and cards", "Reads plain text: cards
+//    only") and my-agent's can't lines; no Gemini, Inbox, New task or New chat.
+// 5. Settings → Defaults: the Chief and the Coordinators are offered my-agent (on it now), not aider; the agents both.
+export async function acpChatProbe() {
+  const out: Record<string, unknown> = {};
+  const errors: string[] = [];
+  const check = (ok: unknown, what: string) => { if (!ok) errors.push(what); };
+  const done = () => ({ ok: errors.length === 0, errors, ...out });
+  const PLAIN = "reads plain text only: the chat needs a CLI that streams its answer and takes Hersir's tools";
+  const pill = () => q('.chat-main .runs-on-pill[data-who="chief"]');
+  const pop = () => q(".runs-on-pop");
+  const chatText = () => textOf(q(".chat-main"));
+
+  // 1. the pill
+  const letter = await waitFor(() => textOf(pill()?.querySelector(".sb-cli")) || null, 20000);
+  out.pill = { letter, label: pill()?.querySelector("button")?.getAttribute("aria-label") ?? null };
+  check(letter === "M", "the Chief's pill shows my-agent's letter M");
+
+  // 2. an answer on the fake ACP CLI
+  const box = await waitFor(() => composer(), 10000);
+  if (!box) { errors.push("no text box in the chat"); return done(); }
+  typeIn(box, "Hello from the UI test");
+  enter(box);
+  const answered = !!(await waitFor(() => (chatText().includes("Here is the overview.") ? true : null), 60000));
+  await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 15000);
+  out.answer = { answered, first: chatText().includes("Sure, on it."), asks: document.querySelectorAll(".chat-main .ask-block, .chat-main .perm-ask").length,
+    tail: chatText().slice(-300) };
+  check(answered, "the Chief answered on the fake ACP CLI with Here is the overview.");
+  check(chatText().includes("Sure, on it."), "the answer's first message, Sure, on it., shows");
+  check(!/Not signed in|didn't start|was not allowed/.test(chatText()), "the answer has no error");
+
+  // 3. the popover
+  await sleep(500);
+  pill()?.querySelector<HTMLButtonElement>("button")?.click();
+  if (!(await waitFor(pop, 5000))) { errors.push("a click on the pill opened no popover"); return done(); }
+  const railOf = () => [...(pop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
+  const rail = railOf().map((b) => ({ title: b.title, letter: textOf(b), off: b.getAttribute("aria-disabled") === "true", disabled: b.disabled }));
+  out.rail = rail;
+  check(rail.some((r) => r.title === "Claude Code" && r.letter === "C" && !r.off), "Claude Code is a choice");
+  check(rail.some((r) => r.title === "my-agent" && r.letter === "M" && !r.off), "my-agent, which speaks ACP, is a choice");
+  check(rail.some((r) => r.title === `aider: ${PLAIN}` && r.letter === "A" && r.off && !r.disabled), "aider is greyed with its own reason");
+  const modelBox = await waitFor(() => q<HTMLInputElement>('.runs-on-pop input[aria-label="Model"]'), 3000);
+  out.model_box = { shown: !!modelBox, placeholder: modelBox?.placeholder ?? null, rows: textsOf(".rop-models .rop-opt", pop() ?? document) };
+  check(modelBox, "my-agent lists no models: the popover has a text box for the model");
+  railOf().find((b) => b.title.startsWith("aider"))?.click();
+  const why = await waitFor(() => textOf(q(".runs-on-pop .rop-why")) || null, 3000);
+  out.greyed = { why, search: !!q(".runs-on-pop .rop-models input"), rows: textsOf(".rop-opt", q(".runs-on-pop .rop-models") ?? document),
+    efforts: textsOf(".rop-opt", q(".runs-on-pop .rop-effort") ?? document) };
+  check(why === `aider: ${PLAIN}`, "aider picked on the rail says why in place of its models");
+  check(!q(".runs-on-pop .rop-models input") && textsOf(".rop-opt", q(".runs-on-pop .rop-models") ?? document).length === 0
+    && textsOf(".rop-opt", q(".runs-on-pop .rop-effort") ?? document).length === 0, "aider has no model and no effort to pick");
+  const k = (el: Element | null, key: string) => el?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  k(document.activeElement ?? pop(), "Escape");
+  if (pop()) k(pop(), "Escape");
+  check(await waitFor(() => (!pop() ? true : null), 3000), "Esc closes the popover");
+
+  // 4. Settings → Coding CLIs
+  window.location.hash = "#/settings/clis";
+  const others = await waitFor(() => q('.cli-list section.cli-group[aria-label="Other CLIs"]'), 15000);
+  const rowOf = (name: string) => [...(others?.querySelectorAll("li") ?? [])].find((li) => textOf(li.querySelector(".cl-title b")) === name);
+  await waitFor(() => (rowOf("my-agent") ? true : null), 10000);
+  const mine = textOf(rowOf("my-agent")), aider = textOf(rowOf("aider"));
+  out.settings = { mine, aider, letters: [...(others?.querySelectorAll(".cl-title .sb-cli") ?? [])].map(textOf) };
+  check(mine.includes("Speaks ACP: chat and cards"), "my-agent's row says it speaks ACP");
+  check(mine.includes("A message you send while my-agent answers waits in the queue.") && mine.includes("my-agent doesn't report your plan's limits to Hersir."),
+    "my-agent's row has its can't lines");
+  check(aider.includes("Reads plain text: cards only") && !/can't|doesn't/.test(aider), "aider's row says it reads plain text, and no can't lines");
+  check(!/\b(Gemini|Inbox|New task|New chat)\b/.test(textOf(q(".cli-list"))), "Coding CLIs names no Gemini, Inbox, New task or New chat");
+
+  // 5. Settings → Defaults
+  window.location.hash = "#/settings/defaults";
+  const optionsOf = (label: string) => [...(q<HTMLSelectElement>(`select[aria-label="${label}"]`)?.options ?? [])].map((o) => ({ text: o.text.trim(), on: o.selected }));
+  await waitFor(() => (optionsOf("The Chief: runs on").length > 1 ? true : null), 15000);
+  const chief = optionsOf("The Chief: runs on"), coords = optionsOf("Coordinators: runs on"), agents = optionsOf("Agents: runs on");
+  out.defaults = { chief, coords, agents: agents.map((o) => o.text) };
+  check(chief.some((o) => o.text === "my-agent (Other)" && o.on), "the Chief is on my-agent in Defaults");
+  check(coords.some((o) => o.text === "my-agent (Other)") && ![...chief, ...coords].some((o) => o.text.startsWith("aider")),
+    "the Chief and the Coordinators are offered my-agent, not aider");
+  check(agents.some((o) => o.text === "aider (Other)") && agents.some((o) => o.text === "my-agent (Other)"), "the agents are offered both");
+  return done();
 }

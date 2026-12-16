@@ -178,7 +178,10 @@ describe("the popover (HT-65)", () => {
     const buttons = [...rail.matchAll(/<button ([^>]*)>(.*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? "", letter: text(m[2] ?? "") }));
     expect(buttons.map((b) => b.letter)).toEqual(["C", "C", "X", "A"]);
     expect(buttons.map((b) => /title="([^"]*)"/.exec(b.attrs)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Aider: ${NO_CHAT}`]);
-    expect(buttons.map((b) => b.attrs.includes('disabled=""'))).toEqual([false, false, true, true]);
+    // HT-106: greyed (class off, aria-disabled), not disabled: a click says why in place of its models
+    expect(buttons.map((b) => b.attrs.includes('aria-disabled="true"'))).toEqual([false, false, true, true]);
+    expect(buttons.map((b) => / off"/.test(b.attrs))).toEqual([false, false, true, true]);
+    expect(buttons.some((b) => b.attrs.includes('disabled=""'))).toBe(false);
     // the line's own CLI is the one picked on the rail
     expect(buttons.map((b) => b.attrs.includes('aria-pressed="true"'))).toEqual([true, false, false, false]);
   });
@@ -259,7 +262,8 @@ describe("the popover (HT-65)", () => {
     // a click on the rail picks the CLI and starts its list afresh
     const q = popover({ onPick });
     (button(q.els, "Claude Work").props.onClick as () => void)();
-    expect(q.sets).toEqual([{ i: 2, v: "cc2" }, { i: 3, v: "" }, { i: 4, v: null }]);
+    // HT-106: and the model's text box takes that CLI's saved model (none here)
+    expect(q.sets).toEqual([{ i: 2, v: "cc2" }, { i: 3, v: "" }, { i: 4, v: null }, { i: 6, v: "" }]);
   });
 
   it("shows a refusal under it, and the pill goes back to the line it had", async () => {
@@ -336,7 +340,7 @@ describe("the Coordinators' pill (HT-59)", () => {
     const rail = part(h, "rop-rail");
     const buttons = [...rail.matchAll(/<button ([^>]*)>(.*?)<\/button>/g)].map((m) => m[1] ?? "");
     expect(buttons.map((b) => /title="([^"]*)"/.exec(b)?.[1])).toEqual(["Claude Code", "Claude Work", `Codex: ${NO_CHAT}`, `Aider: ${NO_CHAT}`]);
-    expect(buttons.map((b) => b.includes('disabled=""'))).toEqual([false, false, true, true]);
+    expect(buttons.map((b) => b.includes('aria-disabled="true"'))).toEqual([false, false, true, true]);
     // Max ticked under Reasoning
     expect(rows(part(h, "rop-effort")).filter(([, on]) => on).map(([n]) => n)).toEqual(["Max"]);
     // mixed: the popover opens on Claude Code, nothing ticked
@@ -362,5 +366,80 @@ describe("the Coordinators' pill (HT-59)", () => {
     await settle();
     expect(p.sets).toContainEqual({ i: 1, v: null });
     expect(p.sets).toContainEqual({ i: 5, v: "Coordinators: the chat runs on Claude Code only, not Codex" });
+  });
+});
+
+// HT-106 QA: every CLI that can run the chat is a choice; one that isn't is greyed with its own reason (`problem`, which
+// lib/chatClis.ts fills from `chatReason`): its title says why, and picked on the rail it says why in place of its models,
+// with nothing to pick. A CLI that lists no models gets a text box for the model; Enter or Use saves it, and with no
+// effort to pick after it the popover closes.
+describe("HT-106: the pills show every CLI and what it can do", () => {
+  const CAN_CHAT = { ...CAN_NOTHING, chat: true, asks: true, alwaysAllow: true, textAsWritten: true, context: true };
+  const PLAIN = "reads plain text only: the chat needs a CLI that streams its answer and takes Hersir's tools";
+  const ALL: ChatCli[] = [
+    { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+    { id: "codex", name: "Codex", kind: "codex", can: { ...CAN_CHAT, models: true, limits: true, says: true } },
+    { id: "oc", name: "OpenCode", kind: "opencode", problem: "not signed in", can: CAN_CHAT },
+    { id: "grok", name: "Grok Build", kind: "grok", can: CAN_CHAT },
+    { id: "muse", name: "Muse Code", kind: "muse", can: CAN_CHAT },
+    { id: "agy", name: "Antigravity", kind: "antigravity", can: CAN_CHAT },
+    { id: "mine", name: "my-agent", kind: "acp", can: CAN_CHAT },
+    { id: "script", name: "my-script", kind: "other", problem: PLAIN, can: CAN_NOTHING },
+  ];
+  const railOf = (h: string) => [...part(h, "rop-rail").matchAll(/<button ([^>]*)>(.*?)<\/button>/g)]
+    .map((m) => ({ title: /title="([^"]*)"/.exec(m[1] ?? "")?.[1]?.replace(/&#x27;/g, "'"), letter: text(m[2] ?? ""), off: (m[1] ?? "").includes('aria-disabled="true"') }));
+
+  it("has every kind on the rail with its own letter; only the ones that aren't a choice are greyed, each with its reason", () => {
+    const rail = railOf(opened({ clis: ALL }));
+    expect(rail.map((b) => b.letter)).toEqual(["C", "X", "O", "G", "M", "A", "M", "M"]);
+    expect(rail.filter((b) => b.off).map((b) => b.title)).toEqual(["OpenCode: not signed in", `my-script: ${PLAIN}`]);
+    expect(rail.filter((b) => !b.off).map((b) => b.title)).toEqual(["Claude Code", "Codex", "Grok Build", "Muse Code", "Antigravity", "my-agent"]);
+  });
+
+  it("a greyed CLI picked on the rail says why in place of its models, with no search, no model and no effort to pick", () => {
+    const h = opened({ clis: ALL }, ["oc"]);
+    const why = (x: string) => /<div class="rop-note rop-why">([^<]*)<\/div>/.exec(part(x, "rop-models"))?.[1]?.replace(/&#x27;/g, "'");
+    expect(why(h)).toBe("OpenCode: not signed in");
+    expect(text(part(h, "rop-models"))).toMatch(/^class="rop-models"> OpenCode: not signed in <div$/);
+    expect(part(h, "rop-models")).not.toContain("<input");
+    expect(rows(part(h, "rop-models"))).toEqual([]);
+    expect(rows(part(h, "rop-effort"))).toEqual([]);
+    expect(text(part(h, "rop-effort"))).not.toContain("takes no effort level");
+    expect(why(opened({ clis: ALL }, ["script"]))).toBe(`my-script: ${PLAIN}`);
+    // a click on it moves the rail there, and saves nothing
+    const onPick = vi.fn((_: RunsOn) => Promise.resolve());
+    const p = popover({ clis: ALL, onPick });
+    (button(p.els, "OpenCode: not signed in").props.onClick as () => void)();
+    expect(p.sets).toContainEqual({ i: 2, v: "oc" });
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("a CLI that lists no models gets a text box for the model; its default when empty; Use saves it and closes", async () => {
+    const h = opened({ clis: ALL }, ["grok"]);
+    const models = part(h, "rop-models");
+    expect(models).toContain('aria-label="Model"');
+    expect(models).toContain('placeholder="Grok Build&#x27;s default"');
+    expect(models).not.toContain("Search models…");
+    expect(rows(models)).toEqual([["Use Grok Build's default", false]]);
+    expect(text(models)).toContain("Grok Build lists no models: type one, or leave it empty for its default.");
+    // with grok-code-2 typed: Use grok-code-2 saves it with no effort, and closes (no effort to pick after it)
+    const onPick = vi.fn((_: RunsOn) => Promise.resolve());
+    const p = popover({ clis: ALL, onPick }, ["grok", "", null, null, "grok-code-2"]);
+    (button(p.els, "Use grok-code-2").props.onClick as () => void)();
+    await settle();
+    expect(onPick).toHaveBeenLastCalledWith({ cli: "grok", model: "grok-code-2", effort: null });
+    expect(p.sets).toContainEqual({ i: 0, v: false });
+    // Enter in the text box does the same
+    const q = popover({ clis: ALL, onPick }, ["mine", "", null, null, "  their-model "]);
+    (q.els.find((e) => e.props.role === "dialog")!.props.onKeyDown as (e: unknown) => void)({ key: "Enter", target: null, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    await settle();
+    expect(onPick).toHaveBeenLastCalledWith({ cli: "mine", model: "their-model", effort: null });
+  });
+
+  it("the line's own typed model is in its text box and ticked", () => {
+    const h = opened({ clis: ALL, value: { cli: "muse", model: "muse-large", effort: null } });
+    expect(part(h, "rop-models")).toContain('value="muse-large"');
+    expect(rows(part(h, "rop-models"))).toEqual([["Use muse-large", true]]);
+    expect(text(html({ clis: ALL, value: { cli: "muse", model: "muse-large", effort: null } }))).toMatch(/^M /);
   });
 });

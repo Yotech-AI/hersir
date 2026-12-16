@@ -112,7 +112,7 @@ const BOARD_LINES = [
 ];
 
 const CLI_LINES = [
-  "- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On a CLI that runs the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).",
+  "- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).",
   "For a project where nothing runs, the Projects panel beside the chat shows its own line, else the agents' default. The status bar's chips show only a project's name, time and cards: a chip's tooltip names the account, model and effort it runs on.",
   "- Agents have no folders of Hersir's own: a run gets its card's worktree, its temp folder and a Coordinator's copy of its project's code, and any other folder only from your CLI's own settings ([Folders](tools.md#folders)).",
 ];

@@ -267,6 +267,8 @@ beforeEach(async () => {
     mainChat: () => ({ id: "main" }),
     threadRunsOn: () => null,
     chatClis: () => CLIS,
+    // HT-106: the pills ask list_clis for whether you are signed in (lib/chatClis.ts)
+    listClis: () => [],
     listProjects: () => PROJECTS,
     runsOnDefaults: () => ({ chief: OPUS_HIGH, coordinators: OPUS_HIGH, agents: OPUS_HIGH }),
     claudeModels: () => MODELS,
@@ -297,10 +299,12 @@ const MODELS = [
   { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "Fable 5.2 · Best at long work", supportsEffort: true, effortLevels: ["low", "medium", "high"] },
 ];
 const NO_CHAT = "the chat runs on Claude Code only";
+// HT-106: with `can` (HT-100's contract: chat_clis always gives it); the pills read `can.chat`
+const CAN = { chat: false, asks: false, alwaysAllow: false, textAsWritten: false, says: false, context: false, limits: false, cost: false, models: false };
 const CLIS = [
-  { id: "claude_code", name: "Claude Code", kind: "claude_code" },
-  { id: "cc2", name: "Claude 2", kind: "claude_code" },
-  { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT },
+  { id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN },
+  { id: "cc2", name: "Claude 2", kind: "claude_code", can: CAN },
+  { id: "codex", name: "Codex", kind: "codex", problem: NO_CHAT, can: { ...CAN, chat: true } },
 ];
 const OPUS_HIGH = { cli: "claude_code", model: "opus", effort: "high" };
 const SONNET_LOW = { cli: "claude_code", model: "sonnet", effort: "low" };

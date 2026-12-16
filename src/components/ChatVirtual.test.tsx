@@ -1135,6 +1135,8 @@ describe("a long chat in pages (GA-420)", () => {
   it("offers Answer on another Claude Code under a usage-limit note that is a long chat's last message", async () => {
     realChat();
     h.api.chatClis = () => Promise.resolve([{ id: "cc-work", kind: "claude_code", name: "Claude Code (work)", problem: null }]);
+    // HT-106: the pills ask list_clis too, for whether you are signed in (lib/chatClis.ts)
+    h.api.listClis = () => Promise.resolve([]);
     const note = message(1000, "system", "Claude Code hit its usage limit.", { runId: null,
       meta: { kind: "limit", cli: "cc-home", cliName: "Claude Code", limit: "five_hour", messageIds: ["m999"] } as ChatMessage["meta"] });
     srv.chats.set("c1", [...conversation(1000), note]);
@@ -1180,6 +1182,8 @@ describe("an earlier chat (HT-9)", () => {
   it("offers no Answer on another Claude Code, but in the chat Claude Desktop writes in", async () => {
     realChat();
     h.api.chatClis = () => Promise.resolve([{ id: "cc-work", kind: "claude_code", name: "Claude Code (work)", problem: null }]);
+    // HT-106: the pills ask list_clis too, for whether you are signed in (lib/chatClis.ts)
+    h.api.listClis = () => Promise.resolve([]);
     const note = message(12, "system", "Claude Code hit its usage limit.", { runId: null,
       meta: { kind: "limit", cli: "cc-home", cliName: "Claude Code", limit: "five_hour", messageIds: ["m11"] } as ChatMessage["meta"] });
     srv.chats.set("c1", [...conversation(12), note]);

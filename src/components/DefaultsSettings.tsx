@@ -3,7 +3,7 @@
 // line. Each change saves at once (`setRunsOnDefaults`, `setProjectRunsOn`); the next run on it starts on the new line.
 import { useEffect, useState } from "react";
 import { listClis, listProjects, runsOnDefaults, setProjectRunsOn, setRunsOnDefaults } from "../api";
-import { CLAUDE_CODE, KIND_LABEL, kindOf, CLAUDE_STAND_IN } from "../lib/clis";
+import { CLAUDE_CODE, KIND_LABEL, kindOf, CLAUDE_STAND_IN, canChat, LOGIN_WORDS } from "../lib/clis";
 import { effortsFor, findModel, listsModels } from "../lib/models";
 import { useModels } from "../lib/modelList";
 import { BUILTIN, DEFAULT_ROWS, DEFAULTS_TEXT, DEFAULTS_TITLE, defaultChoice, lineText, onCli, PER_PROJECT, PER_PROJECT_NOTE, sameLine } from "../lib/runsOn";
@@ -13,7 +13,7 @@ import type { CliStatus, Project, RunsOn, RunsOnDefaults } from "../types";
 import { Field, FormSection } from "./Form";
 
 /** Runs on, Model and Effort for one line. `chat`: only the CLIs that can run the chat (the Chief's and the Coordinators'
- *  lines; HT-102: Codex too). `only`: just the Model and Effort (the account is picked elsewhere). The model is picked from
+ *  lines; HT-102: Codex too; HT-106: any account whose kind can, `canChat`, and one you aren't signed in to says so). `only`: just the Model and Effort (the account is picked elsewhere). The model is picked from
  *  the CLI's own list on Claude Code and Codex (typed on Codex when its list couldn't be asked), typed on another kind; the
  *  efforts are the picked model's own (`effortsFor`). */
 export function RunsOnFields({ value, onChange, clis, chat, label, only, disabled }: {
@@ -27,7 +27,7 @@ export function RunsOnFields({ value, onChange, clis, chat, label, only, disable
   const picks = claude || (listsModels(kind) && (!models || models.length > 0));
   const [typed, setTyped] = useState(value.model ?? "");
   useEffect(() => setTyped(value.model ?? ""), [value.model]);
-  const offered = (clis ?? []).filter((c) => !chat || c.kind === "claude_code" || c.can.chat);
+  const offered = (clis ?? []).filter((c) => !chat || canChat(c));
   const found = findModel(value.model, models);
   const unknown = !!models && !!value.model && !found;
   const levels = effortsFor(kind, value.model, models);
@@ -37,7 +37,8 @@ export function RunsOnFields({ value, onChange, clis, chat, label, only, disable
       {!only && (
         <select className="select" aria-label={`${label}: runs on`} value={cliId} disabled={disabled || !clis} onChange={(e) => onChange(onCli(value, e.target.value, clis))}>
           {!clis && <option value={cliId}>Loading…</option>}
-          {offered.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id !== CLAUDE_CODE && c.name !== KIND_LABEL[c.kind] ? ` (${KIND_LABEL[c.kind]})` : ""}</option>)}
+          {offered.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id !== CLAUDE_CODE && c.name !== KIND_LABEL[c.kind] ? ` (${KIND_LABEL[c.kind]})` : ""}
+            {c.login === "no" && !c.problem ? ` · ${LOGIN_WORDS.no}` : ""}</option>)}
           {clis && !offered.some((c) => c.id === cliId) && <option value={cliId}>{cliId} (missing)</option>}
         </select>
       )}
