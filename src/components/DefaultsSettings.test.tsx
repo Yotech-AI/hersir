@@ -1,7 +1,8 @@
 // HT-22 QA: Settings → Defaults (Figma frame 15), rendered to HTML on the server as CliSettings.test.tsx does: the
 // component's state is handed in, in the order of DefaultsSettings' useState calls (the defaults, the CLIs); the projects
 // come from a mocked useData. It has the card's intro, the table Who / Runs on / Model / Effort with The Chief, Coordinators
-// and Agents (in that order, each with its line), the Chief and the Coordinators offered only Claude Code accounts, and
+// and Agents (in that order, each with its line), the Chief and the Coordinators offered only the CLIs that run the chat
+// (Claude Code accounts, and HT-102 Codex), and
 // Per project with a row per project that isn't archived, whose first choice reads "Default · <the agents' line>".
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -102,6 +103,26 @@ describe("Settings → Defaults", () => {
     expect(shop).toContain("Codex · gpt-5-codex · Extra high");
     expect(html).toContain('aria-label="Shop: effort"');
     expect(html).not.toContain('aria-label="Hersir: effort"');
+  });
+
+  it("HT-102: offers the Chief and the Coordinators Codex, which runs the chat, but not an Other CLI, with Codex's own efforts", () => {
+    projects = [];
+    const chatCan = { ...CAN_NOTHING, chat: true };
+    const only = [cli("claude_code", "Claude Code", "claude_code"), { ...cli("cx", "Codex", "codex"), can: chatCan, chief: true },
+                  cli("cr", "Crush", "other")];
+    const onCodex: RunsOnDefaults = { chief: { cli: "cx", model: null, effort: "max" }, coordinators: { cli: "cx", model: null, effort: null },
+                                      agents: { cli: "cx", model: null, effort: null } };
+    const html = render({ d: onCodex, clis: only });
+    expect(options(html, "The Chief: runs on")).toEqual(["Claude Code", "Codex"]);
+    expect(options(html, "Coordinators: runs on")).toEqual(["Claude Code", "Codex"]);
+    expect(options(html, "Agents: runs on")).toEqual(["Claude Code", "Codex", "Crush (Other)"]);
+    // with only Codex installed the Chief's line is Codex itself, not its raw id with (missing)
+    expect(text(html)).not.toContain("(missing)");
+    const at = html.indexOf('aria-label="The Chief: runs on"');
+    expect(/<option value="([^"]*)" selected=""/.exec(html.slice(at, html.indexOf("</select>", at)))?.[1]).toBe("cx");
+    // until Codex's models are in: the levels its models take, max and ultra among them, and no minimal; a saved max is offered
+    expect(options(html, "The Chief: effort")).toEqual(["Codex's default", "Low", "Medium", "High", "Extra high", "Max", "Ultra"]);
+    expect(text(html)).not.toContain("(not offered)");
   });
 
   it("says No projects yet without any", () => {
