@@ -292,6 +292,8 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cli-group .cl-line { padding: 0 12px 8px 36px; }
 /* HT-106: what a CLI can't do, a quiet line each; the signed-in mark, a dot with its words; what to type and Check again */
 .cli-list .cl-cant { display: grid; gap: 2px; }
+/* under the group's own line (OpenCode's), as one block with it */
+.cli-list .cli-group .hint.cl-line:has(+ .cl-cant.cl-more) { padding-bottom: 2px; }
 .cli-list .cl-login { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
 .cli-list .cl-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .cli-list .cl-login.yes .cl-dot { background: var(--success); }

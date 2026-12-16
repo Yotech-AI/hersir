@@ -188,7 +188,7 @@ export function CliSettings() {
                 <button key={f.command} className="btn sm cl-connect" disabled={busy} onClick={() => connect(f)}>Connect</button>))}
             </div>
             {KIND_LINE[kind] && <span className="hint cl-line">{KIND_LINE[kind]}</span>}
-            {rows.length > 0 && cant(KIND_LABEL[kind], rows[0], "cl-line")}
+            {rows.length > 0 && cant(KIND_LABEL[kind], rows[0], `cl-line${KIND_LINE[kind] ? " cl-more" : ""}`)}
             {rows.length > 0 && <ul>{rows.map((c, i) => row(c, i === 0))}</ul>}
             {rows.length > 0 && (accountForm(kind) || (
               <button className="btn ghost sm cl-add" disabled={busy}
