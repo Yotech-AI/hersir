@@ -1,13 +1,15 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { findClis, listClis, saveClis } from "../api";
-import { CLAUDE_CODE, cliSummary, GROK_CLAUDE_SETUP, KIND_LABEL, NOT_SIGNED_IN, OPENCODE_ALLOWS, parseEnv } from "../lib/clis";
+import {
+  CHECK_AGAIN, CLAUDE_CODE, cantLines, cliSummary, GROK_CLAUDE_SETUP, KIND_LABEL, LOGIN_WORDS, NOT_SIGNED_IN, OPENCODE_ALLOWS, OTHER_FORMS, parseEnv,
+} from "../lib/clis";
 import { cliLetter } from "../lib/statusBar";
 import type { Cli, CliKind, CliStatus } from "../types";
 
 /** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. HT-103: OpenCode. HT-104: Grok Build.
- *  HT-107: Antigravity. */
-const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "opencode", "grok", "antigravity"];
+ *  HT-107: Antigravity. HT-106: Muse Code (HT-105), in the card's order. */
+const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "opencode", "grok", "muse", "antigravity"];
 /** HT-103: a group's own line under its name: what the CLI allows. */
 const KIND_LINE: Partial<Record<CliKind, string>> = { opencode: OPENCODE_ALLOWS };
 /** What an account of each kind is called on screen: "Add another Claude account". */
@@ -22,6 +24,12 @@ const PROGRAM: Record<CliKind, string> = {
 const programHint = () => (typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent || "")
   ? "opencode or C:\\…\\npm\\opencode.cmd" : "opencode or /usr/local/bin/opencode");
 const OTHER_ENV_HINT = "Optional, one NAME=value per line. Kept as plain text: don't paste a key.";
+/** HT-106: the Arguments field of each of Other's two forms (`OTHER_FORMS`): its example and its hint. */
+const OTHER_ARGS: Record<OtherKind, { placeholder: string; hint: string }> = {
+  other: { placeholder: "run -m {model} {prompt}",
+    hint: "{prompt} is the task's prompt; without it the prompt goes in on stdin. {model} is the agent's model. Hersir reads its output as plain text and looks for the HERSIR_RESULT line at the end." },
+  acp: { placeholder: "acp", hint: "What starts its ACP mode, like acp, --acp or agent stdio." },
+};
 
 /** The hint under "Command you type" (frame 06). */
 export function commandHint(kind: CliKind): string {
@@ -45,7 +53,10 @@ function commandOf(c: CliStatus): string {
 }
 
 type Account = { id: string; kind: CliKind; name: string; command: string };
-type Other = { id: string; name: string; command: string; env: string; args: string };
+type OtherKind = (typeof OTHER_FORMS)[number]["kind"];
+/** HT-106: `kind`, Other's form: plain text (`other`) or ACP (`acp`); none is plain text. */
+type Other = { id: string; name: string; command: string; env: string; args: string; kind?: OtherKind };
+const isOther = (k: CliKind): k is OtherKind => k === "other" || k === "acp";
 const bare = (c: CliStatus): Cli => ({ id: c.id, name: c.name, kind: c.kind, command: c.command, env: c.env, args: c.args, shell: !!c.shell,
   ...(c.claudeSetup ? { claudeSetup: true } : {}) });
 
@@ -59,6 +70,8 @@ export function CliSettings() {
   const [account, setAccount] = useState<Account | null>(null);
   const [other, setOther] = useState<Other | null>(null);
   const [busy, setBusy] = useState(false);
+  // HT-106: the CLI Check again asks right now
+  const [checking, setChecking] = useState<string | null>(null);
   useEffect(() => {
     listClis().then(setList).catch((e) => setErr(String(e)));
     findClis().then((f) => setFound(Array.isArray(f) ? f : [])).catch(() => setFound([]));
@@ -87,7 +100,8 @@ export function CliSettings() {
     if (!other) return;
     // HT-99: an Other that is the command you type (an entry saved as Gemini that was one) stays one
     const shell = !!added.find((o) => o.id === other.id && other.id)?.shell;
-    const c: Cli = { id: other.id, name: other.name.trim(), kind: "other", command: other.command.trim(), env: parseEnv(other.env), args: other.args.trim(), ...(shell ? { shell } : {}) };
+    const c: Cli = { id: other.id, name: other.name.trim(), kind: other.kind ?? "other", command: other.command.trim(), env: parseEnv(other.env),
+      args: other.args.trim(), ...(shell ? { shell } : {}) };
     store(replace(c, other.id), other.id ? `Saved ${c.name}.` : `Added ${c.name}.`);
   };
   const remove = (c: CliStatus) => store(added.filter((o) => o.id !== c.id).map(bare), `Removed ${c.name}.`);
@@ -97,6 +111,30 @@ export function CliSettings() {
   const connect = (c: Cli) => store([...added.map(bare), c], `Added ${c.name}.`);
   const editAccount = (a: Account) => { setAccount(a); setOther(null); setMsg(null); setErr(null); };
   const editOther = (o: Other) => { setOther(o); setAccount(null); setMsg(null); setErr(null); };
+  // HT-106: Check again asks every CLI again (list_clis), as this page does when it opens; Hersir never signs in for you
+  const checkAgain = (c: CliStatus) => {
+    setChecking(c.id); setMsg(null);
+    listClis().then((l) => {
+      setList(l); setErr(null);
+      const now = l.find((x) => x.id === c.id);
+      setMsg(now?.login === "yes" ? `Signed in to ${c.name}.` : now?.login === "no" ? `${c.name} says you aren't signed in yet.` : `Asked ${c.name} again.`);
+    }).catch((e) => setErr(String(e))).finally(() => setChecking(null));
+  };
+  /** HT-106: the signed-in mark, a dot with its words; none while it is unknown or the CLI has a problem. */
+  const loginMark = (c: CliStatus) => {
+    const words = c.problem ? null : LOGIN_WORDS[c.login];
+    return words && <span className={`cl-login ${c.login}`}><span className="cl-dot" aria-hidden />{words}</span>;
+  };
+  /** HT-106: what to type to sign in, and Check again. */
+  const signIn = (c: CliStatus) => !c.problem && c.login === "no" && c.loginHint && (
+    <span className="cl-signin"><span className="warn">{NOT_SIGNED_IN[0]} <span className="mono">{c.loginHint}</span> {NOT_SIGNED_IN[1]}</span>
+      <button className="btn ghost sm" disabled={busy || !!checking} onClick={() => checkAgain(c)}>{checking === c.id ? "Checking…" : CHECK_AGAIN}</button></span>
+  );
+  /** HT-106: what a CLI can't do (`cantLines`), a quiet line each. */
+  const cant = (name: string, c: Pick<CliStatus, "kind" | "can">, at = "") => {
+    const lines = cantLines(name, c);
+    return lines.length > 0 && <span className={`cl-cant${at ? ` ${at}` : ""}`}>{lines.map((l) => <span key={l} className="hint">{l}</span>)}</span>;
+  };
 
   const accountForm = (kind: CliKind) => account && account.kind === kind && (
     <div className="cli-edit cli-account" role="group" aria-label={account.id ? `Edit ${account.name}` : `Add a ${ACCOUNT[kind]} account`}>
@@ -122,7 +160,8 @@ export function CliSettings() {
           {c.kind === "grok" && <label className="check"><input type="checkbox" checked={!!c.claudeSetup} disabled={busy}
             onChange={(e) => claudeSetup(c, e.target.checked)} />{GROK_CLAUDE_SETUP}</label>}
           {c.problem && <span className="warn">{c.problem}</span>}
-          {!c.problem && c.login === "no" && c.loginHint && <span className="warn">{NOT_SIGNED_IN[0]} <span className="mono">{c.loginHint}</span> {NOT_SIGNED_IN[1]}</span>}</span>
+          {signIn(c)}</span>
+        {loginMark(c)}
         {runsOnLine(c) && <span className="faint cl-on">{runsOnLine(c)}</span>}
         {c.shell && <button className="btn ghost sm" disabled={busy}
           onClick={() => editAccount({ id: c.id, kind: c.kind, name: c.name, command: c.command })}>Edit</button>}
@@ -133,8 +172,8 @@ export function CliSettings() {
 
   const groups = ACCOUNT_KINDS.map((kind) => ({ kind, rows: list.filter((c) => c.kind === kind), found: found.filter((c) => c.kind === kind) }))
     .filter((g) => g.kind === "claude_code" || g.rows.length > 0 || g.found.length > 0);
-  const others = added.filter((c) => c.kind === "other");
-  const foundOthers = found.filter((c) => c.kind === "other");
+  const others = added.filter((c) => isOther(c.kind));
+  const foundOthers = found.filter((c) => isOther(c.kind));
   return (
     <div className="cli-list">
       {groups.map(({ kind, rows, found: here }) => {
@@ -149,6 +188,7 @@ export function CliSettings() {
                 <button key={f.command} className="btn sm cl-connect" disabled={busy} onClick={() => connect(f)}>Connect</button>))}
             </div>
             {KIND_LINE[kind] && <span className="hint cl-line">{KIND_LINE[kind]}</span>}
+            {rows.length > 0 && cant(KIND_LABEL[kind], rows[0], "cl-line")}
             {rows.length > 0 && <ul>{rows.map((c, i) => row(c, i === 0))}</ul>}
             {rows.length > 0 && (accountForm(kind) || (
               <button className="btn ghost sm cl-add" disabled={busy}
@@ -162,12 +202,16 @@ export function CliSettings() {
           <ul>
             {others.map((c) => (
               <li key={c.id}>
-                <span className="cl-name"><span className="cl-title"><b>{c.name}</b>
+                <span className="cl-name"><span className="cl-title"><span className="sb-cli" aria-hidden>{cliLetter(c.kind, c.name)}</span><b>{c.name}</b>
                   <span className="mono faint cl-cmd" title={cliSummary(c)}>{cliSummary(c)}</span></span>
-                  {c.problem && <span className="warn">{c.problem}</span>}</span>
+                  <span className="hint">{OTHER_FORMS.find((f) => f.kind === c.kind)?.label}</span>
+                  {cant(c.name, c)}
+                  {c.problem && <span className="warn">{c.problem}</span>}
+                  {signIn(c)}</span>
+                {loginMark(c)}
                 {runsOnLine(c) && <span className="faint cl-on">{runsOnLine(c)}</span>}
                 <button className="btn ghost sm" disabled={busy}
-                  onClick={() => editOther({ id: c.id, name: c.name, command: c.command, env: c.env.join("\n"), args: c.args })}>Edit</button>
+                  onClick={() => editOther({ id: c.id, name: c.name, command: c.command, env: c.env.join("\n"), args: c.args, kind: c.kind as OtherKind })}>Edit</button>
                 <button className="btn ghost sm" disabled={busy} onClick={() => remove(c)}>Remove</button>
               </li>
             ))}
@@ -183,10 +227,17 @@ export function CliSettings() {
         <div className="cli-edit" role="group" aria-label={other.id ? `Edit ${other.name}` : "Add another CLI"}>
           <label>Name<input className="input" value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} placeholder="OpenCode" autoFocus /></label>
           <label>Program<input className="input mono" value={other.command} onChange={(e) => setOther({ ...other, command: e.target.value })} placeholder={programHint()} /></label>
+          <div className="wide cl-forms" role="radiogroup" aria-label="What it speaks">
+            {OTHER_FORMS.map((f) => (
+              <label key={f.kind} className="check"><input type="radio" name="cl-form" checked={(other.kind ?? "other") === f.kind}
+                onChange={() => setOther({ ...other, kind: f.kind })} />{f.label}</label>
+            ))}
+          </div>
           <label className="wide">Environment<textarea className="textarea mono" rows={2} value={other.env} onChange={(e) => setOther({ ...other, env: e.target.value })} placeholder="NAME=value" />
             <span className="hint">{OTHER_ENV_HINT}</span></label>
-          <label className="wide">Arguments<input className="input mono" value={other.args} onChange={(e) => setOther({ ...other, args: e.target.value })} placeholder="run -m {model} {prompt}" />
-            <span className="hint">{"{prompt} is the task's prompt; without it the prompt goes in on stdin. {model} is the agent's model. Hersir reads its output as plain text and looks for the HERSIR_RESULT line at the end."}</span></label>
+          <label className="wide">Arguments<input className="input mono" value={other.args} onChange={(e) => setOther({ ...other, args: e.target.value })}
+            placeholder={OTHER_ARGS[other.kind ?? "other"].placeholder} />
+            <span className="hint">{OTHER_ARGS[other.kind ?? "other"].hint}</span></label>
           <span className="cl-actions"><button className="btn ghost sm" disabled={busy} onClick={() => setOther(null)}>Cancel</button>
             <button className="btn primary sm" disabled={busy || !other.name.trim() || !other.command.trim()} onClick={saveOther}>{busy ? "Saving…" : other.id ? "Save CLI" : "Add CLI"}</button></span>
         </div>
