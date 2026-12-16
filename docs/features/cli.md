@@ -8,6 +8,8 @@ Each agent runs on the coding CLI you pick, like Claude Code or Codex, on your o
 - **OpenCode**, found on this computer with Connect, which runs the chat, board checks and cards ([OpenCode](#opencode)).
 - **Another account** of one: the command you type to start it, such as `claude2` ([Another account](#another-account)).
 - **Settings → Coding CLIs** shows a group per CLI with its accounts, and the CLIs found on this computer, with Connect. Each agent picks its CLI under Runs on, in its form, or Default ([Defaults](#defaults)).
+- **Signed in or not:** an account's row has a dot with its words, signed in or not signed in, when its CLI can tell. Not signed in says what to type in a terminal, and **Check again** asks the CLI again. Hersir never signs you in.
+- **What a CLI can't do:** its group says so, a line each, like "Grok Build doesn't report your plan's limits to Hersir."
 
 With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent on it, the Chief too ([Codex](#codex)).
 
@@ -15,8 +17,8 @@ With only Codex installed, Hersir adds it under Settings → Coding CLIs and run
 
 **Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
 
-- **The Chief:** answers you and hands out the work. Its line is on a CLI that runs the chat, like Claude Code or Codex.
-- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On a CLI that runs the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
+- **The Chief:** answers you and hands out the work. Its line is on any account that can run the chat.
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
 - **Agents:** the agents that work the cards on the board.
 - **Per project:** a project can have its own line. Default follows the agents' line.
 
@@ -73,7 +75,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 
 ## The Chief's CLI
 
-The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity or Muse Code. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat).
+The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat). An account that can't is greyed out there with its reason, like "not signed in".
 
 ## What each CLI gets
 
@@ -82,7 +84,7 @@ The Chief's chat runs on Claude Code, Codex, OpenCode, Grok Build, Antigravity o
 - **Grok Build** runs the chat, board checks and cards. It reads your Claude Code skills, rules, MCP servers and hooks by itself: in Hersir's runs they are off, unless the switch on its account in Settings → Coding CLIs loads them. Its own memory is always off there. It reads the permission rules in Claude Code's settings files in any case.
 - **Antigravity** (`agy`) runs the chat, board checks and cards. Its questions have Allow and Deny. Type `agy login` in a terminal to sign in: it keeps the login in your system's keyring, and when it can't reach one, its row in Settings → Coding CLIs says what `agy` said. Its own memory stays as your Antigravity settings have it: it has no switch for one run. Hersir never writes in `~/.gemini`.
 - **Muse Code** (`muse`) runs the chat, board checks and cards. Its questions have Allow, Always allow and Deny. It takes your Meta account, not an API key: type `muse` in a terminal and sign in with your browser (`/login` in it asks again). Until you do, its row in Settings → Coding CLIs says you aren't signed in. Its own memory stays as your Muse Code settings have it: it has no switch for one run. Hersir never writes in `~/.config/muse`. Hersir's part for it is built from Meta's docs.
-- **Other CLIs** run with their output read as text.
+- **Other CLIs** have two forms. One that reads plain text runs cards only. One that speaks ACP runs the chat, board checks and cards, started with its arguments, like `acp`.
 
 Which tools each CLI can use: [Tools per agent](tools.md).
 
@@ -119,7 +121,7 @@ Usage → Subscription, the tab the page opens on, has a block per coding CLI in
 
 - A Claude Code account shows its weekly and Fable limits; a Codex account its plan's two windows (usually 5 hours and a week).
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
-- Other CLIs say Hersir can't read their limits yet.
+- Any other CLI says it doesn't report your plan's limits to Hersir.
 
 The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (`$CODEX_HOME/sessions`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
 
