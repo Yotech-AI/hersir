@@ -17,6 +17,8 @@ pub enum Kind {
     Codex,
     /// Any other program: the prompt as an argument or on stdin, its output read as plain text.
     Other,
+    /// HT-103: OpenCode, `opencode acp`, on ACP's wire with its own habits (`kinds::opencode`).
+    OpenCode,
     /// HT-101: another program that speaks ACP, the Agent Client Protocol, with the arguments that start that mode (`acp`,
     /// `--acp`, `agent stdio`): read and written through ACP's wire (`wires::acp`).
     Acp,
@@ -30,6 +32,7 @@ impl Kind {
             "claude_code" => Some(Kind::ClaudeCode),
             "codex" => Some(Kind::Codex),
             "other" => Some(Kind::Other),
+            "opencode" => Some(Kind::OpenCode),
             "acp" => Some(Kind::Acp),
             "grok" => Some(Kind::Grok),
             _ => None,
@@ -41,15 +44,16 @@ impl Kind {
             Kind::ClaudeCode => "claude_code",
             Kind::Codex => "codex",
             Kind::Other => "other",
+            Kind::OpenCode => "opencode",
             Kind::Acp => "acp",
             Kind::Grok => "grok",
         }
     }
 
-    /// HT-104: whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, and Grok Build. ACP gives an
+    /// HT-104: whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, OpenCode and Grok Build. ACP gives an
     /// answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`).
     pub fn speaks_acp(self) -> bool {
-        matches!(self, Kind::Acp | Kind::Grok)
+        matches!(self, Kind::OpenCode | Kind::Acp | Kind::Grok)
     }
 
     /// Whether a stopped run can continue its session (a plain-text CLI has none Gizai knows).
@@ -161,7 +165,7 @@ pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
     let (left, why) = match kind {
         Kind::Other => (folders.iter().collect::<Vec<_>>(), "this CLI can't be given folders"),
         // HT-101: an ACP session gets them as its additional folders
-        Kind::ClaudeCode | Kind::Codex | Kind::Acp | Kind::Grok => (vec![], ""),
+        Kind::ClaudeCode | Kind::Codex | Kind::OpenCode | Kind::Acp | Kind::Grok => (vec![], ""),
     };
     let paths: Vec<&str> = left.iter().map(|f| f.path.as_str()).collect();
     (!paths.is_empty()).then(|| format!("Left out the folder{} {}: {why}.", if paths.len() == 1 { "" } else { "s" }, paths.join(", ")))
@@ -274,6 +278,7 @@ impl Parser {
             Kind::ClaudeCode => Parser::Claude(Claude::default()),
             Kind::Codex => Parser::Codex(Codex::default()),
             Kind::Other => Parser::Text(Text::default()),
+            Kind::OpenCode => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::opencode::HABITS)))),
             Kind::Acp => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::acp::HABITS)))),
             Kind::Grok => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::grok::HABITS)))),
         }
@@ -283,6 +288,8 @@ impl Parser {
     /// conversation of that run (`kinds::acp::run_wire`); for the others `new`.
     pub fn for_run(cli: &CliSpec, run: &TaskRun, cwd: &std::path::Path) -> Parser {
         match cli.kind {
+            // HT-103: OpenCode's habits (`opencode auth login`, Hersir's tools as hersir_<tool>)
+            Kind::OpenCode => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::opencode::HABITS))),
             Kind::Acp => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::acp::HABITS))),
             // HT-104: Grok Build's habits (its kept login, Hersir's tools through `use_tool`)
             Kind::Grok => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::grok::HABITS))),

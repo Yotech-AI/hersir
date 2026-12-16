@@ -21,8 +21,10 @@ A repository's \`AGENTS.md\` has its rules for every coding agent: how to set up
 describe("Bring your own CLI says how card runs and Coordinators get AGENTS.md (HT-88)", () => {
   const cli = read("docs/features/cli.md");
 
-  it("has the AGENTS.md section word for word, once, after Memory and before Usage", () => {
-    expect(cli).toContain(`[Tools per agent](tools.md).\n\n${SECTION}\n## Usage\n`);
+  it("has the AGENTS.md section word for word, once, after What each CLI gets and before Usage", () => {
+    // HT-103: OpenCode's own section may come between What each CLI gets and this one
+    expect(cli).toContain(`\n\n${SECTION}\n## Usage\n`);
+    expect(cli.indexOf("\n## AGENTS.md\n")).toBeGreaterThan(cli.indexOf("[Tools per agent](tools.md)."));
     expect(cli.split("\n## AGENTS.md\n").length).toBe(2);
   });
 

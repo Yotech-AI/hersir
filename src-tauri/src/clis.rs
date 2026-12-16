@@ -35,8 +35,8 @@ pub struct CliStatus {
     pub agents: Vec<String>,
     /// HT-100: what its kind can do as Hersir drives it (`gizai_agents::wire::Abilities`); a kind Hersir doesn't know, nothing.
     pub can: Abilities,
-    /// HT-100: whether you are signed in to it: "yes", "no", or "unknown" (it has no way to tell, or wasn't asked yet). Hersir
-    /// asks none of its kinds yet (`kinds::Row::login_check`), so "unknown".
+    /// HT-100: whether you are signed in to it: "yes", "no", or "unknown" (it has no way to tell, or wasn't asked yet).
+    /// HT-103: Hersir asks the kinds that have a command for it (`kinds::Row::login_check`: OpenCode), `login`.
     pub login: &'static str,
     /// HT-100: what to type in a terminal to sign in, like `codex login` (`kinds::Row::login_hint`); None for a kind without one.
     pub login_hint: Option<&'static str>,
@@ -48,10 +48,54 @@ pub fn chat_problem(cli: &Cli) -> Option<String> {
     (!kinds::can(&cli.kind).chat).then(|| core_clis::NO_CHAT.to_string())
 }
 
-/// HT-100: a CLI's status with what its kind can do and how you sign in to it.
-fn with_kind(cli: Cli, path: Option<String>, problem: Option<String>, version: Option<String>, chief: bool, agents: Vec<String>) -> CliStatus {
+/// HT-100: a CLI's status with what its kind can do and how you sign in to it. HT-103: `login`, whether you are signed in
+/// ("unknown" for one with a `problem`).
+fn with_kind(cli: Cli, path: Option<String>, problem: Option<String>, version: Option<String>, chief: bool, agents: Vec<String>,
+             login: &'static str) -> CliStatus {
     let row = kinds::of_key(&cli.kind);
-    CliStatus { path, problem, version, chief, agents, can: kinds::can(&cli.kind), login: "unknown", login_hint: row.and_then(|r| r.login_hint), cli }
+    let login = if problem.is_some() { "unknown" } else { login };
+    CliStatus { path, problem, version, chief, agents, can: kinds::can(&cli.kind), login, login_hint: row.and_then(|r| r.login_hint), cli }
+}
+
+/// HT-103: how long whether you are signed in to a CLI is kept (`login`): "yes" for `LOGIN_YES`, "no" or "unknown" for
+/// `LOGIN_OTHER` (you may be signing in just then).
+const LOGIN_YES: Duration = Duration::from_secs(10 * 60);
+const LOGIN_OTHER: Duration = Duration::from_secs(30);
+
+/// HT-103: the answers of the last while, by the CLI's id, kind, command, shell and lines.
+static LOGINS: Mutex<Option<HashMap<String, (Instant, Option<bool>)>>> = Mutex::new(None);
+
+/// HT-103: whether `cli`'s kind has a command that says whether you are signed in (`kinds::Row::login_check`: OpenCode's
+/// `opencode auth list --format json --standalone`).
+fn checks_login(cli: &Cli) -> bool {
+    Kind::parse(cli.kind.trim()).is_some_and(|k| kinds::row(k).login_check.is_some())
+}
+
+/// HT-103: whether you are signed in to `cli`: "yes", "no" or "unknown", by its kind's command (`kinds::signed_in`), started
+/// as a run on it starts (`launch`), in your home folder. "unknown" for a kind without such a command, a CLI that isn't found,
+/// and a command that didn't answer. An answer of the last while (`LOGIN_YES`, `LOGIN_OTHER`) counts. Blocks for as long as
+/// the command takes (at most `kinds::LOGIN_LIMIT`): call it off the async threads.
+fn login(st: &AppState, cli: &Cli) -> &'static str {
+    let word = |got: Option<bool>| match got {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "unknown",
+    };
+    if !checks_login(cli) {
+        return "unknown";
+    }
+    let key = format!("{}\n{}\n{}\n{}\n{}", cli.id, cli.kind.trim(), cli.command.trim(), cli.shell, cli.env.join("\n"));
+    if let Some((at, got)) = LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&key)
+        && at.elapsed() < if *got == Some(true) { LOGIN_YES } else { LOGIN_OTHER } {
+        return word(*got);
+    }
+    let got = launch(st, cli, None).ok().and_then(|l| {
+        let home = PathBuf::from(home());
+        let cwd = if home.is_dir() { home } else { std::env::temp_dir() };
+        kinds::signed_in(&l.spec, l.typed.as_ref(), &cwd)
+    });
+    LOGINS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(key, (Instant::now(), got));
+    word(got)
 }
 
 fn home() -> String {
@@ -83,7 +127,8 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
             Ok(v) => (Some(v).filter(|v| !v.is_empty()), git_bash_problem(&cli, path)),
             Err(said) => (None, Some(format!("`{}` didn't start: {said}", cli.command.trim()))),
         };
-        return with_kind(cli, None, problem, version, chief, agents);
+        let login = login(st, &cli);
+        return with_kind(cli, None, problem, version, chief, agents, login);
     }
     let found = if cli.id == core_clis::CLAUDE_CODE {
         crate::runs::claude_bin(st, None).ok()
@@ -96,7 +141,8 @@ fn status(st: &AppState, cli: Cli, path: &std::ffi::OsStr, on: &RunsOn) -> CliSt
         None => Some(format!("{} not found", cli.command.trim())),
     };
     let version = found.as_deref().and_then(|bin| program_version(&cli, bin, path));
-    with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents)
+    let login = if found.is_some() { login(st, &cli) } else { "unknown" };
+    with_kind(cli, found.map(|p| shown(&p, &home())), problem, version, chief, agents, login)
 }
 
 /// HT-104: whether Hersir reads the version of `cli`, a program, from the CLI itself (`kinds::Row::version`).
@@ -245,12 +291,16 @@ pub fn list(st: &AppState) -> Result<Vec<CliStatus>, String> {
 }
 
 /// `list` with the programs looked up in `path`. The accounts that are the command you type and weren't tried in the last
-/// while are tried side by side first, and (HT-104) the programs whose version Hersir reads from the CLI itself are read.
+/// while are tried side by side first, (HT-103) the CLIs whose kind says whether you are signed in are asked beside them
+/// (`login`), and (HT-104) the programs whose version Hersir reads from the CLI itself are read.
 fn list_in(st: &AppState, path: &std::ffi::OsStr) -> Result<Vec<CliStatus>, String> {
     let all = core_clis::list(&st.db).map_err(|e| e.to_string())?;
     std::thread::scope(|s| {
         for c in all.iter().filter(|c| c.shell) {
             s.spawn(move || { let _ = try_typed(c, path, false); });
+        }
+        for c in all.iter().filter(|c| checks_login(c)) {
+            s.spawn(move || { let _ = login(st, c); });
         }
         // one read per program and lines: two accounts that start it alike share it
         let mut seen = std::collections::HashSet::new();
@@ -291,11 +341,12 @@ pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
     list_in(st, &crate::runs::fresh_command_path())
 }
 
-/// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments. HT-104: Grok Build.
+/// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments. HT-103: OpenCode is a kind of its
+/// own (`opencode acp`); an OpenCode saved as Other before stays one, and runs as it did. HT-104: Grok Build.
 const KNOWN: [(&str, &str, &str, &str); 5] = [
     ("codex", "codex", "Codex", ""),
     ("grok", "grok", "Grok Build", ""),
-    ("opencode", "other", "OpenCode", "run -m {model} {prompt}"),
+    ("opencode", "opencode", "OpenCode", ""),
     ("cursor-agent", "other", "Cursor Agent", "-p --force --output-format text --model {model} {prompt}"),
     ("crush", "other", "Crush", "run --quiet"),
 ];

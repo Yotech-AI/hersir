@@ -99,6 +99,7 @@ mod ht93_deploy_waits_no_more_test;
 mod ht99_gemini_entry_flow_test;
 mod ht100_cli_can_test;
 mod ht101_acp_flow_test;
+mod ht103_opencode_flow_test;
 mod ht104_grok_flow_test;
 mod ht113_team_rules_flow_test;
 mod lead_files_test;

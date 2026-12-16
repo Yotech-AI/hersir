@@ -385,7 +385,7 @@ fn may_sleep(r: &RunRules) -> bool {
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Other | Kind::Acp | Kind::Grok => false,
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok => false,
     }
 }
 
@@ -440,6 +440,13 @@ pub fn rules_section(r: &RunRules) -> String {
         Kind::Other => {
             lines.push("Nobody can approve anything during this run.".into());
             lines.push(temp_line(temp, None, false));
+        }
+        // HT-103: OpenCode asks through ACP's wire as well, but by default only what the user's OpenCode permissions say to
+        // ask, and it has no sandbox (`kinds::opencode`)
+        Kind::OpenCode => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(OPENCODE_ALLOWS.into());
         }
         // HT-101: a CLI on ACP's wire asks through it (`session/request_permission`), and the question waits in Hersir's chat
         // as Claude Code's does
@@ -547,6 +554,11 @@ hooks are loaded only when its entry in Settings → Coding CLIs says so.";
 
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
+
+/// HT-103: what a run on OpenCode may do (`kinds::opencode::SETTINGS_LINE`): every tool runs without a question unless the
+/// user's OpenCode permissions say ask or deny, and nothing is sandboxed.
+pub const OPENCODE_ALLOWS: &str = "This run is on OpenCode: a tool runs without asking unless the user's OpenCode permissions say ask \
+or deny, and nothing runs in a sandbox, so keep to this worktree and your temp folder.";
 
 /// Gizai pushes the card's branch itself when a run ends (GA-56), so a CLI that refuses the agent's `git push` no longer
 /// holds a card up: told to every CLI in every mode. Agents keep `git push` in their list.

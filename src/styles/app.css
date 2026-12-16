@@ -288,6 +288,8 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cl-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cli-list .cl-on { font-size: var(--fs-xs); white-space: nowrap; }
 .cli-list .cl-add { justify-self: start; margin: 4px 12px 8px 28px; }
+/* HT-103: a group's own line under its name (OpenCode: what it allows) */
+.cli-list .cli-group .cl-line { padding: 0 12px 8px 36px; }
 .cli-list .cli-group .cli-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 12px 12px 36px; }
 /* Settings → Defaults (HT-22, Figma frame 15): Who / Runs on / Model / Effort, then a row per project */
 .defaults-table { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-l); border-collapse: separate; border-spacing: 0; overflow: hidden; }
