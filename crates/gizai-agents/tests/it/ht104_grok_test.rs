@@ -251,3 +251,178 @@ async fn with_the_fake_grok_calls_hersirs_tool_through_use_tool_without_a_questi
         assert!(!home.join(".grok").exists(), "Hersir writes nothing in ~/.grok");
     }
 }
+
+// ---- QA round 2: the version, and Grok Build 1.0.112's own recording ----
+
+const RECORDING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/grok-1.0.112.jsonl");
+
+#[test]
+fn the_version_is_read_from_agent_info_else_from_grok_1x_meta_agent_version() {
+    assert_eq!(acp::agent_version(&json!({"agentInfo": {"name": "grok", "version": "2.0.21"}})).as_deref(), Some("2.0.21"));
+    assert_eq!(acp::agent_version(&json!({"_meta": {"agentVersion": "1.0.112"}})).as_deref(), Some("1.0.112"), "Grok Build 1.x");
+    let both = json!({"agentInfo": {"version": "2.0.21"}, "_meta": {"agentVersion": "1.0.112"}});
+    assert_eq!(acp::agent_version(&both).as_deref(), Some("2.0.21"), "ACP's own field first");
+    let empty = json!({"agentInfo": {"version": "  "}, "_meta": {"agentVersion": " 1.0.112 "}});
+    assert_eq!(acp::agent_version(&empty).as_deref(), Some("1.0.112"), "an empty agentInfo.version passes to _meta, trimmed");
+    assert_eq!(acp::agent_version(&json!({"agentInfo": {"name": "x"}})), None);
+    assert_eq!(acp::agent_version(&json!({"_meta": {"agentVersion": 1}})), None, "not a string");
+    assert_eq!(acp::agent_version(&Value::Null), None);
+}
+
+#[test]
+fn the_wire_keeps_the_version_of_grok_1x_from_its_initialize_answer() {
+    let mut w = AcpWire::new(turn(), grok::HABITS);
+    assert_eq!(w.version(), None, "before initialize");
+    w.open();
+    w.line(&grok_init());
+    assert_eq!(w.version(), Some("1.0.112"));
+}
+
+/// The recording's events, through the wire with `habits`.
+fn replayed(habits: acp::Habits) -> acp::Replayed {
+    acp::replay(&std::fs::read_to_string(RECORDING).unwrap(), habits).unwrap_or_else(|e| panic!("the recording: {e}"))
+}
+
+#[test]
+fn grok_build_1_0_112s_recording_replays_through_the_wire_on_its_own_habits() {
+    let r = replayed(grok::HABITS);
+    assert_eq!(r.version.as_deref(), Some("1.0.112"), "from initialize's _meta.agentVersion");
+    let methods: Vec<&str> = r.sent.iter().filter_map(|v| v["method"].as_str()).collect();
+    assert_eq!(methods, ["initialize", "authenticate", "session/new", "session/prompt"], "{:?}", r.sent);
+    assert_eq!(r.sent[1]["params"], json!({"methodId": "cached_token"}), "its cached login, offered by its initialize");
+    // the session/new and the prompt are the recording's session, with Hersir's own ids
+    assert_eq!(r.sent[2]["id"], acp::ID_NEW);
+    assert_eq!(r.sent[3]["id"], acp::ID_PROMPT);
+    assert_eq!(r.sent[3]["params"]["sessionId"], "00000000-0000-7000-8000-00000000a6e3", "the session its session/new gave");
+
+    // the list_dir tool call, and the answer: "Hi." … hello.txt, ending with end_turn and no error
+    let tools: Vec<&str> = r.events.iter().filter_map(|e| match e { ChatEvent::ToolUse { name, .. } => Some(name.as_str()), _ => None }).collect();
+    assert_eq!(tools, ["list_dir"], "{:?}", r.events);
+    assert!(!r.events.iter().any(|e| matches!(e, ChatEvent::PermissionAsk { .. })), "listing a folder asked nothing");
+    let results: Vec<(bool, &str, &str)> = r.events.iter()
+        .filter_map(|e| match e { ChatEvent::Result { is_error, subtype, text, .. } => Some((*is_error, subtype.as_str(), text.as_str())), _ => None })
+        .collect();
+    assert_eq!(results.len(), 1, "{results:?}");
+    let (is_error, subtype, text) = results[0];
+    assert!(!is_error, "{subtype}: {text}");
+    assert!(text.contains("hello.txt"), "{text}");
+    let said: String = r.events.iter().filter_map(|e| match e { ChatEvent::Delta { text } | ChatEvent::Text { text } => Some(text.as_str()), _ => None }).collect();
+    assert!(said.contains("Hi") || text.contains("Hi"), "said: {said} / {text}");
+    // the six unavailable MCP servers, the _x.ai lines and the skills-reload reply show nothing
+    for e in &r.events {
+        let shown = format!("{e:?}");
+        assert!(!shown.contains("server-1") && !shown.contains("handshake failed") && !shown.contains("skills-reload"), "{shown}");
+        if let ChatEvent::ToolResult { is_error, text, .. } = e {
+            assert!(!is_error, "{text}");
+        }
+    }
+}
+
+#[test]
+fn grok_build_1_0_112s_recording_replays_on_any_acp_cli_too_and_its_init_names_the_cached_login() {
+    let r = replayed(acp::ANY);
+    assert_eq!(r.version.as_deref(), Some("1.0.112"));
+    let methods: Vec<&str> = r.sent.iter().filter_map(|v| v["method"].as_str()).collect();
+    assert_eq!(methods, ["initialize", "session/new", "session/prompt"], "ANY sends no authenticate");
+    assert!(r.events.iter().any(|e| matches!(e, ChatEvent::Result { is_error: false, .. })), "{:?}", r.events);
+
+    // what the recording's initialize says, as the kind counts on it
+    let text = std::fs::read_to_string(RECORDING).unwrap();
+    let init: Value = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find_map(|v| v.get("got").filter(|g| g["id"] == acp::ID_INITIALIZE).cloned()).expect("initialize's answer");
+    let result = &init["result"];
+    assert!(result.get("agentInfo").is_none(), "1.x has no agentInfo");
+    assert_eq!(result["_meta"]["agentVersion"], "1.0.112");
+    assert_eq!(result["_meta"]["defaultAuthMethodId"], "cached_token");
+    let ids: Vec<&str> = result["authMethods"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+    assert!(ids.contains(&"cached_token"), "{ids:?}");
+}
+
+#[test]
+fn grok_build_1_0_112s_recording_holds_no_private_data() {
+    let text = std::fs::read_to_string(RECORDING).unwrap();
+    let header: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!((header["recording"].as_str(), header["kind"].as_str(), header["version"].as_str()), (Some("acp"), Some("grok"), Some("1.0.112")));
+    assert!(text.lines().all(|l| serde_json::from_str::<Value>(l).is_ok()), "every line is JSON");
+    for bad in ["/home/", "/Users/", "C:\\\\Users", "Bearer ", "xai-", "sk-", "eyJ", "jefsev", "Jefsev", "jeffrey", "Jeffrey", "sevinga", "yotech", "oranjeuil"] {
+        assert!(!text.contains(bad), "the recording has {bad}");
+    }
+    for home in ["HOME", "USERPROFILE"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 3) {
+        assert!(!text.contains(&home), "the recording has the home folder");
+    }
+    // no email address, and every URL is example.com's
+    let at = regex_free_emails(&text);
+    assert!(at.is_empty(), "{at:?}");
+    for (i, _) in text.match_indices("://") {
+        let rest = &text[i + 3..];
+        assert!(rest.starts_with("mcp.example.com/"), "a URL that isn't example.com's: {}", &rest[..rest.len().min(40)]);
+    }
+}
+
+/// Words with an @ between a name and a domain with a dot (an email address), without a regex crate.
+fn regex_free_emails(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || "@._%+-".contains(c)))
+        .filter(|w| w.split_once('@').is_some_and(|(n, d)| !n.is_empty() && d.contains('.') && !d.starts_with('.') && !d.ends_with('.')))
+        .map(str::to_string).collect()
+}
+
+// ---- the version read for Settings → Coding CLIs (kinds::acp::version) ----
+
+fn fake_grok(dir: &std::path::Path, env: &[(&str, &str)]) -> Exec {
+    let spec = gizai_agents::cli::CliSpec { kind: Kind::Grok, bin: "node".into(),
+        env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).chain([("FAKE_ACP_DIR".to_string(), dir.display().to_string())]).collect(),
+        args: String::new() };
+    let start = kinds::row(Kind::Grok).version.expect("Grok Build's row reads its version");
+    let mut exec = start(&spec);
+    assert_eq!(exec.args, ["agent", "stdio"], "as a run starts it");
+    exec.args.insert(0, FAKE.to_string());
+    exec
+}
+
+#[test]
+fn only_grok_builds_row_reads_a_version_from_initialize() {
+    for row in &kinds::ROWS {
+        assert_eq!(row.version.is_some(), row.kind == Kind::Grok, "{}", row.key);
+    }
+}
+
+#[test]
+fn settings_reads_grok_1x_and_2x_versions_from_initialize_alone_and_starts_no_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let t0 = std::time::Instant::now();
+    let v1 = kinds::acp::version(&fake_grok(dir.path(), &[("FAKE_KIND", "grok")]), dir.path(), kinds::acp::VERSION_LIMIT);
+    assert_eq!(v1, Ok(Some("1.0.112".into())), "1.x: _meta.agentVersion");
+    let v2 = kinds::acp::version(&fake_grok(dir.path(), &[("FAKE_KIND", "grok"), ("FAKE_GROK_AGENT_INFO", "2.0.21")]), dir.path(), kinds::acp::VERSION_LIMIT);
+    assert_eq!(v2, Ok(Some("2.0.21".into())), "2.x: agentInfo.version");
+    let other = kinds::acp::version(&fake_grok(dir.path(), &[]), dir.path(), kinds::acp::VERSION_LIMIT);
+    assert_eq!(other, Ok(Some("0.0.1".into())), "any ACP CLI's agentInfo");
+    assert!(t0.elapsed() < Duration::from_secs(9), "each read ends once it answered: {:?}", t0.elapsed());
+    // ended before its stdin closed: the fake recorded no turn, and no session was opened
+    assert!(!dir.path().join("fake-acp-calls.jsonl").exists(), "no turn of the fake was recorded");
+    assert!(!dir.path().join("fake-acp-sessions.json").exists(), "no session");
+}
+
+#[test]
+fn a_version_read_that_gets_no_answer_fails_within_its_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = |script: &str| Exec { bin: "node".into(), args: vec!["-e".into(), script.into()], kind: Some(Kind::Grok), ..Exec::default() };
+    // never answers: the limit
+    let t0 = std::time::Instant::now();
+    let silent = kinds::acp::version(&node("setInterval(() => {}, 1000)"), dir.path(), Duration::from_secs(1));
+    assert!(silent.as_ref().is_err_and(|e| e.contains("within 1 seconds")), "{silent:?}");
+    assert!(t0.elapsed() < Duration::from_secs(6), "ended after its limit: {:?}", t0.elapsed());
+    // ends first
+    let gone = kinds::acp::version(&node("process.exit(0)"), dir.path(), Duration::from_secs(5));
+    assert!(gone.as_ref().is_err_and(|e| e.contains("ended before")), "{gone:?}");
+    // answers initialize with an error; a notification and another id first are passed over
+    let script = r#"require("readline").createInterface({input: process.stdin}).on("line", () => {
+        const o = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+        o({jsonrpc: "2.0", method: "_x.ai/session/setup", params: {}});
+        o({jsonrpc: "2.0", id: "skills-reload", result: {}});
+        o({jsonrpc: "2.0", id: 1, error: {code: -32603, message: "no"}}); });"#;
+    let err = kinds::acp::version(&node(script), dir.path(), Duration::from_secs(5));
+    assert!(err.as_ref().is_err_and(|e| e.contains("with an error: no")), "{err:?}");
+    // a program that isn't there
+    let missing = kinds::acp::version(&Exec { bin: dir.path().join("no-grok"), ..node("") }, dir.path(), Duration::from_secs(1));
+    assert!(missing.is_err(), "{missing:?}");
+}

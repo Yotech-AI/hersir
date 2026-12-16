@@ -173,3 +173,58 @@ async fn a_cards_run_on_grok_ends_with_its_result_line_read_and_not_signed_in_ho
     let card = tasks::get(&st.db, &task3).unwrap();
     assert!(card.hold_reason.as_deref().is_some_and(|r| r.contains("grok login")), "{:?}", card.hold_reason);
 }
+
+// ---- QA round 2: the version in Settings → Coding CLIs ----
+
+#[tokio::test]
+async fn settings_shows_grok_1x_and_2x_versions_each_accounts_own_and_both_run_the_chat() {
+    // 1.x gives its version only in initialize's _meta.agentVersion; "2.x" gives agentInfo (FAKE_GROK_AGENT_INFO)
+    for (lines, want) in [(vec![], "1.0.112"), (vec!["FAKE_GROK_AGENT_INFO=2.0.21".to_string()], "2.0.21")] {
+        let t = setup_with("grok", false, &lines).await;
+        let listed = gizai_lib::clis::list(&t.st).unwrap();
+        let g = listed.iter().find(|c| c.cli.id == t.cli).unwrap();
+        assert_eq!(g.version.as_deref(), Some(want), "{lines:?}");
+        assert_eq!(g.problem, None);
+        assert!(t.calls().is_empty(), "the version read sends initialize alone and records no turn: {:?}", t.calls());
+        t.ok("What is on the board?").await;
+        assert_eq!(t.calls().len(), 1, "one turn");
+        assert_eq!(t.last()["requests"][0]["method"], "initialize");
+    }
+}
+
+#[tokio::test]
+async fn two_grok_accounts_with_lines_of_their_own_each_show_their_own_version_and_an_other_acp_entry_shows_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = gizai_lib::test_state(dir.path());
+    let fake = dir.path().join("fake");
+    std::fs::create_dir_all(&fake).unwrap();
+    let mut list: Vec<Cli> = gizai_lib::clis::list(&st).unwrap().into_iter().map(|c| c.cli).collect();
+    let one = Cli { name: "Grok one".into(), ..entry(dir.path(), &fake, "grok", false, &[]) };
+    let two = Cli { name: "Grok two".into(), ..entry(dir.path(), &fake, "grok", false, &["FAKE_GROK_AGENT_INFO=2.0.21".into()]) };
+    assert_eq!(one.command, two.command, "the same program");
+    list.extend([one, two, entry(dir.path(), &fake, "", false, &[])]);
+    let saved = gizai_lib::clis::save(&st, list).unwrap();
+    let version = |name: &str| saved.iter().find(|c| c.cli.name == name).unwrap().version.clone();
+    assert_eq!(version("Grok one").as_deref(), Some("1.0.112"));
+    assert_eq!(version("Grok two").as_deref(), Some("2.0.21"), "its own lines, its own read");
+    assert_eq!(version("Fake ACP"), None, "Hersir reads no version of an Other that speaks ACP");
+    // read again from the cache: the same
+    let again = gizai_lib::clis::list(&st).unwrap();
+    assert_eq!(again.iter().find(|c| c.cli.name == "Grok two").unwrap().version.as_deref(), Some("2.0.21"));
+    assert!(!fake.join("fake-acp-calls.jsonl").exists(), "no turn was started by the version reads");
+}
+
+#[tokio::test]
+async fn a_grok_program_that_doesnt_answer_initialize_shows_no_version_and_no_problem() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let st = gizai_lib::test_state(dir.path());
+    let bin = dir.path().join("grok");
+    std::fs::write(&bin, "#!/bin/sh\nexit 3\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut list: Vec<Cli> = gizai_lib::clis::list(&st).unwrap().into_iter().map(|c| c.cli).collect();
+    list.push(Cli { name: "Grok (broken)".into(), kind: "grok".into(), command: bin.display().to_string(), ..Default::default() });
+    let saved = gizai_lib::clis::save(&st, list).unwrap();
+    let g = saved.iter().find(|c| c.cli.kind == "grok").unwrap();
+    assert_eq!((g.version.as_deref(), g.problem.as_deref()), (None, None), "{g:?}");
+}

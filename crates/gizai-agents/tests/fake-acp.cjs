@@ -37,7 +37,8 @@
 //   `agentInfo`, its version in `initialize`'s `_meta.agentVersion`; authMethods cached_token and grok.com; Hersir's tools through
 //   `use_tool` ({tool_name: "<server>__<tool>", tool_input}). As a session opens: its `_x.ai/*` notifications (session/setup, a
 //   user MCP server `server-1` with `_x.ai/mcp/server_status` unavailable), an `AuthRequired` line on stderr, and a reply with
-//   the id "skills-reload", which Hersir never sent.
+//   the id "skills-reload", which Hersir never sent. With FAKE_GROK_AGENT_INFO=<version> in its environment it answers as a
+//   Grok Build that gives ACP's `agentInfo` with that version (as 2.x may), and no `_meta.agentVersion`.
 // - muse: loadSession, a system prompt; the options allow_once, allow_session, abort.
 // - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>.
 //
@@ -325,7 +326,10 @@ async function handle(m) {
         agentCapabilities: { loadSession: habits.load, promptCapabilities: { image: false, audio: false, embeddedContext: true },
                              mcpCapabilities: { http: false, sse: false }, sessionCapabilities },
         authMethods: habits.auth || [],
-        ...(habits.grok ? { _meta: { agentVersion: "1.0.112", defaultAuthMethodId: "cached_token" } }
+        // HT-104 QA: FAKE_GROK_AGENT_INFO=<version> answers as a Grok Build that gives ACP's agentInfo (2.x), without _meta's version
+        ...(habits.grok && process.env.FAKE_GROK_AGENT_INFO
+          ? { agentInfo: { name: "grok", title: "Grok Build", version: process.env.FAKE_GROK_AGENT_INFO }, _meta: { defaultAuthMethodId: "cached_token" } }
+          : habits.grok ? { _meta: { agentVersion: "1.0.112", defaultAuthMethodId: "cached_token" } }
           : { agentInfo: { name: kind || "fake-acp", title: "Fake ACP", version: "0.0.1" } }),
       });
     }
