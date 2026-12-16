@@ -39,7 +39,8 @@
 //   user MCP server `server-1` with `_x.ai/mcp/server_status` unavailable), an `AuthRequired` line on stderr, and a reply with
 //   the id "skills-reload", which Hersir never sent. With FAKE_GROK_AGENT_INFO=<version> in its environment it answers as a
 //   Grok Build that gives ACP's `agentInfo` with that version (as 2.x may), and no `_meta.agentVersion`.
-// - muse: loadSession, a system prompt; the options allow_once, allow_session, abort.
+// - muse: loadSession, a system prompt; the options allow_once, allow_session, abort. HT-105 QA: not signed in, it answers
+//   -32000 "log in to Muse before opening a session", what the real `muse acp` answered `session/new` without a login.
 // - antigravity: loadSession and resume, no system prompt; Hersir's tools named mcp_hersir_<tool>. HT-107 QA: with FAKE_AGY_META=1
 //   in its environment it answers as Antigravity 1.5.32 did in Jefsev's recording (the HT-107 card's notes): `agentInfo`
 //   "Antigravity ACP Server" 1.5.32, `agentCapabilities._meta.antigravity` with `systemPrompt.append: true` (a system prompt
@@ -249,7 +250,7 @@ async function answer(id, params) {
   const prompt = (params.prompt || []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
   record.prompts.push(prompt);
   if (/FAKE_LOST_SESSION/.test(prompt)) keep(state.session, null, true);
-  if (/FAKE_NOT_LOGGED_IN/.test(prompt)) return fail(id, -32000, "Authentication required");
+  if (/FAKE_NOT_LOGGED_IN/.test(prompt)) return fail(id, -32000, notLoggedInMessage);
   if (/FAKE_CHAT_FAIL/.test(prompt)) return fail(id, -32603, "Internal error: the fake failed");
   update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "What is on the board?" } });
   if (/FAKE_CHAT_HANG/.test(prompt)) {
@@ -370,7 +371,7 @@ async function handle(m) {
     case "authenticate":
       return reply(id, {});
     case "session/new": {
-      if (notLoggedIn) return fail(id, -32000, "Authentication required");
+      if (notLoggedIn) return fail(id, -32000, notLoggedInMessage);
       state.newSession = true;
       if (params.systemPrompt) {
         state.systemPrompt = params.systemPrompt;
@@ -384,7 +385,7 @@ async function handle(m) {
     }
     case "session/load":
     case "session/resume": {
-      if (notLoggedIn) return fail(id, -32000, "Authentication required");
+      if (notLoggedIn) return fail(id, -32000, notLoggedInMessage);
       const can = method === "session/load" ? habits.load : habits.resume;
       if (!can) return fail(id, -32601, `Method not found: ${method}`);
       const known = sessions()[params.sessionId];
@@ -427,6 +428,8 @@ async function handle(m) {
 
 // What fails as the session opens, from the environment
 const notLoggedIn = process.env.FAKE_NOT_LOGGED_IN === "1";
+// HT-105 QA: Muse Code's own words for it
+const notLoggedInMessage = habits.muse ? "log in to Muse before opening a session" : "Authentication required";
 const lostSession = process.env.FAKE_LOST_SESSION === "1";
 let pending = Promise.resolve();
 log("argv: " + argv.join(" "));

@@ -2,7 +2,7 @@
 //! (crates/gizai-agents/tests/fake-acp.cjs: `node '<path>' acp`, so it runs on Linux, macOS and Windows), runs the Chief's chat,
 //! the heartbeat and a card, end to end with Hersir's own MCP server (the hersir-mcp shim):
 //! - An answer streams, calls a tool of Hersir's (create_task makes the card) with no question shown, and ends; the next message
-//!   resumes the session. The same for the habits of OpenCode, Grok Build and Antigravity.
+//!   resumes the session. The same for the habits of OpenCode, Grok Build, Antigravity and (HT-105) Muse Code.
 //! - A question shows under Waiting for you; Allow, Always allow and Deny each send their option; without allow_always no Always
 //!   allow is offered. A message written during the answer waits in the queue.
 //! - The heartbeat (a run nobody watches) denies at once, and closes and deletes its session.
@@ -52,9 +52,25 @@ pub(crate) struct T {
 }
 
 /// HT-104 QA: the kinds of fake habits these flows run with. Grok Build (`grok`) is a kind of its own, started as
-/// `<command> agent stdio`: here a script that starts the fake (`grok_command`), on Linux and macOS.
+/// `<command> agent stdio`: here a script that starts the fake (`grok_command`), on Linux and macOS. HT-105 QA: Muse Code
+/// (`muse`) too, started as `<command> acp` (`muse_command`), on Linux and macOS.
 pub(crate) fn kinds() -> Vec<&'static str> {
-    ["", "opencode", "grok", "antigravity"].into_iter().filter(|k| cfg!(unix) || *k != "grok").collect()
+    ["", "opencode", "grok", "antigravity", "muse"].into_iter().filter(|k| cfg!(unix) || !["grok", "muse"].contains(k)).collect()
+}
+
+/// HT-105 QA: a program `muse` in `dir` that starts the fake with its arguments (`muse acp`), as Muse Code's would be (Linux
+/// and macOS).
+#[cfg(unix)]
+pub(crate) fn muse_command(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("muse");
+    std::fs::write(&path, format!("#!/bin/sh\nexec node '{FAKE}' \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.display().to_string()
+}
+#[cfg(not(unix))]
+pub(crate) fn muse_command(_dir: &Path) -> String {
+    unreachable!("Muse Code's fake runs as `muse` on Linux and macOS")
 }
 
 /// HT-104 QA: a program in `dir` that starts the fake with its arguments, as `grok` would be (Linux and macOS).
@@ -98,7 +114,8 @@ pub(crate) fn agy_command(_dir: &Path) -> String {
 
 /// HT-104 QA: the entry for the fake of habits `kind`: Grok Build (kind `grok`, its switch `claude_setup`) for "grok", else an
 /// Other that speaks ACP. HT-107 QA: Antigravity (kind `antigravity`, `agy_command`) for "antigravity" on Linux and macOS; on
-/// Windows an Other that speaks ACP with its habits.
+/// Windows an Other that speaks ACP with its habits. HT-105 QA: Muse Code (kind `muse`, `muse_command`) for "muse", on Linux
+/// and macOS.
 pub(crate) fn entry(dir: &Path, fake: &Path, kind: &str, claude_setup: bool, env: &[String]) -> Cli {
     let mut e = vec![format!("FAKE_ACP_DIR={}", fake.display()), format!("FAKE_KIND={kind}")];
     e.extend(env.iter().cloned());
@@ -106,6 +123,8 @@ pub(crate) fn entry(dir: &Path, fake: &Path, kind: &str, claude_setup: bool, env
         Cli { name: "Grok (fake)".into(), kind: "grok".into(), command: grok_command(dir), env: e, claude_setup, ..Default::default() }
     } else if kind == "antigravity" && cfg!(unix) {
         Cli { name: "Antigravity (fake)".into(), kind: "antigravity".into(), command: agy_command(dir), env: e, ..Default::default() }
+    } else if kind == "muse" {
+        Cli { name: "Muse Code (fake)".into(), kind: "muse".into(), command: muse_command(dir), env: e, ..Default::default() }
     } else {
         Cli { name: "Fake ACP".into(), kind: "acp".into(), command: "node".into(), args: format!("'{FAKE}' acp"), env: e, ..Default::default() }
     }
@@ -214,7 +233,9 @@ async fn a_chat_answer_streams_calls_hersirs_tool_without_a_question_and_the_nex
         assert_eq!(new["mcpServers"][0]["name"], "hersir", "{kind}");
         // its question about Hersir's tool was answered by the wire, and never showed
         assert_eq!(one["answers"].as_array().unwrap().len(), 1, "{kind}: {one}");
-        assert!(one["answers"][0]["line"].as_str().unwrap().contains("\"optionId\":\"allow-once\""), "{kind}: {one}");
+        // HT-105 QA: Muse Code's option is named allow_once
+        let once = if kind == "muse" { "allow_once" } else { "allow-once" };
+        assert!(one["answers"][0]["line"].as_str().unwrap().contains(&format!("\"optionId\":\"{once}\"")), "{kind}: {one}");
         assert!(gizai_lib::asks::open(&t.st).is_empty());
         let notes: Vec<_> = chat::messages(&t.st.db, &t.main).unwrap().into_iter()
             .filter(|m| m.meta.as_ref().and_then(|x| x.get("kind")).and_then(Value::as_str) == Some(gizai_lib::asks::PERMISSION_NOTE)).collect();
@@ -223,12 +244,13 @@ async fn a_chat_answer_streams_calls_hersirs_tool_without_a_question_and_the_nex
         let session = t.session().expect("the session is kept");
         assert_eq!(one["session"].as_str(), Some(session.as_str()), "{kind}");
 
-        // the next message resumes it
+        // the next message resumes it (HT-105 QA: Muse Code has no resume: it loads it)
         t.ok("And now?").await;
         let two = t.last();
         let m = methods(&two);
-        assert!(m.contains(&"session/resume".to_string()) && !m.contains(&"session/new".to_string()), "{kind}: {m:?}");
-        assert_eq!(request(&two, "session/resume")["sessionId"].as_str(), Some(session.as_str()), "{kind}");
+        let open = if kind == "muse" { "session/load" } else { "session/resume" };
+        assert!(m.contains(&open.to_string()) && !m.contains(&"session/new".to_string()), "{kind}: {m:?}");
+        assert_eq!(request(&two, open)["sessionId"].as_str(), Some(session.as_str()), "{kind}");
         assert_eq!(t.session().as_deref(), Some(session.as_str()), "{kind}");
         assert_eq!(t.answer(), "Here is the overview.", "{kind}: after a resume the prompt is the message alone");
     }

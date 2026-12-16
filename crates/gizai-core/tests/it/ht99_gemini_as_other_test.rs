@@ -42,8 +42,8 @@ fn raw(db: &Db) -> Value {
 fn the_text_arguments_are_the_cards_word_for_word() {
     assert_eq!(clis::GEMINI_AS_OTHER, AS_TEXT);
     // HT-101: an Other that speaks ACP is a kind of its own; HT-103: OpenCode too; gemini stays gone
-    assert_eq!(clis::KINDS, ["claude_code", "codex", "other", "acp", "opencode", "grok", "antigravity"],
-               "HT-104: Grok Build is a kind; HT-107: Antigravity too");
+    assert_eq!(clis::KINDS, ["claude_code", "codex", "other", "acp", "opencode", "grok", "antigravity", "muse"],
+               "HT-104: Grok Build is a kind; HT-107: Antigravity too; HT-105: Muse Code too");
 }
 
 #[test]

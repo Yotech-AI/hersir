@@ -219,11 +219,11 @@ fn allow_always_allow_and_deny_each_send_the_right_option() {
     let line: Value = serde_json::from_str(w.answer("7", Answer::Allow { updated_permissions: vec![json!({})] }).unwrap().trim()).unwrap();
     assert_eq!(line["result"]["outcome"]["optionId"], "opt-allow_once");
 
-    // Muse Code's options (allow_once, allow_session, abort): Deny has no reject_once, so the question is cancelled
+    // Muse Code's options (allow_once, allow_session, abort): HT-105: Deny has no reject_once, so it sends abort
     let mut w = prompting(turn());
     w.line(&ask(8, "Bash", json!({}), &["allow_once", "allow_session", "abort"]));
     let line: Value = serde_json::from_str(w.answer("8", Answer::Deny { message: "no".into() }).unwrap().trim()).unwrap();
-    assert_eq!(line["result"]["outcome"], json!({"outcome": "cancelled"}));
+    assert_eq!(line["result"]["outcome"], json!({"outcome": "selected", "optionId": "opt-abort"}));
     w.line(&ask(9, "Bash", json!({}), &["allow_once", "allow_session", "abort"]));
     let line: Value = serde_json::from_str(w.answer("9", Answer::Allow { updated_permissions: vec![] }).unwrap().trim()).unwrap();
     assert_eq!(line["result"]["outcome"]["optionId"], "opt-allow_once");
@@ -517,13 +517,13 @@ rl.on("close", () => process.exit(0));
 
 #[tokio::test]
 async fn with_the_fake_an_answer_streams_uses_hersirs_tool_ends_and_the_next_turn_resumes_its_session() {
-    for kind in ["", "opencode", "grok", "antigravity"] {
+    for kind in ["", "opencode", "grok", "antigravity", "muse"] {
         let fake = Fake::new();
         let exec = fake.exec(kind, &[]);
         let server = mcp_server(fake.dir.path());
         let t = Turn { prompt: "What is on the board?".into(), mcp: vec![server.clone()], ..turn() };
-        // HT-104: Grok Build is a kind of its own, with its habits (Hersir's tool through `use_tool`)
-        let habits = if kind == "grok" { kinds::grok::HABITS } else { acp::ANY };
+        // HT-104: Grok Build is a kind of its own, with its habits (Hersir's tool through `use_tool`); HT-105 QA: Muse Code too
+        let habits = match kind { "grok" => kinds::grok::HABITS, "muse" => kinds::muse::HABITS, _ => acp::ANY };
         let evs = run_with(&fake, &exec, t.clone(), habits, |tool| panic!("{kind}: asked about {tool}")).await;
         assert_eq!(result(&evs), (false, "Here is the overview.".into()), "{kind}: {evs:?}");
         // as it is written: the text comes in parts before the result
@@ -540,8 +540,10 @@ async fn with_the_fake_an_answer_streams_uses_hersirs_tool_ends_and_the_next_tur
         let calls = fake.calls();
         assert_eq!(calls.len(), 1, "{kind}");
         assert_eq!(calls[0]["mcp"], json!(["hersir"]), "{kind}: it got Hersir's server");
-        assert_eq!(calls[0]["answers"][0]["line"].as_str().map(|l| l.contains("\"optionId\":\"allow-once\"")), Some(true), "{kind}: allowed once: {}", calls[0]);
-        let system = kind == "" || kind == "grok";
+        // HT-105 QA: Muse Code's option is named allow_once
+        let once = if kind == "muse" { "allow_once" } else { "allow-once" };
+        assert_eq!(calls[0]["answers"][0]["line"].as_str().map(|l| l.contains(&format!("\"optionId\":\"{once}\""))), Some(true), "{kind}: allowed once: {}", calls[0]);
+        let system = kind == "" || kind == "grok" || kind == "muse";
         assert_eq!(calls[0]["instructions"].is_string(), system, "{kind}: {}", calls[0]);
         assert_eq!(calls[0]["prompts"][0].as_str().unwrap().starts_with("You are the Chief.\n\n"), !system, "{kind}: {}", calls[0]["prompts"]);
 
