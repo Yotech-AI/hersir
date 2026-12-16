@@ -130,7 +130,7 @@ fn set_chief_sets_the_chief_line_puts_the_chief_on_default_and_clears_the_main_c
 }
 
 #[test]
-fn set_chief_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
+fn set_chief_refuses_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
     let w = setup();
     runs_on::set_defaults(&w.db, &w.you, Defaults { chief: line("claude_code", Some("opus"), Some("high")), ..Default::default() }).unwrap();
     w.chief_own(&w.claude2, "haiku", "low");
@@ -138,7 +138,8 @@ fn set_chief_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doe
     let before = (runs_on::defaults(&w.db).unwrap(), w.member(&w.chief), w.main_cli(), runs_on::thread(&w.db, &w.main).unwrap());
 
     let refusals = [
-        (line(&w.codex, Some("gpt-5-codex"), Some("high")), "The Chief: the chat runs on Claude Code only, not Codex".to_string()),
+        // HT-102: Codex runs the chat, but takes only its own efforts
+        (line(&w.codex, Some("gpt-5-codex"), Some("banana")), "The Chief: effort is minimal, low, medium, high, xhigh, max, ultra, not banana".to_string()),
         (line(&w.opencode, None, None), "The Chief: the chat runs on Claude Code only, not OpenCode".to_string()),
         (line("no-such-cli", Some("sonnet"), None), "The Chief: there is no coding CLI with id no-such-cli".to_string()),
         (line("claude_code", Some("sonnet"), Some("minimal")), "The Chief: effort is low, medium, high, xhigh, max, not minimal".to_string()),
@@ -153,5 +154,9 @@ fn set_chief_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doe
         assert_eq!(after.2, before.2, "{pick:?}: the main chat keeps its Runs on");
         assert_eq!(after.3, before.3, "{pick:?}: the next answer runs on what it did");
     }
-    assert!(runs_on::set_chief(&w.db, &w.you, line(&w.codex, None, None)).unwrap_err().to_string().contains("the chat runs on Claude Code only"));
+    assert!(runs_on::set_chief(&w.db, &w.you, line(&w.opencode, None, None)).unwrap_err().to_string().contains("the chat runs on Claude Code only"));
+    // HT-102: Codex can be the Chief's
+    runs_on::set_chief(&w.db, &w.you, line(&w.codex, Some("gpt-5-codex"), Some("high"))).unwrap();
+    assert_eq!(runs_on::defaults(&w.db).unwrap().chief, line(&w.codex, Some("gpt-5-codex"), Some("high")), "the chief line is on Codex");
+    assert!(w.member(&w.chief).runs_on_default, "and the Chief on Default");
 }

@@ -84,7 +84,7 @@ fn a_new_install_starts_with_the_workflow_and_five_agents_on_claude_code() {
 }
 
 #[test]
-fn with_only_codex_installed_codex_is_added_and_runs_every_agent_but_the_team_lead() {
+fn with_only_codex_installed_codex_is_added_and_runs_every_agent_and_the_chief() {
     let db = Db::open_in_memory().unwrap();
     let s = ensure_seed_with_agents(&db, "Sanne", || Some(codex())).unwrap();
     let list = clis::list(&db).unwrap();
@@ -96,15 +96,14 @@ fn with_only_codex_installed_codex_is_added_and_runs_every_agent_but_the_team_le
     for (name, role, cols) in FIVE {
         assert_ready(&db, &t, name, role, cols);
         let m = agent(&t, name);
-        if role == "lead" {
-            // Chat runs only on Claude Code.
-            assert_eq!(m.adapter.as_deref(), Some(clis::CLAUDE_CODE));
-        } else {
-            // HT-21: no sandbox saved for it either: a Codex run is always workspace-write (gizai-agents' cli)
-            assert_eq!(m.adapter.as_deref(), Some(cx.id.as_str()), "{name}");
-        }
+        // HT-102: the Chief (role lead) too, as Codex runs the chat on its app server. HT-21: no sandbox saved for any:
+        // a Codex run is always workspace-write (gizai-agents' cli)
+        assert_eq!(m.adapter.as_deref(), Some(cx.id.as_str()), "{name} ({role})");
     }
     assert_eq!(team::chat_agent(&db).unwrap().unwrap().name, "Chief");
+    // Settings → Defaults' three lines start on Codex
+    let d = gizai_core::runs_on::defaults(&db).unwrap();
+    assert_eq!([d.chief.cli.as_str(), d.coordinators.cli.as_str(), d.agents.cli.as_str()], [cx.id.as_str(); 3]);
 }
 
 #[test]

@@ -18,12 +18,19 @@ fn lead(db: &Db, s: &seed::SeedIds) -> String {
 
 /// Settings → Coding CLIs with a second Claude Code account and Codex. Returns (Claude Code 2's id, Codex's id).
 fn two_more_clis(db: &Db) -> (String, String) {
+    let (cc2, codex, _) = three_more_clis(db);
+    (cc2, codex)
+}
+
+/// `two_more_clis` and an Other CLI (Crush), which can't run the chat. Returns (Claude Code 2's, Codex's, Crush's id).
+fn three_more_clis(db: &Db) -> (String, String, String) {
     let all = clis::save(db, vec![
         Cli { name: "Claude Code 2".into(), kind: "claude_code".into(), command: "claude".into(), env: vec!["CLAUDE_CONFIG_DIR=/tmp/acct-2".into()], ..Default::default() },
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
+        Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() },
     ]).unwrap();
     let id = |n: &str| all.iter().find(|c| c.name == n).unwrap().id.clone();
-    (id("Claude Code 2"), id("Codex"))
+    (id("Claude Code 2"), id("Codex"), id("Crush"))
 }
 
 fn say(db: &Db, thread: &str, role: &str, text: &str) -> String {
@@ -64,26 +71,33 @@ fn a_picked_cli_is_saved_on_the_chat_and_kept_after_reopening() {
 fn a_new_chat_can_start_on_its_own_cli() {
     let (db, s) = setup();
     let lead = lead(&db, &s);
-    let (cc2, codex) = two_more_clis(&db);
+    let (cc2, codex, crush) = three_more_clis(&db);
     let id = chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&cc2)).unwrap();
     assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(cc2.as_str()));
-    assert!(chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&codex)).is_err());
+    // HT-102: Codex runs the chat on its own app server
+    let on_codex = chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&codex)).unwrap();
+    assert_eq!(chat::get_thread(&db, &on_codex).unwrap().cli.as_deref(), Some(codex.as_str()));
+    assert!(chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&crush)).is_err());
 }
 
 #[test]
-fn only_a_claude_code_cli_from_settings_can_be_picked() {
+fn only_a_cli_from_settings_that_can_run_the_chat_can_be_picked() {
     let (db, s) = setup();
     let lead = lead(&db, &s);
-    let (cc2, codex) = two_more_clis(&db);
+    let (cc2, codex, crush) = three_more_clis(&db);
     let id = chat::create_thread(&db, &s.you_id, &lead, "Hi").unwrap();
+    // HT-102: Codex can be picked; an Other CLI can't
+    chat::set_cli(&db, &s.you_id, &id, Some(&codex)).unwrap();
+    assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(codex.as_str()));
     chat::set_cli(&db, &s.you_id, &id, Some(&cc2)).unwrap();
-    let e = chat::set_cli(&db, &s.you_id, &id, Some(&codex)).unwrap_err().to_string();
-    assert!(e.contains("Codex can't run the chat: the chat runs on Claude Code only"), "{e}");
+    let e = chat::set_cli(&db, &s.you_id, &id, Some(&crush)).unwrap_err().to_string();
+    assert!(e.contains("Crush can't run the chat: the chat runs on Claude Code only"), "{e}");
     let e = chat::set_cli(&db, &s.you_id, &id, Some("nope")).unwrap_err().to_string();
     assert!(e.contains("there is no coding CLI with id nope"), "{e}");
     assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(cc2.as_str()), "a refused pick leaves the chat alone");
     assert!(chat::set_cli(&db, &s.you_id, "no-such-chat", Some(&cc2)).is_err());
-    assert_eq!(clis::chat_problem(&clis::get(&db, &codex).unwrap()).as_deref(), Some("the chat runs on Claude Code only"));
+    assert_eq!(clis::chat_problem(&clis::get(&db, &crush).unwrap()).as_deref(), Some("the chat runs on Claude Code only"));
+    assert_eq!(clis::chat_problem(&clis::get(&db, &codex).unwrap()), None, "HT-102");
     assert_eq!(clis::chat_problem(&clis::get(&db, &cc2).unwrap()), None);
     assert_eq!(clis::chat_problem(&clis::builtin(&db)), None);
 }

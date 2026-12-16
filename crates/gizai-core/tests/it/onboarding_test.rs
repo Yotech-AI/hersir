@@ -59,9 +59,14 @@ fn agents(db: &Db, s: &SeedIds) -> Vec<(String, String, Option<String>, Option<S
 
 /// The four builders on `cli` with their CLI's own model and effort, the Team Lead on Claude Code.
 fn four_on(cli: &str) -> Vec<(String, String, Option<String>, Option<String>)> {
+    four_on_and_the_chief_on(cli, clis::CLAUDE_CODE)
+}
+
+/// HT-102: the four builders on `cli`, the Chief on `chief`.
+fn four_on_and_the_chief_on(cli: &str, chief: &str) -> Vec<(String, String, Option<String>, Option<String>)> {
     let mut v: Vec<_> = ["Backend Agent", "DevOps Agent", "Frontend Agent", "QA Agent"].iter()
         .map(|n| (n.to_string(), cli.to_string(), None, None)).collect();
-    v.push(("Chief".into(), clis::CLAUDE_CODE.into(), None, None));
+    v.push(("Chief".into(), chief.into(), None, None));
     v.sort();
     v
 }
@@ -253,14 +258,17 @@ fn an_agents_cli_puts_backend_frontend_qa_and_devops_on_it_and_the_team_lead_sta
 
 #[test]
 fn agents_on_codex_move_back_to_claude_code() {
-    // Only Codex was installed at the first start: the seed put the four on it.
+    // Only Codex was installed at the first start: the seed put the four on it, and HT-102 the Chief too.
     let db = Db::open_in_memory().unwrap();
     let s = ensure_seed_with_agents(&db, "jefsev", || Some(cli("Codex", "codex", "/opt/codex/bin/codex"))).unwrap();
     assert!(onboarding::pending(&db).unwrap());
     let codex = id_of(&clis::list(&db).unwrap(), "Codex");
-    assert_eq!(agents(&db, &s), four_on(&codex));
+    assert_eq!(agents(&db, &s), four_on_and_the_chief_on(&codex, &codex));
     onboarding::finish(&db, &s.you_id, &input("Jeffrey", "YoTech", Some(clis::CLAUDE_CODE))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE));
+    // The Chief stays where it is: the welcome chat starts on it right after, so it isn't moved to a CLI that may not be
+    // installed or signed in (the chat's pill and Settings → Defaults move it)
+    assert_eq!(agents(&db, &s), four_on_and_the_chief_on(clis::CLAUDE_CODE, &codex));
+    assert_eq!(team::chat_agent(&db).unwrap().unwrap().adapter.as_deref(), Some(codex.as_str()));
 }
 
 #[test]

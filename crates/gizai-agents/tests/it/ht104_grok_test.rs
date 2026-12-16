@@ -380,9 +380,10 @@ fn fake_grok(dir: &std::path::Path, env: &[(&str, &str)]) -> Exec {
 }
 
 #[test]
-fn only_grok_builds_row_reads_a_version_from_initialize() {
+fn only_grok_builds_and_codexs_rows_read_a_version_from_initialize() {
+    // HT-102: Codex's app server gives its version in its answer to `initialize` too
     for row in &kinds::ROWS {
-        assert_eq!(row.version.is_some(), row.kind == Kind::Grok, "{}", row.key);
+        assert_eq!(row.version.is_some(), matches!(row.kind, Kind::Grok | Kind::Codex), "{}", row.key);
     }
 }
 
