@@ -12,8 +12,8 @@ use crate::{Error, Result, ids, settings};
 pub const CLAUDE_CODE: &str = "claude_code";
 /// The kinds of CLI Gizai knows how to start and read. HT-101: `acp` is an Other that speaks ACP, the Agent Client Protocol,
 /// with the arguments that start that mode (`gizai_agents::kinds::acp`). HT-103: `opencode` is OpenCode (`opencode acp`,
-/// `gizai_agents::kinds::opencode`).
-pub const KINDS: [&str; 5] = ["claude_code", "codex", "other", "acp", "opencode"];
+/// `gizai_agents::kinds::opencode`). HT-104: `grok` is Grok Build (`grok agent stdio`, `gizai_agents::kinds::grok`).
+pub const KINDS: [&str; 6] = ["claude_code", "codex", "other", "acp", "opencode", "grok"];
 /// HT-99: the arguments an entry saved as `gemini` (a kind Hersir no longer has) runs with as Other, when it has none of
 /// its own (`as_read`). Without a model, `-m {model}` is left out (`gizai_agents::cli::other_args`).
 pub const GEMINI_AS_OTHER: &str = "-p {prompt} --output-format text -m {model}";
@@ -27,7 +27,7 @@ pub struct Cli {
     /// "claude_code" for the built-in Claude Code; empty for a new one (saving gives it an id).
     pub id: String,
     pub name: String,
-    /// claude_code | codex | other | acp (HT-101: an Other that speaks ACP) | opencode (HT-103: OpenCode)
+    /// claude_code | codex | other | acp (HT-101: an Other that speaks ACP) | opencode (HT-103: OpenCode) | grok (HT-104: Grok Build)
     pub kind: String,
     /// The program: a path, or a name found in your login shell's PATH. For the built-in Claude Code, empty = found when needed.
     /// With `shell`: the command you type, as you type it (`claude2`, `~/bin/claude-work`), one line.
@@ -41,6 +41,16 @@ pub struct Cli {
     /// (`gizai_agents::typed`). Settings tries it once before it saves it. False: `command` is a program, started
     /// directly, as before HT-15.
     pub shell: bool,
+    /// HT-104, Grok Build only: its runs load your Claude Code setup (its skills, rules, MCP servers and hooks, which Grok Build
+    /// reads unless they are off), as Grok Build does when you start it yourself. Off by default: Hersir's runs on it start
+    /// without them (`gizai_agents::kinds::grok::run_env`). Saved as false for any other kind, and left out of the setting
+    /// while false.
+    #[serde(skip_serializing_if = "is_false")]
+    pub claude_setup: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The built-in Claude Code.
@@ -136,8 +146,9 @@ fn clean(c: Cli) -> Result<Cli> {
         }
     }
     let args = if kind == "other" || kind == "acp" { c.args.trim().to_string() } else { String::new() };
+    let claude_setup = kind == "grok" && c.claude_setup;
     let id = if c.id.trim().is_empty() { ids::new_id() } else { c.id.trim().to_string() };
-    Ok(Cli { id, name, kind, command, env, args, shell: c.shell })
+    Ok(Cli { id, name, kind, command, env, args, shell: c.shell, claude_setup })
 }
 
 /// The longest command you type that an account takes.
@@ -231,8 +242,8 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
 
 /// HT-100: the kinds that can run the chat, as their abilities say (`gizai_agents::wire::Abilities::chat`, in the table of
 /// `gizai_agents::kinds`). gizai-core doesn't depend on gizai-agents, so it keeps this list of its own: a kind that comes to
-/// run the chat goes in both. HT-101: an Other that speaks ACP (`acp`). HT-103: OpenCode (`opencode`).
-pub const CHAT_KINDS: [&str; 3] = ["claude_code", "acp", "opencode"];
+/// run the chat goes in both. HT-101: an Other that speaks ACP (`acp`). HT-103: OpenCode (`opencode`). HT-104: Grok Build (`grok`).
+pub const CHAT_KINDS: [&str; 4] = ["claude_code", "acp", "opencode", "grok"];
 
 /// Why a kind can't run the chat (`chat_problem`): the kinds that can are Claude Code and, since HT-101, an Other that speaks ACP
 /// (`CHAT_KINDS`); these words name only the first until the screens say what each CLI can do. The screens match these words

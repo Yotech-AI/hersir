@@ -72,7 +72,7 @@ async fn an_agent_on_a_cli_saved_as_gemini_runs_its_cards_on_it_as_plain_text() 
     let listed = gizai_lib::clis::list(&st).unwrap();
     let g = listed.iter().find(|c| c.cli.id == "g1").expect("the entry saved as Gemini is listed");
     assert_eq!(g.cli, Cli { id: "g1".into(), name: "Gemini".into(), kind: "other".into(), command: FAKE_CLI.into(),
-        env: vec!["FAKE_KIND=gemini".into()], args: AS_TEXT.into(), shell: false });
+        env: vec!["FAKE_KIND=gemini".into()], args: AS_TEXT.into(), shell: false, claude_setup: false });
     assert_eq!(g.problem, None, "its program is found");
     assert!(g.agents.contains(&name), "{name} runs on it: {:?}", g.agents);
     // Reading wrote nothing; the agent, the Defaults line and the card's pick keep it.

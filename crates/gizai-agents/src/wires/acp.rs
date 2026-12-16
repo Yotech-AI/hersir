@@ -23,6 +23,9 @@
 //!
 //! Each request of Hersir's has an id of its own step (`ID_*`), so a response says what it answers, also when a finished
 //! run's log is read again without the turn (`AcpWire::reader`).
+//!
+//! HT-104: the CLI's version is in its answer to `initialize` (`agent_version`): ACP's `agentInfo.version`, or, as Grok Build
+//! 1.x gives it (it has no `agentInfo`), `_meta.agentVersion`.
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
@@ -33,6 +36,14 @@ use crate::wire::{Out, Turn, Wire};
 
 /// The protocol version Hersir speaks.
 pub const PROTOCOL_VERSION: i64 = 1;
+
+/// HT-104: the CLI's version in its answer to `initialize` (`result`): ACP's `agentInfo.version`, else `_meta.agentVersion`, where
+/// Grok Build 1.x puts it (1.0.112 has no `agentInfo`). None: it gives neither.
+pub fn agent_version(result: &Value) -> Option<String> {
+    ["/agentInfo/version", "/_meta/agentVersion"].iter()
+        .filter_map(|p| result.pointer(p).and_then(Value::as_str))
+        .map(str::trim).find(|v| !v.is_empty()).map(str::to_string)
+}
 
 /// The ids of Hersir's requests, one per step of a turn.
 pub const ID_INITIALIZE: i64 = 1;
@@ -80,7 +91,8 @@ pub const ANY: Habits = Habits { login_hint: None, auth_method: None, tool_name 
 
 /// Hersir's tool in a name the CLIs on ACP give a tool of the MCP server `hersir`, as `mcp__hersir__<tool>`: as Claude Code
 /// names it (`mcp__hersir__<tool>`, through an adapter), Antigravity's `mcp_hersir_<tool>`, OpenCode's `hersir_<tool>`, and
-/// `hersir.<tool>` or `hersir/<tool>`; Grok Build's `use_tool` with the server and the tool in its input. Any other name as it is.
+/// `hersir.<tool>` or `hersir/<tool>`; a `use_tool` with the server and the tool in its input. Any other name as it is. HT-104:
+/// Grok Build's own names (`hersir__<tool>`, also in `use_tool`'s `tool_name`) are its kind's (`kinds::grok::tool_name`).
 pub fn tool_name(name: &str, input: &Value) -> String {
     if crate::mcp_run::hersir_tool(name).is_some() {
         return name.to_string();
@@ -182,6 +194,8 @@ pub struct AcpWire {
     mcp_failed: bool,
     /// The ids of the CLI's own requests Hersir answered already (A5), so a line read twice answers once.
     answered: HashSet<String>,
+    /// HT-104: the CLI's version, as its answer to `initialize` gave it (`agent_version`).
+    version: Option<String>,
 }
 
 impl AcpWire {
@@ -191,8 +205,13 @@ impl AcpWire {
             turn, habits, reader: false, stage: Stage::Initializing, can: Can::default(), session: None, new_session: false,
             loading: false, options: vec![], model_done: false, model: String::new(), questions: BTreeMap::new(), block: None,
             since_tool: vec![], thinking: false, calls: BTreeMap::new(), used: None, size: None, cost_usd: None, mcp_failed: false,
-            answered: HashSet::new(),
+            answered: HashSet::new(), version: None,
         }
+    }
+
+    /// HT-104: the CLI's version, once it answered `initialize` (`agent_version`); None before, or when it gives none.
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 
     /// The wire that reads a finished run's log again (`cli::parse_log`): it writes nothing and knows no turn, so it goes by the
@@ -371,6 +390,7 @@ impl AcpWire {
                 if let Some(e) = error {
                     return self.fail(out, self.error_text(e));
                 }
+                self.version = agent_version(&result);
                 let caps = result.get("agentCapabilities").cloned().unwrap_or(Value::Null);
                 let session = caps.get("sessionCapabilities").cloned().unwrap_or(Value::Null);
                 let has = |v: &Value, k: &str| v.get(k).is_some_and(|x| !x.is_null() && x != &Value::Bool(false));
@@ -476,9 +496,12 @@ impl AcpWire {
         let call_id = call.get("toolCallId").and_then(Value::as_str).unwrap_or_default().to_string();
         let known = self.calls.get(&call_id).cloned();
         let input = call.get("rawInput").filter(|i| !i.is_null()).cloned().or_else(|| known.as_ref().map(|c| c.input.clone())).unwrap_or(Value::Null);
-        let name = match raw_name(&call) {
-            Some(n) => (self.habits.tool_name)(&n, &input),
-            None => known.map(|c| c.name).unwrap_or_default(),
+        // HT-104: a question that gives its tool only a title (a label like "Read") names it as its call did as it started
+        let named = NAMES.iter().any(|p| call.pointer(p).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()));
+        let name = match (raw_name(&call), known) {
+            (_, Some(k)) if !named && !k.name.is_empty() => (self.habits.tool_name)(&k.name, &input),
+            (Some(n), _) => (self.habits.tool_name)(&n, &input),
+            (None, k) => k.map(|c| c.name).unwrap_or_default(),
         };
         let options: Vec<(String, String)> = params.get("options").and_then(Value::as_array).into_iter().flatten()
             .filter_map(|o| Some((o.get("optionId")?.as_str()?.to_string(), o.get("kind").and_then(Value::as_str).unwrap_or_default().to_string())))
@@ -607,9 +630,13 @@ fn id_key(id: &Value) -> String {
     }
 }
 
-/// The name a tool call gives its tool: its `name` (or `_meta`'s), else its title.
+/// Where a tool call gives its tool's name, not a title (`raw_name`).
+const NAMES: [&str; 5] = ["/name", "/_meta/toolName", "/_meta/tool_name", "/_meta/name", "/toolName"];
+
+/// The name a tool call gives its tool: its `name` (or `_meta`'s, or HT-104 Grok Build's `toolName`, an xAI addition beside
+/// a title like "Read" for `read_file`), else its title.
 fn raw_name(call: &Value) -> Option<String> {
-    ["/name", "/_meta/toolName", "/_meta/tool_name", "/_meta/name", "/title"].iter()
+    NAMES.iter().chain(&["/title"])
         .find_map(|p| call.pointer(p).and_then(Value::as_str).filter(|s| !s.trim().is_empty())).map(str::to_string)
 }
 
@@ -768,13 +795,17 @@ impl Wire<crate::stream::RunEvent> for RunWire {
 /// lines the CLI wrote go in as they came, each question is allowed once as the recording's was, and the wire's own lines are
 /// checked against what the recording sent, one by one, by their method (and for a response, its id). A recording that ended
 /// early (`--only initialize`) checks only what it has. The turn is the recording's: its prompt, in its folder, without MCP
-/// servers, model or effort.
+/// servers, model or effort. HT-104: the recorder signs in with the CLI's own login and sends no `authenticate`; when the
+/// kind's habits send one (Grok Build's `cached_token`) and the recording has none, the replay answers it as the CLI answers a
+/// login that works (`{}`), and it isn't compared.
 #[derive(Debug, Clone, Default)]
 pub struct Replayed {
     /// The chat's events the wire gave.
     pub events: Vec<ChatEvent>,
     /// The lines the wire wrote, as JSON.
     pub sent: Vec<Value>,
+    /// HT-104: the CLI's version, as its answer to `initialize` gave it (`agent_version`).
+    pub version: Option<String>,
 }
 
 /// Reads `recording` back through the wire with `habits` (see `Replayed`). Err: a line that isn't JSON, a recording without its
@@ -785,40 +816,53 @@ pub fn replay(recording: &str, habits: Habits) -> Result<Replayed, String> {
     if header.get("recording").and_then(Value::as_str) != Some("acp") {
         return Err(format!("not a recording of an ACP turn: {header}"));
     }
+    let rows: Vec<Value> = rows.collect::<Result<_, _>>()?;
+    let is_auth = |v: &Value| v.get("method").and_then(Value::as_str) == Some("authenticate");
+    // the recorder's own login: the kind's `authenticate` is answered here, and left out of the comparison
+    let answer_auth = !rows.iter().filter_map(|r| r.get("sent")).any(is_auth);
     let turn = Turn { prompt: header.get("prompt").and_then(Value::as_str).unwrap_or_default().to_string(), cwd: "<cwd>".into(), ..Turn::default() };
     let mut wire = AcpWire::new(turn, habits);
     let mut out = Replayed::default();
-    let write = |out: &mut Replayed, lines: Vec<String>| -> Result<(), String> {
+    fn write(wire: &mut AcpWire, out: &mut Replayed, lines: Vec<String>, answer_auth: bool) -> Result<(), String> {
         for l in lines {
-            out.sent.push(serde_json::from_str(l.trim()).map_err(|e| format!("the wire wrote a line that isn't JSON: {e}: {l}"))?);
+            let v: Value = serde_json::from_str(l.trim()).map_err(|e| format!("the wire wrote a line that isn't JSON: {e}: {l}"))?;
+            let auth = answer_auth && v.get("method").and_then(Value::as_str) == Some("authenticate");
+            let id = v.get("id").cloned().unwrap_or(Value::Null);
+            out.sent.push(v);
+            if auth {
+                let Out { events, write: more, .. } = wire.line(&json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string());
+                out.events.extend(events);
+                write(wire, out, more, answer_auth)?;
+            }
         }
         Ok(())
-    };
+    }
     let first = wire.open();
-    write(&mut out, first)?;
+    write(&mut wire, &mut out, first, answer_auth)?;
     let mut expected: Vec<Value> = vec![];
     for row in rows {
-        let row = row?;
         if let Some(sent) = row.get("sent") {
             expected.push(sent.clone());
         } else if let Some(got) = row.get("got") {
             let Out { events, write: lines, .. } = wire.line(&got.to_string());
-            write(&mut out, lines)?;
+            write(&mut wire, &mut out, lines, answer_auth)?;
             for e in &events {
                 if let ChatEvent::PermissionAsk { request_id, .. } = e {
                     let line = wire.answer(request_id, Answer::Allow { updated_permissions: vec![] }).into_iter().collect();
-                    write(&mut out, line)?;
+                    write(&mut wire, &mut out, line, answer_auth)?;
                 }
             }
             out.events.extend(events);
         }
     }
+    out.version = wire.version().map(str::to_string);
     let what = |v: &Value| match v.get("method").and_then(Value::as_str) {
         Some(m) => m.to_string(),
         None => format!("the response to {}", v.get("id").cloned().unwrap_or(Value::Null)),
     };
+    let compared: Vec<&Value> = out.sent.iter().filter(|v| !(answer_auth && is_auth(v))).collect();
     for (i, want) in expected.iter().enumerate() {
-        let Some(got) = out.sent.get(i) else { return Err(format!("the recording sent {} at line {}, the wire nothing", what(want), i + 1)) };
+        let Some(got) = compared.get(i) else { return Err(format!("the recording sent {} at line {}, the wire nothing", what(want), i + 1)) };
         if what(got) != what(want) || (got.get("method").is_none() && got.get("id") != want.get("id")) {
             return Err(format!("the recording sent {} as message {}, the wire {}", what(want), i + 1, what(got)));
         }

@@ -14,8 +14,8 @@ pub fn secret(name: &OsStr) -> bool {
 }
 
 /// The variables with a secret's name that a CLI reads to sign in, as its own code has them. HT-100: each kind's own
-/// (`kinds::Row::keeps`): Claude Code's and Codex's; Hersir knows of none for an Other CLI: its key goes in its lines in
-/// Settings → Coding CLIs.
+/// (`kinds::Row::keeps`): Claude Code's and Codex's, HT-104 Grok Build's `XAI_API_KEY`; Hersir knows of none for an Other CLI
+/// (nor one that speaks ACP): its key goes in its lines in Settings → Coding CLIs.
 pub fn own(kind: Kind) -> &'static [&'static str] {
     crate::kinds::row(kind).keeps
 }

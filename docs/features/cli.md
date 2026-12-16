@@ -62,6 +62,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
   - Claude Code: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_TRUSTED_DEVICE_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_AWS_API_KEY` and `AWS_BEARER_TOKEN_BEDROCK`, and every `AWS_` one when `CLAUDE_CODE_USE_BEDROCK` is on (Amazon Bedrock).
   - Codex: `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
   - OpenCode: `OPENCODE_API_KEY`. A provider's key it reads from your environment goes in its lines too.
+  - Grok Build: `XAI_API_KEY`.
   - Another CLI: none. Give it its key in its lines in Settings → Coding CLIs.
 
   A run that needs another key (a private package registry's token, a Codex model provider's `env_key`) gets it the same way: add the line to its CLI in Settings → Coding CLIs. An account that is the command you type also gets what your shell's startup file sets for it.
@@ -76,6 +77,7 @@ The Chief's chat runs on Claude Code. The pill under the chat's text box, on the
 
 - **Claude Code** gets the most: the Chief's chat, the MCP servers of your own setup, and slash commands and skills.
 - **Codex** has its own web search, and its sandbox blocks what it doesn't allow.
+- **Grok Build** runs the chat, board checks and cards. It reads your Claude Code skills, rules, MCP servers and hooks by itself: in Hersir's runs they are off, unless the switch on its account in Settings → Coding CLIs loads them. Its own memory is always off there. It reads the permission rules in Claude Code's settings files in any case.
 - **Other CLIs** run with their output read as text.
 
 Which tools each CLI can use: [Tools per agent](tools.md).

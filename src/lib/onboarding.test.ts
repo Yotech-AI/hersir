@@ -36,6 +36,12 @@ describe("the coding CLIs found", () => {
     expect(rows.map((r) => [r.cli.name, r.builtIn])).toEqual([["Claude Code", true], ["Codex", false], ["OpenCode", false], ["Crush", false]]);
   });
 
+  it("HT-104: a found Grok Build comes right after Codex, before OpenCode, Cursor Agent and Crush", () => {
+    const grok = cli("", "Grok Build", "grok", "/bin/grok");
+    const found = [CRUSH, cli("", "Cursor Agent", "other", "/bin/cursor-agent"), grok, cli("", "OpenCode", "other", "/bin/opencode"), CODEX];
+    expect(cliRows([CLAUDE], found).map((r) => r.cli.name)).toEqual(["Claude Code", "Codex", "Grok Build", "OpenCode", "Cursor Agent", "Crush"]);
+  });
+
   it("a CLI that is found but can't run says why", () => {
     const noBash = { ...CLAUDE, problem: "Claude Code needs Git Bash" };
     expect(cliRows([noBash], []).map((r) => r.problem)).toEqual(["Claude Code needs Git Bash"]);

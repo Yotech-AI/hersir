@@ -56,7 +56,7 @@ pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Opt
             keep(st, run_id, &readings);
         }
         // HT-101: ACP's limits ("quota pools") aren't stable yet: none are read
-        Kind::Other | Kind::OpenCode | Kind::Acp => {}
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok => {}
     }
 }
 

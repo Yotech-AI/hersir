@@ -333,3 +333,67 @@ describe("OpenCode (HT-103)", () => {
     expect(LINE.length).toBeLessThanOrEqual(85);
   });
 });
+
+// HT-104 QA: a Grok Build account has a switch, one line, that loads your Claude Code setup in Hersir's runs; it is off unless
+// saved on, and each change saves the list at once with the switch on that account only.
+describe("Settings → Coding CLIs: Grok Build (HT-104)", () => {
+  const grok: CliStatus = { id: "g1", name: "Grok Build", kind: "grok", command: "grok", env: [], args: "", shell: true, path: null,
+    problem: null, version: "1.0.112", chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: "grok login" };
+  const SWITCH = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+
+  it("shows Grok Build in a group of its own with the switch on its account, off unless saved on", async () => {
+    const { GROK_CLAUDE_SETUP } = await import("../lib/clis");
+    expect(GROK_CLAUDE_SETUP).toBe(SWITCH);
+    expect(SWITCH.length).toBeLessThanOrEqual(80);
+    const html = render({ list: [...list, grok], found: [] });
+    const g = group(html, "Grok Build");
+    expect(g).not.toBe("");
+    const r = row(html, "Grok Build");
+    expect(text(r)).toContain(SWITCH);
+    expect(r).toMatch(/<input type="checkbox"(?![^>]*checked)[^>]*>/);
+    expect(row(render({ list: [...list, { ...grok, claudeSetup: true }], found: [] }), "Grok Build")).toMatch(/<input type="checkbox"[^>]*checked/);
+    // no switch on another kind's account
+    expect(text(row(html, "Claude 2"))).not.toContain(SWITCH);
+  });
+
+  it("switching it saves the list at once, with claudeSetup on the Grok Build account only", async () => {
+    calls.length = 0;
+    answers.saveClis = () => [...list, { ...grok, claudeSetup: true }];
+    const { t } = tree({ list: [...list, grok], found: [] });
+    const boxes = findAll(t, (p) => p.type === "checkbox" && typeof p.onChange === "function") as { onChange: (e: unknown) => void }[];
+    expect(boxes.length).toBe(1);
+    boxes[0].onChange({ target: { checked: true } });
+    await flush();
+    const sent = saved().pop()!;
+    expect(sent.find((c) => c.id === "g1")?.claudeSetup).toBe(true);
+    expect(sent.filter((c) => c.id !== "g1").every((c) => c.claudeSetup === undefined)).toBe(true);
+    // off again: left out
+    calls.length = 0;
+    const on = tree({ list: [...list, { ...grok, claudeSetup: true }], found: [] });
+    (findAll(on.t, (p) => p.type === "checkbox")[0] as { onChange: (e: unknown) => void }).onChange({ target: { checked: false } });
+    await flush();
+    expect(saved().pop()!.find((c) => c.id === "g1")?.claudeSetup).toBe(false);
+  });
+});
+
+// HT-104 QA, after merging HT-103: OpenCode and Grok Build each have their own group, OpenCode's before Grok Build's; the
+// switch for your Claude Code setup is on the Grok Build account only, and OpenCode's line only in its own group.
+describe("Settings → Coding CLIs: OpenCode and Grok Build side by side (HT-103, HT-104)", () => {
+  const SWITCH = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+  const LINE = "OpenCode allows everything unless your OpenCode permissions say ask or deny.";
+  const oc: CliStatus = { id: "oc1", name: "OpenCode", kind: "opencode", command: "/usr/bin/opencode", env: [], args: "",
+    path: "/usr/bin/opencode", problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "yes",
+    loginHint: "opencode auth login" };
+  const grok: CliStatus = { id: "g1", name: "Grok Build", kind: "grok", command: "/usr/bin/grok", env: [], args: "", path: "/usr/bin/grok",
+    problem: null, version: "1.0.112", chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: "grok login" };
+
+  it("lists Claude Code, OpenCode and Grok Build in that order, each with only its own line or switch", () => {
+    const html = render({ list: [builtIn, grok, oc], found: [] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "OpenCode", "Grok Build"]);
+    expect(text(group(html, "OpenCode"))).toContain(LINE);
+    expect(text(group(html, "OpenCode"))).not.toContain(SWITCH);
+    expect(text(group(html, "Grok Build"))).toContain(SWITCH);
+    expect(text(group(html, "Grok Build"))).not.toContain(LINE);
+    expect([...html.matchAll(/<input type="checkbox"/g)].length).toBe(1);
+  });
+});

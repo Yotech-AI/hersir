@@ -28,6 +28,7 @@ pub const ROW: Row = Row {
     login_check: None,
     models: Models::Initialize,
     hersir_tool: crate::mcp_run::hersir_tool,
+    version: None,
 };
 
 /// The variables with a secret's name that Claude Code reads to sign in, as its own code has them (Claude Code 2.1.325). On
