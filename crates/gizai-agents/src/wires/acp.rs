@@ -16,8 +16,8 @@
 //! What the CLI tells meanwhile (`session/update`) becomes the chat's events: text as it is written (a new `messageId` starts a
 //! block), thinking, tool calls and their results, how full the context is (`usage_update`), compacting. A question whether a
 //! tool may run (`session/request_permission`) is a `ChatEvent::PermissionAsk` whose answer picks the option of its kind
-//! (`Wire::answer`): Allow `allow_once`, Always allow `allow_always` (none: as Allow), Deny `reject_once` (none: the outcome
-//! `cancelled`). A question about Hersir's own tool is answered by the wire at once (allow once) and never shown (A5). Hersir's
+//! (`Wire::answer`): Allow `allow_once`, Always allow `allow_always` (none: `allow_session`, then as Allow), Deny `reject_once`
+//! (none: `abort`, then the outcome `cancelled`). A question about Hersir's own tool is answered by the wire at once (allow once) and never shown (A5). Hersir's
 //! tool reads as `mcp__hersir__<tool>`, whatever the CLI calls it (`Habits::tool_name`). Stop sends `session/cancel`, with
 //! `cancelled` for each question that waits. A message during an answer isn't something ACP takes (`say`: None).
 //!
@@ -32,6 +32,11 @@
 //! `systemPrompt` (`{"append": …}`) with the session, new or again, not in front of the first prompt. It loads the tools of
 //! the MCP servers a client gives it only when its model asks for them (`call_mcp_tool`): Hersir's own server is named in
 //! `_meta.antigravity.eagerMcpServers`, so its tools are in the session from the start, as `mcp_hersir_<tool>`.
+//!
+//! HT-105: Muse Code's questions offer the options `allow_once`, `allow_session` and `abort`, outside ACP's own kinds: Always
+//! allow picks `allow_session` where there is no `allow_always` (and offers the button for it), Deny picks `abort` where there is
+//! no `reject_once` (`answer_line`). Its answer to a session without a login, -32000 "log in to Muse before opening a session",
+//! is the sign-in line (`needs_sign_in`).
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
@@ -122,6 +127,16 @@ pub fn tool_name(name: &str, input: &Value) -> String {
         }
     }
     name.to_string()
+}
+
+/// Whether `error`, the error of a response, says the CLI needs you to sign in first: ACP's `auth_required` (-32000) with a
+/// message about signing in ("Authentication required", HT-105 Muse Code's "log in to Muse before opening a session"), or a
+/// message that says so in other words with any code.
+pub fn needs_sign_in(error: &Value) -> bool {
+    let code = error.get("code").and_then(Value::as_i64);
+    let lower = error.get("message").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
+    code == Some(AUTH_REQUIRED) && ["auth", "login", "log in", "sign"].iter().any(|m| lower.contains(m))
+        || ["not logged in", "not signed in", "authentication required", "unauthenticated"].iter().any(|m| lower.contains(m))
 }
 
 /// A tool's own name as Hersir's server gives them: letters, digits and single underscores, not starting with one.
@@ -398,13 +413,11 @@ impl AcpWire {
         out.close = true;
     }
 
-    /// The error a response gives, as the answer's text: the sign-in line when the CLI needs you to sign in.
+    /// The error a response gives, as the answer's text: the sign-in line when the CLI needs you to sign in (`needs_sign_in`).
     fn error_text(&self, error: &Value) -> String {
         let code = error.get("code").and_then(Value::as_i64);
         let message = error.get("message").and_then(Value::as_str).unwrap_or("").trim();
-        let lower = message.to_ascii_lowercase();
-        if code == Some(AUTH_REQUIRED) && (lower.contains("auth") || lower.contains("login") || lower.contains("sign"))
-            || ["not logged in", "not signed in", "authentication required", "unauthenticated"].iter().any(|m| lower.contains(m)) {
+        if needs_sign_in(error) {
             return self.habits.sign_in_line();
         }
         let data = error.get("data").map(|d| match d {
@@ -568,8 +581,12 @@ impl AcpWire {
             }
             return;
         }
-        let always: Vec<Value> = params.get("options").and_then(Value::as_array).into_iter().flatten()
-            .filter(|o| o.get("kind").and_then(Value::as_str) == Some("allow_always")).cloned().collect();
+        // Always allow: its allow_always option, else (HT-105, Muse Code) its allow_session one
+        let of_kind = |kind: &str| -> Vec<Value> {
+            params.get("options").and_then(Value::as_array).into_iter().flatten()
+                .filter(|o| o.get("kind").and_then(Value::as_str) == Some(kind)).cloned().collect()
+        };
+        let always = Some(of_kind(ALLOW_ALWAYS)).filter(|a| !a.is_empty()).unwrap_or_else(|| of_kind(ALLOW_SESSION));
         self.questions.insert(key.clone(), question);
         out.events.push(ChatEvent::PermissionAsk { request_id: key, tool: name, input, suggestions: always });
     }
@@ -727,14 +744,23 @@ enum Pick {
     Cancel,
 }
 
-/// The response to the question `q`: the option of the answer's kind, or the outcome `cancelled` when it has none.
+/// ACP's option kind that allows a tool from now on.
+pub const ALLOW_ALWAYS: &str = "allow_always";
+/// HT-105: Muse Code's option kind that allows a tool for the rest of the session: Always allow where there is no `allow_always`.
+pub const ALLOW_SESSION: &str = "allow_session";
+/// HT-105: Muse Code's option kind that refuses the tool: Deny where there is no `reject_once`.
+pub const ABORT: &str = "abort";
+
+/// The response to the question `q`: the option of the answer's kind, or the outcome `cancelled` when it has none. Always allow:
+/// `allow_always`, else (HT-105, Muse Code) `allow_session`, else as Allow. Allow: `allow_once`, else another allow that isn't
+/// for always, else `allow_always`. Deny: `reject_once`, else (HT-105, Muse Code) `abort`.
 fn answer_line(q: &Question, pick: Pick) -> String {
     let of = |kind: &str| q.options.iter().find(|(_, k)| k == kind).map(|(id, _)| id.clone());
     let option = match pick {
-        Pick::Always => of("allow_always").or_else(|| of("allow_once")),
-        Pick::Allow => of("allow_once").or_else(|| q.options.iter().find(|(_, k)| k.starts_with("allow") && k != "allow_always").map(|(id, _)| id.clone()))
-            .or_else(|| of("allow_always")),
-        Pick::Deny => of("reject_once"),
+        Pick::Always => of(ALLOW_ALWAYS).or_else(|| of(ALLOW_SESSION)).or_else(|| of("allow_once")),
+        Pick::Allow => of("allow_once").or_else(|| q.options.iter().find(|(_, k)| k.starts_with("allow") && k != ALLOW_ALWAYS && k != ALLOW_SESSION).map(|(id, _)| id.clone()))
+            .or_else(|| of(ALLOW_SESSION)).or_else(|| of(ALLOW_ALWAYS)),
+        Pick::Deny => of("reject_once").or_else(|| of(ABORT)),
         Pick::Cancel => None,
     };
     let outcome = match option {
