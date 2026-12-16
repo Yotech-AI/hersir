@@ -51,7 +51,7 @@ impl Kind {
     }
 
     /// HT-104: whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, OpenCode and Grok Build. ACP gives an
-    /// answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`).
+    /// answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`); HT-117: the chat counts them by this.
     pub fn speaks_acp(self) -> bool {
         matches!(self, Kind::OpenCode | Kind::Acp | Kind::Grok)
     }

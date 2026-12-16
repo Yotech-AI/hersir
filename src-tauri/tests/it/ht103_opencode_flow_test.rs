@@ -10,6 +10,7 @@
 //! - A card's run ends with its HERSIR_RESULT line read; a stopped run continues its session.
 //! - Every OpenCode command Hersir started other than `acp` had `--standalone`.
 //! - An OpenCode entry saved as Other before stays Other with its own arguments.
+//! - HT-117 QA: each answer counts its own turn's tokens, as an `acp` entry's does, and the session's totals add up.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -155,6 +156,32 @@ fn methods(call: &Value) -> Vec<String> {
 
 fn request<'a>(call: &'a Value, method: &str) -> &'a Value {
     &call["requests"].as_array().unwrap().iter().find(|r| r["method"] == method).unwrap_or_else(|| panic!("{method} in {call}"))["params"]
+}
+
+/// HT-117 QA: ACP's `end_turn` gives each answer's own usage (the fake: 1000 input and 100 output tokens), so every answer's chat
+/// run has 1000 and 100 and the session's totals grow by them. Before HT-117 OpenCode went by Claude Code's session totals: its
+/// second answer showed 0 and 0, and the totals stayed 1000/100.
+#[tokio::test]
+async fn each_opencode_answer_counts_its_own_turns_tokens_and_the_session_totals_add_up() {
+    let t = setup(&[]).await;
+    let own = |run_id: &str| {
+        let run = gizai_core::runs::get(&t.st.db, run_id).unwrap();
+        (run.input_tokens, run.output_tokens)
+    };
+    let totals = || {
+        let th = chat::get_thread(&t.st.db, &t.main).unwrap();
+        (th.input_tokens, th.output_tokens)
+    };
+    let one = t.ok("What is on the board?").await;
+    assert_eq!((own(&one.run_id), totals()), ((1_000, 100), (1_000, 100)));
+    let two = t.ok("Next").await;
+    assert!(methods(&t.last()).contains(&"session/resume".to_string()), "the same session");
+    assert_eq!(own(&two.run_id), (1_000, 100), "its own tokens, not 0 and 0");
+    assert_eq!(totals(), (2_000, 200));
+    // a failed answer with no result: no tokens of its own, and the earlier totals stay
+    let failed = t.turn("Look around FAKE_CHAT_FAIL").await;
+    assert_eq!(failed.status, "failed", "{failed:?}");
+    assert_eq!((own(&failed.run_id), totals()), ((0, 0), (2_000, 200)));
 }
 
 #[tokio::test]
