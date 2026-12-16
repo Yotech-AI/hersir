@@ -297,11 +297,14 @@ async fn a_second_claude_code_account_runs_claude_code_with_its_own_config_folde
     let log = std::fs::read_to_string(&run.log_path).unwrap();
     assert!(!log.contains("gizai_cli"), "Claude Code logs stay as they were");
     assert!(stderr_of(&run).contains("--effort max"));
-    // its model list is asked from that account; Codex has none to ask
+    // its model list is asked from that account
     let models = gizai_lib::runs::models_for(&st, Some(&claude2), false).await.unwrap();
     assert_eq!(models.len(), 5);
+    // HT-102: Codex's are asked from its app server; one whose program isn't there fails as a missing Claude Code account
+    // does (the screens take a failed ask as an empty list)
     let codex = add_cli(&st, "Codex", "codex", "/nonexistent/codex", &[], "");
-    assert!(gizai_lib::runs::models_for(&st, Some(&codex), false).await.unwrap().is_empty());
+    let e = gizai_lib::runs::models_for(&st, Some(&codex), false).await.unwrap_err();
+    assert!(e.contains("not found"), "{e}");
 }
 
 #[test]

@@ -413,6 +413,9 @@ async fn codex_and_other_clis_push_the_same_way() {
         let task = card(&st, &local, Some(LINK));
         let cli = agent(tmp, kind, &format!("{LOOK}\n{PUSH}"), FAKE_CLI);
         backend_on_cli(&st, kind, kind, &cli, &[&format!("FAKE_KIND={kind}")]);
+        // HT-102: saving Codex in Settings starts its program to read its version (`app-server`) and its login (`login
+        // status`), outside any card's folder: what those saw isn't the run's
+        let _ = std::fs::remove_file(tmp.join("seen"));
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{kind}: {:?}: {}", s.error, seen(tmp));
         let (run, wt, branch) = run_of(&st, &s.run_id);

@@ -4,7 +4,7 @@
 //! - The pill's pick (`set_chief_runs_on`, which calls `runs_on::set_chief`) of Sonnet and Medium makes the Chief's next
 //!   answer start Claude Code with `--model sonnet --effort medium`; Settings → Defaults shows the Chief's line changed, the
 //!   Chief is on Default, and the main chat's own Runs on is cleared. `thread_runs_on` (`runs_on::thread`) says so first.
-//! - A pick of Codex is refused with "the chat runs on Claude Code only" and changes nothing: the next answer runs on what
+//! - A pick of an Other CLI (Crush; HT-102: Codex runs the chat) is refused with "the chat runs on Claude Code only" and changes nothing: the next answer runs on what
 //!   it did.
 use std::path::PathBuf;
 use std::process::Command;
@@ -60,13 +60,13 @@ fn some(m: &str, e: &str) -> (Option<String>, Option<String>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn picking_sonnet_and_medium_in_the_pill_makes_the_chiefs_next_answer_run_on_them_and_codex_is_refused() {
+async fn picking_sonnet_and_medium_in_the_pill_makes_the_chiefs_next_answer_run_on_them_and_an_other_cli_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let mut st = gizai_lib::test_state(dir.path());
     st.mcp_shim = Some(shim());
     settings::set(&st.db, "claude_bin", &FAKE_CHAT.to_string()).unwrap();
-    let saved = clis::save(&st.db, vec![Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() }]).unwrap();
-    let codex = saved.iter().find(|c| c.name == "Codex").unwrap().id.clone();
+    let saved = clis::save(&st.db, vec![Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() }]).unwrap();
+    let crush = saved.iter().find(|c| c.name == "Crush").unwrap().id.clone();
     let team_id = team::list(&st.db).unwrap()[0].id.clone();
     // the Chief on a line of its own, the chief line another one
     let chief = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput { name: "Chief".into(), role_key: "lead".into(), chat_enabled: Some(true),
@@ -81,8 +81,8 @@ async fn picking_sonnet_and_medium_in_the_pill_makes_the_chiefs_next_answer_run_
     assert_eq!(runs_on::thread(&st.db, &main).unwrap(), line("claude_code", Some("haiku"), Some("low")));
     assert_eq!(answer(&st, &main, "hello").await, some("haiku", "low"), "the Chief's own line first");
 
-    // Codex: refused with chat_problem's words, and nothing changes
-    let e = runs_on::set_chief(&st.db, &st.you_id, line(&codex, Some("gpt-5-codex"), Some("medium"))).unwrap_err().to_string();
+    // an Other CLI (HT-102: Codex runs the chat now): refused with chat_problem's words, and nothing changes
+    let e = runs_on::set_chief(&st.db, &st.you_id, line(&crush, None, None)).unwrap_err().to_string();
     assert!(e.contains("the chat runs on Claude Code only"), "{e}");
     assert_eq!(runs_on::defaults(&st.db).unwrap().chief, line("claude_code", Some("opus"), Some("high")));
     assert!(!team::agent(&st.db, &chief).unwrap().runs_on_default);
