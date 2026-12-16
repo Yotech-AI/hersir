@@ -17,8 +17,11 @@ pub const KINDS: [&str; 6] = ["claude_code", "codex", "other", "acp", "opencode"
 /// HT-99: the arguments an entry saved as `gemini` (a kind Hersir no longer has) runs with as Other, when it has none of
 /// its own (`as_read`). Without a model, `-m {model}` is left out (`gizai_agents::cli::other_args`).
 pub const GEMINI_AS_OTHER: &str = "-p {prompt} --output-format text -m {model}";
-/// Codex's `model_reasoning_effort` levels, lowest first.
-pub const CODEX_EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
+/// HT-102: the effort levels a Codex line may have saved, lowest first. The choices offered are the picked model's own, as
+/// Codex's app server lists them (`gizai_agents::kinds::codex::probe`); these are every level its models take (low to max,
+/// and for most ultra), and `minimal`, which an agent may have saved before and which runs as `low`
+/// (`gizai_agents::kinds::codex::effort`).
+pub const CODEX_EFFORT_WORDS: [&str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 const KEY: &str = "clis";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -243,7 +246,8 @@ fn clean_all(clis: Vec<Cli>) -> Result<Vec<Cli>> {
 /// HT-100: the kinds that can run the chat, as their abilities say (`gizai_agents::wire::Abilities::chat`, in the table of
 /// `gizai_agents::kinds`). gizai-core doesn't depend on gizai-agents, so it keeps this list of its own: a kind that comes to
 /// run the chat goes in both. HT-101: an Other that speaks ACP (`acp`). HT-103: OpenCode (`opencode`). HT-104: Grok Build (`grok`).
-pub const CHAT_KINDS: [&str; 4] = ["claude_code", "acp", "opencode", "grok"];
+/// HT-102: Codex (`codex`), on its own app server.
+pub const CHAT_KINDS: [&str; 5] = ["claude_code", "codex", "acp", "opencode", "grok"];
 
 /// Why a kind can't run the chat (`chat_problem`): the kinds that can are Claude Code and, since HT-101, an Other that speaks ACP
 /// (`CHAT_KINDS`); these words name only the first until the screens say what each CLI can do. The screens match these words
@@ -262,11 +266,12 @@ pub fn chat_problem(cli: &Cli) -> Option<String> {
     (!chats(&cli.kind)).then(|| NO_CHAT.to_string())
 }
 
-/// The effort levels an agent on this kind of CLI may have; none for Other.
+/// The effort levels an agent on this kind of CLI may have; none for Other. HT-102: for Codex, every level one of its models
+/// takes (`CODEX_EFFORT_WORDS`): which ones a model takes, Codex itself says.
 pub fn efforts(kind: &str) -> &'static [&'static str] {
     match kind {
         "claude_code" => &crate::team::EFFORTS,
-        "codex" => &CODEX_EFFORTS,
+        "codex" => &CODEX_EFFORT_WORDS,
         _ => &[],
     }
 }

@@ -66,7 +66,8 @@ pub fn ensure_seed(db: &Db, you_name: &str) -> Result<SeedIds> {
 ///
 /// `codex` is asked only on that first start, for Codex when Claude Code isn't installed but Codex is. Codex is then
 /// added under Settings → Coding CLIs and the Backend, Frontend, QA and DevOps agents run on it, in its own sandbox
-/// (workspace-write: Codex has no acceptEdits); the Chief stays on Claude Code, where chat runs.
+/// (workspace-write: Codex has no acceptEdits). HT-102: the Chief too, as Codex runs the chat on its app server; Settings →
+/// Defaults' three lines start on it.
 ///
 /// The first start's onboarding waits from then on (`onboarding`, GA-162): it renames you and the team, can move the
 /// agents to another CLI and starts your chat with the Chief. A database seeded before gets nothing new.
@@ -191,13 +192,13 @@ fn add_default_agents(w: &Writer, ids: &SeedIds, codex: Option<Cli>) -> Result<(
         Some(cli) => crate::clis::save_in(w, vec![cli])?.into_iter().next(),
         None => None,
     };
-    let agents = codex.as_ref().map(|c| crate::runs_on::RunsOn { cli: c.id.clone(), ..Default::default() }).unwrap_or_else(crate::runs_on::RunsOn::builtin);
-    crate::settings::set_in(w, crate::runs_on::KEY, &crate::runs_on::Defaults { agents, ..Default::default() })?;
+    // HT-102: Codex runs the chat too, so with only Codex installed the Chief and the Coordinators start on it as well
+    let line = codex.as_ref().map(|c| crate::runs_on::RunsOn { cli: c.id.clone(), ..Default::default() }).unwrap_or_else(crate::runs_on::RunsOn::builtin);
+    crate::settings::set_in(w, crate::runs_on::KEY, &crate::runs_on::Defaults { chief: line.clone(), coordinators: line.clone(), agents: line })?;
     for (name, role) in DEFAULT_AGENTS {
-        // Chat runs only on Claude Code: the Chief stays there.
         let cli = match &codex {
-            Some(c) if role != "lead" => c.clone(),
-            _ => crate::clis::claude_code(),
+            Some(c) => c.clone(),
+            None => crate::clis::claude_code(),
         };
         // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own
         crate::team::add_agent_in(w, &ids.you_id, &ids.team_id, cli, AgentInput {

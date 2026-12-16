@@ -11,6 +11,10 @@
 //!   and `secondary` windows: `used_percent`, `window_minutes`, `resets_at`) in its session log,
 //!   `$CODEX_HOME/sessions/<year>/<month>/<day>/rollout-<time>-<thread>.jsonl`. Gizai reads the log of its own run after the
 //!   run, and never writes there. From Codex 0.154's protocol.
+//! - HT-102: a chat turn on Codex runs on its app server, which reports them itself: `account/rateLimits/updated` as they
+//!   change, and its answer to `account/rateLimits/read`, which Hersir asks once per turn. Both give a snapshot with the same
+//!   two windows (`usedPercent`, `windowDurationMins`, `resetsAt`), which the wire hands on under `CODEX_SNAPSHOT`
+//!   (`codex_snapshot`). From Codex 0.175.0's app server schema.
 //! - A run that hit a limit says so in its result ("You've hit your session limit · resets 3pm"): a reading too.
 //!
 //! Readings are kept in the `subscription_limits` setting (no schema change), newest per CLI and limit; an older one never
@@ -262,6 +266,33 @@ pub fn codex_log(text: &str, fallback: i64) -> Vec<Reading> {
         }
     }
     other.unwrap_or_default()
+}
+
+/// HT-102: the key of the app server's rate limit snapshot in what a chat turn on Codex reports
+/// (`gizai_agents::chat_stream::ChatEvent::Limits`'s `info`, `gizai_agents::wires::codex::LIMITS_KEY`).
+pub const CODEX_SNAPSHOT: &str = "codexRateLimits";
+
+/// HT-102: whether what a chat turn reported of its limits (`ChatEvent::Limits`'s `info`) is a Codex app server's snapshot
+/// (`codex_snapshot`), not Claude Code's `rate_limit_info` (`claude_info`).
+pub fn is_codex_snapshot(info: &Value) -> bool {
+    info.get(CODEX_SNAPSHOT).is_some_and(Value::is_object)
+}
+
+/// HT-102: the readings in a Codex app server's rate limit snapshot (`account/rateLimits/updated`, `account/rateLimits/read`),
+/// under `CODEX_SNAPSHOT` in `info`: its plan's `primary` and `secondary` windows (`usedPercent`, `windowDurationMins`, and
+/// `resetsAt` in Unix seconds), at `at`. Only Codex's own limit (`limitId` codex, or none): a snapshot of another limit (a
+/// model's own) gives none, so it never stands in for the plan's two windows. Empty when it has neither window.
+pub fn codex_snapshot(info: &Value, at: i64) -> Vec<Reading> {
+    let Some(snap) = info.get(CODEX_SNAPSHOT).filter(|s| s.is_object()) else { return vec![] };
+    if !matches!(snap.get("limitId").and_then(Value::as_str), None | Some("codex") | Some("")) {
+        return vec![];
+    }
+    [PRIMARY, SECONDARY].into_iter().filter_map(|key| {
+        let w = snap.get(key).filter(|w| w.is_object())?;
+        let used = non_negative(w.get("usedPercent"))?;
+        Some(Reading { key: key.into(), used_percent: Some(used), resets_at: w.get("resetsAt").and_then(Value::as_f64).and_then(epoch_ms),
+                       window_minutes: w.get("windowDurationMins").and_then(Value::as_i64).filter(|m| *m > 0), observed_at: at, ..Default::default() })
+    }).collect()
 }
 
 /// The session log of Codex thread `thread_id` in the account folder `codex_home`:
