@@ -17,7 +17,8 @@
 //   for what the Chief asked and the Coordinators' pill stay the Chief chat's own.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MessagesSquare, X } from "lucide-react";
-import { chatClis, messageCoordinator, runsOnDefaults, setCoordinatorRunsOn, stopChat, threadRunsOn } from "../../api";
+import { messageCoordinator, runsOnDefaults, setCoordinatorRunsOn, stopChat, threadRunsOn } from "../../api";
+import { loadChatClis } from "../../lib/chatClis";
 import { dayLabel, groupMessages, startsDay } from "../../lib/chat";
 import { coordinatorName, useCoordinators } from "../../lib/coordinators";
 import { stepTab } from "../../lib/editor";
@@ -117,7 +118,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
   // conversation's line; before its first message, the coordinators line). A pick gives it its own line; Default puts it
   // back on the coordinators line.
   const [clis, setClis] = useState<ChatCli[] | null>(null);
-  useEffect(() => { let alive = true; chatClis().then((x) => alive && setClis(x)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; loadChatClis().then((x) => alive && setClis(x)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
   const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });
   const defaults = useData(() => runsOnDefaults(), [], { counts: false });
   const coordinatorsLine = defaults.data?.coordinators ?? null;
