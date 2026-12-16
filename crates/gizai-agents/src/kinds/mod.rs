@@ -13,7 +13,11 @@
 //! that has a command for it (`signed_in`).
 //!
 //! HT-102: Codex runs the chat on its own app server (`codex app-server`, `wires::codex`); its card runs stay on `codex exec`.
+//!
+//! HT-107: Antigravity (`antigravity`, `agy acp` on ACP's wire with its own habits), and what a sign-in check said when it
+//! can't tell whether you are signed in (`sign_in`, `SignIn::said`).
 pub mod acp;
+pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
 pub mod opencode;
@@ -60,7 +64,7 @@ pub type ChatStart = fn(&CliSpec, Option<Typed>, &Turn, &ChatRun) -> Result<(Exe
 /// One kind of coding CLI.
 pub struct Row {
     pub kind: Kind,
-    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode, grok.
+    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode, grok, antigravity.
     pub key: &'static str,
     /// What it can do as Hersir drives it; the screens read it (`CliStatus::can`, `ChatCli::can`).
     pub can: Abilities,
@@ -88,7 +92,7 @@ pub struct Row {
 }
 
 /// Every kind, in the order Settings lists them.
-pub static ROWS: [Row; 6] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW, grok::ROW];
+pub static ROWS: [Row; 7] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW, grok::ROW, antigravity::ROW];
 
 /// The row of `kind`.
 pub fn row(kind: Kind) -> &'static Row {
@@ -99,6 +103,7 @@ pub fn row(kind: Kind) -> &'static Row {
         Kind::Other => &ROWS[2],
         Kind::Acp => &ROWS[3],
         Kind::Grok => &ROWS[5],
+        Kind::Antigravity => &ROWS[6],
     }
 }
 
@@ -115,14 +120,30 @@ pub fn can(key: &str) -> Abilities {
 /// HT-103: how long the command that says whether you are signed in (`Row::login_check`) may take.
 pub const LOGIN_LIMIT: Duration = Duration::from_secs(20);
 
+/// HT-107: what the command that says whether you are signed in answered (`sign_in`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SignIn {
+    /// Some(true) or Some(false), as the kind reads the answer; None: unknown.
+    pub signed_in: Option<bool>,
+    /// What the CLI said, as a line for its row in Settings → Coding CLIs, when it couldn't tell (Antigravity's `agy login
+    /// --status` without a keyring, `antigravity::sign_in`); None for a plain answer, and for the other kinds.
+    pub said: Option<String>,
+}
+
+/// HT-103: whether you are signed in to the CLI `spec` (`sign_in`): Some(true) or Some(false); None when it can't be told.
+pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bool> {
+    sign_in(spec, typed, cwd).signed_in
+}
+
 /// HT-103: whether you are signed in to the CLI `spec`, by its kind's command for it (`Row::login_check`), started as a run of
 /// it starts (its environment, without the keys of Hersir's environment it doesn't keep; through your shell for an account
-/// that is the command you type, `typed`) in `cwd`: Some(true) or Some(false), as the kind reads the answer (OpenCode its list,
-/// `opencode::signed_in`; any other its exit code). None: the kind has no such command, or it didn't start, or didn't finish
-/// within `LOGIN_LIMIT` (then it is ended with what it started). It blocks: call it off the async threads.
-pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bool> {
+/// that is the command you type, `typed`) in `cwd`: yes or no, as the kind reads the answer (OpenCode its list,
+/// `opencode::signed_in`; HT-107 Antigravity its exit code and what it said, `antigravity::sign_in`; any other its exit code).
+/// Unknown: the kind has no such command, or it didn't start, or didn't finish within `LOGIN_LIMIT` (then it is ended with
+/// what it started; Antigravity's says so, with what it said until then). It blocks: call it off the async threads.
+pub fn sign_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> SignIn {
     use std::io::Read;
-    let args = row(spec.kind).login_check?;
+    let Some(args) = row(spec.kind).login_check else { return SignIn::default() };
     let exec = Exec { bin: spec.bin.clone(), args: args.iter().map(|a| a.to_string()).collect(), env: spec.env.clone(), kind: Some(spec.kind),
                       ..Exec::default() };
     let exec = match typed {
@@ -134,27 +155,40 @@ pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bo
         cmd.env_remove(name);
     }
     cmd.args(&exec.args).envs(exec.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(cwd)
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
-    let (mut child, tree) = crate::os::spawn_tree(&mut cmd, false).ok()?;
-    let Some(mut stdout) = child.stdout.take() else {
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let Ok((mut child, tree)) = crate::os::spawn_tree(&mut cmd, false) else { return SignIn::default() };
+    // each of its outputs is read on a thread of its own, and comes back on `rx` once it closes
+    let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
+    let mut readers = 0;
+    let outs: [(bool, Option<Box<dyn Read + Send>>); 2] = [
+        (false, child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>)),
+        (true, child.stderr.take().map(|e| Box::new(e) as Box<dyn Read + Send>)),
+    ];
+    for (is_err, out) in outs {
+        let Some(mut out) = out else { continue };
+        let tx = tx.clone();
+        readers += 1;
+        std::thread::spawn(move || {
+            let mut bytes = vec![];
+            let _ = out.read_to_end(&mut bytes);
+            let _ = tx.send((is_err, String::from_utf8_lossy(&bytes).into_owned()));
+        });
+    }
+    drop(tx);
+    if readers < 2 {
         tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and couldn't read its answer");
         let _ = child.wait();
-        return None;
-    };
-    let reader = std::thread::spawn(move || {
-        let mut bytes = vec![];
-        let _ = stdout.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
-    });
+        return SignIn::default();
+    }
     let until = Instant::now() + LOGIN_LIMIT;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
             _ => {
                 tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and it didn't answer within 20 seconds");
                 let _ = child.wait();
-                return None;
+                break None;
             }
         }
     };
@@ -162,10 +196,20 @@ pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bo
     if tree.alive() {
         tree.end_for(crate::os::End::Kill, "Hersir asked a CLI whether you are signed in, and it left something running");
     }
-    let out = reader.join().unwrap_or_default();
-    match spec.kind {
-        Kind::OpenCode => opencode::signed_in(&out),
-        _ => Some(status.success()),
+    let (mut out, mut err) = (String::new(), String::new());
+    let read_until = Instant::now() + Duration::from_secs(2);
+    for _ in 0..readers {
+        match rx.recv_timeout(read_until.saturating_duration_since(Instant::now())) {
+            Ok((true, text)) => err = text,
+            Ok((false, text)) => out = text,
+            Err(_) => break,
+        }
+    }
+    match (spec.kind, status) {
+        (Kind::Antigravity, status) => antigravity::sign_in(status.is_some(), status.and_then(|s| s.code()), &format!("{out}\n{err}")),
+        (_, None) => SignIn::default(),
+        (Kind::OpenCode, Some(_)) => SignIn { signed_in: opencode::signed_in(&out), said: None },
+        (_, Some(status)) => SignIn { signed_in: Some(status.success()), said: None },
     }
 }
 

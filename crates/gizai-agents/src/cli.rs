@@ -24,6 +24,8 @@ pub enum Kind {
     Acp,
     /// HT-104: Grok Build, `grok agent stdio`, on ACP's wire with its own habits (`kinds::grok`).
     Grok,
+    /// HT-107: Antigravity, Google's CLI, `agy acp`, on ACP's wire with its own habits (`kinds::antigravity`).
+    Antigravity,
 }
 
 impl Kind {
@@ -35,6 +37,7 @@ impl Kind {
             "opencode" => Some(Kind::OpenCode),
             "acp" => Some(Kind::Acp),
             "grok" => Some(Kind::Grok),
+            "antigravity" => Some(Kind::Antigravity),
             _ => None,
         }
     }
@@ -47,13 +50,15 @@ impl Kind {
             Kind::OpenCode => "opencode",
             Kind::Acp => "acp",
             Kind::Grok => "grok",
+            Kind::Antigravity => "antigravity",
         }
     }
 
-    /// HT-104: whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, OpenCode and Grok Build. ACP gives an
-    /// answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`); HT-117: the chat counts them by this.
+    /// HT-104: whether Hersir talks to it on ACP's wire (`wires::acp`): an Other that speaks ACP, OpenCode, Grok Build and (HT-107)
+    /// Antigravity. ACP gives an answer's own tokens, not the session's so far (`gizai_core::chat::acp_turn_cost`); HT-117: the
+    /// chat counts them by this.
     pub fn speaks_acp(self) -> bool {
-        matches!(self, Kind::OpenCode | Kind::Acp | Kind::Grok)
+        matches!(self, Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity)
     }
 
     /// HT-102: whether a chat answer on it reports its own tokens, not the session's so far: every kind on ACP's wire
@@ -172,7 +177,7 @@ pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
     let (left, why) = match kind {
         Kind::Other => (folders.iter().collect::<Vec<_>>(), "this CLI can't be given folders"),
         // HT-101: an ACP session gets them as its additional folders
-        Kind::ClaudeCode | Kind::Codex | Kind::OpenCode | Kind::Acp | Kind::Grok => (vec![], ""),
+        Kind::ClaudeCode | Kind::Codex | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => (vec![], ""),
     };
     let paths: Vec<&str> = left.iter().map(|f| f.path.as_str()).collect();
     (!paths.is_empty()).then(|| format!("Left out the folder{} {}: {why}.", if paths.len() == 1 { "" } else { "s" }, paths.join(", ")))
@@ -288,6 +293,7 @@ impl Parser {
             Kind::OpenCode => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::opencode::HABITS)))),
             Kind::Acp => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::acp::HABITS)))),
             Kind::Grok => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::grok::HABITS)))),
+            Kind::Antigravity => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::antigravity::HABITS)))),
         }
     }
 
@@ -300,6 +306,8 @@ impl Parser {
             Kind::Acp => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::acp::HABITS))),
             // HT-104: Grok Build's habits (its kept login, Hersir's tools through `use_tool`)
             Kind::Grok => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::grok::HABITS))),
+            // HT-107: Antigravity's habits (`agy login`, Hersir's tools as mcp_hersir_<tool> or through `call_mcp_tool`)
+            Kind::Antigravity => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::antigravity::HABITS))),
             kind => Parser::new(kind),
         }
     }
