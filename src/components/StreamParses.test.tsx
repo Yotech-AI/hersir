@@ -508,6 +508,8 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
   it("offers Answer on another Claude Code under a usage-limit note that is the last word, once the CLIs are known", async () => {
     let answerClis: (c: ChatCli[]) => void = () => {};
     h.api.chatClis = () => new Promise((r) => { answerClis = r; });
+    // HT-106: the pills ask list_clis too, for whether you are signed in (lib/chatClis.ts)
+    h.api.listClis = () => Promise.resolve([]);
     const note = message(200, "system", "Claude Code hit its usage limit.", { runId: null, meta: { kind: "limit", cli: "claude_code", cliName: "Claude Code" } });
     const messages = [...conversation(), note];
     h.chat = { ...h.chat, messages };
