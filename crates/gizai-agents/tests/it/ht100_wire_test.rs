@@ -67,11 +67,13 @@ fn the_rows_are_the_kinds_as_they_are_today() {
     }
 
     let codex = kinds::row(Kind::Codex);
-    assert_eq!(codex.can, Abilities { limits: true, ..Abilities::default() }, "codex exec: card runs only, its limits from its session log");
-    assert!(codex.chat.is_none());
+    // HT-102: Codex chats through its own app server: it asks, writes its text as it goes, reports context, limits and
+    // models, but no cost in money
+    assert_eq!(codex.can, Abilities { cost: false, ..ALL }, "codex app-server: all but a cost in money");
+    assert!(codex.chat.is_some());
     assert_eq!(codex.login_hint, Some("codex login"));
-    assert!(codex.login_check.is_none());
-    assert_eq!(codex.models, Models::None);
+    assert_eq!(codex.login_check, Some(&["login", "status"][..]));
+    assert_eq!(codex.models, Models::List);
     assert_eq!(codex.keeps, ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]);
 
     let other = kinds::row(Kind::Other);
@@ -86,7 +88,9 @@ fn the_rows_are_the_kinds_as_they_are_today() {
     assert_eq!((codex.hersir_tool)("hersir.ask_chief"), Some("ask_chief"));
     assert_eq!((codex.hersir_tool)("otus.get_card"), None);
     assert_eq!((codex.hersir_tool)("hersir."), None);
-    assert_eq!((codex.hersir_tool)("mcp__hersir__ask_chief"), None);
+    // HT-102: the app server names it as Claude Code does
+    assert_eq!((codex.hersir_tool)("mcp__hersir__ask_chief"), Some("ask_chief"));
+    assert_eq!((codex.hersir_tool)("mcp__otus__get_card"), None);
     assert_eq!((other.hersir_tool)("mcp__hersir__ask_chief"), None);
     assert_eq!((other.hersir_tool)("hersir.ask_chief"), None);
 }

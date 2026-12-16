@@ -6,7 +6,7 @@
 //!   that had its own line, and one whose conversation had its own Runs on. Settings → Defaults shows the Coordinators' line
 //!   changed; `coordinators_runs_on` (`runs_on::coordinators`) says so.
 //! - A Coordinator answering during the pick finishes on the line it started on; its next turn runs on the pick.
-//! - A pick of Codex is refused with "the chat runs on Claude Code only" and changes nothing.
+//! - A pick of an Other CLI (Crush; HT-102: Codex runs the chat) is refused with "the chat runs on Claude Code only" and changes nothing.
 //! - Over Use from other devices (the phone app): `coordinators_runs_on` is a read a device may call, answering the card's
 //!   shape `{ line, counts: [{ line, n }] }`; `set_coordinators_runs_on` is the host's only.
 use std::path::PathBuf;
@@ -46,7 +46,7 @@ fn shim() -> PathBuf {
 struct T {
     st: AppState,
     chief: String,
-    codex: String,
+    crush: String,
     /// The second Claude Code account ("Claude 2"), and its CLAUDE_CONFIG_DIR.
     claude2: String,
     acct2: String,
@@ -69,7 +69,7 @@ async fn setup() -> T {
     settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
     let acct2 = st.data_dir.join("acct-2").display().to_string();
     let saved = clis::save(&st.db, vec![
-        Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
+        Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() },
         Cli { name: "Claude 2".into(), kind: "claude_code".into(), command: FAKE.into(),
               env: vec![format!("CLAUDE_CONFIG_DIR={acct2}"), "FAKE_HAS_USAGE=1".into()], ..Default::default() },
     ]).unwrap();
@@ -81,7 +81,7 @@ async fn setup() -> T {
     runs_on::set_defaults(&st.db, &st.you_id, Defaults { chief: line("claude_code", Some("opus"), Some("high")),
         coordinators: line("claude_code", Some("opus"), Some("max")), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
-    T { codex: id("Codex"), claude2: id("Claude 2"), acct2, st, chief, _dir: dir, _server: server }
+    T { crush: id("Crush"), claude2: id("Claude 2"), acct2, st, chief, _dir: dir, _server: server }
 }
 
 impl T {
@@ -201,8 +201,8 @@ async fn picking_claude_2_sonnet_and_high_makes_every_coordinators_next_turn_run
     }
     assert_eq!(t.last_run(&ga_thread), (t.claude2.clone(), Some("sonnet".into()), "succeeded".into()));
 
-    // Codex: refused with chat_problem's words, and nothing changes
-    let e = runs_on::set_coordinators(&t.st.db, &t.st.you_id, line(&t.codex, Some("gpt-5-codex"), Some("medium"))).unwrap_err().to_string();
+    // an Other CLI (HT-102: Codex runs the chat now): refused with chat_problem's words, and nothing changes
+    let e = runs_on::set_coordinators(&t.st.db, &t.st.you_id, line(&t.crush, None, None)).unwrap_err().to_string();
     assert!(e.contains("the chat runs on Claude Code only"), "{e}");
     assert_eq!(runs_on::defaults(&t.st.db).unwrap().coordinators, pick);
     assert_eq!(t.turn(&ht, "still there?").await, on("sonnet", "high", &t.acct2), "the next turn runs on what it did");

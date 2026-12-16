@@ -41,7 +41,9 @@ fn list_clis_and_save_clis_answer_what_each_kind_can_do_and_how_you_sign_in() {
         }
         let by = |name: &str| statuses.iter().find(|s| s.cli.name == name).unwrap();
         assert!(by("Claude Code").can.chat && by("Claude Work").can.chat && by("Claude Work").can.always_allow);
-        assert_eq!(by("Codex").can, Abilities { limits: true, ..Abilities::default() });
+        // HT-102: Codex runs the chat on its own app server; it reports no cost in money
+        assert_eq!(by("Codex").can, Abilities { chat: true, asks: true, always_allow: true, text_as_written: true, says: true,
+                                                 context: true, limits: true, cost: false, models: true });
         assert_eq!(by("Aider").can, Abilities::default());
         assert_eq!(by("Claude Code").login_hint, Some("claude auth login"));
         assert_eq!(by("Claude Work").login_hint, Some("claude auth login"));
@@ -51,8 +53,8 @@ fn list_clis_and_save_clis_answer_what_each_kind_can_do_and_how_you_sign_in() {
 
     // as the screens get them (src/types.ts CliStatus): the CLI's own fields, and can, login and loginHint
     let codex = serde_json::to_value(listed.iter().find(|s| s.cli.kind == "codex").unwrap()).unwrap();
-    assert_eq!(codex["can"], json!({"chat": false, "asks": false, "alwaysAllow": false, "textAsWritten": false, "says": false,
-                                    "context": false, "limits": true, "cost": false, "models": false}));
+    assert_eq!(codex["can"], json!({"chat": true, "asks": true, "alwaysAllow": true, "textAsWritten": true, "says": true,
+                                    "context": true, "limits": true, "cost": false, "models": true}));
     assert_eq!((&codex["login"], &codex["loginHint"]), (&json!("unknown"), &json!("codex login")));
     for k in ["id", "name", "kind", "command", "env", "args", "can", "login", "loginHint", "path", "problem", "chief", "agents"] {
         assert!(codex.get(k).is_some(), "{k} in {codex}");
@@ -76,10 +78,10 @@ fn chat_clis_answer_what_each_kind_can_do_and_why_one_cant_run_the_chat() {
         assert_eq!(c.can, kinds::can(&c.kind), "{}", c.name);
     }
     let by = |name: &str| chat.iter().find(|c| c.name == name).unwrap();
-    assert_eq!(by("Codex").problem.as_deref(), Some(NO_CHAT));
     assert_eq!(by("Aider").problem.as_deref(), Some(NO_CHAT));
-    // a Claude Code account whose program isn't there: why is its own, not the kind's
+    // a Claude Code account or (HT-102) a Codex whose program isn't there: why is its own, not the kind's
     assert!(by("Claude Work").problem.as_deref().is_some_and(|p| p != NO_CHAT), "{:?}", by("Claude Work").problem);
+    assert!(by("Codex").problem.as_deref().is_some_and(|p| p != NO_CHAT), "{:?}", by("Codex").problem);
     // as the screens get it (src/types.ts ChatCli)
     let v = serde_json::to_value(by("Aider")).unwrap();
     assert_eq!(keys(&v), ["can", "id", "kind", "name", "problem"]);
@@ -88,7 +90,7 @@ fn chat_clis_answer_what_each_kind_can_do_and_why_one_cant_run_the_chat() {
 }
 
 /// The card's refusals that asked for a Claude Code CLI now ask the kind's abilities (`clis::chat_problem`): the Chief's
-/// heartbeat and a look at an agent's question, for an agent on Codex or on an Other CLI.
+/// heartbeat and a look at an agent's question, for an agent on an Other CLI (HT-102: Codex's kind can run the chat).
 #[test]
 fn the_heartbeat_and_a_look_at_a_question_refuse_a_cli_whose_kind_cant_run_the_chat() {
     let tmp = tempfile::tempdir().unwrap();
@@ -103,7 +105,7 @@ fn the_heartbeat_and_a_look_at_a_question_refuse_a_cli_whose_kind_cant_run_the_c
             adapter: cli.into(), ..Default::default() }).unwrap();
         gizai_core::team::agent(&st.db, &agent).unwrap()
     };
-    for name in ["Codex", "Aider"] {
+    for name in ["Aider"] {
         let m = on(&id(name));
         let e = gizai_lib::chat::question_ready(&st, &m).unwrap_err();
         assert_eq!(e, format!("{} runs on {name}: looking at a question needs a CLI that runs the chat, and {NO_CHAT}", m.name));
@@ -113,10 +115,12 @@ fn the_heartbeat_and_a_look_at_a_question_refuse_a_cli_whose_kind_cant_run_the_c
         };
         assert_eq!(e, format!("{} runs on {name}: its heartbeat needs a CLI that runs the chat, and {NO_CHAT}", m.name));
     }
-    // a Claude Code account's kind can: what stops it here is its program, which isn't there
-    let m = on(&id("Claude Work"));
-    let e = gizai_lib::chat::question_ready(&st, &m).unwrap_err();
-    assert!(!e.contains(NO_CHAT) && !e.contains("needs a CLI that runs the chat"), "{e}");
+    // a Claude Code account's kind can, and Codex's (HT-102): what stops it here is its program, which isn't there
+    for name in ["Claude Work", "Codex"] {
+        let m = on(&id(name));
+        let e = gizai_lib::chat::question_ready(&st, &m).unwrap_err();
+        assert!(!e.contains(NO_CHAT) && !e.contains("needs a CLI that runs the chat"), "{name}: {e}");
+    }
 }
 
 #[test]
@@ -129,6 +133,7 @@ fn gizai_core_and_the_kinds_table_agree_on_which_kinds_run_the_chat() {
         let cli = Cli { name: "X".into(), kind: key.into(), ..Default::default() };
         assert_eq!(core_clis::chat_problem(&cli), gizai_lib::clis::chat_problem(&cli), "{key:?}");
     }
-    assert_eq!(core_clis::chat_problem(&Cli { kind: "codex".into(), ..Default::default() }).as_deref(), Some(NO_CHAT));
+    assert_eq!(core_clis::chat_problem(&Cli { kind: "other".into(), ..Default::default() }).as_deref(), Some(NO_CHAT));
+    assert_eq!(core_clis::chat_problem(&Cli { kind: "codex".into(), ..Default::default() }), None, "HT-102");
     assert_eq!(core_clis::chat_problem(&Cli { kind: "claude_code".into(), ..Default::default() }), None);
 }

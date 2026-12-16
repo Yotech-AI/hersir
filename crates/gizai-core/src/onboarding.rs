@@ -61,8 +61,9 @@ fn clear_in(w: &Writer) -> Result<bool> {
 /// Finishes the onboarding in one write: your name and its handle on you (`you_id`, the seed's person), the team's name
 /// on the first team, the Backend, Frontend, QA and DevOps Agents on `agents_cli`, and the onboarding no longer waits.
 /// The names are trimmed. Moved agents get the CLI's own model and effort, as the seed gives them (HT-21: no permission
-/// mode: Hersir has no tool rules of its own). The Chief stays where it is, on Claude Code, where the chat runs, with no
-/// folder added (HT-51). Nothing to set up, an empty name and an unknown CLI fail and change nothing. Starting the chat is
+/// mode: Hersir has no tool rules of its own). The Chief stays where it is, with no folder added (HT-51): on Claude Code, or
+/// HT-102 on Codex when only Codex was installed at the first start. The welcome chat starts on it right after, so it isn't
+/// moved to a CLI that may not be installed or signed in; the chat's pill and Settings → Defaults move it. Nothing to set up, an empty name and an unknown CLI fail and change nothing. Starting the chat is
 /// the app's.
 pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
     let you_name = input.you_name.trim();

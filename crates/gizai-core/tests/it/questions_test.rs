@@ -169,7 +169,7 @@ fn a_paused_team_lead_paused_agents_or_no_team_lead_send_the_question_to_the_inb
 }
 
 #[test]
-fn a_team_lead_not_on_claude_code_leaves_the_question_to_you_and_a_used_up_budget_no_longer_does() {
+fn a_team_lead_on_a_cli_that_cant_chat_leaves_the_question_to_you_and_a_used_up_budget_no_longer_does() {
     // HT-49: at its monthly budget as saved (its own runs spent it): that no longer counts, the Chief takes the question
     let q = setup();
     let m = team::agent(&q.db, &q.lead).unwrap();
@@ -178,16 +178,24 @@ fn a_team_lead_not_on_claude_code_leaves_the_question_to_you_and_a_used_up_budge
     runs::finish(&q.db, &r, "succeeded", None, 100_000, 0, 0, None).unwrap();
     let (_, g) = q.ask();
     assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()), "at its budget as saved");
-    // its CLI changed to Codex in Settings after it got Chat (an agent with Chat on can't be put on Codex itself): the
-    // question needs a Claude Code CLI
+    // its CLI changed to an Other CLI in Settings after it got Chat (an agent with Chat on can't be put on one itself): the
+    // question needs a CLI that runs the chat
+    let q = setup();
+    let cc = q.cli("Second account", "claude_code");
+    q.put_on(&q.lead, &cc);
+    let list: Vec<Cli> = clis::list(&q.db).unwrap().into_iter().map(|c| if c.id == cc { Cli { kind: "other".into(), ..c } } else { c }).collect();
+    clis::save(&q.db, list).unwrap();
+    assert_eq!(clis::get(&q.db, &cc).unwrap().kind, "other");
+    let (_, g) = q.ask();
+    assert!(g.lead.is_none() && q.in_inbox());
+    // HT-102: changed to Codex, which runs the chat on its app server: the Chief takes the question
     let q = setup();
     let cc = q.cli("Second account", "claude_code");
     q.put_on(&q.lead, &cc);
     let list: Vec<Cli> = clis::list(&q.db).unwrap().into_iter().map(|c| if c.id == cc { Cli { kind: "codex".into(), ..c } } else { c }).collect();
     clis::save(&q.db, list).unwrap();
-    assert_eq!(clis::get(&q.db, &cc).unwrap().kind, "codex");
     let (_, g) = q.ask();
-    assert!(g.lead.is_none() && q.in_inbox());
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()));
     // on a second Claude Code account: that works
     let q = setup();
     let cc = q.cli("Claude Code 2", "claude_code");

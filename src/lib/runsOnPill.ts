@@ -1,7 +1,7 @@
 // HT-65: the words of the pill under the chat's text box (components/chat/RunsOnPill.tsx) and what its popover lists.
 import type { ChatCli, ModelOption, RunsOn } from "../types";
-import { CLAUDE_CODE, EFFORTS_BY_KIND, KIND_LABEL } from "./clis";
-import { effortChoices, findModel } from "./models";
+import { CLAUDE_CODE, KIND_LABEL } from "./clis";
+import { findModel } from "./models";
 import { effortLabel, modelLabel } from "./statusBar";
 
 /** How many models the popover lists before Show more. */
@@ -66,10 +66,9 @@ export function startsFolded(models: ModelOption[], current: string | null | und
 /** Whether `m` is the model a line saved (an empty one is the CLI's own default). */
 export const isModel = (m: ModelOption, current: string | null | undefined, models: ModelOption[]) => findModel(current, models) === m;
 
-/** The efforts the popover offers for the model on that kind of CLI, as the agent form offers them. */
-export function effortsFor(kind: ChatCli["kind"], model: string | null | undefined, models: ModelOption[] | null): string[] {
-  return kind === "claude_code" ? effortChoices(model, models) : EFFORTS_BY_KIND[kind];
-}
+/** HT-102: whether the popover lists that kind of CLI's models, and the efforts it offers for a model on it: the same as
+ *  Settings → Defaults and the agent form (`models.ts`). */
+export { effortsFor, listsModels } from "./models";
 
 /** The line a model's pick saves: that model on `cliId`, the effort kept when the model takes it (`efforts`). */
 export function pickModel(value: RunsOn | null, cliId: string, model: string | null, efforts: string[]): RunsOn {

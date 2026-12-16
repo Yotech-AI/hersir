@@ -11,6 +11,8 @@
 //!
 //! HT-103: OpenCode (`opencode`, `opencode acp` on ACP's wire with its own habits), and whether you are signed in to a kind
 //! that has a command for it (`signed_in`).
+//!
+//! HT-102: Codex runs the chat on its own app server (`codex app-server`, `wires::codex`); its card runs stay on `codex exec`.
 pub mod acp;
 pub mod claude_code;
 pub mod codex;
@@ -31,6 +33,8 @@ use crate::wire::{Abilities, Turn, Wire};
 pub enum Models {
     /// Claude Code's own list, asked with its stream-json `initialize` (`models::fetch_models`).
     Initialize,
+    /// HT-102: Codex's app server's `model/list`, each model with its own effort levels (`codex::probe`).
+    List,
     /// It lists none Hersir can ask for: the model is a text box.
     None,
 }
@@ -78,8 +82,8 @@ pub struct Row {
     /// other name.
     pub hersir_tool: fn(&str) -> Option<&str>,
     /// HT-104: the program in its ACP mode, whose answer to `initialize` gives its version for its row in Settings → Coding CLIs
-    /// (`kinds::acp::version`); None: Hersir reads no version of a program of this kind (an account that is the command you
-    /// type shows what its `--version` printed, HT-15).
+    /// (`kinds::acp::version`; HT-102: Codex's app server, `kinds::codex::probe`); None: Hersir reads no version of a program of
+    /// this kind (an account that is the command you type shows what its `--version` printed, HT-15).
     pub version: Option<fn(&CliSpec) -> Exec>,
 }
 

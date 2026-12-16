@@ -50,7 +50,10 @@ describe("Settings → Defaults, in words", () => {
   it("keeps on another account what fits it: the model on the same kind of CLI, an effort its kind takes", () => {
     expect(onCli(d.chief, "claude_code", clis)).toEqual({ cli: "claude_code", model: "claude-opus-5-5", effort: "high" });
     expect(onCli(d.chief, "cx", clis)).toEqual({ cli: "cx", model: null, effort: "high" });
-    expect(onCli({ cli: "c2", model: "claude-opus-5-5", effort: "max" }, "cx", clis)).toEqual({ cli: "cx", model: null, effort: null }); // Codex takes no max
+    // HT-102: Codex's models take max too; minimal, which runs as low, isn't kept
+    expect(onCli({ cli: "c2", model: "claude-opus-5-5", effort: "max" }, "cx", clis)).toEqual({ cli: "cx", model: null, effort: "max" });
+    expect(onCli({ cli: "cx", model: "gpt-5-codex", effort: "minimal" }, "cx", clis)).toEqual({ cli: "cx", model: "gpt-5-codex", effort: null });
+    expect(onCli({ cli: "cx", model: "gpt-5-codex", effort: "ultra" }, "c2", clis)).toEqual({ cli: "c2", model: null, effort: null }); // Claude Code takes no ultra
     expect(onCli(d.agents, "c2", clis)).toEqual({ cli: "c2", model: null, effort: "xhigh" });
   });
 

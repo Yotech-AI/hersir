@@ -120,7 +120,7 @@ fn whether_you_are_signed_in_is_asked_with_standalone_and_an_empty_list_is_no() 
     // a program that isn't there: unknown
     assert_eq!(kinds::signed_in(&spec(&dir.path().join("no-such-opencode"), "", vec![]), None, dir.path()), None);
     // a kind without such a command: unknown, and nothing started
-    let other = CliSpec { kind: Kind::Codex, ..spec(&bin, "", vec![fake_dir]) };
+    let other = CliSpec { kind: Kind::Other, ..spec(&bin, "", vec![fake_dir]) };
     assert_eq!(kinds::signed_in(&other, None, dir.path()), None);
     assert_eq!(starts(dir.path()).len(), 2);
 }

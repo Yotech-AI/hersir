@@ -15,7 +15,7 @@ import { appInfo, findClis, finishOnboarding, getTeam, githubStatus, importTeamT
   teamTemplates } from "../api";
 import { CloudRestore } from "../components/CloudRestore";
 import { FIRST_SCREEN_LINE, RESTORE_TEXT, RESTORE_TITLE } from "../lib/cloud";
-import { agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
+import { agentsCli, chiefCliFound, CLAUDE_CODE_DOCS, cliRows, clisToSave, defaultPicks, firstMessage, groupRepos,
   noChatNote, picksLine, projectsToMake, repoLine, SEED_TEMPLATE, STEPS, WELCOME, type CliRow, type NewProject,
   type RepoGroup } from "../lib/onboarding";
 import { useCloud } from "../lib/useCloud";
@@ -125,7 +125,8 @@ export function OnboardingPage({ onDone }: { onDone: (to: Route | null, note?: s
   const scanned = scan?.repos.length ? scan.folder : null;
 
   const rows = clis ? cliRows(clis.listed, clis.found) : [];
-  const claude = clis ? claudeCodeFound(clis.listed) : true;
+  // HT-102: whether the Chief's chat can start: on Claude Code, or on Codex when only Codex was installed at the first start
+  const claude = clis ? chiefCliFound(clis.listed) : true;
   const groups = useMemo(() => (scan ? groupRepos(scan.repos, gh) : []), [scan, gh]);
   const plan = useMemo(() => projectsToMake(groups, picked, names, existing), [groups, picked, names, existing]);
   const projects = useMemo(() => [...added, ...plan.filter((p) => !added.some((a) => a.repoPath === p.repoPath))], [added, plan]);

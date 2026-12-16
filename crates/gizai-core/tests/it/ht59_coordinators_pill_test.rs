@@ -210,7 +210,7 @@ fn set_coordinators_puts_every_coordinator_on_the_pick_from_its_next_turn_also_o
 }
 
 #[test]
-fn set_coordinators_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
+fn set_coordinators_refuses_an_other_cli_an_unknown_cli_and_an_effort_the_cli_doesnt_take_and_changes_nothing() {
     let w = setup();
     w.own_line(&w.ga.id, "claude_code", "haiku", "low");
     chat::set_cli(&w.db, &w.you, &w.un.thread, Some(&w.claude2)).unwrap();
@@ -222,7 +222,8 @@ fn set_coordinators_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_
     assert_eq!(before.2.line, None);
 
     let refusals = [
-        (line(&w.codex, Some("gpt-5-codex"), Some("high")), "Coordinators: the chat runs on Claude Code only, not Codex".to_string()),
+        // HT-102: Codex runs the chat, but takes only its own efforts
+        (line(&w.codex, Some("gpt-5-codex"), Some("banana")), "Coordinators: effort is minimal, low, medium, high, xhigh, max, ultra, not banana".to_string()),
         (line(&w.opencode, None, None), "Coordinators: the chat runs on Claude Code only, not OpenCode".to_string()),
         (line("no-such-cli", Some("sonnet"), None), "Coordinators: there is no coding CLI with id no-such-cli".to_string()),
         (line(&w.claude2, Some("sonnet"), Some("minimal")), "Coordinators: effort is low, medium, high, xhigh, max, not minimal".to_string()),
@@ -233,8 +234,11 @@ fn set_coordinators_refuses_codex_an_other_cli_an_unknown_cli_and_an_effort_the_
         assert_eq!(state(&w), before, "{pick:?}: nothing changes");
     }
     // set_chief refuses the same with the same words, for the Chief
-    let e = runs_on::set_chief(&w.db, &w.you, line(&w.codex, None, None)).unwrap_err().to_string();
-    assert!(e.contains("The Chief: the chat runs on Claude Code only, not Codex"), "{e}");
+    let e = runs_on::set_chief(&w.db, &w.you, line(&w.opencode, None, None)).unwrap_err().to_string();
+    assert!(e.contains("The Chief: the chat runs on Claude Code only, not OpenCode"), "{e}");
+    // HT-102: and the Coordinators may go to Codex
+    runs_on::set_coordinators(&w.db, &w.you, line(&w.codex, Some("gpt-5-codex"), Some("high"))).unwrap();
+    assert_eq!(runs_on::defaults(&w.db).unwrap().coordinators, line(&w.codex, Some("gpt-5-codex"), Some("high")));
 }
 
 #[test]

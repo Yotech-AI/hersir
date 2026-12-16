@@ -2607,7 +2607,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             ChatEvent::Result { .. } => result = Some(ev),
             ChatEvent::Context { tokens } => context = Some(tokens),
             // What Claude Code heard of the account's limits: kept for the CLI this turn ran on (Usage → Subscription).
-            ChatEvent::Limits { info } => crate::limits::from_claude(st, &run_id, &info),
+            // HT-102: what Codex's app server reported, as Codex's
+            ChatEvent::Limits { info } => crate::limits::from_chat(st, &run_id, &info),
             // A cap, or Gizai's end once the answer was done: whichever came first says how the turn ended.
             ChatEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && capped.is_none() && !after_result => capped = Some(raw_type),
             ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
@@ -2651,8 +2652,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         _ => (Totals::default(), after_result && done_text),
     };
     // HT-101: Claude Code reports the session's totals so far; a CLI that speaks ACP the answer's own tokens. HT-117: every
-    // kind on ACP's wire, not only an Other that speaks ACP
-    let (own, after) = if bin.spec.kind.speaks_acp() { chat::acp_turn_cost(prev, now_totals) }
+    // kind on ACP's wire, not only an Other that speaks ACP. HT-102: Codex's wire gives the answer's own too
+    let (own, after) = if bin.spec.kind.counts_own_tokens() { chat::acp_turn_cost(prev, now_totals) }
         else { (chat::turn_cost(prev, now_totals), now_totals.at_least(prev)) };
     // GA-221: an answer whose Claude Code Gizai ended once it was done has finished, as one whose Claude Code exited.
     let finished = ok && (exit == "exit:0" || after_result);
@@ -3064,7 +3065,7 @@ async fn watch(st: &AppState, (exec, wire): (process::Exec, Box<dyn Wire>), cwd:
             }
             ChatEvent::Result { .. } => u.result = Some(ev),
             ChatEvent::PermissionAsk { request_id, tool, input, .. } => u.denied.extend(crate::asks::deny_unwatched(&handle.answers, &request_id, &tool, &input)),
-            ChatEvent::Limits { info } => crate::limits::from_claude(st, run_id, &info),
+            ChatEvent::Limits { info } => crate::limits::from_chat(st, run_id, &info),
             ChatEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && u.capped.is_none() && !u.after_result => u.capped = Some(raw_type),
             ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && u.capped.is_none() => u.after_result = true,
             ChatEvent::Other { raw_type } if raw_type.starts_with("exit:") => u.exit = raw_type,

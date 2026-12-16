@@ -95,7 +95,7 @@ scoop install hersir/hersir
 
 ## What every system needs
 
-- [Claude Code](https://docs.claude.com/en/docs/claude-code) or Codex, installed and logged in; for Claude Code, run `claude` once. The Chief's chat needs Claude Code. Agents can also run on another coding CLI you have installed and logged in (Settings → Coding CLIs).
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) or Codex, installed and logged in; for Claude Code, run `claude` once. The Chief's chat runs on either. Agents can also run on another coding CLI you have installed and logged in (Settings → Coding CLIs).
 - git, and ssh-keygen, with which the one line checks a release's signature. ssh-keygen is OpenSSH's client: on Linux the package `openssh-client`, `openssh-clients` or `openssh`; macOS has it, and so do Windows 11 and Git for Windows.
 - With the ready-made build, that's all Hersir needs to run, with WebKitGTK 4.1 on Linux and WebView2 on Windows: no Rust, Node.js or compiler. The check (`--check`) names only these.
 - To build from source (the one line with `--from-source`, a system without a ready-made build, or a clone), also Rust ([rustup](https://rustup.rs)), Node.js 20 or newer, and what each system lists below for a build. The check names those when it builds.

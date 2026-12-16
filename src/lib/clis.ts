@@ -43,10 +43,12 @@ export const FOLDERS_NOTE: Record<Extract<CliKind, "claude_code" | "codex" | "ot
   other: "This CLI can't limit folders: Hersir passes it none of them.",
 };
 
-/** Effort levels per kind, lowest first; none for Other (HT-100: nor, yet, for the kinds Hersir can't start). */
+/** Effort levels per kind, lowest first; none for Other (HT-100: nor, yet, for the kinds Hersir can't start). HT-102: Codex's
+ *  are each model's own, as its app server lists them (`models.ts`, `effortsFor`); these are the levels its models take, for
+ *  when that list isn't in. Its `minimal` is gone: an agent that has it saved runs on low. */
 export const EFFORTS_BY_KIND: Record<CliKind, string[]> = {
   claude_code: ["low", "medium", "high", "xhigh", "max"],
-  codex: ["minimal", "low", "medium", "high", "xhigh"],
+  codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
   opencode: [], grok: [], muse: [], antigravity: [], acp: [],
   other: [],
 };

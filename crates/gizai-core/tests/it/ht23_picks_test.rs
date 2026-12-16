@@ -83,9 +83,10 @@ fn a_pick_for_an_unknown_project_or_one_its_cli_cant_take_is_refused_naming_the_
     assert!(e.starts_with("SITE: there is no coding CLI with id gone-cli"), "{e}");
     let e = runs_on::check_picks(&w.db, vec![pick("SITE", &line("claude_code", Some("opus"), Some("banana")))]).unwrap_err().to_string();
     assert!(e.starts_with("SITE: effort is ") && e.ends_with("not banana"), "{e}");
-    // Codex's efforts aren't Claude Code's
-    let e = runs_on::check_picks(&w.db, vec![pick("WEB", &line(&w.codex, None, Some("max")))]).unwrap_err().to_string();
-    assert!(e.starts_with("WEB: effort is ") && e.ends_with("not max"), "{e}");
+    // Codex's efforts aren't Claude Code's (HT-102: they run to max and ultra now)
+    let e = runs_on::check_picks(&w.db, vec![pick("WEB", &line(&w.codex, None, Some("banana")))]).unwrap_err().to_string();
+    assert!(e.starts_with("WEB: effort is minimal, ") && e.ends_with("not banana"), "{e}");
+    assert!(runs_on::check_picks(&w.db, vec![pick("WEB", &line(&w.codex, None, Some("ultra")))]).is_ok());
     // a card's run may be on a CLI that can't run the chat: Codex is fine for a project's cards
     assert!(runs_on::check_picks(&w.db, vec![pick("WEB", &line(&w.codex, Some("gpt-5"), None))]).is_ok());
 }

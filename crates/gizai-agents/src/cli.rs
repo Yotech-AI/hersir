@@ -56,6 +56,13 @@ impl Kind {
         matches!(self, Kind::OpenCode | Kind::Acp | Kind::Grok)
     }
 
+    /// HT-102: whether a chat answer on it reports its own tokens, not the session's so far: every kind on ACP's wire
+    /// (`speaks_acp`), and Codex, whose wire counts what the thread's total grew by in the turn (`wires::codex`). The chat counts
+    /// them as an answer's own (`gizai_core::chat::acp_turn_cost`).
+    pub fn counts_own_tokens(self) -> bool {
+        self.speaks_acp() || self == Kind::Codex
+    }
+
     /// Whether a stopped run can continue its session (a plain-text CLI has none Gizai knows).
     pub fn can_resume(self) -> bool {
         self != Kind::Other

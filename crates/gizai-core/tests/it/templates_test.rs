@@ -679,7 +679,7 @@ fn a_templates_permission_modes_are_left_out_with_one_note_and_effort_fits_the_c
     assert_eq!(got("Claude Bypass"), ("Claude Code", Some("high")));
     assert_eq!(got("Claude Odd"), ("Claude Code", None), "minimal is Codex's: empty");
     assert_eq!(got("Codex Full"), ("My Codex", Some("minimal")));
-    assert_eq!(got("Codex Read"), ("My Codex", None), "max is Claude Code's: empty");
+    assert_eq!(got("Codex Read"), ("My Codex", Some("max")), "HT-102: Codex's models take max too");
     assert_eq!(got("Other Yolo"), ("My OpenCode", None), "Other takes no effort");
     // One note for the whole file, however many agents have a mode, and no note names an agent or a mode
     assert_eq!(plan.notes, [templates::TOOL_RULES_LEFT_OUT], "{:?}", plan.notes);

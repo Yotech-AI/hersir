@@ -657,11 +657,13 @@ pub async fn models(st: &AppState, refresh: bool) -> Result<Vec<gizai_agents::mo
     models_for(st, None, refresh).await
 }
 
-/// The same for one Claude Code CLI (another account can offer other models); None = the built-in Claude Code. Other
-/// kinds of CLI have no list Gizai can ask for: empty.
+/// The same for one Claude Code CLI (another account can offer other models); None = the built-in Claude Code. HT-102: a
+/// Codex CLI's models, with each one's own effort levels, as its app server lists them (`kinds::codex::probe`). Other kinds of
+/// CLI have no list Gizai can ask for: empty.
 pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> Result<Vec<gizai_agents::models::ModelOption>, String> {
     let cli = crate::clis::of_agent(st, cli_id)?;
-    if cli.kind != "claude_code" {
+    let listed = Kind::parse(cli.kind.trim()).map(|k| gizai_agents::kinds::row(k).models);
+    if !matches!(listed, Some(gizai_agents::kinds::Models::Initialize | gizai_agents::kinds::Models::List)) {
         return Ok(vec![]);
     }
     if !refresh {
@@ -673,8 +675,18 @@ pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> R
     }
     let launch = crate::clis::launch(st, &cli, None)?;
     let cwd = st.data_dir.clone();
-    let list = gizai_agents::models::fetch_models_typed(&launch.spec.bin, &cwd, &launch.spec.env, launch.typed.as_ref()).await
-        .map_err(|e| e.to_string())?;
+    let list = if listed == Some(gizai_agents::kinds::Models::List) {
+        let exec = gizai_agents::kinds::codex::app_server(&launch.spec, launch.typed.clone());
+        let probe = tokio::task::spawn_blocking(move || gizai_agents::kinds::codex::probe(&exec, &cwd, gizai_agents::kinds::codex::PROBE_LIMIT))
+            .await.map_err(|e| e.to_string())??;
+        if !probe.v2 {
+            return Err(gizai_agents::kinds::codex::old_line(probe.version.as_deref()));
+        }
+        probe.models
+    } else {
+        gizai_agents::models::fetch_models_typed(&launch.spec.bin, &cwd, &launch.spec.env, launch.typed.as_ref()).await
+            .map_err(|e| e.to_string())?
+    };
     st.runs.models.lock().unwrap().insert(cli.id.clone(), (Instant::now(), list.clone()));
     Ok(list)
 }
@@ -1590,11 +1602,19 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         vec![]
     };
+    // HT-102: Codex's models no longer take the effort minimal: an agent that has it saved runs on low, and its log says so
+    let effort = match agent.effort.as_deref() {
+        Some(e) if spec.kind == Kind::Codex && gizai_agents::kinds::codex::effort(e) != e.trim() => {
+            notes.push(gizai_agents::kinds::codex::MINIMAL_NOTE.to_string());
+            Some(gizai_agents::kinds::codex::effort(e).to_string())
+        }
+        _ => agent.effort.clone(),
+    };
     let run = TaskRun {
         session_id: session.clone(), resume: resume.is_some(),
         prompt: if untrusted { format!("{base_prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED) } else { base_prompt },
         permission_mode, mcp_config: None, disallowed_tools: vec![], web, slash_commands: false,
-        model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort: agent.effort.clone(),
+        model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort,
         writable_dirs, mcp_servers: vec![],
         folders, temp_dir, git_config,
     };

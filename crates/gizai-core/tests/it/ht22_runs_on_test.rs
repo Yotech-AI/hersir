@@ -29,9 +29,11 @@ struct W {
     db: Db,
     you: String,
     team: String,
-    /// Settings → Coding CLIs: Codex, and a second Claude Code account ("Claude 2").
+    /// Settings → Coding CLIs: Codex, a second Claude Code account ("Claude 2") and an Other CLI ("Crush", which can't run
+    /// the chat).
     codex: String,
     claude2: String,
+    crush: String,
     /// Project HT, with its Coordinator.
     ht: String,
 }
@@ -42,10 +44,11 @@ fn setup() -> W {
     let saved = clis::save(&db, vec![
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
         Cli { name: "Claude 2".into(), kind: "claude_code".into(), command: "claude".into(), env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..Default::default() },
+        Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() },
     ]).unwrap();
     let id = |n: &str| saved.iter().find(|c| c.name == n).unwrap().id.clone();
     let ht = projects::create(&db, &s.you_id, ProjectInput { name: "Hersir trimmed".into(), key: "HT".into(), ..Default::default() }).unwrap();
-    W { codex: id("Codex"), claude2: id("Claude 2"), db, you: s.you_id, team: s.team_id, ht }
+    W { codex: id("Codex"), claude2: id("Claude 2"), crush: id("Crush"), db, you: s.you_id, team: s.team_id, ht }
 }
 
 impl W {
@@ -247,17 +250,18 @@ fn a_new_agent_starts_on_default_and_saving_another_line_without_a_choice_takes_
 // ---- what the lines refuse ----
 
 #[test]
-fn the_lines_refuse_an_unknown_cli_a_wrong_effort_and_the_chief_or_the_coordinators_off_claude_code() {
+fn the_lines_refuse_an_unknown_cli_a_wrong_effort_and_the_chief_or_the_coordinators_on_a_cli_that_cant_chat() {
     let w = setup();
     let bad = |d: Defaults| runs_on::set_defaults(&w.db, &w.you, d).unwrap_err().to_string();
     let e = bad(Defaults { agents: line("nope", None, None), ..Default::default() });
     assert!(e.contains("Agents: there is no coding CLI with id nope"), "{e}");
-    let e = bad(Defaults { chief: line(&w.codex, None, None), ..Default::default() });
-    assert!(e.starts_with("The Chief: ") && e.contains("Codex"), "{e}");
-    let e = bad(Defaults { coordinators: line(&w.codex, None, None), ..Default::default() });
-    assert!(e.starts_with("Coordinators: ") && e.contains("Codex"), "{e}");
-    let e = bad(Defaults { agents: line(&w.codex, None, Some("max")), ..Default::default() });
-    assert!(e.contains("Agents: effort is minimal, low, medium, high, xhigh, not max"), "{e}");
+    // HT-102: Codex runs the chat, an Other CLI doesn't
+    let e = bad(Defaults { chief: line(&w.crush, None, None), ..Default::default() });
+    assert!(e.starts_with("The Chief: ") && e.contains("Crush"), "{e}");
+    let e = bad(Defaults { coordinators: line(&w.crush, None, None), ..Default::default() });
+    assert!(e.starts_with("Coordinators: ") && e.contains("Crush"), "{e}");
+    let e = bad(Defaults { agents: line(&w.codex, None, Some("banana")), ..Default::default() });
+    assert!(e.contains("Agents: effort is minimal, low, medium, high, xhigh, max, ultra, not banana"), "{e}");
     let e = bad(Defaults { agents: line("claude_code", None, Some("minimal")), ..Default::default() });
     assert!(e.starts_with("Agents: effort is ") && e.ends_with("not minimal"), "{e}");
     assert_eq!(runs_on::defaults(&w.db).unwrap(), Defaults::default(), "nothing saved");
@@ -268,6 +272,10 @@ fn the_lines_refuse_an_unknown_cli_a_wrong_effort_and_the_chief_or_the_coordinat
     assert_eq!(saved.chief, line(&w.claude2, Some("opus"), Some("high")), "tidied");
     assert_eq!(saved.agents, line(&w.codex, Some("gpt-5-codex"), Some("xhigh")));
     assert_eq!(runs_on::defaults(&w.db).unwrap(), saved);
+    // HT-102: the Chief and the Coordinators on Codex, with an effort of Codex's
+    let on_codex = Defaults { chief: line(&w.codex, None, Some("max")), coordinators: line(&w.codex, None, None), agents: line(&w.codex, None, None) };
+    let saved = runs_on::set_defaults(&w.db, &w.you, on_codex.clone()).unwrap();
+    assert_eq!(saved, on_codex);
     // a project's line: the same checks, named by its key
     let e = runs_on::set_project(&w.db, &w.you, &w.ht, Some(line("nope", None, None))).unwrap_err().to_string();
     assert!(e.starts_with("HT: there is no coding CLI with id nope"), "{e}");
@@ -299,8 +307,12 @@ fn answer_on_another_account_moves_the_chiefs_line_or_its_own_runs_on() {
     let r = runs_on::chief_moves_to(&w.db, &w.you, &w.claude2).unwrap();
     assert_eq!(r, resolved(&line(&w.claude2, Some("opus"), Some("high")), "default"), "model and effort stay");
     assert_eq!(runs_on::defaults(&w.db).unwrap().chief.cli, w.claude2);
-    assert!(runs_on::chief_moves_to(&w.db, &w.you, &w.codex).is_err(), "the chat needs Claude Code");
+    assert!(runs_on::chief_moves_to(&w.db, &w.you, &w.crush).is_err(), "an Other CLI can't run the chat");
     assert_eq!(runs_on::defaults(&w.db).unwrap().chief.cli, w.claude2, "unchanged");
+    // HT-102: Codex can
+    runs_on::chief_moves_to(&w.db, &w.you, &w.codex).unwrap();
+    assert_eq!(runs_on::defaults(&w.db).unwrap().chief.cli, w.codex);
+    runs_on::chief_moves_to(&w.db, &w.you, &w.claude2).unwrap();
     // the Chief on a line of its own: its own Runs on moves, the chief line stays
     let m = w.member(&chief);
     team::update_agent(&w.db, &w.you, &chief, AgentInput { name: m.name.clone(), role_key: m.role_key.clone(), adapter: "claude_code".into(),
@@ -318,14 +330,16 @@ fn a_new_install_puts_its_agents_on_default_with_the_lines_they_run_on() {
     seed::ensure_seed_with_agents(&db, "Sanne", || Some(Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() })).unwrap();
     let codex = clis::list(&db).unwrap().into_iter().find(|c| c.kind == "codex").unwrap().id;
     let d = runs_on::defaults(&db).unwrap();
-    assert_eq!((d.chief.cli.as_str(), d.coordinators.cli.as_str(), d.agents.cli.as_str()), ("claude_code", "claude_code", codex.as_str()));
+    // HT-102: Codex runs the chat too, so all three lines start on it
+    assert_eq!((d.chief.cli.as_str(), d.coordinators.cli.as_str(), d.agents.cli.as_str()), (codex.as_str(), codex.as_str(), codex.as_str()));
     let all = team::all_agents(&db).unwrap();
     let agents: Vec<_> = all.iter().map(|(_, m)| m).filter(|m| m.kind == "agent" && m.coordinator_of.is_none()).collect();
     assert!(!agents.is_empty() && agents.iter().all(|m| m.runs_on_default), "every agent of a new install is on Default");
     for m in &agents {
         let l = runs_on::agent_line(&db, m, None).unwrap();
-        // the Chief on Claude Code (chat needs it), the others where the seed put them
-        assert_eq!(l.cli, if m.chat_enabled { "claude_code".to_string() } else { m.adapter.clone().unwrap() }, "{}", m.name);
+        // HT-102: the Chief on Codex too, the others where the seed put them
+        assert_eq!(l.cli, codex, "{}", m.name);
+        assert_eq!(m.adapter.as_deref(), Some(codex.as_str()), "{}", m.name);
     }
 }
 

@@ -7,7 +7,7 @@
 //!   With a file the text may be empty; a folder is refused, naming it, and nothing is sent.
 //! - Its pill's pick (`set_coordinator_runs_on`, `runs_on::set_coordinator`) changes only that Coordinator's next turn: its
 //!   conversation's own Runs on is cleared, `thread_runs_on` (what the pill shows) says the pick, another Coordinator and the
-//!   coordinators line stay as they were. Default (None) puts it back on the coordinators line. Codex, and a project
+//!   coordinators line stay as they were. Default (None) puts it back on the coordinators line. An Other CLI (Crush), and a project
 //!   without a Coordinator, are refused, changing nothing.
 //! - The queue under its conversation offers Send now once its messages wait (ChatQueue, `sendChatQueue` on its thread):
 //!   that sends them.
@@ -55,7 +55,7 @@ fn shim() -> PathBuf {
 struct T {
     st: AppState,
     chief: String,
-    codex: String,
+    crush: String,
     /// The second Claude Code account ("Claude 2"), and its CLAUDE_CONFIG_DIR.
     claude2: String,
     acct2: String,
@@ -75,7 +75,7 @@ fn on(model: &str, effort: &str, account: &str) -> Start {
     Start { model: Some(model.into()), effort: Some(effort.into()), account: account.into() }
 }
 
-/// Hersir with the fake Claude Code, the Chief, Hersir's MCP server, Codex and a second Claude Code account in Settings →
+/// Hersir with the fake Claude Code, the Chief, Hersir's MCP server, an Other CLI (Crush) and a second Claude Code account in Settings →
 /// Coding CLIs, and the coordinators line on Opus, Max.
 async fn setup() -> T {
     let dir = tempfile::tempdir().unwrap();
@@ -84,7 +84,7 @@ async fn setup() -> T {
     settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
     let acct2 = st.data_dir.join("acct-2").display().to_string();
     let saved = clis::save(&st.db, vec![
-        Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
+        Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() },
         Cli { name: "Claude 2".into(), kind: "claude_code".into(), command: FAKE.into(),
               env: vec![format!("CLAUDE_CONFIG_DIR={acct2}"), "FAKE_HAS_USAGE=1".into()], ..Default::default() },
     ]).unwrap();
@@ -95,7 +95,7 @@ async fn setup() -> T {
     runs_on::set_defaults(&st.db, &st.you_id, Defaults { chief: line("claude_code", Some("opus"), Some("high")),
         coordinators: opus_max(), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
-    T { codex: id("Codex"), claude2: id("Claude 2"), acct2, st, chief, dir, _server: server }
+    T { crush: id("Crush"), claude2: id("Claude 2"), acct2, st, chief, dir, _server: server }
 }
 
 impl T {
@@ -244,8 +244,8 @@ async fn its_pill_changes_only_that_coordinators_next_turn_and_default_puts_it_b
     assert_eq!(runs_on::coordinators(&t.st.db).unwrap().line, Some(opus_max()));
     assert_eq!(t.turn(&ht, "back on Default?").await, on("opus", "max", &home));
 
-    // Codex: refused with chat_problem's words, and nothing changes
-    let e = runs_on::set_coordinator(&t.st.db, &t.st.you_id, &ht, Some(line(&t.codex, Some("gpt-5-codex"), Some("medium")))).unwrap_err().to_string();
+    // an Other CLI (HT-102: Codex runs the chat now): refused with chat_problem's words, and nothing changes
+    let e = runs_on::set_coordinator(&t.st.db, &t.st.you_id, &ht, Some(line(&t.crush, None, None))).unwrap_err().to_string();
     assert!(e.contains("the chat runs on Claude Code only"), "{e}");
     assert!(t.coordinator(&ht).runs_on_default);
     assert_eq!(runs_on::thread(&t.st.db, &ht_thread).unwrap(), opus_max());

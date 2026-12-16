@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { Cli, CliStatus, FoundRepo } from "../types";
 import { CAN_NOTHING } from "./clis";
 import * as onboarding from "./onboarding";
-import { agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, clientName, cliRows, clisToSave, defaultPicks, firstMessage,
+import { agentsCli, chiefCliFound, CLAUDE_CODE_DOCS, claudeCodeFound, clientName, cliRows, clisToSave, defaultPicks, firstMessage,
   freeKey, groupRepos, isActive, KNOWN_CLIS, noChatNote, ownerOf, picksLine, projectsToMake, repoLine, STEPS, WELCOME } from "./onboarding";
 
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
@@ -52,6 +52,19 @@ describe("the coding CLIs found", () => {
     expect(claudeCodeFound([NO_CLAUDE])).toBe(false);
     expect(claudeCodeFound([CLAUDE])).toBe(true);
     expect(claudeCodeFound([])).toBe(false);
+  });
+
+  it("HT-102: chiefCliFound is whether the Chief's CLI is found: Claude Code, or Codex after a Codex-only first start", () => {
+    // no CLI marked as the Chief's, or Claude Code marked: as claudeCodeFound
+    expect(chiefCliFound([CLAUDE])).toBe(true);
+    expect(chiefCliFound([NO_CLAUDE])).toBe(false);
+    expect(chiefCliFound([{ ...NO_CLAUDE, chief: true }])).toBe(false);
+    // only Codex installed: the first start put the Chief on it
+    const codex = status(cli("c1", "Codex", "codex", "/bin/codex"));
+    expect(chiefCliFound([NO_CLAUDE, { ...codex, chief: true }])).toBe(true);
+    // the Chief on a Codex that isn't found, or one that can't run (too old for the chat): not found
+    expect(chiefCliFound([NO_CLAUDE, { ...codex, chief: true, path: null }])).toBe(false);
+    expect(chiefCliFound([CLAUDE, { ...codex, chief: true, problem: "Codex 0.1.0 is too old for the chat: update Codex" }])).toBe(false);
   });
 
   it("the ones found are added to what Settings → Coding CLIs lists, and nothing is saved when none is new", () => {

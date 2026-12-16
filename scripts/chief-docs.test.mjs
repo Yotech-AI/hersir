@@ -80,7 +80,7 @@ describe("the README leads with the Chief", () => {
 
   it("The team starts with the Chief", () => {
     const bullets = section("The team").split("\n").filter((l) => l.startsWith("- "));
-    expect(bullets[0]).toMatch(/^- \*\*Chief:\*\* you chat with it \(its chat runs on Claude Code\)\./);
+    expect(bullets[0]).toMatch(/^- \*\*Chief:\*\* you chat with it \(its chat runs on your coding CLI, like Claude Code or Codex\)\./);
   });
 
   it("Features' second line is A Chief you talk to, with its Read more to docs/features/chief.md", () => {
@@ -115,8 +115,9 @@ describe("the docs say Chief", () => {
 
   it("the card's phrases are there: the Chief's chat, Chief may merge, Ask the Chief first, and the renamed headings", () => {
     const has = (doc, text) => expect(read(doc), `${text} in ${doc}`).toContain(text);
-    has("README.md", "The Chief's chat needs Claude Code.");
-    has("docs/install.md", "The Chief's chat needs Claude Code.");
+    // HT-102: Codex runs the Chief's chat too
+    has("README.md", "The Chief's chat runs on either.");
+    has("docs/install.md", "The Chief's chat runs on either.");
     has("docs/settings.md", "Ask the Chief first");
     has("docs/agent-tools.md", "**Chief may merge**");
     has("docs/features/testing.md", "\n## The Chief may merge\n");

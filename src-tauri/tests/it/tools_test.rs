@@ -517,8 +517,9 @@ async fn the_team_lead_can_put_agents_on_codex_by_name_or_id() {
     let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Crush"})).await.unwrap_err();
     assert!(e.contains("Crush runs with its own permissions"), "{e}");
     // Codex's own effort levels, not Claude Code's
-    let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "effort": "max"})).await.unwrap_err();
-    assert!(e.contains("effort is minimal, low, medium, high, xhigh, not max"), "{e}");
+    // HT-102: they run to max and ultra
+    let e = t.call("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "effort": "banana"})).await.unwrap_err();
+    assert!(e.contains("effort is minimal, low, medium, high, xhigh, max, ultra, not banana"), "{e}");
     t.no_tool_rules("create_agent", json!({"name": "X", "role": "qa", "runs_on": "Codex", "permission_mode": "acceptEdits"})).await;
 }
 

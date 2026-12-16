@@ -106,7 +106,8 @@ fn a_cli_that_agents_run_on_cannot_be_removed() {
 #[test]
 fn each_kind_has_its_own_efforts() {
     assert_eq!(clis::efforts("claude_code"), ["low", "medium", "high", "xhigh", "max"]);
-    assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh"]);
+    // HT-102: every level one of Codex's models takes, and minimal, which an agent may have saved before
+    assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
     assert!(clis::efforts("other").is_empty());
 }
 
@@ -132,7 +133,7 @@ fn agents_run_on_any_cli_with_that_clis_efforts() {
     assert_eq!(team::agent(&db, &builtin).unwrap().adapter.as_deref(), Some("claude_code"), "no CLI: Claude Code");
 
     let refused = [
-        (AgentInput { effort: Some("max".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, not max"),
+        (AgentInput { effort: Some("banana".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, max, ultra, not banana"),
         (AgentInput { effort: Some("high".into()), ..agent("E", &ids["Crush"]) }, "Crush takes no effort level"),
         (agent("F", "gone"), "no coding CLI with id gone"),
     ];
@@ -142,6 +143,9 @@ fn agents_run_on_any_cli_with_that_clis_efforts() {
     }
     let ok = add_agent(AgentInput { effort: Some("Minimal".into()), ..agent("G", &ids["Codex"]) }).unwrap();
     assert_eq!(team::agent(&db, &ok).unwrap().effort.as_deref(), Some("minimal"));
+    // HT-102: Codex's models take max and ultra too
+    let max = add_agent(AgentInput { effort: Some("max".into()), ..agent("H", &ids["Codex"]) }).unwrap();
+    assert_eq!(team::agent(&db, &max).unwrap().effort.as_deref(), Some("max"));
 }
 
 #[test]
@@ -160,21 +164,24 @@ fn moving_an_agent_to_another_cli_is_saved() {
 }
 
 #[test]
-fn chat_stays_on_claude_code() {
+fn chat_stays_on_a_cli_that_can_run_it() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), Cli { env: vec!["CLAUDE_CONFIG_DIR=/x".into()], ..cli("Claude 2", "claude_code", "claude") }]);
-    let e = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Lead", &ids["Codex"]) }).unwrap_err().to_string();
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush"), Cli { env: vec!["CLAUDE_CONFIG_DIR=/x".into()], ..cli("Claude 2", "claude_code", "claude") }]);
+    let e = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Lead", &ids["Crush"]) }).unwrap_err().to_string();
     assert!(e.contains("Chat runs on Claude Code"), "{e}");
+    // HT-102: Codex runs the chat on its own app server
+    let on_codex = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Codex Lead", &ids["Codex"]) }).unwrap();
+    assert!(team::agent(&db, &on_codex).unwrap().chat_enabled);
     // a second Claude Code account can be the Team Lead
     let lead = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), role_key: "lead".into(), ..agent("Team Lead", &ids["Claude 2"]) }).unwrap();
     assert!(team::agent(&db, &lead).unwrap().chat_enabled);
-    // moving the Team Lead to Codex while its Chat is on is refused; turning Chat off in the same save is fine
-    let e = team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), ..agent("Team Lead", &ids["Codex"]) }).unwrap_err().to_string();
+    // moving the Team Lead to an Other CLI while its Chat is on is refused; turning Chat off in the same save is fine
+    let e = team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), ..agent("Team Lead", &ids["Crush"]) }).unwrap_err().to_string();
     assert!(e.contains("turn Chat off"), "{e}");
     assert_eq!(team::agent(&db, &lead).unwrap().adapter.as_deref(), Some(ids["Claude 2"].as_str()), "unchanged");
-    team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), chat_enabled: Some(false), ..agent("Team Lead", &ids["Codex"]) }).unwrap();
+    team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), chat_enabled: Some(false), ..agent("Team Lead", &ids["Crush"]) }).unwrap();
     let m = team::agent(&db, &lead).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.chat_enabled), (Some(ids["Codex"].as_str()), false));
+    assert_eq!((m.adapter.as_deref(), m.chat_enabled), (Some(ids["Crush"].as_str()), false));
 }
 
 #[test]

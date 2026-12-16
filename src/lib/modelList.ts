@@ -1,5 +1,6 @@
 // A Claude Code account's model list (claude_models), asked once per window and shared by Settings → Defaults and the
-// pill under the chat's text box (HT-65). Other kinds of CLI have no list.
+// pill under the chat's text box (HT-65). HT-102: a Codex account's too, from its app server (the pill asks for it). Other
+// kinds of CLI have no list.
 import { useEffect, useState } from "react";
 import { claudeModels } from "../api";
 import type { ModelOption } from "../types";
