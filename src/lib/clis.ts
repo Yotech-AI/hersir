@@ -17,6 +17,10 @@ export const CLAUDE_STAND_IN: CliStatus = {
 /** Settings → Coding CLIs' first line (HT-32, Figma frame 05): Hersir has no settings of its own for what a CLI settles. */
 export const CLIS_TEXT = "Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.";
 
+/** HT-104: the switch on a Grok Build account (`Cli::claude_setup`): Grok Build reads your Claude Code setup unless it is off,
+ *  and in Hersir's runs it is off unless this is on. */
+export const GROK_CLAUDE_SETUP = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+
 /** HT-100: every kind has its name; Settings offers only those in `KINDS`. */
 export const KIND_LABEL: Record<CliKind, string> = {
   claude_code: "Claude Code", codex: "Codex", opencode: "OpenCode", grok: "Grok Build", muse: "Muse Code", antigravity: "Antigravity",

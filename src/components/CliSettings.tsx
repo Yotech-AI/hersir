@@ -1,12 +1,12 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { findClis, listClis, saveClis } from "../api";
-import { CLAUDE_CODE, cliSummary, KIND_LABEL, parseEnv } from "../lib/clis";
+import { CLAUDE_CODE, cliSummary, GROK_CLAUDE_SETUP, KIND_LABEL, parseEnv } from "../lib/clis";
 import { cliLetter } from "../lib/statusBar";
 import type { Cli, CliKind, CliStatus } from "../types";
 
-/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. */
-const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex"];
+/** HT-15 (Figma frames 05 and 06): the CLIs that have accounts, a group each, in this order. HT-104: Grok Build. */
+const ACCOUNT_KINDS: CliKind[] = ["claude_code", "codex", "grok"];
 /** What an account of each kind is called on screen: "Add another Claude account". */
 const ACCOUNT: Record<CliKind, string> = {
   claude_code: "Claude", codex: "Codex", opencode: "OpenCode", grok: "Grok", muse: "Muse", antigravity: "Antigravity", acp: "CLI", other: "CLI",
@@ -43,7 +43,8 @@ function commandOf(c: CliStatus): string {
 
 type Account = { id: string; kind: CliKind; name: string; command: string };
 type Other = { id: string; name: string; command: string; env: string; args: string };
-const bare = (c: CliStatus): Cli => ({ id: c.id, name: c.name, kind: c.kind, command: c.command, env: c.env, args: c.args, shell: !!c.shell });
+const bare = (c: CliStatus): Cli => ({ id: c.id, name: c.name, kind: c.kind, command: c.command, env: c.env, args: c.args, shell: !!c.shell,
+  ...(c.claudeSetup ? { claudeSetup: true } : {}) });
 
 /** Settings → Coding CLIs: a group per CLI with its accounts (HT-15: an account is the command you type), the CLIs found on
  *  this computer that aren't added yet, and other programs. Each change is saved at once. */
@@ -75,7 +76,8 @@ export function CliSettings() {
   const saveAccount = () => {
     if (!account) return;
     const was = added.find((o) => o.id === account.id);
-    const c: Cli = { id: account.id, name: account.name.trim(), kind: account.kind, command: account.command.trim(), env: was?.env ?? [], args: "", shell: true };
+    const c: Cli = { id: account.id, name: account.name.trim(), kind: account.kind, command: account.command.trim(), env: was?.env ?? [], args: "", shell: true,
+      ...(was?.claudeSetup ? { claudeSetup: true } : {}) };
     store(replace(c, account.id), account.id ? `Saved ${c.name}.` : `Added ${c.name}.`);
   };
   const saveOther = () => {
@@ -86,6 +88,9 @@ export function CliSettings() {
     store(replace(c, other.id), other.id ? `Saved ${c.name}.` : `Added ${c.name}.`);
   };
   const remove = (c: CliStatus) => store(added.filter((o) => o.id !== c.id).map(bare), `Removed ${c.name}.`);
+  // HT-104: a Grok Build account's switch for your Claude Code setup, saved at once
+  const claudeSetup = (c: CliStatus, on: boolean) => store(added.map((o) => (o.id === c.id ? { ...bare(o), claudeSetup: on } : bare(o))),
+    `Saved ${c.name}.`);
   const connect = (c: Cli) => store([...added.map(bare), c], `Added ${c.name}.`);
   const editAccount = (a: Account) => { setAccount(a); setOther(null); setMsg(null); setErr(null); };
   const editOther = (o: Other) => { setOther(o); setAccount(null); setMsg(null); setErr(null); };
@@ -111,6 +116,8 @@ export function CliSettings() {
         <span className="cl-name"><span className="cl-title"><b>{c.name}</b>{isDefault && <span className="badge">default</span>}
           <span className="mono faint cl-cmd" title={commandOf(c)}>{commandOf(c)}</span></span>
           {before && c.env.length > 0 && <span className="hint">Its lines from before stay as they are.</span>}
+          {c.kind === "grok" && <label className="check"><input type="checkbox" checked={!!c.claudeSetup} disabled={busy}
+            onChange={(e) => claudeSetup(c, e.target.checked)} />{GROK_CLAUDE_SETUP}</label>}
           {c.problem && <span className="warn">{c.problem}</span>}</span>
         {runsOnLine(c) && <span className="faint cl-on">{runsOnLine(c)}</span>}
         {c.shell && <button className="btn ghost sm" disabled={busy}
