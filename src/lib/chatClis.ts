@@ -1,7 +1,7 @@
 // HT-106: the coding CLIs the chat's pills offer (the Chief's, the Coordinators', a Coordinator's own and a project's), each
 // with why it isn't a choice (`chatReason`): its kind can't run the chat, what the backend found, or you aren't signed in.
-// chat_clis has no `login` (the plan's contract gives it to CliStatus only), so list_clis is asked for it right after: the
-// sign-in checks chat_clis just ran are still fresh then, so no CLI is asked twice.
+// chat_clis has no `login` (the plan's contract gives it to CliStatus only), so list_clis is asked for it right after: a
+// "signed in" chat_clis just heard is kept then; a "not signed in" is asked again, as Check again does.
 import { chatClis, listClis } from "../api";
 import type { ChatCli, CliStatus } from "../types";
 import { chatReason } from "./clis";
