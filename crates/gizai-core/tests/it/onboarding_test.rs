@@ -1,7 +1,7 @@
 // GA-162: the first start's onboarding. A new install's seed marks it as waiting; finishing it saves your name, its
-// handle and the team's name, can move the Backend, Frontend, QA and DevOps Agents to another coding CLI (the Team Lead
-// stays on Claude Code) and clears the flag, in one write; skipping only clears the flag. Starting the welcome chat is the
-// app's (src-tauri/tests/it/onboarding_flow_test.rs).
+// handle and the team's name, can move the Backend, Frontend, QA and DevOps Agents to another coding CLI (the Chief stays
+// where it is: on Claude Code, or HT-102 on Codex when only Codex was installed) and clears the flag, in one write;
+// skipping only clears the flag. Starting the welcome chat is the app's (src-tauri/tests/it/onboarding_flow_test.rs).
 use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
 use gizai_core::onboarding::{self, OnboardingInput, WELCOME};
