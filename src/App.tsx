@@ -284,6 +284,14 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             batch = await batchProbe();
             if (!batch.ok) errors.push(`batch probe: ${JSON.stringify(batch)}`);
           }
+          // HT-106: GIZAI_SELFTEST_MODE=acp-chat on route chat (prep_acp_chat's data): the Chief answers on an Other that speaks
+          // ACP (the fake), its pill greys a plain-text Other with its reason, and Settings shows both forms. Read only on this start.
+          let acpChat: Awaited<ReturnType<typeof import("./selftest").acpChatProbe>> | undefined;
+          if (i.start_route === "chat" && i.selftest_mode === "acp-chat") {
+            const { acpChatProbe } = await import("./selftest");
+            acpChat = await acpChatProbe();
+            if (!acpChat.ok) errors.push(`acp chat probe: ${JSON.stringify(acpChat)}`);
+          }
           // HT-62: GIZAI_SELFTEST_MODE=waiting-hide-a, then waiting-hide-b after a restart, on route chat (prep_chats' data)
           let waitingHide: Awaited<ReturnType<typeof waitingHideProbe>> | undefined;
           if (i.start_route === "chat" && (i.selftest_mode === "waiting-hide-a" || i.selftest_mode === "waiting-hide-b")) {
@@ -324,7 +332,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             paste = await pasteProbe();
             if (!paste.ok) errors.push(`paste probe: ${JSON.stringify(paste)}`);
           }
-          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, review_block: reviewBlock, batch, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
+          await selftestReport({ ready: true, errors, version: i.version, columns: team?.states.length, clients: clients?.length, projects: projects?.length, tasks: tasks?.length, drag, editor, doc, team: teamUi, run, chat, usage, chats, coordinators, board_summary: boardSummary, review_block: reviewBlock, batch, acp_chat: acpChat, waiting_hide: waitingHide, chat_draft: chatDraft, appearance, memory, changes, screenshots, terminal, paste });
           await exitApp(0);
         }
       })
