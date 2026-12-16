@@ -16,7 +16,7 @@ export const WELCOME = "Hi! I just installed Hersir and set up my team. Please w
 export const CLAUDE_CODE_DOCS = "https://docs.claude.com/en/docs/claude-code";
 
 /** The coding CLIs Hersir knows how to find besides the built-in Claude Code: `KNOWN` in src-tauri/src/clis.rs. */
-export const KNOWN_CLIS = ["Codex", "OpenCode", "Cursor Agent", "Crush"];
+export const KNOWN_CLIS = ["Codex", "Grok Build", "OpenCode", "Cursor Agent", "Crush"];
 
 /** The built-in template a new install's first team is made from already (`templates::SOFTWARE`). */
 export const SEED_TEMPLATE = "software";
