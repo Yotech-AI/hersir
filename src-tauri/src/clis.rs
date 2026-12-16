@@ -40,7 +40,8 @@ pub struct CliStatus {
     /// HT-100: what its kind can do as Hersir drives it (`gizai_agents::wire::Abilities`); a kind Hersir doesn't know, nothing.
     pub can: Abilities,
     /// HT-100: whether you are signed in to it: "yes", "no", or "unknown" (it has no way to tell, or wasn't asked yet).
-    /// HT-103: Hersir asks the kinds that have a command for it (`kinds::Row::login_check`: OpenCode), `login`.
+    /// HT-103: Hersir asks the kinds that have a command for it (`kinds::Row::login_check`: OpenCode; HT-105: Muse Code's ACP
+    /// mode, whose `session/new` says to log in without an account login, also with only `META_API_KEY` set), `login`.
     pub login: &'static str,
     /// HT-100: what to type in a terminal to sign in, like `codex login` (`kinds::Row::login_hint`); None for a kind without one.
     pub login_hint: Option<&'static str>,
@@ -368,11 +369,12 @@ pub fn save(st: &AppState, clis: Vec<Cli>) -> Result<Vec<CliStatus>, String> {
 
 /// Coding CLIs Gizai knows how to start, by program name: kind, name and (Other) arguments. HT-103: OpenCode is a kind of its
 /// own (`opencode acp`); an OpenCode saved as Other before stays one, and runs as it did. HT-104: Grok Build. HT-107:
-/// Antigravity (`agy`), Google's CLI, where Gemini CLI was before HT-99.
-const KNOWN: [(&str, &str, &str, &str); 6] = [
+/// Antigravity (`agy`), Google's CLI, where Gemini CLI was before HT-99. HT-105: Muse Code (`muse`), Meta's CLI.
+const KNOWN: [(&str, &str, &str, &str); 7] = [
     ("codex", "codex", "Codex", ""),
     ("agy", "antigravity", "Antigravity", ""),
     ("grok", "grok", "Grok Build", ""),
+    ("muse", "muse", "Muse Code", ""),
     ("opencode", "opencode", "OpenCode", ""),
     ("cursor-agent", "other", "Cursor Agent", "-p --force --output-format text --model {model} {prompt}"),
     ("crush", "other", "Crush", "run --quiet"),

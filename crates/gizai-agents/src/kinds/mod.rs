@@ -16,10 +16,14 @@
 //!
 //! HT-107: Antigravity (`antigravity`, `agy acp` on ACP's wire with its own habits), and what a sign-in check said when it
 //! can't tell whether you are signed in (`sign_in`, `SignIn::said`).
+//!
+//! HT-105: Muse Code (`muse`, `muse acp` on ACP's wire with its own habits), whose sign-in check is its ACP mode itself
+//! (`muse::sign_in`).
 pub mod acp;
 pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
+pub mod muse;
 pub mod opencode;
 pub mod grok;
 pub mod other;
@@ -64,7 +68,7 @@ pub type ChatStart = fn(&CliSpec, Option<Typed>, &Turn, &ChatRun) -> Result<(Exe
 /// One kind of coding CLI.
 pub struct Row {
     pub kind: Kind,
-    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode, grok, antigravity.
+    /// Its key in Settings → Coding CLIs (`Cli::kind`): claude_code, codex, other, acp, opencode, grok, antigravity, muse.
     pub key: &'static str,
     /// What it can do as Hersir drives it; the screens read it (`CliStatus::can`, `ChatCli::can`).
     pub can: Abilities,
@@ -77,7 +81,7 @@ pub struct Row {
     /// What to type in a terminal to sign in, like `codex login`; None for a kind without one.
     pub login_hint: Option<&'static str>,
     /// The arguments of the command that says whether you are signed in (exit 0: yes; HT-103: OpenCode's answer is read,
-    /// `opencode::signed_in`), like `login status`; None: Hersir has no such check for it yet, and whether you are signed in
+    /// `opencode::signed_in`; HT-105: Muse Code's ACP mode, asked to open a session, `muse::sign_in`), like `login status`; None: Hersir has no such check for it yet, and whether you are signed in
     /// is unknown (`CliStatus::login`, `signed_in`).
     pub login_check: Option<&'static [&'static str]>,
     /// Where its models come from.
@@ -92,7 +96,7 @@ pub struct Row {
 }
 
 /// Every kind, in the order Settings lists them.
-pub static ROWS: [Row; 7] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW, grok::ROW, antigravity::ROW];
+pub static ROWS: [Row; 8] = [claude_code::ROW, codex::ROW, other::ROW, acp::ROW, opencode::ROW, grok::ROW, antigravity::ROW, muse::ROW];
 
 /// The row of `kind`.
 pub fn row(kind: Kind) -> &'static Row {
@@ -104,6 +108,7 @@ pub fn row(kind: Kind) -> &'static Row {
         Kind::Acp => &ROWS[3],
         Kind::Grok => &ROWS[5],
         Kind::Antigravity => &ROWS[6],
+        Kind::Muse => &ROWS[7],
     }
 }
 
@@ -138,12 +143,16 @@ pub fn signed_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> Option<bo
 /// HT-103: whether you are signed in to the CLI `spec`, by its kind's command for it (`Row::login_check`), started as a run of
 /// it starts (its environment, without the keys of Hersir's environment it doesn't keep; through your shell for an account
 /// that is the command you type, `typed`) in `cwd`: yes or no, as the kind reads the answer (OpenCode its list,
-/// `opencode::signed_in`; HT-107 Antigravity its exit code and what it said, `antigravity::sign_in`; any other its exit code).
+/// `opencode::signed_in`; HT-107 Antigravity its exit code and what it said, `antigravity::sign_in`; HT-105 Muse Code whether its
+/// ACP mode opens a session, `muse::sign_in`; any other its exit code).
 /// Unknown: the kind has no such command, or it didn't start, or didn't finish within `LOGIN_LIMIT` (then it is ended with
 /// what it started; Antigravity's says so, with what it said until then). It blocks: call it off the async threads.
 pub fn sign_in(spec: &CliSpec, typed: Option<&Typed>, cwd: &Path) -> SignIn {
     use std::io::Read;
     let Some(args) = row(spec.kind).login_check else { return SignIn::default() };
+    if spec.kind == Kind::Muse {
+        return muse::sign_in(spec, typed, cwd);
+    }
     let exec = Exec { bin: spec.bin.clone(), args: args.iter().map(|a| a.to_string()).collect(), env: spec.env.clone(), kind: Some(spec.kind),
                       ..Exec::default() };
     let exec = match typed {

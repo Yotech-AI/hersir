@@ -385,7 +385,7 @@ fn may_sleep(r: &RunRules) -> bool {
     match r.kind {
         Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity => false,
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => false,
     }
 }
 
@@ -468,6 +468,13 @@ pub fn rules_section(r: &RunRules) -> String {
             lines.push(CLAUDE_ASKS.into());
             lines.push(temp_line(temp, None, false));
             lines.push(ANTIGRAVITY_SETUP.into());
+        }
+        // HT-105: Muse Code asks through ACP's wire as well, by its own permission profile in ~/.config/muse (Allow once, Allow
+        // for the session, Abort). Its settings and your login are there too, which no run of Hersir's writes (`kinds::muse`).
+        Kind::Muse => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(MUSE_SETUP.into());
         }
     }
     lines.extend(waiting_lines(r));
@@ -563,6 +570,11 @@ hooks are loaded only when its entry in Settings → Coding CLIs says so.";
 /// in ~/.gemini with your login, which a run doesn't write.
 pub const ANTIGRAVITY_SETUP: &str = "This run is on Antigravity, with its own settings, rules and MCP servers: never write in ~/.gemini, \
 where Antigravity keeps them and the user's login.";
+
+/// HT-105: what a run on Muse Code has of your setup (`kinds::muse`): its own settings, rules and MCP servers, kept in
+/// ~/.config/muse (`$XDG_CONFIG_HOME/muse`) with your login, which a run doesn't write.
+pub const MUSE_SETUP: &str = "This run is on Muse Code, with its own settings, rules and MCP servers: never write in ~/.config/muse, \
+where Muse Code keeps them and the user's login.";
 
 pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
 the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
