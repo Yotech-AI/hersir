@@ -71,11 +71,11 @@ fn ask(id: i64, call: Value) -> String {
 fn its_row_runs_the_chat_signs_in_with_grok_login_and_keeps_the_xai_key() {
     assert_eq!(Kind::parse("grok"), Some(Kind::Grok));
     assert_eq!(Kind::Grok.key(), "grok");
-    assert!(Kind::Grok.speaks_acp() && Kind::Acp.speaks_acp() && !Kind::ClaudeCode.speaks_acp());
-    assert_eq!(kinds::ROWS.len(), 5);
+    assert!(Kind::Grok.speaks_acp() && Kind::Acp.speaks_acp() && Kind::OpenCode.speaks_acp() && !Kind::ClaudeCode.speaks_acp());
+    assert_eq!(kinds::ROWS.len(), 6, "HT-103: OpenCode, then HT-104: Grok Build");
     let row = kinds::row(Kind::Grok);
     assert_eq!((row.key, row.kind), ("grok", Kind::Grok));
-    assert_eq!(kinds::ROWS[4].key, "grok", "last in Settings' order");
+    assert_eq!(kinds::ROWS[5].key, "grok", "last in Settings' order");
     assert!(row.can.chat && row.can.asks && row.can.always_allow, "{:?}", row.can);
     assert!(kinds::can("grok").chat);
     assert_eq!(row.login_hint, Some("grok login"));

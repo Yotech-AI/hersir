@@ -375,3 +375,25 @@ describe("Settings → Coding CLIs: Grok Build (HT-104)", () => {
     expect(saved().pop()!.find((c) => c.id === "g1")?.claudeSetup).toBe(false);
   });
 });
+
+// HT-104 QA, after merging HT-103: OpenCode and Grok Build each have their own group, OpenCode's before Grok Build's; the
+// switch for your Claude Code setup is on the Grok Build account only, and OpenCode's line only in its own group.
+describe("Settings → Coding CLIs: OpenCode and Grok Build side by side (HT-103, HT-104)", () => {
+  const SWITCH = "Load your Claude Code skills, MCP servers and hooks in Hersir's runs";
+  const LINE = "OpenCode allows everything unless your OpenCode permissions say ask or deny.";
+  const oc: CliStatus = { id: "oc1", name: "OpenCode", kind: "opencode", command: "/usr/bin/opencode", env: [], args: "",
+    path: "/usr/bin/opencode", problem: null, version: null, chief: false, agents: [], can: CAN_NOTHING, login: "yes",
+    loginHint: "opencode auth login" };
+  const grok: CliStatus = { id: "g1", name: "Grok Build", kind: "grok", command: "/usr/bin/grok", env: [], args: "", path: "/usr/bin/grok",
+    problem: null, version: "1.0.112", chief: false, agents: [], can: CAN_NOTHING, login: "unknown", loginHint: "grok login" };
+
+  it("lists Claude Code, OpenCode and Grok Build in that order, each with only its own line or switch", () => {
+    const html = render({ list: [builtIn, grok, oc], found: [] });
+    expect([...html.matchAll(/<section class="cli-group" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Claude Code", "OpenCode", "Grok Build"]);
+    expect(text(group(html, "OpenCode"))).toContain(LINE);
+    expect(text(group(html, "OpenCode"))).not.toContain(SWITCH);
+    expect(text(group(html, "Grok Build"))).toContain(SWITCH);
+    expect(text(group(html, "Grok Build"))).not.toContain(LINE);
+    expect([...html.matchAll(/<input type="checkbox"/g)].length).toBe(1);
+  });
+});
