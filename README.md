@@ -51,8 +51,8 @@ and `gizai` still starts it.
 A new install starts with five agents. Each project also gets a Coordinator of its own. Each runs on the CLI you pick,
 with its own model and instructions, and your CLI's own settings:
 
-- **Chief:** you chat with it (its chat runs on Claude Code). It keeps you up to date, sets up clients, projects and
-  agents, and hands each project's work to that project's Coordinator.
+- **Chief:** you chat with it (its chat runs on your coding CLI, like Claude Code or Codex). It keeps you up to date,
+  sets up clients, projects and agents, and hands each project's work to that project's Coordinator.
 - **A Coordinator per project** does the research, reads the code and uses your MCP servers, makes the cards, runs the
   board and its checks, and answers the agents' questions before they reach you.
 - **Backend and Frontend Agents** build the cards in To do.
@@ -115,7 +115,7 @@ The details are in [docs/install.md](docs/install.md): what each system needs, u
 
 ## Getting started
 
-1. Install Claude Code or Codex and log in to it. The Chief's chat needs Claude Code.
+1. Install Claude Code or Codex and log in to it. The Chief's chat runs on either.
 2. For projects on GitHub, install gh and log in (`gh auth login`, or Settings → GitHub): Hersir opens the pull requests with it.
 3. Open Hersir: the workflow and five agents are ready. Talk to the Chief in the chat.
 4. Add a project with its git repository, and ask the Chief for what you need: the project's Coordinator turns it into

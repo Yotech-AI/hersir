@@ -15,8 +15,8 @@ With only Codex installed, Hersir adds it under Settings → Coding CLIs and run
 
 **Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
 
-- **The Chief:** answers you and hands out the work. Its line is a Claude Code account.
-- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. A Claude Code account too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
+- **The Chief:** answers you and hands out the work. Its line is on a CLI that runs the chat, like Claude Code or Codex.
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On a CLI that runs the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
 - **Agents:** the agents that work the cards on the board.
 - **Per project:** a project can have its own line. Default follows the agents' line.
 
@@ -69,14 +69,14 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 - **A run's MCP config is gone once its CLI has read it.** The file Hersir writes for a chat answer holds only Hersir's own server and that answer's token. It is deleted as soon as Claude Code's first line says its servers started, and in any case when the run ends or fails to start. Your other MCP servers are your CLI's own: Hersir keeps no list of them.
 - **A chat answer's token works only for that answer.** Hersir's tools for the Chief take a turn's token only from that turn's own Claude Code and what it started: another run that reads the token is refused ([PLATFORMS.md](../PLATFORMS.md) says how each system checks it).
 
-## The Chief needs Claude Code
+## The Chief's CLI
 
-The Chief's chat runs on Claude Code. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat).
+The Chief's chat runs on Claude Code, Codex, OpenCode or Grok Build. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat).
 
 ## What each CLI gets
 
 - **Claude Code** gets the most: the Chief's chat, the MCP servers of your own setup, and slash commands and skills.
-- **Codex** has its own web search, and its sandbox blocks what it doesn't allow.
+- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and its sandbox blocks what it doesn't allow.
 - **Grok Build** runs the chat, board checks and cards. It reads your Claude Code skills, rules, MCP servers and hooks by itself: in Hersir's runs they are off, unless the switch on its account in Settings → Coding CLIs loads them. Its own memory is always off there. It reads the permission rules in Claude Code's settings files in any case.
 - **Other CLIs** run with their output read as text.
 
