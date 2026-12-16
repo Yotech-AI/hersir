@@ -498,8 +498,9 @@ async fn f7_add_routing_rule_is_gone() {
     let lead = a.lead();
     let e = a.tool(&lead, "add_routing_rule", json!({"label": "bug", "agent": "Backend Agent"})).await.unwrap_err();
     assert!(e.contains("unknown tool"), "{e}");
+    // no routing tool is back (add_routing_rule, routing_rules, route_card...); HT-113's set_team_rules is no routing rule
     let all: Vec<String> = tools::catalog().into_iter().map(|t| t.name).collect();
-    assert!(!all.iter().any(|n| n.contains("rout") || n.contains("rule")), "{all:?}");
+    assert!(!all.iter().any(|n| n.contains("rout")), "{all:?}");
     for n in ["get_workflow", "set_column", "add_column", "save_label"] {
         assert!(all.iter().any(|x| x == n), "{n} in {all:?}");
     }
