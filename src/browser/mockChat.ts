@@ -1,0 +1,125 @@
+// Browser mode's demo chat: a made-up conversation with the Chief about the fixtures' Kade portal, so the chat's screens
+// (your messages, the Chief's text and tool calls, a question answered and one waiting, a call waiting for your OK) show
+// without a backend. A ready answer sent for a question folds it and shows as your message, until the page is reloaded.
+import { emit } from "@tauri-apps/api/event";
+import type { ChatAsk, ChatMessage, ChatThread, PendingAction } from "../types";
+
+type Row = Record<string, unknown>;
+
+const THREAD = "demo-chat";
+const CHIEF = "01a1b19a-2fda-749f-abb5-da4dc775f938";
+const KADE_3 = "01a1b19a-2be9-759c-86c1-365829fbd085";
+const KADE_4 = "01a1b19a-2bea-7134-badf-129243bc5788";
+const MIN = 60_000;
+
+/** The demo as it is now: messages and the calls waiting for your OK. Made when the module loads, so times are recent. */
+function demo() {
+  const t0 = Date.now() - 40 * MIN;
+  let n = 0;
+  const msg = (role: string, at: number, m: Partial<ChatMessage> = {}): ChatMessage =>
+    ({ id: `demo-${++n}`, threadId: THREAD, role, createdAt: t0 + at * MIN, ...(role === "user" ? {} : { authorId: CHIEF, authorName: "Chief" }), ...m });
+  const tool = (at: number, run: string, toolName: string, input: Row, result?: unknown, isError = false) =>
+    msg("tool", at, { runId: run, toolName, tool: { id: `call-${n + 1}`, input, ...(result === undefined ? {} : { result: JSON.stringify(result), isError }) } });
+  const ask = (a: Partial<ChatAsk> & Pick<ChatAsk, "kind" | "title" | "answers">): ChatAsk =>
+    ({ taskIds: [], tasks: [], waiting: true, answeredAt: null, dismissedAt: null, recommended: null, closed: null, ...a });
+  const messages: ChatMessage[] = [
+    msg("user", 0, { bodyMd: "What's left on the Kade portal before Friday's demo?" }),
+    msg("agent", 1, { runId: "run-1", bodyMd: "I'll check the board first." }),
+    tool(1, "run-1", "mcp__hersir__check_board", { project: "KADE" }, { count: 4 }),
+    tool(1, "run-1", "mcp__hersir__list_tasks", { project: "KADE" }, { count: 4 }),
+    tool(1, "run-1", "Read", { file_path: "/home/you/code/kade/app/Exports/InvoiceCsv.php" }, "<?php …"),
+    tool(1, "run-1", "Grep", { pattern: "RateLimiter::for" }, "routes/api.php:14"),
+    tool(1, "run-1", "mcp__hersir__update_task", { task: "KADE-9" }, "KADE-9 isn't a card in Kade portal", true),
+    msg("agent", 2, { runId: "run-1", bodyMd: "Four cards are open on **Kade portal**:\n\n- KADE-1 Export invoices as CSV, in progress\n"
+      + "- KADE-2 Rate limit the public tracking endpoint, in testing\n- KADE-3 Remember column order per user, in review\n"
+      + "- KADE-4 Driver app offline queue, still in the backlog\n\nKADE-1 to KADE-3 make Friday. KADE-4 doesn't." }),
+    msg("agent", 2, { runId: "run-1", bodyMd: "KADE-4 is still a one-page spec. Should I move it out of this week, or split off a smaller first step we can show?",
+      item: ask({ kind: "question", title: "What to do with KADE-4 before the demo?", taskIds: [KADE_4], tasks: ["KADE-4"],
+        answers: ["Move it to next week", "Split off a smaller first step", "Keep it, I'll decide Thursday"], recommended: 2,
+        waiting: false, answeredAt: t0 + 5 * MIN }) }),
+    msg("user", 5, { bodyMd: "Split off a smaller first step" }),
+    msg("agent", 6, { runId: "run-2", bodyMd: "Done. I made the first step its own card and read the demo notes Jeffrey linked." }),
+    tool(6, "run-2", "mcp__hersir__create_task", { title: "Driver app: offline queue, first step", project: "KADE" },
+      { link: { page: "task", id: KADE_4, label: "KADE-4" } }),
+    tool(6, "run-2", "WebFetch", { url: "https://notes.example.com/kade-demo" }, "Demo checklist …"),
+    tool(7, "run-2", "mcp__hersir__write_doc", { doc: "Demo checklist" },
+      "write_doc wasn't run: this answer used WebFetch, so Hersir keeps the call for the user to approve.", true),
+    msg("agent", 7, { runId: "run-2", bodyMd: "Adding KADE-1 to the demo checklist waits for your OK, as I read a web page in this answer." }),
+    msg("agent", 8, { runId: "run-2", bodyMd: "KADE-3 passed QA and its pull request #212 is green. Merge it into main?",
+      item: ask({ kind: "approval", title: "Merge KADE-3?", taskIds: [KADE_3], tasks: ["KADE-3"], answers: ["Merge it", "Not yet"], recommended: 1 }) }),
+  ];
+  const pending: PendingAction[] = [{
+    id: "demo-pending-1", threadId: THREAD, runId: "run-2", actorId: CHIEF, tool: "mcp__hersir__write_doc", args: { doc: "Demo checklist" },
+    outsideTool: "WebFetch", status: "pending", createdAt: t0 + 7 * MIN,
+    preview: { line: "Adds a line to the doc Demo checklist", fields: [{ label: "Doc", value: "Demo checklist" }], text: "- [ ] Export invoices as CSV (KADE-1)" },
+  }];
+  return { messages, pending };
+}
+
+const state = demo();
+
+const thread = (): ChatThread => ({ id: THREAD, agentId: CHIEF, title: "Kade portal demo", createdAt: state.messages[0]!.createdAt,
+  updatedAt: state.messages.at(-1)!.createdAt, costUsdMicros: 0, inputTokens: 0, outputTokens: 0 });
+
+/** chat_messages_page: all of them, or those before or after a message. */
+function page(args: Row) {
+  const all = state.messages;
+  const at = (id: unknown) => all.findIndex((m) => m.id === id);
+  const messages = args.after ? all.slice(at(args.after) + 1) : args.before ? all.slice(0, Math.max(0, at(args.before))) : all;
+  return structuredClone({ messages, hasEarlier: false, hasLater: false, linkedCards: args.before ? [] : ["KADE-3", "KADE-4"], held: [] });
+}
+
+function item(id: unknown) {
+  const m = state.messages.find((x) => x.id === id && x.item);
+  if (!m) throw new Error("No such question");
+  const answer = state.messages.find((x) => x.role === "user" && (x.meta as Row | null | undefined)?.answers === id)?.bodyMd ?? null;
+  return structuredClone({ ...m.item!, id: m.id, threadId: THREAD, bodyMd: m.bodyMd ?? "", createdAt: m.createdAt, answer,
+    closed: m.item!.closed ?? null, recommended: m.item!.recommended ?? null });
+}
+
+/** send_chat: your message, which answers a question when it names one (`answersItem`). */
+function send({ text, answersItem }: Row): string {
+  const asked = state.messages.find((m) => m.id === answersItem && m.item);
+  if (asked) Object.assign(asked.item!, { waiting: false, answeredAt: Date.now() });
+  const m: ChatMessage = { id: `demo-you-${Date.now()}`, threadId: THREAD, role: "user", bodyMd: String(text ?? ""), createdAt: Date.now(),
+    ...(asked ? { meta: { answers: asked.id } } : {}) };
+  state.messages.push(m);
+  void emit("chat-events", { threadId: THREAD, events: [{ kind: "message", threadId: THREAD, message: m }] });
+  void emit("chat-changed", {});
+  return m.id;
+}
+
+function dismiss({ id }: Row) {
+  const m = state.messages.find((x) => x.id === id && x.item);
+  if (m) Object.assign(m.item!, { waiting: false, dismissedAt: Date.now() });
+  void emit("chat-changed", {});
+  return null;
+}
+
+/** A pending call approved or discarded: it leaves the list. */
+function decide({ id }: Row) {
+  state.pending = state.pending.filter((p) => p.id !== id);
+  void emit("chat-changed", {});
+  return null;
+}
+
+const ANSWERS: Record<string, (args: Row) => unknown> = {
+  main_chat: thread,
+  list_chat_threads: () => [thread()],
+  chat_messages: () => structuredClone(state.messages),
+  chat_messages_page: page,
+  chat_item: ({ id }) => item(id),
+  waiting_items: () => state.messages.filter((m) => m.item?.waiting).map((m) => item(m.id)),
+  pending_actions: () => structuredClone(state.pending),
+  send_chat: send,
+  dismiss_item: dismiss,
+  approve_pending_action: decide,
+  discard_pending_action: decide,
+};
+
+export const isChatCommand = (cmd: string): boolean => cmd in ANSWERS;
+
+export async function chatAnswer(cmd: string, args: Row): Promise<unknown> {
+  return ANSWERS[cmd]!(args);
+}
+

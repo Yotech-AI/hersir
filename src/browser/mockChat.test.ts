@@ -1,0 +1,32 @@
+// Browser mode's demo chat (mockChat.ts): a conversation with the Chief to see the chat's screens without a backend. Its
+// questions wait until answered: an answer sent for one folds it and shows as your message.
+import { describe, expect, it, vi } from "vitest";
+import type { ChatItem, ChatPage, ChatThread, PendingAction } from "../types";
+
+vi.mock("@tauri-apps/api/event", () => ({ emit: () => Promise.resolve() }));
+
+const load = async () => { vi.resetModules(); return (await import("./mockChat")).chatAnswer; };
+
+describe("browser mode's demo chat", () => {
+  it("has a main chat whose messages hold a waiting question and a call that waits for your OK", async () => {
+    const answer = await load();
+    const chat = await answer("main_chat", {}) as ChatThread;
+    const page = await answer("chat_messages_page", { threadId: chat.id }) as ChatPage;
+    const asks = page.messages.filter((m) => m.item?.waiting);
+    expect(asks.length).toBeGreaterThan(0);
+    expect(page.messages.some((m) => m.role === "tool")).toBe(true);
+    expect((await answer("pending_actions", { threadId: chat.id }) as PendingAction[]).length).toBe(1);
+  });
+
+  it("an answer sent for a question folds it and adds your message", async () => {
+    const answer = await load();
+    const chat = await answer("main_chat", {}) as ChatThread;
+    const before = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
+    const ask = before.find((m) => m.item?.waiting)!;
+    await answer("send_chat", { threadId: chat.id, text: "Merge it", files: [], answersItem: ask.id });
+    const item = await answer("chat_item", { id: ask.id }) as ChatItem;
+    expect(item).toMatchObject({ waiting: false, answer: "Merge it" });
+    const after = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
+    expect(after.at(-1)).toMatchObject({ role: "user", bodyMd: "Merge it" });
+  });
+});
