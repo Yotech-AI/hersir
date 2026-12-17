@@ -2,7 +2,8 @@
 // server: the first start's line with only Codex installed (it was "runs every agent but the Chief on it"), the Chief's and
 // the Coordinators' lines under Defaults, Codex under What each CLI gets, and its own section before Read more. Its words say
 // what the code does: the app server, the sign-in command, the old Codex's line, minimal as low and the three answers to a
-// question. Read with LF line ends: a checkout on Windows can have CRLF.
+// question. Read with LF line ends: a checkout on Windows can have CRLF. HT-123: the chat's pills became one trigger with a
+// panel, which lists Codex's models and greys out an old Codex.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,10 +22,10 @@ The Chief and the Coordinators can answer on Codex. Hersir starts it as \`codex 
 
 - **It asks in the chat.** What Codex's sandbox or rules don't allow comes to the chat as a question with Allow, Always allow and Deny. Always allow counts for the rest of that session. A board check nobody watches gets Deny at once. Hersir's own tools never ask.
 - **A message during an answer** goes into it, as with Claude Code.
-- **Model and effort:** the pill under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
+- **Model and effort:** the panel under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
 - **Limits:** a chat answer on Codex reports your plan's two windows itself, so Usage → Subscription shows them after the answer.
 - **Signing in:** Settings → Coding CLIs says when you aren't signed in: type \`codex login\` in a terminal. An answer that fails for it says the same.
-- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's pill until you update it.
+- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's panel until you update it.
 - Hersir's MCP server goes in for that answer only, never in Codex's own settings.
 `;
 
