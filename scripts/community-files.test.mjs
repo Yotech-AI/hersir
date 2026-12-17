@@ -456,13 +456,18 @@ describe("docs/RELEASING.md", () => {
   const releasing = read("docs/RELEASING.md");
   const commands = (cmd) => releasing.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(cmd));
 
-  it("steps 1 and 2 open their pull requests with the label release.yml leaves out", () => {
+  // HT-124: the repository has no label release, and gh refuses a label it doesn't have, so neither pull request gets
+  // one (scripts/release.sh opens them the same way); release.yml still leaves out a labelled one.
+  it("steps 1 and 2 open their pull requests without a label, and say why", () => {
     const label = parseYaml(read(".github/release.yml")).changelog.exclude.labels[0];
     const prs = commands("gh pr create");
     expect(prs).toHaveLength(2);
-    expect(prs[0]).toMatch(/--base main --title "Bump version to X\.Y\.Z" .* --label release$/);
-    expect(prs[1]).toMatch(/--base production --head main --title "Release vX\.Y\.Z" .* --label release$/);
+    expect(prs[0]).toMatch(/^gh pr create --base main --title "Bump version to X\.Y\.Z" --body "[^"]+"$/);
+    expect(prs[1]).toMatch(/^gh pr create --base production --head main --title "Release vX\.Y\.Z" --body "[^"]+"$/);
+    expect(prs.join("\n")).not.toContain("--label");
+    expect(read("scripts/release.sh")).not.toContain("--label");
     expect(label).toBe("release");
+    expect(releasing).toContain("- **No `release` label.** The repository has no label `release`, and gh refuses to open a pull request with a label it doesn't have, so neither pull request gets one.");
   });
 
   it("step 3 makes the release with the notes file above GitHub's list, posted in Announcements, never a draft or a pre-release", () => {

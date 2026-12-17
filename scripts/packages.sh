@@ -5,6 +5,8 @@
 # - It reads the release from GitHub and checks hersir-X.Y.Z.sig with ssh-keygen -Y verify against release-signers, over
 #   the message sign-release.sh signs: the line "hersir vX.Y.Z <commit>" and a newline, where <commit> is the commit the
 #   tag points to now, followed by the release's SHA256SUMS.
+# - --yes takes the answer y as given: scripts/sign-release.sh passes it, as its own Sign vX.Y.Z? covers publishing
+#   Homebrew and Scoop (HT-124). It still shows what changes first.
 # - Every sha256 of a release's archive is its line in that signed SHA256SUMS. A package's other files come from that
 #   commit, fetched by its id (from github.com), with their sha256s from git.
 # - It fills the version, the sha256s and the commit into each package, shows what changes, asks Publish vX.Y.Z? [y/N]
@@ -22,7 +24,9 @@
 # Only Jeffrey runs it, never CI or an agent: the AUR key never leaves Jeffrey's computer. For tests,
 # HERSIR_RELEASE_SIGNERS replaces release-signers (a throwaway key's allowed-signers file), HERSIR_AUR_REPO the AUR's
 # repository, HERSIR_TAP_REPO the tap's, HERSIR_SCOOP_REPO the bucket's and HERSIR_SOURCE_REPO GitHub's, where the
-# commit comes from (local repositories).
+# commit comes from (local repositories). With HERSIR_RELEASE_SIGNERS set (a test's throwaway key), it runs only when
+# HERSIR_SOURCE_REPO and the repository of each package it publishes are set too: a test never fetches from GitHub or
+# publishes to the real AUR, tap or bucket, also not through scripts/sign-release.sh (HT-124).
 # A bash script for Linux and macOS, also for macOS's own bash 3.2. It needs gh, logged in to GitHub, git and ssh-keygen.
 
 set -euo pipefail
@@ -61,11 +65,14 @@ Publishes Hersir's packages for the signed release vX.Y.Z, right after scripts/s
   scripts/packages.sh vX.Y.Z aur     the same for the packages named: aur (hersir-bin on the AUR), homebrew (the
                                      formula hersir in Yotech-AI/homebrew-tap), scoop (hersir in the Scoop bucket
                                      Yotech-AI/scoop-bucket)
+  --yes                              publishes without asking, after showing the change: scripts/sign-release.sh
+                                     passes it, as its own y covers the packages
 Nothing is published without a signature that checks against release-signers, or without y.
 Environment, for tests with throwaway keys and local repositories: HERSIR_RELEASE_SIGNERS, an allowed-signers file
 instead of release-signers; HERSIR_AUR_REPO, a git repository instead of the AUR's hersir-bin; HERSIR_TAP_REPO, a git
 repository instead of Yotech-AI/homebrew-tap; HERSIR_SCOOP_REPO, a git repository instead of the bucket
-Yotech-AI/scoop-bucket; HERSIR_SOURCE_REPO, a git repository instead of GitHub's, for the release's commit.
+Yotech-AI/scoop-bucket; HERSIR_SOURCE_REPO, a git repository instead of GitHub's, for the release's commit. With
+HERSIR_RELEASE_SIGNERS, HERSIR_SOURCE_REPO and each named package's repository must be set too.
 It needs gh, logged in to GitHub (gh auth login), git and ssh-keygen, for the AUR your AUR key, and for the tap a git
 login for GitHub that may push to Yotech-AI/homebrew-tap; the bucket's push uses gh's GitHub login. docs/RELEASING.md,
 step 6, says when to run it.
@@ -74,10 +81,11 @@ USAGE
 
 no_version="Give the release's version, like v1.2.3: scripts/packages.sh vX.Y.Z (see --help)."
 [ "$#" -gt 0 ] || fail "$no_version"
-tag="" chosen=""
+tag="" chosen="" yes=0
 for arg in "$@"; do
   case "$arg" in
     -h|--help) usage; exit 0 ;;
+    --yes) yes=1 ;;
     -*) fail "$arg isn't an option of packages.sh (see --help)." ;;
     *)
       if [ -z "$tag" ]; then tag="$arg"; continue; fi
@@ -92,6 +100,24 @@ done
 VERSION_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 [[ $tag =~ $VERSION_RE ]] || fail "$tag isn't a version like v1.2.3, so there is nothing to publish."
 chosen="${chosen:-$PACKAGES}"
+
+# HERSIR_RELEASE_SIGNERS means a test, with a throwaway key: then every repository this run fetches from or pushes to
+# must be a stand-in, or nothing runs. A test that forgets one (sign-release.sh runs this by default) stops here, before
+# gh or git, instead of fetching from GitHub and publishing a fake release to the real tap or bucket (HT-124).
+if [ -n "${HERSIR_RELEASE_SIGNERS:-}" ]; then
+  unset_repos=""
+  [ -n "${HERSIR_SOURCE_REPO:-}" ] || unset_repos="HERSIR_SOURCE_REPO"
+  for name in $chosen; do
+    case "$name" in
+      aur) var=HERSIR_AUR_REPO ;;
+      homebrew) var=HERSIR_TAP_REPO ;;
+      *) var=HERSIR_SCOOP_REPO ;;
+    esac
+    [ -n "${!var:-}" ] || unset_repos="${unset_repos:+$unset_repos, }$var"
+  done
+  [ -z "$unset_repos" ] ||
+    fail "HERSIR_RELEASE_SIGNERS is for tests, which publish only to local repositories: set $unset_repos too, so nothing reaches GitHub, the AUR, the tap or the bucket."
+fi
 
 version="${tag#v}"
 sig="hersir-$version.sig"
@@ -662,9 +688,13 @@ if [ -z "$changed" ]; then
   say "Nothing to publish: each package has $tag already."
   exit 0
 fi
-printf 'Publish %s? [y/N] ' "$tag"
-answer=""
-read -r answer || true
-[ "$answer" = y ] || fail "Nothing is published: the answer wasn't y."
+if [ "$yes" = 1 ]; then
+  say "Publish $tag? y (--yes: the answer to sign-release.sh's Sign $tag?)"
+else
+  printf 'Publish %s? [y/N] ' "$tag"
+  answer=""
+  read -r answer || true
+  [ "$answer" = y ] || fail "Nothing is published: the answer wasn't y."
+fi
 
 for name in $changed; do "${name}_publish"; done
