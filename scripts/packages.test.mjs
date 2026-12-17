@@ -1719,7 +1719,7 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     expect(install).toContain("Smart App Control");
     expect(read("docs/PLATFORMS.md")).toContain("**The Scoop package.**");
     const releasing = read("docs/RELEASING.md");
-    expect(releasing).toContain("That's twenty checks:");
+    expect(releasing).toContain("That's twenty-five checks:");
     expect(releasing).toContain("`Scoop package changed?` with `Windows (Scoop)`");
     expect(releasing).toContain("Tests put a local repository in `HERSIR_SCOOP_REPO`, never the bucket.");
     const readme = read("packaging/scoop/README.md");
@@ -1880,7 +1880,7 @@ describe("The Homebrew formula in CI, scripts/packages.sh and the docs (GA-275)"
     expect(packaging).toContain("| [`homebrew`](homebrew) | the formula `hersir` in the Homebrew tap `yotech-ai/tap`, for Macs with Apple silicon | `brew install yotech-ai/tap/hersir` |");
     const releasing = read("docs/RELEASING.md");
     expect(releasing).toContain("`Homebrew formula changed?`, then `macOS (Homebrew formula)`");
-    expect(releasing).toContain("That's twenty checks:");
+    expect(releasing).toContain("That's twenty-five checks:");
     expect(releasing).toContain("`HERSIR_TAP_REPO`");
   });
 });

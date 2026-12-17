@@ -68,19 +68,24 @@ fn without_folders_claude_code_runs_as_before() {
     assert!(!only_change.args.iter().any(|a| a.starts_with("--disallowedTools")), "no read folder, no deny rule");
 }
 
+/// HT-108: a Codex run's writable roots (`kinds::codex::run_sandbox`) go to its app server as the turn's sandbox policy, not as `-c`.
+fn roots(run: &TaskRun) -> Vec<String> {
+    gizai_agents::kinds::codex::run_sandbox(run).writable_roots
+}
+
 #[test]
 fn codex_makes_only_the_read_and_change_folders_writable_roots() {
-    let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { writable_dirs: vec!["/repo/.git".into()], ..run() });
-    let roots: Vec<&String> = e.args.iter().filter(|a| a.starts_with("sandbox_workspace_write.writable_roots=")).collect();
-    assert_eq!(roots, [r#"sandbox_workspace_write.writable_roots=["/repo/.git","/srv/out"]"#]);
-    assert!(!e.args.iter().any(|a| a.contains("/srv/shared")), "a read folder: Codex reads every folder anyway");
+    let r = TaskRun { writable_dirs: vec!["/repo/.git".into()], ..run() };
+    assert_eq!(roots(&r), ["/repo/.git", "/srv/out"]);
+    assert_eq!(cli::task_exec(&spec(Kind::Codex), &r).args, ["app-server"], "HT-108: through Codex's app server, not -c");
+    assert!(!roots(&r).iter().any(|a| a.contains("/srv/shared")), "a read folder: Codex reads every folder anyway");
     // without a git folder the read and change folder is still a writable root
-    let e = cli::task_exec(&spec(Kind::Codex), &run());
-    assert!(e.args.contains(&r#"sandbox_workspace_write.writable_roots=["/srv/out"]"#.to_string()), "{:?}", e.args);
+    assert_eq!(roots(&run()), ["/srv/out"]);
     // HT-21: a read-only sandbox saved before HT-21 is no longer read: the run still gets workspace-write and its roots
-    let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { permission_mode: "read-only".into(), ..run() });
-    assert!(e.args.contains(&r#"sandbox_workspace_write.writable_roots=["/srv/out"]"#.to_string()), "{:?}", e.args);
-    assert!(e.args.contains(&r#"sandbox_mode="workspace-write""#.to_string()), "{:?}", e.args);
+    let r = TaskRun { permission_mode: "read-only".into(), ..run() };
+    assert_eq!(roots(&r), ["/srv/out"]);
+    let policy = gizai_agents::wires::codex::sandbox_policy(&gizai_agents::kinds::codex::run_sandbox(&r));
+    assert_eq!(policy, serde_json::json!({"type": "workspaceWrite", "writableRoots": ["/srv/out"], "networkAccess": true}));
 }
 
 #[test]
@@ -108,8 +113,8 @@ fn gizais_notes_in_a_log_become_note_events_first() {
     // Claude Code's log: no header, the notes, then its own output
     let claude = format!("{note}\n{}\n", r#"{"type":"system","subtype":"init","session_id":"S","model":"opus"}"#);
     assert_eq!(cli::parse_log(&claude), [want.clone(), RunEvent::Init { session_id: "S".into(), model: "opus".into() }]);
-    // another CLI's log: the header, the notes, then its output
-    let codex = format!("{}\n{note}\n{}\n", cli::log_header(Kind::Codex), r#"{"type":"thread.started","thread_id":"T"}"#);
+    // another CLI's log: the header, the notes, then its output (HT-108: Codex's app server's answer with the thread)
+    let codex = format!("{}\n{note}\n{}\n", cli::log_header(Kind::Codex), r#"{"id":2,"result":{"thread":{"id":"T"}}}"#);
     let evs = cli::parse_log(&codex);
     assert_eq!(evs[..2], [want.clone(), RunEvent::Init { session_id: "T".into(), model: String::new() }]);
     let other = format!("{}\n{note}\nhello\n", cli::log_header(Kind::Other));
@@ -147,18 +152,16 @@ fn claude_code_gets_the_runs_temp_folder_as_its_last_add_dir_without_a_deny_rule
 
 #[test]
 fn codex_gets_the_runs_temp_folder_as_its_last_writable_root_in_its_workspace_sandbox() {
-    let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { writable_dirs: vec!["/repo/.git".into()], ..with_temp() });
-    let roots: Vec<&String> = e.args.iter().filter(|a| a.starts_with("sandbox_workspace_write.writable_roots=")).collect();
-    assert_eq!(roots, [&format!(r#"sandbox_workspace_write.writable_roots=["/repo/.git","/srv/out","{TEMP}"]"#)]);
+    assert_eq!(roots(&TaskRun { writable_dirs: vec!["/repo/.git".into()], ..with_temp() }), ["/repo/.git", "/srv/out", TEMP]);
     // no other root: the temp folder alone
-    let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { folders: vec![], ..with_temp() });
-    assert!(e.args.contains(&format!(r#"sandbox_workspace_write.writable_roots=["{TEMP}"]"#)), "{:?}", e.args);
+    assert_eq!(roots(&TaskRun { folders: vec![], ..with_temp() }), [TEMP]);
     // HT-21: a read-only or danger-full-access saved before HT-21 is no longer read: the run is in workspace-write with the
     // temp folder as its root, never without a sandbox
     for mode in ["read-only", "danger-full-access"] {
-        let e = cli::task_exec(&spec(Kind::Codex), &TaskRun { permission_mode: mode.into(), folders: vec![], ..with_temp() });
-        assert!(e.args.contains(&format!(r#"sandbox_workspace_write.writable_roots=["{TEMP}"]"#)), "{mode}: {:?}", e.args);
-        assert!(!e.args.iter().any(|a| a.contains("dangerously")), "{mode}: {:?}", e.args);
+        let r = TaskRun { permission_mode: mode.into(), folders: vec![], ..with_temp() };
+        assert_eq!(roots(&r), [TEMP], "{mode}");
+        let e = cli::task_exec(&spec(Kind::Codex), &r);
+        assert_eq!(e.args, ["app-server"], "{mode}: {:?}", e.args);
     }
 }
 

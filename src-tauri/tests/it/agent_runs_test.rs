@@ -110,9 +110,12 @@ async fn claude_code_codex_and_other_clis_get_the_runs_short_temp_folder_as_tmpd
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
+    // HT-108: Codex is the fake of its app server
+    let fake = crate::fake_codex::folder(tmp.path());
+    let codex_dir = crate::fake_codex::dir_line(&fake);
     let clis = [
         ("Claude Code (temp)", "claude_code", FAKE_CLAUDE, vec!["FAKE_TEMP=1"]),
-        ("Codex", "codex", FAKE_CLI, vec!["FAKE_KIND=codex", "FAKE_TEMP=1"]),
+        ("Codex", "codex", crate::fake_codex::FAKE_CODEX, vec![codex_dir.as_str(), "FAKE_TEMP=1"]),
         ("Plain", "other", FAKE_CLI, vec!["FAKE_KIND=other", "FAKE_TEMP=1"]),
     ];
     for (name, kind, command, env) in clis {
@@ -137,7 +140,8 @@ async fn claude_code_codex_and_other_clis_get_the_runs_short_temp_folder_as_tmpd
         let argv = err.lines().find(|l| l.starts_with("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {err}"));
         let given = match kind {
             "claude_code" => argv.contains(&format!("--add-dir {d}")),
-            "codex" => argv.contains(&format!(",\"{d}\"]")),
+            // HT-108: the last writable root of the turn's sandbox policy on Codex's app server
+            "codex" => argv == "argv: app-server" && crate::fake_codex::roots(&crate::fake_codex::last(&fake)).last() == Some(&d.to_string()),
             _ => !argv.contains(&d.to_string()),
         };
         assert!(given, "{name}: {argv}");
@@ -528,7 +532,11 @@ async fn codex_and_other_prompts_end_with_how_this_run_works_with_only_what_hold
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     for (name, kind) in [("Codex", "codex"), ("Plain", "other")] {
-        let cli = add_cli(&st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);
+        // HT-108: Codex is the fake of its app server
+        let cli = match kind {
+            "codex" => add_cli(&st, name, kind, crate::fake_codex::FAKE_CODEX, &[&crate::fake_codex::dir_line(&crate::fake_codex::folder(tmp.path())), "FAKE_TEMP=1"]),
+            _ => add_cli(&st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]),
+        };
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         let agent = put_agent_on(&st, &cli, AgentInput::default());
         own_list(&st, &agent);
@@ -539,9 +547,15 @@ async fn codex_and_other_prompts_end_with_how_this_run_works_with_only_what_hold
         let sec = section(&p);
         let temp = temp_of(&st, &run).display().to_string();
         assert_eq!(p.matches("## How this run works").count(), 1, "{name}: {p}");
-        for want in ["Nobody can approve anything during this run", &format!("`{temp}`"), "never in `/tmp`", "don't try other spellings"] {
+        // HT-108: Codex asks in the chat on its app server, as Claude Code does; a CLI that reads plain text can't ask
+        let (asks, never) = match kind {
+            "codex" => (gizai_agents::prompt::CLAUDE_ASKS, "Nobody can approve anything"),
+            _ => ("Nobody can approve anything during this run", gizai_agents::prompt::CLAUDE_ASKS),
+        };
+        for want in [asks, &format!("`{temp}`"), "never in `/tmp`", "don't try other spellings"] {
             assert!(sec.contains(want), "{name}: {want} missing in {sec}");
         }
+        assert!(!sec.contains(never), "{name}: {never} in {sec}");
         // Claude Code's shell rules and its Write tool are Claude Code's only
         for not in ["`$(…)`", "backticks", "`<<EOF`", "Write tool", "write this path, not `$TMPDIR`"] {
             assert!(!sec.contains(not), "{name}: {not} in {sec}");

@@ -820,7 +820,7 @@ export type LimitReading = { key: string; usedPercent?: number | null; status?: 
  *  five_hour, is kept but not shown, HT-98), or a Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
 export type SubscriptionLimit = { key: string; name: string; windowMinutes?: number | null; reading?: LimitReading | null };
 /** One coding CLI's block (Settings → Coding CLIs): `readable` for Claude Code and Codex; `accountDir` holds the account (Claude
- *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs). */
+ *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME). */
 export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[] };
 
 // ---- chat with the Team Lead ----

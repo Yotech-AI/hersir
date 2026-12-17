@@ -141,9 +141,10 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// The command a Bash question asks to run; None for another tool.
+    /// The command a Bash question asks to run (HT-108: or Codex's `Shell`, `wires::codex::SHELL`); None for another tool.
     pub fn command(&self) -> Option<String> {
-        (self.tool == "Bash").then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
+        (self.tool == "Bash" || self.tool == gizai_agents::wires::codex::SHELL)
+            .then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
             .flatten().filter(|c| !c.is_empty())
     }
 
@@ -1731,10 +1732,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         // HT-19: the questions that still waited for your answer when the run hit its time limit
         let mut unanswered: Vec<Ask> = vec![];
         while let Some(ev) = handle.events.recv().await {
-            // What Claude Code heard of the account's limits: kept for this run's CLI (the Usage page's Subscription tab),
-            // not shown in the Run panel.
+            // What Claude Code heard of the account's limits, or HT-108 Codex's app server: kept for this run's CLI (the Usage
+            // page's Subscription tab), not shown in the Run panel.
             if let RunEvent::Limits { info } = &ev {
-                crate::limits::from_claude(&st2, &rid, info);
+                crate::limits::from_chat(&st2, &rid, info);
                 continue;
             }
             // Linux ended a process in the run at a memory limit: the card's activity says so at once, once for each
@@ -1830,8 +1831,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         if run_temp_used && let Err(e) = worktree::empty_run_temp(&st2.temp_base, &dir) {
             eprintln!("hersir: couldn't empty the temp folder of run {rid}: {e}");
         }
-        // The account's limits as the run left them: Codex's from its session log, or the limit a Claude Code run that
-        // failed says it hit (its result, else its stderr). Never from a successful run's text: an agent may quote one.
+        // The limit a Claude Code run that failed says it hit (its result, else its stderr). Never from a successful run's
+        // text: an agent may quote one. HT-108: Codex's came with the run's own events.
         let failed_text = match &result {
             _ if kind != Kind::ClaudeCode => None,
             Some(RunEvent::Result { is_error: true, text, .. }) => Some(text.clone()),
