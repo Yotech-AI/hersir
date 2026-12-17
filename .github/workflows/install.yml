@@ -19,9 +19,9 @@
 #      goes over an install with the app as it was named before it was called Hersir (GA-233), Gizai.app and Gizai.lnk,
 #      which it must remove. A new install has the hersir names alone (GA-248). Then the checks, and the one line's
 #      uninstall.
-# - update from 0.16.0: Hersir 0.16.0, installed with its own installer, then updated with this commit's source the
-#   way 0.16.0's own update does it, which can't change any more (GA-248). It must pass 0.16.0's check and restart into
-#   the new Hersir, in 0.16.0's folders.
+# - update from 0.16.0, on Ubuntu 24.04, macOS and Windows (one per system, HT-122): Hersir 0.16.0, installed with its
+#   own installer, then updated with this commit's source the way 0.16.0's own update does it, which can't change any
+#   more (GA-248). It must pass 0.16.0's check and restart into the new Hersir, in 0.16.0's folders.
 # On Linux the system packages come from the lines install.sh --check --skip-build (to run a ready-made build) and
 # install.sh --check (to build) print for that system, so each distribution's lines are tried too.
 # A release build takes a while, so it runs only on pull requests that change an installer, and by hand. A pull request
@@ -898,32 +898,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # As for install above.
+        # One per system (HT-122): what 0.16.0's update does is the same on each Linux distribution, and the install
+        # job above tries the four distributions' package lines.
         include:
           - system: ubuntu-24.04
             runner: ubuntu-24.04
-            refresh: sudo apt-get update
-          - system: fedora
-            runner: ubuntu-24.04
-            container: fedora:latest
-            refresh: dnf -y makecache
-            start: dnf -y install --allowerasing git curl bash
-          - system: archlinux
-            runner: ubuntu-24.04
-            container: archlinux:latest
-            refresh: pacman -Syu --noconfirm
-            start: pacman -S --needed --noconfirm git curl bash
-          - system: opensuse/tumbleweed
-            runner: ubuntu-24.04
-            container: opensuse/tumbleweed:latest
-            refresh: zypper -n refresh && zypper -n dup
-            start: zypper -n install git curl bash gawk
           - system: macos-15
             runner: macos-15
           - system: windows-latest
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    container: ${{ needs.version.outputs.only != 'true' && matrix.container || '' }}
     # Two builds: 0.16.0's, then this commit's over it.
     timeout-minutes: 120
     env:
@@ -934,19 +918,9 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      - name: The container's PATH
-        if: needs.version.outputs.only != 'true' && matrix.container
-        shell: sh
-        run: echo "$PATH" >> "$GITHUB_PATH"
-
-      - name: Package lists, and git, curl and bash
+      - name: Package lists
         if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
-        shell: sh
-        run: |
-          set -eux
-          ${{ matrix.refresh }}
-          ${{ matrix.start }}
-          if [ -n "${{ matrix.container }}" ]; then git config --global --add safe.directory "$GITHUB_WORKSPACE"; fi
+        run: sudo apt-get update
 
       - uses: actions/checkout@v4
         if: needs.version.outputs.only != 'true'

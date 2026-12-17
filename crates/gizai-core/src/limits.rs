@@ -14,7 +14,8 @@
 //! - HT-102: a chat turn on Codex runs on its app server, which reports them itself: `account/rateLimits/updated` as they
 //!   change, and its answer to `account/rateLimits/read`, which Hersir asks once per turn. Both give a snapshot with the same
 //!   two windows (`usedPercent`, `windowDurationMins`, `resetsAt`), which the wire hands on under `CODEX_SNAPSHOT`
-//!   (`codex_snapshot`). From Codex 0.175.0's app server schema.
+//!   (`codex_snapshot`). From Codex 0.175.0's app server schema. HT-108: a card's run on Codex runs there too, so it reports
+//!   them the same way, and Hersir no longer reads a run's session log after it (`codex_limits` reads one still).
 //! - A run that hit a limit says so in its result ("You've hit your session limit · resets 3pm"): a reading too.
 //!
 //! Readings are kept in the `subscription_limits` setting (no schema change), newest per CLI and limit; an older one never

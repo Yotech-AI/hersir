@@ -33,6 +33,15 @@
 //! The shapes are Codex 0.175.0's, from its own schema (`codex app-server generate-json-schema`; the files the wire reads are in
 //! tests/fixtures/codex-app-server-0.175.0/). Version 1's own approval requests (`execCommandApproval`, `applyPatchApproval`)
 //! are answered in their own words, should an app server still send them.
+//!
+//! HT-108: a card's run on Codex is a turn on this wire too (`CodexWire::for_run`, read as the Run panel's events by `RunWire`),
+//! with no MCP server and no instructions of Hersir's (the prompt has them). Its `RunSandbox` adds what `codex exec` got with
+//! `-c` before, which Codex 0.175.0 deprecated: `turn/start` gets the `workspaceWrite` sandbox policy with the run's writable
+//! roots and the network (`sandboxPolicy`), and `thread/start` or `thread/resume` the agent's web search (`web_search`) and the
+//! git settings of the agent's own push in Codex's shell environment (`shell_environment_policy.set.<name>`), as dotted keys of
+//! the thread's `config`, so the rest of your own Codex settings stays as it is. Checked on Codex 0.175.0 in a scratch home,
+//! without a login and without a turn: a `thread/start` with such dotted keys answers with them in its sandbox. What its
+//! sandbox or rules don't allow asks in the chat, as a chat turn's question does (`approvalPolicy: "on-request"`, HT-19).
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
@@ -139,10 +148,27 @@ impl Tokens {
     }
 }
 
+/// HT-108: what a card's run adds to its thread and turn (`CodexWire::for_run`), in place of `codex exec`'s `-c`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunSandbox {
+    /// Folders outside the worktree the run may write: what a commit writes in the repository's git folder (never its
+    /// `config` or `hooks`, GA-263), the agent's read and change folders and the run's temp folder. Absolute paths.
+    pub writable_roots: Vec<String>,
+    /// The sandbox lets the network out (for fetches and pushes).
+    pub network: bool,
+    /// Web search as the agent's Web switch was saved: `live`, else `disabled`.
+    pub web_search: bool,
+    /// Variables Codex sets in the environment of the commands it runs (`shell_environment_policy.set`): the git settings of
+    /// the agent's own push, which a policy that leaves out names with KEY in them would otherwise drop.
+    pub env: Vec<(String, String)>,
+}
+
 /// The app server conversation of one turn (`Wire`). See the module's own text.
 #[derive(Debug, Clone)]
 pub struct CodexWire {
     turn: Turn,
+    /// HT-108: a card's run: its sandbox, web search and shell environment (`for_run`). None: a chat turn.
+    run: Option<RunSandbox>,
     /// A finished run's log, read again: nothing is written, and the turn isn't known.
     reader: bool,
     stage: Stage,
@@ -184,7 +210,7 @@ impl CodexWire {
     /// The wire of `turn`.
     pub fn new(turn: Turn) -> CodexWire {
         CodexWire {
-            turn, reader: false, stage: Stage::Initializing, thread: None, turn_id: None, model: String::new(), init_due: false,
+            turn, run: None, reader: false, stage: Stage::Initializing, thread: None, turn_id: None, model: String::new(), init_due: false,
             mcp_ok: None, effort_sent: false, questions: BTreeMap::new(), block: None, since_tool: vec![], thinking: false,
             calls: BTreeMap::new(), total: None, own: Tokens::default(), context: None, window: None, error: None,
             answered: HashSet::new(), version: None, steers: BTreeMap::new(), held: vec![], next_steer: ID_STEER,
@@ -195,6 +221,16 @@ impl CodexWire {
     /// requests (`ID_*`).
     pub fn reader() -> CodexWire {
         CodexWire { reader: true, ..CodexWire::new(Turn::default()) }
+    }
+
+    /// HT-108: the wire of a card's run: `turn` (no MCP server, no instructions) in the run's `sandbox`.
+    pub fn for_run(turn: Turn, sandbox: RunSandbox) -> CodexWire {
+        CodexWire { run: Some(sandbox), ..CodexWire::new(turn) }
+    }
+
+    /// Whether it reads a finished run's log again (`reader`).
+    pub fn is_reader(&self) -> bool {
+        self.reader
     }
 
     /// The app server's version, once it answered `initialize` (`user_agent_version`).
@@ -216,7 +252,8 @@ impl CodexWire {
     }
 
     /// The thread's settings of Hersir's: what may run without a question, the sandbox, and Hersir's MCP server for this thread
-    /// only, its tools without a question (A5).
+    /// only, its tools without a question (A5). HT-108: a card's run's web search and shell environment, as dotted keys of the
+    /// thread's `config` (`run_config`).
     fn settings(&self) -> serde_json::Map<String, Value> {
         let mut servers = serde_json::Map::new();
         for m in &self.turn.mcp {
@@ -231,8 +268,15 @@ impl CodexWire {
         p.insert("cwd".into(), json!(self.turn.cwd.display().to_string()));
         p.insert("approvalPolicy".into(), json!("on-request"));
         p.insert("sandbox".into(), json!("workspace-write"));
+        let mut config = serde_json::Map::new();
         if !servers.is_empty() {
-            p.insert("config".into(), json!({"mcp_servers": servers}));
+            config.insert("mcp_servers".into(), Value::Object(servers));
+        }
+        if let Some(run) = &self.run {
+            config.extend(run_config(run));
+        }
+        if !config.is_empty() {
+            p.insert("config".into(), Value::Object(config));
         }
         if let Some(m) = self.turn.model.as_ref().filter(|m| !m.trim().is_empty()) {
             p.insert("model".into(), json!(m.trim()));
@@ -280,7 +324,8 @@ impl CodexWire {
         out.write.push(Self::request(ID_LIMITS, "account/rateLimits/read", Value::Null));
     }
 
-    /// `turn/start` (`ID_TURN`, with the effort) or again without it (`ID_TURN_AGAIN`).
+    /// `turn/start` (`ID_TURN`, with the effort) or again without it (`ID_TURN_AGAIN`). HT-108: a card's run's with its sandbox
+    /// policy (`sandbox_policy`), which holds for a new thread and a continued one alike.
     fn start_turn(&mut self, out: &mut Out, id: i64) {
         let mut p = json!({
             "threadId": self.thread.clone().unwrap_or_default(),
@@ -290,6 +335,9 @@ impl CodexWire {
         self.effort_sent = id == ID_TURN && effort.is_some();
         if let (true, Some(e)) = (id == ID_TURN, effort) {
             p["effort"] = json!(e);
+        }
+        if let Some(run) = &self.run {
+            p["sandboxPolicy"] = sandbox_policy(run);
         }
         out.write.push(Self::request(id, "turn/start", p));
     }
@@ -723,6 +771,24 @@ impl CodexWire {
     }
 }
 
+/// HT-108: a card's run's keys in the thread's `config`, each a dotted path into Codex's settings, as `-c` took them, so only that
+/// one value changes: `web_search` (`live` or `disabled`), and `shell_environment_policy.set.<name>` for each variable of
+/// `RunSandbox::env`.
+pub fn run_config(run: &RunSandbox) -> serde_json::Map<String, Value> {
+    let mut c = serde_json::Map::new();
+    c.insert("web_search".into(), json!(if run.web_search { "live" } else { "disabled" }));
+    for (name, value) in &run.env {
+        c.insert(format!("shell_environment_policy.set.{name}"), json!(value));
+    }
+    c
+}
+
+/// HT-108: a card's run's sandbox policy in `turn/start` (`sandboxPolicy`): `workspaceWrite`, which writes the worktree, plus
+/// `RunSandbox::writable_roots`, and the network as `RunSandbox::network` says.
+pub fn sandbox_policy(run: &RunSandbox) -> Value {
+    json!({"type": "workspaceWrite", "writableRoots": run.writable_roots, "networkAccess": run.network})
+}
+
 /// A JSON-RPC id as the key of a question (`ChatEvent::PermissionAsk::request_id`): a string as it is, a number in digits.
 fn id_key(id: &Value) -> String {
     match id {
@@ -858,5 +924,37 @@ impl Wire for CodexWire {
         let mut out = Out::default();
         self.end_block(&mut out);
         out.events
+    }
+}
+
+/// HT-108: a card's run on Codex's app server (`cli::Parser::for_run`), or a finished one's log read again (`CodexWire::reader`):
+/// the wire's events as the Run panel's (`stream::run_events`), and its lines as they are.
+#[derive(Debug, Clone)]
+pub struct RunWire(pub CodexWire);
+
+impl Wire<crate::stream::RunEvent> for RunWire {
+    fn open(&mut self) -> Vec<String> {
+        self.0.open()
+    }
+
+    fn line(&mut self, line: &str) -> Out<crate::stream::RunEvent> {
+        let Out { events, write, close } = self.0.line(line);
+        Out { events: events.iter().flat_map(crate::stream::run_events).collect(), write, close }
+    }
+
+    fn answer(&mut self, request_id: &str, answer: Answer) -> Option<String> {
+        self.0.answer(request_id, answer)
+    }
+
+    fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
+        self.0.say(uuid, text)
+    }
+
+    fn stop(&mut self) -> Vec<String> {
+        self.0.stop()
+    }
+
+    fn finish(&mut self) -> Vec<crate::stream::RunEvent> {
+        self.0.finish().iter().flat_map(crate::stream::run_events).collect()
     }
 }

@@ -991,7 +991,10 @@ describe("the runners: macos-15, as GitHub retired the image before it", () => {
   it("CI's job is named after its runner, so its checks are ubuntu-24.04, macos-15 and windows-latest", () => {
     const text = read(".github/workflows/ci.yml");
     expect(text).toContain("    name: ${{ matrix.os }}\n");
-    expect(text).toContain("        os: [ubuntu-24.04, macos-15, windows-latest]\n    runs-on: ${{ matrix.os }}\n");
+    expect(text).toContain("        os: [ubuntu-24.04, macos-15, windows-latest]\n");
+    // HT-122: on its own system, except when it only reads its job's result on main (Tested on main); the check keeps
+    // the system's name either way
+    expect(text).toContain("    runs-on: ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}\n");
   });
 
   it("Install's macOS system runs on macos-15 itself, so its check is install on macos-15", () => {
@@ -1005,9 +1008,11 @@ describe("the runners: macos-15, as GitHub retired the image before it", () => {
       expect(versions(text).every((v) => v === "15"), workflow).toBe(true);
       expect(text, workflow).not.toContain("macos-latest");
     }
-    // ci.yml's matrix and its Homebrew job (GA-275), one-line.yml's, and install.yml's three jobs (the ready-made build,
-    // GA-252; install; and the update from 0.16.0, GA-248), the last two each with its system and runner
-    expect(workflows.flatMap((w) => versions(read(w)))).toHaveLength(8);
+    // ci.yml's matrix, its exclude for a pull request into main and its Homebrew job (GA-275), three comments on
+    // macOS after the merge and the systems What to test waits for (HT-122); one-line.yml's; and install.yml's three
+    // jobs (the ready-made build, GA-252; install; and the update from 0.16.0, GA-248), the last two each with its system
+    // and runner, and the comment on the update's three systems (HT-122)
+    expect(workflows.flatMap((w) => versions(read(w)))).toHaveLength(13);
     expect(read(".github/workflows/ci.yml")).toContain("    name: macOS (Homebrew formula)\n    needs: homebrew-changes\n    if: needs.homebrew-changes.outputs.changed == 'true'\n    runs-on: macos-15\n");
   });
 
@@ -1019,7 +1024,8 @@ describe("the runners: macos-15, as GitHub retired the image before it", () => {
   });
 
   it("the docs name macOS 15 and no other macOS version", () => {
-    expect(docs.map((doc) => versions(read(doc)))).toEqual([Array(5).fill("15"), Array(3).fill("15"), ["15"]]);
+    // RELEASING.md: HT-122 adds macos-15 after the merge, and the three updates from 0.16.0
+    expect(docs.map((doc) => versions(read(doc)))).toEqual([Array(8).fill("15"), Array(3).fill("15"), ["15"]]);
     expect(read("docs/RELEASING.md")).toContain("on Ubuntu 24.04, macOS 15 and Windows, then uninstall it");
     const platforms = read("docs/PLATFORMS.md");
     expect(platforms).toContain("| macOS 15 (Apple Silicon) | Windows (latest) |");

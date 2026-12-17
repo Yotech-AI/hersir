@@ -97,7 +97,11 @@ async fn codex_and_other_runs_get_no_such_switch() {
         team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap()
     };
     for kind in ["codex", "other"] {
-        let cli = add_cli(&st, kind, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server
+        let cli = match kind {
+            "codex" => add_cli(&st, kind, kind, crate::fake_codex::FAKE_CODEX, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(tmp.path()))]),
+            _ => add_cli(&st, kind, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]),
+        };
         put_on(&st, &agent.actor_id, &cli);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();

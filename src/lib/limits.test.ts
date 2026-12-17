@@ -92,22 +92,23 @@ describe("times", () => {
 });
 
 describe("what a block says", () => {
-  it("says why a limit has no number: Codex reads its log after a run, Claude Code reports it in runs and chat turns, Fable only for some accounts", () => {
+  it("says why a limit has no number: Codex and Claude Code report it in runs and chat turns, Fable only for some accounts", () => {
     const codex = cli({ cliId: "c-3", name: "Codex work", kind: "codex", accountDir: "~/.codex-work" });
-    expect(unreadLabel(codex, limit(null, "primary"))).toEqual({ text: "Not read yet", title: "Hersir reads it from Codex's session log when a run on Codex work ends." });
+    // HT-108: a Codex run reports its windows on the app server: no session log is read
+    expect(unreadLabel(codex, limit(null, "primary"))).toEqual({ text: "Not reported yet", title: "Codex reports it in the runs and chat turns on Codex work." });
     expect(unreadLabel(cli({ name: "Claude Code 2" }), limit(null))).toEqual({
       text: "Not reported yet", title: "Claude Code reports it in the runs and chat turns on Claude Code 2, on a Claude subscription (not with an API key).",
     });
     expect(unreadLabel(cli({}), limit(null, "seven_day_overage_included")).title).toContain("only for an account that has one");
   });
 
-  it("says where the numbers come from, with the Codex account's session folder", () => {
+  it("says where the numbers come from: Codex's app server, with or without an account folder (HT-108)", () => {
     expect(sourceNote(cli({ name: "Claude Code 2" }))).toBe(
       "Claude Code reports these limits in the runs and chat turns on Claude Code 2 when they change, on a Claude subscription only. Hersir keeps the newest numbers.");
     expect(sourceNote(cli({ name: "Codex", kind: "codex", accountDir: "~/.codex" }))).toBe(
-      "Codex writes these limits in its session log (~/.codex/sessions). Hersir reads the log of each run on Codex when the run ends.");
+      "Codex reports these limits in the runs and chat turns on Codex, on its app server. Hersir keeps the newest numbers.");
     expect(sourceNote(cli({ name: "Codex", kind: "codex", accountDir: null }))).toBe(
-      "Codex writes these limits in its session log. Hersir reads the log of each run on Codex when the run ends.");
+      "Codex reports these limits in the runs and chat turns on Codex, on its app server. Hersir keeps the newest numbers.");
   });
 
   // HT-106: in 7.5's words, as Settings → Coding CLIs says it

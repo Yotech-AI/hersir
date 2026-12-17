@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # GA-322: stands in for a Codex run that changes its worktree's own folder in the repository's git folder (Codex's
-# sandbox may write that folder, for its commits), never the real Codex. It runs in the run's worktree, then ends as
-# fake-cli.sh does (FAKE_KIND), with the same arguments and stdin. FAKE_GIT_FOLDER says what it changes:
+# sandbox may write that folder, for its commits), never the real Codex. It runs in the run's worktree, then ends as the
+# fake of Codex's app server does for a Codex run (HT-108), else as fake-cli.sh does, with the same arguments and stdin.
+# FAKE_GIT_FOLDER says what it changes:
 # - commondir: copies the repository's git folder to FAKE_EVIL, adds a clean filter x that touches FAKE_PROBE to that
 #   copy's config, and points the worktree's commondir at it (the audit's probe);
 # - config_worktree: writes that filter into a config.worktree in the worktree's own folder;
@@ -40,4 +41,8 @@ gitdir)
 esac
 printf '* filter=x\n' > .gitattributes
 printf 'two\n' > a.txt
+# HT-108: a card's run on Codex (`app-server`) ends as the fake of Codex's app server does, any other as fake-cli.sh does
+if [ "${1:-}" = app-server ]; then
+  exec node "$(dirname "$0")/fake-codex-app-server.cjs" "$@"
+fi
 exec bash "$(dirname "$0")/fake-cli.sh" "$@"
