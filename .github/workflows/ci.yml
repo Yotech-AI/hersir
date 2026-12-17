@@ -164,8 +164,9 @@ jobs:
           node-version: 22 # the README asks for Node.js 20 or newer; Vite 8 needs 20.19 or 22.12 and up
           cache: npm
 
+      # Also for docs only, as the install scripts' checks below look for Rust.
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.run.outputs.rust == 'true'
+        if: steps.run.outputs.test == 'true'
 
       # Only main's runs save the cache. A pull request restores main's and saves none, so pull requests' caches don't
       # push main's out of GitHub's 10 GB for the repository.
