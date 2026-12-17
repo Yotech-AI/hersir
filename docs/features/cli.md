@@ -18,7 +18,7 @@ With only Codex installed, Hersir adds it under Settings → Coding CLIs and run
 **Settings → Defaults** says what the Chief and the agents start on: an account, a model and an effort, a line per row. They use your coding CLI's own settings, MCP servers and logins; Hersir only picks these three.
 
 - **The Chief:** answers you and hands out the work. Its line is on any account that can run the chat.
-- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).
+- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The **Coordinators** row of the panel under the chat's text box, **Chief · …**, sets it as well ([The chat](chief.md#the-chat)).
 - **Agents:** the agents that work the cards on the board.
 - **Per project:** a project can have its own line. Default follows the agents' line.
 
@@ -75,7 +75,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 
 ## The Chief's CLI
 
-The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP. The pill under the chat's text box, on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat). An account that can't is greyed out there with its reason, like "not signed in".
+The Chief's chat runs on any account that can run the chat: Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity, or another CLI that speaks ACP. The Chief's row in the panel under the chat's text box, **Chief · …** on the right, picks the Chief's account, model and effort, and saves them as the Chief's line here: see [The chat](chief.md#the-chat). An account that can't is greyed out there with its reason, like "not signed in".
 
 ## What each CLI gets
 
@@ -132,10 +132,10 @@ The Chief and the Coordinators can answer on Codex, and agents can run cards on 
 - **It asks in the chat.** What Codex's sandbox or rules don't allow comes to the chat as a question with Allow, Always allow and Deny. Always allow counts for the rest of that session. A board check nobody watches gets Deny at once. Hersir's own tools never ask.
 - **A card's run** asks under Waiting for you and waits for your answer: Deny lets it go on without. A stopped run continues its thread when it runs again.
 - **A message during an answer** goes into it, as with Claude Code.
-- **Model and effort:** the pill under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
+- **Model and effort:** the panel under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
 - **Limits:** a chat answer or a card's run on Codex reports your plan's two windows itself, so Usage → Subscription shows them as it goes.
 - **Signing in:** Settings → Coding CLIs says when you aren't signed in: type `codex login` in a terminal. An answer that fails for it says the same.
-- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's pill until you update it.
+- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's panel until you update it.
 - Hersir's MCP server goes in for that answer only, never in Codex's own settings.
 
 ## Read more

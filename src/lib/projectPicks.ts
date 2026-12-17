@@ -47,6 +47,21 @@ export function projectLine(p: Pick<Project, "runsOn"> | undefined, agents: Runs
   return p?.runsOn ?? agents ?? { cli: CLAUDE_CODE, model: null, effort: null };
 }
 
+/** A project named with @, as its pill (ProjectPills) or its row in the Chief chat's panel (HT-123) shows it: its line
+ *  before a pick (`base`), the pick, and whether that differs from the base (`changed`). */
+export type NamedProject = { key: string; project: Project; base: RunsOn; pick: RunsOn | undefined; changed: boolean };
+
+/** The projects `keys` names that are there and not archived, in the order named, each with its line. */
+export function namedRows(keys: readonly string[], projects: readonly Project[], picks: Picks, agents: RunsOn | undefined): NamedProject[] {
+  return keys.flatMap((key) => {
+    const project = projects.find((x) => x.key.toUpperCase() === key && x.status !== "archived");
+    if (!project) return [];
+    const base = projectLine(project, agents);
+    const pick = picks[key];
+    return [{ key, project, base, pick, changed: !!pick && !sameLine(pick, base) }];
+  });
+}
+
 /** Whether two lines are the same: the same CLI (empty is Claude Code), model and effort. */
 export function sameLine(a: RunsOn | null | undefined, b: RunsOn | null | undefined): boolean {
   if (!a || !b) return a === b;

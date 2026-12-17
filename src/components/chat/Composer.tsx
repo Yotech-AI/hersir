@@ -6,7 +6,8 @@
 // What only a chat thread has (Stop, the queue's place) is behind props too, so a box with no thread on screen (HT-78:
 // the board's, under the board and the list) can use it: without `onStop` there is no Stop. The board's box loads this
 // module with import(): it holds the Markdown editor, which stays out of the start. HT-23: with `picks`, a pill per
-// project named with @ (ProjectPills), first of the pills: a pick there goes with the message only.
+// project named with @ (ProjectPills), first of the pills: a pick there goes with the message only. HT-123: with `runsOn`
+// (the Chief chat's), one trigger in the pills' place instead (RunsOnPanel), handed the projects named and their picks.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
@@ -16,6 +17,7 @@ import { clearTyped, peekTyped } from "../../lib/askChief";
 import { namedProjects, picksToSend, type Picks } from "../../lib/projectPicks";
 import type { RunsOn, RunsOnPick } from "../../types";
 import { ProjectPills } from "./ProjectPills";
+import type { RequestProjects } from "./RunsOnPanel";
 import type { Pending } from "../../lib/usePending";
 import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
 import { PendingFileList, pickFiles } from "../FileDrop";
@@ -82,13 +84,16 @@ export { useFileCheck } from "../../lib/fileCheck";
  *  copied or uploaded again. A draft kept from before a restart has its files checked again first: one that is gone is
  *  dropped, and the banner says which. A `remote:` path (another computer's workspace) is kept as it is. */
 export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker, coordinators,
-  takesAsked = false, autoFocus = true, picks: withPicks = false }: {
+  takesAsked = false, autoFocus = true, picks: withPicks = false, runsOn }: {
   box: React.Ref<ComposerText>; draftKey: string; words: ComposerWords; onCheck: (paths: string[]) => Promise<string[]>;
   onNote: (note: string) => void;
   onSend: (text?: string) => void; onStop?: () => void; working: boolean; disabled: boolean; busy: boolean; pending?: ChatButtons;
   editor: React.MutableRefObject<EditorHandle | null>; picker?: ReactNode; coordinators?: ReactNode; takesAsked?: boolean; autoFocus?: boolean;
   /** HT-23: a pill per project named with @, whose pick goes with the message (`box.picks`). */
   picks?: boolean;
+  /** HT-123: the one trigger in the pills' place (the Chief chat's), given the projects named with @ (with `picks`) and
+   *  their picks for this message; the pills (`picker`, `coordinators`, the projects') don't show then. */
+  runsOn?: (projects: RequestProjects) => ReactNode;
 }) {
   // HT-14: Ask the Chief for a card (lib/askChief.ts) opens the chat with `@<project> ` typed, the cursor after it
   const [asked] = useState(() => (takesAsked ? peekTyped() : null));
@@ -229,7 +234,8 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
   // right (Stop beside Send while it answers). HT-97: the pills (the projects', the Coordinators', the box's own, in that
   // order) are under the box, small and on the right, with the @ hint on the left. HT-78: the board's box is this one too.
-  const pills = named.length > 0 || !!coordinators || !!picker;
+  // HT-123: the Chief chat has one trigger there instead (`runsOn`).
+  const pills = !!runsOn || named.length > 0 || !!coordinators || !!picker;
   return (
     <>
       <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
@@ -261,9 +267,11 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
         <div className="composer-hint"><span><span className="kbd">@</span> links a task, project, client or agent</span></div>
         {pills && (
           <div className="composer-pills">
-            {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
-            {coordinators}
-            {picker}
+            {runsOn ? runsOn({ keys: named, picks: picked, onPick: pickFor }) : (<>
+              {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
+              {coordinators}
+              {picker}
+            </>)}
           </div>
         )}
       </div>

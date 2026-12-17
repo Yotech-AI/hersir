@@ -4,7 +4,9 @@
 // `setChiefRunsOn(r: RunsOn): Promise<void>` calls `set_chief_runs_on`, on HOST_ONLY (as `set_runs_on_defaults`). Both are
 // registered with Tauri and call runs_on::thread and runs_on::set_chief; RunsOn is the type of src/types.ts; the read
 // reloads when a chat, an agent or a setting changes. The chat's text box gives the pill the chat's line and saves a pick
-// with setChiefRunsOn; Runs on (set_chat_cli) is no longer on it.
+// with setChiefRunsOn; Runs on (set_chat_cli) is no longer on it. HT-123: the chat's pills became one trigger, RunsOnPanel,
+// whose Chief row gets the same line and saves with the same pickLine; RunsOnPill stays for the board's text box and a
+// Coordinator's own conversation.
 import { describe, expect, it, vi } from "vitest";
 import { READS } from "./lib/tables";
 import libRs from "../src-tauri/src/lib.rs?raw";
@@ -15,6 +17,7 @@ import apiTs from "./api.ts?raw";
 import typesTs from "./types.ts?raw";
 import threadTsx from "./components/chat/ChatThread.tsx?raw";
 import pillTsx from "./components/chat/RunsOnPill.tsx?raw";
+import panelTsx from "./components/chat/RunsOnPanel.tsx?raw";
 
 const invoked: [string, unknown][] = [];
 const LINE = { cli: "claude_code", model: "sonnet", effort: "medium" };
@@ -116,7 +119,11 @@ describe("RunsOn and the pill", () => {
   });
 
   it("the chat's text box gives it the chat's line (threadRunsOn) and saves a pick with setChiefRunsOn; set_chat_cli isn't used there", () => {
-    expect(threadTsx).toContain('<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />');
+    // HT-123: through the one trigger's panel, whose Chief row saves with the Chief line's onPick
+    expect(threadTsx).toContain("<RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} clis={clis ?? []} projects={projects} web={web}");
+    expect(threadTsx).not.toMatch(/<RunsOnPill\b/);
+    expect(panelTsx).toContain("export type ChiefLine = { value: RunsOn; onPick: (r: RunsOn) => Promise<void> };");
+    expect(panelTsx).toContain("<LineRow name={CHIEF} title={pillTitle(\"\")} value={chief.value} clis={clis} onPick={chief.onPick} report={report} />");
     expect(threadTsx).toContain("threadRunsOn(threadId)");
     expect(threadTsx).toMatch(/const pickLine = async \(r: RunsOn\) => \{\s*await setChiefRunsOn\(r\);/);
     expect(threadTsx).not.toMatch(/\bsetChatCli\b/);
