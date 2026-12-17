@@ -433,8 +433,30 @@ fn unpushed(st: &AppState, c: &BranchCard) -> u32 {
 /// How long `unpushed` waits for the repository's answer.
 const ASK_LIMIT: Duration = Duration::from_secs(30);
 
+/// How long the repository's answer for a branch at one commit counts (`remote_has_tip`): Hersir's own pass every two
+/// minutes doesn't ask it again each time for a worktree it keeps.
+const ANSWER_KEEPS: Duration = Duration::from_secs(60 * 60);
+
+/// The repository's last answers: (repository, branch) → (the branch's latest commit here, when, whether it had it).
+static ANSWERS: Mutex<BTreeMap<(String, String), (String, std::time::Instant, bool)>> = Mutex::new(BTreeMap::new());
+
 /// Whether the project's repository has the card's branch at (or past) its latest commit here; None when it can't tell.
+/// An answer for the same commit counts for `ANSWER_KEEPS`.
 fn remote_has_tip(st: &AppState, c: &BranchCard) -> Option<bool> {
+    let repo = Path::new(&c.repo_path);
+    let tip = worktree::rev_parse(repo, &format!("refs/heads/{}", c.branch)).ok()?;
+    let key = (c.repo_path.clone(), c.branch.clone());
+    if let Some((at_tip, when, had)) = ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
+        && *at_tip == tip && when.elapsed() < ANSWER_KEEPS {
+        return Some(*had);
+    }
+    let had = ask_remote(st, c)?;
+    ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (tip, std::time::Instant::now(), had));
+    Some(had)
+}
+
+/// `remote_has_tip`, asked now.
+fn ask_remote(st: &AppState, c: &BranchCard) -> Option<bool> {
     let repo = Path::new(&c.repo_path);
     let project = gizai_core::projects::get(&st.db, &c.project_id).ok()?;
     let link = gizai_core::repo_url::normalize(project.repo_url.as_deref()?).ok().flatten()?;
@@ -446,10 +468,18 @@ fn remote_has_tip(st: &AppState, c: &BranchCard) -> Option<bool> {
     Some(ours == theirs || worktree::is_ancestor(repo, &ours, &theirs) == Some(true))
 }
 
-/// The disk use `list` counted for the worktree `wt`, else counted now.
+/// The disk use `list` (or Settings → Data's removal, `count_first`) counted for the worktree `wt`; 0 when nothing did.
 fn freed(wt: &Path) -> u64 {
-    let known = SIZES.lock().unwrap_or_else(|e| e.into_inner()).get(wt).copied();
-    known.unwrap_or_else(|| disk_use(wt))
+    SIZES.lock().unwrap_or_else(|e| e.into_inner()).get(wt).copied().unwrap_or(0)
+}
+
+/// Settings → Data's removal counts the disk use of a worktree `list` didn't count, for its "freed".
+fn count_first(wt: &Path) {
+    if SIZES.lock().unwrap_or_else(|e| e.into_inner()).contains_key(wt) {
+        return;
+    }
+    let bytes = disk_use(wt);
+    SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(wt.to_path_buf(), bytes);
 }
 
 /// The disk use `list` last counted per worktree.
@@ -514,10 +544,10 @@ pub fn sweep(st: &AppState, now_ms: i64) -> Vec<RemovedWorktree> {
 
 /// HT-116: the PR check saw the pull request of card `task_id` closed without a merge: its worktree goes, its branch
 /// stays (the pull request can be opened again), and the card's activity says so, or once why it stays (`keep_reason`).
-/// Blocking.
+/// None when it has no worktree in Hersir's folder. Blocking.
 pub fn after_close(st: &AppState, task_id: &str) -> Option<RemovedWorktree> {
-    let pass = pass_lock(st);
-    let _held = pass.lock().unwrap_or_else(|e| e.into_inner());
+    // without the pass lock: the PR check mustn't wait for Settings → Data's removal of many (git's own lock per repository
+    // keeps two removals of one worktree apart)
     let found = found_for(st, &[task_id.to_string()]).ok()?;
     let (c, wt) = found.first()?;
     let how = How { stash: false, keep_unpushed: true, delete_merged: false, context: "after its pull request was closed".into(), once: true };
@@ -617,6 +647,9 @@ fn run_removal(st: &AppState, task_ids: &[String], anyway: bool) {
     for id in task_ids {
         let identifier = found.iter().find(|(c, _)| c.task_id == *id).map(|(c, _)| c.identifier.clone()).unwrap_or_else(|| id.clone());
         set(&|j| j.current = Some(identifier.clone()));
+        if let Some((_, wt)) = found.iter().find(|(c, _)| c.task_id == *id) {
+            count_first(wt);
+        }
         // a panic in one removal is that worktree's result, and the rest go on
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| remove_found(st, &found, id, anyway)))
             .unwrap_or_else(|_| RemovedWorktree { task_id: id.clone(), identifier: identifier.clone(), removed: false,
