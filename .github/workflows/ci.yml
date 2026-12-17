@@ -1,6 +1,16 @@
-# Builds and tests Gizai on Linux, macOS (Apple silicon) and Windows, on every pull request and every push to main.
-# A pull request into main that only bumps Gizai's version passes without building or testing (the "Version only?"
-# step). When one changes the AUR package (packaging/), install.sh or this workflow, Arch Linux builds, checks and
+# Builds and tests Hersir on Linux and Windows on every pull request, and on macOS (Apple silicon) too on every push to
+# main and every pull request into production (HT-122): GitHub has few macOS runners, and macOS shares its Unix code with
+# Linux, so a card's pull request into main runs ubuntu-24.04 and windows-latest, and macos-15 runs once its merge
+# reaches main (a newer merge cancels the run that is still going, so merges in a row make one run). What to test
+# decides the rest once, and the systems' jobs skip their steps one by one as it says:
+# - a pull request into main that only bumps Hersir's version builds and tests nothing (Version only);
+# - a pull request that changes only docs, design, the site, Markdown or the scripts' tests, and none that a Rust test
+#   reads, runs npm run build and npm test, not cargo build and cargo test (Docs only, scripts/docs-only.mjs);
+# - the release's pull request into production, whose head is main, takes the result of CI's push run on main for the
+#   same commit and tree, each system its own job's, waiting for it while it runs (Tested on main,
+#   scripts/tested-on-main.mjs). A push to main always runs everything, the version bump's included.
+# CI result, the last check, is green only when every job passed or was skipped on purpose (scripts/ci-result.mjs).
+# When one changes the AUR package (packaging/), install.sh or this workflow, Arch Linux builds, checks and
 # installs the AUR package too (the arch job). When one changes the Homebrew formula (packaging/homebrew), install.sh
 # or this workflow, macOS installs the formula from a local tap with a test build (the homebrew job). When one changes
 # the Scoop package (packaging/scoop), install.ps1, gizai-mcp's Cargo.toml or this workflow, Windows builds Hersir as
@@ -8,6 +18,7 @@
 # uploads nothing.
 name: CI
 
+# Nothing runs on a push to production: the release's pull request into production ran it.
 on:
   pull_request:
   push:
@@ -26,11 +37,71 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # What the systems' jobs run, decided once on a light runner. HEAD is the pull request's merge commit, HEAD^1 its
+  # base and HEAD^2 its head. A push runs everything, and so does a pull request when the fetch or a check fails.
+  # - Version only: a release's first step, the version bump's pull request into main, changes nothing but Hersir's
+  #   version (scripts/version-only.mjs), so nothing builds or tests. CI's push run on main tests the bump once it is
+  #   merged, and the release's pull request takes that result (docs/RELEASING.md, Making a release).
+  # - Tested on main: the release's pull request into production has main as its head, and when its merge commit has
+  #   the same tree as that head, CI's push run on main for that commit tested exactly this. Both runs start at the
+  #   same moment: this job waits for that one to end, up to 80 minutes (scripts/tested-on-main.mjs wait), and each
+  #   system's job takes its own job's result there. Without such a run, everything runs here.
+  # - Docs only: only files no Rust code reads change (scripts/docs-only.mjs), so cargo build and cargo test skip.
+  plan:
+    name: What to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      test: ${{ steps.plan.outputs.test }}
+      rust: ${{ steps.plan.outputs.rust }}
+      main: ${{ steps.plan.outputs.main }}
+      why: ${{ steps.plan.outputs.why }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+
+      - name: What to test
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test=true rust=true main="" why=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"; then
+            if [ "$BASE" = main ] && node scripts/version-only.mjs HEAD^1 HEAD; then
+              test=false
+              why="Version only: nothing builds or tests here. CI's push run on main tests it once it is merged."
+            elif [ "$BASE" = production ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ] \
+              && run="$(node scripts/tested-on-main.mjs wait "$HEAD_SHA")"; then
+              main="$run"
+              why="Tested on main? Each system takes its own job's result in CI's push run on main for this commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            elif node scripts/docs-only.mjs HEAD^1 HEAD; then
+              rust=false
+              why="Docs only: npm run build and npm test run here, cargo build and cargo test don't."
+            fi
+          fi
+          printf '%s\n' "${why:-Everything runs.}"
+          { echo "test=$test"; echo "rust=$rust"; echo "main=$main"; echo "why=$why"; } >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.os }}
+    needs: plan
+    # actions: read, for Tested on main: each system reads its own job in CI's push run on main.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
+        # A pull request into main has no macos-15: macOS runs once the merge reaches main, and on the release's pull
+        # request into production. Left out of the matrix rather than skipped, so it never waits for one of GitHub's few
+        # macOS runners. A red macos-15 on main is a red main.
+        exclude:
+          - os: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 'macos-15' || 'none' }}
         os: [ubuntu-24.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -40,23 +111,36 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.test != 'false'
 
-      # A release's first step, the version bump's pull request into main, skips the rest when it changes nothing but
-      # Gizai's version: the release's pull request into production runs it all (docs/RELEASING.md, Making a release).
-      # The steps are skipped one by one, as a job skipped with if: never reports its matrix's three checks, and
-      # branch protection would wait for them. HEAD is the pull request's merge commit, and HEAD^1 is main. When the
-      # fetch or the check fails, everything runs.
-      - name: Version only?
-        id: version
-        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+      # What this system runs, as What to test says. The steps below skip one by one, not the job: a job skipped with
+      # if: never reports its matrix's checks. On the release's pull request this system takes its own job's result in
+      # CI's push run on main (scripts/tested-on-main.mjs job): passed, and the build and tests skip (Tested on main);
+      # failed, cancelled or running again, and this job fails and says what to re-run; no such job, and everything
+      # runs here. Anything What to test doesn't say runs.
+      - name: What runs here
+        id: run
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST: ${{ needs.plan.outputs.test }}
+          RUST: ${{ needs.plan.outputs.rust }}
+          MAIN: ${{ needs.plan.outputs.main }}
+          WHY: ${{ needs.plan.outputs.why }}
+          SYSTEM: ${{ matrix.os }}
         run: |
-          git fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA" || exit 0
-          if node scripts/version-only.mjs HEAD^1 HEAD; then echo "only=true" >> "$GITHUB_OUTPUT"; fi
+          [ "$TEST" = false ] || TEST=true
+          [ "$RUST" = false ] || RUST=true
+          printf '%s\n' "${WHY:-Everything runs.}"
+          if [ "$TEST" = true ] && [ -n "$MAIN" ]; then
+            if node scripts/tested-on-main.mjs job "$MAIN" "$SYSTEM"; then TEST=false; else code=$?; [ "$code" = 2 ] || exit "$code"; fi
+          fi
+          [ "$TEST" = true ] || RUST=false
+          { echo "test=$TEST"; echo "rust=$RUST"; } >> "$GITHUB_OUTPUT"
 
       # Many tests make git commits, and a runner has no git identity of its own.
       - name: Git identity for the tests
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.test == 'true'
         run: |
           git config --global user.name "Gizai CI"
           git config --global user.email "ci@gizai.invalid"
@@ -64,30 +148,34 @@ jobs:
 
       # What Tauri 2 needs on Linux (the packages install.sh names for Debian and Ubuntu), and D-Bus for the keychain.
       - name: Linux packages
-        if: steps.version.outputs.only != 'true' && runner.os == 'Linux'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev build-essential pkg-config patchelf curl wget file
 
       - uses: actions/setup-node@v4
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.test == 'true'
         with:
           node-version: 22 # the README asks for Node.js 20 or newer; Vite 8 needs 20.19 or 22.12 and up
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.rust == 'true'
 
+      # Only main's runs save the cache. A pull request restores main's and saves none, so pull requests' caches don't
+      # push main's out of GitHub's 10 GB for the repository.
       - uses: Swatinem/rust-cache@v2
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.rust == 'true'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The install scripts parse, and their checks pass (--check and -Check install nothing). On macOS install.sh must
       # work with the system's own bash, 3.2; install.ps1 with Windows PowerShell 5.1 (what an update runs) and 7. On
       # Linux the packages above bring libayatana-appindicator, so the check must not call the tray icon's library
       # missing: it did when grep -q cut ldconfig's long list short (GA-248).
       - name: Check install.sh
-        if: steps.version.outputs.only != 'true' && runner.os != 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os != 'Windows'
         run: |
           /bin/bash -n install.sh
           check="$(/bin/bash ./install.sh --check)"
@@ -97,7 +185,7 @@ jobs:
           esac
 
       - name: Check install.ps1 (PowerShell 7)
-        if: steps.version.outputs.only != 'true' && runner.os == 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $tokens = $null; $errs = $null
@@ -107,7 +195,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Check install.ps1 (Windows PowerShell 5.1)
-        if: steps.version.outputs.only != 'true' && runner.os == 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Windows'
         shell: powershell
         run: |
           $tokens = $null; $errs = $null
@@ -123,7 +211,7 @@ jobs:
       # the GIZAI_ ones still set. The source folder, hersir-src, must hold that commit at the end. The one from before
       # 0.17.0, gizai-src, becomes hersir-src first, with its build in target/ (GA-248).
       - name: Check get.sh
-        if: steps.version.outputs.only != 'true' && runner.os != 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os != 'Windows'
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/get-sh
         run: |
@@ -139,7 +227,7 @@ jobs:
       # rather than exit (which would close the window), with its result in $LASTEXITCODE. Run as a file, it exits
       # with that result: 0, and 1 for a ref that doesn't exist.
       - name: Check get.ps1 (PowerShell 7)
-        if: steps.version.outputs.only != 'true' && runner.os == 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $tokens = $null; $errs = $null
@@ -167,7 +255,7 @@ jobs:
           if ($head -ne $env:GITHUB_SHA) { "hersir-src is at $head, not at $env:GITHUB_SHA"; exit 1 }
 
       - name: Check get.ps1 (Windows PowerShell 5.1)
-        if: steps.version.outputs.only != 'true' && runner.os == 'Windows'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Windows'
         shell: powershell
         run: |
           $tokens = $null; $errs = $null
@@ -195,22 +283,22 @@ jobs:
           if ($head -ne $env:GITHUB_SHA) { "hersir-src is at $head, not at $env:GITHUB_SHA"; exit 1 }
 
       - run: npm ci
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.test == 'true'
 
       - run: npm run build
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.test == 'true'
 
       # First, as it takes seconds: it still runs when the Rust tests fail later.
       - run: npm test
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.test == 'true'
 
       # Gizai and its helpers on their own first, so a test that doesn't build still shows whether the app itself does.
       - run: cargo build --workspace
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.rust == 'true'
 
       # Every test binary, also after one fails, so one run shows all the failures on a system.
       - run: cargo test --workspace --no-fail-fast
-        if: steps.version.outputs.only != 'true'
+        if: steps.run.outputs.rust == 'true'
 
   # Whether this pull request (or push to main) changes what the arch job checks: the AUR package and its licence
   # (packaging/), install.sh, whose launcher and desktop entry the package makes, and this workflow. The rest of Hersir
@@ -905,3 +993,22 @@ jobs:
             }
           }
           exit 0
+
+  # The one check to read on a pull request (docs/RELEASING.md): green only when every job above passed, or was skipped
+  # on purpose, as its files didn't change (scripts/ci-result.mjs). It runs whatever happened before it, so a failed,
+  # cancelled or wrongly skipped job makes it red instead of leaving it out. Ready for branch protection to require.
+  result:
+    name: CI result
+    needs: [plan, test, aur-changes, arch, homebrew-changes, homebrew, scoop-changes, scoop]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Every job passed or was skipped on purpose
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-result.mjs
