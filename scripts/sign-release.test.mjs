@@ -679,8 +679,9 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
   const approval = `gh [api] [--method] [POST] [repos/Yotech-AI/hersir/actions/runs/${DEPLOY}/pending_deployments] [-F] [environment_ids[]=${PWA_ENV}] [-f] [state=approved] [-f] [comment=Signed v9.9.9 with scripts/sign-release.sh]`;
   const approvals = (r) => r.gh.filter((l) => l.includes("[--method] [POST]"));
   // What the script says on stderr after the signature, without ssh-keygen's own lines (its passphrase prompt, which
-  // ends without a newline, Signing file and Write signature).
-  const said = (r) => r.stderr.replace(/^Enter passphrase for [^\n]*?: /gm, "").split("\n").filter((l) => !/^(Signing file|Write signature to) /.test(l)).join("\n");
+  // ends without a newline, Signing file and Write signature). HT-126: the prompt names the key in newer OpenSSH
+  // ("Enter passphrase for <key>: ", 10.x here), not in Ubuntu 24.04's 9.6 ("Enter passphrase: "), so both go.
+  const said = (r) => r.stderr.replace(/^Enter passphrase(?: for [^\n]*?)?: /gm, "").split("\n").filter((l) => !/^(Signing file|Write signature to) /.test(l)).join("\n");
   const at = (r, prefix) => r.gh.findIndex((l) => l.startsWith(prefix));
 
   describe("after the signature: the deploy of app.hersir.dev and the packages, in one go (HT-124)", () => {
