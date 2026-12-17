@@ -103,7 +103,9 @@ describe.skipIf(!openssl)("scripts/make-macos-signing-cert.sh: Hersir's own cert
     expect(info.status, info.stderr).toBe(0);
     const all = `${info.stdout}${info.stderr}`;
     expect(all).toMatch(/pbeWithSHA1And3-KeyTripleDES-CBC/);
-    expect(all).not.toMatch(/AES|PBKDF2|PBES2/i);
+    // what -info says about the .p12, without the key and certificate it prints (base64 can spell anything)
+    const said = all.replace(/-----BEGIN ([A-Z ]+)-----[\s\S]*?-----END \1-----/g, "");
+    expect(said).not.toMatch(/AES|PBKDF2|PBES2/i);
     expect(all).toContain("-----BEGIN PRIVATE KEY-----");
     expect(new X509Certificate(all.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)[0]).fingerprint).toBe(crt.fingerprint);
     const wrong = spawnSync("openssl", ["pkcs12", "-in", p12, "-passin", "pass:not-it", "-nokeys"], { encoding: "utf8" });
