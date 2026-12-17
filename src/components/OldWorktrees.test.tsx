@@ -380,10 +380,11 @@ describe("Settings → Data: Remove in the background (HT-116)", () => {
     expect(progress()).toBe("Removed 1 of 4 · 1.0 MB freed · now GA-122");
     expect(bar()).toEqual([{ max: 4, value: 1 }]);
     await advance(1);
-    expect(progress(), "it counts the worktrees it is done with").toBe("Removed 2 of 4 · 1.0 MB freed · now GA-123");
+    // GA-122 stayed: "Removed" counts the removed ones, so the number never drops when it ends
+    expect.soft(progress(), "a kept worktree isn't counted as removed").toBe("Removed 1 of 4 · 1.0 MB freed · now GA-123");
     const listedBefore = h.listed;
     await advance();
-    expect(progress(), "2 kept, not 2 kepts").toBe("Removed 2 of 4 · 3.0 MB freed · 2 kept.");
+    expect.soft(progress(), "2 kept, not 2 kepts").toBe("Removed 2 of 4 · 3.0 MB freed · 2 kept.");
     expect(bar()).toEqual([]);
     expect(h.listed, "the list is read again once it ended").toBeGreaterThan(listedBefore);
     expect(stayed()).toEqual(["GA-122 kept its worktree: it has uncommitted changes.",

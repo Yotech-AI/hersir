@@ -253,8 +253,10 @@ async fn a_submodule_whose_folder_name_isnt_utf8_is_refused_with_the_sentence_by
     let kept = format!("kept its worktree {} ({NOT_UTF8})", wt.display());
     let r = gizai_lib::worktrees::remove_anyway(&st, &task).unwrap();
     assert_eq!((r.removed, r.note.as_str()), (false, kept.as_str()));
+    // HT-116: the plain Remove keeps it sooner: its branch has the submodule's commit, which only this computer has
     let r = gizai_lib::worktrees::remove(&st, std::slice::from_ref(&task)).unwrap();
-    assert_eq!((r[0].removed, r[0].note.as_str()), (false, kept.as_str()));
+    assert_eq!((r[0].removed, r[0].note.as_str()),
+               (false, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote").as_str()));
     // after a merge: the same removal, with the branch to go
     let removal = gizai_agents::worktree::remove_card_worktree_with(&local, &st.data_dir.join("worktrees"), &st.temp_base, &branch, true);
     assert_eq!(removal.phrases(&branch), [kept.clone()]);
