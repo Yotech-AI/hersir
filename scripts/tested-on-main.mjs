@@ -3,15 +3,15 @@
 // main, and the push to main that made that commit runs CI in full; so the release's CI takes that run's result instead
 // of building and testing the same tree a second time (docs/RELEASING.md, step 2).
 //
-//   node scripts/tested-on-main.mjs wait <commit>
-//     Finds CI's push run on main for <commit>, waits until it has ended and prints its id. Both runs start together
-//     when the release's pull request is open as main moves, so it waits for the push run to show up too.
+//   node scripts/tested-on-main.mjs wait <commit> <job name>...
+//     Finds CI's push run on main for <commit>, waits until it has ended, and prints its id when it has a job of each
+//     name (the systems: ubuntu-24.04, macos-15 and windows-latest). Both runs start together when the release's pull
+//     request is open as main moves, so it waits for the push run to show up too.
 //     Exit code 0: it ended, whatever its result: each system's job reads its own (job, below). 2: no such run, it
-//     still runs after the wait, or it can't tell (gh failed): then CI builds and tests here.
+//     still runs after the wait, it lacks one of the jobs, or it can't tell (gh failed): then CI builds and tests here.
 //   node scripts/tested-on-main.mjs job <run id> <job name>
-//     Says how that run's job of that name (a system: ubuntu-24.04, macos-15 or windows-latest) ended, in its latest
-//     attempt. Exit code 0: it passed. 1: it failed, was cancelled or timed out, or it runs again: re-run it on main,
-//     then this job. 2: the run has no such job, or it can't tell (gh failed): then CI builds and tests here.
+//     Says how that run's job of that name ended, in its latest attempt. Exit code 0: it passed. 1: it failed, was
+//     cancelled or timed out, it runs again, it isn't there, or it can't tell (gh failed): it says what to re-run.
 //
 // It asks GitHub with gh api, about GITHUB_REPOSITORY, with GH_TOKEN (the job needs actions: read). For its tests:
 // TESTED_ON_MAIN_FIND, how long to wait for the push run to show up (seconds, 180), TESTED_ON_MAIN_WAIT, how long to
@@ -27,39 +27,46 @@ class Answer extends Error {
   }
 }
 
-const seconds = (name, fallback) => {
+const number = (name, fallback) => {
   const n = Number(process.env[name]);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+  return process.env[name] !== undefined && process.env[name] !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
 
-function api(path) {
+// GitHub's answer to GET repos/<repository>/<path>, or undefined when gh fails or gives no JSON (`why` says what).
+function api(path, why) {
   const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Answer(2, "tested-on-main: GITHUB_REPOSITORY isn't set: CI builds and tests here.");
-  let out;
-  try {
-    out = execFileSync("gh", ["api", `repos/${repo}/${path}`], { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
-  } catch (e) {
-    throw new Answer(2, `tested-on-main: gh api ${path} failed (${String(e.stderr || e.message).trim()}): CI builds and tests here.`);
+  if (!repo) {
+    why.text = "GITHUB_REPOSITORY isn't set";
+    return undefined;
   }
   try {
+    const out = execFileSync("gh", ["api", `repos/${repo}/${path}`], { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
     return JSON.parse(out);
-  } catch {
-    throw new Answer(2, `tested-on-main: gh api ${path} gave no JSON: CI builds and tests here.`);
+  } catch (e) {
+    why.text = `gh api ${path} failed: ${String(e.stderr || e.message).trim()}`;
+    return undefined;
   }
 }
 
 const sleep = (s) => new Promise((done) => setTimeout(done, s * 1000));
 
+function asked(path) {
+  const why = {};
+  const answer = api(path, why);
+  if (answer === undefined) throw new Answer(2, `tested-on-main: ${why.text}. CI builds and tests here.`);
+  return answer;
+}
+
 function pushRun(commit) {
-  const runs = api(`actions/workflows/${WORKFLOW}/runs?event=push&branch=main&head_sha=${commit}&per_page=10`).workflow_runs ?? [];
+  const runs = asked(`actions/workflows/${WORKFLOW}/runs?event=push&branch=main&head_sha=${commit}&per_page=10`).workflow_runs ?? [];
   return runs.find((r) => r.head_sha === commit && r.event === "push" && r.head_branch === "main");
 }
 
-async function wait(commit) {
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Answer(2, `tested-on-main: ${commit} is not a commit's full id.`);
-  const poll = seconds("TESTED_ON_MAIN_POLL", 30);
-  const findUntil = Date.now() + seconds("TESTED_ON_MAIN_FIND", 180) * 1000;
-  const endUntil = Date.now() + seconds("TESTED_ON_MAIN_WAIT", 80) * 60_000;
+async function wait(commit, names) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Answer(2, `tested-on-main: ${commit} is not a commit's full id. CI builds and tests here.`);
+  const poll = number("TESTED_ON_MAIN_POLL", 30);
+  const findUntil = Date.now() + number("TESTED_ON_MAIN_FIND", 180) * 1000;
+  const endUntil = Date.now() + number("TESTED_ON_MAIN_WAIT", 80) * 60_000;
   let run = pushRun(commit);
   while (!run && Date.now() < findUntil) {
     console.error(`No push run of CI on main for ${commit} yet: looking again in ${poll} s.`);
@@ -69,20 +76,25 @@ async function wait(commit) {
   if (!run) throw new Answer(2, `CI has no push run on main for ${commit}: it builds and tests here.`);
   while (run.status !== "completed") {
     if (Date.now() >= endUntil) throw new Answer(2, `CI's push run on main for this commit still runs (${run.html_url}): it builds and tests here.`);
-    console.error(`CI's push run on main for this commit is ${run.status.replace(/_/g, " ")}: ${run.html_url}. Looking again in ${poll} s.`);
+    console.error(`CI's push run on main for this commit is ${String(run.status).replace(/_/g, " ")}: ${run.html_url}. Looking again in ${poll} s.`);
     await sleep(poll);
-    run = api(`actions/runs/${run.id}`);
+    run = asked(`actions/runs/${run.id}`);
   }
+  const jobs = asked(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`).jobs ?? [];
+  const missing = names.filter((name) => !jobs.some((j) => j.name === name));
+  if (missing.length) throw new Answer(2, `CI's push run on main for this commit (${run.html_url}) has no job ${missing.join(", ")}: it builds and tests here.`);
   console.error(`CI's push run on main for this commit has ended (${run.conclusion}): ${run.html_url}`);
   return String(run.id);
 }
 
 function job(runId, name) {
-  if (!/^\d+$/.test(runId)) throw new Answer(2, `tested-on-main: ${runId} is not a run's id.`);
-  const jobs = api(`actions/runs/${runId}/jobs?filter=latest&per_page=100`).jobs ?? [];
-  const found = jobs.find((j) => j.name === name);
-  if (!found) throw new Answer(2, `CI's push run on main for this commit has no job ${name}: it builds and tests here.`);
   const again = process.env.GITHUB_RUN_ID ? `gh run rerun ${process.env.GITHUB_RUN_ID} --failed` : "re-run its failed jobs";
+  if (!/^\d+$/.test(runId)) throw new Answer(1, `tested-on-main: ${runId} is not a run's id.`);
+  const why = {};
+  const jobs = api(`actions/runs/${runId}/jobs?filter=latest&per_page=100`, why)?.jobs;
+  if (!jobs) throw new Answer(1, `Couldn't read ${name}'s result on main (${why.text}): re-run this job (${again}).`);
+  const found = jobs.find((j) => j.name === name);
+  if (!found) throw new Answer(1, `CI's push run on main for this commit has no job ${name} any more: re-run this pull request's run in full (gh run rerun ${process.env.GITHUB_RUN_ID ?? "<id>"}), which then builds and tests here.`);
   if (found.status !== "completed") {
     throw new Answer(1, `${name} runs again on main for this commit (${found.html_url}): once it has passed, re-run this job (${again}).`);
   }
@@ -95,9 +107,9 @@ function job(runId, name) {
 
 try {
   const [what, ...args] = process.argv.slice(2);
-  if (what === "wait" && args.length === 1) console.log(await wait(args[0]));
+  if (what === "wait" && args.length >= 1) console.log(await wait(args[0], args.slice(1)));
   else if (what === "job" && args.length === 2) console.log(job(...args));
-  else throw new Answer(2, "Usage: node scripts/tested-on-main.mjs wait <commit> | job <run id> <job name>");
+  else throw new Answer(2, "Usage: node scripts/tested-on-main.mjs wait <commit> <job name>... | job <run id> <job name>");
 } catch (e) {
   const answer = e instanceof Answer ? e : new Answer(2, `tested-on-main: ${e?.stack ?? e}`);
   console.error(answer.message);

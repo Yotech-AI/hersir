@@ -45,7 +45,8 @@ jobs:
   # - Tested on main: the release's pull request into production has main as its head, and when its merge commit has
   #   the same tree as that head, CI's push run on main for that commit tested exactly this. Both runs start at the
   #   same moment: this job waits for that one to end, up to 80 minutes (scripts/tested-on-main.mjs wait), and each
-  #   system's job takes its own job's result there. Without such a run, everything runs here.
+  #   system's job takes its own job's result there. Without such a run, or one without the three systems' jobs,
+  #   everything runs here.
   # - Docs only: only files no Rust code reads change (scripts/docs-only.mjs), so cargo build and cargo test skip.
   plan:
     name: What to test
@@ -76,7 +77,7 @@ jobs:
               test=false
               why="Version only: nothing builds or tests here. CI's push run on main tests it once it is merged."
             elif [ "$BASE" = production ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ] \
-              && run="$(node scripts/tested-on-main.mjs wait "$HEAD_SHA")"; then
+              && run="$(node scripts/tested-on-main.mjs wait "$HEAD_SHA" ubuntu-24.04 macos-15 windows-latest)"; then
               main="$run"
               why="Tested on main? Each system takes its own job's result in CI's push run on main for this commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
             elif node scripts/docs-only.mjs HEAD^1 HEAD; then
@@ -103,7 +104,9 @@ jobs:
         exclude:
           - os: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 'macos-15' || 'none' }}
         os: [ubuntu-24.04, macos-15, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # On its own system, except when it takes its job's result on main (Tested on main): that only reads the result, so
+    # it runs on a light Linux runner and never waits for a macOS one.
+    runs-on: ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 90
     steps:
       # Windows' git turns LF into CRLF on checkout; the tests read scripts and text files as they are in the repository.
@@ -116,8 +119,8 @@ jobs:
       # What this system runs, as What to test says. The steps below skip one by one, not the job: a job skipped with
       # if: never reports its matrix's checks. On the release's pull request this system takes its own job's result in
       # CI's push run on main (scripts/tested-on-main.mjs job): passed, and the build and tests skip (Tested on main);
-      # failed, cancelled or running again, and this job fails and says what to re-run; no such job, and everything
-      # runs here. Anything What to test doesn't say runs.
+      # failed, cancelled, running again or unreadable, and this job fails and says what to re-run. Anything What to
+      # test doesn't say runs.
       - name: What runs here
         id: run
         shell: bash
@@ -133,7 +136,8 @@ jobs:
           [ "$RUST" = false ] || RUST=true
           printf '%s\n' "${WHY:-Everything runs.}"
           if [ "$TEST" = true ] && [ -n "$MAIN" ]; then
-            if node scripts/tested-on-main.mjs job "$MAIN" "$SYSTEM"; then TEST=false; else code=$?; [ "$code" = 2 ] || exit "$code"; fi
+            node scripts/tested-on-main.mjs job "$MAIN" "$SYSTEM"
+            TEST=false
           fi
           [ "$TEST" = true ] || RUST=false
           { echo "test=$TEST"; echo "rust=$RUST"; } >> "$GITHUB_OUTPUT"
