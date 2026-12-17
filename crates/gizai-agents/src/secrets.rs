@@ -60,6 +60,30 @@ pub trait Keychain: Send + Sync {
     }
 }
 
+/// A keychain shared: the same as the one it holds. Lets two `OneItem`s use one store, as two starts of Hersir use one
+/// keychain.
+impl<K: Keychain + ?Sized> Keychain for Arc<K> {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        (**self).get(key)
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        (**self).set(key, value)
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        (**self).delete(key)
+    }
+
+    fn said_no(&self) -> bool {
+        (**self).said_no()
+    }
+
+    fn try_again(&self) -> Result<(), String> {
+        (**self).try_again()
+    }
+}
+
 /// The OS keychain (Secret Service on Linux) through the keyring crate: one service (`SERVICE`, `OLD_SERVICE`), the key
 /// as the user/account name. Every call asks the keychain: `OneItem` is what reads it once.
 #[derive(Debug, Clone, Copy)]
