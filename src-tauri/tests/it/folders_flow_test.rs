@@ -12,7 +12,6 @@ use gizai_core::team;
 use serde_json::{Value, json};
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
-const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
 
 fn git_repo(dir: &Path) -> PathBuf {
     let repo = dir.join("repo");
@@ -123,7 +122,10 @@ async fn a_codex_run_gets_none_of_its_saved_folders_and_no_note_about_them() {
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let mut list: Vec<Cli> = gizai_core::clis::list(&st.db).unwrap();
-    list.push(Cli { name: "Codex".into(), kind: "codex".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=codex".into()], ..Default::default() });
+    // HT-108: Codex's app server (its fake)
+    let fake = crate::fake_codex::folder(tmp.path());
+    list.push(Cli { name: "Codex".into(), kind: "codex".into(), command: crate::fake_codex::FAKE_CODEX.into(),
+                    env: vec![crate::fake_codex::dir_line(&fake)], ..Default::default() });
     let codex = gizai_lib::clis::save(&st, list).unwrap().into_iter().find(|c| c.cli.name == "Codex").unwrap().cli.id;
     let d = dirs(tmp.path());
     give_folders(&st, &codex, vec![f(&d.shared, "read"), f(&d.out, "change")]);
@@ -132,7 +134,12 @@ async fn a_codex_run_gets_none_of_its_saved_folders_and_no_note_about_them() {
     assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")));
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let argv = argv_line(&stderr_of(&run));
-    assert!(!argv.contains(&real(&d.out)) && !argv.contains(&real(&d.shared)), "{argv}");
+    assert_eq!(argv, "app-server");
+    // nothing of them goes to Codex's app server either: not in its thread's settings, not as a writable root of its sandbox
+    let call = crate::fake_codex::last(&fake);
+    let sent = call["requests"].to_string();
+    assert!(!sent.contains(&real(&d.out)) && !sent.contains(&real(&d.shared)), "{sent}");
+    assert!(!crate::fake_codex::roots(&call).iter().any(|r| r.contains(&real(&d.out))), "{call}");
     let evs = events(&st, &s.run_id);
     assert!(evs.iter().all(|e| e["kind"] != "note"), "{evs:?}");
     assert_eq!(evs[0]["kind"], "init", "the header is read as before: {evs:?}");

@@ -430,9 +430,11 @@ async fn a_card_run_on_every_cli_hears_the_run_line_with_agents_md_and_nothing_n
         // starting" (macOS CI, aa728393).
         gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
         let repo = repo(&tmp.path().join("repo"), has.then_some(md.as_str()));
-        for (name, kind, command) in [("QA Claude Code", "claude_code", FAKE_CLAUDE), ("QA Codex", "codex", FAKE_CLI),
+        // HT-108: Codex is the fake of its app server
+        let fake = crate::fake_codex::folder(tmp.path());
+        for (name, kind, command) in [("QA Claude Code", "claude_code", FAKE_CLAUDE), ("QA Codex", "codex", crate::fake_codex::FAKE_CODEX),
                                       ("QA Plain", "other", FAKE_CLI)] {
-            let cli = add_cli(&st, name, kind, command, &[format!("FAKE_KIND={kind}"), "FAKE_TEMP=1".into()]);
+            let cli = add_cli(&st, name, kind, command, &[format!("FAKE_KIND={kind}"), "FAKE_TEMP=1".into(), crate::fake_codex::dir_line(&fake)]);
             let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
             backend_on(&st, &cli);
             let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();

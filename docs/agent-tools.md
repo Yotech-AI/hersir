@@ -55,9 +55,9 @@ Only what a per-run switch can give, checked against the installed CLI's own fil
 
 | | Codex 0.154 |
 | --- | --- |
-| Web search | `-c web_search="live"` (and `"disabled"` while off) |
+| Web search | `web_search` `"live"` in the thread's `config` on its app server (and `"disabled"` while off; HT-108, before that `-c`) |
 | Fetching pages | No such tool (disabled) |
-| MCP servers | None from Hersir: Codex's own settings decide, and whether a headless `codex exec` may call their tools hasn't been tried |
+| MCP servers | None from Hersir: Codex's own settings decide, and a tool call they don't allow asks in the chat |
 | Built-in tools | The catalog: commands and `apply_patch` through the sandbox, `update_plan`, `view_image` |
 | Slash commands and skills | None: Hersir has no checked per-run switch for them |
 
@@ -87,7 +87,7 @@ A Codex run in its sandbox (workspace-write, which every Codex run gets since HT
 
 Never the git folder itself, its `config`, `hooks` or `info`, or another worktree's folder. So an agent can't add a hook or a setting that your own git would run later.
 
-Checked in Codex 0.163.0's own sandbox (`codex sandbox`, no model call): `codex exec` turns Hersir's flags into exactly these writable roots, plus the worktree, `/tmp` and the temp folder. In them `git add`, `git commit`, `git push` and `git fetch` work, and writing `config`, `hooks`, `info`, `packed-refs` or the main `HEAD` is refused.
+Checked in Codex 0.163.0's own sandbox (`codex sandbox`, no model call): `codex exec` turns Hersir's flags into exactly these writable roots, plus the worktree, `/tmp` and the temp folder. Since HT-108 the same roots and the network go to Codex's app server as the turn's sandbox policy (`sandboxPolicy` in `turn/start`), not as `-c` flags. In them `git add`, `git commit`, `git push` and `git fetch` work, and writing `config`, `hooks`, `info`, `packed-refs` or the main `HEAD` is refused.
 
 - Codex keeps `worktrees/<name>` read-only under a writable folder around it, like the whole git folder Hersir gave it before (it protects the folder a worktree's `.git` points at), but not when `worktrees/<name>` is a writable root itself. So that root is what lets a Codex 0.163.0 run `git add` at all.
 - A commit also deletes a ref, which wants `packed-refs.lock` in the git folder: git prints `error: Unable to create '…/packed-refs.lock'`, and the commit stays (exit 0).

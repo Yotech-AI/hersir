@@ -1,6 +1,12 @@
 // The coding CLIs an agent can run on (GA-3): each kind's command line, and how its output becomes RunEvents.
+// HT-108: a card's run on Codex runs Codex's app server (`codex app-server`, no `-c`): what it sets goes through the wire.
+use std::collections::BTreeMap;
+
 use gizai_agents::cli::{self, CliSpec, Kind, Parser, TaskRun};
 use gizai_agents::stream::RunEvent;
+use gizai_agents::wire::Wire;
+use gizai_agents::wires::codex::{ID_INITIALIZE, ID_RESUME, ID_START, ID_TURN};
+use serde_json::{Value, json};
 
 fn spec(kind: Kind, args: &str) -> CliSpec {
     CliSpec { kind, bin: "/bin/fake".into(), env: vec![("CODEX_HOME".into(), "/home/u/.codex-2".into())], args: args.into() }
@@ -10,9 +16,59 @@ fn run() -> TaskRun {
     TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), ..Default::default() }
 }
 
-/// `-c` values, in order.
-fn configs(args: &[String]) -> Vec<String> {
-    args.windows(2).filter(|w| w[0] == "-c").map(|w| w[1].clone()).collect()
+/// The worktree of the card's runs on Codex here.
+const CWD: &str = "/w/KADE-1";
+
+/// HT-108: the app server's first answers to a card's run `run` on Codex, as Codex 0.175.0 gives them: `initialize`, then the
+/// thread (`thread/start`'s new one, or the run's own again with `thread/resume` when it continues).
+fn codex_opens(run: &TaskRun) -> Vec<String> {
+    let (id, thread) = if run.resume { (ID_RESUME, run.session_id.clone()) } else { (ID_START, "019a-thread".to_string()) };
+    vec![json!({"id": ID_INITIALIZE, "result": {"userAgent": "hersir/0.175.0 (Fake; x86_64) fake"}}).to_string(),
+         json!({"id": id, "result": {"thread": {"id": thread}, "model": "gpt-5-codex"}}).to_string()]
+}
+
+/// HT-108: what a card's run `run` on Codex writes to Codex's app server up to its turn, as (method, params), in order, while the
+/// app server answers as `codex_opens` does.
+pub fn codex_requests(run: &TaskRun) -> Vec<(String, Value)> {
+    let mut w = Parser::for_run(&spec(Kind::Codex, ""), run, std::path::Path::new(CWD));
+    let mut lines = Wire::open(&mut w);
+    for l in codex_opens(run) {
+        lines.extend(Wire::line(&mut w, &l).write);
+    }
+    lines.iter().filter(|l| !l.trim().is_empty()).map(|l| {
+        let v: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"));
+        (v["method"].as_str().unwrap_or_default().to_string(), v["params"].clone())
+    }).collect()
+}
+
+/// The params of the request `method` in `codex_requests`' list.
+pub fn params<'a>(requests: &'a [(String, Value)], method: &str) -> &'a Value {
+    &requests.iter().find(|(m, _)| m == method).unwrap_or_else(|| panic!("no {method} in {requests:?}")).1
+}
+
+/// The methods of `codex_requests`' list, in order.
+fn methods(requests: &[(String, Value)]) -> Vec<&str> {
+    requests.iter().map(|(m, _)| m.as_str()).collect()
+}
+
+/// HT-108: a card's run on Codex, its app server's lines `lines` after `codex_opens` (a new thread): the run's events, from the
+/// first after the app server's answers on (`Parser::for_run`, as a live run reads them), and what is still due at the end. A
+/// JSON string in `lines` is a line as it is (one that isn't JSON).
+fn feed_codex(lines: &[Value]) -> Vec<RunEvent> {
+    let mut w = Parser::for_run(&spec(Kind::Codex, ""), &run(), std::path::Path::new(CWD));
+    Wire::open(&mut w);
+    let mut out = vec![];
+    let raw = lines.iter().map(|l| match l { Value::String(s) => s.clone(), l => l.to_string() });
+    for l in codex_opens(&run()).into_iter().chain(raw) {
+        out.extend(Wire::line(&mut w, &l).events);
+    }
+    out.extend(Wire::finish(&mut w));
+    out
+}
+
+/// A notification of Codex's app server.
+fn note(method: &str, params: Value) -> Value {
+    json!({"method": method, "params": params})
 }
 
 fn feed(kind: Kind, lines: &[&str]) -> Vec<RunEvent> {
@@ -65,58 +121,85 @@ fn claude_code_runs_as_before_with_its_accounts_environment() {
     }
 }
 
+/// HT-108: a card's run on Codex starts `codex app-server` without one `-c`, and the prompt and all Hersir sets go through its
+/// wire: a new thread with `approvalPolicy: "on-request"` (what the sandbox doesn't allow asks in the chat), the
+/// `workspace-write` sandbox and web search as a dotted key of its `config`; then the turn with the prompt and the
+/// `workspaceWrite` sandbox policy with the run's writable roots and the network.
 #[test]
-fn codex_runs_exec_json_with_the_prompt_on_stdin_in_its_workspace_sandbox() {
-    let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { writable_dirs: vec!["/repo/.git".into()], ..run() });
-    assert_eq!(&e.args[..2], ["exec", "--json"]);
-    assert_eq!(e.args.last().map(String::as_str), Some("-"), "the prompt is read from stdin");
-    assert_eq!(e.stdin, "Do the card");
+fn codex_runs_its_app_server_without_c_and_the_prompt_and_its_sandbox_go_through_the_wire() {
+    let r = TaskRun { writable_dirs: vec!["/repo/.git".into()], ..run() };
+    let e = cli::task_exec(&spec(Kind::Codex, ""), &r);
+    assert_eq!(e.args, ["app-server"], "Codex's app server, and not one -c");
+    assert_eq!(e.stdin, "", "the prompt goes in through the wire, not on stdin");
     assert_eq!(e.env, vec![("CODEX_HOME".to_string(), "/home/u/.codex-2".to_string())], "a second Codex account");
+    let q = codex_requests(&r);
+    assert_eq!(methods(&q), ["initialize", "initialized", "thread/start", "turn/start", "account/rateLimits/read"]);
+    let start = params(&q, "thread/start");
+    assert_eq!(start["cwd"], CWD);
+    assert_eq!(start["approvalPolicy"], "on-request", "what the sandbox doesn't allow asks in the chat: {start}");
+    assert_eq!(start["sandbox"], "workspace-write", "{start}");
     // GA-55: web search is off until the agent's Web switch is on, so a run says so.
-    assert_eq!(configs(&e.args), [
-        r#"approval_policy="never""#,
-        r#"web_search="disabled""#,
-        r#"sandbox_mode="workspace-write""#,
-        "sandbox_workspace_write.network_access=true",
-        r#"sandbox_workspace_write.writable_roots=["/repo/.git"]"#,
-    ]);
-    assert!(!e.args.iter().any(|a| a == "-m" || a.contains("dangerously")), "{:?}", e.args);
-    assert!(!e.args.contains(&"S-1".to_string()), "a new run doesn't name a session: Codex picks its thread id");
+    assert_eq!(start["config"], json!({"web_search": "disabled"}), "{start}");
+    for gone in ["model", "developerInstructions", "ephemeral"] {
+        assert!(start.get(gone).is_none(), "{gone} in {start}");
+    }
+    let turn = params(&q, "turn/start");
+    assert_eq!(turn["threadId"], "019a-thread", "Codex picks the thread's id");
+    assert_eq!(turn["input"], json!([{"type": "text", "text": "Do the card"}]));
+    assert_eq!(turn["sandboxPolicy"], json!({"type": "workspaceWrite", "writableRoots": ["/repo/.git"], "networkAccess": true}));
+    assert!(turn.get("effort").is_none(), "{turn}");
+    let all = serde_json::to_string(&q).unwrap();
+    assert!(!all.contains("S-1"), "a new run doesn't name a session: Codex picks its thread id: {all}");
+    assert!(!all.contains("dangerously") && !all.contains("\"never\""), "{all}");
 }
 
-/// HT-21: Hersir has no tool rules of its own, so a Codex run always works in its workspace-write sandbox, with approval
-/// never: a read-only or danger-full-access saved before HT-21 is no longer read.
+/// HT-21: Hersir has no tool rules of its own, so a Codex run always works in its workspace-write sandbox: a read-only or
+/// danger-full-access saved before HT-21 is no longer read. HT-108: and what that sandbox doesn't allow asks in the chat.
 #[test]
 fn codex_takes_model_and_effort_and_always_runs_in_its_workspace_write_sandbox() {
-    let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { model: Some("gpt-5-codex".into()), effort: Some("high".into()),
-        permission_mode: "read-only".into(), ..run() });
-    let i = e.args.iter().position(|a| a == "-m").expect("-m");
-    assert_eq!(e.args[i + 1], "gpt-5-codex");
-    assert_eq!(configs(&e.args), [r#"model_reasoning_effort="high""#, r#"approval_policy="never""#, r#"web_search="disabled""#,
-                                  r#"sandbox_mode="workspace-write""#, "sandbox_workspace_write.network_access=true"]);
+    let q = codex_requests(&TaskRun { model: Some("gpt-5-codex".into()), effort: Some("high".into()), permission_mode: "read-only".into(), ..run() });
+    assert_eq!(params(&q, "thread/start")["model"], "gpt-5-codex");
+    assert_eq!(params(&q, "turn/start")["effort"], "high");
+    // HT-102: minimal, which Codex's models no longer take, runs as low
+    assert_eq!(params(&codex_requests(&TaskRun { effort: Some("minimal".into()), ..run() }), "turn/start")["effort"], "low");
 
     for mode in ["danger-full-access", "read-only", "workspace-write", "", "bypassPermissions"] {
-        let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { permission_mode: mode.into(), writable_dirs: vec!["/r/.git".into()], ..run() });
-        assert!(!e.args.iter().any(|a| a.contains("dangerously")), "{mode}: {:?}", e.args);
-        assert_eq!(configs(&e.args), [r#"approval_policy="never""#, r#"web_search="disabled""#, r#"sandbox_mode="workspace-write""#,
-                                      "sandbox_workspace_write.network_access=true", r#"sandbox_workspace_write.writable_roots=["/r/.git"]"#],
-                   "{mode}: {:?}", e.args);
+        let r = TaskRun { permission_mode: mode.into(), writable_dirs: vec!["/r/.git".into()], ..run() };
+        assert_eq!(cli::task_exec(&spec(Kind::Codex, ""), &r).args, ["app-server"], "{mode}");
+        let q = codex_requests(&r);
+        let start = params(&q, "thread/start");
+        assert_eq!((start["approvalPolicy"].as_str(), start["sandbox"].as_str()), (Some("on-request"), Some("workspace-write")), "{mode}: {start}");
+        assert_eq!(params(&q, "turn/start")["sandboxPolicy"], json!({"type": "workspaceWrite", "writableRoots": ["/r/.git"], "networkAccess": true}),
+                   "{mode}");
+        let all = serde_json::to_string(&q).unwrap();
+        assert!(!all.contains("dangerously") && !all.contains("danger-full-access") && !all.contains("read-only"), "{mode}: {all}");
     }
 }
 
+/// HT-108: the writable roots are JSON strings now, each path as it is (GA-3 wrote them as TOML strings for `-c`).
 #[test]
-fn codex_writable_roots_are_toml_strings() {
-    let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { writable_dirs: vec![r#"/a "b"\c"#.into(), "/d".into()], ..run() });
-    assert!(configs(&e.args).contains(&r#"sandbox_workspace_write.writable_roots=["/a \"b\"\\c","/d"]"#.to_string()), "{:?}", e.args);
+fn codex_writable_roots_are_json_strings() {
+    let q = codex_requests(&TaskRun { writable_dirs: vec![r#"/a "b"\c"#.into(), "/d".into()], ..run() });
+    assert_eq!(params(&q, "turn/start")["sandboxPolicy"]["writableRoots"], json!([r#"/a "b"\c"#, "/d"]));
 }
 
+/// HT-108: Continue resumes the run's own thread (`thread/resume`), with the same settings and sandbox as a new run.
 #[test]
 fn codex_continue_resumes_its_thread() {
-    let e = cli::task_exec(&spec(Kind::Codex, ""), &TaskRun { resume: true, session_id: "019a-thread".into(), ..run() });
-    assert_eq!(&e.args[..3], ["exec", "resume", "--json"]);
-    let n = e.args.len();
-    assert_eq!(&e.args[n - 2..], ["019a-thread", "-"], "the thread, then the prompt from stdin");
-    assert_eq!(e.stdin, "Do the card");
+    let r = TaskRun { resume: true, session_id: "019a-thread".into(), writable_dirs: vec!["/r/.git".into()], ..run() };
+    let e = cli::task_exec(&spec(Kind::Codex, ""), &r);
+    assert_eq!((e.args.clone(), e.stdin.as_str()), (vec!["app-server".to_string()], ""), "a continued run starts the app server the same way");
+    let q = codex_requests(&r);
+    assert_eq!(methods(&q), ["initialize", "initialized", "thread/resume", "turn/start", "account/rateLimits/read"]);
+    let resume = params(&q, "thread/resume");
+    assert_eq!(resume["threadId"], "019a-thread");
+    assert_eq!((resume["approvalPolicy"].as_str(), resume["sandbox"].as_str()), (Some("on-request"), Some("workspace-write")), "{resume}");
+    assert_eq!(resume["config"], json!({"web_search": "disabled"}), "{resume}");
+    let turn = params(&q, "turn/start");
+    assert_eq!(turn["threadId"], "019a-thread");
+    assert_eq!(turn["input"], json!([{"type": "text", "text": "Do the card"}]));
+    assert_eq!(turn["sandboxPolicy"], json!({"type": "workspaceWrite", "writableRoots": ["/r/.git"], "networkAccess": true}),
+               "a continued run keeps its sandbox");
 }
 
 #[test]
@@ -171,52 +254,68 @@ fn arguments_split_like_a_shell_for_words_and_quotes() {
     assert!(cli::split_args("   ").is_empty());
 }
 
+/// HT-108: a card's run reads Codex's app server as the chat does (`wires::codex`), as the Run panel's events: the thread is the
+/// session Continue resumes, a command is a Shell tool, a file change an Edit, each counted once, and `turn/completed` is the
+/// result, with the last message as its text and the turn's own tokens.
 #[test]
-fn codex_json_becomes_run_events() {
-    let evs = feed(Kind::Codex, &[
-        r#"{"type":"thread.started","thread_id":"019a-thread"}"#,
-        r#"{"type":"turn.started"}"#,
-        r#"{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"thinking"}}"#,
-        r#"{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"bash -lc ls","aggregated_output":"","status":"in_progress"}}"#,
-        r#"{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"bash -lc ls","aggregated_output":"a\nb\n","exit_code":0,"status":"completed"}}"#,
-        r#"{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"false","aggregated_output":"","exit_code":1,"status":"failed"}}"#,
-        r#"{"type":"item.completed","item":{"id":"item_3","type":"file_change","changes":[{"path":"src/a.rs","kind":"update"},{"path":"b.rs","kind":"add"}],"status":"completed"}}"#,
-        r#"{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Done.\nGIZAI_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"ok\",\"issues\":[]}"}}"#,
-        r#"{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":100,"output_tokens":340}}"#,
-        "not json",
+fn codex_app_server_lines_become_run_events() {
+    let item = |started: bool, item: Value| note(if started { "item/started" } else { "item/completed" }, json!({"threadId": "019a-thread", "turnId": "turn_1", "item": item}));
+    let evs = feed_codex(&[
+        json!({"id": ID_TURN, "result": {"turn": {"id": "turn_1", "items": [], "status": "inProgress", "error": null}}}),
+        note("turn/started", json!({"threadId": "019a-thread", "turn": {"id": "turn_1", "status": "inProgress"}})),
+        item(true, json!({"type": "reasoning", "id": "rs_1", "summary": [], "content": []})),
+        item(false, json!({"type": "reasoning", "id": "rs_1", "summary": ["thinking"], "content": []})),
+        item(true, json!({"type": "commandExecution", "id": "c1", "command": "bash -lc ls", "cwd": CWD, "status": "inProgress"})),
+        item(false, json!({"type": "commandExecution", "id": "c1", "command": "bash -lc ls", "cwd": CWD, "status": "completed", "aggregatedOutput": "a\nb\n", "exitCode": 0})),
+        item(false, json!({"type": "commandExecution", "id": "c2", "command": "false", "cwd": CWD, "status": "failed", "aggregatedOutput": "", "exitCode": 1})),
+        item(false, json!({"type": "fileChange", "id": "f1", "status": "completed",
+                           "changes": [{"path": "src/a.rs", "kind": {"type": "update"}, "diff": ""}, {"path": "b.rs", "kind": {"type": "add"}, "diff": ""}]})),
+        item(false, json!({"type": "agentMessage", "id": "m1", "text": "Done.\nHERSIR_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"ok\",\"issues\":[]}"})),
+        note("thread/tokenUsage/updated", json!({"threadId": "019a-thread", "turnId": "turn_1", "tokenUsage": {
+            "last": {"inputTokens": 1200, "cachedInputTokens": 100, "outputTokens": 340, "reasoningOutputTokens": 0, "totalTokens": 1540},
+            "total": {"inputTokens": 1200, "cachedInputTokens": 100, "outputTokens": 340, "reasoningOutputTokens": 0, "totalTokens": 1540},
+            "modelContextWindow": 200000}})),
+        note("turn/completed", json!({"threadId": "019a-thread", "turn": {"id": "turn_1", "items": [], "status": "completed", "error": null}})),
+        json!("not json"),
     ]);
-    assert_eq!(evs[0], RunEvent::Init { session_id: "019a-thread".into(), model: String::new() });
-    let tools: Vec<(String, String)> = evs.iter().filter_map(|e| match e { RunEvent::ToolUse { name, summary } => Some((name.clone(), summary.clone())), _ => None }).collect();
-    assert_eq!(tools, [("Shell".into(), "bash -lc ls".into()), ("Shell".into(), "false".into()), ("Edit".into(), "src/a.rs, b.rs".into())],
-               "a started command counts once when it completes");
+    assert_eq!(evs[0], RunEvent::Init { session_id: "019a-thread".into(), model: "gpt-5-codex".into() }, "{evs:?}");
+    let tools: Vec<String> = evs.iter().filter_map(|e| match e { RunEvent::ToolUse { name, .. } => Some(name.clone()), _ => None }).collect();
+    assert_eq!(tools, ["Shell", "Shell", "Edit"], "a started command counts once when it completes: {evs:?}");
+    let summaries: Vec<String> = evs.iter().filter_map(|e| match e { RunEvent::ToolUse { summary, .. } => Some(summary.clone()), _ => None }).collect();
+    assert_eq!(summaries[..2], ["bash -lc ls".to_string(), "false".to_string()]);
     let results: Vec<(bool, String)> = evs.iter().filter_map(|e| match e { RunEvent::ToolResult { is_error, preview } => Some((*is_error, preview.clone())), _ => None }).collect();
-    assert_eq!(results, [(false, "a\nb\n".to_string()), (true, String::new())]);
-    let (is_error, subtype, text, input, output) = result_of(&evs).expect("turn.completed is the result");
+    assert_eq!(results, [(false, "a\nb\n".to_string()), (true, "exit code 1".to_string()), (false, "Changed src/a.rs\nChanged b.rs".to_string())]);
+    let (is_error, subtype, text, input, output) = result_of(&evs).expect("turn/completed is the result");
     assert_eq!((is_error, subtype.as_str(), input, output), (false, "success", 1200, 340));
-    assert!(text.contains("GIZAI_RESULT"), "the last message is the result: {text}");
+    assert!(text.contains("HERSIR_RESULT"), "the last message is the result: {text}");
+    assert_eq!(evs.iter().filter(|e| matches!(e, RunEvent::Result { .. })).count(), 1, "{evs:?}");
     assert!(matches!(evs.last(), Some(RunEvent::Other { raw_type }) if raw_type == "invalid"), "{evs:?}");
 }
 
 #[test]
 fn codex_failures_become_an_error_result() {
-    let evs = feed(Kind::Codex, &[
-        r#"{"type":"thread.started","thread_id":"t"}"#,
-        r#"{"type":"error","message":"stream disconnected"}"#,
-        r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#,
+    let failed = |error: Value| note("turn/completed", json!({"threadId": "019a-thread", "turn": {"id": "turn_1", "items": [], "status": "failed", "error": error}}));
+    let evs = feed_codex(&[
+        note("error", json!({"threadId": "019a-thread", "turnId": "turn_1", "error": {"message": "stream disconnected"}, "willRetry": false})),
+        failed(json!({"message": "You've hit your usage limit."})),
     ]);
     let (is_error, subtype, text, ..) = result_of(&evs).unwrap();
     assert_eq!((is_error, subtype.as_str(), text.as_str()), (true, "error", "You've hit your usage limit."));
     assert_eq!(evs.iter().filter(|e| matches!(e, RunEvent::Result { .. })).count(), 1, "finish adds no second result");
 
-    // it ended after an error without a turn result: the error is the result
-    let evs = feed(Kind::Codex, &[r#"{"type":"error","message":"Not logged in: run codex login"}"#]);
+    // the turn failed without an error of its own: the error it reported before is the result
+    let evs = feed_codex(&[note("error", json!({"error": {"message": "sandbox denied"}, "willRetry": false})), failed(Value::Null)]);
+    assert_eq!(result_of(&evs).map(|r| (r.0, r.2)), Some((true, "sandbox denied".into())));
+    // not signed in: the sign-in line, which names `codex login`
+    let evs = feed_codex(&[failed(json!({"message": "Not logged in: run `codex login`", "codexErrorInfo": "unauthorized"}))]);
     let (is_error, _, text, ..) = result_of(&evs).unwrap();
     assert!(is_error && text.contains("codex login"), "{text}");
-    // an error item inside the turn
-    let evs = feed(Kind::Codex, &[r#"{"type":"item.completed","item":{"id":"e","type":"error","message":"sandbox denied"}}"#]);
-    assert_eq!(result_of(&evs).map(|r| r.2), Some("sandbox denied".into()));
-    // nothing at all: no result (the exit code tells)
-    assert_eq!(result_of(&feed(Kind::Codex, &[])), None);
+    assert_eq!(text, gizai_agents::wires::codex::sign_in_line());
+    // Stop: the turn was interrupted
+    let evs = feed_codex(&[note("turn/completed", json!({"turn": {"id": "turn_1", "status": "interrupted"}}))]);
+    assert_eq!(result_of(&evs).map(|r| (r.0, r.1)), Some((true, "cancelled".into())));
+    // nothing after the thread: no result (the exit code tells)
+    assert_eq!(result_of(&feed_codex(&[])), None);
 }
 
 #[test]
@@ -255,10 +354,18 @@ fn a_finished_runs_log_is_read_with_its_clis_parser() {
     // other CLIs: Gizai's header line names the kind
     let header = cli::log_header(Kind::Codex);
     assert!(header.contains("gizai_cli") && header.contains("codex"), "{header}");
-    let log = format!("{header}\n{}\n{}\n", r#"{"type":"thread.started","thread_id":"T"}"#, r#"{"type":"error","message":"boom"}"#);
+    // HT-108: Codex's app server, read again as its wire reads it, without writing anything
+    let log = format!("{header}\n{}\n{}\n{}\n", json!({"id": ID_INITIALIZE, "result": {"userAgent": "hersir/0.175.0 (Fake; x86_64) fake"}}),
+                      json!({"id": ID_START, "result": {"thread": {"id": "T"}, "model": "gpt-5-codex"}}),
+                      note("turn/completed", json!({"threadId": "T", "turn": {"id": "turn_1", "status": "failed", "error": {"message": "boom"}}})));
     let evs = cli::parse_log(&log);
-    assert_eq!(evs[0], RunEvent::Init { session_id: "T".into(), model: String::new() });
-    assert_eq!(result_of(&evs).map(|r| r.2), Some("boom".into()), "finish runs on a log too");
+    assert_eq!(evs[0], RunEvent::Init { session_id: "T".into(), model: "gpt-5-codex".into() });
+    assert_eq!(result_of(&evs).map(|r| (r.0, r.2)), Some((true, "boom".into())), "{evs:?}");
+    // HT-108: the log of a card's run on Codex from before, on `codex exec --json`, reads as plain text: it still shows what Codex wrote
+    let old = r#"{"type":"thread.started","thread_id":"T"}"#;
+    let evs = cli::parse_log(&format!("{header}\n{old}\n{}\n", r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":2}}"#));
+    assert_eq!(evs[0], RunEvent::Text { text: old.into() }, "{evs:?}");
+    assert!(!evs.iter().any(|e| matches!(e, RunEvent::Init { .. })), "{evs:?}");
     let evs = cli::parse_log(&format!("{}\nhello\n", cli::log_header(Kind::Other)));
     assert_eq!(evs[0], RunEvent::Text { text: "hello".into() });
     // HT-99: a kind Hersir no longer has (an older run's log) reads as plain text, so the log still shows what it wrote
@@ -303,33 +410,37 @@ fn every_cli_gets_the_git_settings_of_its_own_push_after_its_own_environment_and
         let mut s = spec(kind, "");
         s.env.push(("GIT_CONFIG_COUNT".into(), "0".into()));
         for resume in [false, true] {
-            let e = cli::task_exec(&s, &TaskRun { temp_dir: Some(temp.into()), git_config: settings.clone(), resume, ..run() });
+            let r = TaskRun { temp_dir: Some(temp.into()), git_config: settings.clone(), resume, ..run() };
+            let e = cli::task_exec(&s, &r);
             let n = e.env.len();
             assert_eq!(&e.env[n - git.len()..], &git[..], "{kind:?} resume={resume}");
             assert_eq!(&e.env[n - git.len() - 3..n - git.len()], &temps[..], "{kind:?}");
             assert_eq!(&e.env[..s.env.len()], &s.env[..], "{kind:?}: the CLI's own lines stay first");
-            let policy: Vec<String> = configs(&e.args).into_iter().filter(|c| c.starts_with("shell_environment_policy.")).collect();
+            assert!(!e.args.iter().any(|a| a.contains("shell_environment_policy")), "{kind:?}: {:?}", e.args);
             if kind == Kind::Codex {
-                // Codex also gets them in its shell environment policy, as TOML strings, before the session it resumes
-                assert_eq!(policy, [r#"shell_environment_policy.set.GIT_CONFIG_COUNT="3""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_KEY_0="url.git@github.com:acme/shop.git.pushInsteadOf""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_VALUE_0="https://github.com/acme/shop""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_KEY_1="credential.https://github.com.helper""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_VALUE_1="""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_KEY_2="credential.https://github.com.helper""#,
-                    r#"shell_environment_policy.set.GIT_CONFIG_VALUE_2="!'/opt/g h/gh' auth git-credential""#], "resume={resume}");
-                assert_eq!(e.args.last().map(String::as_str), Some("-"));
+                // Codex also gets them in its shell environment policy (HT-108: dotted keys of the thread's `config` on its app
+                // server, JSON strings), on a new thread and on the one it resumes
+                let q = codex_requests(&r);
+                let thread = params(&q, if resume { "thread/resume" } else { "thread/start" });
+                let policy: BTreeMap<String, Value> = thread["config"].as_object().unwrap_or_else(|| panic!("no config: {thread}")).iter()
+                    .filter(|(k, _)| k.starts_with("shell_environment_policy.")).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let want: BTreeMap<String, Value> = git.iter().map(|(k, v)| (format!("shell_environment_policy.set.{k}"), json!(v))).collect();
+                assert_eq!(policy, want, "resume={resume}");
+                assert_eq!(e.args, ["app-server"], "not one -c");
                 if resume {
-                    assert_eq!(&e.args[e.args.len() - 2..], ["S-1", "-"]);
+                    assert_eq!(params(&q, "thread/resume")["threadId"], "S-1");
                 }
-            } else {
-                assert!(policy.is_empty(), "{kind:?}: {:?}", e.args);
             }
         }
         // no settings (no link, or Push over HTTPS without gh): nothing of git's is added
-        let e = cli::task_exec(&s, &TaskRun { temp_dir: Some(temp.into()), ..run() });
+        let r = TaskRun { temp_dir: Some(temp.into()), ..run() };
+        let e = cli::task_exec(&s, &r);
         assert_eq!(e.env.iter().filter(|(k, _)| k.starts_with("GIT_CONFIG_")).count(), 1, "{kind:?}: only the CLI's own line: {:?}", e.env);
         assert!(!e.args.iter().any(|a| a.contains("shell_environment_policy")), "{kind:?}");
+        if kind == Kind::Codex {
+            let all = serde_json::to_string(&codex_requests(&r)).unwrap();
+            assert!(!all.contains("shell_environment_policy"), "{all}");
+        }
     }
 }
 

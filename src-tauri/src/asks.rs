@@ -48,9 +48,10 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// The command a Bash question asks to run; None for another tool.
+    /// The command a Bash question asks to run (HT-108: or Codex's `Shell`, `wires::codex::SHELL`); None for another tool.
     pub fn command(&self) -> Option<String> {
-        (self.tool == "Bash").then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
+        (self.tool == "Bash" || self.tool == gizai_agents::wires::codex::SHELL)
+            .then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
             .flatten().filter(|c| !c.is_empty())
     }
 

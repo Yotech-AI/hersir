@@ -473,7 +473,10 @@ async fn codex_and_other_runs_get_no_memory_section_and_their_learned_lines_are_
     for kind in ["codex", "other"] {
         let r = run_setup();
         let (task, agent) = r.card("backend", "Export invoices as CSV. FAKE_LEARNED");
-        let cli = add_cli(&r.st, &format!("{kind} (fake)"), kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);
+        // HT-108: Codex is the fake of its app server
+        let dir = crate::fake_codex::dir_line(&crate::fake_codex::folder(r._tmp.path()));
+        let command = if kind == "codex" { crate::fake_codex::FAKE_CODEX } else { FAKE_CLI };
+        let cli = add_cli(&r.st, &format!("{kind} (fake)"), kind, command, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1", &dir]);
         put_on(&r.st, &agent, &cli);
         let run = r.run(&task).await;
         assert_eq!(run.adapter.as_deref(), Some(cli.as_str()));

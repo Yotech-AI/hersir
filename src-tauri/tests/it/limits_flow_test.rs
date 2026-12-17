@@ -1,9 +1,9 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 // GA-62 end to end: the subscription limits a (fake) coding CLI reports in a task run or a chat turn are kept for the
-// coding CLI entry that run used, and only for it; Codex's are read from its own session log after the run. The fakes
-// are small wrappers around crates/gizai-agents/tests/fake-claude.sh, fake-claude-chat.py and fake-cli.sh, never the
-// real CLIs.
+// coding CLI entry that run used, and only for it. HT-108: a card's run on Codex reports them on Codex's app server as it goes
+// (the fake of it, `fake_codex`); its session log is no longer read. The other fakes are small wrappers around
+// crates/gizai-agents/tests/fake-claude.sh and fake-claude-chat.py, never the real CLIs.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -132,35 +132,42 @@ async fn a_runs_rate_limit_event_counts_for_its_own_claude_code_account_only_and
     assert!(evs.iter().any(|e| matches!(e, RunEvent::Result { .. })), "{evs:?}");
 }
 
+/// HT-108: a card's run on Codex asks its app server for the plan's limits (`account/rateLimits/read`), as a chat turn does: they
+/// are kept for that Codex account, and its session log in the account's folder is no longer read.
 #[tokio::test]
-async fn a_codex_run_reads_its_own_threads_session_log_in_its_account_folder_after_the_run() {
+async fn a_codex_run_reports_its_limits_on_its_app_server_and_its_session_log_is_not_read() {
     let tmp = tempfile::tempdir().unwrap();
     let st = state(tmp.path());
     let repo = git_repo(tmp.path());
     let home = tmp.path().join("codex-home");
-    // Another thread's log in the same folder, with other numbers: not this run's.
+    // A thread's log in the account's folder, with other numbers: never read.
     let day = home.join("sessions/2026/10/09");
     std::fs::create_dir_all(&day).unwrap();
+    std::fs::copy(CODEX_LOG, day.join("rollout-2026-10-09T13-58-00-019a-fake-thread.jsonl")).unwrap();
     std::fs::write(day.join("rollout-2026-10-09T10-00-00-019a-other-thread.jsonl"),
                    r#"{"timestamp":"2026-10-09T15:00:00.000Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":99.0,"window_minutes":300,"resets_at":1791565200}}}}"#).unwrap();
-    // Codex writes its log while it runs; fake-cli.sh's thread is 019a-fake-thread.
-    let codex_bin = script(tmp.path(), "codex", &format!(
-        "mkdir -p \"$CODEX_HOME/sessions/2026/10/09\"\ncat '{CODEX_LOG}' > \"$CODEX_HOME/sessions/2026/10/09/rollout-2026-10-09T13-58-00-019a-fake-thread.jsonl\"\nexec bash '{AGENTS}/fake-cli.sh' \"$@\""));
-    let codex = add_cli(&st, "Codex", "codex", &codex_bin, &["FAKE_KIND=codex".into(), format!("CODEX_HOME={}", home.display())]);
+    // signed in, so the fake answers `account/rateLimits/read`: 12% of the 5-hour window, 40% of the week
+    let fake = crate::fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", crate::fake_codex::FAKE_CODEX,
+                        &[crate::fake_codex::dir_line(&fake), "FAKE_LOGGED_IN=1".into(), format!("CODEX_HOME={}", home.display())]);
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     put_agent_on(&st, "backend", &codex);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
+    assert!(crate::fake_codex::asked(&crate::fake_codex::last(&fake), "account/rateLimits/read"), "the run asked its app server");
     let b = block(&st, &codex);
-    assert_eq!(numbers(&b), vec![(limits::PRIMARY.into(), Some(23.5), s.run_id.clone()), (limits::SECONDARY.into(), Some(41.0), s.run_id.clone())]);
+    assert_eq!(numbers(&b), vec![(limits::PRIMARY.into(), Some(12.0), s.run_id.clone()), (limits::SECONDARY.into(), Some(40.0), s.run_id.clone())]);
     assert_eq!(b.limits.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["5-hour limit", "Weekly limit"]);
     // The account's folder, with the home folder as ~ (a temp folder may be inside it).
     let user_home = std::env::var("HOME").unwrap();
     let want = match home.strip_prefix(&user_home) { Ok(rest) => format!("~/{}", rest.display()), Err(_) => home.display().to_string() };
     assert_eq!(b.account_dir.as_deref(), Some(want.as_str()));
     assert_eq!(numbers(&block(&st, clis::CLAUDE_CODE)), vec![], "nothing for Claude Code");
-    // Gizai only read Codex's folder.
+    // The run's events have them, but the Run panel doesn't show them.
+    let evs: Vec<RunEvent> = gizai_lib::runs::events_for(&st, &s.run_id).into_iter().map(|e| e.event).collect();
+    assert!(!evs.iter().any(|e| matches!(e, RunEvent::Limits { .. })), "{evs:?}");
+    // Nothing new in Codex's folder.
     let mut names: Vec<String> = std::fs::read_dir(&day).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["rollout-2026-10-09T10-00-00-019a-other-thread.jsonl", "rollout-2026-10-09T13-58-00-019a-fake-thread.jsonl"]);

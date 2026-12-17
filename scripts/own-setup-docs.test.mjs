@@ -10,6 +10,7 @@
 // its read-only line names which run reads which copies and folders: the Chief's chat none.
 // HT-56: the Coordinators' answers, board checks and looks at their agents' questions, and the Chief's look only for a
 // project without a Coordinator. Since HT-49 an agent has no folders of its own, so the read-only line names only copies.
+// HT-108: a Codex card's run is on its app server, with no -c of Hersir's: what its sandbox doesn't allow asks in the chat.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,6 +157,7 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
 
   it("says Hersir has none of its own, with the refusal word for word, and lists per CLI what it sets and why", () => {
     const s = sec(read(DOC), "## What Hersir still sets for a run");
+    for (const gone of ["approval_policy", "can't ask anyone", "codex exec"]) expect(s, gone).not.toContain(gone);
     for (const line of [
       "Hersir has no permission mode, allowed commands or tools of its own for an agent. The agent form asks for none, new agents get none, and " +
         "the Chief's create_agent and update_agent refuse them: \"Hersir has no tool rules of its own. Set them in your CLI.\" What an agent may " +
@@ -165,8 +167,8 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
       "  - The permission mode you set for the project, else `acceptEdits`, so a file edit never asks.\n",
       "  - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.\n",
       "  - Claude Code's own memory off: what agents need to know goes in the repository's AGENTS.md.\n",
-      "- **Codex**, as a Codex run can't ask anyone:\n",
-      "  - `approval_policy=\"never\"`, so nothing waits for an answer nobody gives.\n",
+      "- **Codex**, on its app server (`codex app-server`), with no `-c` of Hersir's:\n",
+      "  - What its sandbox or your Codex rules don't allow asks you in the chat (`approvalPolicy: \"on-request\"`), and the run waits for your answer.\n",
       "  - The `workspace-write` sandbox with the network on.",
       "- **Other CLIs**: the arguments you gave them in Settings → Coding CLIs, and no options of Hersir's.\n",
       "- **Every CLI**: the run's temp folder as `TMPDIR`, `TMP` and `TEMP`",
@@ -182,9 +184,12 @@ describe("What Hersir still sets for a run, in the docs (HT-21)", () => {
     expect(templates).toContain('pub const TOOL_RULES_LEFT_OUT: &str = "Hersir has no tool rules of its own: the template\'s permission modes and allowed commands are \\\n');
     expect(s).toContain("with a note: \"Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.\"");
     // HT-100: each kind's arguments are in its own module, `kinds/<kind>.rs`
+    // HT-108: a card's run goes through the app server's wire (`wires/codex.rs`), with no `-c` in `kinds/codex.rs`
     const codex = read("crates/gizai-agents/src/kinds/codex.rs");
-    expect(codex).toContain('a.extend(["-c".into(), r#"approval_policy="never""#.into()]);');
-    expect(codex).toContain('a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);');
+    for (const gone of ['"-c"', "approval_policy", "sandbox_mode"]) expect(codex, gone).not.toContain(gone);
+    const wire = read("crates/gizai-agents/src/wires/codex.rs");
+    expect(wire).toContain('p.insert("approvalPolicy".into(), json!("on-request"));');
+    expect(wire).toContain('p.insert("sandbox".into(), json!("workspace-write"));');
     for (const f of ["kinds/codex.rs", "cli.rs"]) expect(read(`crates/gizai-agents/src/${f}`), f).not.toContain("--dangerously-bypass-approvals-and-sandbox");
     expect(read("crates/gizai-agents/src/kinds/other.rs")).toContain("let (args, on_stdin) = other_args(&cli.args, &run.prompt, run.model.as_deref());");
   });

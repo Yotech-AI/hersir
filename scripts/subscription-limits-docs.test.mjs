@@ -2,7 +2,7 @@
 // weekly and Fable limits (no session limit), a Codex account its two windows, and no list of the agents and chats on an
 // account. Checked against the code that does it: CLAUDE_LIMITS in crates/gizai-core/src/limits.rs and LimitsBlock in
 // src/pages/UsagePage.tsx. Settings → Coding CLIs' line about what runs on an account (Another account) is another page:
-// it stays.
+// it stays. HT-108: a Codex card's run reports its windows on Codex's app server, as a chat turn does: no session log is read.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,13 +30,13 @@ const SUBSCRIPTION = `Usage → Subscription, the tab the page opens on, has a b
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
 - Any other CLI says it doesn't report your plan's limits to Hersir.
 
-The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (\`$CODEX_HOME/sessions\`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
+The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex on its app server, and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
 `;
 
 describe("docs/features/cli.md → Subscription limits (HT-98)", () => {
   it("says a Claude Code account shows its weekly and Fable limits and no longer lists agents or chats, word for word", () => {
     expect(section(cli, "Subscription limits")?.trim()).toBe(SUBSCRIPTION.trim());
-    expect(section(cli, "Subscription limits")).not.toMatch(/session limit|its session, weekly|agents on it|chats that run there/i);
+    expect(section(cli, "Subscription limits")).not.toMatch(/session limit|its session, weekly|agents on it|chats that run there|session log|CODEX_HOME/i);
   });
 
   it("matches the code: Claude Code always shows the weekly and Fable limits, and a block has no agents or chats", () => {

@@ -2,7 +2,8 @@
 //! - Its whole command line, word for word (the same check as HT-17's for the chat, for a run): `--setting-sources
 //!   user,project,local` and the permission mode found, no `--strict-mcp-config`, no run MCP config, no allowed tools of
 //!   Hersir's, no MCP tools refused, hooks and slash commands on; it keeps the read folders' deny rules, `--add-dir`, model,
-//!   effort, the budget cap, the session flags, TMPDIR, the `GIT_CONFIG_*` push settings and auto memory off. Codex stays.
+//!   effort, the budget cap, the session flags, TMPDIR, the `GIT_CONFIG_*` push settings and auto memory off. HT-108: Codex goes
+//!   through its app server, with none of Claude Code's flags.
 //! - The permission mode (`claude_settings::permission_mode`): the linked folder's `.claude/settings.local.json`, then its
 //!   `.claude/settings.json`, then the same two in each folder above it up to home (not home itself), then your user
 //!   settings; none: acceptEdits.
@@ -95,19 +96,24 @@ fn a_continued_run_resumes_and_without_a_mode_found_gets_accept_edits() {
 }
 
 #[test]
-fn codex_runs_are_unchanged() {
+fn codex_runs_get_none_of_claude_codes_flags_and_ask_on_its_app_server() {
+    // HT-108: Codex's app server, without one -c; the prompt and its settings go through the wire
     let codex = CliSpec { kind: Kind::Codex, bin: "/bin/codex".into(), env: vec![], args: String::new() };
-    let e = cli::task_exec(&codex, &full_run("auto"));
-    let all = e.args.join(" ");
-    assert_eq!(&e.args[..2], ["exec", "--json"]);
-    for want in [r#"approval_policy="never""#, r#"sandbox_mode="workspace-write""#, "web_search="] {
-        assert!(all.contains(want), "{want} missing in {all}");
-    }
-    for gone in ["--setting-sources", "--permission-mode", "--permission-prompt-tool", "user,project,local"] {
+    let r = full_run("auto");
+    let e = cli::task_exec(&codex, &r);
+    assert_eq!(e.args, ["app-server"]);
+    assert_eq!(e.stdin, "", "the prompt goes in through the wire");
+    let q = crate::cli_test::codex_requests(&r);
+    let start = crate::cli_test::params(&q, "thread/start");
+    assert_eq!(start["approvalPolicy"], "on-request", "what its sandbox doesn't allow asks in the chat: {start}");
+    assert_eq!(start["sandbox"], "workspace-write", "{start}");
+    assert_eq!(start["config"]["web_search"], "live", "{start}");
+    assert_eq!(crate::cli_test::params(&q, "turn/start")["input"][0]["text"], "Do the card \"HT-19\"\nnow", "Codex reads the plain prompt");
+    let all = serde_json::to_string(&q).unwrap();
+    for gone in ["--setting-sources", "--permission-mode", "--permission-prompt-tool", "user,project,local", "\"auto\"", "mcp_servers",
+                 "r19.mcp.json", "delete_card"] {
         assert!(!all.contains(gone), "{gone} in {all}");
     }
-    assert_eq!(e.stdin, "Do the card \"HT-19\"\nnow", "Codex reads the plain prompt");
-    assert!(!e.answers, "a Codex run can't ask");
 }
 
 /// HT-19 meets HT-17 (#432): a card's run (`own_setup`) keeps its permission mode and loads user, project and local
