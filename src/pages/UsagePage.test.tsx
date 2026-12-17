@@ -246,15 +246,17 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     }
   });
 
-  it("shows a Codex account's plan windows the same way, red when reached, and says where it reads them", () => {
+  it("shows a Codex account's plan windows the same way, red when reached, and says where they come from", () => {
     const codex = block(show(), "Codex");
     expect(codex).toContain('aria-label="Codex limits"');
     expect(rows(codex, "tbody")).toEqual([
       ["5-hour limit", "100%", "18:30", "as of 14:01"],
-      ["Weekly limit", "Not read yet", "", ""],
+      ["Weekly limit", "Not reported yet", "", ""],
     ]);
     expect(codex.match(/<tr class="limit-(\w+)">/g)).toEqual(['<tr class="limit-reached">', '<tr class="limit-unread">']);
-    expect(codex).toContain("Codex writes these limits in its session log (~/.codex-work/sessions). Hersir reads the log of each run on Codex when the run ends.");
+    // HT-108: Codex reports them on its app server, in runs and chat turns: no session log is read
+    expect(codex).toContain("Codex reports these limits in the runs and chat turns on Codex, on its app server. Hersir keeps the newest numbers.");
+    expect(codex).not.toContain("session log");
   });
 
   it("says an Other CLI doesn't report your plan's limits to Hersir (HT-106), with no table and no number", () => {
