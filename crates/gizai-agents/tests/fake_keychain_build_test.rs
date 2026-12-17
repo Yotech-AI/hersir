@@ -75,8 +75,11 @@ fn only_a_debug_build_puts_a_file_in_the_keychains_place() {
     let debug_arm = &fake_file[fake_file.find("#[cfg(debug_assertions)]").expect("a debug arm")..fake_file.find("#[cfg(not(debug_assertions))]").unwrap()];
     assert!(debug_arm.contains("\"HERSIR_FAKE_KEYCHAIN\""), "{fake_file}");
     assert!(release_arm.contains("None") && !release_arm.contains("var"), "{release_arm}");
+    // HT-127: from_env is from_env_moving with nothing to move, and that one asks fake_file
     let from_env = body(&secrets_rs, "from_env");
-    assert!(from_env.contains("fake_file()") && !from_env.contains("var"), "{from_env}");
+    assert!(from_env.contains("from_env_moving(None)") && !from_env.contains("var"), "{from_env}");
+    let from_env_moving = body(&secrets_rs, "from_env_moving");
+    assert!(from_env_moving.contains("fake_file()") && !from_env_moving.contains("var"), "{from_env_moving}");
     let lib_rs = std::fs::read_to_string(root.join("src-tauri/src/lib.rs")).unwrap().replace("\r\n", "\n");
     let test_state = body(&lib_rs, "test_state");
     assert!(test_state.contains("secrets::fake_file()"), "{test_state}");
