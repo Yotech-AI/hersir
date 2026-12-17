@@ -236,12 +236,6 @@ fn only_writable(common: &Path, writable: &[PathBuf], undo: bool) {
     walk(common, writable, undo);
 }
 
-/// The sandbox's writable roots, written the way Codex's `-c` takes them: a TOML list of strings.
-fn toml_list(paths: &[String]) -> String {
-    let quoted: Vec<String> = paths.iter().map(|p| format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""))).collect();
-    format!("sandbox_workspace_write.writable_roots=[{}]", quoted.join(","))
-}
-
 #[cfg(unix)]
 #[test]
 fn with_only_the_commit_folders_writable_a_worktrees_git_add_commit_and_push_still_work() {
@@ -292,15 +286,18 @@ fn a_codex_runs_writable_roots_are_what_a_commit_writes_its_change_folders_and_t
         ..Default::default()
     };
     let spec = CliSpec { kind: Kind::Codex, bin: "/bin/fake".into(), env: vec![], args: String::new() };
-    let e = cli::task_exec(&spec, &run);
-    let want = toml_list(&[s(common.join("objects")), s(common.join("refs")), s(common.join("logs")), s(own),
-                           "/home/u/notes".into(), "/var/tmp/run-1".into()]);
-    let configs: Vec<&String> = e.args.windows(2).filter(|w| w[0] == "-c").map(|w| &w[1]).collect();
-    let roots = configs.iter().find(|c| c.starts_with("sandbox_workspace_write.writable_roots=")).expect("writable roots");
-    assert_eq!(**roots, want);
-    assert!(configs.iter().any(|c| *c == r#"sandbox_mode="workspace-write""#), "the worktree itself is Codex's workspace: {configs:?}");
+    // HT-108: the roots go to Codex's app server as the turn's sandbox policy (`sandboxPolicy` in `turn/start`), not as `-c`
+    assert_eq!(cli::task_exec(&spec, &run).args, ["app-server"]);
+    let q = crate::cli_test::codex_requests(&run);
+    let policy = &crate::cli_test::params(&q, "turn/start")["sandboxPolicy"];
+    let want = vec![s(common.join("objects")), s(common.join("refs")), s(common.join("logs")), s(own), "/home/u/notes".to_string(),
+                    "/var/tmp/run-1".to_string()];
+    let roots: Vec<String> = serde_json::from_value(policy["writableRoots"].clone()).unwrap_or_else(|e| panic!("{e}: {policy}"));
+    assert_eq!(roots, want);
+    assert_eq!((policy["type"].as_str(), policy["networkAccess"].as_bool()), (Some("workspaceWrite"), Some(true)), "{policy}");
+    assert_eq!(crate::cli_test::params(&q, "thread/start")["sandbox"], "workspace-write", "the worktree itself is Codex's workspace");
     for never in [common.clone(), common.join("config"), common.join("hooks")] {
-        assert!(!roots.contains(&format!("\"{}\"", never.display())), "{} is writable: {roots}", never.display());
+        assert!(!roots.contains(&s(never.clone())), "{} is writable: {roots:?}", never.display());
     }
-    assert!(!roots.contains("/home/u/docs"), "a read folder stays read only: {roots}");
+    assert!(!roots.iter().any(|r| r.contains("/home/u/docs")), "a read folder stays read only: {roots:?}");
 }
