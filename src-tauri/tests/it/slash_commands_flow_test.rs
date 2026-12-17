@@ -212,7 +212,8 @@ async fn the_switch_saves_on_claude_code_and_is_refused_with_why_on_codex_and_ot
 
     // Codex's reason names it; an Other CLI gets no tools of Hersir's at all
     for (name, kind, says) in [("Codex", "codex", "Codex's slash commands"), ("Plain", "other", "Hersir passes it no tools")] {
-        let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server
+        let cli = add_cli(st, name, kind, if kind == "codex" { crate::fake_codex::FAKE_CODEX } else { FAKE_CLI }, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
         let why = gizai_agents::tool_catalog::slash_support(gizai_agents::cli::Kind::parse(kind).unwrap()).unwrap_or_else(|| panic!("{name}: no reason"));
         assert!(why.contains(says), "{name}: {why}");
@@ -229,7 +230,8 @@ async fn an_agent_moved_to_codex_or_other_with_the_switch_on_runs_without_it_and
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
     gizai_lib::cli_tools::save(st, &t.agent, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     for (name, kind) in [("Codex", "codex"), ("Plain", "other")] {
-        let cli = add_cli(st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server
+        let cli = add_cli(st, name, kind, if kind == "codex" { crate::fake_codex::FAKE_CODEX } else { FAKE_CLI }, &[&format!("FAKE_KIND={kind}")]);
         put_agent_on(st, &cli, &[]);
         assert!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().slash_commands, "{name}: kept from Claude Code");
         let s = gizai_lib::runs::run_once(st, &t.task(), None, None).await.unwrap();

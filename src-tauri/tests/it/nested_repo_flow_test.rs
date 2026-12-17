@@ -113,7 +113,7 @@ async fn a_run_that_commits_a_nested_repository_with_a_clean_filter_never_gets_i
         repo_path: p.repo_path.clone(), repo_url: Some(LINK.into()), default_branch: Some("main".into()), ..Default::default() }).unwrap();
     let probe = tmp.join("probe-ran");
     let codex = fake(&tmp, "codex", FAKE_NESTED);
-    backend_on_cli(&st, "Codex", "codex", &codex, &["FAKE_KIND=codex".into(), format!("FAKE_PROBE={}", probe.display())]);
+    backend_on_cli(&st, "Codex", "codex", &codex, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(&tmp)), format!("FAKE_PROBE={}", probe.display())]);
     in_progress_manual(&st);
 
     // the run: it ends as usual, Hersir pushes its commit, and its git at the run's end ran no filter

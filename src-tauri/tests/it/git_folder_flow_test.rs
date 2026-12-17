@@ -118,7 +118,7 @@ async fn a_codex_run_that_points_commondir_at_its_own_folder_holds_the_card_and_
         repo_path: p.repo_path.clone(), repo_url: Some(LINK.into()), default_branch: Some("main".into()), ..Default::default() }).unwrap();
     let (probe, evil) = (tmp.join("probe-ran"), tmp.join("evil-common"));
     let codex = fake(&tmp, "codex", FAKE_GIT_FOLDER);
-    let agent = backend_on_cli(&st, "Codex", "codex", &codex, &["FAKE_KIND=codex".into(), "FAKE_GIT_FOLDER=commondir".into(),
+    let agent = backend_on_cli(&st, "Codex", "codex", &codex, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(&tmp)), "FAKE_GIT_FOLDER=commondir".into(),
         format!("FAKE_PROBE={}", probe.display()), format!("FAKE_EVIL={}", evil.display())]);
     in_progress_manual(&st);
 
@@ -173,7 +173,7 @@ async fn a_codex_run_that_adds_a_config_worktree_holds_the_card_and_the_changes_
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let probe = tmp.join("probe-ran");
     let codex = fake(&tmp, "codex", FAKE_GIT_FOLDER);
-    backend_on_cli(&st, "Codex", "codex", &codex, &["FAKE_KIND=codex".into(), "FAKE_GIT_FOLDER=config_worktree".into(),
+    backend_on_cli(&st, "Codex", "codex", &codex, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(&tmp)), "FAKE_GIT_FOLDER=config_worktree".into(),
         format!("FAKE_PROBE={}", probe.display())]);
     in_progress_manual(&st);
 
@@ -217,7 +217,7 @@ async fn a_codex_run_that_points_its_gitdir_file_at_a_folder_of_its_own_holds_th
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let (probe, evil) = (tmp.join("probe-ran"), tmp.join("evil-wt"));
     let codex = fake(&tmp, "codex", FAKE_GIT_FOLDER);
-    backend_on_cli(&st, "Codex", "codex", &codex, &["FAKE_KIND=codex".into(), "FAKE_GIT_FOLDER=gitdir".into(),
+    backend_on_cli(&st, "Codex", "codex", &codex, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(&tmp)), "FAKE_GIT_FOLDER=gitdir".into(),
         format!("FAKE_PROBE={}", probe.display()), format!("FAKE_EVIL={}", evil.display())]);
     in_progress_manual(&st);
 

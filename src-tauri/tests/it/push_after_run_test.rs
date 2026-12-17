@@ -324,8 +324,9 @@ async fn a_stopped_run_and_a_run_stopped_at_a_limit_are_pushed_too() {
     let tmp = tempfile::tempdir().unwrap();
     let c = linked_card(tmp.path());
     in_progress_manual(&c.st);
-    let wrapper = committing(&c, "codex", &["Before the limit"], FAKE_CLI);
-    backend_on_cli(&c.st, "Codex", "codex", &wrapper, &["FAKE_KIND=codex"]);
+    // HT-108: Codex's app server (its fake), whose two commands go past a limit of one tool call
+    let wrapper = committing(&c, "codex", &["Before the limit"], crate::fake_codex::FAKE_CODEX);
+    backend_on_cli(&c.st, "Codex", "codex", &wrapper, &[&crate::fake_codex::dir_line(&crate::fake_codex::folder(&c.tmp)), "FAKE_TOOLS=2"]);
     gizai_core::settings::set(&c.st.db, "max_run_tool_calls", &1u32).unwrap();
     let s = gizai_lib::runs::run_once(&c.st, &c.task, None, None).await.unwrap();
     assert_eq!(s.status, "timed_out", "{:?}", s.error);
@@ -359,8 +360,13 @@ async fn codex_and_other_clis_get_the_same_push_after_their_runs() {
     for kind in ["codex", "other"] {
         let tmp = tempfile::tempdir().unwrap();
         let c = linked_card(tmp.path());
-        let wrapper = committing(&c, kind, &["First change", "Second change"], FAKE_CLI);
-        backend_on_cli(&c.st, kind, kind, &wrapper, &[&format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server
+        let (then, env) = match kind {
+            "codex" => (crate::fake_codex::FAKE_CODEX, crate::fake_codex::dir_line(&crate::fake_codex::folder(&c.tmp))),
+            _ => (FAKE_CLI, format!("FAKE_KIND={kind}")),
+        };
+        let wrapper = committing(&c, kind, &["First change", "Second change"], then);
+        backend_on_cli(&c.st, kind, kind, &wrapper, &[&env]);
         let s = gizai_lib::runs::run_once(&c.st, &c.task, None, None).await.unwrap();
         assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{kind}: {:?}", s.error);
         let (run, wt, branch) = run_of(&c, &s.run_id);
