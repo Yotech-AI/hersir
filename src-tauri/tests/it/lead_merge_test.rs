@@ -341,6 +341,69 @@ async fn skipped_and_neutral_checks_count_as_passed() {
     assert_eq!(t.task().state_name, "Deploy");
 }
 
+/// HT-122: CI's checks on a card's pull request into main: What to test, ubuntu-24.04 and windows-latest (no macos-15:
+/// macOS runs once the merge reaches main), the package jobs skipped as their files didn't change, and CI result.
+fn ht122_checks() -> Value {
+    json!([
+        job("What to test", "COMPLETED", json!("SUCCESS")), job("ubuntu-24.04", "COMPLETED", json!("SUCCESS")),
+        job("windows-latest", "COMPLETED", json!("SUCCESS")), job("AUR package changed?", "COMPLETED", json!("SUCCESS")),
+        job("Arch Linux (hersir-bin)", "COMPLETED", json!("SKIPPED")), job("Homebrew formula changed?", "COMPLETED", json!("SUCCESS")),
+        job("macOS (Homebrew formula)", "COMPLETED", json!("SKIPPED")), job("Scoop package changed?", "COMPLETED", json!("SUCCESS")),
+        job("Windows (Scoop)", "COMPLETED", json!("SKIPPED")), job("CI result", "COMPLETED", json!("SUCCESS")),
+    ])
+}
+
+#[tokio::test]
+async fn ht122_a_red_or_cancelled_job_refuses_the_merge_and_a_skipped_macos_job_merges() {
+    let t = setup().await;
+    // a cancelled job (a macOS runner that never came) and CI result red
+    t.view(|v| {
+        let mut checks = ht122_checks();
+        checks.as_array_mut().unwrap().push(job("macos-15", "COMPLETED", json!("CANCELLED")));
+        checks[9] = job("CI result", "COMPLETED", json!("FAILURE"));
+        v["statusCheckRollup"] = checks;
+    });
+    let e = t.merge().await.unwrap_err();
+    t.refused(&e, "2 checks on pull request #7 failed: CI / CI result, CI / macos-15", "Review");
+    // a red Linux job
+    t.view(|v| {
+        let mut checks = ht122_checks();
+        checks[1] = job("ubuntu-24.04", "COMPLETED", json!("FAILURE"));
+        checks[9] = job("CI result", "COMPLETED", json!("FAILURE"));
+        v["statusCheckRollup"] = checks;
+    });
+    let e = t.merge().await.unwrap_err();
+    t.refused(&e, "2 checks on pull request #7 failed: CI / ubuntu-24.04, CI / CI result", "Review");
+    // CI result still running
+    t.view(|v| {
+        let mut checks = ht122_checks();
+        checks[9] = job("CI result", "IN_PROGRESS", Value::Null);
+        v["statusCheckRollup"] = checks;
+    });
+    let e = t.merge().await.unwrap_err();
+    t.refused(&e, "is still running (CI / CI result)", "Review");
+    // the new CI's checks with macos-15 skipped: it merges
+    t.view(|v| {
+        let mut checks = ht122_checks();
+        checks.as_array_mut().unwrap().push(job("macos-15", "COMPLETED", json!("SKIPPED")));
+        v["statusCheckRollup"] = checks;
+    });
+    let r = t.merge().await.unwrap();
+    assert_eq!((r["ok"].as_bool(), r["done"].as_str()), (Some(true), Some("merged")), "{r}");
+    assert!(r["checks_passed"].as_array().unwrap().contains(&json!("CI / macos-15")), "{r}");
+    assert_eq!(t.task().state_name, "Deploy");
+}
+
+#[tokio::test]
+async fn ht122_a_card_without_a_macos_job_merges() {
+    let t = setup().await;
+    t.view(|v| v["statusCheckRollup"] = ht122_checks());
+    let r = t.merge().await.unwrap();
+    assert_eq!(r["done"], "merged", "{r}");
+    assert_eq!(r["checks_passed"].as_array().unwrap().len(), 10, "{r}");
+    assert_eq!(t.task().state_name, "Deploy");
+}
+
 #[tokio::test]
 async fn when_github_refuses_the_merge_the_card_goes_on_hold_blocked_with_githubs_words_and_no_answer_changes_nothing() {
     let t = setup().await;
