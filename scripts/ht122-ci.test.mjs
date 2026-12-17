@@ -336,8 +336,11 @@ describe.runIf(unix)("tested-on-main.mjs bump: a release whose head only bumps t
   const pushRuns = (sha) => key(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=10`);
   const prRuns = (sha) => key(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=20`);
   const JOBS_66 = "actions_runs_66_jobs_filter_latest_per_page_100";
-  const pull = (m) => ({ number: 520, merged_at: "2026-12-17T10:00:00Z", merge_commit_sha: m.merge, head: { sha: m.bump } });
-  const prRun = (m, status = "completed", conclusion = "success") => ({ id: 55, head_sha: m.bump, event: "pull_request", status, conclusion, pull_requests: [{ number: 520 }], html_url: "https://github.com/Yotech-AI/hersir/actions/runs/55" });
+  const pull = (m) => ({ number: 520, merged_at: "2026-12-17T10:00:00Z", merge_commit_sha: m.merge, head: { sha: m.bump, ref: "hersir/ht-200-release" } });
+  // A pull request's run as GitHub lists it once the pull request is merged: pull_requests is empty, as GitHub fills it
+  // only with open pull requests (QA, 17 Dec 2026: #515's CI run 49878501750 and #516's Install run 50014652226 both
+  // say pull_requests: [] now). It still has the head's commit, branch and event.
+  const prRun = (m, status = "completed", conclusion = "success") => ({ id: 55, head_sha: m.bump, head_branch: "hersir/ht-200-release", event: "pull_request", status, conclusion, pull_requests: [], html_url: "https://github.com/Yotech-AI/hersir/actions/runs/55" });
   const parentRun = (m, status = "completed", conclusion = "success") => ({ id: 66, head_sha: m.parent, event: "push", head_branch: "main", status, conclusion, html_url: "https://github.com/Yotech-AI/hersir/actions/runs/66" });
   // Everything as it is when the bump counts; `o` replaces an answer.
   function answers(m, o = {}) {
@@ -355,7 +358,7 @@ describe.runIf(unix)("tested-on-main.mjs bump: a release whose head only bumps t
     return { ...r, calls: g.calls };
   };
 
-  it("prints the green push run of the commit before the bump at once, when the bump's own pull request passed CI", () => {
+  it("prints the green push run of the commit before the bump at once, when the bump's own pull request passed CI (its run as GitHub lists it after the merge)", () => {
     const m = bumpedMain();
     const r = bump(m);
     expect(r.code, r.err).toBe(0);
@@ -377,7 +380,7 @@ describe.runIf(unix)("tested-on-main.mjs bump: a release whose head only bumps t
     ["has no CI run", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [] }] }), "has no CI run"],
     ["still runs CI", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [prRun(m, "in_progress", null)] }] }), "still runs CI"],
     ["failed CI", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [prRun(m, "completed", "failure")] }] }), "ended failure"],
-    ["passed on another pull request's run only", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [{ ...prRun(m), pull_requests: [{ number: 1 }] }] }] }), "has no CI run"],
+    ["has only a run of another commit", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [{ ...prRun(m), head_sha: "f".repeat(40) }] }] }), "has no CI run"],
   ])("says no (exit 2) when the bump's own pull request %s", (_, o, why) => {
     const m = bumpedMain();
     const r = bump(m, o(m));

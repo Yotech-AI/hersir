@@ -739,8 +739,10 @@ describe.runIf(unix)("Release builds: a published release takes the archives its
       [key(`git/commits/${HEAD}`)]: { tree: { sha: "t".repeat(40) } },
       [INSTALL_RUNS]: {
         workflow_runs: [
-          { id: 880, head_sha: HEAD, status: "completed", conclusion: "failure", pull_requests: [{ number: 516 }] },
-          { id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 516 }] },
+          // As GitHub lists them once #516 is merged: pull_requests is empty, as GitHub fills it only with open pull
+          // requests (QA, 17 Dec 2026: #516's real Install run 50014652226 says pull_requests: [] now).
+          { id: 880, head_sha: HEAD, head_branch: "main", event: "pull_request", status: "completed", conclusion: "failure", pull_requests: [] },
+          { id: 900, head_sha: HEAD, head_branch: "main", event: "pull_request", status: "completed", conclusion: "success", pull_requests: [] },
         ],
       },
       [key("actions/runs/900/artifacts?per_page=100")]: {
@@ -765,7 +767,7 @@ describe.runIf(unix)("Release builds: a published release takes the archives its
     expect(job("builds")).toContain("      reuse: ${{ needs.what.outputs.reuse }}\n");
   });
 
-  it("takes Install run 900 of #516 when the release's commit is #516's merge with its head's tree, and that run passed with the archives", () => {
+  it("takes Install run 900 of #516 when the release's commit is #516's merge with its head's tree, and that run passed with the archives (as GitHub lists it after the merge)", () => {
     const r = decide();
     expect(r.status, r.out).toBe(0);
     expect(r.outputs).toEqual({ run: "900" });
@@ -783,9 +785,9 @@ describe.runIf(unix)("Release builds: a published release takes the archives its
 
   it.each([
     ["no Install run of that head", { workflow_runs: [] }, "#516 has no Install run of"],
-    ["only another pull request's run", { workflow_runs: [{ id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 1 }] }] }, "#516 has no Install run of"],
-    ["its newest run failed", { workflow_runs: [{ id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 516 }] }, { id: 950, head_sha: HEAD, status: "completed", conclusion: "failure", pull_requests: [{ number: 516 }] }] }, "#516's newest Install run, 950, is completed failure, not completed success."],
-    ["its newest run still runs", { workflow_runs: [{ id: 960, head_sha: HEAD, status: "in_progress", conclusion: null, pull_requests: [{ number: 516 }] }] }, "#516's newest Install run, 960, is in_progress null, not completed success."],
+    ["only a run of another commit", { workflow_runs: [{ id: 900, head_sha: "f".repeat(40), head_branch: "main", event: "pull_request", status: "completed", conclusion: "success", pull_requests: [] }] }, "#516 has no Install run of"],
+    ["its newest run failed", { workflow_runs: [{ id: 900, head_sha: HEAD, head_branch: "main", event: "pull_request", status: "completed", conclusion: "success", pull_requests: [] }, { id: 950, head_sha: HEAD, head_branch: "main", event: "pull_request", status: "completed", conclusion: "failure", pull_requests: [] }] }, "#516's newest Install run, 950, is completed failure, not completed success."],
+    ["its newest run still runs", { workflow_runs: [{ id: 960, head_sha: HEAD, head_branch: "main", event: "pull_request", status: "in_progress", conclusion: null, pull_requests: [] }] }, "#516's newest Install run, 960, is in_progress null, not completed success."],
   ])("builds when #516 has %s", (_, runs, why) => {
     built(decide({ [INSTALL_RUNS]: runs }), why);
   });
