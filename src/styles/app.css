@@ -201,6 +201,14 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .old-worktrees .ow-size { color: var(--text-2); }
 .old-worktrees .ow-confirm { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--text); }
 .old-worktrees .ow-actions { display: inline-flex; gap: 6px; }
+/* HT-116: every card's worktree by project, with the sums, and Remove's progress */
+.old-worktrees .ow-project { display: grid; gap: 4px; }
+.old-worktrees .ow-head { padding-top: 4px; }
+.old-worktrees .ow-project > ul > li { display: grid; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.old-worktrees .ow-total { color: var(--text-2); }
+.old-worktrees .ow-progress { display: grid; gap: 6px; }
+.old-worktrees .ow-progress progress { width: 100%; max-width: 360px; height: 6px; accent-color: var(--accent); }
+.old-worktrees .ow-results { font-size: var(--fs-sm); }
 /* Settings → General → Backups (GA-217): the folder's buttons and Back up now with its step, and the snapshots in the folder */
 .bk-folder { overflow-wrap: anywhere; }
 .bk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }

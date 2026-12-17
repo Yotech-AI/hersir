@@ -507,19 +507,33 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   screenshotsKeepDays: number;        // 30, 0–365; 0 keeps them         (SB3)
   previewPortFrom: number;            // 47100                           (SB2)
   previewPortTo: number;              // 47999; 1024–65535, at least 10 × maxConcurrentRuns ports (SB2)
+  // HT-116: Settings → Data; get_settings always gives them, save_settings refuses values outside the ranges.
+  worktreeIdleDays?: number;          // 14, 0–365; 0 keeps an idle card's worktree
+  worktreeCap?: number;               // 10, 1–100: worktrees per project
 };
 /** The kinds of desktop notification: a card on hold, a card waiting for your review, the Chief asking you something
  *  in the chat (`ChatItem`), and the Chief's answer in a chat while Hersir is out of sight. All on by default. */
 export type NotificationSwitches = { hold: boolean; waiting: boolean; leadAsks: boolean; leadAnswered: boolean };
 /** A file with an uncommitted change, from git status: `path` is a renamed file's new path, an untracked folder ends in /. */
 export type UncommittedFile = { path: string; change: "new" | "changed" | "deleted" };
-/** A Done or Cancelled card's worktree (Settings → Data); `bytes` is its disk use. `uncommitted` counts its files with
- *  uncommitted changes, and `changes` lists the first 10 of them. */
+/** A card's worktree (Settings → Data, HT-116: every card's, by project); `bytes` is its disk use. `uncommitted` counts its
+ *  files with uncommitted changes, and `changes` lists the first 10 of them. `category` is its column's category (backlog,
+ *  ready, in_progress, testing, review, deploy, done, cancelled) and `column` the column's name ("Archived" for an archived
+ *  card). `finished`: Deploy, Done, Cancelled or archived, so Hersir removes it by itself. `unpushed`: commits of its branch
+ *  on neither main nor a remote, as this computer knows. */
 export type OldWorktree = {
-  taskId: string; identifier: string; title: string; category: "done" | "cancelled"; projectName: string; branch: string; path: string;
+  taskId: string; identifier: string; title: string; category: string; projectName: string; branch: string; path: string;
   bytes: number; uncommitted: number; changes: UncommittedFile[]; live: boolean;
+  column?: string; projectKey?: string; finished?: boolean; unpushed?: number;
 };
-export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string };
+/** What removing one worktree did; `bytes` is the space it gave back (0 when it stayed). */
+export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string; bytes?: number };
+/** HT-116: Settings → Data's removal in the background: `done` of `total`, `freed` bytes back, the card it is at, and a
+ *  result per worktree in the order asked. `running` false: it ended. */
+export type WorktreeRemoval = {
+  running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
+  results: RemovedWorktree[]; anyway: boolean;
+};
 
 // ---- the Editor (GA-107, contract C2) ----
 export type EditorFolder = {

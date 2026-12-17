@@ -20,10 +20,11 @@ import { LogsSetting } from "../components/LogsSetting";
 import { MemorySetting } from "../components/MemorySetting";
 import { TeamRulesSettings } from "../components/TeamRulesSettings";
 import { OldWorktrees } from "../components/OldWorktrees";
+import { CAP_HINT, IDLE_HINT, WORKTREES_HINT } from "../lib/worktrees";
 import { QuitSettings } from "../components/QuitSettings";
 import { focusLimit, ScreenshotSettings } from "../components/ScreenshotSettings";
 import { UpdateSettings } from "../components/UpdateSettings";
-import { limitsProblem, type LimitsProblem } from "../lib/screenshotSettings";
+import { limitsProblem, shownNumber, typedNumber, type LimitsProblem } from "../lib/screenshotSettings";
 import { CD_TEXT, CD_TITLE } from "../lib/claudeDesktop";
 import { CLIS_TEXT } from "../lib/clis";
 import { cardAgents, CONTROLLERS_AFTER, controllersNote, RUNS_MEMORY_PER_RUN_HINT, runsAtOnceWarning, runsCpuError, runsCpuHint, runsMemoryError, runsMemoryHint,
@@ -144,8 +145,15 @@ export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => v
             <Field label="Worktrees"><span className="mono">{s.dataDir}/worktrees</span></Field>
             <Field label="Run logs"><span className="mono">{s.dataDir}/runs</span></Field>
             <LogsSetting dataDir={s.dataDir} />
-            <Field label="Worktrees of finished cards" wide hint="A new card of the same project can take one over; remove ones you don't need.">
-              {host ? <span className="faint">On {host}.</span> : <OldWorktrees />}</Field>
+            {/* HT-116: Hersir removes worktrees by itself; these two decide when, and the list shows every card's */}
+            <Field label="Remove an idle card's worktree after (days)" htmlFor="s-wt-idle" hint={IDLE_HINT}>
+              <input id="s-wt-idle" className="input" type="number" min={0} max={365} step={1} value={shownNumber(s.worktreeIdleDays)}
+                onChange={(e) => setS({ ...s, worktreeIdleDays: typedNumber(e.target.value) })} /></Field>
+            <Field label="Worktrees per project" htmlFor="s-wt-cap" hint={CAP_HINT}>
+              <input id="s-wt-cap" className="input" type="number" min={1} max={100} step={1} value={shownNumber(s.worktreeCap)}
+                onChange={(e) => setS({ ...s, worktreeCap: typedNumber(e.target.value) })} /></Field>
+            <Field label="Card worktrees" wide hint={WORKTREES_HINT}>
+              {host ? <span className="faint">On {host}.</span> : <OldWorktrees cap={s.worktreeCap} />}</Field>
           </FormSection>
           <BackupSettings />
         </>)}</div>
