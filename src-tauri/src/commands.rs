@@ -1236,14 +1236,15 @@ pub async fn bitbucket_remove_login(st: State<'_, AppState>) -> R<crate::bitbuck
 #[tauri::command]
 pub async fn bitbucket_check(st: State<'_, AppState>) -> R<crate::github::ConnectionCheck> { Ok(crate::bitbucket::check(&st).await) }
 
-// ---- worktrees of finished cards (Settings → Data) ----
-/// The worktrees of Done and Cancelled cards, with their disk use.
+// ---- card worktrees (Settings → Data) ----
+/// HT-116: every card's worktree, with its disk use, by project.
 #[tauri::command]
 pub async fn list_old_worktrees(st: State<'_, AppState>) -> R<Vec<crate::worktrees::OldWorktree>> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || crate::worktrees::list(&st)).await.map_err(|err| err.to_string())?
 }
-/// Removes the worktrees of these finished cards (after you confirmed); says per card what happened.
+/// Removes the worktrees of these cards (after you confirmed) and waits for them all; says per card what happened.
+/// Settings → Data starts `start_worktree_removal` instead, which goes in the background.
 #[tauri::command]
 pub async fn remove_old_worktrees(st: State<'_, AppState>, task_ids: Vec<String>) -> R<Vec<crate::worktrees::RemovedWorktree>> {
     let st = st.inner().clone();
@@ -1255,6 +1256,18 @@ pub async fn remove_old_worktrees(st: State<'_, AppState>, task_ids: Vec<String>
 pub async fn remove_old_worktree_anyway(st: State<'_, AppState>, task_id: String) -> R<crate::worktrees::RemovedWorktree> {
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || crate::worktrees::remove_anyway(&st, &task_id)).await.map_err(|err| err.to_string())?
+}
+/// HT-116: starts removing the worktrees of these cards in the background (after you confirmed; `anyway`: Remove anyway,
+/// which puts uncommitted changes in git's stash first) and returns at once; `worktree_removal` says how far it got.
+/// Refused while one runs.
+#[tauri::command]
+pub async fn start_worktree_removal(st: State<'_, AppState>, task_ids: Vec<String>, anyway: bool) -> R<crate::worktrees::RemovalJob> {
+    Ok(crate::worktrees::start_removal(&st, task_ids, anyway)?)
+}
+/// HT-116: the removal Settings → Data started last, running or ended (a result per worktree); null before the first.
+#[tauri::command]
+pub async fn worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
+    Ok(crate::worktrees::removal(&st))
 }
 
 // ---- updates (Settings → Updates, the notice above Company) ----

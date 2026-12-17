@@ -831,6 +831,10 @@ fn check_blocking(st: &AppState, via: &Via, card: &PrCard, prs: &[PullRequest], 
         }
     }
     out.changed = pulls::record(&st.db, None, &card.task_id, &pr.url, state, false).map_err(|e| e.to_string())?;
+    // HT-116: closed without a merge (and no other one open): its worktree goes, its branch stays, once when it closes
+    if state == "closed" && card.pr_state.as_deref() != Some("closed") && crate::worktrees::after_close(st, &card.task_id).is_some() {
+        out.changed = true;
+    }
     // HT-111: a batch's card in Review whose open pull request into the feature branch wasn't merged yet (nothing answered when
     // its builder was done): Hersir tries its merge again, unless an agent works on it or a hold waits for a person.
     if card.batch.is_some() && card.category == "review" && state == "open" && !is_live(st, &card.task_id)
@@ -1103,13 +1107,19 @@ fn merged_line(st: &AppState, card: &PrCard, pr: &PullRequest) {
     }));
 }
 
-/// After a merge: removes the card's worktree with its runs' temp folder (`worktree::remove_card_worktree_with`: only
-/// one of Gizai's, never by force, so one with uncommitted changes stays) and deletes its branch when the pull request
-/// has its latest commit `tip` (`tip_in`). Returns what it did as one sentence for the card's activity ("" when there was
+/// After a merge: removes the card's worktree with its runs' temp folder (`worktree::remove_card_worktree_within`: only
+/// one of Gizai's, never by force, so one with uncommitted changes stays, and git is stopped after
+/// `worktrees::REMOVE_LIMIT`) and deletes its branch when the pull request has its latest commit `tip` (`tip_in`).
+/// HT-116: one whose branch has commits on neither main nor a remote stays, with its branch (`worktrees::unpushed_reason`). Returns what it did as one sentence for the card's activity ("" when there was
 /// nothing to clean up).
 fn clean_up(st: &AppState, card: &PrCard, tip: Option<&str>, tip_in: bool) -> String {
-    let removal = worktree::remove_card_worktree_with(Path::new(&card.repo_path), &st.data_dir.join("worktrees"), &st.temp_base,
-                                                      &card.branch, tip_in);
+    // HT-116: the keep rules of every removal: commits on neither main nor a remote keep the worktree (and its branch).
+    // With the branch's latest commit in the merged pull request, every commit is on GitHub's main.
+    if !tip_in && let Some(why) = crate::worktrees::unpushed_reason(st, &card.task_id) {
+        return format!("kept its worktree after the merge: {why}");
+    }
+    let removal = worktree::remove_card_worktree_within(Path::new(&card.repo_path), &st.data_dir.join("worktrees"), &st.temp_base,
+                                                        &card.branch, tip_in, Some(crate::worktrees::REMOVE_LIMIT));
     let mut said = removal.phrases(&card.branch);
     if tip.is_some() && !tip_in && removal.kept.is_none() {
         said.push(format!("kept branch {}, which has commits the pull request doesn't", card.branch));

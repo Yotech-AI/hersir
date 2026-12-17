@@ -325,9 +325,14 @@ pub fn keep_reason(st: &AppState, card: &BranchCard, wt: &Path) -> Option<String
     }
     match unpushed(st, card) {
         0 => None,
-        n => Some(format!("branch {} has {} that {} on neither {} nor a remote", card.branch, count(n as usize, "commit"),
-                          if n == 1 { "is" } else { "are" }, card.default_branch)),
+        n => Some(unpushed_words(card, n)),
     }
+}
+
+/// "branch hersir/ht-1-x has 2 commits that are on neither main nor a remote".
+fn unpushed_words(c: &BranchCard, n: u32) -> String {
+    format!("branch {} has {} that {} on neither {} nor a remote", c.branch, count(n as usize, "commit"), if n == 1 { "is" } else { "are" },
+            c.default_branch)
 }
 
 /// One card's removal, the way `how` says, and what it did; the card's activity says it (`how.once`: a worktree that
@@ -359,8 +364,7 @@ fn remove_card(st: &AppState, c: &BranchCard, wt: &Path, how: How) -> RemovedWor
         return kept("kept its worktree: it has uncommitted changes".into());
     }
     if how.keep_unpushed && let n @ 1.. = unpushed(st, c) {
-        return kept(format!("kept its worktree: branch {} has {} that {} on neither {} nor a remote", c.branch,
-                            count(n as usize, "commit"), if n == 1 { "is" } else { "are" }, c.default_branch));
+        return kept(format!("kept its worktree: {}", unpushed_words(c, n)));
     }
     let repo = Path::new(&c.repo_path);
     let merged = how.delete_merged && mains(c).iter().any(|m| worktree::merged(repo, &c.branch, m));
@@ -396,6 +400,17 @@ fn note_once(st: &AppState, task_id: &str, note: &str) {
 /// The project's main branch here and as last fetched (a run fetches it into one of these).
 fn mains(c: &BranchCard) -> [String; 3] {
     [c.default_branch.clone(), format!("refs/gizai/base/{}", c.default_branch), format!("refs/remotes/origin/{}", c.default_branch)]
+}
+
+/// HT-116: why the worktree of card `task_id` stays after a merge (`pulls::clean_up`): its branch has commits that are on
+/// neither main nor a remote (`unpushed`). None when it has none, or no worktree in Hersir's folder.
+pub fn unpushed_reason(st: &AppState, task_id: &str) -> Option<String> {
+    let found = found_for(st, &[task_id.to_string()]).ok()?;
+    let (c, _) = found.first()?;
+    match unpushed(st, c) {
+        0 => None,
+        n => Some(unpushed_words(c, n)),
+    }
 }
 
 /// The commits of the card's branch that are on neither main nor a remote-tracking branch (`worktree::unpushed_anywhere`);

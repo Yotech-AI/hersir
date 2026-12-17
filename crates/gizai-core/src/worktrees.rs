@@ -114,7 +114,7 @@ pub fn limits(db: &Db) -> Limits {
 pub fn check_limits(l: &Limits) -> std::result::Result<(), String> {
     for (s, v) in [(&IDLE_DAYS, l.idle_days), (&CAP, l.cap)] {
         if !s.range.contains(&v) {
-            return Err(format!("{} must be {} to {}{}", s.name, s.range.start(), s.range.end(), s.unit));
+            return Err(format!("{} must be from {} to {}{}.", s.name, s.range.start(), s.range.end(), s.unit));
         }
     }
     Ok(())
