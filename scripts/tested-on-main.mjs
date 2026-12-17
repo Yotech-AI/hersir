@@ -117,8 +117,9 @@ async function bump(commit, names) {
     throw new Answer(2, `${short(commit)} isn't a version bump over ${short(parent)} (${said}): CI waits for its own push run on main.`);
   }
   // 2. The bump's own checks: the pull request into main that made this commit, and its newest CI run, which passed.
-  const prs = asked(`commits/${commit}/pulls`);
-  const pr = (Array.isArray(prs) ? prs : []).find((p) => p.merge_commit_sha === commit && p.base?.ref === "main" && p.merged_at);
+  // The pull requests into main merged last: the bump's is among them, as the release's pull request follows it.
+  const prs = asked("pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30");
+  const pr = (Array.isArray(prs) ? prs : []).find((p) => p.merge_commit_sha === commit && p.merged_at);
   if (!pr) throw new Answer(2, `No pull request into main made ${short(commit)}, so its own checks are unknown: CI waits for its own push run on main.`);
   const runs = (asked(`actions/workflows/${WORKFLOW}/runs?event=pull_request&head_sha=${pr.head?.sha}&per_page=20`).workflow_runs ?? [])
     .filter((r) => r.head_sha === pr.head?.sha && r.event === "pull_request" && (r.pull_requests ?? []).some((p) => p.number === pr.number))
