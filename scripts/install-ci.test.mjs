@@ -274,22 +274,51 @@ describe.runIf(linux)("install.yml: the packages to run a ready-made build, as i
 });
 
 describe("install.yml: the ready-made builds, packed as Release builds packs them (GA-252)", () => {
-  it.runIf(unix)("the build job installs its build packages with Release builds' own step", () => {
-    expect(stepRun(".github/workflows/install.yml", PACKAGES, "build")).toBe(
-      stepRun(".github/workflows/release-builds.yml", PACKAGES),
-    );
+  // HT-124: one set of builds. Install and Release builds both call builds.yml, so there is one copy of its steps.
+  const jobOf = (workflow, id) => {
+    const lines = read(workflow).split("\n");
+    const start = lines.indexOf(`  ${id}:`);
+    const end = lines.findIndex((l, i) => i > start && /^ {2}\S/.test(l));
+    return lines.slice(start, end < 0 ? lines.length : end).join("\n");
+  };
+
+  it("the build job is builds.yml, Release builds' own builds: of the pull request's head on the release's pull request, skipped on a version bump (HT-124)", () => {
+    const build = jobOf(".github/workflows/install.yml", "build");
+    expect(build).toContain("    uses: ./.github/workflows/builds.yml\n");
+    expect(build).toContain("      ref: ${{ github.base_ref == 'production' && github.event.pull_request.head.sha || github.sha }}\n");
+    expect(build).toContain("      skip: ${{ needs.version.outputs.only == 'true' }}\n");
+    expect(build).toContain("    needs: version\n");
+    // a reusable workflow's job needs both, as builds.yml asks for actions: read
+    expect(build).toContain("    permissions:\n      contents: read\n      actions: read\n");
+    expect(build).not.toContain("steps:");
+    expect(jobOf(".github/workflows/release-builds.yml", "builds")).toContain("    uses: ./.github/workflows/builds.yml\n");
+    // Install runs when builds.yml changes, as a change there changes the release's builds
+    expect(read(".github/workflows/install.yml").split("\njobs:")[0]).toContain("      - .github/workflows/builds.yml\n");
+  });
+
+  it.runIf(unix)("builds.yml installs its build packages with the step install.sh --check names, and only the two workflows call it", () => {
+    expect(stepRun(".github/workflows/builds.yml", PACKAGES, "build")).toContain("install.sh --check");
+    expect(read(".github/workflows/release-builds.yml")).not.toContain(`- name: ${PACKAGES}`);
+    expect(read(".github/workflows/release-builds.yml")).not.toContain("- name: Build (install.sh --build-only)");
+    expect(jobOf(".github/workflows/install.yml", "build")).not.toContain("install.sh");
+    expect(read(".github/workflows/builds.yml")).toContain("  workflow_call:\n");
   });
 
   it("packs exactly the files --skip-build installs, and signs only with a throwaway key made in the job", () => {
+    const builds = read(".github/workflows/builds.yml");
+    expect(builds).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
+    expect(builds).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
     const text = read(".github/workflows/install.yml");
-    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
-    expect(text).toContain('-czf "$out" target/release/hersir target/release/hersir-mcp\n');
-    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
+    // the builds' own SHA256SUMS and the PWA's zip stay out of the test release, which has the three archives only
+    expect(text).toContain("rm -f SHA256SUMS hersir-web-*.zip");
     expect(text).toContain("ssh-keygen -q -t ed25519 -N '' -C 'Install test release key' -f \"$keys/test\"");
     expect(text).toContain('rm -rf "$keys"');
     // nothing reads a secret, and the release keys never come into it
-    expect(text).not.toMatch(/secrets\./);
-    expect(text).not.toContain(read("release-signers").split("\n")[0].split(" ")[3]);
+    for (const workflow of ["install.yml", "builds.yml"]) {
+      const t = read(`.github/workflows/${workflow}`);
+      expect(t, workflow).not.toMatch(/secrets\./);
+      expect(t, workflow).not.toContain(read("release-signers").split("\n")[0].split(" ")[3]);
+    }
   });
 });
 
@@ -449,7 +478,8 @@ describe("install.yml: what a container gets before the package line", () => {
 
 const LINE = "The one line (Linux, macOS)";
 
-// hersir.dev's install.sh, as curl hands it to sh: it can't read the latest release for its first $FAKE_API_FAILS runs;
+// hersir.dev's install.sh, as curl hands it to sh: it can't read the latest release for its first $FAKE_API_FAILS runs,
+// unless HERSIR_RELEASES_URL names a file that is there (HT-124);
 // after that --check names Ubuntu's packages, --uninstall removes Gizai, and otherwise it installs gizai $FAKE_VERSION
 // (or fails with $FAKE_FAIL).
 const FAKE_GET = `#!/bin/sh
@@ -458,7 +488,11 @@ echo "get.sh\${1:+ $1}" >> "$RAN"
 # a release from 0.17.0 on installs the hersir names and reads HERSIR_PREFIX first (GA-248); an older one, gizai and GIZAI_PREFIX
 case "$FAKE_VERSION" in 0.1[7-9].*|0.[2-9][0-9].*|[1-9]*) name=hersir P="\${HERSIR_PREFIX:-$GIZAI_PREFIX}" ;; *) name=gizai P="$GIZAI_PREFIX" ;; esac
 echo "== Finding Hersir's latest release"
-if [ "$n" -le "\${FAKE_API_FAILS:-0}" ]; then
+# HT-124: HERSIR_RELEASES_URL, a file:// URL of GitHub's answer the job read with its token, is read instead of the API.
+[ -z "\${HERSIR_RELEASES_URL:-}" ] || echo "releases $HERSIR_RELEASES_URL" >> "$RAN"
+if [ -n "\${HERSIR_RELEASES_URL:-}" ] && [ -f "\${HERSIR_RELEASES_URL#file://}" ]; then
+  :
+elif [ "$n" -le "\${FAKE_API_FAILS:-0}" ]; then
   echo "Could not read the latest release from https://api.github.com/repos/Yotech-AI/hersir/releases/latest. Check your internet connection, then run this again."
   exit 1
 fi
@@ -494,9 +528,11 @@ const NOW = 1794592742;
 // One-line install's step for Linux and macOS, in a folder of its own, with curl handing out FAKE_GET, and for
 // https://api.github.com/rate_limit the next of rates (null: curl fails, as on a 403 or no network; no more: fails too).
 // With FAKE_NOW, date +%s gives it.
-function oneLine(env, rates = []) {
+function oneLine(env, rates = [], { latest = true } = {}) {
   const dir = mkdtempSync(join(scratch, "one-line-"));
   writeFileSync(join(dir, "get.sh"), FAKE_GET);
+  // What "The latest release" wrote with the job's token (HT-124): GitHub's answer for the latest release.
+  if (latest) writeFileSync(join(dir, "latest.json"), `{\n  "tag_name": "${env.LATEST ?? "v0.13.0"}"\n}\n`);
   rates.forEach((rate, i) => rate !== null && writeFileSync(join(dir, `rate-${i + 1}.json`), rate));
   tool(
     join(dir, "bin"),
@@ -587,37 +623,38 @@ describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () =>
     expect(r.out).toContain("The latest release: v0.13.0. Installed: gizai 0.13.0.");
   });
 
-  // GA-283: three tries a minute apart didn't get past GitHub's limit on the macOS runners (#230).
-  it("when rate_limit says no calls are left, says so, waits until 10 s after the reset and tries the same line again", () => {
+  // GA-283: three tries a minute apart didn't get past GitHub's limit on the macOS runners (#230). HT-124: waiting for the
+  // reset took v0.30.0's macOS job 23 minutes; now it reads GitHub's answer as the job read it with its token, at once.
+  const USED_UP = (dir, minutes, n = 1) =>
+    `GitHub's limit of 60 calls an hour without a login is used up on this runner (it resets in ${minutes} minutes): trying again at once with GitHub's answer for the latest release as this job read it with its token, ${dir}/latest.json (${n} of 3).`;
+
+  it("when rate_limit says no calls are left, says so, and tries the same line again at once with latest.json, the job's own answer (HT-124)", () => {
     const r = oneLine({ FAKE_API_FAILS: "1", FAKE_NOW: `${NOW}` }, [rateLimit(0, NOW + 1800)]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain(
-      "GitHub's limit of 60 calls an hour without a login is used up on this runner: trying again in 31 minutes, once it resets (1 of 3).",
-    );
+    expect(r.out).toContain(USED_UP(r.dir, 30));
     expect(r.out).not.toContain("trying again in a minute");
-    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [1810]"]);
+    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual([]);
     expect(r.ran.filter((l) => l.startsWith("get.sh"))).toEqual(["get.sh", "get.sh", "get.sh --uninstall"]);
-    // asked without a login, and the time from date +%s
+    // from then on every line reads the file: the install and the uninstall
+    expect(r.ran.filter((l) => l.startsWith("releases"))).toEqual([`releases file://${r.dir}/latest.json`, `releases file://${r.dir}/latest.json`]);
+    // asked without a login, and the time from date +%s, only to say when the limit resets
     expect(r.ran.filter((l) => l.includes("rate_limit"))).toEqual(["curl -fs --max-time 30 https://api.github.com/rate_limit"]);
     expect(r.ran.filter((l) => l.startsWith("date"))).toEqual(["date [+%s]"]);
     expect(r.out).toContain("The latest release: v0.13.0. Installed: gizai 0.13.0.");
   });
 
-  it("waits at least 10 s and at most 3660 s, and rounds the minutes up", { timeout: 30_000 }, () => {
-    for (const [reset, seconds, minutes] of [
-      [NOW - 600, 10, 1], // reset already
-      [NOW - 5, 10, 1],
-      [NOW + 49, 59, 1],
-      [NOW + 50, 60, 1],
-      [NOW + 51, 61, 2],
-      [NOW + 3600, 3610, 61],
-      [NOW + 3650, 3660, 61],
-      [NOW + 7200, 3660, 61], // a reset further off than GitHub's hour
+  it("says the minutes until the reset, rounded up, or ? without a reset, and never sleeps for it", { timeout: 30_000 }, () => {
+    for (const [rate, minutes] of [
+      [rateLimit(0, NOW + 49), 1],
+      [rateLimit(0, NOW + 60), 1],
+      [rateLimit(0, NOW + 61), 2],
+      [rateLimit(0, NOW + 3600), 60],
+      [JSON.stringify({ rate: { limit: 60, remaining: 0, used: 60 } }), "?"], // no reset
     ]) {
-      const r = oneLine({ FAKE_API_FAILS: "1", FAKE_NOW: `${NOW}` }, [rateLimit(0, reset)]);
+      const r = oneLine({ FAKE_API_FAILS: "1", FAKE_NOW: `${NOW}` }, [rate]);
       expect(r.status, r.out).toBe(0);
-      expect(r.ran.filter((l) => l.startsWith("sleep")), `reset ${reset - NOW}`).toEqual([`sleep [${seconds}]`]);
-      expect(r.out, `reset ${reset - NOW}`).toContain(`trying again in ${minutes} minutes, once it resets (1 of 3).`);
+      expect(r.out, rate).toContain(USED_UP(r.dir, minutes));
+      expect(r.ran.filter((l) => l.startsWith("sleep")), rate).toEqual([]);
     }
   });
 
@@ -630,35 +667,36 @@ describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () =>
     expect(r.out).not.toContain("used up");
   });
 
-  it("waits a minute when rate_limit's answer has no remaining 0 and reset under rate", () => {
-    const r = oneLine({ FAKE_API_FAILS: "3", FAKE_NOW: `${NOW}` }, [
+  it("waits a minute when rate_limit's answer can't be read or has no remaining 0 under rate", () => {
+    const r = oneLine({ FAKE_API_FAILS: "2", FAKE_NOW: `${NOW}` }, [
       "<html><body>Service unavailable</body></html>",
-      JSON.stringify({ rate: { limit: 60, remaining: 0, used: 60 } }), // no reset
       JSON.stringify({ resources: { core: { remaining: 0, reset: NOW + 1800 } } }), // no rate
     ]);
     expect(r.status, r.out).toBe(0);
-    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [60]", "sleep [60]", "sleep [60]"]);
-    for (const n of [1, 2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
+    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [60]", "sleep [60]"]);
+    for (const n of [1, 2]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
     expect(r.out).not.toContain("used up");
+    expect(r.ran.filter((l) => l.startsWith("releases"))).toEqual([]);
   });
 
-  it("asks rate_limit before each try again, so a wait for the reset and a minute can follow each other", () => {
-    const r = oneLine({ FAKE_API_FAILS: "3", FAKE_NOW: `${NOW}` }, [rateLimit(0, NOW + 600), null, rateLimit(60, NOW + 3600)]);
+  it("takes latest.json once: when the line still can't read it, it waits a minute between the next tries, asking rate_limit before each", () => {
+    // no latest.json, as when GitHub's answer couldn't be written: the line can't read the file either
+    const r = oneLine({ FAKE_API_FAILS: "3", FAKE_NOW: `${NOW}` }, [rateLimit(0, NOW + 600), rateLimit(0, NOW + 540), rateLimit(60, NOW + 3600)], { latest: false });
     expect(r.status, r.out).toBe(0);
-    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [610]", "sleep [60]", "sleep [60]"]);
-    expect(r.out).toContain("used up on this runner: trying again in 11 minutes, once it resets (1 of 3).");
+    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [60]", "sleep [60]"]);
+    expect(r.out).toContain(USED_UP(r.dir, 10));
+    expect(r.out.split("used up on this runner")).toHaveLength(2);
     expect(r.out).toContain("Could not read the latest release: trying again in a minute (2 of 3).");
     expect(r.out).toContain("Could not read the latest release: trying again in a minute (3 of 3).");
+    expect(r.ran.filter((l) => l.includes("rate_limit"))).toHaveLength(3);
   });
 
-  it("counts the wait with the system's own date +%s (GNU date on Ubuntu, BSD date on macOS)", () => {
+  it("says the minutes with the system's own date +%s (GNU date on Ubuntu, BSD date on macOS)", () => {
     const now = Math.floor(Date.now() / 1000);
     const r = oneLine({ FAKE_API_FAILS: "1" }, [rateLimit(0, now + 125)]);
     expect(r.status, r.out).toBe(0);
-    const [slept] = r.ran.filter((l) => l.startsWith("sleep")).map((l) => Number(l.match(/\[(\d+)\]/)[1]));
-    expect(slept).toBeGreaterThanOrEqual(125);
-    expect(slept).toBeLessThanOrEqual(135);
-    expect(r.out).toContain("used up on this runner: trying again in 3 minutes, once it resets (1 of 3).");
+    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual([]);
+    expect(r.out).toMatch(/used up on this runner \(it resets in [23] minutes\): trying again at once/);
   });
 
   it("tries again at most 3 times, then fails and says why", () => {
@@ -672,14 +710,15 @@ describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () =>
     );
   });
 
-  it("also waiting for the reset, tries again at most 3 times, and doesn't ask rate_limit after the last", () => {
+  it("with the limit used up and no latest.json to read, tries again at most 3 times, and doesn't ask rate_limit after the last", () => {
     const used = rateLimit(0, NOW + 1800);
-    const r = oneLine({ FAKE_API_FAILS: "99", FAKE_NOW: `${NOW}` }, [used, used, used, used]);
+    const r = oneLine({ FAKE_API_FAILS: "99", FAKE_NOW: `${NOW}` }, [used, used, used, used], { latest: false });
     expect(r.status).toBe(1);
     expect(r.ran.filter((l) => l.startsWith("get.sh"))).toEqual(["get.sh", "get.sh", "get.sh", "get.sh"]);
-    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [1810]", "sleep [1810]", "sleep [1810]"]);
+    expect(r.ran.filter((l) => l.startsWith("sleep"))).toEqual(["sleep [60]", "sleep [60]"]);
     expect(r.ran.filter((l) => l.includes("rate_limit"))).toHaveLength(3);
-    for (const n of [1, 2, 3]) expect(r.out).toContain(`trying again in 31 minutes, once it resets (${n} of 3).`);
+    expect(r.out).toContain(USED_UP(r.dir, 30, 1));
+    for (const n of [2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
     expect(r.out).not.toContain("(4 of 3)");
     expect(r.out.trimEnd().split("\n").at(-1)).toBe(
       "The one line could not read Hersir's latest release from GitHub's API, also not after trying again 3 times. GitHub allows 60 calls an hour without a login, and the runners share them: run this again later.",
@@ -697,6 +736,9 @@ describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () =>
 
   it("reads rate_limit with curl, sed and date +%s only: no jq, and no date -d or -r, which BSD and GNU date differ in", () => {
     const script = stepRun(".github/workflows/one-line.yml", LINE);
+    // HT-124: it never sleeps until the reset; only a minute
+    expect(script.match(/sleep [^\n]*/g)).toEqual(["sleep 60"]);
+    expect(script).toContain('export HERSIR_RELEASES_URL="file://$RUNNER_TEMP/latest.json"');
     expect(script).toContain("curl -fs --max-time 30 https://api.github.com/rate_limit");
     expect(script).toContain("$(date +%s)");
     expect(script).not.toMatch(/\bjq\b/);
@@ -731,7 +773,7 @@ describe("one-line.yml: when it runs", () => {
     expect(block).not.toContain("production");
     expect(block).not.toContain("branches-ignore");
     expect(block.match(/- main$/gm)).toHaveLength(1);
-    expect(read("scripts/sign-release.sh")).toMatch(/^github workflow run one-line\.yml --repo "\$REPO" \|\|$/m);
+    expect(read("scripts/sign-release.sh")).toMatch(/^if github workflow run one-line\.yml --repo "\$REPO"; then$/m);
   });
 
   it("says at the top when it runs, and why not on the release's pull request", () => {
@@ -740,9 +782,20 @@ describe("one-line.yml: when it runs", () => {
     expect(top).toContain("Not on the release's pull request into production either (GA-283): it would install the published release with production's get.sh, nothing of the pull request.");
   });
 
-  it("has 180 minutes, so two waits for GitHub's limit to reset fit in one job", () => {
-    expect(text.match(/timeout-minutes: \d+/g)).toEqual(["timeout-minutes: 180"]);
-    expect(text).toContain("    runs-on: ${{ matrix.os }}\n    # Two waits for GitHub's limit to reset, at most an hour each, and the lines themselves.\n    timeout-minutes: 180\n");
+  // HT-124: no wait for GitHub's limit to reset any more, so 30 minutes, not 180.
+  it("has 30 minutes: the lines themselves and a minute between tries, no wait for GitHub's limit to reset", () => {
+    expect(text.match(/timeout-minutes: \d+/g)).toEqual(["timeout-minutes: 30"]);
+    expect(text).toContain("    runs-on: ${{ matrix.os }}\n    # The lines themselves, and a minute's wait between tries: no wait for GitHub's limit to reset any more.\n    timeout-minutes: 30\n");
+  });
+
+  // HT-124: GitHub's answer for the latest release, read with the job's token in the step that has it, for the lines to
+  // read when the runner's limit without a login is used up. It must be the release the job checks for.
+  it("The latest release also writes GitHub's answer, read with the job's token, to latest.json, and checks it names that tag", () => {
+    const lines = text.split("\n");
+    const at = lines.indexOf("      - name: The latest release");
+    const step = lines.slice(at, lines.findIndex((l, i) => i > at && /^ {6}(- |# )/.test(l))).join("\n");
+    expect(step).toContain('gh api repos/Yotech-AI/hersir/releases/latest > "$RUNNER_TEMP/latest.json"');
+    expect(step).toContain(`grep -qE "\\"tag_name\\": *\\"$tag\\"" "$RUNNER_TEMP/latest.json" || { echo "GitHub's answer for the latest release isn't $tag."; exit 1; }`);
   });
 
   // The line runs as people run it: only "The latest release" has the job's token, and rate_limit is asked without
@@ -772,7 +825,8 @@ describe("one-line.yml: when it runs", () => {
       "LATEST: ${{ steps.latest.outputs.tag }}",
     ]);
     for (const name of ["The one line (Linux, macOS)", "The one line (Windows)"]) {
-      const s = step(name).join("\n");
+      // HT-124: the lines read a file the job read with its token, and say so; they never get the token itself
+      const s = step(name).join("\n").replaceAll("as this job read it with its token", "");
       expect(s, name).not.toMatch(/token|secrets\.|authorization|-Headers|curl[^\n]* -[Hu] /i);
     }
     expect(text.match(/https:\/\/api\.github\.com\/rate_limit[^\n]*/g)).toEqual([
@@ -935,15 +989,17 @@ describe.runIf(pwsh)("one-line.yml: Invoke-Line on Windows (GA-283)", { timeout:
 describe("one-line.yml: Invoke-Line on Windows, as written (GA-283)", () => {
   const script = stepRun(".github/workflows/one-line.yml", "The one line (Windows)");
 
-  it("reads rate_limit with Invoke-RestMethod, the time with DateTimeOffset, and waits with Start-Sleep, in the same texts", () => {
+  // HT-124: as on Linux and macOS, a used-up limit means latest.json at once, once; else a minute's wait.
+  it("reads rate_limit with Invoke-RestMethod, and when it is used up tries again at once with latest.json as a file URL, once", () => {
     expect(script).toContain("Invoke-RestMethod -Uri https://api.github.com/rate_limit -UseBasicParsing -TimeoutSec 30).rate");
-    expect(script).toContain("$rate.remaining");
-    expect(script).toContain("$rate.reset");
-    expect(script).toContain("[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()");
-    expect(script).toContain("Start-Sleep -Seconds $seconds");
-    expect(script).toContain("Start-Sleep -Seconds 60");
+    expect(script).toContain(`if ($rate -and "$($rate.remaining)" -eq '0' -and -not $env:HERSIR_RELEASES_URL) {`);
+    expect(script).toContain("$latest = Join-Path $env:RUNNER_TEMP 'latest.json'");
+    // as Install's own Windows line reads its test release (install.yml)
+    expect(script).toContain("$env:HERSIR_RELEASES_URL = ([Uri]$latest).AbsoluteUri");
+    expect(read(".github/workflows/install.yml")).toContain("$env:HERSIR_RELEASES_URL = ([Uri](Join-Path $env:RELEASE 'latest.json')).AbsoluteUri");
+    expect(script.match(/Start-Sleep [^\n]*/g)).toEqual(["Start-Sleep -Seconds 60"]);
     expect(script).toContain(
-      `Write-Host "GitHub's limit of 60 calls an hour without a login is used up on this runner: trying again in $([Math]::Ceiling($seconds / 60.0)) minutes, once it resets ($try of 3)."`,
+      `Write-Host "GitHub's limit of 60 calls an hour without a login is used up on this runner: trying again at once with GitHub's answer for the latest release as this job read it with its token, $latest ($try of 3)."`,
     );
     expect(script).toContain('Write-Host "Could not read the latest release: trying again in a minute ($try of 3)."');
     expect(script).toContain(
@@ -957,24 +1013,24 @@ describe("one-line.yml: Invoke-Line on Windows, as written (GA-283)", () => {
 });
 
 describe("the docs on One-line install (GA-283)", () => {
-  it("PLATFORMS.md: on pull requests into main, and it waits for GitHub's limit to reset", () => {
+  it("PLATFORMS.md: on pull requests into main, and it no longer waits for GitHub's limit to reset (HT-124)", () => {
     const platforms = read("docs/PLATFORMS.md");
     const bullet = platforms.split("\n").find((l) => l.startsWith("  - **`one-line.yml` (One-line install)"));
     expect(bullet).toContain("every Monday, by hand, and on pull requests into main that change it:**");
     expect(bullet).toContain(
-      "when that limit is used up, the job waits until it resets (at most an hour) and tries again, at most 3 times.",
+      "when that limit is used up, the line tries again at once with GitHub's answer as the job read it with its token (`HERSIR_RELEASES_URL`), rather than wait up to an hour for the limit to reset (HT-124).",
     );
-    expect(bullet).not.toContain("a minute later");
+    expect(bullet).not.toContain("waits until it resets");
   });
 
-  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' seven checks (GA-401: build web)", () => {
+  it("RELEASING.md: One-line install doesn't run on the release's pull request, right after Release builds' seven checks (GA-401: build web; HT-124: not on that pull request)", () => {
     const releasing = read("docs/RELEASING.md");
     const sentence =
       "   One-line install doesn't run on this pull request: it would install the published release with production's `get.sh`, nothing of the release; signing it (step 5) starts it.";
     expect(releasing.split(sentence)).toHaveLength(2);
     const paragraphs = releasing.split("\n\n");
     const at = paragraphs.indexOf(sentence);
-    expect(paragraphs[at - 1]).toMatch(/^ {3}A release that changes `install\.sh`, `install\.ps1`, `\.github\/workflows\/release-builds\.yml` or `scripts\/web-release\.mjs` has seven more checks/);
+    expect(paragraphs[at - 1]).toMatch(/^ {3}Release builds doesn't run on this pull request any more \(HT-124\): Install's ready-made builds are its builds, made once\. .* with seven checks: `What to build`; from `builds\.yml`, under `builds \/`, `build linux-x86_64`, `build macos-arm64`, `build windows-x86_64`, `build web` and `SHA256SUMS`; and `upload to the release`/);
     expect(paragraphs[at + 1]).toMatch(/^ {3}Each must say `COMPLETED SUCCESS`/);
   });
 });
@@ -986,7 +1042,8 @@ describe("the runners: macos-15, as GitHub retired the image before it", () => {
   const workflows = ["ci.yml", "install.yml", "one-line.yml"].map((f) => `.github/workflows/${f}`);
   const docs = ["docs/RELEASING.md", "docs/PLATFORMS.md", "docs/install.md"];
   // each macOS version a file names, as "macos-15" or "macOS 15"
-  const versions = (text) => [...text.matchAll(/\bmacos[- ](\d+)\b/gi)].map((m) => m[1]);
+  // (HT-124: "macOS 23 min" in RELEASING.md's table of times is a time, not a version)
+  const versions = (text) => [...text.matchAll(/\bmacos[- ](\d+)\b(?! min\b)/gi)].map((m) => m[1]);
 
   it("CI's job is named after its runner, so its checks are ubuntu-24.04, macos-15 and windows-latest", () => {
     const text = read(".github/workflows/ci.yml");
