@@ -88,6 +88,12 @@ jobs:
     with:
       ref: ${{ github.base_ref == 'production' && github.event.pull_request.head.sha || github.sha }}
       skip: ${{ needs.version.outputs.only == 'true' }}
+    # Hersir's own certificate for macOS (HT-128), so these builds are signed as a release's are: the release's pull
+    # request into production stops without it, as the release takes its archives. A pull request from a fork gets no
+    # secrets, and its build stays ad hoc.
+    secrets:
+      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
 
   # This commit as a release, vX.Y.Z: the three archives, SHA256SUMS as Release builds writes it, and the signature
   # over the message the one line checks ("hersir vX.Y.Z <commit>", then SHA256SUMS), made with a throwaway key made

@@ -8,8 +8,10 @@
 # An archive holds exactly the files install.sh --skip-build (install.ps1 -SkipBuild) installs from a build, at the paths
 # the build leaves them in the source:
 #   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir and target/release/hersir-mcp
-#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app (the install copies
-#                                      hersir-mcp into it and signs it ad hoc again)
+#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app: signed with Hersir's own
+#                                      certificate with hersir-mcp in it, which the install keeps as it is (HT-128);
+#                                      without the secrets ad hoc, and the install copies hersir-mcp in and signs it
+#                                      ad hoc again
 #   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe and target/release/hersir-mcp.exe
 #   hersir-web-X.Y.Z.zip               the PWA for app.hersir.dev (GA-401): what npm run build:web makes, at the zip's
 #                                      root, with hersir-web.json, the list of every file it serves with its sha256
@@ -24,8 +26,13 @@
 # endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA and VAPID
 # public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release stops without
 # any of the three.
-# Each is kept as the run's artifact, by its own name, and SHA256SUMS too. It uploads nothing to a release, and nothing
-# is signed beyond what the build does itself: on macOS, the ad-hoc signature every Apple silicon build has.
+# Each is kept as the run's artifact, by its own name, and SHA256SUMS too. It uploads nothing to a release.
+# Signed: on macOS, Hersir.app, with Hersir's own self-signed certificate (HT-128), when the caller passes the secrets
+# MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD (scripts/make-macos-signing-cert.sh made them), so its designated
+# requirement, which macOS ties "Always allow" for a keychain item to, is the same for every build: the one pinned in
+# macos-signing-requirement. Without them (a pull request from a fork, or before they are set) it keeps the ad-hoc
+# signature every Apple silicon build has, and the log says so; a release's builds, and those of its pull request into
+# production, which a release takes, stop without them. No Apple or Microsoft signature, and nothing on Linux or Windows.
 name: Builds
 
 on:
@@ -50,6 +57,14 @@ on:
         required: false
         type: boolean
         default: false
+    # Hersir's own certificate for macOS (HT-128), as scripts/make-macos-signing-cert.sh made it. Empty: ad hoc.
+    secrets:
+      MACOS_SIGNING_P12:
+        description: "The .p12 of Hersir's self-signed certificate, in base64"
+        required: false
+      MACOS_SIGNING_PASSWORD:
+        description: "The .p12's password"
+        required: false
 
 # actions: read, to download another run's archives (inputs.reuse). The calling job must allow both.
 permissions:
@@ -172,6 +187,103 @@ jobs:
         shell: bash
         run: /bin/bash ./install.sh --build-only
 
+      # Hersir.app signed with Hersir's own self-signed certificate (HT-128). macOS ties a keychain item's "Always allow"
+      # to the app's designated requirement; an ad-hoc signature changes with every build, so each update asked for the
+      # keychain password again. One certificate for every build keeps the requirement, and so the answer.
+      # Not Tauri's own signing (APPLE_CERTIFICATE, APPLE_SIGNING_IDENTITY): it signs only what the bundle holds, and
+      # hersir-mcp goes into the app after the build; it turns on the hardened runtime; and it would run inside
+      # install.sh --build-only, the build people make themselves. So here, after the build:
+      # - the .p12 (MACOS_SIGNING_P12, base64) goes into a keychain of this job's own, which the next step deletes;
+      # - hersir-mcp is signed, as dev.hersir.app.hersir-mcp, and copied into the app (target/release/hersir-mcp is that
+      #   signed copy, so install.sh --skip-build finds them the same and keeps the app as it is), then hersir in it, then
+      #   the app, both as the bundle id in tauri.conf.json, without a timestamp (no Apple server) or hardened runtime;
+      # - codesign --verify --deep --strict, and the designated requirement (codesign -d -r-) must be the one pinned in
+      #   macos-signing-requirement, the identifier and the certificate's leaf hash, which the app must satisfy too
+      #   (codesign -R). A build signed with another certificate fails here.
+      # Without the two secrets (a pull request from a fork, or before they are set) the app keeps the ad-hoc signature
+      # of its build, and one line says so. A release's builds (inputs.tag), and those of the release's pull request
+      # into production, which the release takes (HT-124), stop without them.
+      - name: Sign Hersir.app with Hersir's certificate (macOS)
+        id: sign
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'macOS'
+        shell: bash
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          TAG: ${{ inputs.tag }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          fail() { echo "$*"; exit 1; }
+          app=target/release/bundle/macos/Hersir.app
+          if [ -z "$P12" ] && [ -z "$P12_PASSWORD" ]; then
+            if [ -n "$TAG" ] || [ "$BASE" = production ]; then
+              fail "The repository has no secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD, so Hersir.app can't be signed with Hersir's certificate, and a release's macOS build must be: set them (docs/RELEASING.md, The macOS certificate), then build again."
+            fi
+            echo "No secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD (a pull request from a fork, or before they are set): Hersir.app keeps its ad-hoc signature, so after each update of this build macOS asks for the keychain password again."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ -n "$P12" ] && [ -n "$P12_PASSWORD" ] ||
+            fail "Only one of the secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD is set: set both, as scripts/make-macos-signing-cert.sh prints them."
+          want="$(sed -n '/^designated => /p' macos-signing-requirement 2>/dev/null)" || want=""
+          [ -n "$want" ] ||
+            fail "macos-signing-requirement has no line designated => ...: commit the one scripts/make-macos-signing-cert.sh wrote with the certificate in the secrets."
+          id="$(node -p 'require("./src-tauri/tauri.conf.json").identifier')"
+          [ -x "$app/Contents/MacOS/hersir" ] || fail "$app/Contents/MacOS/hersir isn't there: the build made no Hersir.app."
+
+          # A keychain of this job's own, with a random password, on the search list for codesign; the next step deletes it.
+          keychain="$RUNNER_TEMP/hersir-signing.keychain-db"
+          p12="$RUNNER_TEMP/hersir-signing.p12"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          keychain_password="$(openssl rand -hex 24)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$P12" | tr -d ' \r\n' | base64 --decode > "$p12" ||
+            fail "MACOS_SIGNING_P12 isn't base64: set it to the .p12.base64 file scripts/make-macos-signing-cert.sh wrote."
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$P12_PASSWORD" -T /usr/bin/codesign ||
+            fail "The .p12 in MACOS_SIGNING_P12 doesn't import with MACOS_SIGNING_PASSWORD: set both from the same folder."
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one keychain path each
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # The identity by the certificate's SHA-1, which is also the leaf hash the requirement names.
+          identity="$(openssl pkcs12 -in "$p12" -passin env:P12_PASSWORD -nokeys 2>/dev/null | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')" || identity=""
+          rm -f "$p12"
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Could not read the certificate in MACOS_SIGNING_P12 (got ${identity:-nothing})."
+          echo "Signing with the certificate whose SHA-1 is $identity."
+
+          sign() { codesign --force --sign "$identity" --keychain "$keychain" --timestamp=none "$@"; }
+          sign --identifier "$id.hersir-mcp" target/release/hersir-mcp
+          install -m 755 target/release/hersir-mcp "$app/Contents/MacOS/hersir-mcp"
+          sign --identifier "$id" "$app/Contents/MacOS/hersir"
+          sign --identifier "$id" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --verbose=2 "$app"
+          echo "codesign -d -r- $app:"
+          codesign -d -r- "$app"
+
+          # The same designated requirement as the one pinned: the identifier and the certificate (quotes aside, which
+          # codesign leaves off a simple identifier), and the app satisfies it.
+          got="$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^# *//; /^designated => /p')"
+          if [ "$(printf '%s' "$got" | tr -d '"')" != "$(printf '%s' "$want" | tr -d '"')" ]; then
+            fail "Hersir.app's designated requirement is $got, not the one pinned in macos-signing-requirement, $want: it is signed with another certificate than every Mac knows. Set the secrets to that certificate, or (only when it is lost) commit the new one's requirement (docs/RELEASING.md, The macOS certificate)."
+          fi
+          codesign --verify --strict -R="${want#designated => }" "$app" ||
+            fail "Hersir.app doesn't satisfy the requirement pinned in macos-signing-requirement, $want."
+          echo "Hersir.app is signed with Hersir's certificate, and its designated requirement is the one pinned: $got"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # The keychain goes once the app is signed, also when signing failed, before anything else of the build runs.
+      - name: Delete the signing keychain (macOS)
+        if: always() && steps.sign.outputs.keychain != ''
+        shell: bash
+        env:
+          KEYCHAIN: ${{ steps.sign.outputs.keychain }}
+        run: |
+          rm -f "$RUNNER_TEMP/hersir-signing.p12"
+          security delete-keychain "$KEYCHAIN" || true
+          echo "Deleted the keychain $KEYCHAIN."
+
       # With Windows PowerShell 5.1, as Hersir's own update runs it.
       - name: Build (install.ps1 -BuildOnly)
         if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
@@ -201,7 +313,7 @@ jobs:
 
       # The archive: exactly the files --skip-build installs, at the paths the build left them. On Linux owned by root
       # rather than the runner's user. On macOS without extended attributes, and without the ._ files macOS's tar
-      # would add for them (COPYFILE_DISABLE): Hersir.app's ad-hoc signature is in its files.
+      # would add for them (COPYFILE_DISABLE): Hersir.app's signature is in its files.
       - name: Pack (Linux, macOS)
         if: steps.mode.outputs.mode == 'build' && runner.os != 'Windows'
         shell: bash
@@ -250,13 +362,14 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD
 
       # ... with the archive unpacked into it, installs with its own install.sh --skip-build into a scratch folder, and
-      # the installed hersir says the version.
+      # the installed hersir says the version. A signed Hersir.app is installed as it is: it keeps the pinned requirement.
       - name: Check the archive (Linux, macOS)
         if: steps.mode.outputs.mode == 'build' && runner.os != 'Windows'
         shell: bash
         env:
           ARCHIVE: ${{ steps.version.outputs.archive }}
           VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
           HERSIR_PREFIX: ${{ runner.temp }}/scratch
           XDG_DATA_HOME: ${{ runner.temp }}/scratch/share
           HERSIR_DATA_DIR: ${{ runner.temp }}/scratch/share/hersir
@@ -267,6 +380,17 @@ jobs:
           got="$("$HERSIR_PREFIX/bin/hersir" --version)" || { echo "$HERSIR_PREFIX/bin/hersir --version failed: $got"; exit 1; }
           echo "hersir --version: $got"
           if [ "$got" != "hersir $VERSION" ]; then echo "The installed hersir says $got, not hersir $VERSION."; exit 1; fi
+          if [ "$SIGNED" = true ]; then
+            app="$HERSIR_PREFIX/lib/hersir/Hersir.app"
+            codesign --verify --deep --strict "$app"
+            want="$(sed -n '/^designated => /p' macos-signing-requirement)"
+            dr="$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^# *//; /^designated => /p')"
+            if [ "$(printf '%s' "$dr" | tr -d '"')" != "$(printf '%s' "$want" | tr -d '"')" ]; then
+              echo "The installed Hersir.app's designated requirement is $dr, not $want: install.sh signed it again."
+              exit 1
+            fi
+            echo "The installed Hersir.app keeps Hersir's certificate: $dr"
+          fi
 
       # The same with install.ps1 -SkipBuild, in Windows PowerShell 5.1, which unpacks the zip with Expand-Archive.
       # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt.
