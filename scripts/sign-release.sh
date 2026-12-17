@@ -319,8 +319,12 @@ fi
 
 # The deploy of app.hersir.dev: the run of Deploy app.hersir.dev for this tag that waits in the environment pwa (a
 # release from before the PWA has none), approved with your own gh login. Its job checks the signature first.
-approve_by_hand() {
-  printf '%s\n' "The deploy of app.hersir.dev isn't approved: $1. Approve it by hand once its run waits: $2" >&2
+approve_by_hand() { # <why> <the command that approves it>, or <why> "" <what to do instead>
+  if [ -n "$2" ]; then
+    printf '%s\n' "The deploy of app.hersir.dev isn't approved: $1. Approve it by hand: $2" >&2
+  else
+    printf '%s\n' "The deploy of app.hersir.dev isn't approved: $1. $3" >&2
+  fi
   failed=1
 }
 if [ "$n" = 4 ] && [ "$deploy" = 0 ]; then
@@ -331,8 +335,8 @@ elif [ "$n" = 4 ]; then
     --jq '.[] | select(.displayTitle == "Deploy app.hersir.dev '"$tag"'" and .status == "waiting") | .databaseId')"; then
     approve_by_hand "couldn't read the runs of Deploy app.hersir.dev ($(why))" "$by_hand"
   elif [ -z "$deploys" ]; then
-    approve_by_hand "no run of Deploy app.hersir.dev $tag waits for an approval (gh run list --workflow deploy-web.yml --repo $REPO)" \
-      "or deploy it with gh workflow run deploy-web.yml --repo $REPO --ref $tag -f tag=$tag, which waits for it too."
+    approve_by_hand "no run of Deploy app.hersir.dev $tag waits for an approval (gh run list --workflow deploy-web.yml --repo $REPO)" "" \
+      "Once its run waits, approve it in Actions → Review deployments → pwa. With no run at all, gh workflow run deploy-web.yml --repo $REPO --ref $tag -f tag=$tag starts one, which waits for it too."
   else
     deploy_run="$(printf '%s\n' "$deploys" | head -n 1)"
     by_hand="gh api --method POST repos/$REPO/actions/runs/$deploy_run/pending_deployments -F 'environment_ids[]=<the id of pwa>' -f state=approved -f comment='Signed $tag' (gh api repos/$REPO/actions/runs/$deploy_run/pending_deployments names it)"
