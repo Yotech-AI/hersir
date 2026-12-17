@@ -260,6 +260,66 @@ async fn a_merged_card_keeps_a_worktree_with_uncommitted_work() {
     assert_eq!(task(&c).state_name, "Done");
 }
 
+// HT-116 QA: a pull request closed without a merge drops the card's worktree and keeps its branch (it can be opened
+// again); one with uncommitted work stays, and the card's activity says why once. After a merge, a branch with a commit
+// that is on neither main nor GitHub keeps its worktree, and says so.
+#[tokio::test]
+async fn a_pull_request_closed_without_a_merge_removes_the_worktree_and_keeps_the_branch() {
+    let tmp = real_tempdir();
+    let c = worked_card(tmp.path()).await;
+    review_then_done(&c);
+    to_review(&c);
+    std::fs::write(c.gh.join("create.out"), format!("{LINK}/pull/7\n")).unwrap();
+    pulls::open(&c.st, &c.task).await.unwrap();
+    list(&c, 7, "CLOSED", false, &git(&c.wt, &["rev-parse", "HEAD"]));
+    let checked = pulls::check_all(&c.st).await;
+    assert!(checked.len() == 1 && checked[0].changed, "{checked:?}");
+    assert_eq!(task(&c).pr_state.as_deref(), Some("closed"));
+    assert!(!c.wt.exists(), "its worktree is removed");
+    assert!(has_branch(&c.local, &c.branch), "its branch stays: the pull request can be opened again");
+    let said: Vec<String> = gizai_core::tasks::activity(&c.st.db, &c.task).unwrap().into_iter()
+        .filter_map(|e| e.diff.get("cleanup").and_then(|v| v.as_str()).map(String::from)).collect();
+    assert_eq!(said, ["removed its worktree after its pull request was closed"]);
+}
+
+#[tokio::test]
+async fn a_closed_pull_requests_worktree_with_uncommitted_work_stays_and_says_why_once() {
+    let tmp = real_tempdir();
+    let c = worked_card(tmp.path()).await;
+    review_then_done(&c);
+    to_review(&c);
+    std::fs::write(c.gh.join("create.out"), format!("{LINK}/pull/7\n")).unwrap();
+    pulls::open(&c.st, &c.task).await.unwrap();
+    std::fs::write(c.wt.join("notes.txt"), "not committed").unwrap();
+    list(&c, 7, "CLOSED", false, &git(&c.wt, &["rev-parse", "HEAD"]));
+    pulls::check_all(&c.st).await;
+    pulls::check_all(&c.st).await;
+    assert!(c.wt.join("notes.txt").is_file() && has_branch(&c.local, &c.branch), "nothing lost");
+    let said: Vec<String> = gizai_core::tasks::activity(&c.st.db, &c.task).unwrap().into_iter()
+        .filter_map(|e| e.diff.get("cleanup").and_then(|v| v.as_str()).map(String::from)).collect();
+    assert_eq!(said, ["kept its worktree: it has uncommitted changes"]);
+}
+
+#[tokio::test]
+async fn after_a_merge_a_commit_on_neither_main_nor_github_keeps_the_worktree_and_says_so() {
+    let tmp = real_tempdir();
+    let c = worked_card(tmp.path()).await;
+    review_then_done(&c);
+    to_review(&c);
+    std::fs::write(c.gh.join("create.out"), format!("{LINK}/pull/7\n")).unwrap();
+    pulls::open(&c.st, &c.task).await.unwrap();
+    let merged_head = git(&c.wt, &["rev-parse", "HEAD"]);
+    // a commit after the push: only this computer has it
+    commit(&c.wt, "later.csv");
+    merge_on_github(tmp.path(), &c);
+    list(&c, 7, "MERGED", false, &merged_head);
+    let checked = pulls::check_all(&c.st).await;
+    assert_eq!(checked[0].moved_to.as_deref(), Some("Done"));
+    assert_eq!(checked[0].pull.as_ref().unwrap().note.as_deref(),
+               Some(format!("kept its worktree after the merge: branch {} has 1 commit that is on neither main nor a remote", c.branch).as_str()));
+    assert!(c.wt.join("later.csv").is_file() && has_branch(&c.local, &c.branch), "nothing lost");
+}
+
 #[tokio::test]
 async fn an_older_merged_pull_request_does_not_move_a_card_with_newer_work() {
     let tmp = real_tempdir();
