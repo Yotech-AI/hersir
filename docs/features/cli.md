@@ -123,16 +123,17 @@ Usage → Subscription, the tab the page opens on, has a block per coding CLI in
 - Each shows how much is used, when it resets and when the number was read, amber from 80% and red when reached.
 - Any other CLI says it doesn't report your plan's limits to Hersir.
 
-The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex in its session log (`$CODEX_HOME/sessions`), and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
+The numbers are the newest the CLI itself reported in a run or chat turn: Claude Code in its stream, Codex on its app server, and a run that hit a limit. Hersir never reads their logins or asks Anthropic or OpenAI.
 
 ## Codex
 
-The Chief and the Coordinators can answer on Codex. Hersir starts it as `codex app-server` for each answer, a board check and the heartbeat. A card's run on Codex still runs `codex exec`, with the three things Hersir sets for it ([Tools per agent](tools.md)).
+The Chief and the Coordinators can answer on Codex, and agents can run cards on it. Hersir starts it as `codex app-server` for each answer, a board check, the heartbeat and a card's run, with no `-c` of its own. What it sets for a card's run is in [Tools per agent](tools.md).
 
 - **It asks in the chat.** What Codex's sandbox or rules don't allow comes to the chat as a question with Allow, Always allow and Deny. Always allow counts for the rest of that session. A board check nobody watches gets Deny at once. Hersir's own tools never ask.
+- **A card's run** asks under Waiting for you and waits for your answer: Deny lets it go on without. A stopped run continues its thread when it runs again.
 - **A message during an answer** goes into it, as with Claude Code.
 - **Model and effort:** the pill under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
-- **Limits:** a chat answer on Codex reports your plan's two windows itself, so Usage → Subscription shows them after the answer.
+- **Limits:** a chat answer or a card's run on Codex reports your plan's two windows itself, so Usage → Subscription shows them as it goes.
 - **Signing in:** Settings → Coding CLIs says when you aren't signed in: type `codex login` in a terminal. An answer that fails for it says the same.
 - **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's pill until you update it.
 - Hersir's MCP server goes in for that answer only, never in Codex's own settings.
