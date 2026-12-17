@@ -38,13 +38,13 @@ export const projectLine = (n: number, bytes: number) => `${plural(n, "worktree"
 /** "Over its cap of 10: no finished worktree could go." */
 export const overCapLine = (cap: number) => `Over its cap of ${cap}: no finished worktree could go.`;
 
-/** The removal as it goes, and when it ended: "Removed 12 of 95 · 34 GB freed". */
+/** The removal as it goes, and when it ended: "Removed 12 of 95 · 34 GB freed". "Removed" counts only the worktrees
+ *  that went, while it runs too, so the number never drops when it ends; one that stayed is in "2 kept" at the end. */
 export function progressLine(j: WorktreeRemoval): string {
-  const done = j.running ? j.done : j.removed;
-  const line = `Removed ${done} of ${j.total} · ${formatBytes(j.freed)} freed`;
+  const line = `Removed ${j.removed} of ${j.total} · ${formatBytes(j.freed)} freed`;
   if (j.running) return j.current ? `${line} · now ${j.current}` : line;
   const kept = j.total - j.removed;
-  return kept > 0 ? `${line} · ${plural(kept, "kept")}` : line;
+  return kept > 0 ? `${line} · ${kept} kept` : line;
 }
 
 /** What a row says after its column: uncommitted changes, commits only this computer has, an agent working in it. */

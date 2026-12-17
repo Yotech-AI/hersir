@@ -108,7 +108,7 @@ export function OldWorktrees({ cap }: { cap?: number } = {}) {
       {anywayFor ? (
         <div className="ow-confirm" role="alertdialog" aria-label="Remove a worktree with work only here">
           <span>{anywayFor.identifier} has {[anywayFor.uncommitted > 0 ? changes(anywayFor.uncommitted) : null,
-            (anywayFor.unpushed ?? 0) > 0 ? `${anywayFor.unpushed} ${anywayFor.unpushed === 1 ? "commit" : "commits"} that aren't pushed` : null]
+            (anywayFor.unpushed ?? 0) > 0 ? (anywayFor.unpushed === 1 ? "1 commit that isn't pushed" : `${anywayFor.unpushed} commits that aren't pushed`) : null]
             .filter(Boolean).join(" and ")}. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.</span>
           <span className="ow-actions"><button className="btn ghost sm" onClick={() => setAnyway(null)}>Keep</button>
             <button className="btn danger sm" disabled={running} onClick={() => remove([anywayFor.taskId], true)}>Remove anyway</button></span>
