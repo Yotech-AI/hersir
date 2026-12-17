@@ -61,6 +61,15 @@
 //   FAKE_LIMITS           an `account/rateLimits/updated` during the answer: primary 37% of 300 minutes, secondary 64% of 10080
 //                         ("FAKE_LIMITS <p> <s>" for other percentages)
 //   FAKE_STEER            after "Sure, on it." it waits (at most 10 s) for a `turn/steer`, and answers what it heard
+//   FAKE_LEARNED          (HT-108) the HERSIR_RESULT line has `learned: ["Learned on codex."]` (GA-19)
+//
+// HT-108: a card's run on Codex runs here too, as Hersir starts it (`codex app-server`; fake-codex.sh starts this file on Linux
+// and macOS), so it also says what fake-cli.sh said of a card's run before: "account: <FAKE_ACCOUNT, else none>" and "auto
+// memory: <CLAUDE_CODE_DISABLE_AUTO_MEMORY, else unset>" as it starts, and "prompt chars: <n>" for each turn's prompt. With
+// FAKE_TEMP=1 in its environment it writes TMPDIR, TMP and TEMP, whether that folder is there and what is in it as it starts
+// ("temp: …", "temp exists: yes", "temp entries: …"), leaves a file and a folder in it for Hersir to empty, and writes each
+// turn's whole prompt ("prompt>>…<<prompt"). With FAKE_TOOLS=<n> in its environment each turn runs `git status` n times
+// (`commandExecution` items, no question) after "Sure, on it.", so a test can stop a run at its tool cap.
 //
 // It writes its arguments ("argv: …") and each line it reads ("read: …") to stderr, and appends one line per process to
 // fake-codex-calls.jsonl in FAKE_CODEX_DIR (else the system's temp folder): {argv, cwd, requests: [{method, params}], prompts,
@@ -97,6 +106,27 @@ if (argv[0] !== "app-server" || old === "no-app-server") {
   process.stderr.write(`error: unrecognized subcommand '${argv[0] || ""}'\n\nUsage: codex [OPTIONS] [PROMPT]\n`);
   end(2);
   return;
+}
+
+// HT-108: what fake-cli.sh said of a card's run (see above), before it writes anything in the temp folder
+log("account: " + (process.env.FAKE_ACCOUNT || "none"));
+log("auto memory: " + (process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY ?? "unset"));
+const showTemp = !!process.env.FAKE_TEMP;
+if (showTemp) {
+  const t = process.env.TMPDIR || "";
+  log(`temp: TMPDIR=${t} TMP=${process.env.TMP || ""} TEMP=${process.env.TEMP || ""}`);
+  let isDir = false;
+  try { isDir = t !== "" && fs.statSync(t).isDirectory(); } catch { /* not there */ }
+  if (isDir) {
+    log("temp exists: yes");
+    // what was in it when the run started (GA-210: nothing)
+    log("temp entries: " + fs.readdirSync(t).sort().map((e) => e + " ").join(""));
+    fs.mkdirSync(path.join(t, "scratch"), { recursive: true });
+    fs.writeFileSync(path.join(t, "scratch", "test.db"), "x\n");
+    fs.writeFileSync(path.join(t, "left.txt"), "y\n");
+  } else {
+    log("temp exists: no");
+  }
 }
 
 const MODELS = [
@@ -236,6 +266,8 @@ async function answer(params) {
   const turn = state.turn;
   const prompt = (params.input || []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
   record.prompts.push(prompt);
+  log(`prompt chars: ${prompt.length}`);
+  if (showTemp) process.stderr.write(`prompt>>${prompt}<<prompt\n`);
   const done = (status, error) => {
     notify("turn/completed", { threadId: state.thread, turn: { id: turn.id, items: [], status, error: error || null, startedAt: null, completedAt: null } });
     state.turn = null;
@@ -262,6 +294,14 @@ async function answer(params) {
     await new Promise((resolve) => { turn.onSteer = resolve; setTimeout(resolve, 10000); });
   }
   if (turn.interrupted) return done("interrupted");
+  // HT-108: FAKE_TOOLS=<n>: n commands that need no question
+  for (let i = 1; i <= Number(process.env.FAKE_TOOLS || 0); i++) {
+    const itemId = `call_tool_${i}`;
+    const command = "git status";
+    item(true, { type: "commandExecution", id: itemId, command, cwd: process.cwd(), commandActions: [], status: "inProgress" });
+    item(false, { type: "commandExecution", id: itemId, command, cwd: process.cwd(), commandActions: [], status: "completed",
+                  aggregatedOutput: "clean\n", exitCode: 0, durationMs: 1 });
+  }
   const limits = prompt.match(/FAKE_LIMITS(?: (\d+) (\d+))?/);
   if (limits) {
     const at = Math.floor(now() / 1000);
@@ -340,7 +380,9 @@ async function answer(params) {
   if (said.length) final = said.join("\n") + "\n\n" + final;
   if (turn.steered.length) final = turn.steered.map((t) => `Heard: ${t}`).join("\n") + "\n\n" + final;
   if (/HERSIR_RESULT/.test(prompt)) {
-    final += `\n\nHERSIR_RESULT: ${JSON.stringify({ outcome: "ready_for_testing", summary: "Done by the fake Codex app server.", issues: [] })}`;
+    const result = { outcome: "ready_for_testing", summary: "Done by the fake Codex app server.", issues: [] };
+    if (/FAKE_LEARNED/.test(prompt)) result.learned = ["Learned on codex."];
+    final += `\n\nHERSIR_RESULT: ${JSON.stringify(result)}`;
   }
   message("msg_2", final);
   const context = prompt.match(/FAKE_CONTEXT (\d+)/);
