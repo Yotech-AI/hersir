@@ -484,6 +484,14 @@ describe("once it no longer waits, one line that opens it again", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("opened to read, the answer you gave has its radio filled (picked) and the others don't", async () => {
+    h.items[ID] = itemOf(ID, { waiting: false, answer: ANSWERS[1], answeredAt: 5 });
+    await mount(<AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} />);
+    await click(fold());
+    expect(answerRows().map((r) => cls(r).includes("picked"))).toEqual([false, true, false]);
+    expect(answerRows().every((r) => one("ask-radio", r) !== undefined)).toBe(true);
+  });
+
   it("from what it was given while chatItem can't answer (a Hersir from before HT-81): answered folds to You answered it", async () => {
     delete h.items[ID];
     await mount(<AskBlock id={ID} who="The Chief asks" seed={{ ...SEED, waiting: false, answeredAt: 5 }} text={TEXT} />);
@@ -562,9 +570,10 @@ const pick = (d: Map<string, string>, ...keys: string[]) => Object.fromEntries(k
 const BLOCK = /\.ask-(block|head|icon|what|title|who|text|rows|row|n|words|pick|own|fold)\b/;
 
 describe("the look (components.css)", () => {
-  it("stands out: a 3px accent line on its left and the accent's soft background", () => {
-    expect(pick(decl(".ask-block"), "border-left", "background")).toEqual({ "border-left": "3px solid var(--accent)", background: "var(--accent-soft)" });
-    expect(decl(".ask-icon").get("color")).toBe("var(--accent)");
+  it("stands out as a card, like the text box (T3 Code's look): a faint outline, 14px corners and --raised", () => {
+    expect(pick(decl(".ask-block"), "border", "border-radius", "background"))
+      .toEqual({ border: "1px solid color-mix(in srgb, var(--text) 9%, transparent)", "border-radius": "var(--radius-xl)", background: "var(--raised)" });
+    expect(decl(".ask-icon").get("color")).toBe("var(--text-2)");
   });
 
   it("only today's tokens: every var() the block's rules use is in tokens.css", () => {
@@ -573,11 +582,11 @@ describe("the look (components.css)", () => {
     for (const t of used) expect(new RegExp(`(^|\\s)${t}:`).test(tokens), t).toBe(true);
   });
 
-  it("the rows: the full width, at least 40 high, a pointer, a hover look with --hover and a focus look", () => {
-    expect(pick(decl(".ask-row"), "width", "min-height", "cursor")).toEqual({ width: "100%", "min-height": "40px", cursor: "pointer" });
+  it("the rows: the full width, at least 36 high, a pointer, a hover look with --hover and a focus look; the key on the right", () => {
+    expect(pick(decl(".ask-row"), "width", "min-height", "cursor")).toEqual({ width: "100%", "min-height": "36px", cursor: "pointer" });
     expect(decl(".ask-row:hover:not(:disabled)").get("background")).toContain("var(--hover)");
     expect(decl(".ask-row:focus-visible").get("outline")).toBe("2px solid var(--focus)");
-    expect(decl(".ask-n").get("width")).toBe("24px");
+    expect(pick(decl(".ask-n"), "min-width", "order")).toEqual({ "min-width": "20px", order: "1" });
   });
 
   it("its text keeps an answer's room: its prose as the chat's answer's, and no rule of the block takes a margin of its paragraphs, lists or labels", () => {

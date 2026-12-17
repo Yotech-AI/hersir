@@ -2,14 +2,15 @@
 // ask in the main chat (in the place of HT-7's line above its message, with the message's text inside), a Coordinator's asks
 // under its answer in the main chat (HT-81: its ask_you calls, read with chatItem), the asks under Waiting for you, and the
 // asks in a Coordinator's own conversation (through MessageGroup).
-// - It stands out from the text around it: a 3px accent line on its left, the accent's soft background, and an icon (a
-//   question mark, or a shield with a check for an approval).
+// - It stands out from the text around it as a card, as T3 Code draws its questions, with an icon (a question mark, or a
+//   shield with a check for an approval).
 // - Its head: the title, "Question" or "Approval" and who asks ("The Chief asks", "HT Coordinator asks"), the cards as chips
 //   that open them (with their open pull requests, HT-70), and × (Dismiss) at the right. Under Waiting for you also Hide for
 //   later (HT-62).
 // - Its text keeps the room an answer's text has in the chat between paragraphs, lists and bold labels.
-// - Its ready answers as numbered rows, the full width of the block: the number in a small square, the answer's words, and
-//   "Recommended" on the asker's pick. A click sends that answer; with the focus on a row, the keys 1 to 3 send the answer
+// - Its ready answers as rows, the full width of the block: a radio, the answer's words, "Recommended" on the asker's pick
+//   and the answer's key (its number) on the right. The radio fills for the answer being sent, and for the one you gave
+//   when the block is opened again to read. A click sends that answer; with the focus on a row, the keys 1 to 3 send the answer
 //   with that number. While it sends, that row says "Sending…" and the other rows wait. A last row, "Type your own answer":
 //   your next message answers it (#/chat?item=<id>), with the cursor in the text box.
 // - Once it no longer waits it folds to one line ("You answered: …", "You dismissed it", "Closed by HT Coordinator: …"); a
@@ -75,6 +76,7 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   const pending = usePending<string>((_, v) => v !== undefined && !waits, id);
   const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   const answers = a.answers ?? [];
+  const given = data?.answer ?? null;
   const body = text ?? a.bodyMd ?? "";
 
   const send = (n: number) => {
@@ -142,10 +144,12 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
         <div className="ask-rows" role="group" aria-label="Answers" onKeyDown={keys}>
           {answers.map((ans, n) => {
             const busy = pending.busy === `row:${n}`;
+            const picked = !busy && !waits && given === ans;
             return (
-              <button key={n} type="button" className={`ask-row${busy ? " sending" : ""}`} disabled={!waits || (pending.busy !== null && !busy)}
+              <button key={n} type="button" className={`ask-row${busy ? " sending" : picked ? " picked" : ""}`} disabled={!waits || (pending.busy !== null && !busy)}
                 aria-busy={busy || undefined} aria-keyshortcuts={n < 9 ? String(n + 1) : undefined} title={waits ? "Sends this answer" : undefined}
                 onClick={() => send(n)}>
+                <span className="ask-radio" aria-hidden />
                 <span className="ask-n" aria-hidden>{n + 1}</span>
                 <span className="ask-words">{busy ? "Sending…" : ans}</span>
                 {isPick(a.recommended, n) && <span className="badge outline ask-pick">Recommended</span>}

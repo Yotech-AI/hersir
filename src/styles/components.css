@@ -611,17 +611,19 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-msg.user .bubble .item-chip.kind-project:hover { background: none; text-decoration: underline; }
 /* GA-351: "From Claude Desktop", small over a message of yours that came from Claude Desktop (sent or queued). */
 .chat-msg.user .msg-from { margin-bottom: 3px; text-align: right; font-size: var(--fs-xs); color: var(--text-3); }
-/* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx): a 3px accent line on its left,
-   the accent's soft background and an icon. Its head (title; "Question · The Chief asks"; the cards; ×), its text with the
-   room an answer's text has, and its ready answers as numbered rows the block's full width, at least 40 high, then "Type
-   your own answer". Once it no longer waits, one quiet line ("You answered: …") that opens it again to read. */
-.ask-block { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 14px 14px; border-left: 3px solid var(--accent);
-  border-radius: 0 var(--radius-l) var(--radius-l) 0; background: var(--accent-soft); color: var(--text); scroll-margin: 24px; }
-.ask-block.current { box-shadow: inset 0 0 0 1px var(--accent); }
-.ask-block.read { border-left-color: var(--line-2); background: var(--sunk); }
+/* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx). T3 Code's look: a card like the
+   text box (faint outline, 14px corners, --raised), its head (icon; title; "Question · The Chief asks"; the cards; ×), its text
+   with the room an answer's text has, and its ready answers as flat rows: a radio, the words, "Recommended" on the asker's
+   pick and the answer's key on the right (.ask-n, drawn last with `order`). The radio fills for the answer being sent and,
+   opened to read, for the one you gave. Then "Type your own answer" with a pen in the radio's place. Once it no longer
+   waits, one quiet line ("You answered: …") that opens it again to read. */
+.ask-block { display: flex; flex-direction: column; gap: 10px; padding: 12px 10px 8px 14px; border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: var(--radius-xl); background: var(--raised); color: var(--text); scroll-margin: 24px; }
+.ask-block.current { border-color: var(--accent); }
+.ask-block.read { background: none; }
 .ask-head { display: flex; align-items: flex-start; gap: 10px; }
 .ask-head > .btn { flex: none; }
-.ask-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--accent); }
+.ask-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-2); }
 .ask-icon .icon { width: 18px; height: 18px; }
 .ask-what { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .ask-title { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
@@ -631,25 +633,28 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ask-text .prose { max-width: none; color: var(--text); line-height: 1.625; }
 .ask-text .prose > :first-child { margin-top: 0; }
 .ask-text .prose > :last-child { margin-bottom: 0; }
-.ask-rows { display: flex; flex-direction: column; gap: 6px; }
-.ask-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px 8px 8px; border: 1px solid var(--line-2);
-  border-radius: var(--radius-l); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.ask-row:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--bg); border-color: var(--accent); }
-.ask-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ask-rows { display: flex; flex-direction: column; gap: 2px; }
+.ask-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 8px; border: 0; border-radius: var(--radius-l);
+  background: none; color: color-mix(in srgb, var(--text) 80%, transparent); font: inherit; text-align: left; cursor: pointer; transition: background .15s, color .15s; }
+.ask-row:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.ask-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ask-row:disabled { cursor: default; color: var(--text-2); }
-.ask-row.sending { color: var(--text); }
-.ask-n { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--selected); color: var(--text-2);
-  font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ask-row.sending, .ask-row.picked { color: var(--text); }
+.ask-radio { flex: none; width: 16px; height: 16px; border: 1.5px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 50%; }
+.ask-row:hover:not(:disabled) .ask-radio { border-color: var(--accent); }
+.ask-row.sending .ask-radio, .ask-row.picked .ask-radio { border-color: var(--accent); background: radial-gradient(circle, var(--on-accent) 0 2.5px, var(--accent) 3px); }
+.ask-n { display: grid; place-items: center; flex: none; order: 1; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-s); color: var(--text-3); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ask-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .ask-pick { flex: none; color: var(--text-2); font-weight: 500; }
-.ask-own { border-style: dashed; color: var(--text-2); }
-.ask-own .ask-n { background: none; }
+.ask-own { color: var(--text-2); }
+.ask-own .ask-n { order: 0; min-width: 16px; padding: 0; border: 0; color: var(--text-3); }
 .ask-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
   text-align: left; cursor: pointer; }
 .ask-fold:hover { color: var(--text); }
 .ask-fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
 .ask-fold-line { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ask-block.folded { padding: 4px 12px; border-left-color: var(--line-2); background: none; }
+.ask-block.folded { padding: 2px 0; border: 0; background: none; }
 .ask-block .wf-error { margin: 0; }
 /* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
    default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
