@@ -139,14 +139,34 @@ job_lines() {
     sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//'
 }
 
-# The tests a job failed: cargo's "test <name> ... FAILED" lines.
-failed_tests() { job_lines "$1" "$2" | sed -n -E 's/^test ([^ ]+) \.\.\. FAILED$/\1/p' | sort -u; }
+# The tests a job failed: cargo's "test <name> ... FAILED" lines, in the log's order, each once.
+failed_tests() { job_lines "$1" "$2" | sed -n -E 's/^test ([^ ]+) \.\.\. FAILED$/\1/p' | awk '!seen[$0]++'; }
 
-# The job's first failing test, else its first error: what the stop says.
+# Whether test $1 is on AGENTS.md's list, given as the globs in $2 (chance_globs).
+on_chance_list() {
+  local glob
+  while IFS= read -r glob; do
+    # shellcheck disable=SC2053 # the glob matches as a pattern
+    if [ -n "$glob" ] && [[ $1 == $glob ]]; then return 0; fi
+  done <<< "$2"
+  return 1
+}
+
+# The job's first failing test, else its first error: what the stop says. A test that fails by chance comes last, so
+# the stop names the failure that kept the job from its re-run.
 first_failure() {
-  local lines first
+  local lines tests test globs n first=""
   lines="$(job_lines "$1" "$2")"
-  first="$(printf '%s\n' "$lines" | sed -n -E 's/^test ([^ ]+) \.\.\. FAILED$/test \1 failed/p' | head -n 1)"
+  tests="$(failed_tests "$1" "$2")"
+  if [ -n "$tests" ]; then
+    globs="$(chance_globs)"
+    while IFS= read -r test; do
+      if ! on_chance_list "$test" "$globs"; then first="test $test failed"; break; fi
+    done <<< "$tests"
+    [ -n "$first" ] || first="test $(printf '%s\n' "$tests" | head -n 1) failed"
+    n="$(printf '%s\n' "$tests" | grep -c '')"
+    [ "$n" -le 1 ] || first="$first, and $((n - 1)) more"
+  fi
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -m 1 -E '^ *(FAIL|×|✗) ' | sed -E 's/^ +//' || true)"
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -m 1 -E '^not ok ' || true)"
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -m 1 -E '##\[error\]' | sed -E 's/.*##\[error\]//' || true)"
@@ -157,7 +177,7 @@ first_failure() {
 # Whether a job that didn't pass may be re-run once: GitHub cancelled it as no runner took it, or every test it failed
 # is on AGENTS.md's list. Prints why when it may.
 by_chance() { # <run id> <job id> <job name> <conclusion>
-  local tests test glob on_list globs
+  local tests test globs
   if [ "$4" = cancelled ] || [ "$4" = failure ]; then
     if github api "repos/$REPO/check-runs/$2/annotations" --jq '.[].message' 2>/dev/null | grep -q 'not acquired by Runner'; then
       printf 'GitHub cancelled it: no runner took it (not acquired by Runner)'
@@ -170,12 +190,7 @@ by_chance() { # <run id> <job id> <job name> <conclusion>
   globs="$(chance_globs)"
   [ -n "$globs" ] || return 1
   while IFS= read -r test; do
-    on_list=0
-    while IFS= read -r glob; do
-      # shellcheck disable=SC2053 # the glob matches as a pattern
-      if [[ $test == $glob ]]; then on_list=1; break; fi
-    done <<< "$globs"
-    [ "$on_list" = 1 ] || return 1
+    on_chance_list "$test" "$globs" || return 1
   done <<< "$tests"
   printf '%s fails by chance (AGENTS.md)' "$(printf '%s\n' "$tests" | paste -sd ' ' -)"
 }
