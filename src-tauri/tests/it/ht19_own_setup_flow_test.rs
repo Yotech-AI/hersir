@@ -20,7 +20,6 @@ use gizai_core::clis::Cli;
 use gizai_core::model::{AgentInput, Run, TaskPatch};
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
-const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
@@ -350,8 +349,9 @@ async fn a_claude_code_runs_log_has_the_own_setup_line_after_hersirs_notes_and_a
 
     // the same agent on Codex: its header first, and no own_setup line
     let mut list: Vec<Cli> = gizai_core::clis::list(&st.db).unwrap();
-    list.push(Cli { name: "Codex (fake)".into(), kind: "codex".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=codex".into()],
-                    ..Default::default() });
+    // HT-108: Codex's app server (its fake)
+    list.push(Cli { name: "Codex (fake)".into(), kind: "codex".into(), command: crate::fake_codex::FAKE_CODEX.into(),
+                    env: vec![crate::fake_codex::dir_line(&crate::fake_codex::folder(tmp.path()))], ..Default::default() });
     let codex = gizai_lib::clis::save(&st, list).unwrap().into_iter().find(|c| c.cli.name == "Codex (fake)").unwrap().cli.id;
     let (_, agent) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.name == name).unwrap();
     gizai_core::team::update_agent(&st.db, &st.you_id, &agent.actor_id, AgentInput { name, role_key: "backend".into(), adapter: codex,

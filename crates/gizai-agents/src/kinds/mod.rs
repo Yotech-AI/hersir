@@ -3,7 +3,7 @@
 //! sign in and whether Hersir can see that you did, where its models come from, how it names Hersir's tools, and how a turn of
 //! the chat starts on it. Each kind's part is a module of its own; a new kind is a module and a row here.
 //!
-//! The rows are the kinds as they are today: Claude Code, Codex (`codex exec`, card runs only), Other (plain text, card runs
+//! The rows are the kinds: Claude Code, Codex (HT-102, HT-108: on its app server), Other (plain text, card runs
 //! only), HT-101's Other that speaks ACP (`acp`: the chat, the board checks and cards, on ACP's wire) and HT-104's Grok Build
 //! (`grok`, on ACP's wire with its own habits). gizai-core keeps
 //! which kinds run the chat as well (`gizai_core::clis::chat_problem`), as it doesn't depend on this
@@ -12,7 +12,8 @@
 //! HT-103: OpenCode (`opencode`, `opencode acp` on ACP's wire with its own habits), and whether you are signed in to a kind
 //! that has a command for it (`signed_in`).
 //!
-//! HT-102: Codex runs the chat on its own app server (`codex app-server`, `wires::codex`); its card runs stay on `codex exec`.
+//! HT-102: Codex runs the chat on its own app server (`codex app-server`, `wires::codex`); HT-108: its card runs too, in place
+//! of `codex exec`.
 //!
 //! HT-107: Antigravity (`antigravity`, `agy acp` on ACP's wire with its own habits), and what a sign-in check said when it
 //! can't tell whether you are signed in (`sign_in`, `SignIn::said`).

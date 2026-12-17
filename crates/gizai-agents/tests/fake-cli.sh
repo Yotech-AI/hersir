@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Stands in for Codex or another coding CLI in tests (GA-3), never the real ones. FAKE_KIND (one of the CLI's
-# environment lines in Settings → Coding CLIs) picks which: codex (codex exec --json) or other (plain text). It writes its argv, FAKE_ACCOUNT and the prompt's size to stderr, then that CLI's output for a card it
-# finished. A prompt containing FAKE_NOT_LOGGED_IN fails the way the CLI does without a login; FAKE_NO_RESULT ends
-# without the GIZAI_RESULT line (other). FAKE_TEMP=1 (GA-48) also writes TMPDIR, TMP and TEMP, whether that folder is there, what is in
+# Stands in for another coding CLI in tests (GA-3), never a real one: an Other CLI that reads plain text. HT-108: Codex has its
+# own fake, its app server's (fake-codex-app-server.cjs; fake-codex.sh starts it on Linux and macOS), since a card's run on Codex
+# goes through its app server; the `codex exec` part that was here went with Codex's own `codex exec`. It writes its argv,
+# FAKE_ACCOUNT and the prompt's size to stderr, then plain text for a card it finished. A prompt containing FAKE_NO_RESULT ends
+# without the GIZAI_RESULT line. FAKE_TEMP=1 (GA-48) also writes TMPDIR, TMP and TEMP, whether that folder is there, what is in
 # it and the whole prompt to stderr, and leaves a file and a folder in it for Gizai to empty. FAKE_LEARNED in the prompt adds a
-# `learned` line to the result line, "Learned on <kind>." (GA-19).
+# `learned` line to the result line, "Learned on <FAKE_KIND, else other>." (GA-19).
 prompt="$(cat)"   # the prompt on stdin (empty when it came as an argument)
 echo "argv: $*" >&2
 echo "account: ${FAKE_ACCOUNT:-none}" >&2
@@ -24,32 +25,12 @@ if [ -n "${FAKE_TEMP:-}" ]; then
   printf 'prompt>>%s<<prompt\n' "${prompt:-$*}" >&2
 fi
 all="$prompt $*"
-learned=''      # in a JSON string (codex)
-learned_plain=''
+learned=''
 if [[ "$all" == *FAKE_LEARNED* ]]; then
-  learned=",\\\"learned\\\":[\\\"Learned on ${FAKE_KIND:-other}.\\\"]"
-  learned_plain=",\"learned\":[\"Learned on ${FAKE_KIND:-other}.\"]"
+  learned=",\"learned\":[\"Learned on ${FAKE_KIND:-other}.\"]"
 fi
-case "$FAKE_KIND" in
-codex)
-  echo '{"type":"thread.started","thread_id":"019a-fake-thread"}'
-  if [[ "$all" == *FAKE_NOT_LOGGED_IN* ]]; then
-    echo '{"type":"error","message":"Not logged in: run codex login"}'
-    echo '{"type":"turn.failed","error":{"message":"Not logged in: run codex login"}}'
-    exit 1
-  fi
-  echo '{"type":"turn.started"}'
-  echo '{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"git status","aggregated_output":"","status":"in_progress"}}'
-  echo '{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"git status","aggregated_output":"clean","exit_code":0,"status":"completed"}}'
-  echo '{"type":"item.completed","item":{"id":"i2","type":"file_change","changes":[{"path":"src/a.rs","kind":"update"}],"status":"completed"}}'
-  echo '{"type":"item.completed","item":{"id":"i3","type":"agent_message","text":"Done.\nGIZAI_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"done on codex\",\"issues\":[]'"$learned"'}"}}'
-  echo '{"type":"turn.completed","usage":{"input_tokens":1500,"cached_input_tokens":0,"output_tokens":250}}'
-  ;;
-*)
-  printf '\033[1mWorking\033[0m on it\n'
-  echo "progress 50%"$'\r'"progress 100%"
-  if [[ "$all" != *FAKE_NO_RESULT* ]]; then
-    echo 'GIZAI_RESULT: {"outcome":"ready_for_testing","summary":"done on other","issues":[]'"$learned_plain"'}'
-  fi
-  ;;
-esac
+printf '\033[1mWorking\033[0m on it\n'
+echo "progress 50%"$'\r'"progress 100%"
+if [[ "$all" != *FAKE_NO_RESULT* ]]; then
+  echo 'GIZAI_RESULT: {"outcome":"ready_for_testing","summary":"done on other","issues":[]'"$learned"'}'
+fi

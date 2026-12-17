@@ -7,7 +7,9 @@
 // whatever the Web and the Slash commands and skills switches say: your settings decide the web, your hooks, slash
 // commands and skills, and a tool they don't allow asks in the chat. Claude in Chrome stays out of every run.
 use gizai_agents::cli::{self, CliSpec, Kind, TaskRun, WebTools};
+use gizai_agents::kinds::codex;
 use gizai_agents::tool_catalog::{self, how};
+use gizai_agents::wires::codex as codex_wire;
 
 fn spec(kind: Kind) -> CliSpec {
     CliSpec { kind, bin: "/bin/fake".into(), env: vec![], args: String::new() }
@@ -44,11 +46,6 @@ fn values(argv: &[String], flag: &str) -> Vec<String> {
     }
     let Some(at) = argv.iter().position(|a| a == flag) else { return vec![] };
     argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).cloned().collect()
-}
-
-/// `-c` values, in order.
-fn configs(args: &[String]) -> Vec<String> {
-    args.windows(2).filter(|w| w[0] == "-c").map(|w| w[1].clone()).collect()
 }
 
 fn no_chrome(args: &[String]) {
@@ -111,15 +108,19 @@ fn chat_gets_the_web_tool_names_for_its_tools_list_only_when_on() {
     assert!(tool_catalog::claude_web_rules(false, false, &["docs.rs".into()]).is_empty());
 }
 
+// HT-108: a Codex card's run goes through Codex's app server, without one `-c`: the Web switch reaches it as `web_search` in
+// the thread's `config` (`wires::codex::run_config`), no longer on the command line.
 #[test]
 fn codex_gets_live_web_search_only_when_on_and_disabled_otherwise() {
-    for (w, want) in [(WebTools::default(), r#"web_search="disabled""#), (web(true, false, &[]), r#"web_search="live""#),
-                      (web(false, true, &[]), r#"web_search="disabled""#), (web(true, true, &["docs.rs"]), r#"web_search="live""#)] {
+    for (w, want) in [(WebTools::default(), "disabled"), (web(true, false, &[]), "live"),
+                      (web(false, true, &[]), "disabled"), (web(true, true, &["docs.rs"]), "live")] {
         let a = args_of(Kind::Codex, w.clone());
-        let web_lines: Vec<String> = configs(&a).into_iter().filter(|c| c.starts_with("web_search")).collect();
-        assert_eq!(web_lines, [want], "{w:?}: {a:?}");
-        assert!(!configs(&a).iter().any(|c| c.starts_with("mcp_servers")), "no MCP servers for Codex yet: {a:?}");
-        assert!(!a.iter().any(|x| x.contains("WebFetch") || x.contains("web_fetch")), "Codex has no fetch tool: {a:?}");
+        assert_eq!(a, ["app-server"], "{w:?}: nothing of the Web switches on a Codex run's command line");
+        let run = TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), web: w.clone(), ..Default::default() };
+        let config = codex_wire::run_config(&codex::run_sandbox(&run));
+        assert_eq!(config.get("web_search"), Some(&serde_json::json!(want)), "{w:?}: {config:?}");
+        assert!(!config.keys().any(|k| k.starts_with("mcp_servers")), "no MCP servers for a Codex run: {config:?}");
+        assert!(!config.keys().any(|k| k.contains("web_fetch") || k.contains("WebFetch")), "Codex has no fetch tool: {config:?}");
     }
 }
 

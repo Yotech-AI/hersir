@@ -11,6 +11,9 @@
 // a CLI reported.
 #[path = "it/main_chat.rs"]
 mod main_chat;
+// HT-108: Codex is the fake of its app server
+#[path = "it/fake_codex.rs"]
+mod fake_codex;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -28,7 +31,6 @@ const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-ag
 const FAKE_OUTSIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat-outside.py");
 const FAKE_BROWSER_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-browser.py");
 const FAKE_NPX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-npx-browser.sh");
-const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
 /// An init line naming WebSearch, an MCP tool and FancyNewTool, a tool Gizai's catalog doesn't know.
 const TOOLS_INIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fixtures/run-tools-init.jsonl");
 
@@ -414,7 +416,8 @@ async fn a_codex_agent_gets_only_what_its_cli_takes_and_the_rest_is_refused_with
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
     gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let cli = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into()]);
+    let fake = fake_codex::folder(tmp.path());
+    let cli = add_cli(&st, "Codex", "codex", fake_codex::FAKE_CODEX, &[fake_codex::dir_line(&fake)]);
     let agent = put_agent_on(&st, &cli);
     let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, ..Default::default() }).unwrap_err();
     assert!(e.contains("Codex"), "{e}");
@@ -431,8 +434,12 @@ async fn a_codex_agent_gets_only_what_its_cli_takes_and_the_rest_is_refused_with
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
     let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
-    assert!(argv.contains(r#"web_search="live""#), "{argv}");
-    assert!(!argv.contains("mcp") && !argv.contains("chrome-devtools") && !argv.contains("--chrome"), "{argv}");
+    assert_eq!(argv, "app-server");
+    // HT-108: web search goes to Codex's app server as a key of the thread's config, and no MCP server or browser with it
+    let start = fake_codex::request(&fake_codex::last(&fake), "thread/start").clone();
+    assert_eq!(start["config"]["web_search"], "live", "{start}");
+    let sent = start.to_string();
+    assert!(!sent.contains("mcp") && !sent.contains("chrome-devtools") && !sent.contains("--chrome"), "{sent}");
     let n = notes(&st, &s.run_id);
     assert!(!n.iter().any(|x| x.contains("MCP") || x.contains("browser")), "{n:?}");
     // nothing written into the worktree for the CLI's settings
@@ -714,7 +721,8 @@ async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_c
 
     // Codex: none of the list either, and no note about it
     gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools::default()).unwrap();
-    let codex = add_cli(&t.st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".to_string()]);
+    let fake = fake_codex::folder(t.tmp.path());
+    let codex = add_cli(&t.st, "Codex", "codex", fake_codex::FAKE_CODEX, &[fake_codex::dir_line(&fake)]);
     save(&codex);
     let s = gizai_lib::runs::run_once(&t.st, &t.task(), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
@@ -723,8 +731,13 @@ async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_c
     let run = gizai_core::runs::get(&t.st.db, &s.run_id).unwrap();
     let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
     let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
-    assert!(argv.contains(r#"-c approval_policy="never""#), "{argv}");
-    assert!(!argv.contains("git status") && !argv.contains("npm test") && !argv.contains("FancyNewTool") && !argv.contains("evil.example"), "{argv}");
+    assert_eq!(argv, "app-server");
+    // HT-108: what its sandbox doesn't allow asks in the chat; the thread's settings and the turn's sandbox have none of the list
+    let call = fake_codex::last(&fake);
+    let start = fake_codex::request(&call, "thread/start");
+    assert_eq!(start["approvalPolicy"], "on-request", "{start}");
+    let sent = format!("{start} {}", fake_codex::request(&call, "turn/start")["sandboxPolicy"]);
+    assert!(!sent.contains("git status") && !sent.contains("npm test") && !sent.contains("FancyNewTool") && !sent.contains("evil.example"), "{sent}");
 }
 
 /// A Codex run with web search off reaches no web content, so its prompt has no line about it. With web search on, the line
@@ -744,7 +757,9 @@ async fn a_codex_run_says_web_content_is_data_once_with_search_on_even_continued
         stderr.split("prompt>>").nth(1).and_then(|p| p.split("<<prompt").next()).unwrap_or_else(|| panic!("no prompt in {stderr}")).to_string()
     };
 
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into(), "FAKE_TEMP=1".into()]);
+    // HT-108: Codex's app server (its fake), whose two commands go past a tool cap of one
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", fake_codex::FAKE_CODEX, &[fake_codex::dir_line(&fake), "FAKE_TEMP=1".into(), "FAKE_TOOLS=2".into()]);
     let agent = put_agent_on(&st, &codex);
     let s = gizai_lib::runs::run_once(&st, &gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend"), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
@@ -763,8 +778,7 @@ async fn a_codex_run_says_web_content_is_data_once_with_search_on_even_continued
     let (id, done) = gizai_lib::runs::continue_run(&st, &s.run_id, None).await.unwrap();
     let c = tokio::time::timeout(Duration::from_secs(30), done).await.expect("continued run ended").unwrap();
     assert_eq!(c.status, "succeeded", "{:?}", c.error);
-    let run = gizai_core::runs::get(&st.db, &id).unwrap();
-    assert!(read(&Path::new(&run.log_path).with_extension("stderr.log")).contains("argv: exec resume"), "a continued run");
+    assert!(fake_codex::asked(&fake_codex::last(&fake), "thread/resume"), "a continued run resumes its thread");
     assert_eq!(prompt_of(&id).matches(UNTRUSTED).count(), 1, "a continued Codex run with web search on");
 }
 

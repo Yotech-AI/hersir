@@ -30,6 +30,7 @@ mod ht103_opencode_test;
 mod ht104_grok_test;
 mod ht105_muse_test;
 mod ht107_antigravity_test;
+mod ht108_codex_run_test;
 mod ht16_permission_prompt_test;
 mod ht61_steps_test;
 mod ht63_user_lines_test;

@@ -3,7 +3,7 @@
 use gizai_agents::chat_stream::UsageLimit;
 use gizai_agents::cli::Kind;
 use gizai_core::limits::{self as core_limits, Reading};
-use gizai_core::{clis as core_clis, ids, runs as core_runs};
+use gizai_core::{clis as core_clis, ids};
 use serde_json::Value;
 
 use crate::AppState;
@@ -35,7 +35,8 @@ pub fn from_claude(st: &AppState, run_id: &str, info: &Value) {
 }
 
 /// HT-102: what a chat turn, a board check or the heartbeat in run `run_id` reported of its account's limits
-/// (`ChatEvent::Limits`): a Codex app server's snapshot (`core_limits::codex_snapshot`), else Claude Code's `rate_limit_info`.
+/// (`ChatEvent::Limits`), and HT-108 a card's run (`RunEvent::Limits`): a Codex app server's snapshot
+/// (`core_limits::codex_snapshot`), else Claude Code's `rate_limit_info`.
 pub fn from_chat(st: &AppState, run_id: &str, info: &Value) {
     if core_limits::is_codex_snapshot(info) {
         keep(st, run_id, &core_limits::codex_snapshot(info, ids::now_ms()));
@@ -49,9 +50,9 @@ pub fn hit(st: &AppState, run_id: &str, limit: &UsageLimit) {
     keep(st, run_id, &[core_limits::hit(&limit.limit, limit.resets.as_deref(), limit.resets_at, ids::now_ms())]);
 }
 
-/// After a task run on `kind`: Codex's limits from the run's own session log (`codex exec`'s output has none; HT-102: a chat
-/// turn on Codex reports them on its app server, `from_chat`); a Claude Code run that
-/// failed says in `failed_text` (its result, else the end of its stderr) when it hit a limit.
+/// After a task run on `kind`: a Claude Code run that failed says in `failed_text` (its result, else the end of its stderr) when
+/// it hit a limit. HT-108: a card's run on Codex reported its limits as it went, on its app server (`from_chat`), so its session
+/// log is no longer read.
 pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Option<&str>) {
     match kind {
         Kind::ClaudeCode => {
@@ -59,15 +60,8 @@ pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Opt
                 hit(st, run_id, &limit);
             }
         }
-        Kind::Codex => {
-            let Ok(run) = core_runs::get(&st.db, run_id) else { return };
-            let (Some(thread), Ok(cli)) = (run.session_id.clone(), core_clis::get(&st.db, run.adapter.as_deref().unwrap_or_default())) else { return };
-            let Some(dir) = core_limits::account_dir(&cli, &home(), &inherited) else { return };
-            let readings = tokio::task::spawn_blocking(move || core_limits::codex_limits(&dir, &thread)).await.unwrap_or_default();
-            keep(st, run_id, &readings);
-        }
         // HT-101: ACP's limits ("quota pools") aren't stable yet: none are read
-        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => {}
+        Kind::Codex | Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => {}
     }
 }
 

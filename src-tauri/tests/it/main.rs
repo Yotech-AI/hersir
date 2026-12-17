@@ -40,6 +40,8 @@ mod cloud_flow_test;
 mod commands_off_main_thread_test;
 mod computer_busy_flow_test;
 mod editor_flow_test;
+// HT-108: Codex in the flow tests of a card's run: the fake of its app server, and what it heard.
+mod fake_codex;
 mod folders_flow_test;
 mod ga191_perf_test;
 mod ga319_approve_gaps_test;
@@ -105,6 +107,7 @@ mod ht104_grok_flow_test;
 mod ht105_muse_flow_test;
 mod ht106_check_again_test;
 mod ht107_antigravity_flow_test;
+mod ht108_codex_run_flow_test;
 mod ht113_team_rules_flow_test;
 mod ht117_acp_turn_tokens_flow_test;
 mod lead_files_test;

@@ -1,11 +1,15 @@
-//! HT-100: Codex's own part (`kinds::Row`). A card's run is `codex exec --json`, read as plain JSON lines (`cli::Codex`), with
-//! the three things Hersir sets for it (A6, HT-21), until Codex's card runs move to the app server (their own card).
+//! HT-100: Codex's own part (`kinds::Row`).
 //!
 //! HT-102: the chat, the board checks, the heartbeat and the Chief's look at an agent's question run on Codex's own app server
 //! (`codex app-server`, JSON-RPC on stdio), read and written through its wire (`wires::codex`; docs/research/every-coding-cli.md,
 //! 4.2 and 7.3). On it Codex asks before what its sandbox or its rules don't allow (`approvalPolicy: "on-request"`), and the
 //! question comes to the chat (Allow, Always allow, Deny); it writes its text as it goes, takes a message during an answer
 //! (`turn/steer`), says how full its context is and reports your plan's limits. It reports no cost in money.
+//!
+//! HT-108: a card's run runs there too (`task`, `run_wire`), in place of `codex exec` and its `-c key=value`, which Codex 0.175.0
+//! deprecated: the `workspace-write` sandbox with the run's writable roots and the network, web search as the agent's Web switch
+//! was saved, and what the sandbox or your rules don't allow asks in the chat, where the run waits for the answer (HT-19). A
+//! stopped run continues its thread (`thread/resume`). A6's "approval never" is gone: a Codex run can ask now.
 //!
 //! What is Codex's own besides:
 //! - You sign in with `codex login` in a terminal; `codex login status` exits 0 when you are signed in, and else prints "Not
@@ -38,7 +42,7 @@ use crate::os::{self, End};
 use crate::process::Exec;
 use crate::typed::Typed;
 use crate::wire::{Abilities, Turn, Wire};
-use crate::wires::codex::{CodexWire, ID_INITIALIZE, ID_MODELS};
+use crate::wires::codex::{CodexWire, ID_INITIALIZE, ID_MODELS, RunSandbox, RunWire};
 
 pub const ROW: Row = Row {
     kind: Kind::Codex,
@@ -66,17 +70,42 @@ pub const KEEPS: &[&str] = &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TO
 /// The arguments that start Codex's app server.
 pub const APP_SERVER: &str = "app-server";
 
-/// A card's run: `codex_args`, the prompt on stdin.
-pub fn task(cli: &CliSpec, run: &TaskRun) -> Exec {
-    Exec { bin: cli.bin.clone(), args: codex_args(run), env: cli.env.clone(), stdin: run.prompt.clone(), kind: Some(cli.kind), ..Exec::default() }
+/// HT-108: a card's run: Codex's app server, without one `-c`; the prompt goes in through the wire (`run_wire`).
+pub fn task(cli: &CliSpec, _run: &TaskRun) -> Exec {
+    app_server(cli, None)
 }
 
-/// Hersir's tool in a name Codex's output gives it: `mcp__hersir__<tool>` on the app server (`wires::codex`), `hersir.<tool>` in
-/// a card's run (`codex exec`, `cli::Codex`).
+/// HT-108: the wire of a card's run `run` in the worktree `cwd` (`cli::Parser::for_run`): its turn as a card's run on ACP has it
+/// (`kinds::acp::run_turn`: the prompt, its thread again when it continues, the agent's model and effort; no MCP server, no
+/// instructions; its questions to the chat), in the run's sandbox (`run_sandbox`).
+pub fn run_wire(run: &TaskRun, cwd: &Path) -> RunWire {
+    RunWire(CodexWire::for_run(crate::kinds::acp::run_turn(run, cwd), run_sandbox(run)))
+}
+
+/// HT-108: what a card's run gets of Codex's sandbox and settings, as `codex exec` got it with `-c` before (HT-21): the
+/// `workspace-write` sandbox may write the worktree and what a commit writes in the repository's git folder
+/// (`TaskRun::writable_dirs`: never the git folder itself, its config or its hooks, GA-263), the agent's read and change folders
+/// and the run's temp folder, and use the network (for fetches and pushes); web search as the agent's Web switch was saved; and
+/// the git settings of the agent's own push in the environment of the commands Codex runs.
+///
+/// Never the git folder itself as a root: an agent could put a hook or a program setting in its config or hooks, which your own
+/// git in your checkout would run, outside any sandbox. Codex 0.163.0 keeps `worktrees/<name>` read-only under a writable git
+/// folder (it protects the folder the worktree's .git points at), but not when it is a writable root itself. The git settings
+/// go in the shell environment policy's `set` as well as in the app server's own environment (`cli::task_exec`): a policy that
+/// leaves out names with KEY in them would keep GIT_CONFIG_COUNT without GIT_CONFIG_KEY_0, and then every git command fails.
+pub fn run_sandbox(run: &TaskRun) -> RunSandbox {
+    RunSandbox {
+        writable_roots: run.writable_dirs.iter().chain(run.folders.iter().filter(|f| f.change).map(|f| &f.path))
+            .chain(&run.temp_dir).cloned().collect(),
+        network: true,
+        web_search: run.web.search,
+        env: crate::connection::git_env(&run.git_config),
+    }
+}
+
+/// Hersir's tool in a name Codex's output gives it: `mcp__hersir__<tool>` on the app server (`wires::codex`).
 pub fn hersir_tool(name: &str) -> Option<&str> {
-    crate::mcp_run::hersir_tool(name).or_else(|| {
-        name.strip_prefix(crate::mcp_run::HERSIR).and_then(|t| t.strip_prefix('.')).filter(|t| !t.is_empty() && !t.contains('.'))
-    })
+    crate::mcp_run::hersir_tool(name)
 }
 
 /// HT-102: the effort a Codex turn or run gets for the effort `saved`: `minimal`, which Codex's models no longer take, as `low`;
@@ -304,55 +333,4 @@ pub fn models_of(result: &Value) -> Vec<ModelOption> {
             })
         })
         .collect()
-}
-
-/// A TOML string for `codex -c key=value`.
-fn toml_str(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// `codex exec --json … -` (a new session) or `codex exec resume --json … <session> -`; the prompt comes on stdin.
-/// HT-21: the three things Hersir still sets for a Codex run, as a Codex run can't ask anyone: approval_policy "never",
-/// web search as the agent's Web switch was saved, and the sandbox. The sandbox is set with `-c`, which both forms take:
-/// always "workspace-write", which may write the worktree and what a commit writes in the repository's git folder
-/// (`TaskRun::writable_dirs`; not its config or hooks, GA-263) and use the network (for fetches and pushes). An agent's
-/// read-only or danger-full-access saved before HT-21 is no longer read.
-fn codex_args(run: &TaskRun) -> Vec<String> {
-    let mut a: Vec<String> = vec!["exec".into()];
-    if run.resume {
-        a.push("resume".into());
-    }
-    a.push("--json".into());
-    if let Some(m) = &run.model {
-        a.extend(["-m".into(), m.clone()]);
-    }
-    if let Some(e) = &run.effort {
-        a.extend(["-c".into(), format!("model_reasoning_effort={}", toml_str(e))]);
-    }
-    a.extend(["-c".into(), r#"approval_policy="never""#.into()]);
-    // Web search only when the agent has it on: Codex 0.154 takes "live", "indexed", "cached" or "disabled".
-    a.extend(["-c".into(), if run.web.search { r#"web_search="live""# } else { r#"web_search="disabled""# }.into()]);
-    a.extend(["-c".into(), r#"sandbox_mode="workspace-write""#.into()]);
-    a.extend(["-c".into(), "sandbox_workspace_write.network_access=true".into()]);
-    // What a commit writes in the repository's git folder (`objects`, `refs`, `logs`, the worktree's own `worktrees/<name>`),
-    // the agent's read and change folders and the run's temp folder. Never the git folder itself: an agent could put a hook
-    // or a program setting in its config or hooks, which your own git in your checkout would run, outside any sandbox. Codex
-    // 0.163.0 keeps `worktrees/<name>` read-only under a writable git folder (it protects the folder the worktree's .git
-    // points at), but not when it is a writable root itself.
-    let roots: Vec<String> = run.writable_dirs.iter().chain(run.folders.iter().filter(|f| f.change).map(|f| &f.path))
-        .chain(&run.temp_dir).map(|d| toml_str(d)).collect();
-    if !roots.is_empty() {
-        a.extend(["-c".into(), format!("sandbox_workspace_write.writable_roots=[{}]", roots.join(","))]);
-    }
-    // The git settings of the agent's own push, also in the policy's `set`: a policy that leaves out names with KEY in
-    // them (ignore_default_excludes = false) would keep GIT_CONFIG_COUNT without GIT_CONFIG_KEY_0, and then every git
-    // command fails.
-    for (name, value) in crate::connection::git_env(&run.git_config) {
-        a.extend(["-c".into(), format!("shell_environment_policy.set.{name}={}", toml_str(&value))]);
-    }
-    if run.resume {
-        a.push(run.session_id.clone());
-    }
-    a.push("-".into());
-    a
 }
