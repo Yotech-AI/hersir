@@ -444,6 +444,19 @@ describe.runIf(unix)("scripts/release.sh against a fake GitHub, with a stand-in 
     expect(state(w).prs.map((p) => p.base)).toEqual(["main"]);
   });
 
+  it.each([
+    ["an error line that ends with a full stop", "The archives are x, not y.", /\): The archives are x, not y\. See /],
+    ["only GitHub's own error line", "Process completed with exit code 1.", /\): Process completed with exit code 1\. See /],
+    ["an error line with spaces and full stops at its end", "The archives are x, not y. . ", /\): The archives are x, not y\. See /],
+  ])("a stop on %s shows one full stop before See, never two", (_, error, text) => {
+    const w = world({ scenario: { main: { Install: [failing({ "signed test release": { conclusion: "failure", error } })] } } });
+    const r = release(w);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/^Stopped: Install \/ signed test release failure \(the bump's pull request #\d+\)/);
+    expect(r.err).toMatch(text);
+    expect(r.err).not.toMatch(/\.\s*\. See /);
+  });
+
   it(`re-runs a job once when every test it failed is on AGENTS.md's "Fail by chance" list, then goes on`, () => {
     expect(read("AGENTS.md")).toMatch(/^- Fail by chance.*`builds_on_flow_test::b_starts_by_itself_once…`/m);
     const w = world({ scenario: { production: { CI: [failing({ "macos-15": { conclusion: "failure", tests: [CHANCE] } }), "success"] } } });
