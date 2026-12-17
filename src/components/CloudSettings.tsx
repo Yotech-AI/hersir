@@ -28,6 +28,7 @@ import { useRestore } from "../lib/useRestore";
 import type { CloudBackup, CloudComputer, CloudSettingsChange } from "../types";
 import { CloudAsk, CloudBackupRows, CloudRestore, CodeBox, RestoreProgress, showsRestore } from "./CloudRestore";
 import { Field, FieldControls, FormSection } from "./Form";
+import { KeychainSaidNo } from "./KeychainSaidNo";
 
 /** The fields a refusal shows under. */
 type Errs = Partial<Record<"name" | "account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
@@ -202,6 +203,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         <button type="button" className="btn sm ghost" disabled={busy === "signOut"} onClick={signOut}><LogOut className="icon" />Sign out</button>
       </div>
       {ended && plan && <div className="gh-line warning" role="status"><TriangleAlert className="icon" /><span>{lapsedLine(plan)}</span></div>}
+      {/* HT-127: the keychain said no: one line, with Try again (which says `cloud-changed` when it is done) */}
+      <KeychainSaidNo seen={s} />
     </Field>
   );
 
