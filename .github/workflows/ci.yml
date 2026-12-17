@@ -3,8 +3,9 @@
 # Linux, so a card's pull request into main runs ubuntu-24.04 and windows-latest, and macos-15 runs once its merge
 # reaches main (a newer merge cancels the run that is still going, so merges in a row make one run). What to test
 # decides the rest once, and the systems' jobs skip their steps one by one as it says:
-# - a pull request into main that only bumps Hersir's version runs npm run build and npm test, so a test pinned to the
-#   version fails on the bump, not on the release, and skips cargo build and cargo test (Version only, HT-124);
+# - a pull request into main that only bumps Hersir's version runs npm run build and npm test on ubuntu-24.04, so a
+#   test pinned to the version fails on the bump, not on the release, and skips cargo build and cargo test, and
+#   windows-latest's steps (Version only, HT-124);
 # - a pull request that changes only docs, design, the site, Markdown or the scripts' tests, and none that a Rust test
 #   reads, runs npm run build and npm test, not cargo build and cargo test (Docs only, scripts/docs-only.mjs);
 # - the release's pull request into production, whose head is main, takes the result of CI's push run on main for the
@@ -43,8 +44,9 @@ jobs:
   # What the systems' jobs run, decided once on a light runner. HEAD is the pull request's merge commit, HEAD^1 its
   # base and HEAD^2 its head. A push runs everything, and so does a pull request when the fetch or a check fails.
   # - Version only: a release's first step, the version bump's pull request into main, changes nothing but Hersir's
-  #   version (scripts/version-only.mjs), so Rust doesn't build: npm run build and npm test run, as for docs, and a
-  #   test pinned to the version fails here, on the bump (HT-121, HT-124). The only Rust test that reads the version
+  #   version (scripts/version-only.mjs), so Rust doesn't build: npm run build and npm test run on ubuntu-24.04 alone
+  #   (test=ubuntu-24.04), as a version pin is the same on every system, and a test pinned to the version fails here,
+  #   on the bump (HT-121, HT-124). The only Rust test that reads the version
   #   files, version_test's every_version_file_says_the_workspace_version, checks what version-only.mjs checks: the five
   #   files say one version. CI's push run on main tests the bump in full once it is merged.
   # - Tested on main: the release's pull request into production has main as its head, and when its merge commit has
@@ -84,8 +86,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git fetch --quiet --no-tags --depth=3 origin "$GITHUB_SHA"; then
             systems="ubuntu-24.04 macos-15 windows-latest"
             if [ "$BASE" = main ] && node scripts/version-only.mjs HEAD^1 HEAD; then
-              rust=false
-              why="Version only: npm run build and npm test run here, so a test pinned to the version fails on the bump; cargo build and cargo test don't. CI's push run on main tests it in full once it is merged."
+              test=ubuntu-24.04 rust=false
+              why="Version only: npm run build and npm test run on ubuntu-24.04, so a test pinned to the version fails on the bump; cargo build and cargo test don't, nor anything on windows-latest. CI's push run on main tests it in full once it is merged."
             elif [ "$BASE" = production ] && [ "$HEAD_REF" = main ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ] \
               && run="$(node scripts/tested-on-main.mjs bump "$HEAD_SHA" $systems)"; then
               main="$run"
@@ -148,7 +150,12 @@ jobs:
           # The commit main's run tested is this one, or the one before a version bump: the message says which.
           TESTED_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          [ "$TEST" = false ] || TEST=true
+          # true, false, or the one system that tests (a version bump: ubuntu-24.04).
+          case "$TEST" in
+            false) ;;
+            ubuntu-24.04|macos-15|windows-latest) if [ "$TEST" = "$SYSTEM" ]; then TEST=true; else TEST=false; fi ;;
+            *) TEST=true ;;
+          esac
           [ "$RUST" = false ] || RUST=true
           printf '%s\n' "${WHY:-Everything runs.}"
           if [ "$TEST" = true ] && [ -n "$MAIN" ]; then
