@@ -547,10 +547,12 @@ fn main() {
         "notifications": {"hold": true, "waiting": true, "leadAsks": true, "leadAnswered": true}, "editorRoots": editor::roots(&db),
         "screenshotsPerRun": shots.per_run, "screenshotMaxMb": shots.max_mb, "screenshotsKeepSets": shots.keep_sets,
         "screenshotsKeepDays": shots.keep_days, "previewPortFrom": shots.port_from, "previewPortTo": shots.port_to,
+        "worktreeIdleDays": gizai_core::worktrees::IDLE_DAYS.default, "worktreeCap": gizai_core::worktrees::CAP.default,
     }));
     c.insert("memory_enabled".into(), json!(memory::enabled(&db)));
     c.insert("ask_lead_enabled".into(), json!(questions::enabled(&db)));
     c.insert("list_old_worktrees".into(), json!([]));
+    c.insert("worktree_removal".into(), json!(null));
     c.insert("update_status".into(), json!({"current": env!("CARGO_PKG_VERSION"), "autoCheck": true, "checking": false, "checkedAt": now - 2 * HOUR,
         "latest": {"version": env!("CARGO_PKG_VERSION"), "tag": format!("v{}", env!("CARGO_PKG_VERSION")), "name": format!("Gizai {}", env!("CARGO_PKG_VERSION")),
                    "url": format!("https://github.com/Yotech-AI/hersir/releases/tag/v{}", env!("CARGO_PKG_VERSION")), "publishedAt": null, "notes": null},

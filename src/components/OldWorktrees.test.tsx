@@ -1,12 +1,13 @@
-// GA-138 QA: Settings → Data → the worktrees of finished cards. A worktree with uncommitted changes lists them under its
-// row (each file's path and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove asks to
-// Remove anyway, with Keep and Remove anyway; Remove anyway asks the backend to stash the changes first, and when that
-// fails the row says why. A clean worktree's Remove, Remove all and a worktree an agent works in behave as before.
+// GA-138 QA, HT-116 QA: Settings → Data → every card's worktree, by project, with the disk use per project and in total,
+// and a note on a project over its cap. A worktree with uncommitted changes lists them under its row (each file's path
+// and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove, and that of one with commits that
+// aren't pushed, asks to Remove anyway. Remove runs in the background (HT-116): the progress shows ("Removed 2 of 4 ·
+// 3.0 MB freed"), you can leave the page meanwhile, and it ends with what stayed and why.
 // There is no DOM here, so a small hook runtime stands in for React (as in EditorFoldersSetting.test.tsx), with a fake
 // backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
-import type { OldWorktree, RemovedWorktree, UncommittedFile } from "../types";
+import type { OldWorktree, RemovedWorktree, UncommittedFile, WorktreeRemoval } from "../types";
 
 type Inst = { slots: unknown[]; i: number };
 type EffectSlot = { effect: true; deps?: unknown[]; first: boolean; cleanup?: () => void };
@@ -14,11 +15,17 @@ const h = vi.hoisted(() => ({
   cur: null as Inst | null,
   dirty: false,
   effects: [] as (() => void)[],
-  list: [] as unknown[],
-  removed: [] as string[][],
-  anyway: [] as string[],
-  /** What Remove anyway answers: by default it removes the worktree. */
-  anywayAnswer: null as null | ((taskId: string) => unknown),
+  list: [] as OldWorktree[],
+  /** How often the page read the list. */
+  listed: 0,
+  /** Each removal the page started: the cards and whether it was Remove anyway. */
+  started: [] as { ids: string[]; anyway: boolean }[],
+  /** The removal as `worktreeRemoval` answers it. */
+  job: null as WorktreeRemoval | null,
+  /** A refusal of `startWorktreeRemoval` ("Hersir is removing worktrees already"). */
+  refuse: null as string | null,
+  /** What the removal answers for one card; by default the backend's rules (`removing`). */
+  answer: null as null | ((w: OldWorktree, anyway: boolean) => RemovedWorktree),
 }));
 
 vi.mock("react", async (orig) => {
@@ -53,33 +60,23 @@ vi.mock("react", async (orig) => {
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 
-// The backend: Remove removes a worktree without uncommitted changes and keeps the others (never by force); Remove
-// anyway stashes and removes, unless the test says otherwise.
+// The backend: a removal starts in the background and returns at once; `worktreeRemoval` says how far it got. The test
+// ends it with `end()`: Remove removes a worktree without uncommitted changes or unpushed commits and keeps the others
+// (never by force); Remove anyway stashes and removes, unless the test says otherwise (`h.answer`).
 vi.mock("../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(real)) if (typeof real[k] === "function") out[k] = () => new Promise(() => {});
-  const list = () => h.list as OldWorktree[];
   return {
     ...out,
-    listOldWorktrees: async () => structuredClone(list()),
-    removeOldWorktrees: async (ids: string[]): Promise<RemovedWorktree[]> => {
-      h.removed.push(ids);
-      return ids.map((id) => {
-        const w = list().find((x) => x.taskId === id)!;
-        if (w.uncommitted > 0) return { taskId: id, identifier: w.identifier, removed: false, note: `kept its worktree ${w.path} (it has uncommitted changes)` };
-        h.list = list().filter((x) => x.taskId !== id);
-        return { taskId: id, identifier: w.identifier, removed: true, note: `removed its worktree and deleted branch ${w.branch}` };
-      });
+    listOldWorktrees: async () => { h.listed++; return structuredClone(h.list); },
+    startWorktreeRemoval: async (ids: string[], anyway: boolean): Promise<WorktreeRemoval> => {
+      if (h.refuse) throw new Error(h.refuse);
+      h.started.push({ ids, anyway });
+      h.job = { running: true, total: ids.length, done: 0, removed: 0, freed: 0, current: null, results: [], anyway };
+      return structuredClone(h.job);
     },
-    removeOldWorktreeAnyway: async (taskId: string): Promise<RemovedWorktree> => {
-      h.anyway.push(taskId);
-      if (h.anywayAnswer) return h.anywayAnswer(taskId) as RemovedWorktree;
-      const w = list().find((x) => x.taskId === taskId)!;
-      h.list = list().filter((x) => x.taskId !== taskId);
-      return { taskId, identifier: w.identifier, removed: true,
-               note: `put its ${w.uncommitted} uncommitted change in git's stash as "${w.identifier} leftover, removed in Settings", removed its worktree and deleted branch ${w.branch}` };
-    },
+    worktreeRemoval: async () => structuredClone(h.job),
   };
 });
 
@@ -157,7 +154,8 @@ async function press(b: Button) { await b.onClick(); await settle(); }
 const dialog = () => findAll(tree, (f) => f.props.role === "alertdialog").map((f) => ({ label: f.props["aria-label"], text: textOf(findAll(f.props.children as ReactNode, (n) => n.type === "span")[0]?.props.children as ReactNode) }));
 /** What shows under each row: its files ("deleted old.txt"), "and N more", and why it stayed. */
 function under(identifier: string) {
-  const row = findAll(tree, (f) => f.type === "li" && findAll(f.props.children as ReactNode, (n) => n.type === "b" && textOf(n.props.children as ReactNode) === identifier).length > 0)[0];
+  const rows = findAll(tree, (f) => f.type === "section").flatMap((sec) => findAll(sec.props.children as ReactNode, (f) => f.type === "li"));
+  const row = rows.filter((f) => findAll(f.props.children as ReactNode, (n) => n.type === "b" && textOf(n.props.children as ReactNode) === identifier).length > 0)[0];
   if (!row) return null;
   const lists = findAll(row.props.children as ReactNode, (f) => f.type === "ul");
   const files = lists.flatMap((l) => findAll(l.props.children as ReactNode, (f) => f.type === "li").map((li) => {
@@ -173,25 +171,61 @@ const message = () => findAll(tree, (f) => f.props.className === "hint").map((f)
 const file = (path: string, change: UncommittedFile["change"]): UncommittedFile => ({ path, change });
 const worktree = (n: number, files: UncommittedFile[], more = 0, extra: Partial<OldWorktree> = {}): OldWorktree => ({
   taskId: `t-${n}`, identifier: `GA-${n}`, title: `Card ${n}`, category: "done", projectName: "Gizai", branch: `gizai/ga-${n}-card`,
-  path: `/home/you/.local/share/gizai/worktrees/GA/GA-${n}`, bytes: 1024 * 1024, uncommitted: files.length + more, changes: files, live: false, ...extra,
+  path: `/home/you/.local/share/gizai/worktrees/GA/GA-${n}`, bytes: 1024 * 1024, uncommitted: files.length + more, changes: files, live: false,
+  column: "Done", projectKey: "GA", finished: true, unpushed: 0, ...extra,
 });
 const ONE = [file("src/lib.rs", "changed")];
+const MB = 1024 * 1024;
 
-async function show(list: OldWorktree[]) {
+/** What the backend does with one card's worktree: Remove keeps one with uncommitted changes or unpushed commits;
+ *  Remove anyway stashes the changes and removes it. */
+function removing(w: OldWorktree, anyway: boolean): RemovedWorktree {
+  if (h.answer) return h.answer(w, anyway);
+  if (!anyway && w.uncommitted > 0) return { taskId: w.taskId, identifier: w.identifier, removed: false, note: "kept its worktree: it has uncommitted changes", bytes: 0 };
+  if (!anyway && (w.unpushed ?? 0) > 0) return { taskId: w.taskId, identifier: w.identifier, removed: false, note: `kept its worktree: branch ${w.branch} has ${w.unpushed} commits that are on neither main nor a remote`, bytes: 0 };
+  const stash = anyway && w.uncommitted > 0 ? `put its ${w.uncommitted} uncommitted change in git's stash as "${w.identifier} leftover, removed in Settings", ` : "";
+  return { taskId: w.taskId, identifier: w.identifier, removed: true, note: `${stash}removed its worktree and deleted branch ${w.branch}`, bytes: w.bytes };
+}
+
+/** The removal gets through `n` more of its cards (all by default), as its thread does, and the page's next poll sees it. */
+async function advance(n = Infinity) {
+  const j = h.job!;
+  const ids = h.started.at(-1)!.ids;
+  for (const id of ids.slice(j.done, Math.min(ids.length, j.done + n))) {
+    const w = h.list.find((x) => x.taskId === id);
+    const r = w ? removing(w, j.anyway) : { taskId: id, identifier: id, removed: false, note: "has no worktree", bytes: 0 };
+    j.done++;
+    j.results.push(r);
+    if (r.removed) { j.removed++; j.freed += r.bytes ?? 0; h.list = h.list.filter((x) => x.taskId !== id); }
+  }
+  j.current = j.done < ids.length ? h.list.find((x) => x.taskId === ids[j.done])?.identifier ?? null : null;
+  if (j.done === ids.length) j.running = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  await settle();
+}
+
+async function show(list: OldWorktree[], cap?: number) {
   h.list = structuredClone(list);
-  root = () => <OldWorktrees />;
+  root = () => <OldWorktrees cap={cap} />;
   render();
   await settle();
 }
 
+/** The progress line, and the worktrees that stayed after the removal ended (with why). */
+const progress = () => findAll(tree, (f) => f.props.className === "ow-progress")
+  .map((f) => textOf(findAll(f.props.children as ReactNode, (n) => n.type === "span")[0]?.props.children as ReactNode)).join("");
+const stayed = () => findAll(tree, (f) => f.type === "ul" && f.props["aria-label"] === "Worktrees that stayed")
+  .flatMap((u) => findAll(u.props.children as ReactNode, (f) => f.type === "li").map((li) => textOf(li.props.children as ReactNode)));
+const bar = () => findAll(tree, (f) => f.type === "progress").map((f) => ({ max: f.props.max, value: f.props.value }));
+
 beforeEach(() => {
   vi.useFakeTimers();
   for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
-  h.effects.length = 0; h.removed.length = 0; h.anyway.length = 0; h.anywayAnswer = null;
+  h.effects.length = 0; h.started.length = 0; h.job = null; h.refuse = null; h.answer = null; h.listed = 0;
 });
 afterEach(() => { root = () => null; render(); vi.useRealTimers(); });
 
-describe("Settings → Data: a finished worktree's uncommitted files (GA-138)", () => {
+describe("Settings → Data: a worktree's uncommitted files (GA-138)", () => {
   it("lists them under the row, each with new, changed or deleted, at most 10 and then and N more", async () => {
     const ten = [file("old.txt", "deleted"), file("readme.md", "changed"), file("drafts/", "new"),
       ...Array.from({ length: 7 }, (_, i) => file(`new-0${i + 1}.md`, "new"))];
@@ -204,7 +238,7 @@ describe("Settings → Data: a finished worktree's uncommitted files (GA-138)", 
       ...Array.from({ length: 7 }, (_, i) => `ow-change new: new | ow-path mono: new-0${i + 1}.md`),
       "faint: and 4 more",
     ]);
-    expect(u.line).toContain("GA-122 Card 122 · Gizai · Done · 14 uncommitted changes");
+    expect(u.line).toContain("GA-122 Card 122 · Done · 14 uncommitted changes");
     expect(under("GA-120")!.files).toEqual([]);
     expect(under("GA-120")!.line).not.toContain("uncommitted");
   });
@@ -219,65 +253,94 @@ describe("Settings → Data: a finished worktree's uncommitted files (GA-138)", 
   });
 });
 
-describe("Settings → Data: Remove anyway (GA-138)", () => {
+describe("Settings → Data: every card's worktree by project, with the disk use (HT-116)", () => {
+  it("lists cards in any column under their project, with the disk use per project and in total", async () => {
+    await show([
+      worktree(1, [], 0, { bytes: 3 * MB }),
+      worktree(2, [], 0, { column: "Work", category: "in_progress", finished: false, bytes: 2 * MB }),
+      worktree(3, [], 0, { projectKey: "KADE", projectName: "Kade", column: "Review", category: "review", finished: false, bytes: 5 * MB }),
+      worktree(4, [], 0, { column: "Archived", bytes: MB, unpushed: 2 }),
+    ]);
+    const total = findAll(tree, (f) => f.props.className === "ow-total").map((f) => textOf(f.props.children as ReactNode));
+    expect(total).toEqual(["All projects: 4 worktrees · 11 MB"]);
+    const sections = findAll(tree, (f) => f.type === "section");
+    expect(sections.map((s) => s.props["aria-label"])).toEqual(["Gizai's worktrees", "Kade's worktrees"]);
+    const heads = sections.map((s) => textOf(findAll(s.props.children as ReactNode, (f) => f.props.className === "ow-row ow-head")[0]!.props.children as ReactNode));
+    expect(heads).toEqual(["Gizai3 worktrees · 6.0 MB", "Kade1 worktree · 5.0 MB"]);
+    expect(under("GA-2")!.line).toContain("GA-2 Card 2 · Work");
+    expect(under("GA-3")!.line).toContain("GA-3 Card 3 · Review");
+    expect(under("GA-4")!.line).toContain("GA-4 Card 4 · Archived · 2 commits not pushed");
+  });
+
+  it("says a project is over its cap only when it has more worktrees than the cap", async () => {
+    const gizai = [1, 2, 3].map((n) => worktree(n, []));
+    const kade = [4, 5].map((n) => worktree(n, [], 0, { projectKey: "KADE", projectName: "Kade" }));
+    await show([...gizai, ...kade], 2);
+    const notes = (key: string) => findAll(tree, (f) => f.type === "section" && f.props["aria-label"] === key)
+      .flatMap((s) => findAll(s.props.children as ReactNode, (f) => f.props.role === "note").map((f) => textOf(f.props.children as ReactNode)));
+    expect(notes("Gizai's worktrees")).toEqual(["Over its cap of 2: no finished worktree could go."]);
+    expect(notes("Kade's worktrees"), "at the cap is not over it").toEqual([]);
+    await show([...gizai, ...kade]);
+    expect(findAll(tree, (f) => f.props.role === "note")).toEqual([]);
+  });
+
+  it("says when no card has a worktree", async () => {
+    await show([]);
+    expect(textOf(tree)).toBe("No card has a worktree.");
+  });
+});
+
+describe("Settings → Data: Remove anyway (GA-138, HT-116)", () => {
   it("asks first for a worktree with 1 uncommitted change, with Keep and Remove anyway, and Keep changes nothing", async () => {
     const w = worktree(122, ONE);
     await show([w, worktree(120, [])]);
     await press(removeOf(w));
-    expect(dialog()).toEqual([{ label: "Remove a worktree with uncommitted changes",
-      text: "GA-122 has 1 uncommitted change. Remove it anyway? Hersir puts the change in git's stash first, so it isn't lost." }]);
+    expect(dialog()).toEqual([{ label: "Remove a worktree with work only here",
+      text: "GA-122 has 1 uncommitted change. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost." }]);
     expect(button("Keep")).toBeTruthy();
     expect(button("Remove anyway")).toBeTruthy();
     await press(button("Keep"));
     expect(dialog()).toEqual([]);
-    expect(h.anyway).toEqual([]);
-    expect(h.removed).toEqual([]);
+    expect(h.started).toEqual([]);
     expect(under("GA-122")).not.toBeNull();
   });
 
-  it("says changes, and they, for more than one", async () => {
-    const w = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")]);
-    await show([w]);
+  it("says changes for more than one, and asks it too for commits that aren't pushed", async () => {
+    const w = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")], 0, { unpushed: 2 });
+    const pushed = worktree(125, [], 0, { unpushed: 1 });
+    await show([w, pushed]);
     await press(removeOf(w));
-    expect(dialog()[0]!.text).toBe("GA-121 has 3 uncommitted changes. Remove it anyway? Hersir puts the changes in git's stash first, so they aren't lost.");
+    expect(dialog()[0]!.text).toBe("GA-121 has 3 uncommitted changes and 2 commits that aren't pushed. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.");
+    await press(removeOf(pushed));
+    expect(dialog()[0]!.text.split(".")[0], "one commit isn't pushed").toBe("GA-125 has 1 commit that isn't pushed");
   });
 
-  it("Remove anyway asks the backend to stash and remove, then the row is gone and the message says what happened", async () => {
+  it("Remove anyway starts a removal in the background with anyway, then the row is gone and nothing stayed", async () => {
     const w = worktree(122, ONE);
     await show([w, worktree(120, [])]);
     await press(removeOf(w));
     await press(button("Remove anyway"));
-    expect(h.anyway).toEqual(["t-122"]);
-    expect(h.removed, "not the plain Remove, which never stashes").toEqual([]);
+    expect(h.started).toEqual([{ ids: ["t-122"], anyway: true }]);
     expect(dialog()).toEqual([]);
+    expect(progress()).toBe("Removed 0 of 1 · 0 B freed");
+    await advance();
+    expect(progress()).toBe("Removed 1 of 1 · 1.0 MB freed.");
     expect(under("GA-122")).toBeNull();
     expect(under("GA-120")).not.toBeNull();
-    expect(message()).toBe("GA-122: put its 1 uncommitted change in git's stash as \"GA-122 leftover, removed in Settings\", removed its worktree and deleted branch gizai/ga-122-card.");
+    expect(stayed()).toEqual([]);
   });
 
-  it("when the stash fails the worktree stays and its row says why", async () => {
+  it("when the stash fails the worktree stays, and the result says why", async () => {
     const w = worktree(122, ONE);
-    h.anywayAnswer = (taskId) => ({ taskId, identifier: "GA-122", removed: false,
+    h.answer = (x) => ({ taskId: x.taskId, identifier: x.identifier, removed: false, bytes: 0,
       note: "kept its worktree: git couldn't put its uncommitted change in the stash, so nothing was removed (Cannot save the current status)" });
     await show([w]);
     await press(removeOf(w));
     await press(button("Remove anyway"));
-    expect(h.anyway).toEqual(["t-122"]);
-    expect(dialog()).toEqual([]);
-    const u = under("GA-122")!;
-    expect(u.warn).toEqual(["GA-122: kept its worktree: git couldn't put its uncommitted change in the stash, so nothing was removed (Cannot save the current status)."]);
-    expect(u.files, "its change is still listed").toEqual(["ow-change changed: changed | ow-path mono: src/lib.rs"]);
-    expect(message()).toBe("");
-
-    // an error from the backend shows on the row too, and goes once a later Remove anyway works
-    h.anywayAnswer = () => { throw new Error("GA-122 has no worktree of a Done or Cancelled card"); };
-    await press(removeOf(w));
-    await press(button("Remove anyway"));
-    expect(under("GA-122")!.warn).toEqual(["GA-122: Error: GA-122 has no worktree of a Done or Cancelled card."]);
-    h.anywayAnswer = null;
-    await press(removeOf(w));
-    await press(button("Remove anyway"));
-    expect(under("GA-122")).toBeNull();
+    await advance();
+    expect(progress()).toBe("Removed 0 of 1 · 0 B freed · 1 kept.");
+    expect(stayed()).toEqual(["GA-122 kept its worktree: git couldn't put its uncommitted change in the stash, so nothing was removed (Cannot save the current status)."]);
+    expect(under("GA-122")!.files, "its change is still listed").toEqual(["ow-change changed: changed | ow-path mono: src/lib.rs"]);
   });
 
   it("a worktree an agent is working in can't be removed, with or without changes", async () => {
@@ -289,43 +352,100 @@ describe("Settings → Data: Remove anyway (GA-138)", () => {
   });
 });
 
-describe("Settings → Data: Remove as before (GA-138)", () => {
-  it("a worktree without uncommitted changes asks the old question and is removed by the plain Remove", async () => {
+describe("Settings → Data: Remove in the background (HT-116)", () => {
+  it("a worktree without uncommitted changes asks the plain question and is removed by the plain Remove", async () => {
     const w = worktree(120, []);
     await show([w, worktree(122, ONE)]);
     await press(removeOf(w));
-    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted; committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes stays." }]);
+    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted, ignored files such as .env too; committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays." }]);
     await press(button("Remove"));
-    expect(h.removed).toEqual([["t-120"]]);
-    expect(h.anyway).toEqual([]);
+    expect(h.started).toEqual([{ ids: ["t-120"], anyway: false }]);
+    await advance();
     expect(under("GA-120")).toBeNull();
-    expect(message()).toBe("Removed 1 worktree.");
+    expect(progress()).toBe("Removed 1 of 1 · 1.0 MB freed.");
   });
 
-  it("Remove all still skips a worktree with uncommitted changes, never stashes, and says so", async () => {
-    await show([worktree(120, []), worktree(122, ONE), worktree(123, []), worktree(130, [], 0, { live: true })]);
+  it("Remove all finished takes only finished cards no agent works in, shows progress as it goes, and ends with a result per worktree", async () => {
+    await show([worktree(120, []), worktree(122, ONE), worktree(123, [], 0, { bytes: 2 * MB }), worktree(124, [], 0, { unpushed: 1 }),
+      worktree(130, [], 0, { live: true }), worktree(131, [], 0, { column: "Work", category: "in_progress", finished: false })]);
     const all = buttons((f) => textOf(f.props.children as ReactNode).startsWith("Remove all"));
-    expect(all.map((b) => textOf(b.children))).toEqual(["Remove all 3 (3.0 MB)"]);
+    expect(all.map((b) => textOf(b.children))).toEqual(["Remove all finished (4, 5.0 MB)"]);
     await press(all[0]!);
-    expect(dialog()[0]!.text).toBe("Remove 3 worktrees (3.0 MB)? Its folder is deleted; committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes stays.");
+    expect(dialog()[0]!.text.split("?")[0]).toBe("Remove 4 worktrees (5.0 MB)");
     await press(button("Remove"));
-    expect(h.removed).toEqual([["t-120", "t-122", "t-123"]]);
-    expect(h.anyway, "Remove all never stashes").toEqual([]);
-    expect(message()).toBe("Removed 2 worktrees. GA-122: kept its worktree /home/you/.local/share/gizai/worktrees/GA/GA-122 (it has uncommitted changes).");
+    expect(h.started, "never anyway: nothing is stashed").toEqual([{ ids: ["t-120", "t-122", "t-123", "t-124"], anyway: false }]);
+    // every button waits while it runs
+    expect(removeOf(worktree(123, [])).disabled).toBe(true);
+    await advance(1);
+    expect(progress()).toBe("Removed 1 of 4 · 1.0 MB freed · now GA-122");
+    expect(bar()).toEqual([{ max: 4, value: 1 }]);
+    await advance(1);
+    // GA-122 stayed: "Removed" counts the removed ones, so the number never drops when it ends
+    expect.soft(progress(), "a kept worktree isn't counted as removed").toBe("Removed 1 of 4 · 1.0 MB freed · now GA-123");
+    const listedBefore = h.listed;
+    await advance();
+    expect.soft(progress(), "2 kept, not 2 kepts").toBe("Removed 2 of 4 · 3.0 MB freed · 2 kept.");
+    expect(bar()).toEqual([]);
+    expect(h.listed, "the list is read again once it ended").toBeGreaterThan(listedBefore);
+    expect(stayed()).toEqual(["GA-122 kept its worktree: it has uncommitted changes.",
+      "GA-124 kept its worktree: branch gizai/ga-124-card has 1 commits that are on neither main nor a remote."]);
+    expect(under("GA-120")).toBeNull();
+    expect(under("GA-123")).toBeNull();
     expect(under("GA-122")!.files).toEqual(["ow-change changed: changed | ow-path mono: src/lib.rs"]);
     expect(under("GA-130")).not.toBeNull();
+    expect(removeOf(worktree(122, ONE)).disabled, "the buttons work again").toBe(false);
+  });
+
+  it("one that took too long is a result of its own and the rest go on", async () => {
+    h.answer = (w) => w.taskId === "t-121"
+      ? { taskId: w.taskId, identifier: w.identifier, removed: false, bytes: 0, note: "kept its worktree (it took longer than 5 minutes, so Hersir stopped it)" }
+      : { taskId: w.taskId, identifier: w.identifier, removed: true, bytes: w.bytes, note: `removed its worktree and deleted branch ${w.branch}` };
+    await show([worktree(120, []), worktree(121, []), worktree(122, [])]);
+    await press(buttons((f) => textOf(f.props.children as ReactNode).startsWith("Remove all"))[0]!);
+    await press(button("Remove"));
+    await advance();
+    expect(progress()).toBe("Removed 2 of 3 · 2.0 MB freed · 1 kept.");
+    expect(stayed()).toEqual(["GA-121 kept its worktree (it took longer than 5 minutes, so Hersir stopped it)."]);
+  });
+
+  it("you can leave the page while it runs: back on it, the progress shows again and goes on", async () => {
+    await show([worktree(120, []), worktree(121, [])]);
+    await press(buttons((f) => textOf(f.props.children as ReactNode).startsWith("Remove all"))[0]!);
+    await press(button("Remove"));
+    await advance(1);
+    // away from Settings → Data
+    root = () => null;
+    render();
+    await vi.advanceTimersByTimeAsync(5000);
+    // back
+    root = () => <OldWorktrees />;
+    render();
+    await settle();
+    expect(progress()).toBe("Removed 1 of 2 · 1.0 MB freed · now GA-121");
+    await advance();
+    expect(progress()).toBe("Removed 2 of 2 · 2.0 MB freed.");
+    expect(under("GA-121")).toBeNull();
+  });
+
+  it("a refused start says why and removes nothing", async () => {
+    h.refuse = "Hersir is removing worktrees already";
+    const w = worktree(120, []);
+    await show([w]);
+    await press(removeOf(w));
+    await press(button("Remove"));
+    expect(message()).toBe("Error: Hersir is removing worktrees already");
+    expect(under("GA-120")).not.toBeNull();
   });
 
   it("a clean row's Remove while Remove anyway is asked asks the plain question instead, and the other way round", async () => {
     const [left, clean] = [worktree(122, ONE), worktree(120, [])];
     await show([left, clean]);
     await press(removeOf(left));
-    expect(dialog().map((d) => d.label)).toEqual(["Remove a worktree with uncommitted changes"]);
+    expect(dialog().map((d) => d.label)).toEqual(["Remove a worktree with work only here"]);
     await press(removeOf(clean));
     expect(dialog().map((d) => d.text.split("?")[0])).toEqual(["Remove GA-120's worktree (1.0 MB)"]);
     await press(removeOf(left));
     expect(dialog().map((d) => d.text.split(".")[0])).toEqual(["GA-122 has 1 uncommitted change"]);
-    expect(h.removed).toEqual([]);
-    expect(h.anyway).toEqual([]);
+    expect(h.started).toEqual([]);
   });
 });

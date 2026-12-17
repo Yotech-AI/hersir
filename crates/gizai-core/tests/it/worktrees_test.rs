@@ -92,3 +92,87 @@ fn finished_lists_done_and_cancelled_cards_with_a_branch_most_recent_first() {
     assert_eq!((c.category.as_str(), c.branch.as_str(), c.project_key.as_str(), c.repo_path.as_str(), c.default_branch.as_str()),
                ("cancelled", "gizai/shop-2-b", "SHOP", "/home/j/Code/shop", "main"));
 }
+
+// ---- HT-116 QA: every card with a branch, what counts as finished or a work column, and Settings → Data's two settings ----
+
+#[test]
+fn cards_lists_every_card_with_a_branch_in_any_column_with_its_column_archived_and_touched_at() {
+    let (db, you) = db();
+    let shop = projects::create(&db, &you, input("Shop", "SHOP", "/home/j/Code/shop")).unwrap();
+    let states = team::get(&db, &team::list(&db).unwrap()[0].id).unwrap().states;
+    let state = |cat: &str| states.iter().find(|s| s.category == cat).unwrap().clone();
+    let card = |cat: &str, branch: Option<&str>, at: i64| {
+        let id = tasks::create(&db, &you, TaskInput { project_id: shop.clone(), title: "Export invoices".into(),
+            state_id: Some(state(cat).id), ..Default::default() }).unwrap();
+        db.write(None, |w| {
+            w.conn().execute("UPDATE tasks SET branch = ?2, completed_at = NULL, updated_at = ?3 WHERE id = ?1", rusqlite::params![id, branch, at])?;
+            Ok(())
+        }).unwrap();
+        id
+    };
+    let review = card("review", Some("hersir/shop-1-a"), 4_000);
+    let testing = card("in_progress", Some("hersir/shop-2-b"), 5_000);
+    let done = card("done", Some("hersir/shop-3-c"), 1_000);
+    let _none = card("review", None, 6_000);
+    tasks::archive(&db, &you, &done).unwrap();
+
+    let all = worktrees::cards(&db, None).unwrap();
+    let ids: Vec<&str> = all.iter().map(|c| c.task_id.as_str()).collect();
+    assert_eq!(ids.len(), 3, "every card with a branch, archived ones too");
+    assert!(ids.contains(&review.as_str()) && ids.contains(&testing.as_str()) && ids.contains(&done.as_str()));
+    let r = all.iter().find(|c| c.task_id == review).unwrap();
+    assert_eq!((r.category.as_str(), r.column.as_str(), r.archived, r.touched_at), ("review", state("review").name.as_str(), false, 4_000));
+    let d = all.iter().find(|c| c.task_id == done).unwrap();
+    assert!(d.archived && worktrees::is_finished(&d.category, d.archived));
+    assert_eq!(worktrees::cards(&db, Some(&shop)).unwrap().len(), 3);
+}
+
+#[test]
+fn deploy_done_cancelled_and_archived_are_finished_and_only_work_and_testing_are_work_columns() {
+    for c in ["deploy", "done", "cancelled"] {
+        assert!(worktrees::is_finished(c, false), "{c}");
+    }
+    for c in ["backlog", "ready", "in_progress", "testing", "review"] {
+        assert!(!worktrees::is_finished(c, false), "{c}");
+        assert!(worktrees::is_finished(c, true), "archived {c}");
+    }
+    for c in ["in_progress", "testing"] {
+        assert!(worktrees::is_work_column(c), "{c}");
+    }
+    for c in ["backlog", "ready", "review", "deploy", "done", "cancelled"] {
+        assert!(!worktrees::is_work_column(c), "{c}");
+    }
+}
+
+#[test]
+fn the_idle_days_and_the_cap_default_to_14_and_10_and_refuse_values_outside_their_ranges() {
+    let (db, _) = db();
+    let l = worktrees::limits(&db);
+    assert_eq!((l.idle_days, l.cap), (14, 10));
+    worktrees::save_limits(&db, &worktrees::Limits { idle_days: 0, cap: 100 }).unwrap();
+    assert_eq!(worktrees::limits(&db), worktrees::Limits { idle_days: 0, cap: 100 });
+    worktrees::save_limits(&db, &worktrees::Limits { idle_days: 365, cap: 1 }).unwrap();
+    assert_eq!(worktrees::limits(&db), worktrees::Limits { idle_days: 365, cap: 1 });
+    assert_eq!(worktrees::check_limits(&worktrees::Limits { idle_days: 366, cap: 10 }).unwrap_err(),
+               "Remove an idle card's worktree after must be from 0 to 365 days.");
+    assert_eq!(worktrees::check_limits(&worktrees::Limits { idle_days: 14, cap: 0 }).unwrap_err(), "Worktrees per project must be from 1 to 100.");
+    assert!(worktrees::save_limits(&db, &worktrees::Limits { idle_days: 14, cap: 101 }).is_err());
+    assert_eq!(worktrees::limits(&db), worktrees::Limits { idle_days: 365, cap: 1 }, "a refused save changes nothing");
+    // a value saved outside its range some other way reads as its default
+    gizai_core::settings::set(&db, "worktree_cap", &0u32).unwrap();
+    assert_eq!(worktrees::limits(&db).cap, 10);
+}
+
+#[test]
+fn cleanups_reads_the_cards_clean_up_lines_newest_first() {
+    let (db, you) = db();
+    let shop = projects::create(&db, &you, input("Shop", "SHOP", "/home/j/Code/shop")).unwrap();
+    let t = tasks::create(&db, &you, TaskInput { project_id: shop, title: "Export invoices".into(), ..Default::default() }).unwrap();
+    assert!(worktrees::cleanups(&db, &t, 10).unwrap().is_empty());
+    for s in ["kept its worktree: it has uncommitted changes", "removed its worktree after it went to Done", "third"] {
+        gizai_core::pulls::note_cleanup(&db, &t, s).unwrap();
+    }
+    assert_eq!(worktrees::cleanups(&db, &t, 10).unwrap(),
+               ["third", "removed its worktree after it went to Done", "kept its worktree: it has uncommitted changes"]);
+    assert_eq!(worktrees::cleanups(&db, &t, 1).unwrap(), ["third"]);
+}

@@ -455,6 +455,13 @@ pub struct Settings {
     pub preview_port_from: Option<u32>,
     #[serde(default)]
     pub preview_port_to: Option<u32>,
+    /// HT-116: Settings → Data: an idle card's worktree (in no work column, untouched) goes after this many days, 14 (0–365;
+    /// 0 keeps them). Always given by `get_settings`; None (left out) keeps what was saved.
+    #[serde(default)]
+    pub worktree_idle_days: Option<u32>,
+    /// HT-116: Settings → Data: worktrees per project, 10 (1–100).
+    #[serde(default)]
+    pub worktree_cap: Option<u32>,
 }
 
 fn default_minutes() -> u64 { DEFAULT_MAX_RUN_MINUTES }
@@ -475,6 +482,7 @@ const WATCH_BOARDS: &str = "watch_boards";
 
 pub fn get_settings(st: &AppState) -> Settings {
     let shots = gizai_core::screenshots::limits(&st.db);
+    let trees = gizai_core::worktrees::limits(&st.db);
     let per_run = crate::run_memory::per_run_gb(st);
     Settings {
         claude_bin: settings::get(&st.db, "claude_bin").ok().flatten(),
@@ -507,6 +515,8 @@ pub fn get_settings(st: &AppState) -> Settings {
         screenshots_keep_days: Some(shots.keep_days),
         preview_port_from: Some(shots.port_from),
         preview_port_to: Some(shots.port_to),
+        worktree_idle_days: Some(trees.idle_days),
+        worktree_cap: Some(trees.cap),
     }
 }
 
@@ -551,6 +561,12 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
         port_from: s.preview_port_from.unwrap_or(saved.port_from), port_to: s.preview_port_to.unwrap_or(saved.port_to),
     };
     gizai_core::screenshots::check_limits(&shots, s.max_concurrent_runs)?;
+    // HT-116: Settings → Data's two, the same way
+    let saved_trees = gizai_core::worktrees::limits(&st.db);
+    let trees = gizai_core::worktrees::Limits {
+        idle_days: s.worktree_idle_days.unwrap_or(saved_trees.idle_days), cap: s.worktree_cap.unwrap_or(saved_trees.cap),
+    };
+    gizai_core::worktrees::check_limits(&trees)?;
     let bin = s.claude_bin.as_ref().map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
     settings::set(&st.db, "claude_bin", &bin).map_err(|e| e.to_string())?;
     let gh = s.gh_bin.as_ref().map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
@@ -567,6 +583,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
     crate::notifications::save_switches(&st.db, &s.notifications)?;
     settings::set(&st.db, gizai_core::editor::ROOTS, &editor_roots).map_err(|e| e.to_string())?;
     gizai_core::screenshots::save_limits(&st.db, &shots, s.max_concurrent_runs).map_err(|e| e.to_string())?;
+    gizai_core::worktrees::save_limits(&st.db, &trees).map_err(|e| e.to_string())?;
     if let Some(gb) = s.runs_memory_gb {
         crate::run_memory::save(st, gb)?;
     }
@@ -1142,7 +1159,7 @@ fn fetched_from(project: &Project) -> &'static str {
 
 /// The card's worktree: its own when it has one; else a finished card's worktree of the same project, taken over so
 /// its build stays warm (`worktrees::take_over`, which empties a build folder over `worktrees::BUILD_LIMIT`); else a new
-/// one. A new or taken-over worktree is noted as still to prepare. Off the async threads: a take-over measures the
+/// one, after the oldest finished one made room when the project is at its cap (`worktrees::make_room`, HT-116). A new or taken-over worktree is noted as still to prepare. Off the async threads: a take-over measures the
 /// finished card's build folder, and can delete a big one.
 async fn open_worktree(st: &AppState, project: &Project, task: &Task, repo: &Path, start: &str) -> Result<worktree::Worktree, StartError> {
     let (st, project, task, repo, start) = (st.clone(), project.clone(), task.clone(), repo.to_path_buf(), start.to_string());
@@ -1155,9 +1172,9 @@ fn open_worktree_now(st: &AppState, project: &Project, task: &Task, repo: &Path,
     // the card's own branch when it has one (a gizai/ one from before 0.17.0 stays), else a new hersir/ one (GA-249)
     let branch = worktree::card_branch(task.branch.as_deref(), &task.identifier, &task.title);
     let has_own = base_dir.join(&task.identifier).exists() || worktree::worktree_of(repo, &branch).ok().flatten().is_some();
-    let taken = if has_own { None } else {
-        crate::worktrees::take_over(st, project, task, repo, &base_dir, start, crate::worktrees::BUILD_LIMIT)
-    };
+    // HT-116: one worktree per card across all its runs (builder, QA, merge and fix rounds): its own when it has one; else a
+    // finished card's taken over, or at the project's cap the oldest finished one that may go makes room
+    let taken = if has_own { None } else { crate::worktrees::make_room(st, project, task, repo, &base_dir, start) };
     let wt = match taken {
         Some(w) => w,
         None => worktree::ensure_on(repo, &base_dir, &task.identifier, &branch, start).map_err(|e| StartError::Card(e.to_string()))?,
@@ -1626,6 +1643,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     // GA-182: the agent's own commands find the preview (HERSIR_PREVIEW_PORT, _URL and _DIR, and the GIZAI_ ones; not PORT)
     if let Some(s) = &shots {
         exec.env.extend(s.env.iter().cloned());
+    }
+    // HT-116: a Rust project's runs share their compiled crates through sccache when it is installed (not a shared target/:
+    // `prepare::shared_rust_cache` says why). Not on Codex: its sandbox can't start sccache's server or write its cache.
+    if spec.kind != Kind::Codex {
+        let (dir, path) = (wt.path.clone(), command_path());
+        let shared = tokio::task::spawn_blocking(move || gizai_agents::prepare::shared_rust_cache(&dir, &path)).await.unwrap_or_default();
+        exec.env.extend(shared);
     }
     // The log says which CLI wrote it, so it can be read again after the run (Claude Code's needs no header), then Gizai's
     // notes. HT-19: after them, a Claude Code run's log says it went on your own setup, so a finished run's notes on its

@@ -1410,7 +1410,58 @@ pub fn safe_worktree_of(repo: &Path, branch: &str) -> Result<Option<PathBuf>, Ag
 /// Removes a worktree, never by force: git refuses one with uncommitted changes or untracked files, and says so. Its
 /// `.gizai-tmp` goes with it: `info/exclude` makes it ignored, not untracked (`exclude_temp`).
 pub fn remove_worktree(repo: &Path, path: &Path) -> Result<(), AgentError> {
-    one_at_a_time(repo, || git(repo, &["worktree", "remove", &path.to_string_lossy()])).map(|_| ())
+    remove_worktree_within(repo, path, None)
+}
+
+/// HT-116: `remove_worktree`, with git stopped after `limit` (None: no limit). git deletes a worktree's ignored files
+/// without a word, and a big build folder takes a while; one that takes longer than the limit is stopped, so the
+/// repository's lock (`one_at_a_time`) is free again for the rest. What git deleted until then stays deleted; the next
+/// removal finishes it.
+pub fn remove_worktree_within(repo: &Path, path: &Path, limit: Option<Duration>) -> Result<(), AgentError> {
+    let args = ["worktree", "remove", &*path.to_string_lossy()].map(String::from);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let Some(limit) = limit else {
+        return one_at_a_time(repo, || git(repo, &args)).map(|_| ());
+    };
+    one_at_a_time(repo, || {
+        let (mut cmd, refused) = command_in(repo);
+        if let Some(why) = refused {
+            return Err(AgentError::Git(why));
+        }
+        cmd.args(&args);
+        match github::run(cmd, None, limit) {
+            Ok((true, _, _)) => Ok(()),
+            Ok((false, _, err)) => Err(AgentError::Git(err.trim().to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(AgentError::Git(too_long(limit))),
+            Err(e) => Err(AgentError::Git(format!("can't run git: {e}"))),
+        }
+    })
+}
+
+/// HT-116: why a removal that took longer than `limit` stopped, in words for after "kept its worktree … (": "it took
+/// longer than 5 minutes, so Hersir stopped it".
+pub fn too_long(limit: Duration) -> String {
+    let secs = limit.as_secs();
+    let took = if secs >= 60 && secs % 60 == 0 {
+        let m = secs / 60;
+        format!("{m} {}", if m == 1 { "minute" } else { "minutes" })
+    } else {
+        format!("{secs} {}", if secs == 1 { "second" } else { "seconds" })
+    };
+    format!("it took longer than {took}, so Hersir stopped it")
+}
+
+/// HT-116: how many commits the local `branch` has that none of `mains` has (the project's main branch here and as last
+/// fetched; a ref that isn't there counts as nothing) and no remote-tracking branch has (`--remotes`: what a push through
+/// a remote updates): the commits that exist only on this computer, as far as it knows without asking a remote. An
+/// error when the branch isn't there.
+pub fn unpushed_anywhere(repo: &Path, branch: &str, mains: &[String]) -> Result<u32, AgentError> {
+    let ours = rev_parse(repo, &format!("refs/heads/{branch}"))
+        .map_err(|_| AgentError::Git(format!("{branch} isn't in {} any more", repo.display())))?;
+    let theirs: Vec<String> = mains.iter().filter_map(|r| rev_parse(repo, &format!("{r}^{{commit}}")).ok()).collect();
+    let mut args = vec!["rev-list", "--count", ours.as_str(), "--not", "--remotes"];
+    args.extend(theirs.iter().map(String::as_str));
+    git(repo, &args)?.trim().parse().map_err(|_| AgentError::Git("git rev-list gave no count".into()))
 }
 
 /// Deletes a local branch (git refuses one that is checked out somewhere).
@@ -1471,6 +1522,13 @@ pub fn remove_card_worktree(repo: &Path, worktrees_dir: &Path, branch: &str, del
 /// `remove_card_worktree`, with the runs' temp folders in `temp_base` (Gizai's `AppState::temp_base`; a test's Gizai
 /// keeps them in its own folder).
 pub fn remove_card_worktree_with(repo: &Path, worktrees_dir: &Path, temp_base: &Path, branch: &str, delete_branch: bool) -> Removal {
+    remove_card_worktree_within(repo, worktrees_dir, temp_base, branch, delete_branch, None)
+}
+
+/// HT-116: `remove_card_worktree_with`, with git's removal of the worktree stopped after `limit` (`remove_worktree_within`):
+/// then the worktree is kept with why (`too_long`), and so is its branch.
+pub fn remove_card_worktree_within(repo: &Path, worktrees_dir: &Path, temp_base: &Path, branch: &str, delete_branch: bool,
+                                   limit: Option<Duration>) -> Removal {
     let mut out = Removal::default();
     let checked_out = match worktree_of(repo, branch) {
         Ok(None) => false,
@@ -1495,7 +1553,7 @@ pub fn remove_card_worktree_with(repo: &Path, worktrees_dir: &Path, temp_base: &
                 // before GA-434 left in its temp folder (`older_temp_base`)
                 let temp = run_temp_in(temp_base, &wt);
                 let older = older_temp_base(temp_base).map(|base| (run_temp_in(&base, &wt), base));
-                match remove_worktree(repo, &wt) {
+                match remove_worktree_within(repo, &wt, limit) {
                     Ok(()) => {
                         // only throwaway files: one that can't go doesn't undo the worktree's removal
                         let _ = remove_from_base(temp_base, &temp);

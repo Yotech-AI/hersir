@@ -1466,7 +1466,9 @@
       "screenshotsKeepDays": 30,
       "screenshotsKeepSets": 3,
       "screenshotsPerRun": 12,
-      "watchBoards": true
+      "watchBoards": true,
+      "worktreeCap": 10,
+      "worktreeIdleDays": 14
     },
     "get_task": {
       "$answers": {
@@ -4981,7 +4983,8 @@
       "problem": null,
       "repo": "https://github.com/Yotech-AI/hersir.git",
       "updateCommand": null
-    }
+    },
+    "worktree_removal": null
   },
   "writtenAt": 1793981034454
 }

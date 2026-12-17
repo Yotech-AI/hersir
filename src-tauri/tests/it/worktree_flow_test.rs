@@ -245,9 +245,11 @@ async fn settings_data_lists_and_removes_the_worktrees_of_finished_cards() {
     let list = gizai_lib::worktrees::list(&st).unwrap();
     let mut shown: Vec<&str> = list.iter().map(|w| w.task_id.as_str()).collect();
     shown.sort();
-    let mut want = vec![done.as_str(), cancelled.as_str()];
+    let mut want = vec![done.as_str(), cancelled.as_str(), testing.as_str()];
     want.sort();
-    assert_eq!(shown, want, "only Done and Cancelled cards, not the one in Testing");
+    assert_eq!(shown, want, "HT-116: every card's worktree, the one in Testing too");
+    let t = list.iter().find(|w| &w.task_id == testing).unwrap();
+    assert_eq!((t.category.as_str(), t.finished), ("testing", false));
     let d = list.iter().find(|w| &w.task_id == done).unwrap();
     assert_eq!((d.category.as_str(), d.path.as_str(), d.live, d.uncommitted), ("done", done_wt.to_str().unwrap(), false, 0));
     assert!(d.bytes >= 200_000, "its disk use counts its files: {}", d.bytes);
@@ -260,8 +262,8 @@ async fn settings_data_lists_and_removes_the_worktrees_of_finished_cards() {
     assert!(!done_wt.exists(), "its folder is gone");
     assert!(!listed(&repo, &done_wt), "git worktree list no longer shows it");
     assert!(!by(cancelled).removed && cancelled_wt.join("draft.md").is_file(), "uncommitted work stays: {:?}", by(cancelled));
-    assert!(!by(testing).removed && worktree_dir(&st, &identifier(&st, testing)).is_dir(), "a card in Testing keeps its worktree");
-    assert!(by(testing).note.contains("no worktree of a Done or Cancelled card"), "{:?}", by(testing));
+    // HT-116: Settings → Data removes the worktree of a card in any column you choose
+    assert!(by(testing).removed && !worktree_dir(&st, &identifier(&st, testing)).exists(), "{:?}", by(testing));
     let left: Vec<String> = gizai_lib::worktrees::list(&st).unwrap().into_iter().map(|w| w.task_id).collect();
     assert_eq!(left, [cancelled.clone()]);
 }
@@ -539,7 +541,10 @@ async fn when_the_stash_fails_remove_anyway_removes_nothing_and_says_why() {
     assert_eq!(std::fs::read_to_string(wt.join("draft.md")).unwrap(), "unsaved\n", "with its change");
     assert!(git_out(&repo, &["branch", "--list", &branch]).contains(&branch), "and its branch");
     assert_eq!(stashes(&repo), "", "nothing went into the stash");
-    assert_eq!(cleanups(&st, &a), before, "nothing happened, so the card's activity has nothing new");
+    // HT-116: what stays, and why, is in the card's activity
+    let after = cleanups(&st, &a);
+    assert_eq!(after[..before.len()], before[..]);
+    assert_eq!(after[before.len()..], [format!("{} in Settings → Data", r.note)], "one line says why it stayed");
     let w = gizai_lib::worktrees::list(&st).unwrap().into_iter().find(|w| w.task_id == a).unwrap();
     assert_eq!(w.uncommitted, 1, "Settings still lists it with its change");
 
@@ -635,9 +640,9 @@ async fn remove_all_still_skips_a_worktree_with_uncommitted_changes_and_a_clean_
     assert_eq!(r.note, format!("removed its worktree and deleted branch {also_branch}"));
     assert_eq!(stashes(&repo), "");
 
-    // a card without a finished card's worktree
+    // a card without a worktree
     let r = gizai_lib::worktrees::remove_anyway(&st, clean).unwrap();
-    assert_eq!((r.removed, r.note.as_str()), (false, "has no worktree of a Done or Cancelled card"));
+    assert_eq!((r.removed, r.note.as_str()), (false, "has no worktree"));
 }
 
 /// A temp folder by its real path, the way git and Gizai report it: on macOS /var/folders is /private/var/folders, and on
