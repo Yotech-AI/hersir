@@ -13,12 +13,14 @@
 // HT-23: a project's pill, for a project named with @ in the text box (`who` its name): its first choice is "Back to the
 // project's default" (`byDefault` with its own `label` and `title`), and a pick that differs from that default
 // (`changed`) puts the pill in the accent colour, ending with "this request".
+// HT-123: the Chief chat has one trigger, "Chief · Opus 5.5", whose panel has a row per line with its switches
+// (RunsOnPanel.tsx); this pill stays for the board's text box and a Coordinator's own conversation.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { CLAUDE_CODE, KIND_LABEL } from "../../lib/clis";
 import { useModels } from "../../lib/modelList";
 import {
-  cliOf, countsTitle, defaultEffort, effortsFor, FIRST_MODELS, isModel, listsModels, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
+  cliOf, countsTitle, defaultEffort, effortsFor, FIRST_MODELS, isModel, kindIn, listsModels, matchModels, modelName, optionName, pickEffort, pickModel, pillText, pillTitle,
   railTitle, startsFolded,
 } from "../../lib/runsOnPill";
 import { cliLetter, effortLabel } from "../../lib/statusBar";
@@ -44,8 +46,8 @@ type Props = {
 /** HT-71: the first choice. HT-23: `label` its words (else "Default · <line>"), `title` its tooltip. */
 type ByDefault = { line: RunsOn; on: boolean; pick: () => Promise<void>; label?: string; title?: string };
 
-/** The kind of the CLI `id`: from Settings → Coding CLIs, else Claude Code for the built-in one. */
-const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => cliOf(id, clis)?.kind ?? (id === CLAUDE_CODE ? "claude_code" : "other");
+/** The kind of the CLI `id` (lib/runsOnPill's `kindIn`). */
+const kindOf = (id: string, clis: ChatCli[]): ChatCli["kind"] => kindIn(id, clis);
 
 export function RunsOnPill({ who, value, clis, onPick, counts, name, byDefault, changed = false, title: ownTitle }: Props) {
   const [open, setOpen] = useState(false);

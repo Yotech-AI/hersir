@@ -442,3 +442,33 @@ pub(crate) fn tail(text: &str) -> String {
         _ => format!("…{end}"),
     }
 }
+
+/// HT-116: the environment that lets a Rust project's runs share their compiled crates: `RUSTC_WRAPPER` set to sccache
+/// when the worktree `wt` has a Cargo.toml at its top and sccache is on `path`. sccache keeps compiler output by its
+/// inputs in one cache for every card (its own folder, `~/.cache/sccache` by default), so a new card's first build takes
+/// what another card compiled, and two builds at once each write their own target/. Nothing when Hersir's own
+/// environment already names a wrapper (`RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WRAPPER`) or the project's `.cargo/config`
+/// sets one: theirs stays.
+///
+/// Not one shared target/ (`CARGO_TARGET_DIR`) or build folder (`CARGO_BUILD_BUILD_DIR`) for the project: Cargo checks a
+/// crate by its files' times, and two cards' crates have the same name, so a build there can take the other card's
+/// program for its own and leave it in this card's target/ (tried on Cargo 1.100: card A's build after card B's said
+/// "Finished" at once and its program printed B's text).
+pub fn shared_rust_cache(wt: &Path, path: &OsStr) -> Vec<(String, String)> {
+    if !wt.join("Cargo.toml").is_file() {
+        return vec![];
+    }
+    if ["RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty())) {
+        return vec![];
+    }
+    let own = ["config.toml", "config"].iter()
+        .filter_map(|f| std::fs::read_to_string(wt.join(".cargo").join(f)).ok())
+        .any(|text| text.contains("rustc-wrapper") || text.contains("rustc_wrapper"));
+    if own {
+        return vec![];
+    }
+    match os::find_in("sccache", path) {
+        Some(p) => vec![("RUSTC_WRAPPER".to_string(), p.to_string_lossy().to_string())],
+        None => vec![],
+    }
+}

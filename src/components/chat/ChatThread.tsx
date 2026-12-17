@@ -36,7 +36,7 @@ import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
 import { MessageGroup } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
-import { RunsOnPill } from "./RunsOnPill";
+import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
@@ -237,9 +237,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const pending: ChatButtons = usePending((k) => k === "stop" ? !working : k === "send" ? waiting.length === 0 : working, threadId);
   const fail = (e: unknown) => setSendError(String(e));
 
-  // HT-65: what the next answer runs on (the pill under the text box, on the right, HT-97): the chat's line; before the
-  // first message, the Chief's (`agent` comes on its line). A pick sets the Chief's line and clears the chat's own Runs on
-  // (`setChiefRunsOn`).
+  // HT-65: what the next answer runs on (HT-123: the trigger under the text box, on the right, HT-97, and the Chief's row
+  // of its panel): the chat's line; before the first message, the Chief's (`agent` comes on its line). A pick sets the
+  // Chief's line and clears the chat's own Runs on (`setChiefRunsOn`).
   const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });
   const chiefLine: RunsOn = useMemo(() => ({ cli: agent.adapter || CLAUDE_CODE, model: agent.model ?? null, effort: agent.effort ?? null }),
     [agent.adapter, agent.model, agent.effort]);
@@ -248,8 +248,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     await setChiefRunsOn(r);
     if (threadId) threadLine.setData(r);
   };
-  // HT-59: beside it, what the Coordinators' next turns run on ("mixed" when they differ), on this computer only (not in
-  // the phone app) and once there is a Coordinator. A pick puts every Coordinator on that line from its next turn.
+  // HT-59: what the Coordinators' next turns run on ("mixed" when they differ; HT-123: the Coordinators' row of the panel),
+  // on this computer only (not in the phone app) and once there is a Coordinator. A pick puts every Coordinator on that
+  // line from its next turn.
   const web = isWebApp();
   const coordLine = useData(() => (web ? Promise.resolve(null) : coordinatorsRunsOn()), [web], { counts: false });
   const coordCount = (coordLine.data?.counts ?? []).reduce((n, c) => n + c.n, 0);
@@ -674,10 +675,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
-              picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />}
-              coordinators={!web && coordCount > 0 && coordLine.data
-                ? <RunsOnPill who="Coordinators" value={coordLine.data.line} counts={coordLine.data.counts} clis={clis ?? []} onPick={pickCoordinators} />
-                : null} />
+              runsOn={(projects) => (
+                <RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} clis={clis ?? []} projects={projects} web={web}
+                  coordinators={!web && coordCount > 0 && coordLine.data
+                    ? { value: coordLine.data.line, counts: coordLine.data.counts, onPick: pickCoordinators } : null} />
+              )} />
           </div>
         </div>
       )}

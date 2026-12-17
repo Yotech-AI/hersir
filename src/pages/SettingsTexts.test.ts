@@ -11,6 +11,7 @@ import { LOGS_HINT } from "../lib/logs";
 import { AWAKE_HINT, remoteText, useHint } from "../lib/remote";
 import { RUNS_MEMORY_PER_RUN_HINT, runsCpuHint, runsMemoryHint } from "../lib/settings";
 import { TEAM_RULES_TEXT } from "../lib/teamRules";
+import { CAP_HINT, IDLE_HINT, WORKTREES_HINT } from "../lib/worktrees";
 import { packageText } from "../lib/update";
 
 const LINE = 80;
@@ -26,6 +27,8 @@ describe("Settings' texts from lib/ (GA-393)", () => {
       "packageText(homebrew)": packageText("homebrew"), "packageText(nix)": packageText("nix"),
       // HT-113: Settings → Team's line
       TEAM_RULES_TEXT,
+      // HT-116: Settings → Data's card worktrees and their two settings
+      CAP_HINT, IDLE_HINT, WORKTREES_HINT,
       "runsMemoryHint(128 GB, not enforced)": runsMemoryHint({ computerMemoryGb: 128, runsMemoryEnforced: false }),
       "runsCpuHint(64 cores, no_cpu)": runsCpuHint({ computerCores: 64, runsCpuCap: "no_cpu" }),
     };

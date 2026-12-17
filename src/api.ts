@@ -352,10 +352,18 @@ export const bitbucketCheck = () => invoke<T.ConnectionCheck>("bitbucket_check")
 /** A local folder: whether it's a git repository, its branch, and its GitHub or Bitbucket remote as a link. */
 export type RepoCheck = { isGit: boolean; branch?: string | null; dirty: boolean; github?: string | null; bitbucket?: string | null; suggestCopy?: string[] };
 export const checkRepo = (path: string) => invoke<RepoCheck>("check_repo", { path });
+/** HT-116: every card's worktree, by project, with its disk use. */
 export const listOldWorktrees = () => invoke<T.OldWorktree[]>("list_old_worktrees");
+/** Removes these worktrees and waits for them all (Settings → Data starts `startWorktreeRemoval` instead). */
 export const removeOldWorktrees = (taskIds: string[]) => invoke<T.RemovedWorktree[]>("remove_old_worktrees", { taskIds });
 /** Remove anyway: puts the worktree's uncommitted changes in git's stash, then removes it. */
 export const removeOldWorktreeAnyway = (taskId: string) => invoke<T.RemovedWorktree>("remove_old_worktree_anyway", { taskId });
+/** HT-116: starts removing these worktrees in the background and returns at once (`anyway`: Remove anyway); refused while
+ *  one runs. */
+export const startWorktreeRemoval = (taskIds: string[], anyway: boolean) =>
+  invoke<T.WorktreeRemoval>("start_worktree_removal", { taskIds, anyway });
+/** HT-116: the removal started last, running or ended; null before the first since Hersir started. */
+export const worktreeRemoval = () => invoke<T.WorktreeRemoval | null>("worktree_removal");
 
 // ---- the Editor (GA-107, contract C2): `folder` is always an EditorFolder.id, `path` always relative to it, with / ----
 /** The folders the Editor may open: projects' linked folders, the folders under Settings → Editor folders, card worktrees. */

@@ -918,6 +918,20 @@ pub fn run(background: bool) {
                     }
                 });
             }
+            // HT-116: a minute after start, then every two minutes, Hersir removes the worktrees its cards are done with (Deploy,
+            // Done, Cancelled, archived, or idle past Settings → Data's days), a few at a time; the keep rules decide.
+            {
+                let st = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(worktrees::FIRST_SWEEP_AFTER).await;
+                    let mut tick = tokio::time::interval(worktrees::SWEEP_EVERY);
+                    loop {
+                        tick.tick().await;
+                        let st = st.clone();
+                        let _ = tokio::task::spawn_blocking(move || worktrees::sweep(&st, gizai_core::ids::now_ms())).await;
+                    }
+                });
+            }
             // Housekeeping once a day while Gizai runs (open_state did it at start). The hourly tick goes by the wall
             // clock, so the hours the computer slept count too.
             {
@@ -1044,6 +1058,7 @@ pub fn run(background: bool) {
             commands::github_status, commands::github_check, commands::github_login, commands::github_login_wait, commands::github_login_cancel,
             commands::bitbucket_status, commands::bitbucket_save_login, commands::bitbucket_remove_login, commands::bitbucket_check,
             commands::list_old_worktrees, commands::remove_old_worktrees, commands::remove_old_worktree_anyway,
+            commands::start_worktree_removal, commands::worktree_removal,
             commands::update_status, commands::check_for_updates, commands::set_update_auto_check, commands::start_update,
             commands::stop_update, commands::restart_gizai,
             commands::backup_status, commands::save_backup_settings, commands::list_backups, commands::back_up_now,

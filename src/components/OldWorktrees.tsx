@@ -1,105 +1,126 @@
 import { useEffect, useState } from "react";
-import { listOldWorktrees, removeOldWorktreeAnyway, removeOldWorktrees } from "../api";
-import type { OldWorktree } from "../types";
+import { listOldWorktrees, startWorktreeRemoval, worktreeRemoval } from "../api";
+import type { OldWorktree, WorktreeRemoval } from "../types";
 import { formatBytes } from "../lib/format";
+import { REMOVE_NOTE, byProject, overCapLine, progressLine, projectLine, rowFacts } from "../lib/worktrees";
 
 /** How many of a worktree's uncommitted files show under its row. */
 const SHOWN = 10;
+/** How often the page asks how far a removal got while it runs. */
+const POLL_MS = 1000;
 
 const changes = (n: number) => `${n} uncommitted ${n === 1 ? "change" : "changes"}`;
 
-/** Settings → Data: the worktrees of Done and Cancelled cards with their disk use and uncommitted files. Remove asks
- *  first; for a worktree with uncommitted changes it asks to Remove anyway, which puts them in git's stash first. */
-export function OldWorktrees() {
+/** Settings → Data (HT-116): every card's worktree by project, with the disk use per project and in total, and whether a
+ *  project has more than `cap` (Worktrees per project). Remove asks first, then runs in the background: the progress shows
+ *  here ("Removed 12 of 95 · 34 GB freed"), you can leave the page meanwhile, and it ends with a result per worktree. For
+ *  a worktree with uncommitted changes or commits that aren't pushed it asks to Remove anyway, which puts the changes in
+ *  git's stash first; the commits stay on its branch. */
+export function OldWorktrees({ cap }: { cap?: number } = {}) {
   const [list, setList] = useState<OldWorktree[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   /** The cards whose worktrees wait for your confirmation. */
   const [asking, setAsking] = useState<string[] | null>(null);
-  /** The card whose worktree with uncommitted changes waits for Remove anyway. */
+  /** The card whose worktree with uncommitted changes (or unpushed commits) waits for Remove anyway. */
   const [anyway, setAnyway] = useState<string | null>(null);
-  /** Why a worktree stayed after Remove anyway, by card. */
-  const [why, setWhy] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
+  /** The removal running now, or the last one that ended since Hersir started. */
+  const [job, setJob] = useState<WorktreeRemoval | null>(null);
   const load = () => listOldWorktrees().then((l) => { setList(l); setErr(null); }).catch((e) => setErr(String(e)));
-  useEffect(() => { load(); }, []);
-  const remove = async (ids: string[]) => {
-    setBusy(true);
-    try {
-      const out = await removeOldWorktrees(ids);
-      const removed = out.filter((r) => r.removed).length;
-      const kept = out.filter((r) => !r.removed).map((r) => `${r.identifier}: ${r.note}.`);
-      setMsg([`Removed ${removed} ${removed === 1 ? "worktree" : "worktrees"}.`, ...kept].join(" "));
-    } catch (e) { setMsg(String(e)); }
-    setBusy(false);
+  useEffect(() => {
+    load();
+    worktreeRemoval().then((j) => setJob(j ?? null)).catch(() => {});
+  }, []);
+  const running = !!job?.running;
+  // while it runs: ask how far it got, and read the list again once it ended
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      worktreeRemoval().then((j) => { setJob(j ?? null); if (!j?.running) load(); }).catch(() => {});
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [running]);
+  const remove = async (ids: string[], stash: boolean) => {
     setAsking(null);
-    load();
-  };
-  const removeAnyway = async (taskId: string) => {
-    setBusy(true);
-    const stays = (note: string) => setWhy((m) => ({ ...m, [taskId]: note }));
-    try {
-      const r = await removeOldWorktreeAnyway(taskId);
-      if (r.removed) {
-        setMsg(`${r.identifier}: ${r.note}.`);
-        setWhy((m) => { const next = { ...m }; delete next[taskId]; return next; });
-      } else stays(r.note);
-    } catch (e) { stays(String(e)); }
-    setBusy(false);
     setAnyway(null);
-    load();
+    setMsg(null);
+    try { setJob(await startWorktreeRemoval(ids, stash)); } catch (e) { setMsg(String(e)); }
   };
   const ask = (w: OldWorktree) => {
-    if (w.uncommitted > 0) { setAsking(null); setAnyway(w.taskId); } else { setAnyway(null); setAsking([w.taskId]); }
+    if (w.uncommitted > 0 || (w.unpushed ?? 0) > 0) { setAsking(null); setAnyway(w.taskId); } else { setAnyway(null); setAsking([w.taskId]); }
   };
   if (err) return <span className="warn">{err}</span>;
   if (!list) return <span className="faint">Counting disk use…</span>;
-  const removable = list.filter((w) => !w.live);
+  const finished = list.filter((w) => w.finished && !w.live);
   const size = (ws: OldWorktree[]) => formatBytes(ws.reduce((n, w) => n + w.bytes, 0));
   const askingFor = list.filter((w) => asking?.includes(w.taskId));
   const anywayFor = list.find((w) => w.taskId === anyway && !w.live);
+  const projects = byProject(list, cap);
+  const kept = (job && !job.running ? job.results.filter((r) => !r.removed) : []);
   return (
     <div className="old-worktrees">
-      {list.length === 0 ? <span className="faint">No Done or Cancelled card has a worktree.</span> : (
-        <ul>
-          {list.map((w) => {
-            const files = w.changes.slice(0, SHOWN);
-            return (
-              <li key={w.taskId}>
-                <div className="ow-row">
-                  <span className="ow-card"><b className="mono">{w.identifier}</b> {w.title}
-                    <span className="faint"> · {w.projectName} · {w.category === "done" ? "Done" : "Cancelled"}{w.uncommitted > 0 ? ` · ${changes(w.uncommitted)}` : ""}{w.live ? " · an agent is working in it" : ""}</span></span>
-                  <span className="ow-size mono">{formatBytes(w.bytes)}</span>
-                  <button className="btn ghost sm" disabled={busy || w.live} title={w.path} onClick={() => ask(w)}>Remove</button>
-                </div>
-                {files.length > 0 && (
-                  <ul className="ow-files" aria-label={`${w.identifier}'s uncommitted changes`}>
-                    {files.map((f) => (
-                      <li key={f.path}><span className={`ow-change ${f.change}`}>{f.change}</span><span className="ow-path mono">{f.path}</span></li>
-                    ))}
-                    {w.uncommitted > files.length && <li className="faint">and {w.uncommitted - files.length} more</li>}
-                  </ul>
-                )}
-                {why[w.taskId] && <span className="warn" role="status">{w.identifier}: {why[w.taskId]}.</span>}
-              </li>
-            );
-          })}
-        </ul>
+      {list.length === 0 ? <span className="faint">No card has a worktree.</span> : (
+        <>
+          <span className="ow-total">All projects: <span className="mono">{projectLine(list.length, list.reduce((n, w) => n + w.bytes, 0))}</span></span>
+          {projects.map((p) => (
+            <section key={p.key} className="ow-project" aria-label={`${p.name}'s worktrees`}>
+              <div className="ow-row ow-head"><b className="ow-card">{p.name}</b><span className="ow-size mono">{projectLine(p.worktrees.length, p.bytes)}</span></div>
+              {p.overCap && cap != null && <span className="warn" role="note">{overCapLine(cap)}</span>}
+              <ul>
+                {p.worktrees.map((w) => {
+                  const files = w.changes.slice(0, SHOWN);
+                  const facts = rowFacts(w);
+                  return (
+                    <li key={w.taskId}>
+                      <div className="ow-row">
+                        <span className="ow-card"><b className="mono">{w.identifier}</b> {w.title}
+                          <span className="faint"> · {w.column || w.category}{facts.length > 0 ? ` · ${facts.join(" · ")}` : ""}</span></span>
+                        <span className="ow-size mono">{formatBytes(w.bytes)}</span>
+                        <button className="btn ghost sm" disabled={running || w.live} title={w.path} onClick={() => ask(w)}>Remove</button>
+                      </div>
+                      {files.length > 0 && (
+                        <ul className="ow-files" aria-label={`${w.identifier}'s uncommitted changes`}>
+                          {files.map((f) => (
+                            <li key={f.path}><span className={`ow-change ${f.change}`}>{f.change}</span><span className="ow-path mono">{f.path}</span></li>
+                          ))}
+                          {w.uncommitted > files.length && <li className="faint">and {w.uncommitted - files.length} more</li>}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
+      {job && (
+        <div className="ow-progress" role="status" aria-live="polite">
+          <span>{progressLine(job)}{job.running ? "" : "."}</span>
+          {job.running && <progress max={Math.max(job.total, 1)} value={job.done} />}
+          {kept.length > 0 && (
+            <ul className="ow-results" aria-label="Worktrees that stayed">
+              {kept.map((r) => <li key={r.taskId}><b className="mono">{r.identifier}</b> <span className="warn">{r.note}.</span></li>)}
+            </ul>
+          )}
+        </div>
       )}
       {anywayFor ? (
-        <div className="ow-confirm" role="alertdialog" aria-label="Remove a worktree with uncommitted changes">
-          <span>{anywayFor.identifier} has {changes(anywayFor.uncommitted)}. Remove it anyway? Hersir puts {anywayFor.uncommitted === 1 ? "the change" : "the changes"} in git's stash first, so {anywayFor.uncommitted === 1 ? "it isn't" : "they aren't"} lost.</span>
-          <span className="ow-actions"><button className="btn ghost sm" disabled={busy} onClick={() => setAnyway(null)}>Keep</button>
-            <button className="btn danger sm" disabled={busy} onClick={() => removeAnyway(anywayFor.taskId)}>{busy ? "Removing…" : "Remove anyway"}</button></span>
+        <div className="ow-confirm" role="alertdialog" aria-label="Remove a worktree with work only here">
+          <span>{anywayFor.identifier} has {[anywayFor.uncommitted > 0 ? changes(anywayFor.uncommitted) : null,
+            (anywayFor.unpushed ?? 0) > 0 ? (anywayFor.unpushed === 1 ? "1 commit that isn't pushed" : `${anywayFor.unpushed} commits that aren't pushed`) : null]
+            .filter(Boolean).join(" and ")}. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.</span>
+          <span className="ow-actions"><button className="btn ghost sm" onClick={() => setAnyway(null)}>Keep</button>
+            <button className="btn danger sm" disabled={running} onClick={() => remove([anywayFor.taskId], true)}>Remove anyway</button></span>
         </div>
       ) : asking && askingFor.length > 0 ? (
         <div className="ow-confirm" role="alertdialog" aria-label="Remove worktrees">
-          <span>{askingFor.length === 1 ? `Remove ${askingFor[0].identifier}'s worktree (${size(askingFor)})?` : `Remove ${askingFor.length} worktrees (${size(askingFor)})?`} Its folder is deleted; committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes stays.</span>
-          <span className="ow-actions"><button className="btn ghost sm" disabled={busy} onClick={() => setAsking(null)}>Keep</button>
-            <button className="btn danger sm" disabled={busy} onClick={() => remove(asking)}>{busy ? "Removing…" : "Remove"}</button></span>
+          <span>{askingFor.length === 1 ? `Remove ${askingFor[0].identifier}'s worktree (${size(askingFor)})?` : `Remove ${askingFor.length} worktrees (${size(askingFor)})?`} {REMOVE_NOTE}</span>
+          <span className="ow-actions"><button className="btn ghost sm" onClick={() => setAsking(null)}>Keep</button>
+            <button className="btn danger sm" disabled={running} onClick={() => remove(asking, false)}>Remove</button></span>
         </div>
-      ) : removable.length > 1 && (
-        <div><button className="btn sm" disabled={busy} onClick={() => { setAnyway(null); setAsking(removable.map((w) => w.taskId)); }}>Remove all {removable.length} ({size(removable)})</button></div>
+      ) : finished.length > 1 && (
+        <div><button className="btn sm" disabled={running} onClick={() => { setAnyway(null); setAsking(finished.map((w) => w.taskId)); }}>Remove all finished ({finished.length}, {size(finished)})</button></div>
       )}
       {msg && <span className="hint" role="status">{msg}</span>}
     </div>

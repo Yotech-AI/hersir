@@ -105,7 +105,7 @@ const CHIEF_LINES = [
   "- **Scroll up while it answers:** the chat follows the answer only while you are at its end. Scroll up to read, and it stays where you are; **Jump to the latest**, the round button above the text box, goes back to the end and follows again.",
   "- **The status bar** on top of the chat has a chip for each project that works or waits for you: its dot, its name, and how long it has run and how many cards (like \"12 min · 3 cards\"), or \"asks\", \"1 card on hold\" or \"2 to review\". One that asks comes first, in amber; the idle ones fold into \"+2 idle\" at the end, and with nothing going on it says \"4 projects · all idle\". A chip's tooltip also names the account, model and effort it runs on. A click on a chip opens that project in the side panel's Projects tab, beside the chat.",
   "- **What moved, by itself:** when you haven't written in the chat for 30 minutes and something moved on the boards since, a beat of the Chief's heartbeat posts \"What moved on the boards since 14:05.\", with a block per project: what runs, what waits for you, what is on hold and what finished. A row opens its card beside the chat, and Open on the board opens that project's board. It needs at least 3 cards to show, and comes again only after you wrote, or after 5 more cards changed column. Hersir writes it in code, so it spends nothing, and the Chief's session doesn't hear it.",
-  "- **The text box** is taller while it is empty, as in Claude. At its foot, inside the box, is one row: + on the left, Send on the right (Stop beside Send while the Chief answers). Under the box is one more row: the hint for @ on the left, the pills on the right.",
+  "- **The text box** is taller while it is empty, as in Claude. At its foot, inside the box, is one row: + on the left, Send on the right (Stop beside Send while the Chief answers). Under the box is one more row: the hint for @ on the left, **Chief · …** on the right.",
   "1. The card goes on hold and waits for you in the chat, and on its Run panel: each command exactly as written, with a copy button. When your shell isn't bash, zsh or sh, such as fish, each shows and copies wrapped in `bash -c '…'`, so it works when you paste it.",
 ];
 
@@ -118,7 +118,7 @@ const BOARD_LINES = [
 ];
 
 const CLI_LINES = [
-  "- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The second pill under the chat's text box, **Coordinators · …**, sets it as well ([The chat](chief.md#the-chat)).",
+  "- **Coordinators:** each project's Coordinator, which plans the project's cards and runs its board. On any account that can run the chat too. The **Coordinators** row of the panel under the chat's text box, **Chief · …**, sets it as well ([The chat](chief.md#the-chat)).",
   "For a project where nothing runs, the Projects panel beside the chat shows its own line, else the agents' default. The status bar's chips show only a project's name, time and cards: a chip's tooltip names the account, model and effort it runs on.",
   "- Agents have no folders of Hersir's own: a run gets its card's worktree, its temp folder and a Coordinator's copy of its project's code, and any other folder only from your CLI's own settings ([Folders](tools.md#folders)).",
 ];
@@ -206,9 +206,15 @@ describe("what the new lines say is what the code does (HT-33)", () => {
     expect(read("src/components/chat/JumpToLatest.tsx")).toContain('aria-label="Jump to the latest" title="Jump to the latest"');
   });
 
-  it("the Coordinators' pill reads Coordinators · and the Chief's switch is in the form's Agent section (HT-59, HT-49)", () => {
+  it("the Coordinators' row says Coordinators, under the one trigger 'Chief · …', and the Chief's switch is in the form's Agent section (HT-59, HT-123, HT-49)", () => {
+    // HT-123: the chat's pills became one trigger whose panel has the Coordinators' row; the pill stays for the board's box
     expect(read("src/components/chat/RunsOnPill.tsx")).toContain('{who && <span className="runs-on-pill-who">{who} ·</span>}');
-    expect(read("src/components/chat/ChatThread.tsx")).toContain('<RunsOnPill who="Coordinators" ');
+    const panel = read("src/components/chat/RunsOnPanel.tsx");
+    expect(panel).toContain('const CHIEF = "Chief";');
+    expect(panel).toContain('<span className="runs-on-trigger-who">{CHIEF} ·</span>');
+    expect(panel).toContain('<LineRow name="Coordinators" ');
+    expect(read("src/components/chat/ChatThread.tsx")).toContain("<RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} ");
+    expect(read("src/components/chat/ChatThread.tsx")).not.toContain('<RunsOnPill who="Coordinators" ');
     const form = read("src/components/AgentForm.tsx");
     const agent = form.slice(form.indexOf('<FormSection title="Agent"'), form.indexOf("</FormSection>", form.indexOf('<FormSection title="Agent"')));
     expect(agent).toContain("<OutsideChoice ");
