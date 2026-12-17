@@ -101,7 +101,12 @@ github() { gh "$@" </dev/null 2>"$tmp/error"; }
 why() {
   local line
   line="$(head -n 1 "$tmp/error" 2>/dev/null || true)"
-  printf '%s' "${line:-gh said nothing more}"
+  bare "${line:-gh said nothing more}"
+}
+# $1 without the spaces and full stops it ends with, as a stop's text puts its own full stop after it.
+bare() {
+  local text="$1"
+  printf '%s' "${text%"${text##*[![:space:].]}"}"
 }
 
 # The version in Cargo.toml's [workspace.package] at a commit, or nothing.
@@ -171,7 +176,7 @@ first_failure() {
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -m 1 -E '^not ok ' || true)"
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -m 1 -E '##\[error\]' | sed -E 's/.*##\[error\]//' || true)"
   [ -n "$first" ] || first="$(printf '%s\n' "$lines" | grep -v '^[[:space:]]*$' | tail -n 1 || true)"
-  printf '%s' "${first:-its log says nothing more (gh run view $1 --repo $REPO --log-failed)}" | cut -c 1-300
+  bare "$(printf '%s' "${first:-its log says nothing more (gh run view $1 --repo $REPO --log-failed)}" | cut -c 1-300)"
 }
 
 # Whether a job that didn't pass may be re-run once: GitHub cancelled it as no runner took it, or every test it failed
