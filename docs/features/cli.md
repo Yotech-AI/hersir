@@ -80,7 +80,7 @@ The Chief's chat runs on any account that can run the chat: Claude Code, Codex, 
 ## What each CLI gets
 
 - **Claude Code** gets the most: the Chief's chat, the MCP servers of your own setup, and slash commands and skills.
-- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and its sandbox blocks what it doesn't allow.
+- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and what its sandbox doesn't allow asks you in the chat.
 - **Grok Build** runs the chat, board checks and cards. It reads your Claude Code skills, rules, MCP servers and hooks by itself: in Hersir's runs they are off, unless the switch on its account in Settings → Coding CLIs loads them. Its own memory is always off there. It reads the permission rules in Claude Code's settings files in any case.
 - **Antigravity** (`agy`) runs the chat, board checks and cards. Its questions have Allow and Deny. Type `agy login` in a terminal to sign in: it keeps the login in your system's keyring, and when it can't reach one, its row in Settings → Coding CLIs says what `agy` said. Its own memory stays as your Antigravity settings have it: it has no switch for one run. Hersir never writes in `~/.gemini`.
 - **Muse Code** (`muse`) runs the chat, board checks and cards. Its questions have Allow, Always allow and Deny. It takes your Meta account, not an API key: type `muse` in a terminal and sign in with your browser (`/login` in it asks again). Until you do, its row in Settings → Coding CLIs says you aren't signed in. Its own memory stays as your Muse Code settings have it: it has no switch for one run. Hersir never writes in `~/.config/muse`. Hersir's part for it is built from Meta's docs.
