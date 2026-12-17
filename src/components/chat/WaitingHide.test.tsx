@@ -294,10 +294,10 @@ describe("Hide for later in a block's head", () => {
       expect(cls(b)).toEqual(expect.arrayContaining(["btn", "ghost", "sm"]));
       expect(b.all().some((n) => n.nodeName === "svg" && cls(n).includes("lucide-eye-off"))).toBe(true);
     }
-    // HT-82: an ask's head is its block's (ask-head)
+    // HT-82: an ask's head is its block's (ask-head); the ask is in the sheet above the text box, whose head folds it first
     const head = block("The Chief asks 2")!.all().find((n) => cls(n).includes("ask-head"))!;
     const buttons = head.childNodes.filter((n) => n.nodeName === "BUTTON").map((n) => n.getAttribute("aria-label"));
-    expect(buttons).toEqual(["Hide for later", "Dismiss The Chief asks 2"]);
+    expect(buttons).toEqual(["Fold the question", "Hide for later", "Dismiss The Chief asks 2"]);
     // a card's block has no ×
     expect(block("BILL-1 is on hold")!.all().some((n) => n.getAttribute("aria-label")?.startsWith("Dismiss"))).toBe(false);
   });

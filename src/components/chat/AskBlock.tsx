@@ -16,8 +16,11 @@
 // - Once it no longer waits it folds to one line ("You answered: …", "You dismissed it", "Closed by HT Coordinator: …"); a
 //   click on the line opens it again, to read. It reads its state again when the chat changes (chatItem), so an ask
 //   answered elsewhere, or closed by its asker, folds by itself.
-import { createContext, memo, useContext, useState, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
+// - The sheet (`sheet`, Claude's): the main chat's waiting ask, above the text box. "Type your own answer" is a text field in
+//   it (Enter sends it as the answer), 1 to 9 send an answer while you aren't typing, and a chevron folds it to its head.
+//   In the chat, that ask is one line instead (AskContext's `docked`), so it shows once.
+import { createContext, memo, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
 import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
 import { go } from "../../router";
 import { askLabel } from "../../lib/chatLabels";
@@ -35,6 +38,14 @@ import { AskLinks, WaitingLinks } from "./WaitingLinks";
 export type AskPlaces = {
   onAnswer?: (itemId: string, text: string) => Promise<void>;
   place?: (itemId: string) => { at: number; current: boolean } | undefined;
+  /** The ask the sheet above the text box holds: in the chat it is one line. */
+  docked?: (itemId: string) => boolean;
+};
+
+/** Whether a key went to something you type in (the sheet's own answer, the text box), where a number is only typed. */
+const typing = (t: EventTarget | null): boolean => {
+  const el = t as Element | null;
+  return !!el && (el.nodeName === "INPUT" || el.nodeName === "TEXTAREA" || !!el.closest?.('[contenteditable="true"]'));
 };
 export const AskContext = createContext<AskPlaces>({});
 
@@ -47,7 +58,7 @@ export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "ans
 
 type Read = Partial<ChatItem>;
 
-export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at, current, onHide }: {
+export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at, current, onHide, sheet = false, more = 0 }: {
   /** The ask's id (its message's). */
   id: string;
   /** "The Chief asks", "HT Coordinator asks". */
@@ -61,6 +72,9 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   at?: number;
   current?: boolean;
   onHide?: () => void;
+  /** The sheet above the text box (Claude's), and how many other asks wait after it. */
+  sheet?: boolean;
+  more?: number;
 }) {
   const ctx = useContext(AskContext);
   const placed = at === undefined ? ctx.place?.(id) : { at, current: !!current };
@@ -71,6 +85,8 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
     : { waiting: seed.waiting !== false, answeredAt: seed.answeredAt, dismissedAt: seed.dismissedAt, closed: seed.closed };
   const waits = askState(state) === "waits";
   const [open, setOpen] = useState(false);
+  // the sheet folded to its head
+  const [shut, setShut] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // a row spins from its click until the ask no longer waits (or the send failed, or 30 s after it returned)
   const pending = usePending<string>((_, v) => v !== undefined && !waits, id);
@@ -89,21 +105,48 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
     go({ page: "chat", item: id });
     window.dispatchEvent(new CustomEvent(FOCUS_BOX_EVENT, { detail: id }));
   };
+  const answerWith = (typed: string) => {
+    if (!typed || !waits || pending.busy) return;
+    setErr(null);
+    pending.act("own", () => (ctx.onAnswer ?? sendAnswer)(id, typed).then(() => true), fail);
+  };
   const dismiss = () => { setErr(null); pending.act("dismiss", () => dismissItem(id).then(() => true), fail); };
   // with the focus on a row, 1 to 3 send the answer with that number
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key) || typing(e.target)) return;
     const n = Number(e.key) - 1;
     if (n >= answers.length) return;
     e.preventDefault();
     send(n);
   };
+  // the sheet: 1 to 9 anywhere but where you type (a row's own key handler has already taken one pressed on it)
+  const sendNow = useRef(send);
+  sendNow.current = send;
+  const keysOn = sheet && waits && !shut;
+  useEffect(() => {
+    if (!keysOn) return;
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key) || typing(e.target)) return;
+      e.preventDefault();
+      sendNow.current(Number(e.key) - 1);
+    };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, [keysOn]);
 
   const Icon = a.kind === "approval" ? ShieldCheck : CircleHelp;
   const label = askLabel(a);
   const attr = placed ? { [blockAttr]: placed.at } : {};
   const title = a.title?.trim();
   const cards = links ? <WaitingLinks links={links} /> : <AskLinks ask={{ taskIds: a.taskIds ?? [], tasks: a.tasks ?? [] }} />;
+
+  if (!sheet && waits && ctx.docked?.(id)) {
+    return (
+      <section className="ask-block docked" aria-label={title || label} {...attr}>
+        <Icon className="icon sm" aria-hidden /><span className="ask-fold-line">{`${title || who} · Waiting for your answer below`}</span>
+      </section>
+    );
+  }
 
   if (!waits && !open) {
     return (
@@ -116,7 +159,7 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   }
 
   return (
-    <section className={`ask-block${placed?.current ? " current" : ""}${waits ? "" : " read"}`} aria-label={title || label} aria-current={placed?.current || undefined} {...attr}>
+    <section className={`ask-block${sheet ? " ask-sheet" : ""}${placed?.current ? " current" : ""}${waits ? "" : " read"}`} aria-label={title || label} aria-current={placed?.current || undefined} {...attr}>
       {!waits && (
         <button type="button" className="ask-fold" aria-expanded title="Fold it again" onClick={() => setOpen(false)}>
           <Icon className="icon sm" aria-hidden /><span className="ask-fold-line">{foldLine(state)}</span><ChevronDown className="icon sm" aria-hidden />
@@ -129,6 +172,12 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
           <span className="ask-who">{title ? `${label} · ${who}` : label}</span>
           {cards}
         </div>
+        {sheet && waits && more > 0 && <span className="ask-more">{`${more} more waiting`}</span>}
+        {sheet && waits && (
+          <button type="button" className="btn ghost sm icon-only ask-sheet-fold" aria-expanded={!shut} aria-label={shut ? "Show the question" : "Fold the question"}
+            title={shut ? "Show the question" : "Fold the question"} onClick={() => setShut((x) => !x)}>
+            {shut ? <ChevronUp className="icon sm" /> : <ChevronDown className="icon sm" />}</button>
+        )}
         {waits && onHide && (
           <button type="button" className="btn ghost sm" title="Hide for later" aria-label="Hide for later" onClick={onHide}>
             <EyeOff className="icon sm" />Hide for later</button>
@@ -139,8 +188,8 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
             {pending.busy === "dismiss" ? <LoaderCircle className="icon sm spin" /> : <X className="icon sm" />}</button>
         )}
       </div>
-      {body.trim() && <div className="ask-text"><MarkdownView md={body} /></div>}
-      {(answers.length > 0 || waits) && (
+      {!shut && body.trim() && <div className="ask-text"><MarkdownView md={body} /></div>}
+      {!shut && (answers.length > 0 || waits) && (
         <div className="ask-rows" role="group" aria-label="Answers" onKeyDown={keys}>
           {answers.map((ans, n) => {
             const busy = pending.busy === `row:${n}`;
@@ -156,7 +205,14 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
               </button>
             );
           })}
-          {waits && (
+          {waits && sheet && (
+            <label className="ask-row ask-own">
+              <span className="ask-n" aria-hidden><PenLine className="icon sm" /></span>
+              <input className="ask-own-field" placeholder={TYPE_OWN} aria-label={TYPE_OWN} disabled={pending.busy !== null}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); answerWith(e.currentTarget.value.trim()); } }} />
+            </label>
+          )}
+          {waits && !sheet && (
             <button type="button" className="ask-row ask-own" disabled={pending.busy !== null} title="Your next message answers this" onClick={own}>
               <span className="ask-n" aria-hidden><PenLine className="icon sm" /></span>
               <span className="ask-words">{TYPE_OWN}</span>

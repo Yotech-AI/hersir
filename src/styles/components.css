@@ -656,6 +656,18 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ask-fold-line { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ask-block.folded { padding: 2px 0; border: 0; background: none; }
 .ask-block .wf-error { margin: 0; }
+/* The ask the sheet holds is one quiet line in the chat. */
+.ask-block.docked { flex-direction: row; align-items: center; gap: 8px; min-height: 32px; padding: 2px 0; border: 0; background: none; color: var(--text-2); }
+/* The sheet above the text box (Claude's): the main chat's waiting ask slides up over the chat's foot, at most half the
+   window high (then it scrolls); a chevron folds it to its head. Its own answer is a text field in the last row. */
+.chat-composer .ask-sheet { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; box-shadow: 0 -12px 32px -16px rgb(0 0 0 / 60%); animation: ask-sheet-up .2s ease-out; }
+[data-theme="light"] .chat-composer .ask-sheet { box-shadow: 0 -4px 16px -8px rgb(0 0 0 / 12%); }
+@keyframes ask-sheet-up { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .chat-composer .ask-sheet { animation: none; } }
+.ask-more { flex: none; align-self: center; color: var(--text-3); font-size: 12px; white-space: nowrap; }
+label.ask-row.ask-own { cursor: text; }
+.ask-own-field { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; }
+.ask-own-field::placeholder { color: var(--text-2); }
 /* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
    default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
 .chat-body { display: flex; flex-direction: column; gap: 8px; }

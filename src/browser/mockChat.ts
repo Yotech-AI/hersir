@@ -2,7 +2,7 @@
 // (your messages, the Chief's text and tool calls, a question answered and one waiting, a call waiting for your OK) show
 // without a backend. A ready answer sent for a question folds it and shows as your message, until the page is reloaded.
 import { emit } from "@tauri-apps/api/event";
-import type { ChatAsk, ChatMessage, ChatThread, PendingAction } from "../types";
+import type { ChatAsk, ChatMessage, ChatThread, PendingAction, Waiting } from "../types";
 
 type Row = Record<string, unknown>;
 
@@ -53,7 +53,11 @@ function demo() {
     outsideTool: "WebFetch", status: "pending", createdAt: t0 + 7 * MIN,
     preview: { line: "Adds a line to the doc Demo checklist", fields: [{ label: "Doc", value: "Demo checklist" }], text: "- [ ] Export invoices as CSV (KADE-1)" },
   }];
-  return { messages, pending };
+  // a question the Kade Coordinator asked in its own thread, after the Chief's: Waiting for you lists it with the Chief's
+  const elsewhere: ChatMessage[] = [{ id: "demo-coord-ask", threadId: "demo-coord", role: "agent", authorId: "demo-coord", authorName: "KADE Coordinator",
+    createdAt: t0 + 9 * MIN, bodyMd: "KADE-2's rate limit is 60 a minute per IP. The tracking page polls every 5 s, so one open page uses 12. Keep 60?",
+    item: ask({ kind: "question", title: "Rate limit for the tracking endpoint?", tasks: ["KADE-2"], answers: ["Keep 60 a minute", "Raise it to 120"], recommended: 1 }) }];
+  return { messages, pending, elsewhere };
 }
 
 const state = demo();
@@ -69,37 +73,51 @@ function page(args: Row) {
   return structuredClone({ messages, hasEarlier: false, hasLater: false, linkedCards: args.before ? [] : ["KADE-3", "KADE-4"], held: [] });
 }
 
+/** Every message that asks something, in this chat or a Coordinator's. */
+const asks = () => [...state.messages, ...state.elsewhere].filter((m) => m.item);
+
 function item(id: unknown) {
-  const m = state.messages.find((x) => x.id === id && x.item);
+  const m = asks().find((x) => x.id === id);
   if (!m) throw new Error("No such question");
   const answer = state.messages.find((x) => x.role === "user" && (x.meta as Row | null | undefined)?.answers === id)?.bodyMd ?? null;
-  return structuredClone({ ...m.item!, id: m.id, threadId: THREAD, bodyMd: m.bodyMd ?? "", createdAt: m.createdAt, answer,
+  return structuredClone({ ...m.item!, id: m.id, threadId: m.threadId, bodyMd: m.bodyMd ?? "", createdAt: m.createdAt, answer,
     closed: m.item!.closed ?? null, recommended: m.item!.recommended ?? null });
 }
 
+/** waiting: the asks that wait, the oldest first, as Waiting for you lists them. */
+function waiting(): Waiting[] {
+  return asks().filter((m) => m.item!.waiting).sort((a, b) => a.createdAt - b.createdAt).map((m) => ({
+    id: m.id, kind: m.item!.kind, title: m.threadId === THREAD ? "The Chief asks" : "KADE's Coordinator asks", text: m.bodyMd ?? "",
+    answers: m.item!.answers, recommended: m.item!.recommended ?? null, since: m.createdAt, links: [],
+  }));
+}
+
+/** A write the screens read again: the chat's messages (an ask answered or dismissed) or the calls waiting for your OK. */
+const changed = (table: string) => { void emit("rows-changed", { table }); void emit("chat-changed", {}); };
+
 /** send_chat: your message, which answers a question when it names one (`answersItem`). */
 function send({ text, answersItem }: Row): string {
-  const asked = state.messages.find((m) => m.id === answersItem && m.item);
+  const asked = asks().find((m) => m.id === answersItem);
   if (asked) Object.assign(asked.item!, { waiting: false, answeredAt: Date.now() });
   const m: ChatMessage = { id: `demo-you-${Date.now()}`, threadId: THREAD, role: "user", bodyMd: String(text ?? ""), createdAt: Date.now(),
     ...(asked ? { meta: { answers: asked.id } } : {}) };
   state.messages.push(m);
   void emit("chat-events", { threadId: THREAD, events: [{ kind: "message", threadId: THREAD, message: m }] });
-  void emit("chat-changed", {});
+  changed("chat_messages");
   return m.id;
 }
 
 function dismiss({ id }: Row) {
-  const m = state.messages.find((x) => x.id === id && x.item);
+  const m = asks().find((x) => x.id === id);
   if (m) Object.assign(m.item!, { waiting: false, dismissedAt: Date.now() });
-  void emit("chat-changed", {});
+  changed("chat_messages");
   return null;
 }
 
 /** A pending call approved or discarded: it leaves the list. */
 function decide({ id }: Row) {
   state.pending = state.pending.filter((p) => p.id !== id);
-  void emit("chat-changed", {});
+  changed("pending_actions");
   return null;
 }
 
@@ -109,7 +127,8 @@ const ANSWERS: Record<string, (args: Row) => unknown> = {
   chat_messages: () => structuredClone(state.messages),
   chat_messages_page: page,
   chat_item: ({ id }) => item(id),
-  waiting_items: () => state.messages.filter((m) => m.item?.waiting).map((m) => item(m.id)),
+  waiting_items: () => asks().filter((m) => m.item!.waiting).map((m) => item(m.id)),
+  waiting,
   pending_actions: () => structuredClone(state.pending),
   send_chat: send,
   dismiss_item: dismiss,

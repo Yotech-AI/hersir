@@ -433,6 +433,61 @@ describe("Dismiss and Type your own answer", () => {
   });
 });
 
+describe("the sheet above the text box (Claude's): the waiting ask of the main chat", () => {
+  const sheet = (onAnswer = (id: string, text: string) => { h.answered.push([id, text]); return Promise.resolve(); }) =>
+    mount(<AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={2} /></AskContext.Provider>);
+  const field = () => one("ask-own-field");
+
+  it("is the block with the sheet's class, says how many more wait, and has its rows", async () => {
+    await sheet();
+    expect(cls(block()!)).toContain("ask-sheet");
+    expect(one("ask-more")?.textContent).toBe("2 more waiting");
+    expect(answerRows().map((r) => one("ask-words", r)?.textContent)).toEqual(ANSWERS);
+  });
+
+  it("Type your own answer is a text field in it: Enter sends what you typed as the answer; empty, Enter sends nothing", async () => {
+    await sheet();
+    expect(field()?.nodeName).toBe("INPUT");
+    expect(field()?.getAttribute("placeholder")).toBe("Type your own answer");
+    field()!.value = "   ";
+    await key(field(), "Enter");
+    expect(h.answered).toEqual([]);
+    field()!.value = "MySQL, we already run it";
+    await key(field(), "Enter");
+    expect(h.answered).toEqual([[ID, "MySQL, we already run it"]]);
+  });
+
+  it("a number key outside a text field sends that answer; in the text field it only types", async () => {
+    await sheet();
+    await key(field(), "1");
+    expect(h.answered).toEqual([]);
+    await key(body, "2");
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  it("the chevron folds it to its head, so the chat shows above it, and opens it again", async () => {
+    await sheet();
+    const toggle = one("ask-sheet-fold")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await click(toggle);
+    expect(one("ask-text")).toBeUndefined();
+    expect(rows()).toHaveLength(0);
+    expect(one("ask-sheet-fold")!.getAttribute("aria-expanded")).toBe("false");
+    // folded, the number keys send nothing
+    await key(body, "1");
+    expect(h.answered).toEqual([]);
+    await click(one("ask-sheet-fold"));
+    expect(answerRows()).toHaveLength(3);
+  });
+
+  it("in the chat, the ask the sheet holds is one line there that says so, with no rows", async () => {
+    await mount(<AskContext.Provider value={{ docked: (id) => id === ID }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} /></AskContext.Provider>);
+    expect(cls(block()!)).toContain("docked");
+    expect(block()!.textContent).toBe("Which database? · Waiting for your answer below");
+    expect(rows()).toHaveLength(0);
+  });
+});
+
 describe("once it no longer waits, one line that opens it again", () => {
   it("answered: You answered: Postgres, with no rows, no text and no Dismiss", async () => {
     h.items[ID] = itemOf(ID, { waiting: false, answer: "Postgres", answeredAt: 5 });

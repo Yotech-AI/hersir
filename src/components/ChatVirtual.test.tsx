@@ -1728,15 +1728,17 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m4", "Which format?", 1), hold(2), asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
-    // the older ask stays under Waiting for you, as now; the last answer's is only in the chat
-    expect(labels(askBlocks(section()!))).toEqual(["Which format?"]);
+    // the older ask is in the sheet above the text box (Claude's), and one line in the chat; the last answer's is only in the chat
+    expect(labels(askBlocks(section()!))).toEqual([]);
+    expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which format?"]);
+    expect(cls(askBlocks(rowOf("Which format?")!)[0]!)).toContain("docked");
     expect(section()!.all().some((n) => n.getAttribute("aria-label") === "BILL-1 is on hold")).toBe(true);
     expect(labels(askBlocks(rowOf("Which database?")!))).toEqual(["Which database?"]);
     expect(byClass(container, "wf-count")[0]!.textContent).toBe("3 waiting for you");
     // its block in the chat has its place among what waits: the third
     const inChat = askBlocks(rowOf("Which database?")!)[0]!;
     expect(inChat.getAttribute("data-waiting")).toBe("2");
-    // the block of the older ask in the chat has none: its place is its block under Waiting for you
+    // the line of the older ask in the chat has none
     expect(askBlocks(rowOf("Which format?")!)[0]!.getAttribute("data-waiting")).toBeNull();
     await click(pillButton("Next"));
     await click(pillButton("Next"));

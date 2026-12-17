@@ -108,15 +108,17 @@ function OpenTerminal({ cardId, you, onError }: { cardId: string; you?: string; 
 }
 
 /** HT-82: a question or an approval of the Chief's or a Coordinator's under Waiting for you, as its block (AskBlock): the same
- *  look and the same rows as in the chat. A ready answer goes as the answer to it (`onAnswer`). */
-function WaitingAsk({ w, at, current, onAnswer, onHide }: {
-  w: Waiting; at: number; current: boolean; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+ *  look and the same rows as in the chat. A ready answer goes as the answer to it (`onAnswer`). With `more` it is the sheet
+ *  above the text box instead (Claude's), saying how many other asks wait after it; it has no place among the blocks. */
+export function WaitingAsk({ w, at, current = false, onAnswer, onHide, more }: {
+  w: Waiting; at?: number; current?: boolean; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void; more?: number;
 }) {
   const places = useMemo(() => ({ onAnswer }), [onAnswer]);
   return (
     <AskContext.Provider value={places}>
       <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null,
-        tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))} />
+        tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))}
+        sheet={more !== undefined} more={more} />
     </AskContext.Provider>
   );
 }

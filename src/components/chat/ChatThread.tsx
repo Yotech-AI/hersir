@@ -40,7 +40,7 @@ import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
-import { WaitingForYou, WaitingPill } from "./WaitingForYou";
+import { WaitingAsk, WaitingForYou, WaitingPill } from "./WaitingForYou";
 import { AskContext, type AskPlaces } from "./AskBlock";
 import { FOCUS_BOX_EVENT, lastAnswerAsks } from "../../lib/asks";
 import { Avatar } from "../Avatar";
@@ -116,12 +116,17 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once
   const shownWaits = useMemo(() => shownOf(waits, hiding.hidden), [waits, hiding.hidden]);
   const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
+  // The sheet above the text box (Claude's) holds the oldest ask of the Chief's or a Coordinator's that waits; in the chat
+  // and under Waiting for you it is one line, or nothing. Not while the bar above the text box says what the next message
+  // answers (`answering`, HT-7): that ask is answered there.
+  const sheetAsks = useMemo(() => shownWaits.filter(isChiefItem), [shownWaits]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
   // taken for this chat's answer starting.
   const asked = useWaitingItems(!!item || (!readOnly && !!threadId));
   const answering = answeringItem(item, threadId, asked, readOnly ? null : waitingList);
+  const sheetAsk = answering ? undefined : sheetAsks[0];
   // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
   // asked in its own thread, so the chat opens at its end, where Waiting for you is
   const target = shownAt ?? (answering && !answering.coordinator ? answering.id : null);
@@ -340,6 +345,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // pill still counts them, and its up and down go to their blocks there (AskContext's `place`)
   const lastAsks = useMemo(() => (readOnly ? [] : lastAnswerAsks(groups)), [groups, readOnly]);
   const skipAsks = useMemo(() => new Set(lastAsks.filter((id) => waitBlockList.some((b) => b.id === id))), [lastAsks, waitBlockList]);
+  const notListed = useMemo(() => (sheetAsk ? new Set([...skipAsks, sheetAsk.id]) : skipAsks), [skipAsks, sheetAsk]);
   const answerNow = useRef(answerItem);
   answerNow.current = answerItem;
   // a ready answer on a block in this chat goes as answerItem sends it; in an earlier chat the block sends it in the chat
@@ -351,7 +357,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       const at = blockOf(waitBlockList, id);
       return at < 0 ? undefined : { at, current: at === waitAt };
     },
-  }), [readOnly, skipAsks, waitBlockList, waitAt]);
+    docked: (id: string) => id === sheetAsk?.id,
+  }), [readOnly, skipAsks, waitBlockList, waitAt, sheetAsk?.id]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
   // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
   // `linkedCards`), and those linked since.
@@ -650,7 +657,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           </AskContext.Provider>
           {callsUnder("")}
           {queueBits}
-          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
+          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={notListed} />
         </div>
       </div>
       {readOnly && sendError && (
@@ -672,6 +679,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             {follow.away && <JumpToLatest onJump={follow.jump} />}
             <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
               onShowHidden={showHidden} />
+            {sheetAsk && <WaitingAsk key={sheetAsk.id} w={sheetAsk} onAnswer={answerItem} onHide={hiding.hide} more={sheetAsks.length - 1} />}
             <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
