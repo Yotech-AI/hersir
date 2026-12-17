@@ -33,12 +33,17 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const workflow = read(WORKFLOW);
+// HT-124: the builds themselves (the jobs build, web and sums, and their steps) are in builds.yml, which Release builds
+// and Install both call. A step or job is looked for in release-builds.yml first, then in builds.yml.
+const BUILDS = ".github/workflows/builds.yml";
+const builds = read(BUILDS);
+const holding = (find) => (find(workflow.split("\n")) >= 0 ? workflow : builds);
 
 // The script of a workflow's step, by its name: the block under its "run: |", without its indent.
 function stepRun(name) {
-  const lines = workflow.split("\n");
+  const lines = holding((ls) => ls.findIndex((l) => l.trim() === `- name: ${name}`)).split("\n");
   const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
-  if (at < 0) throw new Error(`${WORKFLOW} has no step named ${name}`);
+  if (at < 0) throw new Error(`${WORKFLOW} and ${BUILDS} have no step named ${name}`);
   const keys = " ".repeat(lines[at].indexOf("-") + 2);
   let i = at + 1;
   while (i < lines.length && lines[i] !== `${keys}run: |`) {
@@ -53,13 +58,14 @@ function stepRun(name) {
 
 // A job's lines, from its "  <id>:" to the next job.
 function job(id) {
-  const lines = workflow.split("\n");
+  const lines = holding((ls) => ls.indexOf(`  ${id}:`)).split("\n");
   const start = lines.indexOf(`  ${id}:`);
-  if (start < 0) throw new Error(`${WORKFLOW} has no job ${id}`);
+  if (start < 0) throw new Error(`${WORKFLOW} and ${BUILDS} have no job ${id}`);
   const end = lines.findIndex((l, i) => i > start && /^ {2}\S/.test(l));
   return lines.slice(start, end < 0 ? lines.length : end).join("\n");
 }
 const JOBS = [...workflow.split("\njobs:\n")[1].matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
+const BUILD_JOBS = [...builds.split("\njobs:\n")[1].matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
 const jobName = (id) => job(id).match(/^ {4}name: (.*)$/m)[1];
 
 // Writes an executable stand-in.
@@ -106,35 +112,49 @@ const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest(
 describe("Release builds: when it runs, and who may write to a release", () => {
   const on = workflow.split("\njobs:")[0];
 
-  it("runs on a published release, by hand with a release's tag, and on a pull request that changes it or an installer", () => {
+  // HT-124: Install builds a pull request that changes an installer or builds.yml (the release's among them) with
+  // builds.yml, once; Release builds runs on a pull request into main only for this workflow and the PWA's packing.
+  it("runs on a published release, by hand with a release's tag, and on a pull request into main that changes it or the PWA's packing", () => {
     expect(on).toContain("  release:\n    types: [published]\n");
     expect(on).toContain("  workflow_dispatch:\n    inputs:\n      tag:\n");
     expect(on).toMatch(/ {6}tag:\n(?: {8}.*\n)*? {8}required: true\n/);
     expect(on).toContain(
-      "  pull_request:\n    paths:\n      - .github/workflows/release-builds.yml\n      - install.sh\n      - install.ps1\n",
+      "  pull_request:\n    branches: [main]\n    paths:\n      - .github/workflows/release-builds.yml\n      - scripts/web-release.mjs\n\n",
     );
+    expect(read(".github/workflows/install.yml").split("\njobs:")[0]).toMatch(/ {6}- install\.sh\n {6}- install\.ps1\n[\s\S]* {6}- \.github\/workflows\/builds\.yml\n/);
     expect(on).not.toMatch(/^ {2}(push|schedule|pull_request_target|workflow_run):/m);
   });
 
   it("reads with its token everywhere, and only 'upload to the release' may write, never on a pull request", () => {
     expect(on).toContain("\npermissions:\n  contents: read\n");
-    expect(JOBS).toEqual(["what", "build", "web", "sums", "upload"]);
+    expect(JOBS).toEqual(["what", "builds", "upload"]);
+    expect(BUILD_JOBS).toEqual(["build", "web", "sums"]);
     expect(workflow.split("contents: write")).toHaveLength(2);
-    for (const id of JOBS.filter((j) => j !== "upload")) expect(job(id), id).not.toContain("permissions:");
+    expect(builds).not.toContain("contents: write");
+    // HT-124: What to build reads the pull request and its Install run's artifacts, and builds.yml downloads them
+    expect(job("what")).toContain("    permissions:\n      contents: read\n      actions: read\n      pull-requests: read\n");
+    expect(job("builds")).toContain("    permissions:\n      contents: read\n      actions: read\n");
+    expect(builds).toContain("\npermissions:\n  contents: read\n  actions: read\n");
+    for (const id of BUILD_JOBS) expect(job(id), id).not.toContain("permissions:");
     const upload = job("upload");
     expect(upload).toContain("    if: github.event_name != 'pull_request'\n");
     expect(upload).toContain("    permissions:\n      contents: write\n");
-    expect(upload).toContain("    needs: [what, sums]\n");
+    expect(upload).toContain("    needs: [what, builds]\n");
   });
 
   it("uploads to a release only in that job, with the workflow's own token and no other secret", () => {
     expect(workflow.split("gh release upload").length - 1).toBe(2);
     expect(job("upload").split("gh release upload").length - 1).toBe(2);
-    expect(workflow).not.toMatch(/secrets\./);
-    const tokens = [...workflow.matchAll(/^\s*(GH_TOKEN|GITHUB_TOKEN|token):\s*(.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
-    expect(tokens).toEqual(["GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ github.token }}"]);
-    // the build's checkout keeps no token for the build's own scripts
+    expect(builds).not.toContain("gh release upload");
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/secrets\./);
+    const tokens = (t) => [...t.matchAll(/^\s*(GH_TOKEN|GITHUB_TOKEN|token):\s*(.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
+    // What to build's two steps (HT-124: the second finds the pull request's builds), the upload, and in builds.yml the
+    // download of those builds
+    expect(tokens(workflow)).toEqual(Array(3).fill("GH_TOKEN: ${{ github.token }}"));
+    expect(tokens(builds)).toEqual(["GH_TOKEN: ${{ github.token }}"]);
+    // the builds' checkouts keep no token for the build's own scripts
     expect(job("build")).toContain("          persist-credentials: false\n");
+    expect(job("web")).toContain("          persist-credentials: false\n");
   });
 
   it("takes the pull request's last commit, the published release's tag and the typed tag from the event", () => {
@@ -159,15 +179,17 @@ describe("Release builds: when it runs, and who may write to a release", () => {
 
   it("uploads nothing when a build fails: SHA256SUMS waits for all three builds and the PWA's (GA-401), and the upload for SHA256SUMS", () => {
     expect(job("build")).toContain("      fail-fast: false\n");
-    expect(job("web")).toContain("    needs: what\n");
-    expect(job("sums")).toContain("    needs: [what, build, web]\n");
-    expect(job("upload")).toContain("    needs: [what, sums]\n");
+    expect(job("web")).not.toContain("needs:");
+    expect(job("sums")).toContain("    needs: [build, web]\n");
+    expect(job("builds")).toContain("    needs: what\n");
+    expect(job("upload")).toContain("    needs: [what, builds]\n");
     // nothing runs a job after a failure anyway
-    expect(workflow).not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|continue-on-error/);
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|continue-on-error/);
   });
 
   it("names its checks as RELEASING.md does: What to build, build <system>, build web, SHA256SUMS and upload to the release", () => {
-    expect(JOBS.map(jobName)).toEqual(["What to build", "build ${{ matrix.system }}", "build web", "SHA256SUMS", "upload to the release"]);
+    expect(JOBS.map(jobName)).toEqual(["What to build", "builds", "upload to the release"]);
+    expect(BUILD_JOBS.map(jobName)).toEqual(["build ${{ matrix.system }}", "build web", "SHA256SUMS"]);
     const releasing = read("docs/RELEASING.md");
     for (const check of [
       "What to build",
@@ -181,6 +203,10 @@ describe("Release builds: when it runs, and who may write to a release", () => {
       expect(releasing).toContain(`\`${check}\``);
     }
     expect(releasing).toContain("`upload to the release`, which a pull request skips: `COMPLETED SKIPPED`");
+    // HT-124: GitHub names a called workflow's checks under the calling job: builds / build linux-x86_64, and in Install
+    // ready-made / build linux-x86_64
+    expect(releasing).toContain("from `builds.yml`, under `builds /`, `build linux-x86_64`");
+    expect(releasing).toContain("`ready-made / build linux-x86_64`");
   });
 });
 
@@ -204,17 +230,21 @@ describe("Release builds: the three systems and their archives (the contract)", 
         "            ext: zip",
       ].join("\n"),
     );
-    expect(build).toContain("    runs-on: ${{ matrix.runner }}\n");
-    expect(workflow).not.toContain("macos-latest");
-    expect(workflow).not.toContain("ubuntu-latest");
+    // HT-124: a job that builds nothing (a version bump) or takes another run's archive runs on a light Linux runner
+    expect(build).toContain("    runs-on: ${{ (inputs.skip || inputs.reuse != '') && 'ubuntu-24.04' || matrix.runner }}\n");
+    for (const t of [workflow, builds]) {
+      expect(t).not.toContain("macos-latest");
+      expect(t).not.toContain("ubuntu-latest");
+    }
   });
 
   it("checks out what 'What to build' chose, and builds it with that commit's own installer, as people do", () => {
-    expect(build).toContain("          ref: ${{ needs.what.outputs.ref }}\n");
+    expect(job("builds")).toContain("      ref: ${{ needs.what.outputs.ref }}\n");
+    expect(build).toContain("          ref: ${{ inputs.ref }}\n");
     expect(build).toContain("        run: /bin/bash ./install.sh --build-only\n");
     expect(build).toContain("        shell: powershell\n        run: |\n          powershell -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1 -BuildOnly\n");
     // no caches: each build starts clean
-    expect(workflow).not.toMatch(/actions\/cache|Swatinem\/rust-cache|cache: /);
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/actions\/cache|Swatinem\/rust-cache|cache: /);
   });
 
   it("packs exactly the files --skip-build installs, at the paths the build leaves them", () => {
@@ -227,11 +257,11 @@ describe("Release builds: the three systems and their archives (the contract)", 
   });
 
   it("neither builds, packs nor checks hersir-tui, the terminal app of 0.23.0 and 0.24.0 (HT-1)", () => {
-    expect(workflow).not.toMatch(/hersir-tui|terminal app/i);
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/hersir-tui|terminal app/i);
   });
 
   it("signs nothing: no codesign, signtool or certificate in the workflow", () => {
-    expect(workflow).not.toMatch(/codesign|signtool|notarytool|certificate|APPLE_|\.p12/i);
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/codesign|signtool|notarytool|certificate|APPLE_|\.p12/i);
   });
 
   it("packs the macOS build with macOS's own tar, without extended attributes or the ._ files that would carry them", () => {
@@ -255,7 +285,7 @@ describe("Release builds: the three systems and their archives (the contract)", 
     );
     // the check unpacks into a fresh checkout of the same commit, without the build's target or node_modules
     expect(build).toContain(
-      '      - name: A fresh checkout of the same commit\n        shell: bash\n        run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD\n',
+      "      - name: A fresh checkout of the same commit\n        if: steps.mode.outputs.mode == 'build'\n        shell: bash\n        run: git worktree add --detach \"$RUNNER_TEMP/fresh\" HEAD\n",
     );
   });
 
@@ -270,8 +300,9 @@ describe("Release builds: the three systems and their archives (the contract)", 
   });
 
   it("keeps each archive as an artifact named like the file, replaced when the run runs again", () => {
-    const upload = (name) => workflow.match(new RegExp(`- uses: actions/upload-artifact@v4\\n {8}with:\\n {10}name: ${name}\\n(?: {10}.*\\n)*`))?.[0];
-    expect(upload("\\$\\{\\{ steps\\.version\\.outputs\\.archive \\}\\}")).toContain("overwrite: true");
+    const upload = (name) => builds.match(new RegExp(`- uses: actions/upload-artifact@v4\\n(?: {8}if: .*\\n)? {8}with:\\n {10}name: ${name}\\n(?: {10}.*\\n)*`))?.[0];
+    // HT-124: a built archive, or one taken from the run that built the same tree, by the same name
+    expect(upload("\\$\\{\\{ steps\\.version\\.outputs\\.archive \\|\\| steps\\.reused\\.outputs\\.archive \\}\\}")).toContain("overwrite: true");
     expect(upload("SHA256SUMS")).toContain("overwrite: true");
   });
 });
@@ -659,5 +690,175 @@ describe("Release builds: the docs", () => {
     }
     expect(platforms).not.toContain("no binaries in releases");
     expect(platforms).not.toContain("Releases stay as they are: no binaries attached.");
+  });
+});
+
+// ---- HT-124: a published release takes its pull request's builds when the tree is the same ----
+
+// A stand-in gh for both steps: gh api repos/<repo>/<path> [--jq <expr>] answers from $GH_DIR/<path, with / ? & = as _>.json
+// through jq, as gh's own --jq; gh run download <id> --repo <repo> --name <name> --dir <dir> copies
+// $GH_DIR/runs/<id>/<name>. Anything else, or a file that isn't there, is GitHub's 404. Each call goes to $RAN.
+const GH_API = `#!/bin/sh
+{ printf 'gh'; for a in "$@"; do printf ' [%s]' "$a"; done; echo; } >> "$RAN"
+case "$1 $2" in
+  "run download")
+    name="" dir="" prev=""
+    for a in "$@"; do case "$prev" in --name) name="$a" ;; --dir) dir="$a" ;; esac; prev="$a"; done
+    [ -f "$GH_DIR/runs/$3/$name" ] || { echo "no artifact matches any of the names or patterns provided" >&2; exit 1; }
+    cp "$GH_DIR/runs/$3/$name" "$dir/$name" ;;
+  api\\ repos/*)
+    key="$(printf '%s' "\${2#repos/$GITHUB_REPOSITORY/}" | tr '/?&=' '____')"
+    [ -f "$GH_DIR/$key.json" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+    if [ "$3" = --jq ]; then jq -r "$4" "$GH_DIR/$key.json"; else cat "$GH_DIR/$key.json"; fi ;;
+  *) echo "HTTP 404: Not Found" >&2; exit 1 ;;
+esac
+`;
+const key = (path) => path.replace(/[/?&=]/g, "_");
+
+describe.runIf(unix)("Release builds: a published release takes the archives its pull request's Install run built of the same tree (HT-124)", () => {
+  const script = stepRun("The pull request's builds of the same tree");
+  const TAG = "v9.9.9";
+  const MERGE = "a".repeat(40);
+  const HEAD = "b".repeat(40);
+  const ARCHIVES = ["hersir-9.9.9-linux-x86_64.tar.gz", "hersir-9.9.9-macos-arm64.tar.gz", "hersir-9.9.9-windows-x86_64.zip"];
+  const PULLS = key("pulls?state=closed&base=production&sort=updated&direction=desc&per_page=30");
+  const INSTALL_RUNS = key(`actions/workflows/install.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=20`);
+
+  // GitHub as it is after the release's pull request #516 merged with a merge commit of the same tree, and its Install
+  // run 900 passed with the three archives, the PWA's zip and SHA256SUMS. `o` replaces an answer (null: none).
+  function decide(o = {}) {
+    const dir = folder("reuse");
+    tool(join(dir, "bin"), "gh", GH_API);
+    const answers = {
+      [key(`commits/${TAG}`)]: { sha: MERGE },
+      [PULLS]: [
+        { number: 515, merge_commit_sha: "c".repeat(40), head: { sha: "d".repeat(40) } },
+        { number: 516, merge_commit_sha: MERGE, head: { sha: HEAD } },
+      ],
+      [key(`git/commits/${MERGE}`)]: { tree: { sha: "t".repeat(40) } },
+      [key(`git/commits/${HEAD}`)]: { tree: { sha: "t".repeat(40) } },
+      [INSTALL_RUNS]: {
+        workflow_runs: [
+          { id: 880, head_sha: HEAD, status: "completed", conclusion: "failure", pull_requests: [{ number: 516 }] },
+          { id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 516 }] },
+        ],
+      },
+      [key("actions/runs/900/artifacts?per_page=100")]: {
+        artifacts: [...ARCHIVES, "hersir-web-9.9.9.zip", "SHA256SUMS", "fake-release"].map((name) => ({ name, expired: false })),
+      },
+      ...o,
+    };
+    for (const [k, v] of Object.entries(answers)) if (v !== null) writeFileSync(join(dir, `${k}.json`), JSON.stringify(v));
+    const r = runStep(script, dir, { GH_DIR: dir, TAG, GITHUB_SERVER_URL: "https://github.com" });
+    return { ...r, gh: r.ran.filter((l) => l.startsWith("gh")) };
+  }
+  const built = (r, why) => {
+    expect(r.status, r.out).toBe(0);
+    expect(r.outputs).toEqual({});
+    expect(r.out).toContain(`Built here: ${why}`);
+  };
+
+  it("is a script with no expressions in it, and runs only for a published release", () => {
+    expect(script).not.toContain("${{");
+    expect(workflow).toContain("      - name: The pull request's builds of the same tree\n        id: reuse\n        if: github.event_name == 'release'\n");
+    expect(job("what")).toContain("      reuse: ${{ steps.reuse.outputs.run }}\n");
+    expect(job("builds")).toContain("      reuse: ${{ needs.what.outputs.reuse }}\n");
+  });
+
+  it("takes Install run 900 of #516 when the release's commit is #516's merge with its head's tree, and that run passed with the archives", () => {
+    const r = decide();
+    expect(r.status, r.out).toBe(0);
+    expect(r.outputs).toEqual({ run: "900" });
+    expect(r.out).toContain(`Taken from Install run 900 of #516 (https://github.com/Yotech-AI/hersir/actions/runs/900): ${MERGE} has the tree of its head ${HEAD}.`);
+    expect(r.out).not.toContain("Built here");
+  });
+
+  it("builds when the release's commit isn't the merge of a pull request into production", () => {
+    built(decide({ [key(`commits/${TAG}`)]: { sha: "e".repeat(40) } }), `${"e".repeat(40)} isn't the merge of a pull request into production.`);
+  });
+
+  it("builds when the release's tree isn't the pull request's head's tree (production had another change)", () => {
+    built(decide({ [key(`git/commits/${MERGE}`)]: { tree: { sha: "u".repeat(40) } } }), `${MERGE}'s tree (${"u".repeat(40)}) isn't the tree of #516's head ${HEAD} (${"t".repeat(40)}).`);
+  });
+
+  it.each([
+    ["no Install run of that head", { workflow_runs: [] }, "#516 has no Install run of"],
+    ["only another pull request's run", { workflow_runs: [{ id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 1 }] }] }, "#516 has no Install run of"],
+    ["its newest run failed", { workflow_runs: [{ id: 900, head_sha: HEAD, status: "completed", conclusion: "success", pull_requests: [{ number: 516 }] }, { id: 950, head_sha: HEAD, status: "completed", conclusion: "failure", pull_requests: [{ number: 516 }] }] }, "#516's newest Install run, 950, is completed failure, not completed success."],
+    ["its newest run still runs", { workflow_runs: [{ id: 960, head_sha: HEAD, status: "in_progress", conclusion: null, pull_requests: [{ number: 516 }] }] }, "#516's newest Install run, 960, is in_progress null, not completed success."],
+  ])("builds when #516 has %s", (_, runs, why) => {
+    built(decide({ [INSTALL_RUNS]: runs }), why);
+  });
+
+  it.each(["hersir-9.9.9-macos-arm64.tar.gz", "SHA256SUMS"])("builds when Install run 900 has no %s any more (expired)", (name) => {
+    const artifacts = [...ARCHIVES, "hersir-web-9.9.9.zip", "SHA256SUMS"].map((n) => ({ name: n, expired: n === name }));
+    built(decide({ [key("actions/runs/900/artifacts?per_page=100")]: { artifacts } }), `Install run 900 has no ${name} (any more).`);
+  });
+
+  it("builds when GitHub can't be read, at any of the questions", () => {
+    built(decide({ [key(`commits/${TAG}`)]: null }), `couldn't read the commit of ${TAG}.`);
+    built(decide({ [PULLS]: null }), "couldn't read the pull request that made");
+    built(decide({ [key(`git/commits/${HEAD}`)]: null }), `couldn't read the trees of ${MERGE} and ${HEAD}.`);
+    built(decide({ [INSTALL_RUNS]: null }), "couldn't read #516's Install runs.");
+    built(decide({ [key("actions/runs/900/artifacts?per_page=100")]: null }), "couldn't read the artifacts of Install run 900.");
+  });
+});
+
+describe.runIf(unix)("builds.yml: an archive taken from the run that built the same tree must match that run's SHA256SUMS (HT-124)", () => {
+  const script = stepRun("The archive of the run that built the same tree");
+  const ARCHIVE = "hersir-9.9.9-linux-x86_64.tar.gz";
+
+  // Run 900's artifacts: the archive and SHA256SUMS (with `sums` instead, or without the archive).
+  function take({ tag = "v9.9.9", data = "the build\n", sums, archive = true } = {}) {
+    const dir = folder("take");
+    tool(join(dir, "bin"), "gh", GH_API);
+    mkdirSync(join(dir, "runs/900"), { recursive: true });
+    mkdirSync(join(dir, "temp"));
+    if (archive) writeFileSync(join(dir, "runs/900", ARCHIVE), data);
+    const sum = createHash("sha256").update("the build\n").digest("hex");
+    writeFileSync(join(dir, "runs/900/SHA256SUMS"), sums ?? `${"0".repeat(64)}  hersir-9.9.9-macos-arm64.tar.gz\n${sum}  ${ARCHIVE}\n`);
+    const r = runStep(script, dir, { GH_DIR: dir, RUN: "900", TAG: tag, SYSTEM: "linux-x86_64", EXT: "tar.gz", RUNNER_TEMP: join(dir, "temp") });
+    return { ...r, dir };
+  }
+
+  it("is a script with no expressions in it, and runs only when the job takes another run's archive", () => {
+    expect(script).not.toContain("${{");
+    expect(builds).toContain("      - name: The archive of the run that built the same tree\n        id: reused\n        if: steps.mode.outputs.mode == 'reuse'\n");
+  });
+
+  it("downloads run 900's archive and SHA256SUMS, checks the archive against its line, and names it", () => {
+    const r = take();
+    expect(r.status, r.out).toBe(0);
+    expect(r.outputs).toEqual({ archive: ARCHIVE });
+    expect(readFileSync(join(r.dir, "temp/builds", ARCHIVE), "utf8")).toBe("the build\n");
+    expect(r.ran).toContain(`gh [run] [download] [900] [--repo] [Yotech-AI/hersir] [--name] [${ARCHIVE}] [--dir] [${join(r.dir, "temp/builds")}]`);
+    expect(r.ran).toContain(`gh [run] [download] [900] [--repo] [Yotech-AI/hersir] [--name] [SHA256SUMS] [--dir] [${join(r.dir, "temp/reused")}]`);
+  });
+
+  it("fails when the archive doesn't match its line in that run's SHA256SUMS", () => {
+    const r = take({ data: "another build\n" });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain(`${ARCHIVE} of run 900 doesn't match its SHA256SUMS.`);
+    expect(r.outputs).toEqual({});
+  });
+
+  it("fails when that SHA256SUMS has no line for the archive, or two", () => {
+    expect(take({ sums: `${"0".repeat(64)}  hersir-9.9.9-macos-arm64.tar.gz\n` }).out).toContain(`The SHA256SUMS of run 900 has no line for ${ARCHIVE}.`);
+    const twice = take({ sums: `${"0".repeat(64)}  ${ARCHIVE}\n${"1".repeat(64)}  ${ARCHIVE}\n` });
+    expect(twice.status).not.toBe(0);
+    expect(twice.out).toContain(`The SHA256SUMS of run 900 has no line for ${ARCHIVE}.`);
+  });
+
+  it("fails, with the command that builds the release again, when the archive can't be downloaded", () => {
+    const r = take({ archive: false });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain(`Couldn't download ${ARCHIVE} from run 900: build the release again by hand (gh workflow run release-builds.yml -f tag=v9.9.9 --ref v9.9.9).`);
+  });
+
+  it("takes nothing without a release's tag", () => {
+    const r = take({ tag: "" });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain("Taking run 900's archive needs a release's tag, not (none).");
+    expect(r.ran.filter((l) => l.startsWith("gh"))).toEqual([]);
   });
 });
