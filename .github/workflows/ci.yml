@@ -3,12 +3,15 @@
 # Linux, so a card's pull request into main runs ubuntu-24.04 and windows-latest, and macos-15 runs once its merge
 # reaches main (a newer merge cancels the run that is still going, so merges in a row make one run). What to test
 # decides the rest once, and the systems' jobs skip their steps one by one as it says:
-# - a pull request into main that only bumps Hersir's version builds and tests nothing (Version only);
+# - a pull request into main that only bumps Hersir's version runs npm run build and npm test, so a test pinned to the
+#   version fails on the bump, not on the release, and skips cargo build and cargo test (Version only, HT-124);
 # - a pull request that changes only docs, design, the site, Markdown or the scripts' tests, and none that a Rust test
 #   reads, runs npm run build and npm test, not cargo build and cargo test (Docs only, scripts/docs-only.mjs);
 # - the release's pull request into production, whose head is main, takes the result of CI's push run on main for the
 #   same commit and tree, each system its own job's, waiting for it while it runs (Tested on main,
-#   scripts/tested-on-main.mjs). A push to main always runs everything, the version bump's included.
+#   scripts/tested-on-main.mjs). When that commit only bumps the version over the commit before it, and the bump's own
+#   checks passed, it takes that earlier commit's green push run at once (HT-124). A push to main always runs
+#   everything, the version bump's included.
 # CI result, the last check, is green only when every job passed or was skipped on purpose (scripts/ci-result.mjs).
 # When one changes the AUR package (packaging/), install.sh or this workflow, Arch Linux builds, checks and
 # installs the AUR package too (the arch job). When one changes the Homebrew formula (packaging/homebrew), install.sh
@@ -40,12 +43,16 @@ jobs:
   # What the systems' jobs run, decided once on a light runner. HEAD is the pull request's merge commit, HEAD^1 its
   # base and HEAD^2 its head. A push runs everything, and so does a pull request when the fetch or a check fails.
   # - Version only: a release's first step, the version bump's pull request into main, changes nothing but Hersir's
-  #   version (scripts/version-only.mjs), so nothing builds or tests. CI's push run on main tests the bump once it is
-  #   merged, and the release's pull request takes that result (docs/RELEASING.md, Making a release).
+  #   version (scripts/version-only.mjs), so Rust doesn't build: npm run build and npm test run, as for docs, and a
+  #   test pinned to the version fails here, on the bump (HT-121, HT-124). The only Rust test that reads the version
+  #   files, version_test's every_version_file_says_the_workspace_version, checks what version-only.mjs checks: the five
+  #   files say one version. CI's push run on main tests the bump in full once it is merged.
   # - Tested on main: the release's pull request into production has main as its head, and when its merge commit has
-  #   the same tree as that head, CI's push run on main for that commit tested exactly this. Both runs start at the
-  #   same moment: this job waits for that one to end, up to 80 minutes (scripts/tested-on-main.mjs wait), and each
-  #   system's job takes its own job's result there. Without such a run, or one without the three systems' jobs,
+  #   the same tree as that head, CI's push run on main for that commit tested exactly this. When that commit only bumps
+  #   the version over the commit before it on main, and the bump's own CI passed, the earlier commit's green push run
+  #   on all three systems counts, at once (scripts/tested-on-main.mjs bump, HT-124). Else both runs start at the same
+  #   moment: this job waits for that one to end, up to 80 minutes (scripts/tested-on-main.mjs wait). Each system's job
+  #   takes its own job's result in the run it found. Without such a run, or one without the three systems' jobs,
   #   everything runs here.
   # - Docs only: only files no Rust code reads change (scripts/docs-only.mjs), so cargo build and cargo test skip.
   plan:
@@ -73,12 +80,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           test=true rust=true main="" why=""
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"; then
+          # Three deep: the release's merge commit, main's commit (HEAD^2) and the one before it (HEAD^2^1).
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git fetch --quiet --no-tags --depth=3 origin "$GITHUB_SHA"; then
+            systems="ubuntu-24.04 macos-15 windows-latest"
             if [ "$BASE" = main ] && node scripts/version-only.mjs HEAD^1 HEAD; then
-              test=false
-              why="Version only: nothing builds or tests here. CI's push run on main tests it once it is merged."
+              rust=false
+              why="Version only: npm run build and npm test run here, so a test pinned to the version fails on the bump; cargo build and cargo test don't. CI's push run on main tests it in full once it is merged."
             elif [ "$BASE" = production ] && [ "$HEAD_REF" = main ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ] \
-              && run="$(node scripts/tested-on-main.mjs wait "$HEAD_SHA" ubuntu-24.04 macos-15 windows-latest)"; then
+              && run="$(node scripts/tested-on-main.mjs bump "$HEAD_SHA" $systems)"; then
+              main="$run"
+              why="Tested on main? This commit only bumps the version over the commit before it on main, and the bump's own checks passed. Each system takes its own job's result in CI's push run on main for that commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            elif [ "$BASE" = production ] && [ "$HEAD_REF" = main ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ] \
+              && run="$(node scripts/tested-on-main.mjs wait "$HEAD_SHA" $systems)"; then
               main="$run"
               why="Tested on main? Each system takes its own job's result in CI's push run on main for this commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
             elif node scripts/docs-only.mjs HEAD^1 HEAD; then
@@ -132,6 +145,8 @@ jobs:
           MAIN: ${{ needs.plan.outputs.main }}
           WHY: ${{ needs.plan.outputs.why }}
           SYSTEM: ${{ matrix.os }}
+          # The commit main's run tested is this one, or the one before a version bump: the message says which.
+          TESTED_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           [ "$TEST" = false ] || TEST=true
           [ "$RUST" = false ] || RUST=true
