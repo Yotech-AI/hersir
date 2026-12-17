@@ -10,6 +10,7 @@ import type { StatusLine } from "../lib/github";
 import type { BitbucketStatus, ConnectionCheck } from "../types";
 import { ConnectionChecks, Line } from "./ConnectionChecks";
 import { Field, FormSection } from "./Form";
+import { KeychainSaidNo } from "./KeychainSaidNo";
 
 export function BitbucketSettings({ say }: { say: (ok: boolean, text: string) => void }) {
   const [status, setStatus] = useState<BitbucketStatus | null>(null);
@@ -80,7 +81,10 @@ export function BitbucketSettings({ say }: { say: (ok: boolean, text: string) =>
   return (
     <FormSection title="Bitbucket" text="Pushes go over SSH; pull requests through Bitbucket's API, with an API token.">
       <Field label="Account" wide hint={status?.account && !statusErr ? "Hersir opens pull requests on Bitbucket as this account." : undefined}>
-        {account ? <Line mark={account.mark}>{account.text}</Line> : <div className="gh-line muted">Checking…</div>}
+        {/* HT-127: once the keychain said no, its line with Try again in place of the account's */}
+        <KeychainSaidNo seen={status} onAgain={refresh}>
+          {account ? <Line mark={account.mark}>{account.text}</Line> : <div className="gh-line muted">Checking…</div>}
+        </KeychainSaidNo>
       </Field>
       <Field label="Atlassian email" htmlFor="s-bb-email" hint="The email you log in to Atlassian with">
         <input id="s-bb-email" className="input" type="email" autoComplete="off" spellCheck={false} value={email} placeholder="you@example.com"

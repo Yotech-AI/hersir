@@ -27,6 +27,8 @@ pub mod github;
 pub mod glass;
 pub mod hand;
 pub mod heartbeat;
+// HT-127: the old keychain items still to move into the one item, and Try again after the keychain said no.
+pub mod keychain;
 pub mod limits;
 // Hersir's own log: one file per start in <data>/logs (GA-281).
 pub mod logs;
@@ -106,8 +108,9 @@ pub struct AppState {
     pub updates: Arc<update::Updates>,
     /// Held while this Gizai runs: one Gizai per data folder (see `lock_data_dir`).
     pub _lock: Arc<std::fs::File>,
-    /// Where Hersir's secrets live (Hersir Cloud's): the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a
-    /// debug build only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
+    /// Where Hersir's secrets live (Hersir Cloud's, Bitbucket's): one item in the OS keychain, read once per start and
+    /// kept in memory (HT-127, `secrets::OneItem`), or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a debug build
+    /// only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
     /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
     /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
@@ -469,12 +472,14 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     housekeeping(&db, &dir);
     timed.part("the housekeeping");
     let mcp_socket = mcp::socket_path(&dir);
-    let keychain = gizai_agents::secrets::from_env();
+    let db = Arc::new(db);
+    // HT-127: one keychain item, read once when a secret is first wanted; the old items move into it then, once.
+    let keychain = gizai_agents::secrets::from_env_moving(Some(Arc::new(keychain::Left::new(db.clone()))));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
     // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
     let remote = Arc::new(remote::Remote::default());
     let notify = remote::events::tap(remote.clone(), notify);
-    let st = AppState { keychain, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
+    let st = AppState { keychain, db, you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
                   run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
                   mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
                   changes: Arc::new(changes::PullDiffs::default()), editor: Arc::new(editor::Fetches::default()),
@@ -1068,6 +1073,7 @@ pub fn run(background: bool) {
             cloud::cloud_confirm_recovery, cloud::cloud_enter_recovery, cloud::cloud_new_recovery, cloud::cloud_save_settings,
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account, cloud::cloud_set_name,
+            keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
