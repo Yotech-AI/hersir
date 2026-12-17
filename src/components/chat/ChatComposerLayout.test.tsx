@@ -367,32 +367,33 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(rule(".composer-editor .cm-scroller").get("overflow-y")).toBe("auto");
   });
 
-  it("make the shared box (the board's, a Coordinator's) 54 high for one line: a 1px --line-2, padding 8, and a row as high as + and Send (36), radius 20 on --raised", () => {
+  it("make the shared box (the board's, a Coordinator's) 50 high for one line: a faint 1px outline, padding 8, and a row as high as + and Send (32), radius 16 on --raised (T3 Code's card)", () => {
     const box = rule(".composer-box");
-    expect(box.get("border")).toBe("1px solid var(--line-2)");
-    expect(box.get("border-radius")).toBe("20px");
+    expect(box.get("border")).toBe("1px solid color-mix(in srgb, var(--text) 9%, transparent)");
+    expect(box.get("border-radius")).toBe("16px");
     expect(box.get("background")).toBe("var(--raised)");
     expect(box.get("padding")).toBe("8px");
     const plus = rule(".composer-input .btn.composer-plus");
     const send = rule(".composer-input .btn.composer-send");
-    expect([plus.get("width"), plus.get("height"), send.get("width"), send.get("height")]).toEqual(["36px", "36px", "36px", "36px"]);
-    // the text: one line (1.5em at the chat's 16px = 24) and 6 above and under it, so it sits in the middle of the 36 row
+    expect([plus.get("width"), plus.get("height"), send.get("width"), send.get("height")]).toEqual(["32px", "32px", "32px", "32px"]);
+    // the text: one line (1.5em at the chat's 16px = 24) and 4 above and under it, so it sits in the middle of the 32 row
     const ed = rule(".composer-input > .composer-editor");
     expect(ed.get("flex")).toBe("1");
     const [padY] = px(ed.get("padding") ?? "");
     const line = parseFloat(rule(".composer-editor .cm-content").get("line-height") ?? "") * 16;
-    expect(line + 2 * padY!).toBe(36);
-    expect(1 + 8 + 36 + 8 + 1).toBe(54);
+    expect(line + 2 * padY!).toBe(32);
+    expect(1 + 8 + 32 + 8 + 1).toBe(50);
     // the row: the buttons stay at its foot as the text grows
     const row = rule(".composer-input");
     expect(row.get("display")).toBe("flex");
     expect(row.get("align-items")).toBe("flex-end");
-    // the box keeps today's focus ring
-    expect(rule(".composer-box:focus-within").get("box-shadow")).toBe("0 0 0 3px var(--accent-soft)");
+    // focus brightens the outline, with no accent ring (T3 Code's)
+    expect(rule(".composer-box:focus-within").get("border-color")).toBe("color-mix(in srgb, var(--text) 18%, transparent)");
+    expect(rule(".composer-box:focus-within").get("box-shadow")).toBeUndefined();
   });
 
   // HT-53: the chat's own box (composer-tall), taller while empty like Claude's.
-  it("make the chat's empty box about 112 high at 16px: two lines of room for the text, from its line height, above the row with + and Send", () => {
+  it("make the chat's empty box about 108 high at 16px: two lines of room for the text, from its line height, above the row with + and Send", () => {
     const tall = rule(".composer-tall .composer-editor .cm-content");
     const m = /^calc\(([\d.]+)em \+ ([\d.]+)px\)$/.exec(tall.get("min-height") ?? "");
     expect(m).not.toBeNull();
@@ -404,12 +405,12 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     const pad = parseFloat(shared.get("padding") ?? "");
     const button = parseFloat(rule(".composer-input .btn.composer-send").get("height") ?? "");
     /** The empty box's height at a chat text size: its border and padding, the text's room (CodeMirror's content is border-box,
-     *  so its min-height holds its padding), the gap and the row of 36px buttons. */
+     *  so its min-height holds its padding), the gap and the row of 32px buttons. */
     const emptyBox = (fs: number) => 1 + pad + (em * fs + extra) + gap + button + pad + 1;
     // two lines of room for the text when empty: the min-height without its padding is two of its lines
     for (const fs of [14, 16, 20]) expect(em * fs + extra - padTop! - (padBottom ?? 0)).toBeCloseTo(2 * lineEm * fs, 5);
-    // at the default 16px: 1 + 8 + 54 + 4 + 36 + 8 + 1 = 112, between 100 and 125
-    expect(emptyBox(16)).toBe(112);
+    // at the default 16px: 1 + 8 + 54 + 4 + 32 + 8 + 1 = 108, between 100 and 125
+    expect(emptyBox(16)).toBe(108);
     expect(emptyBox(16)).toBeGreaterThanOrEqual(100);
     expect(emptyBox(16)).toBeLessThanOrEqual(125);
     // it follows the chat text size (Settings → Appearance): em, not px
@@ -445,12 +446,12 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(others.length).toBe(tallRules.length - 2);
     for (const sel of others) for (const part of sel.split(",")) expect(part.trim()).toMatch(/^(\.composer-box)?\.composer-tall\b/);
     expect(rule(".composer-input > .composer-editor").get("flex")).toBe("1");
-    expect(rule(".composer-input > .composer-editor").get("padding")).toBe("6px 0");
+    expect(rule(".composer-input > .composer-editor").get("padding")).toBe("4px 0");
     expect(rule(".composer-editor .cm-content").get("min-height")).toBe("1.5em");
     expect(rule(".composer-box").get("gap")).toBe("8px");
   });
 
-  it("make + a 36 square with no line, its icon in --text-2, and Send 36 round in the accent with the icon in --on-accent", () => {
+  it("make + a 32 square with no line, its icon in --text-2, and Send 32 round in the accent with the icon in --on-accent", () => {
     const plus = rule(".composer-input .btn.composer-plus");
     expect(plus.get("color")).toBe("var(--text-2)");
     expect(plus.has("border")).toBe(false);
