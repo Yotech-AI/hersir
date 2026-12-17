@@ -148,7 +148,10 @@ const keep = (id, change) => {
   const all = threads();
   all[id] = all[id] || { turns: [], total: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: 0 } };
   change(all[id]);
-  try { fs.writeFileSync(threadsFile, JSON.stringify(all)); } catch (e) { log("couldn't keep the thread: " + e); }
+  // written whole and then renamed: a run ended at its tool cap mid-write (`Tree::end`) mustn't leave an empty file, which
+  // would lose every thread and fail the next thread/resume
+  const part = `${threadsFile}.${process.pid}.part`;
+  try { fs.writeFileSync(part, JSON.stringify(all)); fs.renameSync(part, threadsFile); } catch (e) { log("couldn't keep the thread: " + e); }
 };
 
 const state = { thread: null, model: "gpt-fake-sol", ephemeral: false, servers: [], configs: {}, turn: null, total: null, turns: 0 };
