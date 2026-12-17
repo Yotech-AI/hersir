@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::process::Exec;
-use crate::stream::{self, RunEvent, cut, summarize};
+use crate::stream::{self, RunEvent};
 
 /// How Gizai starts a CLI and reads what it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// `claude -p --output-format stream-json`
     ClaudeCode,
-    /// `codex exec --json`
+    /// HT-108: `codex app-server`, on Codex's own wire (`wires::codex`), for card runs as for the chat.
     Codex,
     /// Any other program: the prompt as an argument or on stdin, its output read as plain text.
     Other,
@@ -103,7 +103,7 @@ pub struct TaskRun {
     pub effort: Option<String>,
     /// Claude Code's permission mode: HT-19, the mode you set for the project (`claude_settings::permission_mode`); empty is
     /// acceptEdits. HT-21: Hersir has no tool rules of its own, so the other CLIs ignore it: Codex runs in its
-    /// workspace-write sandbox (`codex_args`).
+    /// workspace-write sandbox (`kinds::codex::run_sandbox`).
     pub permission_mode: String,
     pub max_budget_usd: Option<f64>,
     /// Folders outside the worktree the agent must be able to write: the parts of the repository's git folder that a
@@ -138,7 +138,7 @@ pub struct TaskRun {
 }
 
 /// The Web switches of a run. Claude Code gets `WebSearch` and `WebFetch` (or one `WebFetch(domain:…)` per domain) in its
-/// allowed tools; Codex `web_search="live"`, or `"disabled"` when off. Off by default.
+/// allowed tools; Codex `web_search` "live", or "disabled" when off (`kinds::codex::run_sandbox`). Off by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WebTools {
     pub search: bool,
@@ -195,7 +195,9 @@ pub fn folders_left_out(kind: Kind, folders: &[RunFolder]) -> Option<String> {
 /// The run's temp folder comes after them as one more read and change folder (`--add-dir`, a writable root): it is
 /// outside the worktree, and without that Claude Code refuses a command or the Write tool there. Every CLI gets it as
 /// TMPDIR, TMP and TEMP, then the git settings of the agent's own push (`TaskRun::git_config`) as GIT_CONFIG_COUNT,
-/// GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, after its own environment lines. Codex gets those also in its shell environment policy (`codex_args`).
+/// GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, after its own environment lines. Codex gets those also in its shell environment
+/// policy (`kinds::codex::run_sandbox`). HT-101, HT-108: a CLI on a wire that talks (ACP's, Codex's app server) gets its prompt,
+/// its folders and its sandbox through that wire (`Parser::for_run`).
 pub fn task_exec(cli: &CliSpec, run: &TaskRun) -> Exec {
     let mut exec = cli_exec(cli, run);
     if let Some(dir) = &run.temp_dir {
@@ -279,7 +281,9 @@ pub fn parse_log(text: &str) -> Vec<RunEvent> {
 /// Turns one CLI's output into `RunEvent`s, line by line; `finish` gives what is still due when the output ends.
 pub enum Parser {
     Claude(Claude),
-    Codex(Codex),
+    /// HT-108: Codex's app server (`wires::codex::RunWire`), which also writes: the conversation, the answers to its questions,
+    /// Stop's `turn/interrupt`.
+    Codex(Box<crate::wires::codex::RunWire>),
     Text(Text),
     /// HT-101: a CLI on ACP's wire (`wires::acp::RunWire`), which also writes: the conversation, the answers to its questions,
     /// Stop's `session/cancel`.
@@ -292,7 +296,7 @@ impl Parser {
     pub fn new(kind: Kind) -> Parser {
         match kind {
             Kind::ClaudeCode => Parser::Claude(Claude::default()),
-            Kind::Codex => Parser::Codex(Codex::default()),
+            Kind::Codex => Parser::Codex(Box::new(crate::wires::codex::RunWire(crate::wires::codex::CodexWire::reader()))),
             Kind::Other => Parser::Text(Text::default()),
             Kind::OpenCode => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::opencode::HABITS)))),
             Kind::Acp => Parser::Acp(Box::new(crate::wires::acp::RunWire(crate::wires::acp::AcpWire::reader(crate::kinds::acp::HABITS)))),
@@ -303,9 +307,11 @@ impl Parser {
     }
 
     /// HT-101: the parser, as the wire, of a live card's run `run` on `cli` in the worktree `cwd`: for a kind on ACP's wire the
-    /// conversation of that run (`kinds::acp::run_wire`); for the others `new`.
+    /// conversation of that run (`kinds::acp::run_wire`); HT-108: for Codex its app server's (`kinds::codex::run_wire`); for the
+    /// others `new`.
     pub fn for_run(cli: &CliSpec, run: &TaskRun, cwd: &std::path::Path) -> Parser {
         match cli.kind {
+            Kind::Codex => Parser::Codex(Box::new(crate::kinds::codex::run_wire(run, cwd))),
             // HT-103: OpenCode's habits (`opencode auth login`, Hersir's tools as hersir_<tool>)
             Kind::OpenCode => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::opencode::HABITS))),
             Kind::Acp => Parser::Acp(Box::new(crate::kinds::acp::run_wire(run, cwd, crate::kinds::acp::HABITS))),
@@ -320,9 +326,14 @@ impl Parser {
     }
 
     pub fn line(&mut self, line: &str) -> Vec<RunEvent> {
+        // HT-108: the log of a card's run on Codex from before, on `codex exec`, reads as plain text, so it still shows what the
+        // CLI wrote (as HT-99's logs of a kind Hersir no longer has)
+        if let Parser::Codex(w) = self && w.0.is_reader() && codex_exec_line(line) {
+            *self = Parser::Text(Text::default());
+        }
         match self {
             Parser::Claude(p) => p.line(line),
-            Parser::Codex(p) => p.line(line),
+            Parser::Codex(w) => crate::wire::Wire::line(w.as_mut(), line).events,
             Parser::Text(p) => p.line(line),
             Parser::Acp(w) => crate::wire::Wire::line(w.as_mut(), line).events,
         }
@@ -331,7 +342,7 @@ impl Parser {
     pub fn finish(&mut self) -> Vec<RunEvent> {
         match self {
             Parser::Claude(_) => vec![],
-            Parser::Codex(p) => p.finish(),
+            Parser::Codex(w) => crate::wire::Wire::finish(w.as_mut()),
             Parser::Text(p) => p.finish(),
             Parser::Acp(w) => crate::wire::Wire::finish(w.as_mut()),
         }
@@ -339,19 +350,23 @@ impl Parser {
 }
 
 /// HT-100: a card's run reads its CLI through its parser, as its wire (`process::spawn_exec`): Claude Code's questions are
-/// answered and your messages written as Claude Code's wire does (`wires::claude`); Codex and Other take neither, and none
-/// writes anything as it starts or to stop. HT-101: a CLI on ACP's wire talks through it (`Parser::Acp`).
+/// answered and your messages written as Claude Code's wire does (`wires::claude`); Other takes neither, and writes nothing as it
+/// starts or to stop. HT-101: a CLI on ACP's wire talks through it (`Parser::Acp`); HT-108: Codex through its app server's
+/// (`Parser::Codex`).
 impl crate::wire::Wire<RunEvent> for Parser {
     fn open(&mut self) -> Vec<String> {
         match self {
             Parser::Acp(w) => w.open(),
+            Parser::Codex(w) => w.open(),
             _ => vec![],
         }
     }
 
     fn line(&mut self, line: &str) -> crate::wire::Out<RunEvent> {
-        if let Parser::Acp(w) = self {
-            return w.line(line);
+        match self {
+            Parser::Acp(w) => return w.line(line),
+            Parser::Codex(w) => return w.line(line),
+            _ => {}
         }
         let events = Parser::line(self, line);
         if let Parser::Claude(c) = self {
@@ -364,7 +379,8 @@ impl crate::wire::Wire<RunEvent> for Parser {
         match self {
             Parser::Claude(c) => c.questions.answer(request_id, answer),
             Parser::Acp(w) => w.answer(request_id, answer),
-            Parser::Codex(_) | Parser::Text(_) => None,
+            Parser::Codex(w) => w.answer(request_id, answer),
+            Parser::Text(_) => None,
         }
     }
 
@@ -372,13 +388,15 @@ impl crate::wire::Wire<RunEvent> for Parser {
         match self {
             Parser::Claude(_) => Some(crate::claude::user_line(uuid, text)),
             Parser::Acp(w) => w.say(uuid, text),
-            Parser::Codex(_) | Parser::Text(_) => None,
+            Parser::Codex(w) => w.say(uuid, text),
+            Parser::Text(_) => None,
         }
     }
 
     fn stop(&mut self) -> Vec<String> {
         match self {
             Parser::Acp(w) => w.stop(),
+            Parser::Codex(w) => w.stop(),
             _ => vec![],
         }
     }
@@ -466,111 +484,19 @@ fn mcp_states(line: &str) -> Vec<RunEvent> {
     out
 }
 
+/// HT-108: a line of `codex exec --json`'s output (a card's run on Codex before HT-108): an object with a `type` like
+/// `thread.started` or `item.completed`, which the app server's JSON-RPC lines never have.
+fn codex_exec_line(line: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return false };
+    v.get("method").is_none() && v.get("id").is_none() && v.get("type").and_then(Value::as_str).is_some_and(|t| t.contains('.') || t == "error")
+}
+
 fn text_of(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
 fn result(is_error: bool, subtype: &str, text: String, input_tokens: i64, output_tokens: i64) -> RunEvent {
     RunEvent::Result { is_error, subtype: subtype.into(), text, cost_usd: None, input_tokens, output_tokens, num_turns: 1, cache_read_tokens: 0 }
-}
-
-/// `codex exec --json`: thread.started, item.started/completed (agent_message, command_execution, file_change,
-/// mcp_tool_call, web_search, reasoning, …), turn.completed with the tokens, turn.failed and error.
-#[derive(Default)]
-pub struct Codex {
-    last_message: String,
-    error: Option<String>,
-    /// Tool items already shown (started), so each counts once.
-    shown: HashSet<String>,
-    done: bool,
-}
-
-impl Codex {
-    fn tool(item: &Value) -> Option<(String, String)> {
-        match item.get("type").and_then(Value::as_str)? {
-            "command_execution" => Some(("Shell".into(), cut(&text_of(item, "command"), 120))),
-            "file_change" => {
-                let paths: Vec<String> = item.get("changes").and_then(Value::as_array).map(|c| c.iter().map(|x| text_of(x, "path")).collect()).unwrap_or_default();
-                Some(("Edit".into(), cut(&paths.join(", "), 120)))
-            }
-            "mcp_tool_call" => Some((format!("{}.{}", text_of(item, "server"), text_of(item, "tool")), summarize(item.get("arguments").unwrap_or(&Value::Null)))),
-            "web_search" => Some(("WebSearch".into(), cut(&text_of(item, "query"), 120))),
-            _ => None,
-        }
-    }
-
-    pub fn line(&mut self, line: &str) -> Vec<RunEvent> {
-        let line = line.trim();
-        if line.is_empty() {
-            return vec![];
-        }
-        let Ok(v) = serde_json::from_str::<Value>(line) else { return vec![RunEvent::Other { raw_type: "invalid".into() }] };
-        let ty = v.get("type").and_then(Value::as_str).unwrap_or("unknown").to_string();
-        let item = v.get("item").cloned().unwrap_or(Value::Null);
-        let id = text_of(&item, "id");
-        match ty.as_str() {
-            "thread.started" => vec![RunEvent::Init { session_id: text_of(&v, "thread_id"), model: String::new() }],
-            "item.started" => match Self::tool(&item) {
-                Some((name, summary)) if self.shown.insert(id) => vec![RunEvent::ToolUse { name, summary }],
-                _ => vec![RunEvent::Other { raw_type: ty }],
-            },
-            "item.completed" => {
-                let kind = text_of(&item, "type");
-                match kind.as_str() {
-                    "agent_message" => {
-                        self.last_message = text_of(&item, "text");
-                        vec![RunEvent::Text { text: self.last_message.clone() }]
-                    }
-                    "error" => {
-                        self.error = Some(text_of(&item, "message"));
-                        vec![RunEvent::Other { raw_type: "error".into() }]
-                    }
-                    _ => {
-                        let mut out = vec![];
-                        if let Some((name, summary)) = Self::tool(&item) {
-                            if self.shown.insert(id) {
-                                out.push(RunEvent::ToolUse { name, summary });
-                            }
-                            if kind == "command_execution" || kind == "mcp_tool_call" {
-                                let failed = text_of(&item, "status") == "failed" || item.get("exit_code").and_then(Value::as_i64).is_some_and(|c| c != 0);
-                                let preview = match item.get("aggregated_output").and_then(Value::as_str) {
-                                    Some(o) => o.to_string(),
-                                    None => item.get("result").or_else(|| item.get("error")).map(|r| r.to_string()).unwrap_or_default(),
-                                };
-                                out.push(RunEvent::ToolResult { is_error: failed, preview: cut(&preview, 200) });
-                            }
-                        }
-                        if out.is_empty() { vec![RunEvent::Other { raw_type: if kind.is_empty() { ty } else { kind } }] } else { out }
-                    }
-                }
-            }
-            "turn.completed" => {
-                self.done = true;
-                let u = v.get("usage").cloned().unwrap_or(Value::Null);
-                let n = |k: &str| u.get(k).and_then(Value::as_i64).unwrap_or(0);
-                vec![result(false, "success", self.last_message.clone(), n("input_tokens"), n("output_tokens"))]
-            }
-            "turn.failed" => {
-                self.done = true;
-                let msg = v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)
-                    .or_else(|| self.error.clone()).unwrap_or_else(|| "the turn failed".into());
-                vec![result(true, "error", msg, 0, 0)]
-            }
-            "error" => {
-                self.error = Some(text_of(&v, "message"));
-                vec![RunEvent::Other { raw_type: "error".into() }]
-            }
-            _ => vec![RunEvent::Other { raw_type: ty }],
-        }
-    }
-
-    /// Ended without a turn result: an error it reported is the result.
-    pub fn finish(&mut self) -> Vec<RunEvent> {
-        match (&self.error, self.done) {
-            (Some(e), false) => { self.done = true; vec![result(true, "error", e.clone(), 0, 0)] }
-            _ => vec![],
-        }
-    }
 }
 
 /// How much of a plain-text CLI's output its result keeps: the end, where the HERSIR_RESULT line is.
