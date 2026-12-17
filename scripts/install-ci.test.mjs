@@ -315,10 +315,17 @@ describe("install.yml: the ready-made builds, packed as Release builds packs the
     expect(text).toContain("rm -f SHA256SUMS hersir-web-*.zip");
     expect(text).toContain("ssh-keygen -q -t ed25519 -N '' -C 'Install test release key' -f \"$keys/test\"");
     expect(text).toContain('rm -rf "$keys"');
-    // nothing reads a secret, and the release keys never come into it
+    // nothing reads a secret but Hersir's macOS certificate's two (HT-128), which Install passes to builds.yml by name
+    // and only its signing step reads; the release keys never come into it
+    const secretLines = (t) => t.split("\n").filter((l) => /\$\{\{[^}]*\bsecrets\./.test(l)).map((l) => l.trim());
+    expect(secretLines(text)).toEqual([
+      "MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}",
+      "MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}",
+    ]);
+    expect(secretLines(builds)).toEqual(["P12: ${{ secrets.MACOS_SIGNING_P12 }}", "P12_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}"]);
     for (const workflow of ["install.yml", "builds.yml"]) {
       const t = read(`.github/workflows/${workflow}`);
-      expect(t, workflow).not.toMatch(/secrets\./);
+      expect(t, workflow).not.toMatch(/^\s*secrets: inherit/m);
       expect(t, workflow).not.toContain(read("release-signers").split("\n")[0].split(" ")[3]);
     }
   });
