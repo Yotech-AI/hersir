@@ -23,6 +23,10 @@ pub struct Gone {
 /// names that are still there go too (`leftovers`). None when nothing was left, so nothing happened, or when it can't be
 /// read (why goes to stderr, and the next start tries again).
 ///
+/// HT-127: the system's keychain is one item now (`secrets::OneItem`), which never holds these keys (they aren't moved
+/// into it), so deleting them changes nothing there: their old items stay in the keychain, unused, as deleting each would
+/// make macOS ask for the keychain password again.
+///
 /// Tests give their state a keychain in memory (`test_state`) before they call this: never call it with the system's
 /// keychain on a data folder that isn't the one Hersir runs on.
 pub fn at_start(st: &AppState) -> Option<Gone> {

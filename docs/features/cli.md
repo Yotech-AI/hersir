@@ -57,7 +57,7 @@ Hersir never sells Claude usage: agents keep running on your own Claude Code log
 
 ## Your keys stay yours
 
-- MCP sign-ins and values, and your Bitbucket login, stay in your system's keychain.
+- Your Hersir Cloud and Bitbucket logins stay in your system's keychain, in one item that Hersir reads once per start: macOS asks for your keychain password once at most. Say no, and Hersir asks no more until you press Try again in Settings → Hersir Cloud or Bitbucket.
 - Hersir never stores a GitHub token or password: pushes go over SSH with your keys, or over HTTPS with gh's login.
 - Agents have no folders of Hersir's own: a run gets its card's worktree, its temp folder and a Coordinator's copy of its project's code, and any other folder only from your CLI's own settings ([Folders](tools.md#folders)).
 - **A run gets no other program's keys.** Hersir's environment may hold keys for other programs. A run gets none of the variables named `*_API_KEY`, `*_TOKEN`, `*SECRET*`, `*PASSWORD*` or `AWS_*`, except the ones its own CLI signs in with and the ones its lines in Settings → Coding CLIs set:

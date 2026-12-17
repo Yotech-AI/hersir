@@ -20,7 +20,7 @@ Stop, the time cap and quitting end the MCP servers a run started with it: Claud
 
 Before HT-20, Settings → MCP servers kept a list of its own, with each server's environment values, header values and sign-in tokens in your keychain. The first start after the update clears it, once:
 
-- each server's secrets go from your keychain (`mcp/<server id>/env/<name>`, `mcp/<server id>/header/<name>` and `mcp/<server id>/oauth`, under the service `hersir` and `gizai` from before 0.17.0);
+- each server's secrets in your keychain (`mcp/<server id>/env/<name>`, `mcp/<server id>/header/<name>` and `mcp/<server id>/oauth`, under the service `hersir` and `gizai` from before 0.17.0) are no longer used. 0.30.0 deleted them; since HT-127 they stay where they are, as deleting each would make macOS ask for the keychain password again;
 - the settings `mcp_servers`, `mcp_tools`, `mcp_last_run`, `cli_tools_seen` and `cli_tools_asked` go from Hersir's database, in the same write as the note below;
 - when there were servers, your chat with the Chief gets one note with their names, like "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add." Without servers there is no note.
 
@@ -28,7 +28,11 @@ An agent's switches for those servers stay in its saved data (`mcp_extra_json`),
 
 ### Secrets
 
-Hersir keeps no secrets for MCP servers any more: your CLI keeps its own. Hersir's keychain (Secret Service, through the `keyring` crate, under the service `hersir`) still holds Hersir's own secrets, like Hersir Cloud's.
+Hersir keeps no secrets for MCP servers any more: your CLI keeps its own. Hersir's keychain still holds Hersir's own secrets, Hersir Cloud's and the Bitbucket login, through the `keyring` crate (Secret Service on Linux, the login keychain on macOS, Credential Manager on Windows).
+
+Since HT-127 they are all in one keychain item: the service `hersir`, the account `secrets`, holding a JSON object key → value (`secrets::OneItem`). Hersir reads it once per start and keeps it in memory, so macOS asks for the keychain password once at most, however many parts of Hersir want a secret. Saving or removing one writes the whole item once. The first read after the update moves the old items, one per key (under `hersir`, else `gizai` from before 0.17.0), into it, once, and leaves them where they are, so an older Hersir still finds them. One that can't be read then is tried again at the next start (the setting `keychain_left_to_move`).
+
+When the keychain says no (Deny or Cancel in its prompt), Hersir asks it no more until it restarts. Settings → Hersir Cloud and Bitbucket show one line, "Hersir can't read its secrets: the keychain said no. Allow Hersir in the keychain prompt to use them.", with Try again, which asks once more.
 
 Headless tests and QA runs use a file instead of the keychain: `HERSIR_FAKE_KEYCHAIN=/path/to/file.json` (`GIZAI_FAKE_KEYCHAIN` still works). Only a debug build (`cargo test`, `npm run tauri dev`) reads it: a release build always uses the keychain.
 

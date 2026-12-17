@@ -41,7 +41,7 @@ Add the MCP servers you want to your CLI, the way it adds them, for example with
 
 Hersir keeps no list of MCP servers and no secrets for them (HT-20). Its only server is its own, `hersir`, which the Chief and the Coordinators reach its tools through ([docs/agent-tools.md](../agent-tools.md#mcp-servers)).
 
-**The servers Hersir had.** Before HT-20 Settings had an MCP servers tab with a list of its own. The first start after the update deletes that list and the servers' secrets in your keychain, once, and when there were servers your chat with the Chief gets one note with their names: "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add."
+**The servers Hersir had.** Before HT-20 Settings had an MCP servers tab with a list of its own. The first start after the update deletes that list, once, and when there were servers your chat with the Chief gets one note with their names: "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add." The servers' secrets stay in your keychain, unused: deleting them would make macOS ask for each.
 
 ## The web
 
