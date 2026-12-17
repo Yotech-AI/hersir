@@ -67,6 +67,8 @@ pub const THIS_COMPUTER: &[&str] = &[
     "remote_last_host",
     "remote_unpair_pending",
     "remote_web_check",
+    // HT-127: which of its old keychain items are still to move into the one item (its keychain, not another computer's)
+    "keychain_left_to_move",
 ];
 
 /// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,
