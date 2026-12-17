@@ -298,6 +298,135 @@ describe.runIf(unix)("tested-on-main.mjs wait: the release's pull request takes 
   });
 });
 
+// ---- HT-124: tested-on-main.mjs bump ----
+
+// main as the release finds it: P, a commit with this repository's own five version files and a README, then the bump B
+// (scripts/bump-version.mjs, to the next minor version) on a branch, merged into main as M with a merge commit, as
+// scripts/release.sh merges the bump's pull request. `extra` adds files to the bump, so it isn't version only.
+const VERSION_FILES = ["Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "src-tauri/tauri.conf.json"];
+function bumpedMain(extra = {}) {
+  const dir = fresh("main");
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@t");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "commit.gpgsign", "false");
+  git(dir, "config", "core.autocrlf", "false");
+  write(dir, Object.fromEntries(VERSION_FILES.map((f) => [f, read(f)])));
+  write(dir, { "README.md": "# Hersir\n" });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "main");
+  const parent = git(dir, "rev-parse", "HEAD");
+  git(dir, "checkout", "-q", "-b", "bump");
+  const [major, minor] = JSON.parse(read("package.json")).version.split(".").map(Number);
+  const next = `${major}.${minor + 1}.0`;
+  const bumped = node([script("bump-version.mjs"), next], { cwd: dir });
+  if (bumped.code !== 0) throw new Error(bumped.err);
+  write(dir, extra);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", `Bump version to ${next}`);
+  const bump = git(dir, "rev-parse", "HEAD");
+  git(dir, "checkout", "-q", "main");
+  git(dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #520 from Yotech-AI/bump", "bump");
+  return { dir, parent, bump, merge: git(dir, "rev-parse", "HEAD") };
+}
+
+describe.runIf(unix)("tested-on-main.mjs bump: a release whose head only bumps the version takes main's run of the commit before (HT-124)", () => {
+  const key = (path) => path.replace(/[/?&=]/g, "_");
+  const PULLS = key("pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30");
+  const pushRuns = (sha) => key(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=10`);
+  const prRuns = (sha) => key(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=20`);
+  const JOBS_66 = "actions_runs_66_jobs_filter_latest_per_page_100";
+  const pull = (m) => ({ number: 520, merged_at: "2026-12-17T10:00:00Z", merge_commit_sha: m.merge, head: { sha: m.bump } });
+  const prRun = (m, status = "completed", conclusion = "success") => ({ id: 55, head_sha: m.bump, event: "pull_request", status, conclusion, pull_requests: [{ number: 520 }], html_url: "https://github.com/Yotech-AI/hersir/actions/runs/55" });
+  const parentRun = (m, status = "completed", conclusion = "success") => ({ id: 66, head_sha: m.parent, event: "push", head_branch: "main", status, conclusion, html_url: "https://github.com/Yotech-AI/hersir/actions/runs/66" });
+  // Everything as it is when the bump counts; `o` replaces an answer.
+  function answers(m, o = {}) {
+    return {
+      [PULLS]: [[{ number: 519, merged_at: "2026-12-16T10:00:00Z", merge_commit_sha: "2".repeat(40), head: { sha: "3".repeat(40) } }, pull(m)]],
+      [prRuns(m.bump)]: [{ workflow_runs: [prRun(m)] }],
+      [pushRuns(m.parent)]: [{ workflow_runs: [parentRun(m)] }],
+      [JOBS_66]: [{ jobs: [job("What to test", "completed", "success"), ...SYSTEMS.map((s) => ({ ...job(s, "completed", "success"), head_sha: m.parent }))] }],
+      ...o,
+    };
+  }
+  const bump = (m, o) => {
+    const g = gh(answers(m, o));
+    const r = node([script("tested-on-main.mjs"), "bump", m.merge, ...SYSTEMS], { cwd: m.dir, env: g.env });
+    return { ...r, calls: g.calls };
+  };
+
+  it("prints the green push run of the commit before the bump at once, when the bump's own pull request passed CI", () => {
+    const m = bumpedMain();
+    const r = bump(m);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.trim()).toBe("66");
+    expect(r.err).toContain(`${m.merge.slice(0, 7)} only bumps the version over ${m.parent.slice(0, 7)}, its pull request #520 passed CI (https://github.com/Yotech-AI/hersir/actions/runs/55), and CI's push run on main for ${m.parent.slice(0, 7)} is green`);
+    // It never asks for the bump's own push run on main: nothing waits.
+    expect(r.calls()).toEqual([PULLS, prRuns(m.bump), pushRuns(m.parent), JOBS_66]);
+  });
+
+  it("says no (exit 2) when main's head changes more than the version since the commit before it", () => {
+    const m = bumpedMain({ "src/other.ts": "export {};\n" });
+    const r = bump(m);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(`${m.merge.slice(0, 7)} isn't a version bump over ${m.parent.slice(0, 7)}`);
+    expect(r.err).toContain("CI waits for its own push run on main.");
+  });
+
+  it.each([
+    ["has no CI run", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [] }] }), "has no CI run"],
+    ["still runs CI", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [prRun(m, "in_progress", null)] }] }), "still runs CI"],
+    ["failed CI", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [prRun(m, "completed", "failure")] }] }), "ended failure"],
+    ["passed on another pull request's run only", (m) => ({ [prRuns(m.bump)]: [{ workflow_runs: [{ ...prRun(m), pull_requests: [{ number: 1 }] }] }] }), "has no CI run"],
+  ])("says no (exit 2) when the bump's own pull request %s", (_, o, why) => {
+    const m = bumpedMain();
+    const r = bump(m, o(m));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(`The bump's pull request #520 ${why}`);
+    expect(r.out).toBe("");
+  });
+
+  it("says no (exit 2) when no pull request into main made main's head", () => {
+    const m = bumpedMain();
+    const r = bump(m, { [PULLS]: [[]] });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(`No pull request into main made ${m.merge.slice(0, 7)}`);
+  });
+
+  it.each([
+    ["has no push run", (m) => ({ [pushRuns(m.parent)]: [{ workflow_runs: [] }] }), "CI has no push run on main for"],
+    ["is still running", (m) => ({ [pushRuns(m.parent)]: [{ workflow_runs: [parentRun(m, "in_progress", null)] }] }), "is in progress"],
+    ["failed", (m) => ({ [pushRuns(m.parent)]: [{ workflow_runs: [parentRun(m, "completed", "failure")] }] }), "ended failure"],
+    ["lacks macos-15", (m) => ({ [JOBS_66]: [{ jobs: SYSTEMS.filter((x) => x !== "macos-15").map((x) => job(x, "completed", "success")) }] }), "has no passed job macos-15"],
+    ["has windows-latest skipped", (m) => ({ [JOBS_66]: [{ jobs: SYSTEMS.map((x) => job(x, "completed", x === "windows-latest" ? "skipped" : "success")) }] }), "has no passed job windows-latest"],
+  ])("says no (exit 2) when the commit before the bump %s on main: CI waits for the bump's own push run", (_, o, why) => {
+    const m = bumpedMain();
+    const r = bump(m, o(m));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(why);
+    expect(r.err).toContain(`CI waits for ${m.merge.slice(0, 7)}'s own push run`);
+  });
+
+  it("says no (exit 2) for a commit that isn't a full id, one without a commit before it here, and when gh fails", () => {
+    const m = bumpedMain();
+    const g = gh(answers(m));
+    expect(node([script("tested-on-main.mjs"), "bump", m.merge.slice(0, 8), ...SYSTEMS], { cwd: m.dir, env: g.env }).code).toBe(2);
+    const root = git(m.dir, "rev-list", "--max-parents=0", "HEAD");
+    const noParent = node([script("tested-on-main.mjs"), "bump", root, ...SYSTEMS], { cwd: m.dir, env: g.env });
+    expect(noParent.code).toBe(2);
+    expect(noParent.err).toContain("The checkout has no commit before");
+    expect(node([script("tested-on-main.mjs"), "bump", m.merge, ...SYSTEMS], { cwd: m.dir, env: gh({}).env }).code).toBe(2);
+  });
+
+  it("job then says each system passed on main for the commit before the version bump (TESTED_COMMIT)", () => {
+    const m = bumpedMain();
+    const g = gh(answers(m));
+    const r = node([script("tested-on-main.mjs"), "job", "66", "windows-latest"], { cwd: m.dir, env: { ...g.env, TESTED_COMMIT: m.merge } });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain(`Tested on main: windows-latest passed in CI's push run on main for ${m.parent.slice(0, 7)}, the commit before the version bump`);
+  });
+});
+
 describe.runIf(unix)("tested-on-main.mjs job: each system takes its own job's result on main", () => {
   const withJobs = (jobs) => gh({ [JOBS]: [{ jobs }] });
 
@@ -438,8 +567,8 @@ describe("install.yml: the update from 0.16.0 runs once per system", () => {
 // ---- The steps that decide, run with bash ----
 
 // Stand-ins: git (fetch fails with $FAIL_FETCH; rev-parse prints $TREE for HEAD's tree and $HEAD_TREE for HEAD^2's) and
-// node (version-only.mjs exits $VERSION_ONLY, docs-only.mjs $DOCS_ONLY, tested-on-main.mjs prints $MAIN_RUN and exits
-// $MAIN_EXIT); each writes what it was asked to $RAN.
+// node (version-only.mjs exits $VERSION_ONLY, docs-only.mjs $DOCS_ONLY, tested-on-main.mjs wait prints $MAIN_RUN and
+// exits $MAIN_EXIT, tested-on-main.mjs bump prints $BUMP_RUN and exits $BUMP_EXIT); each writes what it was asked to $RAN.
 const STAND_INS = {
   git: `#!/bin/sh
 echo "git $*" >> "$RAN"
@@ -453,7 +582,9 @@ echo "node $*" >> "$RAN"
 case "$1" in
   scripts/version-only.mjs) exit "\${VERSION_ONLY:-1}" ;;
   scripts/docs-only.mjs) exit "\${DOCS_ONLY:-1}" ;;
-  scripts/tested-on-main.mjs) [ -n "$MAIN_RUN" ] && echo "$MAIN_RUN"; exit "\${MAIN_EXIT:-2}" ;;
+  scripts/tested-on-main.mjs)
+    if [ "$2" = bump ]; then [ -n "$BUMP_RUN" ] && echo "$BUMP_RUN"; exit "\${BUMP_EXIT:-2}"; fi
+    [ -n "$MAIN_RUN" ] && echo "$MAIN_RUN"; exit "\${MAIN_EXIT:-2}" ;;
 esac
 exit 9
 `,
@@ -492,10 +623,20 @@ describe.runIf(unix)("ci.yml's What to test: decided once, for every system", ()
     expect(r.ran).toEqual([]);
   });
 
-  it("tests nothing on a version-only pull request into main", () => {
+  // HT-124: a version bump runs npm run build and npm test on ubuntu-24.04, so a test pinned to the version fails on the
+  // bump's own pull request; no Rust, and nothing on windows-latest.
+  it("runs npm test on ubuntu-24.04 alone, and no Rust, on a version-only pull request into main", () => {
     const r = plan({ ...pr("main"), VERSION_ONLY: "0" });
-    expect(r.outputs).toMatchObject({ test: "false", rust: "true", main: "" });
-    expect(r.outputs.why).toContain("Version only");
+    expect(r.code, r.err).toBe(0);
+    expect(r.outputs).toMatchObject({ test: "ubuntu-24.04", rust: "false", main: "" });
+    expect(r.outputs.why).toContain("Version only: npm run build and npm test run on ubuntu-24.04, so a test pinned to the version fails on the bump");
+    expect(r.ran).toContain("node scripts/version-only.mjs HEAD^1 HEAD");
+    expect(r.ran.some((l) => l.includes("tested-on-main"))).toBe(false);
+  });
+
+  it("fetches three deep, so the commit before main's (HEAD^2^1) is there for tested-on-main.mjs bump", () => {
+    const r = plan({ ...pr("production", "main") });
+    expect(r.ran).toContain(`git fetch --quiet --no-tags --depth=3 origin ${"m".repeat(40)}`);
   });
 
   it("skips Rust on a docs-only pull request, into main or production", () => {
@@ -522,7 +663,28 @@ describe.runIf(unix)("ci.yml's What to test: decided once, for every system", ()
     expect(r.outputs).toMatchObject({ test: "true", rust: "true", main: "77" });
     expect(r.outputs.why).toContain("Tested on main?");
     expect(r.outputs.why).toContain("https://github.com/Yotech-AI/hersir/actions/runs/77");
+    // HT-124: it asks bump first; main's head isn't a version bump here, so it waits for that commit's own push run.
+    expect(r.ran).toContain(`node scripts/tested-on-main.mjs bump ${SHA} ubuntu-24.04 macos-15 windows-latest`);
     expect(r.ran).toContain(`node scripts/tested-on-main.mjs wait ${SHA} ubuntu-24.04 macos-15 windows-latest`);
+    expect(r.ran.findIndex((l) => l.includes("tested-on-main.mjs bump"))).toBeLessThan(r.ran.findIndex((l) => l.includes("tested-on-main.mjs wait")));
+  });
+
+  it("takes the green push run of the commit before a version bump at once, without waiting for the bump's own (HT-124)", () => {
+    const r = plan({ ...pr("production", "main"), BUMP_RUN: "66", BUMP_EXIT: "0", MAIN_RUN: "77", MAIN_EXIT: "0" });
+    expect(r.code, r.err).toBe(0);
+    expect(r.outputs).toMatchObject({ test: "true", rust: "true", main: "66" });
+    expect(r.outputs.why).toContain("Tested on main? This commit only bumps the version over the commit before it on main, and the bump's own checks passed.");
+    expect(r.outputs.why).toContain("https://github.com/Yotech-AI/hersir/actions/runs/66");
+    expect(r.ran).toContain(`node scripts/tested-on-main.mjs bump ${SHA} ubuntu-24.04 macos-15 windows-latest`);
+    expect(r.ran.some((l) => l.includes("tested-on-main.mjs wait"))).toBe(false);
+  });
+
+  it("never asks bump on a pull request into main, from another branch into production, or when the merge changes the tree", () => {
+    for (const env of [pr("main"), pr("production", "hotfix"), { ...pr("production", "main"), HEAD_TREE: "t2" }]) {
+      const r = plan({ ...env, BUMP_RUN: "66", BUMP_EXIT: "0" });
+      expect(r.outputs.main, JSON.stringify(env)).toBe("");
+      expect(r.ran.some((l) => l.includes("tested-on-main"))).toBe(false);
+    }
   });
 
   it("doesn't ask main when the pull request into production isn't from main, or its merge changes the tree", () => {
@@ -557,6 +719,19 @@ describe.runIf(unix)("ci.yml's What runs here: each system's job", () => {
   it("follows Version only and Docs only", () => {
     expect(here({ TEST: "false", RUST: "true" }).outputs).toEqual({ test: "false", rust: "false" });
     expect(here({ TEST: "true", RUST: "false" }).outputs).toEqual({ test: "true", rust: "false" });
+  });
+
+  // HT-124: a version bump's What to test says test=ubuntu-24.04 rust=false: npm test there, and nothing elsewhere.
+  it("tests on its own system only when What to test names it (a version bump: ubuntu-24.04), without Rust", () => {
+    expect(here({ SYSTEM: "ubuntu-24.04", TEST: "ubuntu-24.04", RUST: "false" }).outputs).toEqual({ test: "true", rust: "false" });
+    expect(here({ SYSTEM: "windows-latest", TEST: "ubuntu-24.04", RUST: "false" }).outputs).toEqual({ test: "false", rust: "false" });
+    expect(here({ SYSTEM: "macos-15", TEST: "ubuntu-24.04", RUST: "false" }).outputs).toEqual({ test: "false", rust: "false" });
+    const r = here({ SYSTEM: "ubuntu-24.04", TEST: "ubuntu-24.04", RUST: "false" });
+    expect(r.ran.some((l) => l.includes("tested-on-main"))).toBe(false);
+  });
+
+  it("the job of a Tested on main run says which commit main's run tested (TESTED_COMMIT)", () => {
+    expect(jobText(".github/workflows/ci.yml", "test")).toContain("TESTED_COMMIT: ${{ github.event.pull_request.head.sha }}");
   });
 
   it("skips the build and tests when its own job passed on main (Tested on main)", () => {

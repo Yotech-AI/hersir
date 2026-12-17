@@ -599,10 +599,14 @@ describe("Deploy app.hersir.dev: the docs", () => {
     expect(sign.indexOf("scripts/sign-release.sh vX.Y.Z")).toBeLessThan(sign.indexOf("**Then approve the deploy of app.hersir.dev**"));
   });
 
-  it("sign-release.sh says to approve the deploy once it has signed a release with the PWA", () => {
-    expect(read("scripts/sign-release.sh")).toContain(
-      "Now approve its deploy of app.hersir.dev: the run Deploy app.hersir.dev $tag waits for you in the pwa environment",
-    );
+  // HT-124: sign-release.sh approves it itself, with Jeffrey's gh login, after the signature (sign-release.test.mjs runs it).
+  it("sign-release.sh approves the waiting pwa deploy itself once it has signed a release with the PWA, and says how by hand when it can't", () => {
+    const script = read("scripts/sign-release.sh");
+    expect(script).toContain('select(.displayTitle == "Deploy app.hersir.dev \'"$tag"\'" and .status == "waiting")');
+    expect(script).toContain('github api --method POST "repos/$REPO/actions/runs/$deploy_run/pending_deployments" -F "environment_ids[]=$env_id"');
+    expect(script).toContain("The deploy of app.hersir.dev isn't approved: $1. Approve it by hand: $2");
+    expect(script.indexOf("ssh-keygen -Y sign -f")).toBeLessThan(script.indexOf("github api --method POST"));
+    expect(releasing).toContain("- **The deploy approval is in `sign-release.sh` now.**");
   });
 
   it("the sentence on this computer is the card's, word for word", () => {
