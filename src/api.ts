@@ -349,6 +349,11 @@ export const bitbucketRemoveLogin = () => invoke<void>("bitbucket_remove_login")
  *  whether you can push to each project with a Bitbucket link, and a note for a remote that still names the old SSH host. */
 export const bitbucketCheck = () => invoke<T.ConnectionCheck>("bitbucket_check");
 
+/** HT-127: whether the keychain said no in this run of Hersir (then nothing asks it again until Try again). Never asks it. */
+export const keychainStatus = () => invoke<T.KeychainStatus>("keychain_status");
+/** Try again: asks the keychain once more, after it said no. */
+export const keychainTryAgain = () => invoke<T.KeychainStatus>("keychain_try_again");
+
 /** A local folder: whether it's a git repository, its branch, and its GitHub or Bitbucket remote as a link. */
 export type RepoCheck = { isGit: boolean; branch?: string | null; dirty: boolean; github?: string | null; bitbucket?: string | null; suggestCopy?: string[] };
 export const checkRepo = (path: string) => invoke<RepoCheck>("check_repo", { path });

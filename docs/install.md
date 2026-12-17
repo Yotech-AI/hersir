@@ -194,7 +194,7 @@ Hersir has no Apple or Microsoft signature yet: there is no Apple Developer acco
 
 Smart App Control is another matter. On a Windows 11 PC that has it on, Windows blocks programs without a signature unless they have a good reputation, however they were installed: with the one line, with Scoop or built on that PC. It has no exception for one app, so Hersir doesn't run on such a PC until it has a Microsoft signature. Windows Security → App & browser control shows whether Smart App Control is on.
 
-After an update, macOS may ask once whether Hersir may use what it saved in your keychain: choose Always Allow.
+After an update, macOS asks once for your keychain password, as Hersir keeps all its secrets in one item: choose Always Allow. Deny, and Hersir asks no more until you press Try again in Settings → Hersir Cloud or Bitbucket.
 
 ## First start
 

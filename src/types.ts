@@ -650,6 +650,10 @@ export type BitbucketStatus = {
   accountProblem?: GithubProblem | null;
 };
 
+// ---- the keychain (HT-127) ----
+/** Whether the keychain said no in this run of Hersir: then `message` is the line Hersir Cloud and Bitbucket show, with Try again. */
+export type KeychainStatus = { saidNo: boolean; message: string | null };
+
 // ---- updates: Settings → Updates and the notice above Company ----
 /** A release on GitHub: `version` "0.1.6" from the tag "v0.1.6"; `url` is its page, `notes` its Markdown notes.
  * `assets`: the files attached to it (its ready-made builds, SHA256SUMS, its signature hersir-X.Y.Z.sig); null when a

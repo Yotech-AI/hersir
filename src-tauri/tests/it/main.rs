@@ -68,6 +68,7 @@ mod ht63_send_in_answer_test;
 mod ht7_waiting_items_test;
 mod ht11_one_long_chat_test;
 mod ht12_waiting_test;
+mod ht127_keychain_flow_test;
 mod ht17_own_setup_test;
 mod ht18_outside_per_answer_test;
 mod ht19_own_setup_flow_test;

@@ -717,6 +717,9 @@ a.member:hover { border-color: var(--line-2); }
 .gh-line.ok .icon, .gh-check.ok > .icon, .gh-summary.ok { color: var(--success); }
 .gh-line.failed .icon, .gh-check.failed > .icon, .gh-summary.failed { color: var(--danger); }
 .gh-line.skipped, .gh-check.skipped { color: var(--text-3); }
+/* HT-127: the keychain said no: its line, with Try again after it */
+.gh-line.keychain-said-no { flex-wrap: wrap; align-items: center; }
+.gh-line.keychain-said-no .icon { margin-top: 0; }
 .gh-check.note > .icon { color: var(--accent); }
 .gh-login { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--raised); }
 .gh-login .gh-code { font-size: var(--fs-lg); font-weight: 600; letter-spacing: .08em; }

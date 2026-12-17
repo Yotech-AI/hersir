@@ -459,6 +459,8 @@ pub const HOST_ONLY: &[&str] = &[
     "claude_desktop_status", "claude_desktop_connect", "claude_desktop_disconnect",
     // the keychain and accounts
     "github_login", "github_login_wait", "github_login_cancel", "bitbucket_save_login", "bitbucket_remove_login",
+    // HT-127: whether the host's keychain said no, and Try again (its prompt shows on the host's screen)
+    "keychain_status", "keychain_try_again",
     // the updater
     "check_for_updates", "set_update_auto_check", "start_update", "stop_update", "restart_gizai",
     // backups and restore
