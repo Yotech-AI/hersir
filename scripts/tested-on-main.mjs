@@ -121,8 +121,10 @@ async function bump(commit, names) {
   const prs = asked("pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30");
   const pr = (Array.isArray(prs) ? prs : []).find((p) => p.merge_commit_sha === commit && p.merged_at);
   if (!pr) throw new Answer(2, `No pull request into main made ${short(commit)}, so its own checks are unknown: CI waits for its own push run on main.`);
+  // Its runs are the pull_request runs of its head's commit and branch. Not by a run's pull_requests: GitHub lists only
+  // open pull requests there, so once the bump is merged its runs list none (#515's run 49878501750).
   const runs = (asked(`actions/workflows/${WORKFLOW}/runs?event=pull_request&head_sha=${pr.head?.sha}&per_page=20`).workflow_runs ?? [])
-    .filter((r) => r.head_sha === pr.head?.sha && r.event === "pull_request" && (r.pull_requests ?? []).some((p) => p.number === pr.number))
+    .filter((r) => r.head_sha === pr.head?.sha && r.event === "pull_request" && r.head_branch === pr.head?.ref)
     .sort((a, b) => b.id - a.id);
   const own = runs[0];
   if (!own || own.status !== "completed" || own.conclusion !== "success") {

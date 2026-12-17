@@ -105,16 +105,19 @@ jobs:
           commit="$(api "commits/$TAG" .sha)" || build "couldn't read the commit of $TAG."
           # The pull requests into production merged last (GitHub lists a commit's merged pull request only on the default
           # branch, and production isn't it).
-          pr="$(api "pulls?state=closed&base=production&sort=updated&direction=desc&per_page=30" '[.[] | select(.merge_commit_sha == "'"$commit"'")] | first | select(. != null) | "\(.number) \(.head.sha)"')" ||
+          pr="$(api "pulls?state=closed&base=production&sort=updated&direction=desc&per_page=30" '[.[] | select(.merge_commit_sha == "'"$commit"'")] | first | select(. != null) | "\(.number) \(.head.sha) \(.head.ref // "main")"')" ||
             build "couldn't read the pull request that made $commit."
           [ -n "$pr" ] || build "$commit isn't the merge of a pull request into production."
-          number="${pr%% *}" head="${pr#* }"
+          read -r number head branch <<< "$pr"
           tree="$(api "git/commits/$commit" .tree.sha)" && head_tree="$(api "git/commits/$head" .tree.sha)" ||
             build "couldn't read the trees of $commit and $head."
           [ -n "$tree" ] && [ "$tree" = "$head_tree" ] ||
             build "$commit's tree ($tree) isn't the tree of #$number's head $head ($head_tree)."
+          # Its Install runs are the pull_request runs of its head's commit and branch (main). Not by a run's
+          # pull_requests: GitHub lists only open pull requests there, so once it is merged its runs list none (#516's
+          # Install run 50014652226).
           run="$(api "actions/workflows/install.yml/runs?event=pull_request&head_sha=$head&per_page=20" \
-            '[.workflow_runs[] | select(.head_sha == "'"$head"'" and any(.pull_requests[]?; .number == '"$number"'))] | max_by(.id) | select(. != null) | "\(.id) \(.status) \(.conclusion)"')" ||
+            '[.workflow_runs[] | select(.head_sha == "'"$head"'" and .head_branch == "'"$branch"'" and .event == "pull_request")] | max_by(.id) | select(. != null) | "\(.id) \(.status) \(.conclusion)"')" ||
             build "couldn't read #$number's Install runs."
           [ -n "$run" ] || build "#$number has no Install run of $head."
           read -r id status conclusion <<< "$run"
