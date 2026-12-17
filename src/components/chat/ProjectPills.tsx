@@ -3,12 +3,13 @@
 // · C Opus 5.5 · High"), showing what its agents run on (the project's own line, else the agents' line of Settings →
 // Defaults). Its popover is HT-65's, with a first choice "Back to the project's default". A pick holds for this message
 // only (the Composer keeps it until it is sent, and forgets it once the project is no longer named): the pill is then
-// in the accent colour and ends with "this request".
+// in the accent colour and ends with "this request". HT-123: the Chief chat has one trigger instead, with a row per project in
+// its panel (RunsOnPanel); these pills stay for the board's text box (BoardAsk).
 import { listProjects, runsOnDefaults } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { useEffect, useState } from "react";
 import { useData } from "../../lib/useData";
-import { agentClis, BACK_TO_DEFAULT, BACK_TO_DEFAULT_TITLE, projectLine, projectPillTitle, sameLine, type Picks } from "../../lib/projectPicks";
+import { agentClis, BACK_TO_DEFAULT, BACK_TO_DEFAULT_TITLE, namedRows, projectPillTitle, sameLine, type Picks } from "../../lib/projectPicks";
 import type { ChatCli, RunsOn } from "../../types";
 import { RunsOnPill } from "./RunsOnPill";
 
@@ -31,23 +32,15 @@ export function ProjectPills({ keys, picks, onPick }: {
   }, []);
   if (!projects.data) return null;
   const offered = agentClis(clis);
-  const shown = keys.flatMap((key) => {
-    const p = projects.data!.find((x) => x.key.toUpperCase() === key && x.status !== "archived");
-    return p ? [{ key, p }] : [];
-  });
+  const shown = namedRows(keys, projects.data, picks, defaults.data?.agents);
   if (shown.length === 0) return null;
   return (
     <div className="composer-picks">
-      {shown.map(({ key, p }) => {
-        const base = projectLine(p, defaults.data?.agents);
-        const pick = picks[key];
-        const changed = !!pick && !sameLine(pick, base);
-        return (
-          <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} changed={changed} title={projectPillTitle(p.name)}
-            onPick={async (r) => onPick(key, sameLine(r, base) ? null : r)}
-            byDefault={{ line: base, on: !changed, label: BACK_TO_DEFAULT, title: BACK_TO_DEFAULT_TITLE, pick: async () => onPick(key, null) }} />
-        );
-      })}
+      {shown.map(({ key, project: p, base, pick, changed }) => (
+        <RunsOnPill key={key} who={p.name} value={pick ?? base} clis={offered} changed={changed} title={projectPillTitle(p.name)}
+          onPick={async (r) => onPick(key, sameLine(r, base) ? null : r)}
+          byDefault={{ line: base, on: !changed, label: BACK_TO_DEFAULT, title: BACK_TO_DEFAULT_TITLE, pick: async () => onPick(key, null) }} />
+      ))}
     </div>
   );
 }
