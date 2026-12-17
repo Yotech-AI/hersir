@@ -3,9 +3,11 @@
 // against stand-ins for the package managers, sudo, id, curl and sleep. Install's "System packages" step must run
 // exactly the line install.sh --check prints for each distribution, only made non-interactive and without sudo as
 // root. One-line install's step for Linux and macOS must try the line again when it can't read the latest release, at
-// most 3 times: once GitHub's limit resets when rate_limit says it is used up, else a minute later (GA-283), and pass
-// only when the installed Gizai is the latest release. That the lines really install Gizai only CI shows. Not on
-// Windows; the package step only on Linux, where it runs. The Windows step's Invoke-Line runs where PowerShell 7 is.
+// most 3 times: at once with GitHub's answer the job read with its token (latest.json) when rate_limit says the limit
+// is used up (HT-124), else a minute later (GA-283), and pass only when the installed Gizai is the latest release. That
+// the lines really install Gizai only CI shows. Not on Windows; the package step only on Linux, where it runs. The
+// Windows step's Invoke-Line runs only where PowerShell 7 (pwsh) is, as on GitHub's runners. A test that runs on one
+// system only, or only with pwsh, says so in its name, so its skip shows (HT-126).
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -166,7 +168,7 @@ function packageStep({ system, osRelease, uid }, skipBuild = false) {
   return dir;
 }
 
-describe.runIf(linux)("install.yml: the system packages, as install.sh --check names them", () => {
+describe.runIf(linux)("install.yml: the system packages, as install.sh --check names them, on Linux only", () => {
   const script = stepRun(".github/workflows/install.yml", PACKAGES, "install");
 
   it("is a script with no expressions in it, so what runs here is what runs in CI", () => {
@@ -227,7 +229,7 @@ const RUN_LINES = {
   },
 };
 
-describe.runIf(linux)("install.yml: the packages to run a ready-made build, as install.sh --check --skip-build names them (GA-252)", () => {
+describe.runIf(linux)("install.yml: the packages to run a ready-made build, as install.sh --check --skip-build names them, on Linux only (GA-252)", () => {
   const script = stepRun(".github/workflows/install.yml", RUN_PACKAGES, "install");
 
   it("is a script with no expressions in it, and runs install.sh --check --skip-build", () => {
@@ -296,7 +298,7 @@ describe("install.yml: the ready-made builds, packed as Release builds packs the
     expect(read(".github/workflows/install.yml").split("\njobs:")[0]).toContain("      - .github/workflows/builds.yml\n");
   });
 
-  it.runIf(unix)("builds.yml installs its build packages with the step install.sh --check names, and only the two workflows call it", () => {
+  it.runIf(unix)("builds.yml installs its build packages with the step install.sh --check names, and only the two workflows call it (not on Windows)", () => {
     expect(stepRun(".github/workflows/builds.yml", PACKAGES, "build")).toContain("install.sh --check");
     expect(read(".github/workflows/release-builds.yml")).not.toContain(`- name: ${PACKAGES}`);
     expect(read(".github/workflows/release-builds.yml")).not.toContain("- name: Build (install.sh --build-only)");
@@ -347,7 +349,7 @@ describe("install.yml: an update removes hersir-tui, the terminal app of 0.23.0 
     return { ...runStep(stepRun(".github/workflows/install.yml", UNIX, "install"), dir, env), lib: join(dir, "prefix/lib/hersir") };
   }
 
-  it.runIf(linux)("passes with install.sh, and leaves no hersir-tui", () => {
+  it.runIf(linux)("passes with install.sh, and leaves no hersir-tui (on Linux only)", () => {
     const r = update();
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("hersir-tui 0.24.0\n");
@@ -355,7 +357,7 @@ describe("install.yml: an update removes hersir-tui, the terminal app of 0.23.0 
     expect(existsSync(join(r.lib, "hersir"))).toBe(true);
   });
 
-  it.runIf(linux)("fails when the update leaves hersir-tui", () => {
+  it.runIf(linux)("fails when the update leaves hersir-tui (on Linux only)", () => {
     const r = update((sh) => {
       expect(sh).toMatch(/^remove_old_tui$/m);
       return sh.replace(/^remove_old_tui$/m, "true");
@@ -462,7 +464,7 @@ describe("install.yml: what a container gets before the package line", () => {
     expect(steps[path].if).toBe("needs.version.outputs.only != 'true' && matrix.container");
   });
 
-  it.runIf(unix)("its PATH step adds the whole PATH as one line, in its order", () => {
+  it.runIf(unix)("its PATH step adds the whole PATH as one line, in its order (not on Windows)", () => {
     const lines = read(".github/workflows/install.yml").split("\n");
     const at = lines.findIndex((l) => l.trim() === "- name: The container's PATH");
     const run = lines.slice(at + 1, at + 5).find((l) => /^ {8}run: /.test(l)).replace(/^ {8}run: /, "");
@@ -567,7 +569,7 @@ esac
   return { ...r, dir };
 }
 
-describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () => {
+describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS, run with bash, not on Windows", () => {
   it("is a script with no expressions in it, and runs hersir.dev's own line", () => {
     const script = stepRun(".github/workflows/one-line.yml", LINE);
     expect(script).not.toContain("${{");
@@ -600,7 +602,7 @@ describe.runIf(unix)("one-line.yml: hersir.dev's line on Linux and macOS", () =>
     expect(wrong.out).toContain("The one line installed hersir 0.17.0, not the latest release, v1.0.0.");
   });
 
-  it.runIf(linux)("on Ubuntu runs the check first, then the packages it names with apt -y, then the line", () => {
+  it.runIf(linux)("on Ubuntu runs the check first, then the packages it names with apt -y, then the line (on Linux only)", () => {
     const r = oneLine({ RUNNER_OS: "Linux" });
     expect(r.status, r.out).toBe(0);
     expect(r.ran.filter((l) => !l.startsWith("curl "))).toEqual([
@@ -857,13 +859,17 @@ describe("one-line.yml: when it runs", () => {
 });
 
 // The Windows step's Invoke-Line, taken from the workflow as it is, run with PowerShell 7 where it is (GitHub's runners
-// have it), against stand-ins: powershell for the line's own PowerShell (it can't read the latest release for its first
-// $env:FAKE_API_FAILS runs, then returns 0, or fails with $env:FAKE_FAIL), Invoke-RestMethod for rate_limit (the next of
-// rates, as JSON; null or no more: it throws, as on a 403) and Start-Sleep. The time is the system's own.
+// have it; without pwsh these tests are skipped, and say so), against stand-ins: powershell for the line's own
+// PowerShell (it can't read the latest release for its first $env:FAKE_API_FAILS runs, unless HERSIR_RELEASES_URL is the
+// file URL of a file that is there (HT-124), then returns 0, or fails with $env:FAKE_FAIL), Invoke-RestMethod for
+// rate_limit (the next of rates, as JSON; null or no more: it throws, as on a 403) and Start-Sleep. With latest, the
+// folder has latest.json, what "The latest release" wrote with the job's token (HT-124).
 const pwsh = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"]).status === 0;
+const windows = process.platform === "win32";
 
-function invokeLine(env, rates = []) {
+function invokeLine(env, rates = [], { latest = true } = {}) {
   const dir = mkdtempSync(join(scratch, "invoke-line-"));
+  if (latest) writeFileSync(join(dir, "latest.json"), '{\n  "tag_name": "v0.13.0"\n}\n');
   rates.forEach((rate, i) => rate !== null && writeFileSync(join(dir, `rate-${i + 1}.json`), rate));
   const script = stepRun(".github/workflows/one-line.yml", "The one line (Windows)").split("\n");
   const from = script.findIndex((l) => l.startsWith("function Invoke-Line("));
@@ -877,7 +883,12 @@ function invokeLine(env, rates = []) {
   Add-Content -LiteralPath $env:RAN -Value "powershell $($args -join ' ')"
   $n = [int](Get-Content -LiteralPath "$env:FAKE_DIR/runs" -ErrorAction SilentlyContinue) + 1
   Set-Content -LiteralPath "$env:FAKE_DIR/runs" -Value $n
-  if ($n -le [int]$env:FAKE_API_FAILS) {
+  $fromFile = $false
+  if ($env:HERSIR_RELEASES_URL) {
+    Add-Content -LiteralPath $env:RAN -Value "releases $env:HERSIR_RELEASES_URL"
+    $fromFile = Test-Path -LiteralPath ([Uri]$env:HERSIR_RELEASES_URL).LocalPath
+  }
+  if (-not $fromFile -and $n -le [int]$env:FAKE_API_FAILS) {
     "Could not read the latest release from https://api.github.com/repos/Yotech-AI/hersir/releases/latest. Check your internet connection, then run this again."
     'returned 1'
     return
@@ -906,16 +917,23 @@ function Start-Sleep {
   const run = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(dir, "test.ps1")], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, RAN: join(dir, "ran.txt"), FAKE_DIR: dir, RUNNER_TEMP: dir, FAKE_API_FAILS: "0", FAKE_FAIL: "", ...env },
+    env: { ...process.env, RAN: join(dir, "ran.txt"), FAKE_DIR: dir, RUNNER_TEMP: dir, FAKE_API_FAILS: "0", FAKE_FAIL: "", HERSIR_RELEASES_URL: "", ...env },
   });
   const ran = existsSync(join(dir, "ran.txt")) ? readFileSync(join(dir, "ran.txt"), "utf8").trimEnd().split(/\r?\n/) : [];
-  return { status: run.status, out: `${run.stdout}${run.stderr}`.replace(/\r\n/g, "\n"), ran };
+  return { status: run.status, out: `${run.stdout}${run.stderr}`.replace(/\r\n/g, "\n"), ran, dir };
 }
 
-describe.runIf(pwsh)("one-line.yml: Invoke-Line on Windows (GA-283)", { timeout: 60_000 }, () => {
+// HT-124: as on Linux and macOS, a used-up limit means trying again at once with latest.json, once; else a minute's
+// wait. The step sets HERSIR_RELEASES_URL to latest.json's file URL with ([Uri]$latest).AbsoluteUri, which runs on
+// Windows, where $latest is a path like C:\...\latest.json. PowerShell on Linux and macOS makes no file URL of a path
+// like /tmp/.../latest.json, so the tests that need the line to get that URL run on Windows only, and say so.
+describe.runIf(pwsh)("one-line.yml: Invoke-Line on Windows, run with PowerShell 7, only where pwsh is (GA-283, HT-124)", { timeout: 60_000 }, () => {
   const last =
     "The one line could not read Hersir's latest release from GitHub's API, also not after trying again 3 times. GitHub allows 60 calls an hour without a login, and the runners share them: run this again later.";
+  const usedUp = (latest, n = 1) =>
+    `GitHub's limit of 60 calls an hour without a login is used up on this runner: trying again at once with GitHub's answer for the latest release as this job read it with its token, ${latest} (${n} of 3).`;
   const slept = (r) => r.ran.filter((l) => l.startsWith("Start-Sleep")).map((l) => Number(l.split(" ")[1]));
+  const releases = (r) => r.ran.filter((l) => l.startsWith("releases"));
 
   it("runs the line once when it passes, and asks nothing else", () => {
     const r = invokeLine({});
@@ -925,57 +943,93 @@ describe.runIf(pwsh)("one-line.yml: Invoke-Line on Windows (GA-283)", { timeout:
     expect(r.ran[0]).toMatch(/^powershell -NoProfile -ExecutionPolicy Bypass -File .*line\.ps1$/);
   });
 
-  it("when rate_limit says no calls are left, says so, waits until 10 s after the reset and tries the line again", () => {
+  it("when rate_limit says no calls are left, says so, and tries the line again at once, without a wait (HT-124)", () => {
     const now = Math.floor(Date.now() / 1000);
     const r = invokeLine({ FAKE_API_FAILS: "1" }, [rateLimit(0, now + 1800)]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain(
-      "GitHub's limit of 60 calls an hour without a login is used up on this runner: trying again in 31 minutes, once it resets (1 of 3).",
-    );
+    expect(r.out).toContain(usedUp(join(r.dir, "latest.json")));
     expect(r.out).not.toContain("trying again in a minute");
-    expect(slept(r)).toHaveLength(1);
-    expect(slept(r)[0]).toBeGreaterThanOrEqual(1795);
-    expect(slept(r)[0]).toBeLessThanOrEqual(1810);
+    expect(slept(r)).toEqual([]);
     expect(r.ran.filter((l) => l.startsWith("Invoke-RestMethod"))).toEqual(["Invoke-RestMethod https://api.github.com/rate_limit"]);
     expect(r.ran.filter((l) => l.startsWith("powershell"))).toHaveLength(2);
     expect(r.out).toContain("Invoke-Line returned.");
   });
 
-  it("waits at least 10 s and at most 3660 s", () => {
-    const now = Math.floor(Date.now() / 1000);
-    const early = invokeLine({ FAKE_API_FAILS: "1" }, [rateLimit(0, now - 600)]);
-    expect(early.status, early.out).toBe(0);
-    expect(slept(early)).toEqual([10]);
-    expect(early.out).toContain("used up on this runner: trying again in 1 minutes, once it resets (1 of 3).");
-    const late = invokeLine({ FAKE_API_FAILS: "1" }, [rateLimit(0, now + 7200)]);
-    expect(late.status, late.out).toBe(0);
-    expect(slept(late)).toEqual([3660]);
-    expect(late.out).toContain("used up on this runner: trying again in 61 minutes, once it resets (1 of 3).");
-  });
+  it.runIf(windows)(
+    "then the line reads latest.json, the job's own answer, as a file URL, and passes though GitHub's API still can't be read (HT-124; on Windows only, see above)",
+    () => {
+      const now = Math.floor(Date.now() / 1000);
+      const r = invokeLine({ FAKE_API_FAILS: "99" }, [rateLimit(0, now + 1800)]);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain(usedUp(join(r.dir, "latest.json")));
+      expect(r.ran.filter((l) => l.startsWith("powershell"))).toHaveLength(2);
+      // only the second try has it, as latest.json's own file URL (the stand-in passed because that file is there)
+      expect(releases(r)).toEqual([expect.stringMatching(/^releases file:\/\/\/[A-Za-z]:\/.*\/latest\.json$/)]);
+      expect(releases(r)[0]).toContain(`/${r.dir.split(/[\\/]/).at(-1)}/latest.json`);
+      expect(slept(r)).toEqual([]);
+      expect(r.out).toContain("Invoke-Line returned.");
+    },
+  );
 
-  it("waits a minute when rate_limit says calls are left, or can't be read", () => {
+  it("waits a minute when rate_limit says calls are left, can't be read, or has no rate", () => {
     const now = Math.floor(Date.now() / 1000);
-    const r = invokeLine({ FAKE_API_FAILS: "3" }, [rateLimit(57, now + 1800), null, JSON.stringify({ rate: { remaining: 0 } })]);
+    const r = invokeLine({ FAKE_API_FAILS: "3" }, [
+      rateLimit(57, now + 1800),
+      null,
+      JSON.stringify({ resources: { core: { remaining: 0, reset: now + 1800 } } }), // no rate
+    ]);
     expect(r.status, r.out).toBe(0);
     expect(slept(r)).toEqual([60, 60, 60]);
     for (const n of [1, 2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
     expect(r.out).not.toContain("used up");
+    expect(releases(r)).toEqual([]);
     expect(r.out).toContain("Invoke-Line returned.");
   });
 
-  it("tries again at most 3 times, also waiting for the reset, then fails and says why", () => {
-    const now = Math.floor(Date.now() / 1000);
-    const used = rateLimit(0, now + 600);
-    const r = invokeLine({ FAKE_API_FAILS: "99" }, [used, used, used, used]);
+  it.runIf(windows)(
+    "takes latest.json once: when the line still can't read it, it waits a minute between the next tries, asking rate_limit before each (HT-124; on Windows only, see above)",
+    () => {
+      const now = Math.floor(Date.now() / 1000);
+      // no latest.json, as when GitHub's answer couldn't be written: the line can't read the file either
+      const r = invokeLine({ FAKE_API_FAILS: "3" }, [rateLimit(0, now + 600), rateLimit(0, now + 540), rateLimit(60, now + 3600)], { latest: false });
+      expect(r.status, r.out).toBe(0);
+      expect(slept(r)).toEqual([60, 60]);
+      expect(r.out).toContain(usedUp(join(r.dir, "latest.json")));
+      expect(r.out.split("used up on this runner")).toHaveLength(2);
+      for (const n of [2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
+      expect(r.ran.filter((l) => l.startsWith("Invoke-RestMethod"))).toHaveLength(3);
+      expect(releases(r)).toHaveLength(3);
+    },
+  );
+
+  it("tries again at most 3 times, then fails and says why", () => {
+    const r = invokeLine({ FAKE_API_FAILS: "99" });
     expect(r.status).toBe(1);
     expect(r.ran.filter((l) => l.startsWith("powershell"))).toHaveLength(4);
     expect(r.ran.filter((l) => l.startsWith("Invoke-RestMethod"))).toHaveLength(3);
-    expect(slept(r)).toHaveLength(3);
-    for (const n of [1, 2, 3]) expect(r.out).toContain(`trying again in 11 minutes, once it resets (${n} of 3).`);
+    expect(slept(r)).toEqual([60, 60, 60]);
+    for (const n of [1, 2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
     expect(r.out).not.toContain("(4 of 3)");
     expect(r.out.trimEnd().split("\n").at(-1)).toBe(last);
     expect(r.out).not.toContain("Invoke-Line returned.");
   });
+
+  it.runIf(windows)(
+    "with the limit used up and no latest.json to read, tries again at most 3 times, and doesn't ask rate_limit after the last (HT-124; on Windows only, see above)",
+    () => {
+      const used = rateLimit(0, Math.floor(Date.now() / 1000) + 1800);
+      const r = invokeLine({ FAKE_API_FAILS: "99" }, [used, used, used, used], { latest: false });
+      expect(r.status).toBe(1);
+      expect(r.ran.filter((l) => l.startsWith("powershell"))).toHaveLength(4);
+      expect(r.ran.filter((l) => l.startsWith("Invoke-RestMethod"))).toHaveLength(3);
+      expect(slept(r)).toEqual([60, 60]);
+      expect(r.out).toContain(usedUp(join(r.dir, "latest.json"), 1));
+      for (const n of [2, 3]) expect(r.out).toContain(`Could not read the latest release: trying again in a minute (${n} of 3).`);
+      expect(r.out).not.toContain("(4 of 3)");
+      expect(r.out.trimEnd().split("\n").at(-1)).toBe(last);
+      expect(r.out).not.toContain("Invoke-Line returned.");
+    },
+  );
 
   it("doesn't try again when the line fails for another reason", () => {
     const r = invokeLine({ FAKE_FAIL: "Something else went wrong." }, [rateLimit(0, Math.floor(Date.now() / 1000) + 600)]);

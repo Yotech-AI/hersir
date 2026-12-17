@@ -118,7 +118,7 @@ ssh-keygen() { { printf 'ssh-keygen'; printf ' [%s]' "$@"; echo; } >> "$RAN"; co
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
-describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway keys", () => {
+describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway keys, not on Windows", () => {
   let scratch, key, plainKey, otherKey, signers, gh, standins, ghOnly;
 
   beforeAll(() => {
@@ -630,7 +630,7 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
   });
 
   it.runIf(existsSync("/usr/bin/ssh-keygen"))(
-    "an ssh-keygen earlier on PATH never runs: /usr/bin's signs, and never sees the key or its passphrase",
+    "an ssh-keygen earlier on PATH never runs: /usr/bin's signs, and never sees the key or its passphrase (only where /usr/bin/ssh-keygen is)",
     async () => {
       const bin = join(scratch, "evil-bin");
       mkdirSync(bin, { recursive: true });
@@ -885,7 +885,7 @@ describe("release-signers", () => {
     expect(read("release-signers")).toBe(`${RELEASE_SIGNERS.join("\n")}\n`);
   });
 
-  it.runIf(unix)("each line is an ed25519 public key that ssh-keygen reads, and the two differ", () => {
+  it.runIf(unix)("each line is an ed25519 public key that ssh-keygen reads, and the two differ (not on Windows)", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "release-signers-")));
     try {
       const prints = RELEASE_SIGNERS.map((line, i) => {
