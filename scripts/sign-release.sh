@@ -1,5 +1,6 @@
 #!/bin/bash
-# Signs one of Hersir's releases, on Jeffrey's own computer:   scripts/sign-release.sh vX.Y.Z [--again]
+# Signs one of Hersir's releases, on Jeffrey's own computer:   scripts/sign-release.sh vX.Y.Z [--again] [--no-deploy]
+#   [--no-packages]
 # Run it once Release builds (.github/workflows/release-builds.yml) has uploaded the release's three archives, the PWA's
 # zip (hersir-web-X.Y.Z.zip, from GA-401 on) and SHA256SUMS (docs/RELEASING.md, step 5). It signs this message, byte
 # for byte, with Hersir's release key: the line "hersir vX.Y.Z <commit>" and a newline, where <commit> is the
@@ -8,6 +9,12 @@
 # of release-signers, built into them, before anything of the release runs, and which Deploy app.hersir.dev
 # (.github/workflows/deploy-web.yml) checks before it deploys the PWA. Then it starts One-line install
 # (.github/workflows/one-line.yml) again.
+# The same y then does the rest of the release that is Jeffrey's, in one go (HT-124):
+# - it approves the run of Deploy app.hersir.dev for this tag that waits in the environment pwa, with your own gh
+#   login (POST actions/runs/<id>/pending_deployments), for a release with the PWA's zip; --no-deploy leaves it out;
+# - it publishes the Homebrew formula and the Scoop package, as scripts/packages.sh vX.Y.Z homebrew scoop does (it runs
+#   that, with --yes); --no-packages leaves it out.
+# A part that fails says so with the command to run by hand, and the rest goes on; the script then ends with 1.
 #
 # - It signs only the builds Release builds made for production's latest commit: whoever can write the release (a
 #   collaborator, an agent's gh login, a run of a changed workflow on another branch) could swap its archives and
@@ -41,7 +48,8 @@ case "$OSTYPE" in
 esac
 export PATH
 # Never ssh-agent, and never an askpass program: the passphrase goes to ssh-keygen itself, on the terminal. Everything
-# from GitHub comes from github.com.
+# from GitHub comes from github.com. Your ssh-agent comes back only for packages.sh's git pushes, after the signing.
+agent="${SSH_AUTH_SOCK:-}"
 unset SSH_AUTH_SOCK SSH_ASKPASS GH_HOST CDPATH
 export SSH_ASKPASS_REQUIRE=never
 
@@ -59,8 +67,12 @@ usage() {
 Signs Hersir's release vX.Y.Z with Hersir's release key, once Release builds has uploaded its archives and SHA256SUMS.
 It signs only production's latest commit, and only the builds a successful Release builds run of that commit made:
   scripts/sign-release.sh vX.Y.Z           shows what it signs, signs after y, uploads hersir-X.Y.Z.sig to the release
-                                           and starts One-line install
+                                           and starts One-line install; then approves the release's deploy of
+                                           app.hersir.dev (the environment pwa) and publishes Homebrew and Scoop
+                                           (scripts/packages.sh vX.Y.Z homebrew scoop)
   scripts/sign-release.sh vX.Y.Z --again   signs it again and replaces the release's hersir-X.Y.Z.sig
+  --no-deploy                              doesn't approve the deploy of app.hersir.dev
+  --no-packages                            doesn't publish Homebrew and Scoop
 Environment: HERSIR_RELEASE_KEY, the private key's file (default ~/.ssh/hersir-release), which must have a passphrase;
 HERSIR_RELEASE_SIGNERS, an allowed-signers file instead of release-signers, for tests with a throwaway key.
 It needs gh, logged in to GitHub (gh auth login), ssh-keygen, cmp and sha256sum (on macOS shasum).
@@ -70,10 +82,12 @@ USAGE
 
 no_version="Give the release's version, like v1.2.3: scripts/sign-release.sh vX.Y.Z (see --help)."
 [ "$#" -gt 0 ] || fail "$no_version"
-tag="" again=0
+tag="" again=0 deploy=1 packages=1
 for arg in "$@"; do
   case "$arg" in
     --again) again=1 ;;
+    --no-deploy) deploy=0 ;;
+    --no-packages) packages=0 ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "$arg isn't an option of sign-release.sh (see --help)." ;;
     *) [ -z "$tag" ] || fail "Give one version, not $tag and $arg."; tag="$arg" ;;
@@ -268,6 +282,12 @@ fi
 if listed "$sig"; then
   say "  Replaces    the release's $sig (--again)"
 fi
+then_do=""
+if [ "$deploy" = 1 ] && [ "$n" = 4 ]; then then_do="approves its deploy of app.hersir.dev (pwa)"; fi
+if [ "$packages" = 1 ]; then then_do="${then_do:+$then_do, then }publishes Homebrew and Scoop"; fi
+if [ -n "$then_do" ]; then
+  say "  Then        $then_do"
+fi
 printf 'Sign %s? [y/N] ' "$tag"
 answer=""
 read -r answer || true
@@ -287,10 +307,66 @@ assets="$(github release view "$tag" --repo "$REPO" --json assets --jq '.assets[
   fail "Uploaded $sig, but couldn't read the release $tag again: $(why)"
 listed "$sig" || fail "Uploaded $sig, but the release $tag doesn't list it: see gh release view $tag --repo $REPO."
 
+# From here each part that fails says why and the command to run by hand, and the rest goes on: the release is signed.
+failed=0
 # One-line install installs the latest release with hersir.dev's own lines: now with its signature.
-github workflow run one-line.yml --repo "$REPO" ||
-  fail "Signed $tag, but One-line install didn't start: $(why). Start it with gh workflow run one-line.yml --repo $REPO."
-say "Signed $tag: the release has $sig, and One-line install runs (gh run list --workflow one-line.yml --repo $REPO)."
-if [ "$n" = 4 ]; then
-  say "Now approve its deploy of app.hersir.dev: the run Deploy app.hersir.dev $tag waits for you in the pwa environment (gh run list --workflow deploy-web.yml --repo $REPO)."
+if github workflow run one-line.yml --repo "$REPO"; then
+  say "Signed $tag: the release has $sig, and One-line install runs (gh run list --workflow one-line.yml --repo $REPO)."
+else
+  printf '%s\n' "Signed $tag, but One-line install didn't start: $(why). Start it with gh workflow run one-line.yml --repo $REPO." >&2
+  failed=1
 fi
+
+# The deploy of app.hersir.dev: the run of Deploy app.hersir.dev for this tag that waits in the environment pwa (a
+# release from before the PWA has none), approved with your own gh login. Its job checks the signature first.
+approve_by_hand() {
+  printf '%s\n' "The deploy of app.hersir.dev isn't approved: $1. Approve it by hand once its run waits: $2" >&2
+  failed=1
+}
+if [ "$n" = 4 ] && [ "$deploy" = 0 ]; then
+  say "The deploy of app.hersir.dev isn't approved (--no-deploy): approve the run Deploy app.hersir.dev $tag in Actions → Review deployments → pwa."
+elif [ "$n" = 4 ]; then
+  by_hand="gh run list --workflow deploy-web.yml --repo $REPO, then gh api --method POST repos/$REPO/actions/runs/<id>/pending_deployments -F 'environment_ids[]=<the id of pwa>' -f state=approved -f comment='Signed $tag'"
+  if ! deploys="$(github run list --workflow deploy-web.yml --repo "$REPO" --limit 30 --json databaseId,displayTitle,status \
+    --jq '.[] | select(.displayTitle == "Deploy app.hersir.dev '"$tag"'" and .status == "waiting") | .databaseId')"; then
+    approve_by_hand "couldn't read the runs of Deploy app.hersir.dev ($(why))" "$by_hand"
+  elif [ -z "$deploys" ]; then
+    approve_by_hand "no run of Deploy app.hersir.dev $tag waits for an approval (gh run list --workflow deploy-web.yml --repo $REPO)" \
+      "or deploy it with gh workflow run deploy-web.yml --repo $REPO --ref $tag -f tag=$tag, which waits for it too."
+  else
+    deploy_run="$(printf '%s\n' "$deploys" | head -n 1)"
+    by_hand="gh api --method POST repos/$REPO/actions/runs/$deploy_run/pending_deployments -F 'environment_ids[]=<the id of pwa>' -f state=approved -f comment='Signed $tag' (gh api repos/$REPO/actions/runs/$deploy_run/pending_deployments names it)"
+    if ! pending="$(github api "repos/$REPO/actions/runs/$deploy_run/pending_deployments" \
+      --jq '.[] | select(.environment.name == "pwa") | "\(.environment.id) \(.current_user_can_approve)"')"; then
+      approve_by_hand "couldn't read what run $deploy_run waits for ($(why))" "$by_hand"
+    elif [ -z "$pending" ]; then
+      approve_by_hand "run $deploy_run doesn't wait for the environment pwa" "$by_hand"
+    else
+      env_id="${pending%% *}" can="${pending#* }"
+      by_hand="gh api --method POST repos/$REPO/actions/runs/$deploy_run/pending_deployments -F 'environment_ids[]=$env_id' -f state=approved -f comment='Signed $tag'"
+      if [ "$can" != true ]; then
+        approve_by_hand "your gh login may not approve the environment pwa" "$by_hand"
+      elif github api --method POST "repos/$REPO/actions/runs/$deploy_run/pending_deployments" -F "environment_ids[]=$env_id" \
+        -f state=approved -f comment="Signed $tag with scripts/sign-release.sh" >/dev/null; then
+        say "Approved the deploy of app.hersir.dev: run $deploy_run deploys $tag now (gh run watch $deploy_run --repo $REPO)."
+      else
+        approve_by_hand "GitHub refused the approval ($(why))" "$by_hand"
+      fi
+    fi
+  fi
+fi
+
+# The packages: Homebrew and Scoop, as scripts/packages.sh publishes them, with this y (--yes). It checks the signature
+# itself, shows what changes and publishes only what isn't there yet. Your ssh-agent is back for its pushes.
+if [ "$packages" = 0 ]; then
+  say "Homebrew and Scoop aren't published (--no-packages): scripts/packages.sh $tag homebrew scoop publishes them."
+else
+  say ""
+  if [ -n "$agent" ]; then export SSH_AUTH_SOCK="$agent"; fi
+  if ! /bin/bash "$ROOT/scripts/packages.sh" "$tag" homebrew scoop --yes; then
+    printf '%s\n' "Homebrew and Scoop aren't all published (above). Publish them by hand: scripts/packages.sh $tag homebrew scoop" >&2
+    failed=1
+  fi
+  unset SSH_AUTH_SOCK
+fi
+exit "$failed"

@@ -5,6 +5,8 @@
 # - It reads the release from GitHub and checks hersir-X.Y.Z.sig with ssh-keygen -Y verify against release-signers, over
 #   the message sign-release.sh signs: the line "hersir vX.Y.Z <commit>" and a newline, where <commit> is the commit the
 #   tag points to now, followed by the release's SHA256SUMS.
+# - --yes takes the answer y as given: scripts/sign-release.sh passes it, as its own Sign vX.Y.Z? covers publishing
+#   Homebrew and Scoop (HT-124). It still shows what changes first.
 # - Every sha256 of a release's archive is its line in that signed SHA256SUMS. A package's other files come from that
 #   commit, fetched by its id (from github.com), with their sha256s from git.
 # - It fills the version, the sha256s and the commit into each package, shows what changes, asks Publish vX.Y.Z? [y/N]
@@ -61,6 +63,8 @@ Publishes Hersir's packages for the signed release vX.Y.Z, right after scripts/s
   scripts/packages.sh vX.Y.Z aur     the same for the packages named: aur (hersir-bin on the AUR), homebrew (the
                                      formula hersir in Yotech-AI/homebrew-tap), scoop (hersir in the Scoop bucket
                                      Yotech-AI/scoop-bucket)
+  --yes                              publishes without asking, after showing the change: scripts/sign-release.sh
+                                     passes it, as its own y covers the packages
 Nothing is published without a signature that checks against release-signers, or without y.
 Environment, for tests with throwaway keys and local repositories: HERSIR_RELEASE_SIGNERS, an allowed-signers file
 instead of release-signers; HERSIR_AUR_REPO, a git repository instead of the AUR's hersir-bin; HERSIR_TAP_REPO, a git
@@ -74,10 +78,11 @@ USAGE
 
 no_version="Give the release's version, like v1.2.3: scripts/packages.sh vX.Y.Z (see --help)."
 [ "$#" -gt 0 ] || fail "$no_version"
-tag="" chosen=""
+tag="" chosen="" yes=0
 for arg in "$@"; do
   case "$arg" in
     -h|--help) usage; exit 0 ;;
+    --yes) yes=1 ;;
     -*) fail "$arg isn't an option of packages.sh (see --help)." ;;
     *)
       if [ -z "$tag" ]; then tag="$arg"; continue; fi
@@ -662,9 +667,13 @@ if [ -z "$changed" ]; then
   say "Nothing to publish: each package has $tag already."
   exit 0
 fi
-printf 'Publish %s? [y/N] ' "$tag"
-answer=""
-read -r answer || true
-[ "$answer" = y ] || fail "Nothing is published: the answer wasn't y."
+if [ "$yes" = 1 ]; then
+  say "Publish $tag? y (--yes: the answer to sign-release.sh's Sign $tag?)"
+else
+  printf 'Publish %s? [y/N] ' "$tag"
+  answer=""
+  read -r answer || true
+  [ "$answer" = y ] || fail "Nothing is published: the answer wasn't y."
+fi
 
 for name in $changed; do "${name}_publish"; done
