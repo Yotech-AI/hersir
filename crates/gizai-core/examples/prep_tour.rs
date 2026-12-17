@@ -10,8 +10,9 @@
 //!  - the Chief's chat: a request, the two cards it made, and a third card waiting for your Approve;
 //!  - Settings → Coding CLIs: Claude Code at ~/.local/bin/claude and Codex at ~/.local/bin/codex, and the limits each
 //!    reported, for Usage → Subscription;
-//!  - Memory: notes that link each other, enough for a graph;
-//!  - the Backend Agent's Tools: its allowed commands and an MCP server;
+//!  - Memory: notes that link each other, enough for a graph (HT-90: made as an install from before HT-90 had them, in the
+//!    shared folders, and moved as Hersir does at start, to `Chief/Archive/`);
+//!  - the Backend Agent's form: its Permissions (HT-20: no MCP servers, which are your CLI's own);
 //!  - the Inbox: the Backend Agent's question with commands to run for you, and a card waiting for your review;
 //!  - the Team page: the five agents in the organisation chart and on the Workflow's columns;
 //!  - Usage → Projects: runs with tokens and a cost on the cards of all three projects.
@@ -22,9 +23,12 @@ use std::path::Path;
 use std::process::Command;
 
 use gizai_core::model::*;
-use gizai_core::{chat, clients, clis, comments, db::Db, editor, ids, limits, mcp_servers, memory, pending, projects, runs, seed::{self, ensure_seed},
+use gizai_core::{chat, clients, clis, comments, db::Db, editor, ids, limits, memory, pending, projects, runs, seed::{self, ensure_seed},
     settings, tasks, team, users, workflow};
 use serde_json::json;
+
+#[path = "common/old_notes.rs"]
+mod old_notes;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").current_dir(dir)
@@ -315,17 +319,10 @@ fn main() {
             "description_md": "When the warehouse ships an order, the customer's phone shows it, with the tracking link."}),
         outside_tool: "WebFetch".into(), note_key: None }).unwrap();
 
-    // MCP servers for the agents' Tools: Laravel Boost on for the Backend Agent, Playwright not yet
-    let boost = mcp_servers::save(&db, mcp_servers::McpServer { name: "laravel-boost".into(), transport: "stdio".into(), command: "php".into(),
-        args: vec!["artisan".into(), "boost:mcp".into()], ..Default::default() }).unwrap();
-    mcp_servers::save(&db, mcp_servers::McpServer { name: "playwright".into(), transport: "stdio".into(), command: "npx".into(),
-        args: vec!["@playwright/mcp@latest".into()], ..Default::default() }).unwrap();
-    mcp_servers::set_agent_tools(&db, &you, &backend, mcp_servers::AgentTools { mcp: vec![mcp_servers::AgentServer { server_id: boost.id.clone(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
-
     // Memory: notes that link each other
     memory::ensure_lead_notes(&db, &lead, "Alex").unwrap();
     let me = memory::Who::Person(you.clone());
-    let note = |path: &str, body: &str| memory::write(&db, &me, path, body, None, None).unwrap().id;
+    let note = |path: &str, body: &str| old_notes::old_note(&db, &me, path, body);
     let client_note = note("Clients/Northwind Traders", "---\ntype: client\ntags: [client, retail]\n---\n# Northwind Traders\n\nA wholesaler of fine foods in Rotterdam, with a webshop for its shops and restaurants. Dana Brooks (operations) is our contact.\n\n## What we build\n\n- [[Northwind Shop]]: the webshop and its admin, in Filament\n- the mobile app, see [[Mobile app]]\n\n## How they want it\n\n- Exports open in Excel: [[CSV with semicolons]]\n- The public tracking page stays fast: [[Rate limits per IP address]]\n- Releases on Tuesday mornings, with [[Deploy steps]]\n\nFirst card: NWS-1.\n");
     for (path, body) in [
         ("Projects/Northwind Shop", "# Northwind Shop\n\nLaravel 12 and Filament 4. Client: [[Northwind Traders]]. Tests in Pest, see [[Pest tests]]. Deployed with [[Deploy steps]] to [[Forge servers]].\n"),
@@ -351,6 +348,7 @@ fn main() {
         ("Deployments/Forge servers", "# Forge servers\n\nnorthwind-prod and lumen-prod, deployed by Forge. See [[Deploy steps]] and [[Queue workers]].\n"),
         ("Dependencies/VAT rates", "# VAT rates\n\n21% by default, 9% for food. Used by [[Northwind Shop]].\n"),
     ] { note(path, body); }
+    old_notes::archive(&db, &you);
 
     println!("THREAD={thread}");
     println!("NOTE={client_note}");

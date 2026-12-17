@@ -207,7 +207,7 @@ describe("the issue forms in .github/ISSUE_TEMPLATE", () => {
     expect(required(f)).toEqual(expect.arrayContaining(["what-happened", "steps", "version", "system"]));
     expect(field(f, "version").attributes.description).toMatch(/Settings → Updates.*`gizai --version`/);
     expect(field(f, "system").attributes.options).toEqual(["Linux", "macOS (Apple silicon)", "Windows 11"]);
-    expect(field(f, "cli").attributes.options).toEqual(["Claude Code", "Codex CLI", "Gemini CLI", "Another CLI"]);
+    expect(field(f, "cli").attributes.options).toEqual(["Claude Code", "Codex CLI", "Another CLI"]);
     expect(field(f, "logs").attributes.render).toBe("text");
     expect(field(f, "private").attributes.options).toEqual([{ label: "I removed tokens, keys, client names and private code from what I pasted", required: true }]);
   });
@@ -269,8 +269,9 @@ describe("the README's first screen (the research's section 3.3)", () => {
       "",
       "**Your coding agents need a chief, not a babysitter.**",
       "",
-      "Talk to one Chief instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: it turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.",
-      "Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several clients and projects.",
+      // HT-33: one chat with the Chief, and each project's Coordinator makes the cards
+      "Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review.",
+      "Free and open source, on Claude Code or Codex CLI. Made for freelancers and software companies with several clients and projects.",
       "",
     ]);
     expect(lines[15]).toBe(`[Website](https://hersir.dev) · [Install](#install) · [Docs](#documentation) · [Releases](${REPO}/releases) · [Licence](LICENSE)`);
@@ -279,27 +280,53 @@ describe("the README's first screen (the research's section 3.3)", () => {
   it("What it is, Made for work with several clients and The team come before Features, and Install after", () => {
     const headings = lines.filter((l) => l.startsWith("## ")).slice(0, 5);
     expect(headings).toEqual(["## What it is", "## Made for work with several clients", "## The team", "## Features", "## Install"]);
-    expect(section("What it is")).toMatch(/^\nHersir is an Agentic Development Application \(ADA\)\. You write the cards;/);
+    // HT-33: you tell the Chief what you need, and the project's Coordinator makes the cards
+    expect(section("What it is")).toMatch(/^\nHersir is an Agentic Development Application \(ADA\)\. You tell the Chief what you need; each project's Coordinator turns\nit into cards;/);
     expect(section("Made for work with several clients").match(/^- \*\*[^*]+\*\*/gm)).toEqual([
       "- **Clients, projects and cards in one app.**", "- **Memory kept apart per client.**", "- **Several accounts per CLI.**",
     ]);
     const team = section("The team");
     expect(team).toMatch(/A new install starts with five agents\./);
     for (const agent of ["**Chief:**", "**Backend and Frontend Agents**", "**QA Agent**", "**DevOps Agent**", "**Design Agent**", "**R&D Agent**"]) expect(team).toContain(agent);
+    // HT-33: a Coordinator per project, under the Chief
+    expect(team).toMatch(/A new install starts with five agents\. Each project also gets a Coordinator of its own\./);
+    expect(team).toContain("- **A Coordinator per project** does the research, reads the code and uses your MCP servers, makes the cards, runs the\n  board and its checks, and answers the agents' questions before they reach you.");
+    expect(team.indexOf("**Chief:**")).toBeLessThan(team.indexOf("**A Coordinator per project**"));
   });
 
-  it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI and Gemini CLI", () => {
+  // HT-33: the README says what Hersir is now: one chat with the Chief, the board, a team of agents on your own CLI setup,
+  // and where to find what left Hersir
+  it("What it is names the three things Hersir is, and links to what left Hersir (HT-33)", () => {
+    const what = section("What it is");
+    expect(what.match(/^- \*\*[^*]+\*\*/gm)).toEqual([
+      "- **One chat with the Chief.**", "- **The board.**", "- **A team of agents on your own CLI setup.**",
+    ]);
+    expect(what).toContain("Hersir is three things:");
+    expect(what).toContain("Earlier chats stay to read, and search finds them.");
+    expect(what).toContain("Hersir adds no tool rules of its own.");
+    expect(what).toContain("[docs/install.md](docs/install.md#what-left-hersir-and-where-to-find-it-now)");
+    expect(read("docs/install.md")).toContain("\n### What left Hersir, and where to find it now\n");
+    // the Getting started steps send you to the Chief, not to a card you make yourself
+    const start = section("Getting started");
+    expect(start).toContain("4. Add a project with its git repository, and ask the Chief for what you need: the project's Coordinator turns it into\n   cards on the board.");
+    expect(start).not.toMatch(/put a card in To do|Chat page/);
+  });
+
+  it("Features keeps its eight lines, each with its Read more, and the third names Codex CLI", () => {
     const features = section("Features").split("\n").filter((l) => l.startsWith("- **"));
     expect(features).toHaveLength(8);
-    for (const f of features) expect(f).toMatch(/\[Read more\]\(docs\/features\/[a-z-]+\.md\)$/);
-    expect(features[2]).toMatch(/^- \*\*Bring your own CLI\.\*\* .*like Claude Code, Codex CLI or Gemini CLI,/);
+    // HT-13: What waits for you reads more in a section of chief.md, so a Read more may end in a section's anchor
+    for (const f of features) expect(f).toMatch(/\[Read more\]\(docs\/features\/[a-z-]+\.md(#[a-z-]+)?\)$/);
+    expect(features.at(-1)).toBe("- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)");
+    expect(section("Features")).not.toContain("Inbox");
+    expect(features[2]).toMatch(/^- \*\*Bring your own CLI\.\*\* .*like Claude Code or Codex CLI,/);
   });
 
-  it("its last line says Hersir is independent of Anthropic, OpenAI and Google, and names their trademarks", () => {
+  it("its last line says Hersir is independent of Anthropic and OpenAI, and names their trademarks", () => {
     expect(readme.trimEnd().split("\n").at(-1)).toBe(
-      "Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic, OpenAI or Google. " +
-        "It runs Claude Code, Codex CLI and Gemini CLI with your own accounts, and never sells AI usage. " +
-        "Claude Code is a trademark of Anthropic, Codex of OpenAI, and Gemini of Google LLC.",
+      "Hersir is an independent open-source project by YoTech, not affiliated with or endorsed by Anthropic or OpenAI. " +
+        "It runs Claude Code and Codex CLI with your own accounts, and never sells AI usage. " +
+        "Claude Code is a trademark of Anthropic, and Codex of OpenAI.",
     );
   });
 });
@@ -374,6 +401,57 @@ describe("the community files", () => {
   });
 });
 
+// HT-87: the rules for working in this repository are in AGENTS.md, which every coding CLI reads (Codex by itself, Claude
+// Code through CLAUDE.md's import), so there is one copy. It stays within 10,000 characters as `wc -m` counts them and
+// ends with the section every project's AGENTS.md gets. Read with LF line ends: a checkout on Windows can have CRLF.
+describe("AGENTS.md has the rules for working in this repository, and CLAUDE.md imports it (HT-87)", () => {
+  const text = (path) => read(path).replaceAll("\r\n", "\n");
+  const agents = text("AGENTS.md");
+  const KEEPING = [
+    "## Keeping this file",
+    "",
+    "- For every coding agent and person: how to set up, run, test and build; the layout; conventions; gotchas; what never to do.",
+    "- Not here: history, decisions and their reasons (Docs → Decisions), long how-tos (docs/), anything about one card, secrets.",
+    "- At most 10,000 characters of this project's own text. Add a line in its section in the pull request that needs it; make room by cutting what is no longer true.",
+    "",
+  ].join("\n");
+
+  it("CLAUDE.md is the short file that imports AGENTS.md, and both are in git", () => {
+    expect(git("ls-files", "--error-unmatch", "AGENTS.md", "CLAUDE.md").status).toBe(0);
+    expect(text("CLAUDE.md")).toBe(
+      "# Hersir\n\nClaude Code reads this file; the rules for every coding agent are in AGENTS.md, imported here so there is one copy.\n\n@AGENTS.md\n",
+    );
+  });
+
+  it("AGENTS.md is at most 10,000 characters", () => {
+    expect([...agents].length).toBeLessThanOrEqual(10000);
+  });
+
+  it("AGENTS.md ends with the Keeping this file section, word for word, and has it once", () => {
+    expect(agents.endsWith(`\n${KEEPING}`)).toBe(true);
+    expect(agents.split("\n## Keeping this file\n")).toHaveLength(2);
+  });
+
+  it("AGENTS.md has CLAUDE.md's sections: Start here, Never, Working rules, and GUI and browser tests", () => {
+    const headings = withoutCode(agents).split("\n").filter((l) => /^## /.test(l));
+    for (const h of ["## Start here", "## Never", "## Working rules", "## GUI and browser tests"]) expect(headings.some((l) => l.startsWith(h)), h).toBe(true);
+    expect(headings.at(-1)).toBe("## Keeping this file");
+  });
+
+  it("every file and folder of this repository that AGENTS.md names in backticks is there", () => {
+    const named = [...withoutCode(agents).matchAll(/`([^`]+)`/g)].map((m) => m[1])
+      .filter((p) => /^(\.github|crates|design|docs|scripts|src|src-tauri)\/|^[A-Z]+\.md$/.test(p) && !/[*{ ]/.test(p));
+    expect(named.length).toBeGreaterThan(10);
+    expect(named.filter((p) => !existsSync(join(ROOT, p)))).toEqual([]);
+  });
+
+  it("README.md and CONTRIBUTING.md name AGENTS.md as the rules for working in this repository, not CLAUDE.md", () => {
+    expect(text("README.md")).toContain("[AGENTS.md](AGENTS.md) has the rules for working in this repository");
+    expect(text("CONTRIBUTING.md")).toContain("[AGENTS.md](AGENTS.md), the rules for working in this repository");
+    for (const doc of ["README.md", "CONTRIBUTING.md"]) expect(text(doc), doc).not.toContain("(CLAUDE.md)");
+  });
+});
+
 describe("docs/RELEASING.md", () => {
   const releasing = read("docs/RELEASING.md");
   const commands = (cmd) => releasing.split("\n").map((l) => l.trim()).filter((l) => l.startsWith(cmd));
@@ -409,11 +487,11 @@ describe("docs/RELEASING.md", () => {
   });
 });
 
-// The docs that say Hersir (GA-234): the README, CLAUDE.md, NOTICE, the community files and the issue forms, every
-// Markdown file in docs/, and design's READMEs and notes. Not the records of their day, which keep the name they had:
-// the past release notes, the dated plans, and one morning's notes and open items.
+// The docs that say Hersir (GA-234): the README, CLAUDE.md and AGENTS.md (HT-87), NOTICE, the community files and the
+// issue forms, every Markdown file in docs/, and design's READMEs and notes. Not the records of their day, which keep the
+// name they had: the past release notes, the dated plans, and one morning's notes and open items.
 const DATED = /^docs\/superpowers\/plans\/|^docs\/(MORNING-2026-10-07|OPEN-ITEMS|v0\.1-notes|v0\.3-notes)\.md$/;
-const NAMED_DOCS = git("ls-files", "README.md", "CLAUDE.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/ISSUE_TEMPLATE", ".github/pull_request_template.md", "docs/*.md", "design/*.md")
+const NAMED_DOCS = git("ls-files", "README.md", "CLAUDE.md", "AGENTS.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/ISSUE_TEMPLATE", ".github/pull_request_template.md", "docs/*.md", "design/*.md")
   .stdout.split("\n").filter((p) => p && !DATED.test(p));
 // The one line for people who knew the old name, word for word.
 const OLD_NAME = "Hersir was called GizAi until version 0.14.";
@@ -457,7 +535,8 @@ function codeParts(md) {
 }
 // The app's own texts with Hersir the docs quote, each in the app's code outside its tests (when the app changes one,
 // the doc that quotes it shows up here).
-const QUOTES = ["Open Hersir", "Quit Hersir completely", "From Hersir's catalog", "a tool from outside Hersir", "because Hersir quit", "Hersir can't find what", "Hersir pushed", "Hersir kept", "no Hersir data", "This Hersir runs from", "From Hersir card"];
+// HT-20: "From Hersir's catalog" went with the agent form's Built-in tools list.
+const QUOTES = ["Open Hersir", "Quit Hersir completely", "a tool from outside Hersir", "because Hersir quit", "Hersir can't find what", "Hersir pushed", "Hersir kept", "no Hersir data", "This Hersir runs from", "From Hersir card"];
 // The names the docs give as the code has them (the card's item 4), and the forms they'd take if a doc renamed one by
 // mistake. GA-248 made the programs, the command, the app id, the install folders and the variables of the scripts and
 // the update Hersir's (hersir, hersir-mcp, hersir-launch, dev.hersir.app, lib/hersir, Programs\Hersir, hersir-src and
@@ -474,7 +553,7 @@ const RENAMED = /\bhersir(-backups|\.db|\.lock)\b|ai\.hersir|\.hersir-tmp/;
 
 describe("one name: Hersir in the docs, and Gizai only in the names the code keeps (GA-234)", () => {
   it("the docs it covers include the README, NOTICE, the community files, every doc in docs/ and design's READMEs, but not the records of their day", () => {
-    for (const doc of ["README.md", "CLAUDE.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
+    for (const doc of ["README.md", "CLAUDE.md", "AGENTS.md", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/config.yml",
       "docs/install.md", "docs/settings.md", "docs/memory.md", "docs/agent-tools.md", "docs/RELEASING.md", "docs/PLATFORMS.md", "docs/PAID-FEATURES.md", "docs/backup-format.md",
       "docs/team-template-format.md", "docs/HANDOFF-2026-10-07.md", "docs/features/board.md", "docs/research/packaging.md", "docs/superpowers/specs/2026-10-06-gizai-chat-design.md",
       "design/README.md", "design/SOURCES.md", "design/brand/README.md", "design/website/feature-page.md"])
@@ -598,7 +677,7 @@ describe("one name: Hersir in the docs, and Gizai only in the names the code kee
     expect(read("install.sh")).toContain('cat > "$APPS/hersir.desktop" <<DESKTOP');
     expect(read("install.sh")).toMatch(/^Icon=hersir$/m);
     expect(read("install.sh")).toMatch(/^StartupWMClass=hersir$/m);
-    // GA-404: the data folders are found in gizai-mcp (paths.rs), so hersir-tui finds them too; Hersir re-exports them
+    // GA-404: the data folders are found in gizai-mcp (paths.rs), so a client finds them too; Hersir re-exports them
     expect(read("crates/gizai-mcp/src/paths.rs")).toContain('join("Library/Application Support/Gizai")');
     expect(read("crates/gizai-mcp/src/paths.rs")).toMatch(/\.join\("Gizai"\)/);
     expect(read("src-tauri/src/lib.rs")).toContain("pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};");
@@ -663,8 +742,8 @@ describe("the installers' messages say Hersir (GA-234)", () => {
     // Hersir's own crates: third_party/ holds other people's crates with their own descriptions (GA-264)
     const tomls = git("ls-files", "Cargo.toml", "*/Cargo.toml").stdout.split("\n").filter((t) => t && !t.startsWith("third_party/"));
     const descriptions = tomls.flatMap((t) => [...read(t).matchAll(/^description = "(.*)"$/gm)].map((m) => m[1]));
-    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358), hersir-tui (GA-405) and the app
-    expect(descriptions).toHaveLength(7);
+    // gizai-core, gizai-agents, gizai-docs, gizai-mcp, gizai-cloud-client (GA-358) and the app
+    expect(descriptions).toHaveLength(6);
     for (const d of descriptions) expect(d).toMatch(/^Hersir[: ]/);
     expect(descriptions.filter((d) => OLD.test(d))).toEqual([]);
     expect(read("browser.html")).toContain("<title>Hersir (browser mode)</title>");

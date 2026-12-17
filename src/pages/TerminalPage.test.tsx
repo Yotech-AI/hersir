@@ -256,7 +256,7 @@ const barButton = (label: string) => findAll(kids(bar()!), (f) => f.type === "bu
 const GIZAI = "/home/you/Herd/gizai";
 const KADE = "/home/you/Herd/kade-portal";
 const term = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
-  id, name: "gizai", folder: GIZAI, folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
+  id, name: "gizai", folder: GIZAI, folderPath: "~/Herd/gizai", taskId: null, shell: "zsh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1, ...more,
 });
 const three = () => [term("t1"), term("t2", { name: "gizai 2", busy: "npm" }), term("k1", { name: "kade-portal", folder: KADE, folderPath: "~/Herd/kade-portal" })];
 const folder = (id: string, more: Partial<EditorFolder> = {}): EditorFolder =>

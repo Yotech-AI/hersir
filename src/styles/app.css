@@ -1,62 +1,62 @@
 /* Gizai app layout. Components come from components.css (the design system's stylesheet); this file only
    places them: the frame, page regions, tables and a few page-specific pieces. Tokens: tokens.css. */
 
-/* ---------- frame: the background, the sidebar island and the page's island (design/islands) ---------- */
+/* ---------- frame: one flat window (HT-38, Figma hersir-slim frames 01, 20, 21; design/islands/README.md) ---------- */
 html, body, #root { height: 100%; margin: 0; }
-/* The window paints the background: a gradient straight down, canvas-from to canvas-to, with canvas-glow from the top
-   left, full for 45% of the way and gone at 60% of the width and 75% of the height. Opaque, unless the glass is on (below).
-   The islands sit on it, island-gap from the window's edges and from each other, with no border. */
-.app { display: grid; grid-template-columns: var(--size-side) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--island-gap);
-  height: 100vh; padding: var(--island-gap); overflow: hidden;
-  background: radial-gradient(ellipse 60% 75% at 0 0, var(--canvas-glow) 45%, transparent), linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
+/* The window is one flat surface in bg: no gradient, no glow, no gap round its parts and no round corners. The sidebar,
+   each page and the side panel fill their room edge to edge; where two sit side by side a 1px line splits them. */
+.app { display: grid; grid-template-columns: var(--size-side) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  height: 100vh; overflow: hidden; background: var(--bg); }
 /* The glass (GA-292; design/islands/README.md → The glass): html.glass while it is on (lib/glass.ts). The window is
-   see-through and the system blurs the desktop behind it; the page paints the same gradient at 92% in dark and 86% in
-   light (glass-from, glass-to, glass-glow). The body paints it, so the window is tinted from its first paint, before the
-   app is drawn, and .app paints nothing over it. No blur in CSS: backdrop-filter can't reach the desktop behind a window.
-   The islands and what floats keep their solid fills. */
+   see-through and the system blurs the desktop behind it; the body paints the tint at 92% in dark and 94% in light
+   (glass-from, glass-to, glass-glow), so the window is tinted from its first paint, before the app is drawn, and .app
+   paints nothing over it. Since HT-38 only the sidebar lets it through: the pages (.main) and what floats stay solid.
+   No blur in CSS: backdrop-filter can't reach the desktop behind a window. */
 html.glass { background: transparent; }
 html.glass body { background: radial-gradient(ellipse 60% 75% at 0 0, var(--glass-glow) 45%, transparent), linear-gradient(180deg, var(--glass-from), var(--glass-to)); }
 html.glass .app { background: none; }
+/* the sidebar's faint text (text-3) on the glass is text-2: text-3 falls under AA over a light or a dark desktop
+   (design/islands/README.md → Contrast, the glass) */
+html.glass .side { background: transparent; --text-3: var(--text-2); }
 .side { width: auto; height: auto; min-height: 0; }
-/* GA-291: closed, the sidebar island goes and the main column takes its width. The toolbar (SidebarToolbar) sits at the top
-   left on the background, island-gap from the window's edges, centred in the top bar's row, above .main's box; the page's
-   top bar starts after it (--side-tools: its width, set by App.tsx) and keeps its own 12px before the crumbs. */
+/* GA-291: closed, the sidebar goes and the main column takes its width. The toolbar (SidebarToolbar) sits at the top left,
+   in the top bar's row, above .main's box, 12px from the window's left edge (HT-38). The page's top bar starts at its
+   right edge: those 12px plus --side-tools (its width, set by App.tsx), as .main starts at the window's edge; and it keeps
+   its own 12px before the crumbs. */
 .app.side-closed { position: relative; grid-template-columns: minmax(0, 1fr); }
-.side-tools { position: absolute; top: var(--island-gap); left: var(--island-gap); z-index: 1; display: flex; align-items: center; gap: 2px; height: var(--size-topbar); }
-.app.side-closed .page-island .topbar { left: var(--side-tools, 0px); }
-/* The main column: each page's top bar on the background (size-topbar), then the page as one island under it. A page with
-   several panes keeps them in that one island for now. The top bar stays in the page's own markup, inside .page-island,
-   and is placed over the column's top: .main is its containing block and .page-island isn't positioned, so the island's
-   rounded clip doesn't cut it. So keep .page-island and the page's own wrappers (.ed-page, .term-page) unpositioned. */
-.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: var(--size-topbar); overflow: hidden; }
-.page-island { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+.side-tools { position: absolute; top: 0; left: 12px; z-index: 1; display: flex; align-items: center; gap: 2px; height: var(--size-topbar); }
+/* HT-41 (Figma frames 01 and 02): the closed sidebar's menu button is 32 square, radius 8, as Close sidebar in its head */
+.side-tools > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.app.side-closed .page-island .topbar { left: calc(12px + var(--side-tools, 0px)); }
+/* The main column, solid bg (with the glass on too): each page's top bar (size-topbar, on bg, no line under it), then the
+   page under it, filling the rest. The top bar stays in the page's own markup, inside .page-island, and is placed over the
+   column's top: .main is its containing block and .page-island isn't positioned. So keep .page-island and the page's own
+   wrappers (.ed-page, .term-page) unpositioned. */
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: var(--size-topbar); overflow: hidden; background: var(--bg); }
+.page-island { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 .page-island .topbar { position: absolute; top: 0; left: 0; right: 0; }
-/* on the background faint text and icons are text-2 (components.css: .topbar); .main for the weight over the pages' own rules */
+/* faint text and icons in the top bar are text-2 (components.css: .topbar); .main for the weight over the pages' own rules */
 .main .topbar .faint, .main .topbar .sep, .main .topbar .id, .main .topbar .ed-standing > .icon, .main .topbar .term-where { color: var(--text-2); }
 .content { flex: 1; overflow: auto; min-height: 0; }
 .split { display: flex; flex: 1; min-height: 0; }
 .split > .content { min-width: 0; }
-/* Pages whose panes are islands of their own (design/islands-settings, GA-295): the page's island gives way, on the
-   background, and each pane is an island, island-gap apart, its fill and island-radius, no border (the gaps split them).
-   A doc: the doc and History (size-props). Memory with its notes: Notes, the note (or Recently changed), About this note and
-   the local graph (Graph keeps the one island). */
-.page-island:has(> .split.doc-split), .page-island:has(> .split.memory.islands) { background: none; border-radius: 0; }
-.split.doc-split, .split.memory.islands { gap: var(--island-gap); }
+/* Pages with panes side by side (GA-295 drew them as islands; HT-38 makes them one surface): each pane fills its room on
+   bg, and a 1px line on its left splits it from the one before. A doc: the doc and History (size-props). Memory with its
+   notes: Notes, the note (or Recently changed), About this note and the local graph (Graph is one pane). */
 /* the panes by name: a drawer the note opens (a version) is a child too, and keeps its own look */
-.doc-split > :is(.doc, .props), .memory.islands > :is(.mem-files, .mem-note, .mem-side, .mem-local) { min-height: 0; overflow-y: auto; border-radius: var(--island-radius); background: var(--island); }
-.doc-split > .props { border-left: 0; }
+.doc-split > :is(.doc, .props), .memory.islands > :is(.mem-files, .mem-note, .mem-side, .mem-local) { min-height: 0; overflow-y: auto; background: var(--bg); }
+.doc-split > .props, .memory.islands > :is(.mem-note, .mem-side, .mem-local) { border-left: 1px solid var(--line); }
 .doc-split > .props > .props-body { padding: 0 6px 16px; }
 .doc-split > .doc > .error-banner { margin: 12px 20px 0; }
-/* A card's page in islands (GA-294, design/islands-pages): the page's island gives way to the card's own, on the
-   background. The card island (its header holds Card, Changes and Screenshots as island tabs; changes.css) takes the room;
-   Properties, while it shows, is an island of its own on its right, size-props wide, the full height, island-gap apart.
-   Its header is an island header with a title (t-body-strong, 6px in) and Close properties; its rows scroll under it. */
-.page-island:has(> .task-page) { background: none; border-radius: 0; }
-.task-page { display: flex; gap: var(--island-gap); flex: 1; min-width: 0; min-height: 0; }
-.card-island { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+/* A card's page (GA-294, design/islands-pages; flat since HT-38): the card (its header holds Card, Changes and
+   Screenshots as tabs; changes.css) takes the room; Properties, while it shows, sits on its right, size-props wide, the
+   full height, with a 1px line on its left. Its header has a title (t-body-strong, 6px in) and Close properties; its rows
+   scroll under it. */
+.task-page { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.card-island { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 /* both headers grow with the interface size, as the top bar does (size-island-head at the defaults) */
 .card-island > .island-head { height: calc(var(--size-island-head) + var(--ui-box, 0px)); }
-.task-page > .props { display: flex; flex-direction: column; overflow: hidden; border-left: 0; border-radius: var(--island-radius); background: var(--island); }
+.task-page > .props { display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--line); background: var(--bg); }
 .task-page > .props > .props-head { flex: none; height: calc(var(--size-island-head) + var(--ui-box, 0px)); padding: 0 6px 0 12px; border-bottom: 0; font-size: var(--fs); line-height: 20px; }
 .task-page > .props > .props-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 24px 14px; }
 
@@ -123,6 +123,36 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .pal-item { display: flex; align-items: center; gap: 10px; width: 100%; height: calc(34px + var(--ui-box, 0px)); padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .pal-item.active, .pal-item:hover { background: var(--hover); }
 .pal-item .kind { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); }
+/* HT-28 (Figma hersir-slim frame 26): the search, 680 wide and 64 from the top. The field with Esc at its right; under it the
+   scopes as chips with their counts and the project filter at the right; hits in groups, a message two lines (who and when,
+   then its line), a card and a pull request one (id, title, column or state); the matches marked in the accent; a foot with
+   the keys and how many messages were searched. */
+.pal.pal-search { top: 64px; width: min(calc(680px + 20 * var(--ui-grow, 0px)), 92vw); display: flex; flex-direction: column; max-height: calc(100vh - 128px); padding-bottom: 0; }
+.pal-search .pal-in { margin-bottom: 0; }
+.pal-search .pal-in .kbd { flex: none; }
+.pal-scopes { display: flex; align-items: center; gap: 6px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.pal-scope { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.pal-scope:hover { background: var(--hover); color: var(--text); }
+.pal-scope.on { border-color: transparent; background: var(--selected); color: var(--text); font-weight: 600; }
+.pal-scope .n { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.pal-project { position: relative; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; max-width: 200px; padding: 0 6px; height: 26px; border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-sm); cursor: pointer; }
+.pal-project:hover, .pal-project:focus-within { background: var(--hover); color: var(--text); }
+.pal-project > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-project select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.pal-search .pal-list { flex: 1 1 auto; min-height: 0; max-height: none; padding-top: 2px; }
+.pal-search .pal-item { height: auto; min-height: calc(34px + var(--ui-box, 0px)); padding-top: 6px; padding-bottom: 6px; }
+.pal-search .pal-item > .icon { flex: none; color: var(--text-3); }
+.pal-search .pal-item > .badge { flex: none; margin-left: auto; }
+.pal-search .pal-item.pal-message { align-items: flex-start; }
+.pal-hit { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.pal-hit-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--fs-sm); }
+.pal-hit-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-hit mark { background: none; color: var(--accent); font-weight: 600; }
+.pal-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+.pal-empty { padding: 14px 10px; color: var(--text-3); }
+.pal-empty.bad { color: var(--danger); }
+.pal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-xs); }
+.pal-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- task page ---------- */
 .doc { flex: 1; overflow-y: auto; min-width: 0; }
@@ -247,13 +277,51 @@ select.chip { appearance: none; padding-right: 26px; background-image: url("data
 .cli-list .cli-edit label { display: grid; gap: 4px; color: var(--text-2); }
 .cli-list .cli-edit .wide { grid-column: 1 / -1; }
 .cli-list .cli-edit .cl-actions { grid-column: 1 / -1; justify-content: flex-end; }
+/* Settings → Coding CLIs (HT-15, Figma frames 05 and 06): a group per CLI, its accounts as rows, and Add another account */
+.cli-list .cli-group { display: grid; border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
+.cli-list .cli-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; }
+.cli-list .cli-head .badge.ok, .cli-list .cli-head .cl-connect { margin-left: auto; }
+.cli-list .cli-group ul { border-top: 1px solid var(--line); }
+.cli-list .cli-group li { padding: 8px 12px 8px 36px; }
+.cli-list .cli-group li:last-child { border-bottom: 0; }
+.cli-list .cli-group li.cli-found { padding-left: 12px; }
+.cli-list .cl-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cli-list .cl-on { font-size: var(--fs-xs); white-space: nowrap; }
+.cli-list .cl-add { justify-self: start; margin: 4px 12px 8px 28px; }
+/* HT-103: a group's own line under its name (OpenCode: what it allows) */
+.cli-list .cli-group .cl-line { padding: 0 12px 8px 36px; }
+/* HT-106: what a CLI can't do, a quiet line each; the signed-in mark, a dot with its words; what to type and Check again */
+.cli-list .cl-cant { display: grid; gap: 2px; }
+/* under the group's own line (OpenCode's), as one block with it */
+.cli-list .cli-group .hint.cl-line:has(+ .cl-cant.cl-more) { padding-bottom: 2px; }
+.cli-list .cl-login { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+.cli-list .cl-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.cli-list .cl-login.yes .cl-dot { background: var(--success); }
+.cli-list .cl-login.no .cl-dot { border: 1.5px solid var(--warning); }
+.cli-list .cl-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cli-list .cli-edit .cl-forms { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text); }
+.cli-list .cli-edit .cl-forms label.check { display: inline-flex; color: var(--text); }
+.cli-list .cli-group .cli-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 12px 12px 36px; }
+/* Settings → Defaults (HT-22, Figma frame 15): Who / Runs on / Model / Effort, then a row per project */
+.defaults-table { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-l); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.defaults-table th { text-align: left; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.defaults-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.defaults-table tr:last-child td { border-bottom: 0; }
+.defaults-table td:first-child { width: 34%; }
+.defaults-table .defaults-who { font-weight: 600; }
+.defaults-table .faint { font-size: var(--fs-xs); }
+.runs-on-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.defaults-projects { display: grid; gap: 8px; }
+.defaults-project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1.6fr); gap: 8px; align-items: center; }
+.defaults-project .runs-on-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.defaults-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .file:hover { border-color: var(--line-2); }
 .file .ext { display: grid; place-items: center; width: 32px; height: 34px; flex: none; border-radius: var(--radius-s); background: var(--selected); font-size: 9.5px; font-weight: 700; color: var(--text-2); }
 .file .fname { display: flex; flex-direction: column; min-width: 0; }
 .file .fname b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .fname span { color: var(--text-3); font-size: var(--fs-xs); }
-/* A file picked in the New task drawer: listed with its folder, added once the task is created. */
+/* A file picked for a chat message: listed with its folder, added once the message goes. */
 .file.pending { cursor: default; }
 .file.pending:hover { border-color: var(--line); }
 .file.pending .fname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -298,9 +366,6 @@ a.member:hover { border-color: var(--line-2); }
 .tt-props { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: var(--fs-sm); }
 .tt-props dt { color: var(--text-3); }
 .tt-props dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-.tt-extra { padding: 8px 10px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-soft); color: var(--danger); }
-.tt-extra h4 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; }
-.tt-extra ul { margin: 0; padding-left: 18px; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .tt-missing { margin: 0; color: var(--warning); font-size: var(--fs-sm); line-height: 1.4; }
 .tt-labels { margin: 0; color: var(--text); font-size: var(--fs-sm); }
 .tt-notes { margin: 10px 0 0; padding-left: 18px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
@@ -383,8 +448,6 @@ a.member:hover { border-color: var(--line-2); }
 .radios label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .radios input { accent-color: var(--accent); margin: 0; }
 .radios .inline { display: flex; align-items: center; gap: 8px; padding-left: 24px; color: var(--text-2); }
-.tool-sugg { display: flex; flex-wrap: wrap; gap: 6px; }
-.tool-sugg .label-pill { font-family: var(--font-mono); }
 .folder-list { display: flex; flex-direction: column; gap: 8px; }
 .folder-row { display: flex; flex-direction: column; gap: 4px; }
 
@@ -407,88 +470,92 @@ a.member:hover { border-color: var(--line-2); }
 /* ---------- task list and board extras ---------- */
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .task-row .who { overflow: hidden; }
-.col-body { display: flex; flex-direction: column; gap: 8px; min-height: 80px; max-height: calc(100vh - 210px); overflow-y: auto; padding: 0 2px 8px; }
-.col-empty { padding: 14px; border: 1px dashed var(--line); border-radius: var(--radius-l); color: var(--text-3); font-size: var(--fs-sm); text-align: center; }
+/* HT-42: a lane's cards fill the room under its head and scroll there; the column itself is as high as the board */
+.col-body { display: flex; flex-direction: column; flex: 1; gap: 6px; min-height: 40px; overflow-y: auto; margin: 0 -4px; padding: 0 4px 2px; }
+.col-empty { padding: 2px 4px; color: var(--text-3); font-size: var(--fs-sm); }
 .show-more { padding: 6px; border: 1px dashed var(--line-2); border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .show-more:hover { color: var(--text); }
 .col.rail { cursor: pointer; }
-.col.rail .col-head .name { letter-spacing: .06em; }
 .board-wrap { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .board-wrap .board { flex: 1; }
+/* HT-31 (Figma frame 23): the chat's text box under the board and the list, centred, at most 760 wide. The board's columns
+   end above it. HT-78: the box is the Chief chat's (.composer-tall, its row at the foot, the @ hint under it), with the
+   chat's spacing: a banner 10px above the box, the hint 6px under it. */
+.board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
+.board-ask-col { width: min(760px, 100%); }
+/* while the box's code loads: the empty box's height (112 at 16px) and the hint's row (34), so the board doesn't move */
+.board-ask-wait { height: calc(3em + 64px); margin-bottom: 34px; font-size: var(--fs-chat, var(--fs)); cursor: default; }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
-/* In the Inbox the list starts 14px under Run this for me (design/islands-pages: padding 14 12 24); a group head keeps its
-   6px above */
-.inbox-list .task-list { padding-top: 8px; }
-/* GA-293 (design/islands, frame 273:1172): the Tasks page's view toolbar is its island's header (An island's header): 44
-   high, padding 0 8, its controls 28 to 30 high, the search and Board or List on raised; no line under it, so the columns
-   (or the list) start right below on the same fill. The board's columns sit 12px in and 4px under it and scroll sideways
-   inside the island, with the islands' 6px thumb 2px from its bottom. Other pages' toolbars stay as they are (cards 5, 6). */
-.toolbar.island-toolbar { flex: none; height: calc(44px + var(--ui-box, 0px)); padding: 0 8px; }
-.island-toolbar ~ .board-wrap > .board { padding: 4px 12px 12px; }
-/* GA-300: the toolbar folds so it fits a narrow island, such as the list's at 900px wide (TasksPage, src/lib/useFold.ts).
-   As drawn, the search and the team box keep their width. data-fold 1: Filters, Sort and Group become icon buttons, 30
-   square, their names in their tooltips; Filters keeps its count after the icon. data-fold 2: New task too, and the
-   search and the team box give up width (down to 120 and 80). A folded button keeps its text for screen readers, at no
-   size. */
-.island-toolbar .search-input, .island-toolbar select.chip { flex: none; }
-.island-toolbar[data-fold] .btn.fold, .island-toolbar[data-fold="2"] .btn.fold-2 { justify-content: center; width: calc(30px + var(--ui-box, 0px)); padding: 0; gap: 0; font-size: 0; }
-.island-toolbar[data-fold] .btn.fold[data-count] { width: auto; padding: 0 8px; }
-.island-toolbar[data-fold] .btn.fold[data-count]::after { content: attr(data-count); margin-left: 4px; font-size: var(--fs-sm); }
-.island-toolbar[data-fold="2"] .search-input { flex: 0 1 auto; min-width: 120px; }
-.island-toolbar[data-fold="2"] select.chip { flex: 0 1 auto; min-width: 80px; }
+/* HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page's controls are in its top bar; the island toolbar of GA-293 is
+   gone. Left to right: the page's name (14, semibold), the project select (28 high, a 1px line-2, radius 8, a chevron),
+   Board | List (two buttons 28 high in a frame with a 1px line-2, radius 8; the view that shows on hover), then the other
+   controls (.board-tools), and on the right search, the status bar and the gear. The status bar takes the room left and
+   folds its chips; when even the controls don't fit they fold (GA-300, src/lib/useFold.ts). data-fold 1: Filters, Sort
+   and Group become icon buttons, 30 square, their names in their tooltips; Filters keeps its count after the icon.
+   data-fold 2: the search and the team box give up width (down to 120 and 80); data-fold 3 keeps that, with the search
+   down to 90, and Ask the Chief for a card is cut off with an ellipsis (its words in its tooltip). A folded button keeps
+   its text for screen readers, at no size. HT-14: Ask the Chief for a card keeps its words on one line. */
+.board-top { gap: 8px; }
+.board-top > .crumbs { flex: none; }
+.board-top > .crumbs b { font-size: calc(14px + var(--ui-grow-head, 0px)); }
+.board-top > .pop-wrap { flex: none; }
+.proj-select { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; height: calc(28px + var(--ui-box, 0px)); padding: 0 8px 0 10px; border: 1px solid var(--line-2);
+  border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.proj-select:hover { background: var(--hover); }
+.proj-select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.proj-select .proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-select .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
+.pop a.opt { text-decoration: none; }
+.seg.view-seg { flex: none; padding: 0; gap: 0; overflow: hidden; border-radius: 8px; background: none; }
+.seg.view-seg button { height: calc(26px + var(--ui-box, 0px)); padding: 0 12px; border-radius: 0; color: var(--text-2); }
+.seg.view-seg button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.board-tools { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.board-tools .search-input { flex: none; width: 180px; height: calc(28px + var(--ui-box, 0px)); }
+.board-tools select.chip { flex: none; }
+.board-tools .ask-chief { flex: none; padding: 0 6px; white-space: nowrap; }
+.board-tools[data-fold] .btn.fold { justify-content: center; width: calc(30px + var(--ui-box, 0px)); padding: 0; gap: 0; font-size: 0; }
+.board-tools[data-fold] .btn.fold[data-count] { width: auto; padding: 0 8px; }
+.board-tools[data-fold] .btn.fold[data-count]::after { content: attr(data-count); margin-left: 4px; font-size: var(--fs-sm); }
+.board-tools[data-fold="2"] .search-input { flex: 0 1 auto; min-width: 120px; }
+.board-tools[data-fold="2"] select.chip { flex: 0 1 auto; min-width: 80px; }
+.board-tools[data-fold="3"] .search-input { flex: 0 1 auto; min-width: 90px; }
+.board-tools[data-fold="3"] select.chip { flex: 0 1 auto; min-width: 80px; }
+.board-tools[data-fold="3"] .ask-chief { display: block; flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+/* search and the gear always keep their room; the status bar takes what is left */
+.topbar .actions.board-actions { flex: 1 1 0; min-width: calc(2 * (28px + var(--ui-box, 0px)) + 16px); justify-content: flex-end; gap: 4px; }
+.board-actions > .btn { flex: none; }
+/* a column with a selection puts its buttons on a line of their own under the name */
+.col.selecting .col-head { flex-wrap: wrap; height: auto; min-height: 28px; row-gap: 4px; }
+.col.selecting .col-head .add { width: 100%; justify-content: flex-end; }
 .md-edit-box { margin-left: 0; }
 .composer .md-editor { background: var(--raised); }
 
-/* chat page layout, in islands (GA-296, design/islands-chat): the page's island gives way to the Chat's own, on the
-   background: the chat list (--chat-list wide; src/lib/chatTerminal.ts's chatListWidth says the same), the conversation or
-   the Archive, and what is open beside the chat (the side island and the tool strip, below), island-gap apart. Each is an
-   island: its fill, island-radius, no border; the gaps split them. */
-.page-island:has(> .chat) { background: none; border-radius: 0; }
-.chat { --chat-list: calc(260px + 6 * var(--ui-grow, 0px)); display: grid; grid-template-columns: var(--chat-list) minmax(0, 1fr); column-gap: var(--island-gap); flex: 1; min-height: 0; }
-.chat-threads { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
-/* Recent scrolls; Archive stays at the bottom of the column, under it */
-.chat-threads-list { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 10px 8px; overflow: auto; }
-.chat-threads-foot { flex: none; padding: 6px 8px; border-top: 1px solid var(--line); }
-.chat-threads .nav-label { margin-top: 8px; }
-.chat-threads .th { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: var(--radius); color: var(--text-2); text-decoration: none; }
-.chat-threads .th:hover { background: var(--hover); color: var(--text); }
-.chat-threads .th.on { background: var(--selected); color: var(--text); }
-.chat-threads .th .t { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 500; }
-.chat-threads .th .when { padding-left: 0; font-size: var(--fs-xs); color: var(--text-3); }
-.chat-threads .th .t .badge { flex: none; }
-/* the Inbox: chats the Team Lead started that wait for you, above the cards */
-.lead-chats-pad { padding-bottom: 0; }
-.board-wrap > .lead-chats { margin: 0 0 12px; }
-.lead-chats .section-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-.lead-chat { display: flex; align-items: center; gap: 10px; }
-.lead-chat a { color: var(--text); text-decoration: none; min-width: 0; }
-.lead-chat a:hover { text-decoration: underline; }
-/* Run this for me in the Inbox: a held card, then the commands its agent asks you to run */
-.panel-row.run-for-me-card { display: block; padding: 10px 14px; }
-.panel-row.run-for-me-card:hover { background: none; }
-.run-for-me-card > a { display: block; color: var(--text); text-decoration: none; }
-.run-for-me-card > a:hover { text-decoration: underline; }
-.run-for-me-card .run-for-me { margin-top: 8px; }
-.chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+/* chat page layout (GA-296, design/islands-chat; flat since HT-38): the conversation or Earlier chats, and what is open
+   beside the chat (the side panel and the tool strip, below), on one surface: each part fills its column, edge to edge,
+   and a 1px line on the left of the side panel and of the strip splits them. */
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
+.chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 .chat-scroll { flex: 1; min-height: 0; overflow: auto; }
 .chat-composer { background: var(--bg); }
-.chat-composer .chat-col { padding-top: 12px; padding-bottom: 14px; }
-@media (max-width: 1100px) { .chat { --chat-list: calc(220px + 6 * var(--ui-grow, 0px)); } }
-/* GA-296: what is open beside the chat. The tool strip (size-tool wide, its own gap before it) is the last column while the
-   chat has anything open, whether the side island shows or not; it ends at the main column's edge, island-gap from the
-   window's. The side island, while it shows, is the column before it: a share of the room right of the chat list (the
-   conversation and the island, --chat-side-share, 0.45 the first time), at least 360px, leaving the conversation at least
-   400px. In a window without room for the chat list besides, the list hides (no-list): the conversation keeps 400px, with
-   the strip alone too, and the strip stays. The conversation, the text box and the Archive stay centred in their column,
-   with the side island as without it (GA-302). */
-.chat.has-strip { --chat-strip: var(--size-tool); grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-strip); }
-.chat.has-side { --chat-room: calc(100% - var(--chat-list) - 3 * var(--island-gap) - var(--chat-strip));
+.chat-composer .chat-col { position: relative; padding-top: 12px; padding-bottom: 14px; }
+/* GA-296: what is open beside the chat. The tool strip (size-tool wide and its line) is the last column while the chat has
+   anything open, whether the side panel shows or not; it ends at the window's edge. The side panel, while it shows, is the
+   column before it: a share of the room of the conversation and the panel
+   (--chat-side-share, 0.45 the first time), at least 360px, leaving the conversation at least 400px. The conversation, the
+   text box and Earlier chats stay centred in their column, with the side panel as without it (GA-302). */
+.chat.has-strip { --chat-strip: calc(var(--size-tool) + 13px); grid-template-columns: minmax(0, 1fr) var(--chat-strip); }
+.chat.has-side { --chat-room: calc(100% - var(--chat-strip));
   --chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));
-  grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
-.chat.has-strip.no-list { grid-template-columns: minmax(0, 1fr) var(--chat-strip); }
-.chat.has-side.no-list { --chat-list: calc(-1 * var(--island-gap)); grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
-.chat.no-list > .chat-threads { display: none; }
-/* Chat → Archive (#/chats): the search on top, every chat under it; a row's snippet shows where the search matched */
+  grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip); }
+/* HT-41 (Figma frames 02, 21 and 22): while the side panel shows it takes the window's full height, its head in the top
+   bar's row; the chat's top bar ends where the panel starts (the same widths, from the page: ChatSide sets the share there
+   too), and the conversation keeps the top bar's room at its top. */
+.main:has(> .page-island > .chat.has-side) { padding-top: 0; }
+.chat.has-side > .chat-main { padding-top: var(--size-topbar); }
+.page-island:has(> .chat.has-side) > .topbar.chat-topbar { --chat-strip: calc(var(--size-tool) + 13px); --chat-room: calc(100% - var(--chat-strip));
+  --chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));
+  right: calc(var(--chat-side-w) + var(--chat-strip)); z-index: 2; }
+/* Earlier chats (#/chats): the search on top, the chats under it; a row's snippet shows where the search matched */
 .archive-head { border-bottom: 1px solid var(--line); background: var(--bg); }
 .archive-head .chat-col { padding-top: 14px; padding-bottom: 14px; }
 .archive-search { width: 100%; }
@@ -503,35 +570,6 @@ a.member:hover { border-color: var(--line-2); }
 .archive-row .snippet { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .archive-row .snippet .who { color: var(--text); font-weight: 600; }
 .archive-row mark { border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-/* GA-257: Pin to the top / Unpin beside a chat's link on the left and in the Archive, shown on hover and focus and always
-   on a pinned chat (a filled pin, crossed out on hover); the row stays lit while the pointer is on it. In the top bar it
-   always shows. */
-.th-row, .archive-item { position: relative; }
-/* GA-309: Rename beside the pin, left of it, shown as the pin is (hover, focus, touch screens); the title keeps room for
-   both. While renaming, the title is an input as wide as the row up to the pin, its text where the title's was. */
-.chat-threads .th-row > .th { padding-right: 66px; }
-.chat-threads .th-row.renaming > .th { padding-right: 38px; }
-.th-row > .rename-btn { position: absolute; top: 50%; right: 34px; transform: translateY(-50%); opacity: 0; transition: opacity .12s; }
-.th-row:hover > .rename-btn, .th-row:focus-within > .rename-btn { opacity: 1; }
-.rename-btn .icon { width: 14px; height: 14px; }
-.rename-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-@media (hover: none) { .th-row > .rename-btn { opacity: 1; } }
-.chat-threads .th .t > .name-in.input { flex: 1; min-width: 0; height: 24px; margin: -3px 0; padding: 0 6px; font-size: inherit; font-weight: 500; }
-.chat-threads .th .t > .name-in.input:first-child { margin-left: -7px; }
-.chat-threads .th-row:hover > .th:not(.on) { background: var(--hover); color: var(--text); }
-.th-row > .pin-btn { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); }
-.archive-item > .archive-row { padding-right: 46px; }
-.archive-item:hover > .archive-row { background: var(--hover); }
-.archive-item > .pin-btn { position: absolute; top: 6px; right: 8px; }
-.pin-btn .icon { width: 14px; height: 14px; }
-.pin-btn .lucide-pin-off, .pin-btn.on:hover .lucide-pin, .pin-btn.on:focus-visible .lucide-pin { display: none; }
-.pin-btn.on:hover .lucide-pin-off, .pin-btn.on:focus-visible .lucide-pin-off { display: block; }
-.pin-btn.on .lucide-pin { fill: currentColor; }
-.pin-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.th-row > .pin-btn, .archive-item > .pin-btn { opacity: 0; transition: opacity .12s; }
-.th-row:hover > .pin-btn, .th-row:focus-within > .pin-btn, .th-row.pinned > .pin-btn,
-.archive-item:hover > .pin-btn, .archive-item:focus-within > .pin-btn, .archive-item.pinned > .pin-btn { opacity: 1; }
-@media (hover: none) { .th-row > .pin-btn, .archive-item > .pin-btn { opacity: 1; } }
 .org-panel { padding: 6px 0; background: var(--bg); }
 /* Branch names with × (shown on hover or focus; off while the branch has agents), Add branch, a dragged agent card. */
 .org-dept-name { display: inline-flex; align-items: center; gap: 2px; }
@@ -754,50 +792,15 @@ a.member:hover { border-color: var(--line-2); }
 .title-input[readonly]:focus { border-color: transparent; background: transparent; }
 .md-static { padding: 6px 0; min-height: 34px; }
 .filedrop.read-only { border-style: solid; border-color: var(--line); }
-/* MCP servers: Settings → MCP servers (McpSettings) and the agent form's Tools (AgentTools). */
-.mcp-list .mcp-server { display: grid; gap: 6px; padding: 6px 0; }
-.mcp-list .ms-head { display: flex; align-items: center; gap: 8px; }
-.mcp-list .ms-confirm { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; }
-.mcp-list .ms-tools summary, .mcp-tool .mt-more summary { color: var(--text-2); font-size: var(--fs-sm); cursor: pointer; }
-.mcp-list .field-like { display: grid; gap: 4px; color: var(--text-2); }
-.mcp-list .cli-edit > .warn { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--warning); }
-.mcp-import { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-import ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.mcp-import li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.mcp-import .warn { font-size: var(--fs-xs); color: var(--warning); }
-.mcp-import .hint { font-size: var(--fs-xs); color: var(--text-3); }
-.mcp-tools { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-.mcp-tool { display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-tool .mt-line { display: flex; align-items: center; gap: 8px; }
-.mcp-tool .mt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcp-tool .mt-switch { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
-.mcp-tool .mt-summary { color: var(--text-2); font-size: var(--fs-sm); }
-.mcp-tool .mt-summary.warn { color: var(--warning); }
-.mcp-tool .mt-desc { white-space: pre-wrap; margin: 4px 0; }
-.mcp-tool .mt-params { margin: 4px 0; padding-left: 18px; font-size: var(--fs-sm); }
-.mcp-tool p { margin: 4px 0; font-size: var(--fs-sm); }
-.mcp-agent { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.mcp-agent .ma-server { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-agent .ma-server.on { border-color: var(--line-2); }
-.mcp-agent .ma-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mcp-agent .ma-line { color: var(--text-2); font-size: var(--fs-sm); }
-.mcp-agent .warn { font-size: var(--fs-xs); color: var(--warning); }
-.mcp-agent .hint { font-size: var(--fs-xs); color: var(--text-3); }
-/* The agent form's Web, Browser and Built-in tools (AgentCliTools) and the built-in browser in Settings (BrowserEntry). */
-.mcp-agent .ct-tool { display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mcp-agent .ct-tool .ma-line { font-size: var(--fs-xs); }
-.ct-domains { display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-sm); }
-/* GA-271: After the Chief uses it (TrustChoice), per MCP server, the browser and Web, in the Chief's form. */
+/* GA-418: the Chief's one switch for tools from outside Hersir (OutsideChoice), in its agent form → Permissions (HT-20).
+   HT-18: GA-271's choice per source went. */
 .ma-trust { display: grid; gap: 4px; }
 .ma-trust-choice { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; font-size: var(--fs-sm); }
 .ma-trust-label { color: var(--text-2); }
 .ma-trust .warn { font-size: var(--fs-xs); color: var(--warning); }
-.ma-trust-web { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-/* GA-418: the Chief's one switch above them (OutsideChoice), and what a choice per source says while it is on Auto. */
 .ma-outside { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .ma-outside .hint { font-size: var(--fs-xs); color: var(--text-3); }
-.ma-trust-auto { color: var(--text-3); font-size: var(--fs-xs); }
-/* GA-340: Settings → MCP servers → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
+/* GA-340: Settings → General → Claude Desktop (ClaudeDesktopSettings): Connect, its answer, and the entry to paste. */
 .cd { gap: 10px; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
 .cd .cd-line { display: flex; align-items: flex-start; gap: 8px; }
 .cd .cd-line .icon { flex: none; margin-top: 2px; }
@@ -809,9 +812,6 @@ a.member:hover { border-color: var(--line-2); }
 .cd .cd-entry pre { justify-self: stretch; min-width: 0; max-height: 260px; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); color: var(--text); font-size: var(--fs-xs); line-height: 1.5; white-space: pre; user-select: text; }
 .ct-head { display: flex; justify-content: flex-end; }
-.ct-group { display: grid; gap: 6px; margin-top: 6px; }
-.ct-label { color: var(--text-3); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
-.mcp-builtin { margin: 0 0 6px; padding: 0 0 6px; list-style: none; border-bottom: 1px solid var(--line); }
 /* The Usage page (UsagePage): the period switch, the metrics, the bars per day and the agent and project tables. */
 /* Its island's header holds the four tabs and, right of them, what the toolbar held: the line on Subscription, the period
    chips and UTC days on the others (design/islands-settings: Usage). */
@@ -881,17 +881,17 @@ a.member:hover { border-color: var(--line-2); }
 .limit-reached .limit-used { color: var(--danger); font-weight: 600; }
 .limit-reached .limit-used .track i { background: var(--danger); }
 .limits-note { margin: 8px 16px 0; font-size: var(--fs-sm); }
-.limits-agents { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 16px 0; font-size: var(--fs-sm); }
-.limits-agent { display: inline-flex; align-items: center; gap: 5px; color: var(--text); text-decoration: none; }
-.limits-agent:hover { text-decoration: underline; }
-.limits-agent .icon { width: 14px; height: 14px; color: var(--text-3); }
 
 /* ---- Memory (GA-68): the file explorer, the note and its panel. No teal or gold: those are for agents at work and
    "needs you". ---- */
 .split.memory { min-height: 0; }
 /* Notes, an island of its own (design/islands-settings: Memory): its header is the scope's name with New note and New
-   folder (.island-head), then the search box 8px in, then the tree or the search results */
+   folder (.island-head), then how full Memory is (HT-91), the search box 8px in, then the tree or the search results */
 .mem-files { display: flex; flex-direction: column; flex: none; width: 260px; min-height: 0; }
+/* HT-91: "3,114 of 10,000 characters" and its bar in the accent colour, flat, the full width of the search box */
+.mem-size { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mem-size-bar { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line); }
+.mem-size-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
 .mem-search { position: relative; display: flex; align-items: center; padding: 0 8px 6px; }
 .mem-search > .icon { position: absolute; left: 18px; color: var(--text-3); pointer-events: none; }
 .mem-search .input { height: calc(30px + var(--ui-box, 0px)); padding-left: 30px; font-size: var(--fs-sm); }
@@ -980,7 +980,10 @@ span.mem-row:hover { background: none; }
 .mem-context { padding: 0 6px 0 26px; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
 .mem-props { display: flex; flex-direction: column; gap: 6px; }
 .mem-prop { display: grid; grid-template-columns: 88px minmax(0, 1fr) 26px; align-items: center; gap: 6px; }
-.mem-prop label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.mem-prop label, .mem-prop-key { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
+/* HT-91: an archived note's properties, read only: each value as text where the field would be */
+.mem-prop.read { grid-template-columns: 88px minmax(0, 1fr); min-height: 28px; }
+.mem-prop.read > .ellipsis { padding: 0 9px; font-size: var(--fs-sm); }
 .mem-prop .input, .mem-prop .select { height: 28px; font-size: var(--fs-sm); padding: 0 8px; }
 .mem-prop.add { margin-top: 4px; }
 .mem-prop.add .input { font-family: inherit; }
@@ -1011,8 +1014,6 @@ span.mem-tag { cursor: default; }
 .mem-change-who { color: var(--text-2); white-space: nowrap; }
 .mem-change-who a { color: var(--text-2); }
 .mem-agent { color: var(--text); font-weight: 500; }
-.mem-template { margin-top: 18px; }
-.mem-template pre { margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); font-size: var(--fs-xs); white-space: pre-wrap; }
 .btn.mem-toggle.on { background: var(--selected); color: var(--text); }
 /* pressed in the top bar too, over its "no fill on the background" rule (design/islands-settings: Memory) */
 .main .topbar .btn.mem-toggle.on { background-color: var(--selected); }
@@ -1087,13 +1088,8 @@ span.mem-tag { cursor: default; }
 .shot-size .input { flex: none; }
 .shot-size .shot-name { width: 200px; }
 .shot-size .shot-px { width: 96px; }
-/* Settings → Agents and runs → Screenshots → Preview ports: from and to. */
+/* Settings → Runs → Screenshots → Preview ports: from and to. */
 .shot-ports > .input { flex: 0 0 120px; }
-/* The agent form's Take screenshots of what it built, in an accent-soft box inside the browser's; off and dimmed while
-   the browser is off. */
-.mcp-agent .ct-shots { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--accent-soft); }
-.mcp-agent .ct-shots.off { opacity: .45; }
-.mcp-agent .ct-shots.off .check { cursor: default; }
 /* The card's Properties → Screenshots: Screenshots before Review as the Testing row has it, then under it what it
    follows and the way back to the project's switch. */
 .prop-row.prop-shots { grid-template-rows: minmax(36px, auto) auto; row-gap: 0; }
@@ -1105,51 +1101,49 @@ span.mem-tag { cursor: default; }
    Hersir) filling the rest */
 .docs-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .content.docs-page { display: flex; flex-direction: column; overflow: hidden; }
+/* HT-80: a project's Coordinator tab. The conversation fills the page under the tabs, down to the window's foot; only it
+   scrolls (the page doesn't), its scroll bar at the page's right edge. Its messages and text box are centred and at most 760
+   wide, like the Chief chat's column (.chat-col); the side panel's own sizes stay as they are. */
+.content.project-coord { display: flex; flex-direction: column; overflow: hidden; }
+.project-coord .coord-scroll { padding: 24px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 0; }
+.project-coord .coord-composer { padding: 8px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 16px; }
 .docs-page > .dd-shell { flex: 1; }
 
 /* ---------- Hersir on your other computers (GA-328; GA-317's design: design/hersir-cloud.md, sheets B and C) ---------- */
-/* The hosts' rail: on the background left of the sidebar island, size-topbar wide, island-gap from the window's edge and
-   from the sidebar (the .app grid's own gap). A tile is 40 wide: a 32px mark with the initials, the name under it. */
-.app.has-rail { grid-template-columns: var(--size-topbar) var(--size-side) minmax(0, 1fr); }
-.app.has-rail.side-closed { grid-template-columns: var(--size-topbar) minmax(0, 1fr); }
-.app.has-rail .side-tools { left: calc(2 * var(--island-gap) + var(--size-topbar)); }
-/* No scrollbar: overflow-x hidden, so nothing in a tile makes the rail scroll sideways (GA-394); with more computers than fit
-   it still scrolls with the wheel or trackpad, without a bar, as .tabs.island-tabs */
-.host-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; padding-top: 4px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
-.host-rail::-webkit-scrollbar { display: none; }
-.host-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 40px; padding: 4px 0; border: 0; border-radius: var(--radius); background: none;
-  color: var(--text-2); font-family: inherit; cursor: pointer; }
-.host-tile:hover { background: var(--canvas-hover); }
-.host-tile.on { background: var(--canvas-hover); color: var(--text); }
-.host-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.host-mark { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--text-2); border-radius: 6px; }
+/* Settings → Hersir Cloud → Computers (HT-43, where the rail's tiles went): a row per computer, its 32px mark (initials, a
+   monitor for this computer; dashed while it can't be used), its name over its state, its count of what needs you (needs on
+   needs-soft, as the closed sidebar's toolbar), and Show or "Shown now" at the right; a thin line between rows */
+.settings-panel .form-section > .fields > .host-list { padding: 0; }
+.host-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.host-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0; }
+.host-row + .host-row { border-top: 1px solid var(--line); }
+.host-mark { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border: 1px solid var(--text-2); border-radius: 6px; color: var(--text-2); }
 .host-mark .icon { width: 16px; height: 16px; }
-.host-tile.off .host-mark { border-style: dashed; border-color: var(--line-2); }
+.host-row.off .host-mark { border-style: dashed; border-color: var(--line-2); }
 .host-initials { font-size: var(--fs-sm); font-weight: 600; letter-spacing: .02em; }
-.host-name { max-width: 40px; overflow: hidden; font-size: 10.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-/* the Inbox count: needs on needs-soft over island, as the closed sidebar's toolbar. Its right, as .host-corner's, keeps it
-   inside the rail: -6px, 1px inside the 44px rail; when compact makes the rail narrower, -7px less half --ui-box (-5px in the
-   40px rail, -4.5px in the 39px one), at its edge, so overflow-x hidden never cuts it off. A longer count grows to the left (GA-394) */
-.host-badge { position: absolute; top: -6px; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
-  background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--needs); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
-/* connected: a 6px success dot, always with its words (the tooltip); teal stays for an agent at work */
-.host-dot, .remote-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
-.host-dot { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--canvas-from); }
-/* the corner icon ends where the Inbox count does, inside the rail at every interface size and density (GA-394) */
-.host-corner { position: absolute; right: max(-6px, calc(-7px - var(--ui-box, 0px) / 2)); bottom: -6px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--island); }
-.host-corner .icon { width: 12px; height: 12px; color: var(--text-2); }
-.host-tile[data-state="old_version"] .host-corner .icon { color: var(--needs); }
-.host-add .host-mark { border-style: dashed; border-color: var(--line-2); }
-.host-add { margin-top: 2px; }
+.host-row-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.host-row-name, .host-row-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-row-name { color: var(--text); font-weight: 500; }
+.host-row-state { color: var(--text-2); font-size: var(--fs-sm); }
+.host-row[data-state="old_version"] .host-row-state { color: var(--needs); }
+.host-count { display: inline-grid; flex: none; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill);
+  background: var(--needs-soft); color: var(--needs); font-size: 11px; font-weight: 600; line-height: 1; }
+.host-row-do { display: flex; flex: none; justify-content: flex-end; min-width: 88px; }
+.host-shown { color: var(--text-2); font-size: var(--fs-sm); }
+.remote-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
 
-/* Which computer the window works on: at the sidebar's top, and in the closed sidebar's toolbar */
-.host-sign { display: flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid var(--line);
-  border-radius: var(--radius); background: var(--raised); font-size: var(--fs-sm); }
-.host-sign .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
-.host-sign > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.host-sign b { font-weight: 600; }
-.host-sign[data-state="offline"] .icon, .host-sign[data-state="removed"] .icon { color: var(--text-3); }
-.host-sign.compact { min-height: 0; height: 28px; margin: 0 0 0 6px; padding: 0 8px; }
+/* The chip "On PC" (HostChip.tsx) beside the menu button: in the closed sidebar's toolbar on the background, and in the
+   sidebar's head before Close sidebar. The state's icon only while that computer isn't connected. */
+.host-chip { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; max-width: 180px; height: var(--size-tool);
+  padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: none; color: var(--text); font: inherit;
+  font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.host-chip:hover { background: var(--canvas-hover); }
+.side .host-chip:hover { background: var(--hover); }
+.host-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.host-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-chip .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
+.host-chip[data-state="old_version"] .icon { color: var(--needs); }
+.side-tools .host-chip { margin-left: 4px; }
 /* A host that can't be used: its projects from its directory, grayed, each with the offline icon */
 .side.host-cut .host-off-project .dot { opacity: .45; }
 .side.host-cut .host-off-project > span:not(.meta) { color: var(--text-3); }
@@ -1246,39 +1240,34 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .tool-card .tc-row { min-height: var(--size-touch); }
   .web-app.phone .tool-card a.tc-label { display: flex; align-items: center; align-self: stretch; }
   .web-app.phone .tool-card .tc-more { width: var(--size-touch); height: var(--size-touch); }
+  /* HT-29: the rows of the cards-made block: touch height, and what a card builds on left out */
+  .web-app.phone .made-row { min-height: var(--size-touch); }
+  .web-app.phone .made-after { display: none; }
+  /* HT-30: the progress block's rows; the newest step stays on the card */
+  .web-app.phone .pg-row { min-height: var(--size-touch); }
+  .web-app.phone .pg-step { display: none; }
+  .web-app.phone .pg-foot { flex-wrap: wrap; }
   .web-app.phone .chat-msg .file, .web-app.phone .pending-actions .pa-fold { min-height: var(--size-touch); }
   /* fields 44 high (App/Input), as the Archive's Search all chats */
   .web-app.phone input.input, .web-app.phone .select { height: var(--size-touch); }
   /* a text box under 16px makes iOS zoom into the page when it gets the focus */
   .web-app.phone input.input, .web-app.phone textarea.input, .web-app.phone .composer-editor .cm-editor { font-size: 16px; }
 
-  /* P9: the chats. PINNED and RECENT (t-nav-label), each chat a row: its title (t-row), when (t-small, text-3) and its badge */
-  .web-app.phone .phone-threads { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 8px 8px 12px; overflow-y: auto; }
-  /* the list scrolls: its labels and rows keep their height (flex: none), so a long list doesn't squeeze them */
-  .web-app.phone .phone-threads .nav-label { flex: none; height: auto; margin: 0; padding: 8px 0 4px 8px; }
-  .web-app.phone .phone-threads .empty { margin: 8px; }
-  .web-app.phone .phone-th { display: flex; flex: none; flex-direction: column; justify-content: center; gap: 4px; min-height: var(--size-touch); padding: 10px;
-    border-radius: var(--radius); color: var(--text); text-decoration: none; }
-  .web-app.phone .phone-th:hover, .web-app.phone .phone-th:active { background: var(--hover); }
-  .web-app.phone .phone-th-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .web-app.phone .phone-th-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
-  .web-app.phone .phone-th-when { flex: none; font-size: 12.5px; line-height: 18px; color: var(--text-3); }
-  .web-app.phone .phone-th-badge { display: flex; }
-  /* the last message (t-small, text-2, one line): The Chief: … or You: … */
-  .web-app.phone .phone-th-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; color: var(--text-2); }
-  .web-app.phone .phone-th-archive { margin-top: 6px; color: var(--text-2); }
-  .web-app.phone .phone-th-archive .icon { color: var(--text-3); }
-
   /* P10: a chat, full screen. Your messages in a raised bubble on the right, the Chief's answers as prose (t-prose) */
   .web-app.phone .phone-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .web-app.phone .phone-island > .chat-main, .web-app.phone .phone-page > .chat-main { flex: 1; border-radius: 0; background: none; }
   .web-app.phone .chat-col { max-width: none; padding: 14px; }
+  /* HT-10: Earlier chats above the first message and Back to the chat over an earlier one, each 44 high to tap */
+  .web-app.phone .chat-older { margin-bottom: 4px; }
+  .web-app.phone .chat-older a, .web-app.phone .chat-read-only a { display: inline-flex; align-items: center; min-height: var(--size-touch); }
+  .web-app.phone .chat-read-only .chat-col { padding-top: 0; padding-bottom: 0; }
   .web-app.phone .chat-group { margin-bottom: 14px; }
   .web-app.phone .chat-body { padding-left: 0; }
   .web-app.phone .chat-msg.agent .prose { font-size: 15px; line-height: 24px; }
   .web-app.phone .chat-msg.user .bubble { max-width: 85%; padding: 8px 12px; }
   .web-app.phone .chat-start { padding-top: 4vh; }
   .web-app.phone .chat-banner { flex-wrap: wrap; }
+  .web-app.phone .chat-banner.answering .answering-ready .btn { min-height: var(--size-touch); }
   /* the message box: a line above, the text in a raised box (line-2, radius 10), under it Take a photo, Add photos and Add
      files, and a round Send in accent */
   .web-app.phone .chat-composer { flex: none; border-top: 1px solid var(--line); background: none; }
@@ -1312,8 +1301,6 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
     border-radius: var(--radius); line-height: 18px; }
   /* the Archive (#/chats) in the island */
   .web-app.phone .archive-row { justify-content: center; min-height: var(--size-touch); }
-  .web-app.phone .archive-item > .archive-row { padding-right: 52px; }
-  .web-app.phone .archive-item > .pin-btn { top: 0; right: 0; opacity: 1; }
 
   /* P14: a place the web app doesn't show */
   .web-app.phone .phone-elsewhere { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; padding: 24px;
@@ -1328,8 +1315,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
      it is back as a 44px row */
   .web-app.phone .phone-top .web-chip { margin-left: 0; }
   .web-app.phone .phone-island > .host-band { position: static; flex: none; margin: var(--island-gap) var(--island-gap) 0; }
-  .web-app.phone .phone-page.host-gone, .web-app.phone .phone-top-off { opacity: .5; }
-  .web-app.phone .phone-top-off { display: flex; align-items: center; }
+  .web-app.phone .phone-page.host-gone { opacity: .5; }
   .web-app.phone .phone-island > .content { display: flex; flex-direction: column; }
   .web-app.phone .host-off { max-width: none; margin: auto 0; padding: 24px 20px; }
   .web-app.phone .host-off-head { flex-direction: column; align-items: flex-start; gap: 14px; }

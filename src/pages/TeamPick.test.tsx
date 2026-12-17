@@ -1,11 +1,13 @@
 // GA-225 QA: the board's Team select, the Team page and the sidebar's agents follow the same pick (useCurrentTeam, kept on
 // this device). With "Research team" picked, the Team page and the sidebar ask for it and show its agents, not the first
 // team's. Rendered to HTML on the server: each api call names itself, so the replaced useData hands back its fixture.
+// HT-67: the sidebar named every agent only in its Memory section, which is gone (and since HT-52 Agents lists only who works
+// or waits for you), so here an agent of each team works: the sidebar lists only the picked team's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Team, TeamSummary } from "../types";
 
-const page = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as (string | null)[] }));
+const page = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as (string | null)[], live: [] as { runId: string; taskId: string; agentId: string }[] }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
   // The sidebar's Terminal section reads the open terminals from their store: the snapshot, outside React too
@@ -24,7 +26,7 @@ vi.mock("../api", async (orig) => {
 vi.mock("../lib/useData", () => ({
   useData: (fetch: () => { key?: string }) => ({ data: page.data[fetch()?.key ?? ""] ?? null, error: null, reload: () => {}, setData: () => {} }),
 }));
-vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
+vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => page.live }));
 vi.mock("../lib/drawers", async (orig) => ({ ...(await orig<object>()), useDrawer: () => () => {} }));
 vi.mock("../components/chat/useChat", () => ({ useChatLive: () => [] }));
 vi.mock("../components/UpdateNotice", () => ({ UpdateNotice: () => null }));
@@ -45,11 +47,12 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k) });
   page.asked = [];
+  page.live = [];
   page.data = { "team:my": my, "team:rt": rt, teams, projects: [], tasks: [], threads: [], notes: [] };
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const sidebar = () => renderToStaticMarkup(<Sidebar route={{ page: "tasks" }} youId="you" onSearch={() => {}} onNewTask={() => {}} />);
+const sidebar = () => renderToStaticMarkup(<Sidebar route={{ page: "tasks" }} youId="you" />);
 
 describe("the team picked on the board", () => {
   it("is the one the Team page shows", () => {
@@ -62,6 +65,7 @@ describe("the team picked on the board", () => {
 
   it("is the one whose agents the sidebar shows", () => {
     store.set("gizai-team", "rt");
+    page.live = [{ runId: "r1", taskId: "t1", agentId: "ra" }, { runId: "r2", taskId: "t2", agentId: "be" }];
     const html = sidebar();
     expect(page.asked).toEqual(["rt"]);
     expect(html).toContain("Research Agent");

@@ -1,15 +1,19 @@
 // The Memory page (GA-68), its pure parts, so they are tested: wikilinks and the note each finds (the rules of
 // gizai_core::memory, see docs/memory.md), the folder tree, tags, properties, the outline, backlinks and unlinked
-// mentions, New note's templates, the [[ autocomplete and the search's highlights.
+// mentions, New note's templates, the [[ autocomplete and the search's highlights. HT-90: Memory is the Chief's: a note
+// goes in Chief/ only, and Chief/Archive/ keeps the rest, read only.
 import type { MemoryNote } from "../types";
 import { fold } from "./palette";
 
-/** The shared folders: agents read them; the Team Lead and people write them. */
+/** The shared folders before HT-90. Their notes are in `Chief/Archive/<folder>/` now, and no note goes in them. */
 export const SHARED_FOLDERS = ["Clients", "Projects", "Standards", "Workflows", "Deployments", "Dependencies", "Decisions", "Lessons"] as const;
-/** `Agents/<name>/`: each agent's own folder. */
+/** `Agents/<name>/`: each agent's own folder before HT-90, in `Chief/Archive/Agents/` now. */
 export const AGENTS = "Agents";
-/** The Chief's own folder (Team Lead/ before GA-258). */
+/** The Chief's own folder (Team Lead/ before GA-258), since HT-90 the only one a note goes in. */
 export const LEAD = "Chief";
+/** HT-90: the Chief's archive (gizai_core::memory::ARCHIVE): read only, out of the Chief's turns; a note moves into it
+ *  and out of it again. */
+export const ARCHIVE = "Chief/Archive";
 /** The note the Team Lead and each agent keep in their own folder. */
 export const NOTES = "Notes";
 
@@ -62,11 +66,12 @@ export function inScope(note: Pick<MemoryNote, "path" | "scope" | "ownerId">, sc
   return note.ownerId === scope.agentId || lower(note.path).startsWith(lower(`${scope.folder}/`));
 }
 
-/** The folders a scope always shows, also while empty: where a note can go. */
+/** The folders a scope always shows, also while empty: where a note can go. HT-90: only `Chief/`; the shared folders and
+ *  the agents' folders are empty since their notes moved to `Chief/Archive/`. */
 export function scopeRoots(scope: MemoryScope): string[] {
   if (scope.kind === "agent") return [scope.folder];
-  if (scope.kind === "shared") return [...SHARED_FOLDERS];
-  return [LEAD, ...SHARED_FOLDERS, AGENTS];
+  if (scope.kind === "shared") return [];
+  return [LEAD];
 }
 
 /** The Team Lead among a team's agents: the one with the lead role that answers in Chat, else the first with the lead
@@ -99,18 +104,23 @@ export function sharersOf(ownerId: string, agents: readonly { actorId: string; n
   return agents.filter((a) => a.sharesMemoryWith === ownerId && a.actorId !== ownerId).map((a) => a.name);
 }
 
-/** A folder a note may go in: a shared folder, an agent's folder or the Team Lead's, or a folder inside one. */
+/** Whether `path` (a note's or a folder's) is under `folder` or is it, case ignored. */
+const under = (path: string, folder: string) => lower(path) === lower(folder) || lower(path).startsWith(`${lower(folder)}/`);
+
+/** HT-90: whether a note or folder is in the Chief's archive (`Chief/Archive` itself included): read only. */
+export const isArchived = (path: string): boolean => under(path, ARCHIVE);
+
+/** HT-90: whether a folder is the Chief's or inside it, archive included: where a note can be moved to. */
+export const isChiefFolder = (folder: string): boolean => under(folder, LEAD);
+
+/** A folder a new note may go in (HT-90): `Chief/` or a folder inside it, outside its archive. */
 export function isNoteFolder(folder: string): boolean {
-  const [top, second] = folder.split("/");
-  if (!top) return false;
-  if (lower(top) === lower(AGENTS)) return !!second;
-  return lower(top) === lower(LEAD) || SHARED_FOLDERS.some((f) => lower(f) === lower(top));
+  return isChiefFolder(folder) && !isArchived(folder);
 }
 
-/** A folder that can be renamed or moved: one inside a memory folder, never a memory folder itself. */
+/** A folder that can be renamed or moved: one inside `Chief/`, outside its archive, never `Chief/` itself. */
 export function isOwnFolder(folder: string): boolean {
-  const parts = folder.split("/");
-  return isNoteFolder(folder) && parts.length > (lower(parts[0] ?? "") === lower(AGENTS) ? 2 : 1);
+  return isNoteFolder(folder) && folder.split("/").length > 1;
 }
 
 // ---- Wikilinks ----------------------------------------------------------------------------------------------------
@@ -225,11 +235,12 @@ export function linkTarget(notes: readonly Pick<MemoryNote, "path">[], note: Pic
 }
 
 /** Where a new note for a link that finds none goes: the link's path when it names a folder, else next to the linking
- *  note (in its folder), else in `fallback`. */
-export function newNotePath(target: string, fromFolder: string, fallback = "Lessons"): string {
+ *  note (in its folder), else in `fallback`. HT-90: a link in an archived note makes its note in `fallback`, as the
+ *  archive is read only. */
+export function newNotePath(target: string, fromFolder: string, fallback: string = LEAD): string {
   const t = target.trim().replace(/^\/+|\/+$/g, "");
   if (t.includes("/")) return t;
-  return `${fromFolder || fallback}/${t}`;
+  return `${fromFolder && !isArchived(fromFolder) ? fromFolder : fallback}/${t}`;
 }
 
 /** Task references in a text, like KADE-12 (gizai_core::memory::task_refs, as the editor's chips find them). */
@@ -558,7 +569,7 @@ export function rebase(path: string, from: string, to: string): string {
 
 // ---- New note: a template per type ---------------------------------------------------------------------------------
 
-/** A note's `type`, as New note asks for it, and the folder a type goes in. */
+/** A note's `type`, as New note asks for it, and the folder a type goes in: `Chief/` for each since HT-90. */
 export const NOTE_TYPES = ["note", "decision", "lesson", "standard", "workflow", "client", "project", "deployment", "dependency"] as const;
 export type NoteType = (typeof NOTE_TYPES)[number];
 export const TYPE_NAME: Record<NoteType, string> = {
@@ -566,8 +577,7 @@ export const TYPE_NAME: Record<NoteType, string> = {
   deployment: "Deployment", dependency: "Dependency",
 };
 export const TYPE_FOLDER: Record<NoteType, string | null> = {
-  note: null, decision: "Decisions", lesson: "Lessons", standard: "Standards", workflow: "Workflows", client: "Clients", project: "Projects",
-  deployment: "Deployments", dependency: "Dependencies",
+  note: null, decision: LEAD, lesson: LEAD, standard: LEAD, workflow: LEAD, client: LEAD, project: LEAD, deployment: LEAD, dependency: LEAD,
 };
 /** What each type is for, shown under the choice. */
 export const TYPE_HINT: Record<NoteType, string> = {

@@ -29,6 +29,36 @@ fn the_last_qa_issues_feed_the_next_prompt() {
     assert!(runs::last_qa_issues(&db, &t).unwrap().is_empty(), "a pass clears them");
 }
 
+/// HT-29: QA's latest verdict for the chat's pull request rows: none before QA's first, then the latest of its runs that
+/// weren't removed; a builder's outcome doesn't count.
+#[test]
+fn the_last_qa_verdict_is_the_latest_pass_or_fail_of_the_cards_runs_that_werent_removed() {
+    let db = Db::open_in_memory().unwrap();
+    let s = ensure_seed(&db, "Jeffrey").unwrap();
+    let p = projects::create(&db, &s.you_id, ProjectInput { name: "Kade".into(), key: "KADE".into(), ..Default::default() }).unwrap();
+    let t = tasks::create(&db, &s.you_id, TaskInput { project_id: p.clone(), title: "CSV".into(), ..Default::default() }).unwrap();
+    let other = tasks::create(&db, &s.you_id, TaskInput { project_id: p, title: "PDF".into(), ..Default::default() }).unwrap();
+    let qa = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { name: "QA Agent".into(), role_key: "qa".into(), ..Default::default() }).unwrap();
+    let fe = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { name: "Frontend Agent".into(), role_key: "frontend".into(), ..Default::default() }).unwrap();
+    let ended = |agent: &str, task: &str, n: &str, outcome: &str| {
+        let r = runs::create(&db, agent, task, "qa", n, "/tmp", "/tmp", "b", &format!("/tmp/{n}")).unwrap();
+        workflow::apply_outcome(&db, &r, Some(&Outcome { outcome: outcome.into(), summary: "".into(), issues: vec![] })).unwrap();
+        // one millisecond apart at least, so the latest is the latest by its time too
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        r
+    };
+    assert_eq!(runs::last_qa_verdict(&db, &t).unwrap(), None);
+    ended(&fe, &t, "S1", "ready_for_testing");
+    assert_eq!(runs::last_qa_verdict(&db, &t).unwrap(), None, "a builder's outcome isn't QA's");
+    ended(&qa, &t, "S2", "qa_fail");
+    assert_eq!(runs::last_qa_verdict(&db, &t).unwrap().as_deref(), Some("qa_fail"));
+    let pass = ended(&qa, &t, "S3", "qa_pass");
+    ended(&qa, &other, "S4", "qa_fail");
+    assert_eq!(runs::last_qa_verdict(&db, &t).unwrap().as_deref(), Some("qa_pass"), "the latest, of this card only");
+    db.write(None, |w| { w.conn().execute("UPDATE runs SET deleted_at=1 WHERE id=?1", [pass.as_str()])?; Ok(()) }).unwrap();
+    assert_eq!(runs::last_qa_verdict(&db, &t).unwrap().as_deref(), Some("qa_fail"), "a removed run doesn't count");
+}
+
 #[test]
 fn all_agents_lists_agents_of_every_team_with_their_team() {
     let db = Db::open_in_memory().unwrap();

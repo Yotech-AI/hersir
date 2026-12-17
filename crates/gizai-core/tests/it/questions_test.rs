@@ -8,7 +8,7 @@
 //! card (the Team Lead's and yours), and questions left waiting when Gizai stopped.
 use gizai_core::board::{self, Context};
 use gizai_core::clis::Cli;
-use gizai_core::memory::{self, Who};
+use gizai_core::memory;
 use gizai_core::workflow::GateResult;
 use gizai_core::{clis, comments, db::Db, ids, model::*, projects, questions, runs, seed::ensure_seed, settings, tasks, team, workflow};
 
@@ -169,25 +169,33 @@ fn a_paused_team_lead_paused_agents_or_no_team_lead_send_the_question_to_the_inb
 }
 
 #[test]
-fn a_team_lead_over_its_budget_or_not_on_claude_code_leaves_the_question_to_you() {
-    // over its monthly budget (its own runs count)
+fn a_team_lead_on_a_cli_that_cant_chat_leaves_the_question_to_you_and_a_used_up_budget_no_longer_does() {
+    // HT-49: at its monthly budget as saved (its own runs spent it): that no longer counts, the Chief takes the question
     let q = setup();
     let m = team::agent(&q.db, &q.lead).unwrap();
     team::update_agent(&q.db, &q.you, &q.lead, AgentInput { name: m.name, role_key: m.role_key, budget_usd_micros: Some(100_000), ..Default::default() }).unwrap();
     let r = runs::create_with_trigger(&q.db, &q.lead, &q.task, "lead", "manual", "S0", "/tmp", "/tmp", "gizai/kade-1", "/tmp/l.jsonl").unwrap();
     runs::finish(&q.db, &r, "succeeded", None, 100_000, 0, 0, None).unwrap();
     let (_, g) = q.ask();
-    assert!(g.lead.is_none() && q.in_inbox(), "at its budget");
-    // its CLI changed to Codex in Settings after it got Chat (an agent with Chat on can't be put on Codex itself): the
-    // question needs a Claude Code CLI
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()), "at its budget as saved");
+    // its CLI changed to an Other CLI in Settings after it got Chat (an agent with Chat on can't be put on one itself): the
+    // question needs a CLI that runs the chat
+    let q = setup();
+    let cc = q.cli("Second account", "claude_code");
+    q.put_on(&q.lead, &cc);
+    let list: Vec<Cli> = clis::list(&q.db).unwrap().into_iter().map(|c| if c.id == cc { Cli { kind: "other".into(), ..c } } else { c }).collect();
+    clis::save(&q.db, list).unwrap();
+    assert_eq!(clis::get(&q.db, &cc).unwrap().kind, "other");
+    let (_, g) = q.ask();
+    assert!(g.lead.is_none() && q.in_inbox());
+    // HT-102: changed to Codex, which runs the chat on its app server: the Chief takes the question
     let q = setup();
     let cc = q.cli("Second account", "claude_code");
     q.put_on(&q.lead, &cc);
     let list: Vec<Cli> = clis::list(&q.db).unwrap().into_iter().map(|c| if c.id == cc { Cli { kind: "codex".into(), ..c } } else { c }).collect();
     clis::save(&q.db, list).unwrap();
-    assert_eq!(clis::get(&q.db, &cc).unwrap().kind, "codex");
     let (_, g) = q.ask();
-    assert!(g.lead.is_none() && q.in_inbox());
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()));
     // on a second Claude Code account: that works
     let q = setup();
     let cc = q.cli("Claude Code 2", "claude_code");
@@ -197,7 +205,8 @@ fn a_team_lead_over_its_budget_or_not_on_claude_code_leaves_the_question_to_you(
 }
 
 #[test]
-fn the_team_leads_run_on_a_question_counts_toward_its_budget() {
+fn the_team_leads_run_on_a_question_no_longer_counts_toward_a_budget() {
+    // HT-49: a monthly budget as saved no longer counts
     let q = setup();
     let m = team::agent(&q.db, &q.lead).unwrap();
     team::update_agent(&q.db, &q.you, &q.lead, AgentInput { name: m.name, role_key: m.role_key, budget_usd_micros: Some(150_000), ..Default::default() }).unwrap();
@@ -205,11 +214,11 @@ fn the_team_leads_run_on_a_question_counts_toward_its_budget() {
     assert!(g.lead.is_some());
     q.lead_run(&r1, 150_000);
     assert!(questions::escalate(&q.db, &r1, None, "the budget is yours", "Needs Jeffrey: the budget.").unwrap());
-    // the second question on the card would be allowed by the limits, but the Team Lead's look used its budget
+    // the second question on the card is allowed by the limits, and the Team Lead's look that used its budget no longer
+    // stops it
     q.person_says("Go with CSV.");
     let (r2, g) = q.ask();
-    assert_eq!(g.lead, None, "{:?}", q.lead_of(&r2));
-    assert!(q.in_inbox());
+    assert_eq!(g.lead.as_deref(), Some(q.lead.as_str()), "{:?}", q.lead_of(&r2));
 }
 
 #[test]
@@ -417,146 +426,22 @@ fn the_team_leads_run_on_a_question_has_no_card_reads_as_question_and_keeps_the_
 
 // ---- memory ----
 
+// HT-90 QA: the tests of `questions::remember` and `learn_from_person` (an answer kept in `Decisions/<project>` or a shared
+// note the Chief named) went with the code: nothing in Hersir called them since HT-89 (answers stay on the card), and HT-90
+// refuses a new note outside Chief/. What stays: an answered question, and what people write on the card after it, keep
+// no note in Memory.
 #[test]
-fn an_answer_is_kept_in_the_projects_decisions_note_linked_to_the_card() {
+fn ht90_an_answered_question_keeps_no_note_in_memory() {
     let q = setup();
-    let (r, _) = q.ask();
-    let lr = q.lead_run(&r, 10_000);
-    let saved = questions::remember(&q.db, &q.lead, &r, Some(&lr), "Team Lead", "Use CSV, like the other exports.", None, None, "2026-10-10").unwrap();
-    assert_eq!((saved.path.as_str(), saved.created), ("Decisions/Kade", true));
-    assert_eq!(questions::decisions_path(Some("Kade")), "Decisions/Kade");
-    assert_eq!(questions::decisions_path(None), "Decisions/General");
-    let note = q.note("Decisions/Kade").unwrap();
-    assert_eq!(note.scope, "shared");
-    assert!(note.body_md.starts_with("---\ntype: decision\nproject: KADE\n---\n# Kade\n"), "{}", note.body_md);
-    assert!(note.body_md.contains(&format!("- 2026-10-10 (KADE-1, answered by Team Lead): {QUESTION} → Use CSV, like the other exports.")), "{}", note.body_md);
-    assert!(memory::task_refs(&note.body_md).contains(&"KADE-1".to_string()), "linked to the card");
-    assert!(memory::links_from(&q.db, &note.id).unwrap().iter().any(|l| l.target_type == "task" && l.target_id == q.task && l.kind == "link"),
-            "the note links to the card: {:?}", memory::links_from(&q.db, &note.id).unwrap());
-    // the agents on that project's cards get it
-    assert_eq!(memory::properties(&note.body_md).get("project").cloned(), Some(vec!["KADE".to_string()]));
-    // a second answer is added to the same note
-    let saved = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "Semicolons.", None, None, "2026-10-11").unwrap();
-    assert_eq!((saved.path.as_str(), saved.created), ("Decisions/Kade", false));
-    let body = q.note("Decisions/Kade").unwrap().body_md;
-    assert!(body.contains("- 2026-10-10 (KADE-1") && body.contains("- 2026-10-11 (KADE-1, answered by Team Lead): CSV or JSON for the export? → Semicolons."), "{body}");
-    questions::noted(&q.db, &r, &saved.path).unwrap();
-    assert_eq!(q.lead_of(&r).unwrap().note.as_deref(), Some("Decisions/Kade"));
-}
-
-#[test]
-fn an_answer_goes_to_the_shared_note_the_team_lead_names_else_to_decisions() {
-    let q = setup();
-    let (r, _) = q.ask();
-    let saved = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Standards/Exports"), Some("Exports are CSV with semicolons"),
-                                    "2026-10-10").unwrap();
-    assert_eq!(saved.path, "Standards/Exports");
-    let note = q.note("Standards/Exports").unwrap();
-    let body = note.body_md.clone();
-    assert!(body.contains("- 2026-10-10: Exports are CSV with semicolons (KADE-1)"), "the card's identifier is added: {body}");
-    assert!(memory::links_from(&q.db, &note.id).unwrap().iter().any(|l| l.target_type == "task" && l.target_id == q.task), "linked to the card");
-    // already naming the card: not twice
-    questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Standards/Exports"), Some("KADE-1: dates as ISO"), "2026-10-10").unwrap();
-    assert!(q.note("Standards/Exports").unwrap().body_md.contains("- 2026-10-10: KADE-1: dates as ISO\n") || q.note("Standards/Exports").unwrap().body_md.ends_with("- 2026-10-10: KADE-1: dates as ISO"));
-    // not a shared folder (the Team Lead's own, or an agent's): Decisions/<project>
-    let saved = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Agents/Backend Agent/Notes"), Some("CSV"), "2026-10-10").unwrap();
-    assert_eq!(saved.path, "Decisions/Kade");
-    // a path without text: Decisions/<project> too
-    let saved = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Standards/Exports"), None, "2026-10-10").unwrap();
-    assert_eq!(saved.path, "Decisions/Kade");
-}
-
-// ---- GA-172 QA: an answer in a shared note that isn't there yet reaches the agents ----
-
-#[test]
-fn a_shared_note_the_team_lead_names_that_isnt_there_yet_is_made_with_its_folders_type_and_the_cards_project_and_the_next_run_gets_it() {
-    let q = setup();
-    let (r, _) = q.ask();
-    let lr = q.lead_run(&r, 10_000);
-    let saved = questions::remember(&q.db, &q.lead, &r, Some(&lr), "Team Lead", "CSV", Some("Decisions/Exports"), Some("Exports are CSV with semicolons"),
-                                    "2026-10-14").unwrap();
-    assert_eq!((saved.path.as_str(), saved.created, saved.version), ("Decisions/Exports", true, 1));
-    let note = q.note("Decisions/Exports").unwrap();
-    assert_eq!(note.body_md, "---\ntype: decision\nproject: KADE\n---\n# Exports\n\n- 2026-10-14: Exports are CSV with semicolons (KADE-1)\n");
-    assert_eq!((note.scope.as_str(), note.updated_by.as_deref()), ("shared", Some("Team Lead")));
-    assert!(memory::links_from(&q.db, &note.id).unwrap().iter().any(|l| l.target_type == "task" && l.target_id == q.task), "linked to the card");
-    // the next run on a KADE card gets it; a run on another project's card doesn't
-    let kade = memory::Context { role: "backend".into(), project: Some(("KADE".into(), "Kade".into())), client: None };
-    let b = memory::prompt_block(&q.db, &Who::Agent(q.be.clone()), &kade).unwrap();
-    assert!(b.given.iter().any(|g| g.path == "Decisions/Exports") && b.text.contains("Exports are CSV with semicolons"), "{}", b.text);
-    let other = memory::Context { role: "backend".into(), project: Some(("GX".into(), "Globex".into())), client: None };
-    let b = memory::prompt_block(&q.db, &Who::Agent(q.be.clone()), &other).unwrap();
-    assert!(!b.text.contains("Decisions/Exports") && !b.text.contains("CSV with semicolons"), "{}", b.text);
-    // the next answer there is added below, its properties as they were
-    questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "ISO", Some("Decisions/Exports"), Some("Dates as ISO"), "2026-10-15").unwrap();
-    let body = q.note("Decisions/Exports").unwrap().body_md;
-    assert!(body.starts_with("---\ntype: decision\nproject: KADE\n---\n# Exports\n\n- 2026-10-14: Exports are CSV with semicolons (KADE-1)\n")
-            && body.ends_with("- 2026-10-15: Dates as ISO (KADE-1)\n") && body.matches("type:").count() == 1, "{body}");
-    // a note that is there already keeps its own properties
-    memory::write(&q.db, &Who::Lead(q.lead.clone()), "Standards/CSV", "# CSV\n\nSemicolons.\n", None, None).unwrap();
-    questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Standards/CSV"), Some("Quote every field"), "2026-10-14").unwrap();
-    assert_eq!(q.note("Standards/CSV").unwrap().body_md, "# CSV\n\nSemicolons.\n\n- 2026-10-14: Quote every field (KADE-1)\n");
-    // every shared folder: its own type
-    for (folder, kind) in [("Decisions", "decision"), ("Standards", "standard"), ("Lessons", "lesson"), ("Workflows", "workflow"), ("Projects", "project"),
-                           ("Clients", "client"), ("Deployments", "deployment"), ("Dependencies", "dependency")] {
-        let path = format!("{folder}/Answer for {kind}");
-        let saved = questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "x", Some(&path), Some("x"), "2026-10-14").unwrap();
-        assert_eq!(saved.path, path);
-        assert_eq!(q.note(&path).unwrap().body_md, format!("---\ntype: {kind}\nproject: KADE\n---\n# Answer for {kind}\n\n- 2026-10-14: x (KADE-1)\n"));
-    }
-}
-
-#[test]
-fn an_answer_text_that_starts_with_a_copied_label_is_saved_without_it() {
-    let q = setup();
-    let (r, _) = q.ask();
-    let save = |text: &str| {
-        questions::remember(&q.db, &q.lead, &r, None, "Team Lead", "CSV", Some("Standards/Exports"), Some(text), "2026-10-14").unwrap();
-        q.note("Standards/Exports").unwrap().body_md.lines().last().unwrap().to_string()
+    let notes = |q: &Q| -> i64 {
+        q.db.read(|c| Ok(c.query_row("SELECT count(*) FROM docs WHERE kind = 'memory' AND deleted_at IS NULL", [], |r| r.get(0))?)).unwrap()
     };
-    // the card's own identifier after the date goes, and comes back at the end
-    assert_eq!(save("2026-10-11 KADE-1: x"), "- 2026-10-14: x (KADE-1)");
-    assert_eq!(save("2026-10-11: 2026-10-11 (KADE-1, Team Lead): Dates as ISO"), "- 2026-10-14: Dates as ISO (KADE-1)");
-    assert_eq!(save("2026-10-11 GA-99: y"), "- 2026-10-14: y (KADE-1)");
-    // a date followed by other words stays; a text naming the card keeps it once
-    assert_eq!(save("2026-10-24 the token expires"), "- 2026-10-14: 2026-10-24 the token expires (KADE-1)");
-    assert_eq!(save("2026-10-11 (KADE-1): KADE-1 exports CSV"), "- 2026-10-14: KADE-1 exports CSV");
-    assert!(!q.note("Standards/Exports").unwrap().body_md.contains("- 2026-10-14: 2026-10-11"));
-}
-
-#[test]
-fn your_answer_to_an_escalated_question_is_kept_in_memory_once_when_the_agent_starts_again() {
-    let q = setup();
-    q.person_says("Before the question: the client is on holiday.");
-    let (r, _) = q.ask();
-    tick();
-    assert!(questions::escalate(&q.db, &r, None, "the client decides", "Needs Jeffrey: the client decides.").unwrap());
-    // nothing to learn yet: nobody answered since (the Team Lead's comment and older ones don't count)
-    assert!(questions::learn_from_person(&q.db, &q.task, "no-run-yet", "2026-10-10").unwrap().is_none());
-    assert!(q.note("Decisions/Kade").is_none());
-    // you answer, and the agent starts again (the app calls this as the run starts)
-    q.person_says("CSV, the client said so on the phone.");
-    tick();
-    let next = runs::create(&q.db, &q.be, &q.task, "backend", "S2", "/tmp", "/tmp", "gizai/kade-1", "/tmp/r2.jsonl").unwrap();
-    let saved = questions::learn_from_person(&q.db, &q.task, &next, "2026-10-10").unwrap().expect("learned");
-    assert_eq!(saved.path, "Decisions/Kade");
-    let body = q.note("Decisions/Kade").unwrap().body_md;
-    assert!(body.contains(&format!("- 2026-10-10 (KADE-1, answered by Jeffrey): {QUESTION} → CSV, the client said so on the phone.")), "{body}");
-    assert!(!body.contains("holiday"), "only what was said after the Team Lead asked: {body}");
-    assert!(memory::get(&q.db, &Who::Lead(q.lead.clone()), "Decisions/Kade").unwrap().updated_by.as_deref() == Some("Team Lead"), "kept as the Team Lead's");
-    let l = q.lead_of(&r).unwrap();
-    assert!(l.learned && l.note.as_deref() == Some("Decisions/Kade"), "{l:?}");
-    // once per question
-    assert!(questions::learn_from_person(&q.db, &q.task, &next, "2026-10-10").unwrap().is_none());
-    assert_eq!(q.note("Decisions/Kade").unwrap().body_md.matches("answered by Jeffrey").count(), 1);
-}
-
-#[test]
-fn an_answered_question_teaches_nothing_new_when_the_agent_starts_again() {
-    let q = setup();
+    let before = notes(&q);
     let (r, _) = q.ask();
     assert!(questions::answering(&q.db, &r, "CSV", None).unwrap());
     questions::answered(&q.db, &r).unwrap();
     q.person_says("Thanks.");
-    assert!(questions::learn_from_person(&q.db, &q.task, "no-run-yet", "2026-10-10").unwrap().is_none(), "only an escalated question");
+    assert!(q.note("Decisions/Kade").is_none());
+    assert!(q.note("Decisions/General").is_none());
+    assert_eq!(notes(&q), before, "no new note at all");
 }

@@ -55,11 +55,11 @@ function at(hash: string, shown: Shown = { id: "h1", name: "PC", state: "connect
 }
 
 const OTHER = [
-  "#/tasks", "#/board", "#/inbox", "#/tasks/project/p1", "#/task/GA-12", "#/task/GA-12/changes", "#/task/GA-12/changes/run/r1",
+  "#/tasks", "#/board", "#/tasks/project/p1", "#/task/GA-12", "#/task/GA-12/changes", "#/task/GA-12/changes/run/r1",
   "#/task/GA-12/screenshots", "#/projects", "#/project/p1", "#/project/p1/time", "#/clients", "#/client/c1", "#/doc/d1",
   "#/devdocs/p1", "#/devdocs/p1/api", "#/team", "#/team/t1", "#/agent/a1", "#/users", "#/settings", "#/settings/cloud",
   "#/usage", "#/usage/agents", "#/memory", "#/memory/shared/n1", "#/memory/graph", "#/editor", "#/editor/src/main.ts",
-  "#/terminal", "#/terminal/t1", "#/nonsense", "#/", "",
+  "#/terminal", "#/terminal/t1",
 ];
 
 describe("the web app shows only the Chief's chat (GA-396)", () => {
@@ -78,6 +78,23 @@ describe("the web app shows only the Chief's chat (GA-396)", () => {
     const archive = at("#/chats");
     expect(archive).toContain('data-archive="true"');
     expect(archive).not.toContain(ON_A_COMPUTER);
+  });
+
+  // HT-13: the Inbox is gone; #/inbox, an old link, is the chat on the phone too
+  it.each(["#/inbox", "#/inbox/project/p1"])("%s shows the app's own Chat page (HT-13)", (hash) => {
+    const html = at(hash);
+    expect(html).toContain('data-chat-page=""');
+    expect(html).toContain('data-archive="false"');
+    expect(html).not.toContain(ON_A_COMPUTER);
+  });
+
+  // HT-35: Hersir opens on the chat. An empty address, #/ and an address that isn't a page are the one chat, in the web
+  // app too (parseHash sends them to { page: "chat" })
+  it.each(["#/nonsense", "#/", ""])("%j shows the app's own Chat page (HT-35)", (hash) => {
+    const html = at(hash);
+    expect(html).toContain('data-chat-page=""');
+    expect(html).toContain('data-archive="false"');
+    expect(html).not.toContain(ON_A_COMPUTER);
   });
 
   it.each(OTHER)("%s says Open this on a computer., with a way back to the chat and no Chat page", (hash) => {

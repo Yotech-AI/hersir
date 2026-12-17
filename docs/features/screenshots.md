@@ -6,7 +6,7 @@ Agents that build a screen take screenshots of it at the end of their run, from 
 
 - **The builder** (by default the Frontend or Design agent) takes a set at the end of its run when its change shows on a screen: after its last commit and before its result line, so the pictures show the commit Hersir pushes. It takes the screens it changed, in the states the card names, with their empty and error states when it touched them, at each of the project's sizes.
 - **QA** adds only what the builder's set doesn't show: each failure it found, and at most four acceptance criteria it checked, each captioned with the criterion.
-- **Only when all four hold:** the agent runs on Claude Code with the browser, its Take screenshots of what it built is on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Otherwise the run goes as before, with nothing about screenshots in its prompt.
+- **Only when all four hold:** the agent runs on Claude Code with the browser, its Take screenshots of what it built is on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Otherwise the run goes as before, with nothing about screenshots in its prompt. Since HT-19 no run gets Hersir's browser, so for now no run takes them ([Tools per agent](tools.md#the-browser-and-screenshots)).
 
 The run's prompt says where to save them, the sizes, the themes and the limit. The agent saves each picture to a file in the worktree's `.gizai-tmp/screenshots/`, numbered in the order to look at them (`02-search-results-desktop-dark.png`), with a caption for each in `captions.json`. It opens them only when it must, so a set costs it almost no tokens.
 
@@ -28,7 +28,7 @@ Screenshots stay on this computer, in Hersir's data folder. They are never commi
 The project's **Preview command** (its form → Preview) serves the card's branch. When a run starts whose agent takes screenshots, Hersir runs it after the worktree is prepared (New worktrees) and before the agent starts:
 
 - with `bash -c` (Git Bash on Windows) in the card's worktree, in a process tree of its own, its output in `.gizai-tmp/preview/preview.log`;
-- with `HERSIR_PREVIEW_PORT`: a free port from Settings → Agents and runs → Screenshots → Preview ports that no other run has, with the nine after it for a second server (an API, Vite). `PORT` has the same port, `HERSIR_PREVIEW_URL` is `http://127.0.0.1:<port>` and `HERSIR_PREVIEW_DIR` is `<worktree>/.gizai-tmp/preview`. The three are set under their names from before 0.17.0 too, `GIZAI_PREVIEW_PORT`, `GIZAI_PREVIEW_URL` and `GIZAI_PREVIEW_DIR`, so a project's older scripts keep working;
+- with `HERSIR_PREVIEW_PORT`: a free port from Settings → Runs → Screenshots → Preview ports that no other run has, with the nine after it for a second server (an API, Vite). `PORT` has the same port, `HERSIR_PREVIEW_URL` is `http://127.0.0.1:<port>` and `HERSIR_PREVIEW_DIR` is `<worktree>/.gizai-tmp/preview`. The three are set under their names from before 0.17.0 too, `GIZAI_PREVIEW_PORT`, `GIZAI_PREVIEW_URL` and `GIZAI_PREVIEW_DIR`, so a project's older scripts keep working;
 - without `CLAUDECODE`, so a server that detaches when it sees Claude Code (Astro's) stays in the tree.
 
 The agent's own commands get the `HERSIR_PREVIEW_*` and `GIZAI_PREVIEW_*` variables too, not `PORT`, so a project script it runs to load the demo data again finds the same database.
@@ -68,10 +68,10 @@ A click on a thumbnail opens it over the page, fitted, with its caption in its f
 - **Open** opens the picture in the system's image viewer.
 - **Compare** (key C) shows it with the run before's picture of the same file name: **Side by side**, or one picture with a **Slider** to drag. On an Unchanged picture it says so and shows one picture; on a New one Compare is off. In Compare, ← and → go to the set's next pair, and C goes back to one picture.
 
-## On the board and in the Inbox
+## On the board and in the chat
 
 - **The board:** a card in Review whose newest round has screenshots shows a sign with their count after its pull request sign; cards in other columns show none. A click on the sign opens the Screenshots tab.
-- **The Inbox:** the card's row says "6 screenshots" and opens the tab.
+- **Waiting for you:** a card to review says "6 screenshots" on its block in the chat ([What waits for you](chief.md#what-waits-for-you)).
 
 ## When the tab is empty
 
@@ -80,13 +80,13 @@ It says why, with a link to the setting:
 | Why | The link |
 |---|---|
 | The project has no preview yet | **Set up the preview** opens the project's form at Preview |
-| The agent doesn't take them: its switch is off, or it has no browser | **Open Frontend Agent settings** (with the agent's name) opens its form at Tools → Browser |
+| The agent doesn't take them: it has no browser (no run gets Hersir's browser since HT-19) | No link: nothing in its form changes it now |
 | They're off for this card | **Show properties** opens Properties, with the focus on the card's switch |
-| No run has taken any yet | **Screenshot settings** opens Settings → Agents and runs → Screenshots |
+| No run has taken any yet | **Screenshot settings** opens Settings → Runs → Screenshots |
 
 ## The settings
 
-Every part is a switch or a value with a range, in four places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), the agent's form → Tools → Browser (Take screenshots of what it built), Settings → Agents and runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
+Every part is a switch or a value with a range, in three places: the project's form → Preview (Screenshots, Preview command, Start time, Themes, Sizes, Whole page), Settings → Runs → Screenshots (how many a run keeps, the largest, how long cards keep them, the preview ports) and the card's Properties (Screenshots before Review). [docs/settings.md](../settings.md#screenshots) has each one's default, range and what it does.
 
 ## Old screenshots go
 
@@ -103,8 +103,8 @@ What you attached to a card is never removed. [Your data](../install.md#your-dat
 For Hersir's developers, and the agents that work on it: `npm run browser` serves Hersir's screens in a plain browser with a fake backend. It is the Preview command of the project for Hersir's own repository, best with the sizes Window 1440 × 900 and Small 900 × 600 (the window's default and smallest size) and both themes on.
 
 - It serves them at `http://127.0.0.1:$HERSIR_PREVIEW_PORT/` (or `$GIZAI_PREVIEW_PORT`; port 1430 without either), so a card opens at `/#/task/<id>`. The page is `browser.html` with `src/browser/`, where Tauri's `mockIPC` stands in for the backend.
-- Commands answer from `src/browser/fixtures.json`. To write it again from the demo data: `cargo run -p gizai-core --example demo -- <dir>`, then `cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json`. The demo's GFW-2, in Review and in the Inbox, has six runs' screenshot sets; their pictures are drawn from each one's size and caption, as the fixtures hold no images. KADE-1, GFW-1, GFW-3 and GFW-5 show the empty tab's four reasons.
-- The app's own UI test has the same six sets, with real pictures: `cargo run -p gizai-core --example prep_screenshots -- <dir>` gives them to the demo data's GFW-2, and `scripts/ui-test.sh` opens its Screenshots tab with `screenshotsProbe` (`src/selftest.ts`): the sets, the larger view, Compare, Esc, the board's sign and the Inbox row.
+- Commands answer from `src/browser/fixtures.json`. To write it again from the demo data: `cargo run -p gizai-core --example demo -- <dir>`, then `cargo run -p gizai-core --example fixtures -- <dir> src/browser/fixtures.json`. The demo's GFW-2, in Review and waiting for you, has six runs' screenshot sets; their pictures are drawn from each one's size and caption, as the fixtures hold no images. KADE-1, GFW-1, GFW-3 and GFW-5 show the empty tab's four reasons.
+- The app's own UI test has the same six sets, with real pictures: `cargo run -p gizai-core --example prep_screenshots -- <dir>` gives them to the demo data's GFW-2, and `scripts/ui-test.sh` opens its Screenshots tab with `screenshotsProbe` (`src/selftest.ts`): the sets, the larger view, Compare, Esc and the board's sign.
 - A command without a fixture answers empty and logs its name in the browser's console. `gizaiBlobUrls()` in the console lists the pictures' `blob:` URLs that are alive, so you can see them freed when the pictures leave the screen.
 - `t` switches the theme, as in the app (or set `gizai-theme` in localStorage).
 - What differs from the app: Chrome draws it, not the app's webview, and native dialogs, file drops and the tray don't exist there. Restore from another folder… finds a made-up USB disk instead, whose backups show what a restore can do: one restores, one is refused when it is checked, and one fails at the start. The app's own build (`npm run build`, `npm run tauri build`) contains none of it.
@@ -116,6 +116,6 @@ Screenshots and the preview are free, like the rest of the app. [docs/PAID-FEATU
 ## Read more
 
 - [docs/settings.md](../settings.md#screenshots): every screenshot setting, with its default and range.
-- [Tools per agent](tools.md#a-hidden-browser): the hidden browser agents take them with.
+- [Tools per agent](tools.md#the-browser-and-screenshots): the hidden browser agents take them with.
 - [Tested before you see it](testing.md): QA, and the pull request.
 - [docs/research/screenshots.md](../research/screenshots.md): the research behind it.

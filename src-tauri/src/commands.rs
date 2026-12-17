@@ -104,9 +104,16 @@ pub async fn get_project(st: State<'_, AppState>, id: String) -> R<Project> { of
 #[tauri::command]
 pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: Option<String>, input: ProjectInput) -> R<String> {
     // GA-225: another team moves the project and its cards (`runs::update_project`).
-    let (out, moved) = off(&st, move |st| match id {
-        Some(id) => crate::runs::update_project(st, &st.you_id, &id, input).map(|moved| (id, moved)),
-        None => projects::create(&st.db, &st.you_id, input).map(|id| (id, false)),
+    let (out, moved) = off(&st, move |st| {
+        let saved = match id {
+            Some(id) => crate::runs::update_project(st, &st.you_id, &id, input).map(|moved| (id, moved)),
+            None => projects::create(&st.db, &st.you_id, input).map(|id| (id, false)),
+        };
+        // HT-44: a new project, or one back from archived, gets its Coordinator; it follows the project to its team
+        if let Ok((id, _)) = &saved {
+            crate::coordinator::after_save(st, &st.you_id, id);
+        }
+        saved
     }.map_err(e)).await?;
     changed(&app, "projects");
     if moved {
@@ -130,13 +137,7 @@ pub async fn list_tasks(st: State<'_, AppState>, filter: TaskFilter) -> R<Vec<Ta
 }
 #[tauri::command]
 pub async fn get_task(st: State<'_, AppState>, id: String) -> R<Task> { off(&st, move |st| tasks::get(&st.db, &id).map_err(e)).await }
-#[tauri::command]
-pub async fn create_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: TaskInput) -> R<String> {
-    let id = off(&st, move |st| tasks::create(&st.db, &st.you_id, input).map_err(e)).await?;
-    changed(&app, "tasks");
-    wake(&st, &id);
-    Ok(id)
-}
+// HT-14: no create_task command: no form makes a card by hand. The Chief's create_task tool (tools/write.rs) makes them.
 #[tauri::command]
 pub async fn update_task<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String, patch: TaskPatch) -> R<()> {
     let task = id.clone();
@@ -316,26 +317,22 @@ pub async fn rename_doc<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>
 }
 
 // ---- memory (GA-19; the Memory page is GA-68) ----
-/// An agent's own notes in Memory: the Chief's `Chief/Notes` (made the first time), another agent's
-/// `Agents/<name>/Notes`, or for an agent that shares another agent's folder (GA-96) that folder's; None when it has none.
+/// The Chief's own notes in Memory, `Chief/Notes` (made the first time). HT-90: None for an agent that isn't the Chief: Memory
+/// is the Chief's, and agents' old notes are in `Chief/Archive/`.
 #[tauri::command]
 pub async fn agent_notes<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String) -> R<Option<gizai_core::memory::Note>> {
     use gizai_core::memory::{self, Who};
     let (note, made) = off(&st, move |st| {
         let agent = gizai_core::team::agent(&st.db, &agent_id).map_err(e)?;
-        let you = Who::Person(st.you_id.clone());
-        if agent.is_lead || agent.chat_enabled {
-            let you_name = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
-                .unwrap_or_else(|| "the user".into());
-            let made = memory::find(&st.db, &memory::lead_notes_path()).map_err(e)?.is_none();
-            let id = memory::ensure_lead_notes(&st.db, &agent_id, &you_name).map_err(e)?;
-            return Ok((Some(memory::get(&st.db, &you, &id).map_err(e)?), made));
+        if !agent.is_lead && !agent.chat_enabled {
+            return Ok((None, false));
         }
-        let owner = agent.shares_memory_with.unwrap_or(agent_id);
-        let notes: Vec<memory::Note> = memory::list(&st.db, &you).map_err(e)?.into_iter()
-            .filter(|n| n.owner_id.as_deref() == Some(owner.as_str()) && n.title().eq_ignore_ascii_case(memory::NOTES)).collect();
-        // The one right in its folder first.
-        Ok((notes.iter().find(|n| n.path.split('/').count() == 3).or(notes.first()).cloned(), false))
+        let you = Who::Person(st.you_id.clone());
+        let you_name = gizai_core::users::list(&st.db).ok().and_then(|l| l.into_iter().find(|p| p.id == st.you_id)).map(|p| p.name)
+            .unwrap_or_else(|| "the user".into());
+        let made = memory::find(&st.db, &memory::lead_notes_path()).map_err(e)?.is_none();
+        let id = memory::ensure_lead_notes(&st.db, &agent_id, &you_name).map_err(e)?;
+        Ok((Some(memory::get(&st.db, &you, &id).map_err(e)?), made))
     }).await?;
     if made {
         changed(&app, "docs");
@@ -383,6 +380,17 @@ pub async fn memory_search(st: State<'_, AppState>, query: String, limit: Option
 pub async fn memory_recent(st: State<'_, AppState>, limit: Option<usize>) -> R<Vec<gizai_core::memory::Change>> {
     off(&st, move |st| gizai_core::memory::recent(&st.db, &as_you(st), limit.unwrap_or(30)).map_err(e)).await
 }
+/// HT-90: how full Memory is: the characters of the Chief's notes in `Chief/` outside `Chief/Archive/`, and the limit they
+/// stay within (`memory::LIMIT`), as `{ "chars": <number>, "limit": 10000 }`.
+#[derive(serde::Serialize)]
+pub struct MemorySize {
+    pub chars: usize,
+    pub limit: usize,
+}
+#[tauri::command]
+pub async fn memory_size(st: State<'_, AppState>) -> R<MemorySize> {
+    off(&st, |st| Ok(MemorySize { chars: gizai_core::memory::size(&st.db).map_err(e)?, limit: gizai_core::memory::LIMIT })).await
+}
 /// Memory for every agent (Settings → Runs): on unless switched off.
 #[tauri::command]
 pub async fn memory_enabled(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(gizai_core::memory::enabled(&st.db))).await }
@@ -391,6 +399,19 @@ pub async fn set_memory_enabled<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, A
     off(&st, move |st| gizai_core::memory::set_enabled(&st.db, on).map_err(e)).await?;
     changed(&app, "settings");
     Ok(())
+}
+/// HT-113: Settings → Team: every team's rules, in the order the teams were made.
+#[tauri::command]
+pub async fn team_rules(st: State<'_, AppState>) -> R<Vec<gizai_core::team_rules::TeamRules>> {
+    off(&st, |st| gizai_core::team_rules::list(&st.db).map_err(e)).await
+}
+/// HT-113: saves a team's rules as you (Settings → Team); over 3,000 characters it is refused with the reason.
+#[tauri::command]
+pub async fn set_team_rules<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, team_id: String, text: String)
+    -> R<gizai_core::team_rules::TeamRules> {
+    let saved = off(&st, move |st| gizai_core::team_rules::set(&st.db, &st.you_id, &team_id, &text).map_err(e)).await?;
+    changed(&app, "settings");
+    Ok(saved)
 }
 /// Agents ask the Chief before you (Settings → Runs, GA-70): on unless switched off.
 #[tauri::command]
@@ -590,9 +611,6 @@ pub async fn rename_state<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
 /// The starting instructions for a role, to prefill the agent form. Memory only: on the async runtime.
 #[tauri::command]
 pub async fn role_template(role: String) -> String { gizai_core::seed::role_template(&team::role_key(&role)) }
-/// The allowed commands a role starts with, to prefill the agent form. Memory only: on the async runtime.
-#[tauri::command]
-pub async fn role_tools(role: String) -> Vec<String> { gizai_core::seed::role_tools(&team::role_key(&role)) }
 
 // ---- team templates (GA-226, docs/team-template-format.md) ----
 use gizai_core::templates;
@@ -702,6 +720,96 @@ pub async fn claude_models(st: State<'_, AppState>, refresh: bool, cli: Option<S
     runs::models_for(&st, cli.as_deref(), refresh).await
 }
 
+/// HT-57: the file name of your shell (`os::user_shell`), like "fish", "bash" or "zsh"; "" when it is unknown. The window
+/// wraps the commands it asks you to run in `bash -c` when your shell is not bash, zsh or sh.
+#[tauri::command]
+pub async fn user_shell() -> String {
+    // command_path can read your login shell's PATH (Linux), so it runs off the async threads
+    tauri::async_runtime::spawn_blocking(|| gizai_agents::os::user_shell_name(&crate::runs::command_path())).await.unwrap_or_default()
+}
+
+/// HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on (`runs_on`).
+#[tauri::command]
+pub async fn runs_on_defaults(st: State<'_, AppState>) -> R<gizai_core::runs_on::Defaults> {
+    off(&st, |st| gizai_core::runs_on::defaults(&st.db).map_err(e)).await
+}
+
+/// HT-22: saves Settings → Defaults' three lines; the next run of each one on Default starts on them.
+#[tauri::command]
+pub async fn set_runs_on_defaults<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, defaults: gizai_core::runs_on::Defaults)
+    -> R<gizai_core::runs_on::Defaults> {
+    let d = off(&st, move |st| gizai_core::runs_on::set_defaults(&st.db, &st.you_id, defaults).map_err(e)).await?;
+    changed(&app, "settings");
+    // what each agent on Default and each project without a line of its own runs on (the status bar, the side panel)
+    changed(&app, "actors");
+    changed(&app, "projects");
+    Ok(d)
+}
+
+/// HT-65: what the next answer in the chat `thread_id` runs on (`runs_on::thread`), for the pill under its text box.
+#[tauri::command]
+pub async fn thread_runs_on(st: State<'_, AppState>, thread_id: String) -> R<gizai_core::runs_on::RunsOn> {
+    off(&st, move |st| gizai_core::runs_on::thread(&st.db, &thread_id).map_err(e)).await
+}
+
+/// HT-65: the pill under the chat's text box: the chief line becomes `runs_on`, the Chief goes on Default and the main
+/// chat's own Runs on is cleared (`runs_on::set_chief`); the Chief's next answer runs on it.
+#[tauri::command]
+pub async fn set_chief_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, runs_on: gizai_core::runs_on::RunsOn) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_chief(&st.db, &st.you_id, runs_on).map_err(e)).await?;
+    changed(&app, "settings");
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
+/// HT-59: what the Coordinators' next turns run on (`runs_on::coordinators`): the line, or None when they differ, and how
+/// many run on each line; for their pill under the chat's text box.
+#[tauri::command]
+pub async fn coordinators_runs_on(st: State<'_, AppState>) -> R<gizai_core::runs_on::CoordinatorsLine> {
+    off(&st, |st| gizai_core::runs_on::coordinators(&st.db).map_err(e)).await
+}
+
+/// HT-59: the Coordinators' pill under the chat's text box: the coordinators line becomes `runs_on`, every Coordinator goes
+/// on Default and each Coordinator's conversation's own Runs on is cleared (`runs_on::set_coordinators`); each Coordinator's
+/// next turn runs on it.
+#[tauri::command]
+pub async fn set_coordinators_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, runs_on: gizai_core::runs_on::RunsOn) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_coordinators(&st.db, &st.you_id, runs_on).map_err(e)).await?;
+    changed(&app, "settings");
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
+/// HT-71: the pill under a Coordinator's text box: that Coordinator's own line, or None: Default again (the coordinators
+/// line), with its conversation's own Runs on cleared (`runs_on::set_coordinator`); its next turn runs on it. Refused,
+/// changing nothing, as `set_chief_runs_on` is.
+#[tauri::command]
+pub async fn set_coordinator_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,
+                                                  runs_on: Option<gizai_core::runs_on::RunsOn>) -> R<()> {
+    off(&st, move |st| gizai_core::runs_on::set_coordinator(&st.db, &st.you_id, &project_id, runs_on).map_err(e)).await?;
+    changed(&app, "actors");
+    changed(&app, "chat_threads");
+    Ok(())
+}
+
+/// HT-22: a project's own line (Settings → Defaults → Per project), or None: Default again, the agents' line.
+#[tauri::command]
+pub async fn set_project_runs_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, project_id: String,
+                                              runs_on: Option<gizai_core::runs_on::RunsOn>) -> R<Option<gizai_core::runs_on::RunsOn>> {
+    let line = off(&st, move |st| gizai_core::runs_on::set_project(&st.db, &st.you_id, &project_id, runs_on).map_err(e)).await?;
+    changed(&app, "projects");
+    Ok(line)
+}
+
+/// HT-22: what the next run on the card runs on, and where that comes from: the card's own pick, the agent's own, the
+/// project's or the agents' default (`runs_on::resolve`, for the agent Run would start).
+#[tauri::command]
+pub async fn resolve_runs_on(st: State<'_, AppState>, card_id: String) -> R<gizai_core::runs_on::Resolved> {
+    off(&st, move |st| gizai_core::runs_on::resolve(&st.db, &card_id, None).map_err(e)).await
+}
+
 /// Settings → Coding CLIs: every CLI agents can run on, with the program each would start.
 #[tauri::command]
 pub async fn list_clis(st: State<'_, AppState>) -> R<Vec<crate::clis::CliStatus>> {
@@ -724,9 +832,26 @@ pub async fn find_clis(st: State<'_, AppState>) -> R<Vec<gizai_core::clis::Cli>>
     tauri::async_runtime::spawn_blocking(move || crate::clis::find(&st)).await.map_err(|e| e.to_string())?
 }
 
-/// One agent's settings and membership.
+/// One agent's settings and membership (`team::Member`), with its CLI tools as saved (`cliTools`), which the agent form keeps
+/// as they are and where the Chief's After the Chief uses a tool from outside Hersir is (GA-418).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSettings {
+    #[serde(flatten)]
+    pub member: team::Member,
+    /// HT-21: read apart (`crate::cli_tools::saved`), as an agent's settings no longer have them.
+    pub cli_tools: crate::cli_tools::SavedCliTools,
+}
+
+/// One agent's settings and membership, with its CLI tools as saved (`AgentSettings`).
 #[tauri::command]
-pub async fn get_agent(st: State<'_, AppState>, id: String) -> R<team::Member> { off(&st, move |st| team::agent(&st.db, &id).map_err(e)).await }
+pub async fn get_agent(st: State<'_, AppState>, id: String) -> R<AgentSettings> {
+    off(&st, move |st| {
+        let member = team::agent(&st.db, &id).map_err(e)?;
+        let cli_tools = crate::cli_tools::saved(st, &id)?;
+        Ok(AgentSettings { member, cli_tools })
+    }).await
+}
 
 /// An agent's runs per day for the last `days` days (agent page charts), and its recent runs.
 #[tauri::command]
@@ -760,7 +885,7 @@ pub async fn usage_summary(st: State<'_, AppState>, period: String) -> R<gizai_c
 
 /// A project's Time tracking tab (GA-331, GA-354): per card its runs, agent time, tokens and API cost, and the UTC days for
 /// the charts, for the runs that started from `since` up to (not including) `until`, Unix ms, or for all of them without a
-/// period. An interrupted run counts at most the run time limit (Settings → Agents and runs), read as `get_settings` reads it.
+/// period. An interrupted run counts at most the run time limit (Settings → Runs), read as `get_settings` reads it.
 #[tauri::command]
 pub async fn project_time(st: State<'_, AppState>, id: String, since: Option<i64>, until: Option<i64>) -> R<gizai_core::usage::ProjectTime> {
     off(&st, move |st| {
@@ -779,7 +904,7 @@ pub async fn subscription_limits(st: State<'_, AppState>) -> R<Vec<gizai_core::l
 // ---- chat with the Chief ----
 use crate::chat;
 
-/// The chats, newest activity first: the `limit` newest (Chat → Recent), or all of them (the Inbox).
+/// The chats, newest activity first: the `limit` newest, or all of them (the Inbox).
 #[tauri::command]
 pub async fn list_chat_threads(st: State<'_, AppState>, limit: Option<usize>) -> R<Vec<gizai_core::chat::ChatThread>> {
     off(&st, move |st| match limit {
@@ -787,39 +912,17 @@ pub async fn list_chat_threads(st: State<'_, AppState>, limit: Option<usize>) ->
         None => gizai_core::chat::list_threads(&st.db),
     }.map_err(e)).await
 }
-/// One chat, also one older than those in Recent (opened from the Archive).
+/// One chat, such as an earlier one opened from Earlier chats.
 #[tauri::command]
 pub async fn get_chat_thread(st: State<'_, AppState>, thread_id: String) -> R<gizai_core::chat::ChatThread> {
     off(&st, move |st| gizai_core::chat::get_thread(&st.db, &thread_id).map_err(e)).await
 }
-/// Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent.
+/// HT-6: the one chat you write in (`chat::main_chat`): the same one each time, also after a restart, and made when you wrote
+/// in no chat yet. Every other chat is an earlier chat, there to read.
 #[tauri::command]
-pub async fn pinned_chats(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatThread>> {
-    off(&st, |st| gizai_core::chat::pinned_threads(&st.db).map_err(e)).await
-}
-/// Pin to the top on a chat: it shows under Pinned, at the top, until it is unpinned.
-#[tauri::command]
-pub async fn pin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
-    off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, true).map_err(e)).await?;
-    changed(&app, "chat_pins");
-    Ok(())
-}
-/// Unpin on a chat: it leaves Pinned (and is in Recent again when it is one of the 30 newest).
-#[tauri::command]
-pub async fn unpin_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
-    off(&st, move |st| gizai_core::chat::set_pinned(&st.db, &thread_id, false).map_err(e)).await?;
-    changed(&app, "chat_pins");
-    Ok(())
-}
-/// Rename on a chat on the left (GA-309): `title`, on one line and trimmed, is its name from now on; it keeps its place in
-/// Recent. One `chat_threads` notice updates Recent, Pinned, the top bar and the Archive.
-#[tauri::command]
-pub async fn rename_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String, title: String) -> R<gizai_core::chat::ChatThread> {
-    let t = off(&st, move |st| gizai_core::chat::rename_thread(&st.db, &st.you_id, &thread_id, &title).map_err(e)).await?;
-    changed(&app, "chat_threads");
-    Ok(t)
-}
-/// Chat → Archive: the chats whose title or messages (yours and the Chief's) hold `query`; all of them for an empty one.
+pub async fn main_chat(st: State<'_, AppState>) -> R<gizai_core::chat::ChatThread> { off(&st, chat::main_chat).await }
+/// Earlier chats (#/chats): the chats whose title or messages (yours and the Chief's) hold `query`; all of them for an empty
+/// one.
 #[tauri::command]
 pub async fn search_chat_threads(st: State<'_, AppState>, query: String) -> R<Vec<gizai_core::chat::ThreadHit>> {
     off(&st, move |st| gizai_core::chat::search_threads(&st.db, &query).map_err(e)).await
@@ -831,20 +934,111 @@ pub async fn chat_messages(st: State<'_, AppState>, thread_id: String) -> R<Vec<
 /// GA-420: a page of a chat's messages (`chat::messages_page`), so a long chat opens at once, also from another computer:
 /// the newest `limit` (100 when None, at most 500), the `limit` just `before` a message, or those `after` one; whether
 /// there are more before and after it; and, without `before`, the cards the Chief's messages link and the calls that put
-/// cards on hold anywhere in the chat.
+/// cards on hold anywhere in the chat. HT-27: with `around` (a message's id, such as a search hit), the chat opened at that
+/// message: it with the `limit` before it and the `limit` after it (50 when None, at most 250; `chat::messages_around`), and
+/// the chat's cards and holds. `around` with `before` or `after` is refused.
 #[tauri::command]
-pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>)
-    -> R<gizai_core::chat::MessagesPage> {
-    off(&st, move |st| gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e)).await
+pub async fn chat_messages_page(st: State<'_, AppState>, thread_id: String, limit: Option<usize>, before: Option<String>, after: Option<String>,
+                                around: Option<String>) -> R<gizai_core::chat::MessagesPage> {
+    off(&st, move |st| match around {
+        Some(_) if before.is_some() || after.is_some() => Err(e(gizai_core::Error::Invalid(AROUND_ALONE.into()))),
+        Some(at) => gizai_core::chat::messages_around(&st.db, &thread_id, &at, limit).map_err(e),
+        None => gizai_core::chat::messages_page(&st.db, &thread_id, limit, before.as_deref(), after.as_deref()).map_err(e),
+    }).await
 }
-/// Sends a message (in a new thread when `thread_id` is None, which runs on `cli` when one was picked under the text box)
-/// with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it is
-/// answering in the thread, the message is queued with its files. Returns the thread id.
+/// HT-27: `chat_messages_page` with `around` and `before` or `after` at once.
+pub const AROUND_ALONE: &str = "A page of a chat opens at one message, or is the messages before or after one: one of them at a time.";
+/// HT-27: search over every message (yours and the Chief's, in the main chat and in earlier chats), cards, pull requests and
+/// files (`search::search`): hits in groups, each with a snippet and the ranges that match, and each group's count. `scope`:
+/// all (when None), messages, cards, pull_requests or files; `project_id` narrows it to a project; `limit`: hits per group
+/// (20 when None, at most 200).
 #[tauri::command]
-pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>) -> R<String> {
-    let (id, _done) = chat::send_with_files(&st, thread_id, text, cli, files.unwrap_or_default(), None).await?;
-    Ok(id)
+pub async fn search(st: State<'_, AppState>, query: String, scope: Option<String>, project_id: Option<String>, limit: Option<usize>)
+    -> R<gizai_core::search::Results> {
+    off(&st, move |st| gizai_core::search::search(&st.db, &query, scope.as_deref().unwrap_or("all"), project_id.as_deref(), limit).map_err(e)).await
 }
+/// Sends a message in the main chat (`main_chat`), which `thread_id` names or leaves out (None; then `cli` is the Runs on
+/// picked with it), with the `files` added to it (paths; the text may be empty then) and starts the Chief's answer; while it
+/// is answering in the thread, the message is queued with its files. An earlier chat is refused (`chat::EARLIER_CHAT`).
+/// `answers_item` (HT-7): what the Chief asked there that the message answers (`waiting_items`); None: nothing it asked.
+/// HT-23: `picks`, the text box's pills changed for projects named with @: the cards the answer makes for such a project
+/// (also those its Coordinator makes from the Chief's hand-over in that turn) run on that line; none after it.
+/// Returns the thread id.
+#[tauri::command]
+pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>,
+                       answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
+    Ok(chat::send_picked(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, picks.unwrap_or_default(), None).await?.thread_id)
+}
+/// HT-7: what the Chief asked you in the main chat that still waits for you, the newest first.
+#[tauri::command]
+pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>> {
+    off(&st, |st| gizai_core::chat::waiting_items(&st.db).map_err(e)).await
+}
+/// HT-81: one ask, waiting or not, by its message's id: with the first line of your answer (`answer`), who closed it and why
+/// (`closed`) and the ready answer recommended (`recommended`).
+#[tauri::command]
+pub async fn chat_item(st: State<'_, AppState>, id: String) -> R<gizai_core::chat::ChatItem> {
+    off(&st, move |st| gizai_core::chat::item(&st.db, &id).map_err(e)).await
+}
+/// HT-12: everything that waits for you, the oldest first: the blocks under Waiting for you at the end of the main chat
+/// (`waiting.rs`).
+#[tauri::command]
+pub async fn waiting(st: State<'_, AppState>) -> R<Vec<crate::waiting::Waiting>> {
+    crate::waiting::waiting(&st).await
+}
+/// HT-12: you dealt with a card's block under Waiting for you (merged, sent_back, continued or cleared): a note line in the
+/// main chat says so ("You merged API-41").
+#[tauri::command]
+pub async fn waiting_done(st: State<'_, AppState>, card_id: String, done: String) -> R<()> {
+    off(&st, move |st| crate::waiting::done(st, &card_id, &done)).await
+}
+/// HT-17 (HT-19): your answer to a question whether a tool may run under Waiting for you (`permission:<run id>:<request
+/// id>`): allow, always or deny, to the Chief's or a Coordinator's answer or an agent's run on a card
+/// (`waiting::answer_permission`).
+#[tauri::command]
+pub async fn answer_permission(st: State<'_, AppState>, run_id: String, request_id: String, answer: String) -> R<()> {
+    off(&st, move |st| crate::waiting::answer_permission(st, &run_id, &request_id, &answer)).await
+}
+/// HT-25: the status bar on top of the chat: one chip per project, asks first (`status_bar.rs`).
+#[tauri::command]
+pub async fn status_bar(st: State<'_, AppState>) -> R<Vec<crate::status_bar::ProjectStatus>> {
+    off(&st, |st| crate::status_bar::status_bar(st)).await
+}
+/// HT-48: what each project's Coordinator does now: idle, working (on which request) or waiting for you (`coordinator::states`).
+#[tauri::command]
+pub async fn coordinators(st: State<'_, AppState>) -> R<Vec<crate::coordinator::CoordinatorState>> {
+    off(&st, |st| crate::coordinator::states(st)).await
+}
+/// HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
+/// stays in its own thread (`coordinator::send_yours`). Returns the thread's id. HT-71: `files`, as `send_chat` takes them
+/// (checked by `check_files`), go to the Coordinator with the message. HT-23: `picks`, as `send_chat` takes them: the cards its
+/// turn on this message makes for such a project run on that line.
+#[tauri::command]
+pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String, files: Option<Vec<String>>,
+                                 picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
+    crate::coordinator::send_yours_picked(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default()).await
+}
+/// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
+/// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and
+/// changes nothing. After the merge the card moves on as when the Chief merges it.
+#[tauri::command]
+pub async fn merge_card(st: State<'_, AppState>, card_id: String) -> R<serde_json::Value> {
+    let st = st.inner().clone();
+    crate::tools::merge_card(&st, &card_id).await
+}
+/// HT-26: the foot of the Projects tab beside the chat: the time and tokens of the runs created from `since` up to (not
+/// including) `until`, Unix ms (the UI gives its own day). An interrupted run counts at most the run time limit.
+#[tauri::command]
+pub async fn work_between(st: State<'_, AppState>, since: i64, until: i64) -> R<gizai_core::usage::WorkTotals> {
+    off(&st, move |st| {
+        let minutes: u64 = gizai_core::settings::get(&st.db, "max_run_minutes").ok().flatten().unwrap_or(crate::runs::DEFAULT_MAX_RUN_MINUTES);
+        let max_run_ms = i64::try_from(minutes).unwrap_or(i64::MAX / 60_000).saturating_mul(60_000);
+        gizai_core::usage::work_between(&st.db, since, until, max_run_ms, gizai_core::ids::now_ms()).map_err(e)
+    }).await
+}
+/// HT-7: × on what the Chief asked: it no longer waits for you (it stays in the chat).
+#[tauri::command]
+pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()> { off(&st, move |st| chat::dismiss_item(st, &id)).await }
 /// Files picked or dropped for a chat message: the paths that can be added, and one plain sentence for each that can't
 /// (a folder, larger than 1 GB, or it can't be read).
 #[derive(serde::Serialize)]
@@ -922,8 +1116,16 @@ pub async fn stop_chat(st: State<'_, AppState>, thread_id: String) -> R<()> {
 pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok(chat::live(&st)) }
 /// The agent that answers on the Chat page, if any.
 #[tauri::command]
-pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> { off(&st, |st| team::chat_agent(&st.db).map_err(e)).await }
-/// × on a Chief chat in the Inbox: it no longer waits for you (it stays in Chat → Recent).
+pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> {
+    // HT-22: with the Runs on, model and effort it runs on (`runs_on::effective`: on Default the chief line); its settings as
+    // saved are `get_agent`'s
+    off(&st, |st| match team::chat_agent(&st.db).map_err(e)? {
+        Some(m) => gizai_core::runs_on::effective(&st.db, m).map(Some).map_err(e),
+        None => Ok(None),
+    }).await
+}
+/// × on a Chief chat: it no longer waits for you (it stays, there to read). HT-7: the Chief starts none any more
+/// (`dismiss_item`); a device or the terminal app of an older Hersir may still call this.
 #[tauri::command]
 pub async fn dismiss_chat<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, thread_id: String) -> R<()> {
     off(&st, move |st| gizai_core::chat::dismiss(&st.db, &st.you_id, &thread_id).map_err(e)).await?;
@@ -954,8 +1156,8 @@ pub async fn discard_pending_action(st: State<'_, AppState>, id: String) -> R<gi
 /// Whether the first start's onboarding waits: true on a new install until it is finished or skipped.
 #[tauri::command]
 pub async fn onboarding_pending(st: State<'_, AppState>) -> R<bool> { off(&st, |st| Ok(crate::onboarding::pending(st))).await }
-/// Finishes the onboarding: your name, the team's and the agents' coding CLI, then the Chief's welcome chat. Returns
-/// that chat's id; None when the Chief can't answer.
+/// Finishes the onboarding: your name, the team's and the agents' coding CLI, then the welcome message in the main chat.
+/// Returns that chat's id; None when the Chief can't answer.
 #[tauri::command]
 pub async fn finish_onboarding(st: State<'_, AppState>, input: gizai_core::onboarding::OnboardingInput) -> R<Option<String>> {
     Ok(crate::onboarding::finish(&st, input).await?.map(|(thread_id, _answer)| thread_id))
@@ -981,6 +1183,11 @@ pub async fn open_pull_request(st: State<'_, AppState>, task_id: String) -> R<cr
 /// What GitHub says about the card's pull request now (a merge moves the card to Done).
 #[tauri::command]
 pub async fn check_pull_request(st: State<'_, AppState>, task_id: String) -> R<Option<crate::pulls::PullInfo>> { crate::pulls::check(&st, &task_id).await }
+/// HT-29: the pull requests of the cards a Chief answer links (identifiers or ids), for the rows under it: only cards that have one.
+#[tauri::command]
+pub async fn pull_requests_for(st: State<'_, AppState>, card_ids: Vec<String>) -> R<Vec<crate::pulls::PullRow>> {
+    crate::pulls::rows_for(&st, &card_ids).await
+}
 #[tauri::command]
 pub async fn detect_gh(st: State<'_, AppState>) -> R<Option<String>> {
     let st = st.inner().clone();
@@ -1123,10 +1330,6 @@ pub async fn cancel_restore(st: State<'_, AppState>) -> R<gizai_core::restore::R
 /// you quit. Refused while no restore is ready.
 #[tauri::command]
 pub async fn restart_to_restore(app: AppHandle, st: State<'_, AppState>) -> R<()> {
-    restart_to_restore_on(app, st).await
-}
-/// `restart_to_restore` on any runtime: the window's, and the terminal app's (GA-404: `remote::dispatch`'s `LOCAL`).
-pub async fn restart_to_restore_on<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<()> {
     off(&st, |st| {
         let mut cmd = crate::restore::restart_command(st)?;
         cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't restart Hersir: {e}"))
@@ -1141,80 +1344,13 @@ pub async fn dismiss_restore_result(st: State<'_, AppState>) -> R<gizai_core::re
     off(&st, crate::restore::dismiss_result).await
 }
 
-// ---- MCP servers (Settings → MCP servers, agent form → Tools) ----
+// ---- Claude Desktop (Settings → General) and the agent's CLI tools ----
+//
+// HT-20: Hersir keeps no list of MCP servers: Settings has no MCP servers tab, and the agent form no Tools section.
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
-
-#[tauri::command]
-pub async fn list_mcp_servers(st: State<'_, AppState>) -> R<Vec<crate::mcp_servers::ServerView>> {
-    let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::list(&st)).await
-}
-
-#[tauri::command]
-pub async fn save_mcp_server<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, input: crate::mcp_servers::ServerInput) -> R<crate::mcp_servers::ServerView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::save(&st, input)).await?;
-    changed(&app, "settings");
-    Ok(out)
-}
-
-#[tauri::command]
-pub async fn remove_mcp_server<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<()> {
-    let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::remove(&st, &id)).await?;
-    changed(&app, "settings");
-    Ok(())
-}
-
-/// List tools: starts or calls the server, lists its tools and stops it.
-#[tauri::command]
-pub async fn list_mcp_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::list_tools(&st, &id)).await;
-    changed(&app, "settings");
-    out
-}
-
-/// The MCP servers in each Claude Code's config file (read only; no server is started).
-#[tauri::command]
-pub async fn scan_claude_code_mcp(st: State<'_, AppState>) -> R<crate::mcp_servers::Scan> {
-    let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::scan(&st)).await
-}
-
-#[tauri::command]
-pub async fn import_mcp_servers<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, picks: Vec<crate::mcp_servers::Pick>) -> R<Vec<crate::mcp_servers::ServerView>> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::import(&st, picks)).await?;
-    changed(&app, "settings");
-    Ok(out)
-}
-
-/// Sign in: opens the server's sign-in page in your default browser (the system opener) and waits up to 10 minutes for it.
-#[tauri::command]
-pub async fn mcp_sign_in<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
-    use tauri_plugin_opener::OpenerExt;
-    let st = st.inner().clone();
-    let opener = app.clone();
-    let out = blocking(move || crate::mcp_servers::sign_in(&st, &id, |url| {
-        opener.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}"))
-    }, crate::mcp_servers::SIGN_IN_TIMEOUT)).await;
-    changed(&app, "settings");
-    out
-}
-
-#[tauri::command]
-pub async fn mcp_sign_out<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<crate::mcp_servers::ServerView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::sign_out(&st, &id)).await?;
-    changed(&app, "settings");
-    Ok(out)
-}
-
-// ---- Claude Desktop (Settings → MCP servers → Claude Desktop, GA-338) ----
 
 #[tauri::command]
 pub async fn claude_desktop_status(st: State<'_, AppState>) -> R<crate::claude_desktop::ClaudeDesktopStatus> {
@@ -1236,76 +1372,15 @@ pub async fn claude_desktop_disconnect<Rt: Runtime>(app: AppHandle<Rt>, st: Stat
     Ok(out)
 }
 
-/// The agent form's Tools section.
+/// Saves the agent's CLI tools as the agent form sends them back, and its Take screenshots of what it built (GA-182). Only
+/// you: no Chief tool calls this. GA-418: the Chief's After the Chief uses a tool from outside Hersir (Auto or Ask for my OK,
+/// agent form → Permissions since HT-20) counts at the next call of an answer (`chat::outside_auto`); HT-18: no chat shows a
+/// mark, so the chats needn't be read again.
 #[tauri::command]
-pub async fn agent_mcp(st: State<'_, AppState>, agent_id: String) -> R<crate::mcp_servers::AgentMcpView> {
+pub async fn save_agent_cli_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: crate::cli_tools::CliToolsInput)
+    -> R<crate::cli_tools::SavedCliTools> {
     let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::agent_view(&st, &agent_id)).await
-}
-
-#[tauri::command]
-pub async fn save_agent_mcp<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: gizai_core::mcp_servers::AgentTools)
-    -> R<crate::mcp_servers::AgentMcpView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::save_agent(&st, &agent_id, tools)).await?;
+    let out = blocking(move || crate::cli_tools::save_input(&st, &agent_id, tools)).await?;
     changed(&app, "team");
     Ok(out)
-}
-
-/// The agent form's Web, Browser and Built-in tools for the CLI picked in the form (an agent not added yet has no id).
-#[tauri::command]
-pub async fn agent_cli_tools(st: State<'_, AppState>, agent_id: Option<String>, cli_id: String) -> R<crate::mcp_servers::ToolsView> {
-    let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::tools_view(&st, agent_id.as_deref(), &cli_id)).await
-}
-
-/// Saves the agent's Web and Built-in tool switches, and its Take screenshots of what it built (GA-182). Only you: no
-/// Chief tool calls this. GA-418: when that turns the Chief's After the Chief uses a tool from outside Hersir to Auto or
-/// back to Ask for my OK, every chat's `outsideTool` changes with it, so open screens read the chats again.
-#[tauri::command]
-pub async fn save_agent_cli_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, agent_id: String, tools: crate::mcp_servers::CliToolsInput)
-    -> R<crate::mcp_servers::SavedCliTools> {
-    let st = st.inner().clone();
-    let (out, auto_changed) = blocking(move || {
-        let was = crate::chat::outside_auto(&st);
-        let out = crate::mcp_servers::save_cli_tools_input(&st, &agent_id, tools)?;
-        Ok((out, crate::chat::outside_auto(&st) != was))
-    }).await?;
-    changed(&app, "team");
-    if auto_changed {
-        changed(&app, "chat_threads");
-    }
-    Ok(out)
-}
-
-/// Ask Claude Code again: its tools, from a start without a login (nothing spent, nothing written in ~/.claude).
-#[tauri::command]
-pub async fn ask_cli_tools(st: State<'_, AppState>, cli_id: String) -> R<Vec<String>> {
-    let st = st.inner().clone();
-    crate::mcp_servers::ask_cli_tools(&st, &cli_id).await
-}
-
-/// Settings → MCP servers: the built-in browser (Chrome DevTools MCP).
-#[tauri::command]
-pub async fn browser_entry(st: State<'_, AppState>) -> R<crate::mcp_servers::BrowserView> {
-    let st = st.inner().clone();
-    blocking(move || crate::mcp_servers::browser_view(&st)).await
-}
-
-/// Saves the browser's version and program (the only parts that change).
-#[tauri::command]
-pub async fn save_browser_entry<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, entry: gizai_core::mcp_servers::BrowserEntry) -> R<crate::mcp_servers::BrowserView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::save_browser(&st, entry)).await?;
-    changed(&app, "settings");
-    Ok(out)
-}
-
-/// List tools for the browser: starts its server (no browser yet), lists its tools and stops it.
-#[tauri::command]
-pub async fn list_browser_tools<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>) -> R<crate::mcp_servers::BrowserView> {
-    let st = st.inner().clone();
-    let out = blocking(move || crate::mcp_servers::list_browser_tools(&st)).await;
-    changed(&app, "settings");
-    out
 }

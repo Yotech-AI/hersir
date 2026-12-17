@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TOOLS, dollarsToMicros, microsToDollars, parseTools, ruleSentence, wakeupLabel } from "./agents";
+import { dollarsToMicros, microsToDollars, ruleSentence, wakeupLabel } from "./agents";
+import type { Member } from "../types";
 
 describe("wakeupLabel", () => {
   it("names the three wake-ups", () => {
@@ -18,12 +19,6 @@ describe("money", () => {
     expect(dollarsToMicros("abc")).toBeNull();
     expect(microsToDollars(420_000)).toBe("0.42");
     expect(microsToDollars(null)).toBe("");
-  });
-});
-
-describe("parseTools", () => {
-  it("takes one tool per line and drops blanks", () => {
-    expect(parseTools("Bash(npm test:*)\n\n  Read \n")).toEqual(["Bash(npm test:*)", "Read"]);
   });
 });
 
@@ -56,18 +51,20 @@ describe("agent drafts", () => {
     expect(input).not.toHaveProperty("heartbeatMinutes");
     expect(inputFrom(draftFrom(null))).not.toHaveProperty("wakeup");
   });
-  it("use memory unless the agent has it off, and send the switch back (GA-19)", () => {
-    expect(draftFrom(null).memory).toBe(true);
-    expect(inputFrom(draftFrom(null)).useMemory).toBe(true);
+  // GA-19's Use memory per agent. HT-49: gone: Settings → Runs decides for every agent, and a save leaves one saved off as it is
+  it("have no Use memory of their own, and a save sends none, also for an agent saved with it off (HT-49)", () => {
+    expect(draftFrom(null)).not.toHaveProperty("memory");
+    expect(inputFrom(draftFrom(null)).useMemory).toBeNull();
     const m = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
-    expect(draftFrom(m).memory).toBe(true);
-    expect(draftFrom({ ...m, useMemory: false }).memory).toBe(false);
-    expect(inputFrom({ ...draftFrom(m), memory: false }).useMemory).toBe(false);
+    expect(draftFrom({ ...m, useMemory: false })).not.toHaveProperty("memory");
+    expect(inputFrom({ ...draftFrom({ ...m, useMemory: false }), model: "sonnet" }).useMemory).toBeNull();
   });
-  it("keep an agent's chat setting and send it back", () => {
+  // HT-49: the form has no Chat: an agent's chat setting stays as saved (null: unchanged), and the Chief keeps it
+  it("keep an agent's chat setting: an agent without Chat sends none, the Chief sends Chat on", () => {
     const m = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
     expect(draftFrom(m).chat).toBe(false);
-    expect(inputFrom(draftFrom(m)).chatEnabled).toBe(false);
+    expect(inputFrom(draftFrom(m)).chatEnabled).toBeNull();
+    expect(inputFrom(draftFrom({ ...m, roleKey: "lead", isLead: true, chatEnabled: true })).chatEnabled).toBe(true);
   });
   it("offer the software roles with readable names", () => {
     expect(ROLES).toEqual(["lead", "frontend", "backend", "design", "qa", "devops"]);
@@ -97,117 +94,79 @@ describe("cards at once", () => {
   });
 });
 
+// HT-49: the Chief's board check (its heartbeat, HT-72) moved from the agent form to Settings → Runs: the draft has none, and
+// a save sends none (null: unchanged), so the heartbeat stays as saved.
 describe("the board check setting", () => {
   const lead = { actorId: "a", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "l", status: "active", isLead: true, allowedTools: [], chatEnabled: true };
-  it("is off for an existing agent, 15 min when turned on, and sent as 0 when off", () => {
-    const d = draftFrom(lead);
-    expect(d).toMatchObject({ boardCheck: false, boardMinutes: "15" });
-    expect(inputFrom(d).boardCheckMinutes).toBe(0);
-    expect(inputFrom({ ...d, boardCheck: true }).boardCheckMinutes).toBe(15);
-  });
-  it("keeps the agent's interval, and goes off with Chat", () => {
-    const d = draftFrom({ ...lead, boardCheckMinutes: 30 });
-    expect(d).toMatchObject({ boardCheck: true, boardMinutes: "30" });
-    expect(inputFrom(d).boardCheckMinutes).toBe(30);
-    expect(inputFrom({ ...d, chat: false }).boardCheckMinutes).toBe(0);
+  it("is not in the draft, and a save sends none, for the Chief with or without one", () => {
+    for (const m of [lead, { ...lead, boardCheckMinutes: 30 }]) {
+      const d = draftFrom(m);
+      expect(d).not.toHaveProperty("boardCheck");
+      expect(d).not.toHaveProperty("boardMinutes");
+      expect(inputFrom(d).boardCheckMinutes).toBeNull();
+      expect(inputFrom({ ...d, effort: "high" }).boardCheckMinutes).toBeNull();
+    }
   });
 });
 
 describe("a Team Lead with both a board check and folders (GA-35 and GA-45, merged by GA-47)", () => {
   const lead = { actorId: "a", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "l", status: "active", isLead: true, allowedTools: [],
     chatEnabled: true, boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" as const }] };
-  it("loads and sends both, and changing one keeps the other", () => {
+  // HT-49: neither is in the form any more; a save leaves both as saved
+  it("loads neither into the form, and a save leaves both as saved, also when another field changes", () => {
     const d = draftFrom(lead);
-    expect(d).toMatchObject({ boardCheck: true, boardMinutes: "30", folders: [{ path: "/srv/shared", access: "read" }] });
-    expect(inputFrom(d)).toMatchObject({ boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" }] });
-    expect(inputFrom({ ...d, boardMinutes: "60" })).toMatchObject({ boardCheckMinutes: 60, folders: [{ path: "/srv/shared", access: "read" }] });
-    const more = { ...d, folders: [...d.folders, { path: " /srv/out ", access: "change" as const }] };
-    expect(inputFrom(more)).toMatchObject({ boardCheckMinutes: 30, folders: [{ path: "/srv/shared", access: "read" }, { path: "/srv/out", access: "change" }] });
-    // Chat off turns the check off, not the folders
-    expect(inputFrom({ ...d, chat: false })).toMatchObject({ boardCheckMinutes: 0, folders: [{ path: "/srv/shared", access: "read" }] });
+    expect(d).not.toHaveProperty("folders");
+    expect(d).not.toHaveProperty("boardMinutes");
+    expect(inputFrom(d)).toMatchObject({ chatEnabled: true, boardCheckMinutes: null, folders: null });
+    expect(inputFrom({ ...d, model: "opus" })).toMatchObject({ model: "opus", chatEnabled: true, boardCheckMinutes: null, folders: null });
   });
 });
 
-describe("DEFAULT_TOOLS", () => {
-  // GA-48: new agents also get the read-only helpers agents use in pipes (the same list as src-tauri/src/runs.rs,
-  // checked in src-tauri/tests/it/agent_runs_test.rs)
-  it("has the read-only helpers, after the usual commands, each once", () => {
-    for (const h of ["head", "tail", "wc", "sort", "uniq", "cut", "diff", "grep", "jq", "pwd", "which", "tree"]) {
-      expect(DEFAULT_TOOLS).toContain(`Bash(${h}:*)`);
+// HT-21: Hersir has no tool rules of its own: the agent form's draft has no permission mode and no allowed commands, a new
+// agent starts with none (no DEFAULT_TOOLS any more), and a save sends neither, also for an agent saved with them before.
+describe("no permission mode and no allowed commands (HT-21)", () => {
+  const old = { actorId: "a", name: "Backend Agent", kind: "agent", roleKey: "backend", handle: "b", status: "active", isLead: false,
+    chatEnabled: false, permissionMode: "bypassPermissions", allowedTools: ["Bash(git status:*)", "Bash(*)"] } as unknown as Member;
+  it("a new agent's draft and what it saves have neither", () => {
+    for (const d of [draftFrom(), draftFrom(null, { name: "Backend Agent", role: "backend" }), draftFrom(null, { name: "Chief", role: "lead", chat: true })]) {
+      for (const k of ["permissionMode", "tools", "allowedTools"]) expect(d, k).not.toHaveProperty(k);
+      for (const k of ["permissionMode", "allowedTools"]) expect(inputFrom(d), k).not.toHaveProperty(k);
     }
-    for (const t of ["Bash(git status:*)", "Bash(git commit:*)", "Bash(npm:*)", "Bash(cargo:*)", "Bash(cat:*)", "Bash(rg:*)"]) {
-      expect(DEFAULT_TOOLS).toContain(t);
-    }
-    expect(DEFAULT_TOOLS).toHaveLength(29);
-    expect(new Set(DEFAULT_TOOLS).size).toBe(DEFAULT_TOOLS.length);
   });
-  // GA-54: and sleep, so an agent can wait in the foreground between checks (CI, a release, a deploy)
-  it("lets new agents run sleep", () => {
-    expect(DEFAULT_TOOLS).toContain("Bash(sleep:*)");
-    expect(DEFAULT_TOOLS.at(-1)).toBe("Bash(sleep:*)");
-  });
-  it("is what the form for a new agent starts with", () => {
-    expect(parseTools(draftFrom().tools)).toEqual(DEFAULT_TOOLS);
-    expect(parseTools(draftFrom(null, { name: "Backend Agent", role: "backend" }).tools)).toEqual(DEFAULT_TOOLS);
+  it("an agent saved with them before loads and saves without them", () => {
+    const d = draftFrom(old);
+    for (const k of ["permissionMode", "tools", "allowedTools"]) expect(d, k).not.toHaveProperty(k);
+    const input = inputFrom({ ...d, model: "sonnet" });
+    expect(input).toMatchObject({ name: "Backend Agent", roleKey: "backend", model: "sonnet" });
+    for (const k of ["permissionMode", "allowedTools"]) expect(input, k).not.toHaveProperty(k);
   });
 });
 
-// GA-271: After the Chief uses it (Ask for my OK or Allow), per MCP server, the browser and Web. The form opens from the
-// saved agent, so a choice of Allow is still there when it opens again (after a restart too), and choosing Ask again is a
-// change the form saves.
-import { cleanSwitches, sameSwitches, switchServer, switchTool, trustServer } from "./mcp";
-import { sameCliTools, switchBrowser } from "./cliTools";
-import type { AgentDraft } from "./agents";
+// GA-271: Web on Allow for the Chief. HT-18: nothing reads it any more, but it stays as saved. HT-20: the agent form has no
+// Tools section and Hersir keeps no MCP servers, so the draft has no MCP switches; Web's choice as saved still comes back
+// with the form, so a save doesn't lose it.
+import { sameCliTools } from "./cliTools";
 
-describe("an agent's sources on Allow (GA-271)", () => {
-  const chief = (mcp: { serverId: string; on: boolean; toolsOff: string[]; trusted?: boolean }[], webTrusted?: boolean) => ({
+describe("an agent's Web on Allow as saved (GA-271, HT-20)", () => {
+  const chief = (webTrusted?: boolean) => ({
     actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status: "active", isLead: true, allowedTools: [], chatEnabled: true,
-    tools: { mcp },
+    tools: { mcp: [{ serverId: "s-otus", on: true, toolsOff: [], trusted: true }] },
     cliTools: { webSearch: true, webFetch: true, fetchDomains: [], insecureCerts: false, builtin: [], slashCommands: false, screenshots: false,
       ...(webTrusted === undefined ? {} : { webTrusted }) },
   });
-  const saved = chief([{ serverId: "s-otus", on: true, toolsOff: [], trusted: true }, { serverId: "chrome-devtools", on: true, toolsOff: [], trusted: true },
-    { serverId: "s-linear", on: true, toolsOff: [], trusted: false }], true);
 
-  it("come back when the form opens again: each server, the browser and Web", () => {
-    const d = draftFrom(saved);
-    expect(d.mcp.map((s) => [s.serverId, !!s.trusted])).toEqual([["s-otus", true], ["chrome-devtools", true], ["s-linear", false]]);
+  it("comes back when the form opens again, and the draft keeps no MCP switches", () => {
+    const d = draftFrom(chief(true) as never);
     expect(d.cliTools.webTrusted).toBe(true);
+    expect(d).not.toHaveProperty("mcp");
+    expect(inputFrom(d)).not.toHaveProperty("mcp");
   });
 
-  it("read as Ask for my OK for an agent saved before the choice existed", () => {
-    const d = draftFrom(chief([{ serverId: "s-otus", on: true, toolsOff: ["delete_note"] }]));
-    expect(d.mcp.map((s) => !!s.trusted)).toEqual([false]);
-    expect(!!d.cliTools.webTrusted).toBe(false);
-    expect(d.mcp[0]!.toolsOff).toEqual(["delete_note"]);
+  it("reads as Ask for my OK for an agent saved before the choice existed", () => {
+    expect(!!draftFrom(chief() as never).cliTools.webTrusted).toBe(false);
   });
 
-  it("are left as they are when the form is saved without touching them, and choosing Ask again is saved", () => {
-    const initial = draftFrom(saved);
-    // nothing touched: nothing to save, and a save of the servers anyway keeps Allow
-    expect(sameSwitches(draftFrom(saved).mcp, initial.mcp)).toBe(true);
-    expect(cleanSwitches(draftFrom(saved).mcp).filter((s) => s.trusted).map((s) => s.serverId)).toEqual(["s-otus", "chrome-devtools"]);
-    // Ask for my OK again for Otus, and for Web: each is a change to save, and what is saved says Ask
-    const asked = trustServer(initial.mcp, "s-otus", false);
-    expect(sameSwitches(asked, initial.mcp)).toBe(false);
-    expect(cleanSwitches(asked).find((s) => s.serverId === "s-otus")?.trusted).toBe(false);
-    expect(sameCliTools({ ...initial.cliTools, webTrusted: false }, initial.cliTools)).toBe(false);
-  });
-
-  it("stay on Allow when another switch in the form changes: a server, a tool, the browser or a new server", () => {
-    const allowed = (l: AgentDraft["mcp"]) => cleanSwitches(l).filter((s) => s.trusted).map((s) => s.serverId).sort();
-    const initial = draftFrom(saved);
-    // another server off, one of its tools off, a server new to this agent on: Otus and the browser stay on Allow
-    for (const mcp of [switchServer(initial.mcp, "s-linear", false), switchTool(initial.mcp, "s-linear", "create_issue", false),
-                       switchServer(initial.mcp, "s-notion", true), switchTool(initial.mcp, "s-otus", "delete_note", false)]) {
-      expect(sameSwitches(mcp, initial.mcp)).toBe(false);
-      expect(allowed(mcp)).toEqual(["chrome-devtools", "s-otus"]);
-    }
-    // a server on Allow switched off keeps its choice, so it is still Allow when switched on again
-    const otusOff = switchServer(initial.mcp, "s-otus", false);
-    expect(cleanSwitches(otusOff).find((s) => s.serverId === "s-otus")).toEqual({ serverId: "s-otus", on: false, toolsOff: [], trusted: true });
-    expect(switchServer(otusOff, "s-otus", true).find((s) => s.serverId === "s-otus")?.trusted).toBe(true);
-    // the browser switched off and on again (Browser row) keeps Allow too
-    expect(switchBrowser(switchBrowser(initial.mcp, false), true).find((s) => s.serverId === "chrome-devtools")?.trusted).toBe(true);
+  it("is left as it is when the form is saved without touching it", () => {
+    expect(sameCliTools(draftFrom(chief(true) as never).cliTools, draftFrom(chief(true) as never).cliTools)).toBe(true);
   });
 });

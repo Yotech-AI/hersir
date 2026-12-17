@@ -104,6 +104,7 @@ vi.stubGlobal("window", { devicePixelRatio: 1, addEventListener: () => {}, remov
 
 const { ChatThread } = await import("./ChatThread");
 const { fileFolder } = await import("../../lib/files");
+const { resetDrafts } = await import("../../lib/drafts");
 
 const lead = (status = "active") => ({ actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status, isLead: false,
   allowedTools: [], chatEnabled: true }) as Member;
@@ -204,6 +205,8 @@ let clipboard: (string | null)[] = [];
 beforeEach(() => {
   for (const [, inst] of insts) unmount(inst);
   insts.clear();
+  // HT-85: the box saved what it held when it went (its draft): each test starts with an empty one
+  resetDrafts();
   h.calls.length = 0;
   h.editor = null;
   h.chat = { ...h.chat, working: false, queue: [] };
@@ -340,13 +343,14 @@ describe("sending", () => {
     await settle();
     expect(called("sendChat")).toEqual([["c1", "Two screenshots", null, [PASTED, PASTED_2]]]);
   });
-  it("while the Chief answers: the pasted image goes with the queued message, alone too", async () => {
+  it("while the Chief answers: the pasted image goes with the message into that answer, alone too (HT-63: Send, not Queue)", async () => {
     h.chat = { ...h.chat, working: true, queue: [] as QueuedMessage[] };
     render();
     clipboard = [PASTED];
     await paste();
     expect(chips()).toHaveLength(1);
-    const q = button("Queue");
+    const q = button("Send");
+    expect((q as Btn & { title?: string }).title).toBe("Send: the Chief reads it at its next step (Enter)");
     expect(q.disabled).toBe(false);
     q.onClick();
     await settle();
@@ -404,7 +408,7 @@ describe("on another computer's workspace", () => {
   });
 
   it("the uploaded image keeps its Pasted from the clipboard chip and goes by its path there", async () => {
-    expect(h.editor!.placeholder).toBe("Message the Chief on PC…");
+    expect(h.editor!.placeholder).toBe("Ask the Chief on PC. @ names a project");
     clipboard = [PASTED];
     await paste();
     expect(called("checkFiles")).toEqual([[[PASTED]]]);

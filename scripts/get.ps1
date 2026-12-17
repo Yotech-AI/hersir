@@ -186,6 +186,8 @@ hersir-release namespaces="hersir-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI
   }
   # Downloads the archive, checks it against SHA256SUMS and unpacks the two programs install.ps1 -SkipBuild installs,
   # in place of those an earlier build or download left: '' when they are in place, else the line that says why not.
+  # 0.23.0 and 0.24.0 have a third program, the terminal app, which their install.ps1 asks for: it comes along while one
+  # of them is the latest release.
   function Get-ReadyMade([string]$Archive, [string]$Sum) {
     $got = Get-File $Archive 900
     if ($got -eq 'missing') { return "$tag has no $Archive to download, so it is built from source." }
@@ -198,7 +200,9 @@ hersir-release namespaces="hersir-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI
       Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
       $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
       try {
-        foreach ($name in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')) {
+        $names = @('hersir.exe', 'hersir-mcp.exe')
+        if ($zip.GetEntry('target/release/hersir-tui.exe')) { $names += 'hersir-tui.exe' }
+        foreach ($name in $names) {
           $entry = $zip.GetEntry("target/release/$name")
           if (-not $entry) { throw "it has no target/release/$name" }
           $to = Join-Path $dir "target\release\$name"

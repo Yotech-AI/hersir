@@ -1,16 +1,37 @@
 // One speaker's run of messages: your text on the right (with its links to Gizai items as chips, and the files you added),
 // the Chief's text and tool calls on the left, with one row of buttons under the whole answer (GA-298, AnswerRow.tsx): Open
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
-import { memo, useState } from "react";
-import { Check, ChevronRight, CircleAlert, Clock, Info } from "lucide-react";
+// HT-39 (Figma frame 01): your message is a bubble with no line, label or time; the Chief's answer has no avatar, name or
+// indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
+// HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
+// conversation beside the chat. The Chief's own answers have none.
+// HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
+// HT-73: a summary of the boards Hersir posted by itself is a group of its own: the Chief's line and a block per project.
+// HT-82: what the Chief or a Coordinator asks shows as its block (AskBlock.tsx): a Chief's ask in the place of HT-7's line above
+// its message, with the text inside it; under a Coordinator's answer the asks of its ask_you calls (HT-81).
+// HT-84: the line of a pull request the PR check found merged (HT-83, meta.kind "merged": "HT Coordinator merged HT-61 ·
+// #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
+import { memo, useMemo, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
-import { LinkedText, MarkdownView } from "../MarkdownView";
-import { Avatar } from "../Avatar";
+import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
-import { formatBytes, relTime } from "../../lib/format";
-import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, toolCard, type Group } from "../../lib/chat";
-import type { ChatMessage, ChatNoteMeta, FileRow } from "../../types";
+import { formatBytes } from "../../lib/format";
+import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
+import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
+import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
+import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
+import { progressOf } from "../../lib/chatProgress";
+import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
+import { CardsMade, PullRows } from "./ChatBlocks";
+import { AskBlock } from "./AskBlock";
+import { ProgressBlock } from "./ProgressBlock";
+import { BoardSummaryBlocks } from "./BoardSummaryBlock";
+import { summaryOf } from "../../lib/boardSummary";
+import { coordinatorName, useCoordinators } from "../../lib/coordinators";
+import { openCoordinatorTab } from "../../lib/chatSide";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -77,16 +98,22 @@ export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
   );
 });
 
-/** The Chief's text. */
-function AgentText({ md }: { md: string }) {
-  return <div className="chat-msg agent"><MarkdownView md={md} /></div>;
+/** The Chief's text. HT-7: with what it asks you, when it does (`item`). HT-82: then the text is inside the ask's block
+ *  (AskBlock: its head with the cards it is about, the text, the ready answers as numbered rows); `id` is the message's, the
+ *  ask's id, and `who` says who asks ("The Chief asks", or in a Coordinator's own conversation "HT Coordinator asks"). */
+function AgentText({ md, item, id, who }: { md: string; item?: ChatAsk | null; id?: string; who?: string }) {
+  return (
+    <div className="chat-msg agent">
+      {item && id ? <AskBlock id={id} who={who ?? CHIEF_ASKS} seed={item} text={md} /> : <MarkdownView md={md} />}
+    </div>
+  );
 }
 
 /** `noteActions`: what a note of Gizai's offers under it (Answer on another CLI after a usage limit). `after`: what shows under
  *  the Team Lead's messages (the calls of its answer that wait for your approval, GA-102). `youId`: you, for the folder
  *  picker of Open in terminal in the answer's row. Memoised (GA-176): while the Team Lead writes, only the group with `live`
  *  (the text being written, which has no Open in terminal) redraws, not every group above it. */
-export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, noteActions, after, youId }: { g: Group; agentRole?: string | null; live?: React.ReactNode;
+export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, after, youId }: { g: Group; /** unused since HT-39 (no avatar) */ agentRole?: string | null; live?: React.ReactNode;
   noteActions?: (m: ChatMessage) => React.ReactNode; after?: React.ReactNode; youId?: string }) {
   if (g.side === "system") {
     const m = g.items[0];
@@ -95,26 +122,117 @@ export const MessageGroup = memo(function MessageGroup({ g, agentRole, live, not
       // them keeps "The Team Lead couldn't" and "Gizai's"
       || /^The (Chief|Team Lead) couldn't/.test(m.bodyMd ?? "") || /^(Hersir|Gizai)'s tools didn't/.test(m.bodyMd ?? "");
     const actions = noteActions?.(m);
-    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{m.bodyMd}</span></div>;
+    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd;
+    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{text}</span></div>;
     return actions ? <>{note}<div className="chat-note-actions">{actions}</div></> : note;
   }
   if (g.side === "user") {
     return (
       <div className="chat-group user">
         {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /></div>)}
-        <div className="chat-meta">{relTime(g.items[g.items.length - 1].createdAt)}</div>
       </div>
     );
   }
+  if (g.summary) return <SummaryGroup g={g} live={live} />;
+  return <AgentGroup g={g} live={live} after={after} youId={youId} />;
+});
+
+/** HT-84: the merged line's text: its identifier as a card chip (a click opens the card beside the chat, Ctrl+click or
+ *  Cmd+click its page) and its #459 as a link that opens the pull request in the browser. */
+function MergedText({ m }: { m: ChatMessage }) {
+  const meta = m.meta!;
+  const parts = mergedParts(m.bodyMd ?? "", meta.identifier, meta.number);
+  const host = meta.provider === "bitbucket" ? "Bitbucket" : "GitHub";
   return (
-    <div className="chat-group agent">
-      <div className="chat-head"><Avatar name={g.author ?? "Chief"} kind="agent" role={agentRole} /><b>{g.author ?? "Chief"}</b><span className="faint">{relTime(g.at)}</span></div>
+    <>
+      {parts.map((p, i) => p.kind === "card" ? <ItemChip key={i} kind="task" itemKey={p.text}>{p.text}</ItemChip>
+        : p.kind === "pull" && meta.url ? (
+          <a key={i} className="note-pull" href={meta.url} title={`Open pull request ${p.text} on ${host}`}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); openUrl(meta.url!).catch(() => {}); }}>{p.text}</a>
+        ) : <span key={i}>{p.text}</span>)}
+    </>
+  );
+}
+
+/** HT-73: a summary of the boards Hersir posted by itself in a quiet chat: the Chief's line ("What moved on the boards since
+ *  14:05.") and under it a block per project (BoardSummaryBlock.tsx), as the boards were then. No buttons or foot of an answer:
+ *  each block has its own. */
+function SummaryGroup({ g, live }: { g: Group; live?: React.ReactNode }) {
+  const m = g.items[0]!;
+  const s = useMemo(() => summaryOf(m), [m]);
+  return (
+    <div className="chat-group agent summary">
       <div className="chat-body">
-        {g.items.map((m) => m.role === "tool" ? <ToolCard key={m.id} m={m} /> : <AgentText key={m.id} md={m.bodyMd ?? ""} />)}
+        <AgentText md={m.bodyMd ?? ""} />
+        {s && <BoardSummaryBlocks s={s} at={m.createdAt} />}
         {live}
+      </div>
+    </div>
+  );
+}
+
+/** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
+ *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block.
+ *  HT-39: no head; once it is written, Copy and the time under it (AnswerFoot). */
+function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
+  const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
+  const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
+  return (
+    <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
+      <div className="chat-body">
+        {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
+        {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
+          : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
+        {live}
+        {linked.length > 0 && <PullRows cards={linked} />}
         <AnswerRow items={g.items} you={youId} />
+        {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
         {after}
       </div>
     </div>
   );
+}
+
+/** HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator". A click opens
+ *  its conversation in a side panel tab. */
+function CoordinatorHead({ projectKey }: { projectKey: string }) {
+  const color = useCoordinators()?.find((c) => c.key === projectKey)?.color;
+  const name = coordinatorName(projectKey);
+  return (
+    <button type="button" className="coord-head" onClick={() => openCoordinatorTab(projectKey)} title={`Open ${name}'s conversation beside the chat`}>
+      <span className="coord-dot" aria-hidden style={color ? { background: color } : undefined} />{name}
+    </button>
+  );
+}
+
+/** HT-39: under a written answer, one quiet row: Copy, which puts the answer's text (its messages, not its tool calls) on
+ *  the clipboard and shows a tick for two seconds, then the time of its last message. */
+const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] }) {
+  const [copied, setCopied] = useState(false);
+  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => (m.bodyMd ?? "").trim()).filter(Boolean).join("\n\n"), [items]);
+  const copy = () => navigator.clipboard.writeText(text).then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, () => {});
+  return (
+    <div className="answer-foot">
+      {text && (
+        <button type="button" className="answer-copy" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={copy}>
+          {copied ? <Check className="icon" /> : <Copy className="icon" />}
+        </button>
+      )}
+      <span className="answer-time">{timeOfDay(items[items.length - 1]!.createdAt)}</span>
+    </div>
+  );
+});
+
+/** HT-30: a show_progress call that ended well shows as the project's progress block, with the numbers it returned then;
+ *  any other call (and one still running or refused) as its tool card. HT-82: under a Coordinator's answer in the main chat
+ *  (`coordinator`, its project's key), an ask_you call that ended well (HT-81) shows as the block of the ask it made. */
+const ToolOrBlock = memo(function ToolOrBlock({ m, coordinator }: { m: ChatMessage; coordinator?: string }) {
+  const p = useMemo(() => progressOf(m), [m]);
+  const asked = useMemo(() => (coordinator ? askedCall(m) : null), [m, coordinator]);
+  if (asked) return <AskBlock id={asked.id} who={asksWho(coordinator)} seed={asked} />;
+  return p ? <ProgressBlock p={p} /> : <ToolCard m={m} />;
 });

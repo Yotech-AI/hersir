@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, CliTools, McpServer};
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::{AgentInput, Project, ProjectInput};
 use gizai_lib::{AppState, tools};
 use serde_json::{Value, json};
@@ -164,27 +164,27 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
     let out = tmp.path().join("fake-out");
     let cli = add_cli(&st, "Claude Code (fake)", FAKE_RUN, &[format!("FAKE_MCP_OUT={}", out.display())]);
     let (_, a) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
+    // HT-21: the agent form saves no allowed commands or permission mode; the ones below are as saved before
     gizai_core::team::update_agent(&st.db, &st.you_id, &a.actor_id, AgentInput { name: a.name.clone(), role_key: "backend".into(), adapter: cli,
-        allowed_tools: vec!["Bash(git status:*)".into(), "Bash(npm test:*)".into()], permission_mode: "acceptEdits".into(), ..Default::default() }).unwrap();
+        ..Default::default() }).unwrap();
     let agent = a.actor_id.clone();
-    let srv = core_mcp::save(&st.db, McpServer { name: "oddname".into(), transport: "stdio".into(), command: "/bin/true".into(), ..Default::default() }).unwrap();
-    gizai_lib::mcp_servers::save_agent(&st, &agent, AgentTools { mcp: vec![AgentServer { server_id: srv.id.clone(), on: true, tools_off: vec![], trusted: false }] })
-        .unwrap();
-    gizai_lib::mcp_servers::save_cli_tools(&st, &agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
+    sql(&st, "UPDATE agent_configs SET permission_mode=?2 WHERE actor_id=?1", [&agent, &"bypassPermissions".to_string()]);
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
 
     // As saved before GA-318, or restored from a backup or a shared template: the server renamed "-x", the built-in tool
     // and the allowed command called like Claude Code's option that turns off every permission check.
-    let mut servers = core_mcp::list(&st.db).unwrap();
-    servers.iter_mut().find(|x| x.id == srv.id).unwrap().name = "-x".into();
-    gizai_core::settings::set(&st.db, "mcp_servers", &servers).unwrap();
+    // (HT-20: the server as Hersir kept it before, switched on for the agent, until the first start on HT-20 removes it)
+    gizai_core::settings::set(&st.db, "mcp_servers", &json!([{"id": "s-odd", "name": "-x", "transport": "stdio", "command": "/bin/true"}])).unwrap();
     let raw: String = st.db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [&agent], |r| r.get(0))?)).unwrap();
     let mut extra: Value = serde_json::from_str(&raw).unwrap();
     extra["cli"]["builtin"] = json!(["FancyNewTool", SKIP, "-p"]);
+    extra["mcp"] = json!([{"serverId": "s-odd", "on": true, "toolsOff": []}]);
     sql(&st, "UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", [&agent, &extra.to_string()]);
     let allowed = json!(["Bash(git status:*)", SKIP, "Bash(npm test:*)", "--permission-mode=bypassPermissions"]).to_string();
     sql(&st, "UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&agent, &allowed]);
-    let a = gizai_core::team::agent(&st.db, &agent).unwrap();
-    assert!(a.allowed_tools.contains(&SKIP.to_string()) && a.cli_tools.builtin.contains(&SKIP.to_string()), "saved as before GA-318");
+    let saved: String = st.db.read(|c| Ok(c.query_row("SELECT allowed_tools_json FROM agent_configs WHERE actor_id=?1", [&agent], |r| r.get(0))?)).unwrap();
+    let builtin = gizai_core::cli_tools::agent_cli_tools(&st.db, &agent).unwrap().builtin;
+    assert!(saved.contains(SKIP) && builtin.contains(&SKIP.to_string()), "saved as before GA-318");
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
@@ -193,21 +193,17 @@ async fn a_tool_an_allowed_command_or_an_mcp_server_named_like_an_option_saved_b
         assert!(!x.contains("dangerously") && !x.contains("bypassPermissions") && x != "-x" && !x.contains("mcp__-x"), "{x} in {argv:?}");
     }
     assert_eq!(argv.iter().filter(|x| *x == "-p").count(), 1, "only Hersir's own -p: {argv:?}");
-    assert_eq!(argv[argv.iter().position(|x| x == "--permission-mode").unwrap() + 1], "acceptEdits", "{argv:?}");
-    // allowed and refused tools only as the values of --allowedTools= and --disallowedTools=, each rule starting with a letter
-    assert!(!argv.iter().any(|x| x == "--allowedTools" || x == "--disallowedTools"), "{argv:?}");
-    let tools: Vec<&String> = argv.iter().filter(|x| x.starts_with("--allowedTools=")).collect();
-    assert_eq!(tools.len(), 1, "{argv:?}");
-    let rules: Vec<&str> = tools[0]["--allowedTools=".len()..].split(',').collect();
-    assert!(rules.iter().all(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())), "{rules:?}");
-    for kept in ["Bash(git status:*)", "Bash(npm test:*)", "FancyNewTool"] {
-        assert!(rules.contains(&kept), "{kept} stays: {rules:?}");
-    }
-    // the server isn't in the run's MCP config, and the run says why
-    let config: Value = serde_json::from_str(&std::fs::read_to_string(out.join("mcp.json")).unwrap_or_else(|_| "{}".into())).unwrap();
-    assert!(config["mcpServers"].get("-x").is_none(), "{config}");
+    // HT-19: the mode is the one you set for the project in Claude Code's settings (else acceptEdits), never the agent's or
+    // one of its allowed commands: one word
+    let mode = &argv[argv.iter().position(|x| x == "--permission-mode").unwrap() + 1];
+    assert!(mode.chars().all(|c| c.is_ascii_alphabetic()) && mode != "bypassPermissions", "{argv:?}");
+    // HT-19: a Claude Code run goes by your own settings: none of the agent's allowed commands, built-in tools or MCP
+    // servers reach it, so no --allowedTools and no MCP config at all (before HT-19 the rules that start with a letter
+    // stayed, and the run said why it left the others out)
+    assert!(!argv.iter().any(|x| x.starts_with("--allowedTools") || x.starts_with("--disallowedTools")), "{argv:?}");
+    assert!(!argv.iter().any(|x| x.contains("FancyNewTool") || x.contains("git status") || x == "--mcp-config"), "{argv:?}");
+    assert!(!out.join("mcp.json").exists(), "no MCP config of Hersir's");
     let notes: Vec<String> = gizai_lib::runs::events_for(&st, &s.run_id).into_iter()
         .filter_map(|e| match e.event { RunEvent::Note { text } => Some(text), _ => None }).collect();
-    assert!(notes.iter().any(|n| n.contains("Left out -x: rename it in Settings → MCP servers (an MCP server's name starts with a letter")), "{notes:?}");
-    assert!(notes.iter().any(|n| n.contains(&format!("{SKIP} isn't a rule: a rule starts with a tool's name, which starts with a letter"))), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.contains("Left out")), "{notes:?}");
 }

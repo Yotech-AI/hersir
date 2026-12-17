@@ -156,8 +156,11 @@ describe("what a push shows (GA-321's frame N) and what a tap opens", () => {
   });
 
   it("safeUrl keeps the chat, a chat, the Archive, a card and Settings; anything else is the chat", () => {
-    for (const u of ["#/chat", "#/chat/0193a5c2-4d5e-7f60-8172-93a4b5c6d7e8", "#/chats", "#/task/GA-12", "#/settings"]) expect(safeUrl(u)).toBe(u);
-    for (const u of [null, undefined, "", "https://evil.example/", "//evil.example", "#/chat/a b", "#/board", "#/chat/1/2", "javascript:void(0)"])
+    for (const u of ["#/chat", "#/chat/0193a5c2-4d5e-7f60-8172-93a4b5c6d7e8", "#/chats", "#/task/GA-12", "#/settings",
+      // HT-7: the chat at what the Chief asked
+      "#/chat?item=0193a5c2-4d5e-7f60-8172-93a4b5c6d7e8"]) expect(safeUrl(u)).toBe(u);
+    for (const u of [null, undefined, "", "https://evil.example/", "//evil.example", "#/chat/a b", "#/board", "#/chat/1/2", "javascript:void(0)",
+      "#/chat?item=", "#/chat?item=a b", "#/chat?item=a&x=1", "#/chat/c1?item=a", "#/task/GA-12?item=a"])
       expect(safeUrl(u)).toBe("#/chat");
   });
 
@@ -165,6 +168,7 @@ describe("what a push shows (GA-321's frame N) and what a tap opens", () => {
     expect(HOST_PARAM).toBe("hersir.host");
     expect(openAddress("https://app.hersir.dev/", { url: "#/chat/abc", host: PC.hostId.toUpperCase() }))
       .toBe(`https://app.hersir.dev/?hersir.host=${PC.hostId}#/chat/abc`);
+    expect(openAddress("https://app.hersir.dev/", { url: "#/chat?item=m1", host: PC.hostId })).toBe(`https://app.hersir.dev/?hersir.host=${PC.hostId}#/chat?item=m1`);
     // the fallback has no computer: the PWA opens as it would
     expect(openAddress("https://app.hersir.dev/", { url: "#/chat", host: null })).toBe("https://app.hersir.dev/#/chat");
     // a host that isn't an id, or a url that isn't the PWA's, is left out

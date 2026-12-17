@@ -7,6 +7,8 @@
 // titled "Open terminal in", with you and the note, and a folder where a terminal can't start says why with it still open.
 // GA-296 QA: Open terminal became the top bar's Open, a menu: its New terminal opens that picker while the chat has no
 // terminal, and New terminal in… opens it always; a pick opens a Terminal tab in the chat's side island.
+// HT-39 QA: Open left the top bar; the same menu is the side panel's +, the side-panel button at the status bar's end shows the
+// panel (on its last tab, Projects the first time) or hides it, and holds New terminal's picker under itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { EditorFolder } from "../../types";
@@ -113,6 +115,12 @@ vi.mock("../chat/ChatEditor", () => ({
   openEditorTab: (...a: unknown[]) => { s.went.push(["openEditorTab", ...a]); },
 }));
 vi.mock("../chat/ChatBoard", () => ({ BoardTab: () => null, ChatBoardBody: () => null, boardName: () => "Board", boardOwnPage: () => {} }));
+// HT-39: the side-panel button opens the Projects tab the first time (its runs and cards aren't looked at here), and a
+// terminal tab's body is xterm.js, which needs a DOM
+vi.mock("../chat/ChatProjects", () => ({ ProjectsTab: () => null, ChatProjectsBody: () => null }));
+// HT-48: ChatSide brings a Coordinator's conversation tab (its text box loads CodeMirror, which needs a DOM); none opens here
+vi.mock("../chat/CoordinatorChat", () => ({ CoordinatorTab: () => null, CoordinatorChatBody: () => null }));
+vi.mock("../chat/ChatTerminal",async (orig) => ({ ...(await orig<object>()), ChatTerminalBody: () => null }));
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, String(v)); }, removeItem: (k: string) => { store.delete(k); } });
@@ -125,7 +133,7 @@ vi.stubGlobal("Element", class {});
 vi.stubGlobal("HTMLElement", class {});
 
 const { FolderPicker } = await import("./FolderPicker");
-const { ChatSide, OpenButton } = await import("../chat/ChatSide");
+const { ChatSide, SidePanelButton } = await import("../chat/ChatSide");
 const Side = await import("../../lib/chatSide");
 
 // ---- the hook runtime ----
@@ -295,22 +303,32 @@ describe("New terminal's folder picker (design §2)", () => {
   });
 });
 
-describe("GA-278, GA-296: the Chat's Open opens it", () => {
-  const openBtn = () => one((f) => f.type === "button" && typeof f.props.className === "string" && f.props.className.includes("chat-open"));
+// HT-39 changed these on purpose: the top bar's Open left (Figma frame 01). Its menu is the side panel's + (the same items),
+// shown by the side-panel button at the status bar's end; New terminal with no terminal in the chat opens its picker under
+// that button (it holds the picker, as Open did), and Ctrl+Shift+` the same.
+describe("GA-278, GA-296, HT-39: New terminal under the side panel's +, its picker under the side-panel button", () => {
+  const panelBtn = () => one((f) => f.type === "button" && f.props.className === "sb-panel");
+  const plusBtn = () => one((f) => f.type === "button" && f.props["aria-label"] === "Open beside the chat");
   const menu = () => one((f) => f.props.role === "menu");
   const items = () => findAll(kids(menu()!), (f) => f.props.role === "menuitem");
   const item = (label: string) => items().find((i) => textOf(kids(i)).startsWith(label) && (label.endsWith("…") || !textOf(kids(i)).includes("…")))!;
-  /** The top bar's Open, its menu opened. */
-  const openMenu = async () => {
-    root = () => <OpenButton youId="u1" />;
+  /** The Chat page's side-panel button and the side panel; the button stands at x 1000, 40 high. */
+  const page = async () => {
+    root = () => <><SidePanelButton youId="u1" /><ChatSide youId="u1" /></>;
     render();
     await settle();
-    const btn = openBtn()!;
+    (panelBtn()!.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ left: 1000, bottom: 40 }) };
+  };
+  /** The side panel shown (the side-panel button, when it doesn't show yet), then its + menu opened. */
+  const openMenu = async () => {
+    await page();
+    if (!plusBtn()) { fire(panelBtn()!, "onClick"); await settle(); }
+    const btn = plusBtn()!;
     expect([btn.props["aria-haspopup"], btn.props["aria-expanded"]]).toEqual(["menu", false]);
     fire(btn, "onClick", { currentTarget: { getBoundingClientRect: () => ({ left: 900, bottom: 40 }) } });
     await settle();
   };
-  /** Open, then New terminal (the chat has no terminal yet: the picker). */
+  /** +, then New terminal (the chat has no terminal yet: the picker). */
   const openTerminal = async () => {
     await openMenu();
     fire(item("New terminal"), "onClick");
@@ -320,31 +338,77 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
   const picker = () => one((f) => f.props.role === "dialog");
   const classText = (cls: string) => { const f = one((x) => x.props.className === cls); return f ? textOf(kids(f)) : null; };
   const kade = (f: string) => ({ id: "c1", name: "kade-portal", folder: f, folderPath: "~/Herd/kade-portal", taskId: null, shell: "sh", busy: null, ended: null, cols: 80, rows: 24, openedAt: 1 });
+  const shownSide = () => { const x = Side.sideNow(); return { tabs: x.tabs.map(Side.tabKey), current: x.current, open: x.open }; };
   beforeEach(() => {
     chatT.opens = []; chatT.terms = []; chatT.answer = () => new Promise(() => {});
     // the chat on show starts with nothing open beside it
     Side.showChat("c1");
     Side.closeSideTabs(Side.sideNow().tabs.map(Side.tabKey));
   });
+  afterEach(() => { root = () => null; render(); });
+
+  it("the side-panel button: the panel-right icon, titled Side panel; the first click shows the Projects tab, the next hides it", async () => {
+    await page();
+    const b = panelBtn()!;
+    expect([b.props["aria-label"], b.props.title, b.props["aria-pressed"]]).toEqual(["Side panel", "Side panel", false]);
+    expect(findAll(kids(b), (f) => typeof f.props.className === "string" && f.props.className.includes("icon")).length).toBe(1);
+    expect(plusBtn(), "no side panel yet").toBeUndefined();
+    fire(b, "onClick");
+    await settle();
+    expect(shownSide()).toEqual({ tabs: ["projects:projects"], current: "projects:projects", open: true });
+    expect(panelBtn()!.props["aria-pressed"]).toBe(true);
+    expect(plusBtn(), "the side panel shows, with its +").toBeDefined();
+    fire(panelBtn()!, "onClick");
+    await settle();
+    expect(shownSide(), "hidden; its tab stays").toEqual({ tabs: ["projects:projects"], current: "projects:projects", open: false });
+    expect(panelBtn()!.props["aria-pressed"]).toBe(false);
+    expect(plusBtn()).toBeUndefined();
+  });
+
+  it("the side-panel button shows the tab the panel showed last, not Projects again", async () => {
+    await page();
+    Side.openBoardTab();
+    await settle();
+    expect(shownSide()).toEqual({ tabs: ["board:board"], current: "board:board", open: true });
+    fire(panelBtn()!, "onClick");
+    await settle();
+    expect(shownSide()).toEqual({ tabs: ["board:board"], current: "board:board", open: false });
+    fire(panelBtn()!, "onClick");
+    await settle();
+    expect(shownSide(), "the Board again, no Projects tab added").toEqual({ tabs: ["board:board"], current: "board:board", open: true });
+  });
 
   // GA-298 adds Open a file… (Alt+2) and Board (Alt+3) after New terminal (design/islands-chat → The top bar)
-  it("Open's menu, under it: New terminal with its key, then (no terminal in the chat yet) Open a file… and Board", async () => {
+  it("+'s menu, under it: Projects, New terminal with its key, then (no terminal in the chat yet) Open a file… and Board", async () => {
     await openMenu();
     const m = menu()!;
     expect(m.props["aria-label"]).toBe("Open beside the chat");
-    expect(m.props.style, "under the button: its left, 6px under it").toMatchObject({ left: 900, top: 46 });
-    expect(openBtn()!.props["aria-expanded"]).toBe(true);
-    expect(items().map((i) => textOf(kids(i)))).toEqual(["New terminalCtrl+Shift+`", "Open a file…Alt+2", "BoardAlt+3"]);
-    expect([items()[0]!.props.title, items()[0]!.props.disabled]).toEqual(["New terminal in a folder you pick", false]);
+    expect(m.props.style, "under the button: its left, 4px under it").toMatchObject({ left: 900, top: 44 });
+    expect(plusBtn()!.props["aria-expanded"]).toBe(true);
+    // HT-26 changed this on purpose: Projects comes first (no key), then the rest as before
+    expect(items().map((i) => textOf(kids(i)))).toEqual(["Projects", "New terminalCtrl+Shift+`", "Open a file…Alt+2", "BoardAlt+3"]);
+    expect([items()[1]!.props.title, items()[1]!.props.disabled]).toEqual(["New terminal in a folder you pick", false]);
+    expect(item("Projects").props.title).toBe("Every project beside the chat: what runs there and its cards");
   });
 
-  it("New terminal opens the picker titled 'Open terminal in', with you, and no note under 20 open terminals", async () => {
+  it("New terminal opens the picker titled 'Open terminal in' under the side-panel button, with you, and no note under 20 open terminals", async () => {
     chatT.terms = Array.from({ length: 19 }, (_, i) => ({ id: `t${i}` }));
     await openTerminal();
     expect(menu(), "the menu closed").toBeUndefined();
     const p = picker()!;
     expect([p.props["aria-label"], classText("ed-picker-title"), classText("ed-picker-note")]).toEqual(["Open terminal in", "Open terminal in", null]);
+    // under the side-panel button (6px), moved left so its 420px fit the 1280px window
+    expect(p.props.style).toMatchObject({ left: 1280 - 420, top: 46 });
     expect(groups().map(([g]) => g)).toEqual(["Projects", "In ~/Herd", "Cards"]);
+  });
+
+  it("Ctrl+Shift+` with no terminal in the chat opens the same picker under the side-panel button", async () => {
+    await page();
+    window.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Backquote", key: "~", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false }));
+    render();
+    await settle();
+    expect(picker()?.props["aria-label"]).toBe("Open terminal in");
+    expect(picker()!.props.style).toMatchObject({ left: 1280 - 420, top: 46 });
   });
 
   it("has the note from 20 open terminals, as New terminal's picker", async () => {
@@ -361,7 +425,7 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
     expect(chatT.opens, "a new terminal in the folder picked (openChatTerminal(folder.id, false))").toEqual([`${HERD}/invoice-api`]);
     expect(picker()).toBeDefined();
     expect(textOf(kids(failedNote()!))).toBe("QA Agent is working on GA-118: a terminal there waits until its run ends.");
-    expect(Side.sideNow().tabs, "no tab").toEqual([]);
+    expect(Side.sideNow().tabs.map(Side.tabKey), "no terminal tab").toEqual(["projects:projects"]);
   });
 
   it("a card that isn't pinned to you asks first, as New terminal's; one pinned to you starts at once", async () => {
@@ -375,14 +439,14 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
     expect(chatT.opens).toEqual([`${WT}/KADE/KADE-41`]);
   });
 
-  it("a pick that starts closes the picker, and the terminal is a tab in the chat's side island, shown", async () => {
+  it("a pick that starts closes the picker, and the terminal is a tab in the chat's side panel, shown", async () => {
     chatT.answer = (f) => Promise.resolve(kade(f));
     await openTerminal();
     fire(option("kade-portal"), "onClick");
     await settle();
     expect(chatT.opens).toEqual([`${HERD}/kade-portal`]);
     expect(picker()).toBeUndefined();
-    expect(Side.sideNow()).toMatchObject({ tabs: [{ kind: "terminal", id: "c1" }], current: "terminal:c1", open: true });
+    expect(shownSide()).toEqual({ tabs: ["projects:projects", "terminal:c1"], current: "terminal:c1", open: true });
   });
 
   it("with a terminal in the chat: New terminal starts in its folder without the picker, and New terminal in… asks for the folder", async () => {
@@ -390,14 +454,14 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
     chatT.terms = [kade(`${HERD}/kade-portal`)];
     Side.openSideTab({ kind: "terminal", id: "c1" });
     await openMenu();
-    expect(items().map((i) => textOf(kids(i)))).toEqual(["New terminalCtrl+Shift+`", "New terminal in…", "Open a file…Alt+2", "BoardAlt+3"]);
+    expect(items().map((i) => textOf(kids(i)))).toEqual(["Projects", "New terminalCtrl+Shift+`", "New terminal in…", "Open a file…Alt+2", "BoardAlt+3"]);
     expect(item("New terminal").props.title).toBe("New terminal in kade-portal");
     expect(item("New terminal in…").props.title).toBe("New terminal in a folder you pick");
     fire(item("New terminal"), "onClick");
     await settle();
     expect(picker(), "no picker").toBeUndefined();
     expect(chatT.opens, "in the shown terminal's folder").toEqual([`${HERD}/kade-portal`]);
-    fire(openBtn()!, "onClick", { currentTarget: { getBoundingClientRect: () => ({ left: 900, bottom: 40 }) } });
+    fire(plusBtn()!, "onClick", { currentTarget: { getBoundingClientRect: () => ({ left: 900, bottom: 40 }) } });
     await settle();
     fire(item("New terminal in…"), "onClick");
     await settle();
@@ -407,14 +471,17 @@ describe("GA-278, GA-296: the Chat's Open opens it", () => {
 
 // GA-298 QA: Open's menu (the same as the island's +) adds Open a file… and Board; Alt+2 and Alt+3 open them while the chat has
 // none of that kind open (design/islands-chat → The keys). Open a file…: Go to file over the chat project's folder, else the
-// folder picker titled "Open a file in" first. The Chat page here is Open and the side island (ChatSide).
-describe("GA-298: Open a file… and Board, from Open's menu and Alt+2 and Alt+3", () => {
+// folder picker titled "Open a file in" first. HT-39: Open left the top bar, so the menu here is +'s, the side panel shown by
+// the side-panel button (on its Projects tab the first time); the Chat page here is that button and the side panel (ChatSide).
+describe("GA-298: Open a file… and Board, from +'s menu and Alt+2 and Alt+3", () => {
   const menu = () => one((f) => f.props.role === "menu");
   const item = (label: string) => findAll(kids(menu()!), (f) => f.props.role === "menuitem").find((i) => textOf(kids(i)).startsWith(label))!;
-  const page = async () => { root = () => <><OpenButton youId="u1" /><ChatSide youId="u1" /></>; render(); await settle(); };
+  const page = async () => { root = () => <><SidePanelButton youId="u1" /><ChatSide youId="u1" /></>; render(); await settle(); };
+  const plusBtn = () => one((f) => f.type === "button" && f.props["aria-label"] === "Open beside the chat");
+  /** The side panel shown (by the side-panel button, when it doesn't show), then +'s menu. */
   const openMenu = async () => {
-    const btn = one((f) => f.type === "button" && typeof f.props.className === "string" && f.props.className.includes("chat-open"))!;
-    fire(btn, "onClick", { currentTarget: { getBoundingClientRect: () => ({ left: 900, bottom: 40 }) } });
+    if (!plusBtn()) { fire(one((f) => f.type === "button" && f.props.className === "sb-panel")!, "onClick"); await settle(); }
+    fire(plusBtn()!, "onClick", { currentTarget: { getBoundingClientRect: () => ({ left: 900, bottom: 40 }) } });
     await settle();
   };
   const pick = async (label: string) => { fire(item(label), "onClick"); await settle(); };
@@ -440,7 +507,8 @@ describe("GA-298: Open a file… and Board, from Open's menu and Alt+2 and Alt+3
     await openMenu();
     expect(item("Board").props.title).toBe("The board of the chat's project beside the chat");
     await pick("Board");
-    expect(shownSide()).toEqual({ tabs: ["board:board"], current: "board:board", open: true });
+    // HT-39: the side-panel button showed the panel on its Projects tab first
+    expect(shownSide()).toEqual({ tabs: ["projects:projects", "board:board"], current: "board:board", open: true });
   });
 
   it("Open a file… in a chat about a card goes to Go to file over its project's folder", async () => {

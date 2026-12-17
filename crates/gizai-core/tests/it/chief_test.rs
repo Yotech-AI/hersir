@@ -45,8 +45,11 @@ fn a_new_install_names_its_lead_agent_chief_with_chat_on_and_the_handle_chief() 
 #[test]
 fn the_leads_instructions_say_the_chief_and_its_memory_path_chief_notes() {
     let lead = role_template("lead");
-    assert!(lead.starts_with("You are the Chief in Hersir's Software team.\n"), "{lead}");
-    assert!(lead.contains("in projects whose Chief may merge switch is on"), "{lead}");
+    // HT-46: the lean Chief's text, word for word as the card has it: it chats, and merging is the Coordinator's
+    assert!(lead.starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page"), "{lead}");
+    assert!(!lead.contains("merge_pull_request") && !lead.contains("Chief may merge"), "{lead}");
+    let coordinator = role_template("coordinator");
+    assert!(coordinator.contains("merge with merge_pull_request where the project allows it"), "{coordinator}");
     assert!(lead.contains("memory_append to Chief/Notes"), "the Memory path is Chief/ (GA-258): {lead}");
     assert_eq!(lead.matches("Team Lead").count(), 0, "nothing names Team Lead: {lead}");
     assert_eq!(memory::LEAD, "Chief", "the Memory folder is Chief/ (GA-258)");
@@ -61,10 +64,14 @@ fn every_role_template_says_the_chief_and_names_team_lead_only_as_the_memory_fol
         assert!(!without_paths.contains("Team Lead"), "{role}'s template still says Team Lead: {t}");
         assert!(!without_paths.to_lowercase().contains("team lead"), "{role}'s template: {t}");
     }
+    // HT-89: the DevOps Agent keeps the repository's deploy doc itself; the Chief no longer folds learned lines into a deploy
+    // note in Memory
     let devops = role_template("devops");
-    assert!(devops.contains("The Chief and the user write it; you report what changed."), "{devops}");
-    assert!(devops.contains("The Chief folds them into the deploy note."), "{devops}");
-    assert!(devops.contains("so the Chief can make Deployments/<KEY> from it."), "{devops}");
+    assert!(devops.contains("You read it, and you keep it right."), "{devops}");
+    for gone in ["The Chief and the user write it; you report what changed.", "The Chief folds them into the deploy note.",
+                 "so the Chief can make Deployments/<KEY> from it."] {
+        assert!(!devops.contains(gone), "{gone}: {devops}");
+    }
 }
 
 #[test]

@@ -8,7 +8,7 @@ The one line installs the latest release's ready-made build for your system, in 
 
 Hersir is early: its version is still 0.x. Every release is on [GitHub Releases](https://github.com/Yotech-AI/hersir/releases).
 
-From 0.17.0 the programs, the command and the app id are Hersir's too: `hersir`, `hersir-mcp` and `dev.hersir.app`. Every install also has `hersir-tui`, Hersir in a terminal: on Linux and macOS `hersir` in a terminal opens it, on Windows its command is `hersir-tui` ([Hersir in the terminal](features/terminal-app.md)). An install from before 0.17.0 keeps its folders when it updates, from Hersir itself or with the one line, and gets the hersir names beside its `gizai` ones: `gizai` still starts Hersir.
+From 0.17.0 the programs, the command and the app id are Hersir's too: `hersir`, `hersir-mcp` and `dev.hersir.app`. An install from before 0.17.0 keeps its folders when it updates, from Hersir itself or with the one line, and gets the hersir names beside its `gizai` ones: `gizai` still starts Hersir.
 
 ## In one line
 
@@ -71,7 +71,7 @@ The formula's full name, with its tap, is what lets Homebrew load it from a tap 
 mkdir -p ~/Applications && ln -sfn "$(brew --prefix)/opt/hersir/Hersir.app" ~/Applications/Hersir.app
 ```
 
-- It is the release's ready-made build for macOS, the one the one line installs: `Hersir.app` in Homebrew's own folder, with `hersir-mcp` and `hersir-tui` inside it, signed ad hoc again as the one line does, and the `hersir`, `hersir-mcp` and `hersir-tui` commands. The formula gets a new release only once it is signed, usually the same day, and pins the build's sha256 from the release's signed `SHA256SUMS`.
+- It is the release's ready-made build for macOS, the one the one line installs: `Hersir.app` in Homebrew's own folder, with `hersir-mcp` inside it, signed ad hoc again as the one line does, and the `hersir` and `hersir-mcp` commands. The formula gets a new release only once it is signed, usually the same day, and pins the build's sha256 from the release's signed `SHA256SUMS`.
 - A formula, not a cask: Homebrew puts the quarantine mark on what a cask downloads, and macOS would then stop Hersir, which Apple hasn't notarized, until you choose Open Anyway in System Settings, most likely again at every new version. A formula's download gets no mark, so Hersir opens without asking, as after the one line ([Signatures](#signatures)).
 - `brew update && brew upgrade hersir` updates it; then restart Hersir. `brew upgrade` on its own looks at the tap only once a day. Hersir doesn't update itself then: Settings → Updates says `Hersir came from Homebrew, so it doesn't update itself. Update it with brew update && brew upgrade hersir, then restart Hersir.`
 - `brew uninstall hersir` removes it, and `rm ~/Applications/Hersir.app` the link you made. Your data stays in `~/Library/Application Support/Hersir` ([Your data](#your-data)).
@@ -87,7 +87,7 @@ scoop install hersir/hersir
 ```
 
 - It is the release's ready-made build for Windows (x86_64), the one the one line installs. The bucket gets a new release only once it is signed, usually the same day, and its build is checked against the release's signed `SHA256SUMS`.
-- Scoop installs it for you alone: the programs in `~\scoop\apps\hersir\current`, the commands `hersir`, `hersir-mcp` and `hersir-tui`, and Hersir in the Start menu (Scoop Apps → Hersir), whose shortcut carries Hersir's app ID, so Windows shows Hersir's notifications. None of the programs needs the Visual C++ Redistributable. Git for Windows, Claude Code, Codex and Gemini stay your own installs ([What every system needs](#what-every-system-needs)).
+- Scoop installs it for you alone: the programs in `~\scoop\apps\hersir\current`, the commands `hersir` and `hersir-mcp`, and Hersir in the Start menu (Scoop Apps → Hersir), whose shortcut carries Hersir's app ID, so Windows shows Hersir's notifications. Neither program needs the Visual C++ Redistributable. Git for Windows, Claude Code and Codex stay your own installs ([What every system needs](#what-every-system-needs)).
 - To update it, quit Hersir (Quit Hersir completely, in its tray menu), then run `scoop update; scoop update hersir`: Scoop doesn't update a program that runs, and `scoop update` fetches the bucket first. Hersir doesn't update itself then: Settings → Updates says `Hersir came from Scoop, so it doesn't update itself. Update it with scoop update; scoop update hersir, then restart Hersir.`
 - `scoop uninstall hersir` removes it, with its commands and its Start menu shortcut. Your data stays in `%APPDATA%\Hersir`, also with `--purge` ([Your data](#your-data)).
 - Scoop doesn't mark what it downloads as coming from the internet, so SmartScreen shouldn't stop Hersir. Smart App Control does stop it ([Signatures](#signatures)).
@@ -95,7 +95,7 @@ scoop install hersir/hersir
 
 ## What every system needs
 
-- [Claude Code](https://docs.claude.com/en/docs/claude-code) or Codex, installed and logged in; for Claude Code, run `claude` once. The Chief's chat needs Claude Code. Agents can also run on Gemini or another coding CLI you have installed and logged in (Settings → Coding CLIs).
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) or Codex, installed and logged in; for Claude Code, run `claude` once. The Chief's chat runs on either. Agents can also run on another coding CLI you have installed and logged in (Settings → Coding CLIs).
 - git, and ssh-keygen, with which the one line checks a release's signature. ssh-keygen is OpenSSH's client: on Linux the package `openssh-client`, `openssh-clients` or `openssh`; macOS has it, and so do Windows 11 and Git for Windows.
 - With the ready-made build, that's all Hersir needs to run, with WebKitGTK 4.1 on Linux and WebView2 on Windows: no Rust, Node.js or compiler. The check (`--check`) names only these.
 - To build from source (the one line with `--from-source`, a system without a ready-made build, or a clone), also Rust ([rustup](https://rustup.rs)), Node.js 20 or newer, and what each system lists below for a build. The check names those when it builds.
@@ -114,7 +114,7 @@ cd hersir
 ./install.sh
 ```
 
-The installer builds Hersir (the one line installs the ready-made build instead) and installs it for your user in `~/.local`, with no sudo: the programs (`hersir`, `hersir-mcp` and `hersir-tui`) in `~/.local/lib/hersir`, and the `hersir` command in `~/.local/bin`, which in a terminal opens Hersir there and elsewhere the window. It also adds Hersir to your app launcher, which opens the window (`hersir --window`).
+The installer builds Hersir (the one line installs the ready-made build instead) and installs it for your user in `~/.local`, with no sudo: the programs (`hersir` and `hersir-mcp`) in `~/.local/lib/hersir`, and the `hersir` command in `~/.local/bin`, which opens the window. It also adds Hersir to your app launcher.
 
 | Command | What it does |
 |---|---|
@@ -136,9 +136,9 @@ cd hersir
 
 It's the same installer, with the same commands as on Linux. On a Mac it:
 
-- installs `Hersir.app`, the ready-made build's or the one it builds, in `~/.local/lib/hersir` (an install from before 0.17.0 keeps `~/.local/lib/gizai`), with `hersir-mcp` and `hersir-tui` inside it and the app signed ad hoc again, so its seal covers them;
+- installs `Hersir.app`, the ready-made build's or the one it builds, in `~/.local/lib/hersir` (an install from before 0.17.0 keeps `~/.local/lib/gizai`), with `hersir-mcp` inside it and the app signed ad hoc again, so its seal covers both;
 - links it into the Applications folder in your home folder (`~/Applications`): open Hersir from there and keep it in the Dock;
-- puts the `hersir` command in `~/.local/bin`: in a terminal it opens Hersir there, and `hersir --window` the window.
+- puts the `hersir` command in `~/.local/bin`, which opens the window.
 
 Hersir's tray icon is in the menu bar.
 
@@ -166,9 +166,9 @@ cd hersir
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-`install.ps1` builds Hersir (the one line installs the ready-made build instead) and installs it in `%LOCALAPPDATA%\Programs\Hersir` (an install from before 0.17.0 keeps `%LOCALAPPDATA%\Programs\Gizai`), without administrator rights: `hersir.exe`, `hersir-mcp.exe` and `hersir-tui.exe`. It adds Hersir to the Start menu with a shortcut that carries Hersir's app ID, which Windows needs to show Hersir's notifications, and puts that folder on your own PATH, so a terminal opened after the install finds `hersir-tui` ([Hersir in the terminal](features/terminal-app.md#windows)); `-Uninstall` takes it off again.
+`install.ps1` builds Hersir (the one line installs the ready-made build instead) and installs it in `%LOCALAPPDATA%\Programs\Hersir` (an install from before 0.17.0 keeps `%LOCALAPPDATA%\Programs\Gizai`), without administrator rights: `hersir.exe` and `hersir-mcp.exe`. It adds Hersir to the Start menu with a shortcut that carries Hersir's app ID, which Windows needs to show Hersir's notifications.
 
-Hersir runs the coding CLIs installed on Windows itself, like `claude.exe` or npm's `gemini.cmd`. It doesn't use WSL.
+Hersir runs the coding CLIs installed on Windows itself, like `claude.exe` or npm's `codex.cmd`. It doesn't use WSL.
 
 | Command | What it does |
 |---|---|
@@ -198,16 +198,14 @@ After an update, macOS may ask once whether Hersir may use what it saved in your
 
 ## First start
 
-The first time Hersir opens, it walks you through five steps:
+The first time Hersir opens, it walks you through four steps:
 
 1. your name, and the coding CLIs and GitHub login it finds on this computer. The CLIs it finds are added to Settings → Coding CLIs. The Backend, Frontend, QA and DevOps Agents run on Claude Code, or on the first CLI found when Claude Code isn't installed; the Chief stays on Claude Code, where its chat runs;
 2. your projects: a folder Hersir looks in for git repositories, grouped by owner as clients. Tick the ones Hersir should manage;
 3. a team, from the templates Hersir has;
-4. what your agents may do without asking, and the MCP servers from Claude Code, each off until you switch it on:
-   - Careful: agents edit files and run the commands of their role;
-   - Balanced: the Chief may also read everything in your projects folder (one more folder under its Folders, set to read);
-   - Full speed: every agent on Claude Code but the Chief also runs commands without asking (Claude Code's auto mode);
-5. a summary. Start adds the clients and projects and opens the Chief's chat, when Claude Code is installed: its first message names the projects and asks the Chief to propose a goal for each, or welcomes you when you added none.
+4. a summary. Start adds the clients and projects and opens the Chief's chat, when Claude Code is installed: its first message names the projects and asks the Chief to propose a goal for each, or welcomes you when you added none.
+
+What the agents may do without asking, their MCP servers and any folders beyond their copies of the code come from your coding CLI's own settings: the first start sets none of them.
 
 On the first step, **Restore from Hersir Cloud** brings your data back from a backup instead.
 
@@ -224,7 +222,7 @@ You can skip it. Hersir is set up already: you (named after your login), My comp
 You can use your Hersir board from the Claude Desktop app on the same computer too: Claude gets the Chief's tools and works by its rules, can ask Hersir's Chief, and can show the board, a card or the Chief's thread in its chat.
 
 1. Open Claude Desktop once, so its settings are there.
-2. In Hersir, go to Settings → MCP servers → **Claude Desktop**, leave **Add it to Claude Desktop's settings** on and press **Connect**.
+2. In Hersir, go to Settings → General → **Claude Desktop**, leave **Add it to Claude Desktop's settings** on and press **Connect**.
 3. Quit and reopen Claude Desktop, then ask Claude: "What's on my Hersir board?"
 
 Hersir must be open: otherwise Claude says "Open Hersir first". **Disconnect**, in the same place, ends Claude Desktop's access. The entry Connect adds holds a key with the Chief's powers over your board, which any program running as you could use.
@@ -233,7 +231,7 @@ Connect is the way to set it up: there is no Desktop Extension (`.mcpb`) for Her
 
 ## Updates
 
-Hersir asks GitHub for the latest release 20 seconds after it starts, then every six hours. When a newer one is out and signed, **Update to X.Y.Z** shows above Company in the sidebar. Click it and Hersir:
+Hersir asks GitHub for the latest release 20 seconds after it starts, then every six hours. When a newer one is out and signed, **Update to X.Y.Z** shows in the sidebar's foot, above Usage. Click it and Hersir:
 
 1. gets the release's source and checks its signature against Hersir's own release keys, which are built into Hersir: a release that isn't signed, or whose signature doesn't check, is never installed;
 2. downloads the release's ready-made build for your system in the background, while you keep working, and checks it against the release's signed checksums. On a system without one (an Intel Mac, Linux on arm64), or when the download or its checksum fails, it builds the new version from source with your system's install script instead, and Settings → Updates says why;
@@ -247,9 +245,23 @@ If a step fails, the version you have keeps working, and Settings → Updates sa
 
 You can still update from a terminal: run the [one line](#in-one-line) again, or in a clone `git pull`, then `./install.sh` (on Windows `.\install.ps1`). How an update works, step by step: [docs/RELEASING.md](RELEASING.md#how-hersir-updates-itself).
 
+An update from 0.23.0 or 0.24.0 removes their terminal app, `hersir-tui`: `hersir` in a terminal opens the window again. On Windows it also takes Hersir's folder off your own PATH, where those versions put it.
+
 A Hersir from Homebrew never updates itself: `brew update && brew upgrade hersir` updates it.
 
 A Hersir from Scoop doesn't either: quit it, then `scoop update; scoop update hersir` updates it ([Windows: Scoop](#windows-scoop)).
+
+### What left Hersir, and where to find it now
+
+After 0.24.0, Hersir keeps its board, its workflow and its agents, and everything around them got smaller: one chat with the Chief, where you see what runs and answer what waits, and your own CLI's settings for what your CLI already settles. What went, and where to find it now:
+
+| What left | Where to find it now |
+|---|---|
+| The Inbox | **Waiting for you**, at the end of your chat with the Chief: the same questions, approvals, commands to run, held cards and cards to review, each with its buttons ([What waits for you](features/chief.md#what-waits-for-you)). |
+| New task (its form, its button and the N key) | Ask the Chief: the project's Coordinator makes the cards. **Ask the Chief for a card**, on a project's tasks or its page, opens the chat with the project named ([Clients, projects and cards](features/board.md#clients-projects-and-cards)). |
+| The list of chats, and New chat | One chat with the Chief, which goes on where you left it. Your other chats stay as earlier chats, to read: **Search** (Ctrl+K, Cmd+K on macOS) finds what was written in them ([The chat](features/chief.md#the-chat)). |
+| MCP servers in Settings, and an agent's tools, allowed commands, permission mode and folders | Your CLI: add MCP servers the way it adds them, like `claude mcp add`, and set what agents may run in its settings, like `~/.claude/settings.json`. Every run loads them, and what they don't allow asks you in the chat ([Tools per agent](features/tools.md)). |
+| The terminal app of 0.23.0 and 0.24.0 | Gone: the update removes it, and `hersir` in a terminal opens the window. Its chats are earlier chats, to read. The terminals in Hersir's window stay ([The Editor and Terminal](features/editor-and-terminal.md)). |
 
 ## Your data
 
@@ -285,7 +297,6 @@ Your code still goes where you send it: your agents' coding CLIs work with their
 
 - [Bring your own CLI](features/cli.md#on-your-own-machine): your own machine, your logins and accounts, and your keys.
 - [Claude Desktop](features/claude-desktop.md): your board in the Claude Desktop app.
-- [Hersir in the terminal](features/terminal-app.md): `hersir` in any terminal (`hersir-tui` on Windows), its settings file and the terminal key.
 - [Settings](settings.md): where each setting lives.
 - [docs/PLATFORMS.md](PLATFORMS.md): what differs on Linux, macOS and Windows.
 - [docs/RELEASING.md](RELEASING.md): how a release is made, how Hersir updates itself, and what its release check reads.

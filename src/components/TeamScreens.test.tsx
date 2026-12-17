@@ -1,6 +1,7 @@
 // GA-53: the Team page's screens, rendered to HTML on the server, so no data loads and nothing is clicked (the UI test,
 // scripts/ui-test.sh, clicks them in the app): Team → Workflow's columns, the Labels section, the organisation chart,
-// the agent form without a wake-up, "New label…" in the New task drawer, and the board's column notes.
+// the agent form without a wake-up, "New label…" in a card's Properties (HT-14: no New task drawer), and the board's
+// column notes.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DndContext } from "@dnd-kit/core";
@@ -23,12 +24,11 @@ const { ColumnEditor } = await import("./ColumnEditor");
 const { LabelsEditor } = await import("./LabelsEditor");
 const { OrgChart } = await import("./OrgChart");
 const { AgentDrawer } = await import("./AgentForm");
-const { NewTaskDrawer } = await import("./NewTaskDrawer");
 const { NewLabel } = await import("./NewLabel");
 const { Board } = await import("./Board");
 
 const agent = (actorId: string, name: string, roleKey: string, extra: Partial<Member> = {}): Member => ({
-  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, allowedTools: [], chatEnabled: false, ...extra,
+  actorId, name, kind: "agent", roleKey, handle: actorId, status: "active", isLead: false, chatEnabled: false, ...extra,
 });
 const members = [agent("lead", "Team Lead", "lead", { chatEnabled: true, isLead: true }), agent("be2", "Backend Agent 2", "backend"),
   agent("fe2", "Frontend Agent 2", "frontend"), agent("qa2", "QA Agent 2", "qa"), agent("ops2", "DevOps Agent 2", "devops"),
@@ -191,14 +191,6 @@ describe("Labels", () => {
 });
 
 describe("New label…", () => {
-  it("is at the end of the New task drawer's labels", () => {
-    const html = renderToStaticMarkup(<NewTaskDrawer onClose={() => {}} />);
-    const labelsField = html.slice(html.indexOf(">Labels<"));
-    expect(labelsField).toContain('<button type="button" class="label-pill new-label">');
-    expect(labelsField).toContain("New label…");
-    expect(html).not.toMatch(/rout(e|ing)/i);
-  });
-
   it("is a menu option in Properties' label menu", () => {
     const html = renderToStaticMarkup(<NewLabel labels={[]} onCreated={() => {}} />);
     expect(html.startsWith('<button type="button" class="opt new-label">')).toBe(true);
@@ -247,6 +239,92 @@ describe("the organisation chart", () => {
   });
 });
 
+// HT-54 QA: the projects' Coordinators as one node right under the Chief, with how many and how many work now.
+describe("the organisation chart's Coordinators node", () => {
+  const chart = (coordinators?: { count: number; working: number }) => renderToStaticMarkup(<DndContext>
+    <OrgChart members={members} teamId="team" working={() => false} coordinators={coordinators && { ...coordinators, onShow: () => {} }} />
+  </DndContext>);
+  /** The node's HTML: the one button with class org-coordinators (it holds no other button). */
+  const node = (html: string) => {
+    const at = html.indexOf('class="org-node org-coordinators');
+    expect(at, "the Coordinators node").toBeGreaterThanOrEqual(0);
+    const start = html.lastIndexOf("<", at);
+    return html.slice(start, html.indexOf("</button>", at) + "</button>".length);
+  };
+  const stems = (html: string) => html.split('<div class="org-stem"></div>').length - 1;
+
+  it("is one node right under the Chief, before the branches, with the chart's lines down to it and on from it", () => {
+    const html = chart({ count: 30, working: 0 });
+    expect(html.split("org-coordinators").length - 1).toBe(1);
+    const at = html.indexOf("org-coordinators");
+    expect(html.indexOf('data-agent="Team Lead"')).toBeLessThan(at);
+    expect(html.indexOf('class="org-top"')).toBeLessThan(at);
+    expect(at).toBeLessThan(html.indexOf('class="org-depts"'));
+    // the Chief's line down to it, and one on from it to the branches
+    expect(stems(html)).toBe(2);
+    const top = html.indexOf('<div class="org-top">');
+    expect(html.slice(top).replace(/<div class="org-top">[\s\S]*?<\/a><\/div>/, "")).toMatch(
+      /^<div class="org-stem"><\/div><button[^>]*org-coordinators[\s\S]*?<\/button><div class="org-stem"><\/div><div class="org-depts">/);
+  });
+
+  it("looks like an agent's node: icon, 'Coordinators', and under it how many, one per project", () => {
+    const n = node(chart({ count: 30, working: 0 }));
+    expect(n).toContain('<span class="org-icon"><svg');
+    expect(n).toContain('<span class="org-text"><b>Coordinators</b><span><i class="org-dot"></i>30 · one per project</span></span>');
+    expect(n).toContain('title="Show the Coordinators"');
+    // nobody works: no Working badge, no teal ring
+    expect(n).not.toContain("Working");
+    expect(n).not.toContain("working");
+    expect(n).toMatch(/class="org-node org-coordinators"/);
+  });
+
+  it("shows Working and how many work while some do, as an agent's node does", () => {
+    const n = node(chart({ count: 30, working: 2 }));
+    expect(n).toMatch(/class="org-node org-coordinators live"/);
+    expect(n).toContain('<span class="badge live org-badge"><span class="pulse"></span>Working</span>');
+    expect(n).toContain('<i class="org-dot live"></i>30 · 2 working');
+    expect(n).not.toContain("one per project");
+    // the same badge an agent's node shows while it works
+    const agentHtml = renderToStaticMarkup(<DndContext><OrgChart members={members} teamId="team" working={(id) => id === "be2"} /></DndContext>);
+    expect(agentHtml).toContain('<span class="badge live org-badge"><span class="pulse"></span>Working</span>');
+  });
+
+  it("is a button that shows the Coordinators, not an agent card that drags onto a column", () => {
+    const n = node(chart({ count: 3, working: 1 }));
+    expect(n.startsWith('<button type="button" class="org-node org-coordinators')).toBe(true);
+    expect(n).not.toContain("data-agent");
+    expect(n).not.toContain("href=");
+    expect(n).not.toContain("drag onto a column");
+    expect(n).not.toContain("disabled");
+    expect(n).not.toContain('tabindex="-1"');
+  });
+
+  it("isn't there for a team without Coordinators: one line from the Chief to the branches", () => {
+    for (const html of [chart(), chart({ count: 0, working: 0 })]) {
+      expect(html).not.toContain("org-coordinators");
+      expect(html).not.toContain("Coordinators");
+      expect(stems(html)).toBe(1);
+      expect(html).toMatch(/<div class="org-stem"><\/div><div class="org-depts">/);
+    }
+  });
+
+  it("leaves the rest of the chart as it was", () => {
+    const html = chart({ count: 30, working: 2 });
+    expect([...html.matchAll(/data-branch="([^"]+)"/g)].map((m) => m[1])).toEqual(["Design", "Development", "Quality", "Operations"]);
+    expect(html).toContain('data-agent="Backend Agent 2"');
+    expect(html).toContain('data-agent="Team Lead"');
+    expect(html).toContain("Add branch");
+    expect(html).not.toContain('data-agent="Jeffrey"');
+    // nobody else works: the only Working badge is the Coordinators'
+    expect(html.split(">Working<").length - 1).toBe(1);
+    // the empty Chief spot stays at the top when there is no Chief
+    const empty = renderToStaticMarkup(<DndContext><OrgChart members={[]} teamId="team" working={() => false}
+      coordinators={{ count: 2, working: 0, onShow: () => {} }} /></DndContext>);
+    expect(empty.indexOf('aria-label="Add the Chief"')).toBeLessThan(empty.indexOf("org-coordinators"));
+    expect(empty).toContain("2 · one per project");
+  });
+});
+
 describe("the agent form", () => {
   it("has no Wake-up or heartbeat for a worker agent: the columns decide", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Frontend Agent", role: "frontend" }} onClose={() => {}} />);
@@ -259,20 +337,22 @@ describe("the agent form", () => {
     expect(html).toMatch(/<option value="frontend" selected="">/);
   });
 
-  it("keeps the Chief's board check", () => {
+  // HT-49: the Chief's board check (its heartbeat) moved to Settings → Runs (src/components/BoardWatchSetting.test.tsx)
+  it("has no board check for the Chief any more", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />);
-    expect(html).toContain("Board check");
-    expect(html).toContain('aria-label="Board check minutes"');
+    expect(html).not.toContain("Board check");
+    expect(html).not.toContain('aria-label="Board check minutes"');
     expect(html).not.toContain("Wakes up");
   });
 
-  it("offers the lead role as Chief and says the agent you talk to is your Chief (GA-254)", () => {
+  it("offers the lead role as Chief to a board agent, and the Chief's own form names it the Chief without Name, Role or Chat (GA-254, HT-49)", () => {
     const html = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Chief", role: "lead", chat: true }} onClose={() => {}} />);
-    expect(html).toContain('value="Chief"');
-    expect(html).toMatch(/<option value="lead" selected="">Chief<\/option>/);
-    expect(html).toContain("The agent you talk to on the Chat page: your Chief. Only one agent has Chat.");
-    // the only Team Lead left is the name of its Memory folder
-    expect(html.replace(/in Team Lead\/\./g, "")).not.toContain("Team Lead");
+    // HT-49: the Chief is fixed (the agent with role lead): no Name, Role or Chat in its form
+    expect(html).toContain("The coding CLI the Chief runs on, its model and how hard it thinks.");
+    expect(html).not.toContain('id="a-name"');
+    expect(html).not.toContain('id="a-role"');
+    expect(html).not.toContain("The agent you talk to on the Chat page");
+    expect(html).not.toContain("Team Lead");
     const worker = renderToStaticMarkup(<AgentDrawer teamId="team" preset={{ name: "Frontend Agent", role: "frontend" }} onClose={() => {}} />);
     expect(worker).toMatch(/<option value="lead">Chief<\/option>/);
     expect(worker).toContain("QA on Testing, DevOps on Deploy, the Chief on none.");
@@ -280,16 +360,20 @@ describe("the agent form", () => {
 });
 
 describe("the board's column notes", () => {
+  // HT-42: the note under a column's head is now the tooltip of its name (and of its Auto tag)
   it("follow the columns: the agents of an Auto column, Manual, or your review", () => {
     const task = { id: "t1", identifier: "GA-1", projectId: "p1", title: "A card", descriptionMd: "", stateId: "todo", stateName: "To do", stateCategory: "ready",
       priority: 0, labels: [], bounceCount: 0, failCount: 0, sortKey: "a0", testing: true, createdAt: 0, updatedAt: 0, byHand: false, screenshots: null } as Task;
     const html = renderToStaticMarkup(<Board tasks={[task]} states={states} members={members} onMove={() => {}} onOpen={() => {}} />);
     const col = (name: string) => html.slice(html.indexOf(`data-col="${name}"`), html.indexOf("data-col=", html.indexOf(`data-col="${name}"`) + 1));
-    expect(col("To do")).toContain('<div class="col-note">Auto: Backend Agent 2 and Frontend Agent 2</div>');
-    expect(col("Testing")).toContain('<div class="col-note">Auto: QA Agent 2</div>');
-    expect(col("Deploy")).toContain('<div class="col-note">Manual: press Run on a card</div>');
-    expect(col("Review")).toContain('<div class="col-note">Waiting for your review</div>');
-    expect(col("Design review")).toContain('<div class="col-note">Auto, but no agent is on this column</div>');
+    expect(col("To do")).toContain('<span class="name" title="Auto: Backend Agent 2 and Frontend Agent 2">To do</span>');
+    expect(col("To do")).toContain('<span class="auto-tag" title="Auto: Backend Agent 2 and Frontend Agent 2">Auto</span>');
+    expect(col("Testing")).toContain('<span class="name" title="Auto: QA Agent 2">Testing</span>');
+    expect(col("Deploy")).toContain('<span class="name" title="Manual: press Run on a card">Deploy</span>');
+    expect(col("Deploy")).not.toContain('class="auto-tag"');
+    expect(col("Review")).toContain('<span class="name" title="Waiting for your review">Review</span>');
+    expect(col("Design review")).toContain('<span class="name" title="Auto, but no agent is on this column">Design review</span>');
+    expect(html).not.toContain('class="col-note"');
     expect(html.toLowerCase()).not.toContain("matching the label");
   });
 });

@@ -4,17 +4,21 @@ Where each setting lives, what a backup holds and how to restore one, Hersir Clo
 
 ## The tabs
 
+Hersir has no MCP servers tab: the Chief and the agents use your CLI's own MCP servers, tools and logins ([Agent tools](agent-tools.md#mcp-servers)). The agent form has no Tools section either; the Chief's one setting for tools from outside Hersir, Ask for my OK or Auto, is in its agent form.
+
 | Tab | What it holds |
 |---|---|
-| General | Quit, Updates, the Editor's folders, Data: where Hersir keeps your data, and the worktrees of finished cards; and Backups: a folder for copies of your data, how often, how many to keep, Back up now, the backups there and Restore |
+| General | Quit, Updates, the Editor's folders, [Claude Desktop](features/claude-desktop.md), Data: where Hersir keeps your data, and the worktrees of finished cards; and Backups: a folder for copies of your data, how often, how many to keep, Back up now, the backups there and Restore |
 | Appearance | The font, text sizes, theme and density, and the glass behind the panels |
 | Notifications | A switch for each kind of notification |
-| Agents and runs | Coding CLIs; Runs: limits, runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), Pause all agents, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
-| MCP servers | The outside services agents can use, the built-in browser, Claude Desktop, and the terminal app's key |
+| Coding CLIs | Hersir starts the CLIs you already use, with their own settings, MCP servers and logins: the Claude Code program with Detect, and a group per CLI with its accounts (the command you type), Add another account, the CLIs found on this computer with Connect, and other CLIs |
+| Defaults | What the Chief, the Coordinators and the agents start on (the account, model and effort), and Per project: each project's own line or Default |
+| Runs | The limits: runs at once, memory for agent runs and per run, CPU for agents (with the command that turns on CPU and disk priority when your systemd lacks them), spend, minutes and tool calls per run and per chat answer; Pause all agents, Coordinators watch their boards and the Chief's heartbeat, memory and Ask the Chief first; and Screenshots: what Hersir keeps of agents' screenshots, and the previews' ports |
+| Team | The team rules: one short text per team that every Coordinator and the Chief get, at most 3,000 characters, with its count and Save team rules |
 | GitHub and Bitbucket | gh and how pushes go, Check connection, and your Bitbucket login |
 | Hersir Cloud | Your Hersir Cloud account, its storage and your recovery code, your computers, Cloud Backup with its backups and Restore, Restore from Hersir Cloud, and Use from other devices |
 
-Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/inbox.md#notifications), [Coding CLIs](features/cli.md), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Screenshots](features/screenshots.md), [MCP servers](features/tools.md#mcp-servers), [Claude Desktop](features/claude-desktop.md), [the terminal app](features/terminal-app.md#the-terminal-key), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
+Each feature's doc says which settings it uses: [Updates](install.md#updates), [Backups](#backups), [the Editor's folders](features/editor-and-terminal.md#open-a-folder), [Data](features/board.md#a-worktree-for-every-card), [Notifications](features/chief.md#notifications), [Coding CLIs](features/cli.md), [Defaults](features/cli.md#defaults), [Runs](features/board.md#when-agents-start) and [their limits](features/board.md#runs), [Team](features/chief.md#team-rules), [Screenshots](features/screenshots.md), [Claude Desktop](features/claude-desktop.md), [GitHub and Bitbucket](features/testing.md#review-on-github) and [Hersir Cloud](#hersir-cloud).
 
 ## Backups
 
@@ -42,8 +46,8 @@ Each backup that can be restored has Restore, which can't be pressed while a bac
 
 1. **The question.** Restore says which backup it is (why it was made, its time and its computer) and where today's data goes: the backups folder set above, or else the folder you restore from. Cancel changes nothing.
 2. **The steps.** Hersir checks the backup, saves today's data as a backup and copies what the restart needs, in the background, and shows each step here and in the sidebar. You can go on working. Cancel restore stops it. If something is wrong, such as a backup from a newer Hersir or a file that is missing or has changed, the reason shows and your data stays as it is.
-3. **Ready.** "Restore ready" and the backup's time show here and above Company in the sidebar, with Restart now and Cancel restore. Until the restart today's data keeps working, but what you change is not kept. Restart now stops agents at work first, and asks once more when there are any. Cancel restore removes what was copied, and the next start is a normal one; the backup of today's data stays in its folder.
-4. **After the restart.** Hersir shows your data as it was then, and a notice here and in the sidebar says how it went, until Dismiss. Agents are paused: resume them in Settings → Agents and runs. If the restore failed, the notice says why, and Hersir started with today's data.
+3. **Ready.** "Restore ready" and the backup's time show here and in the sidebar's foot, above Usage, with Restart now and Cancel restore. Until the restart today's data keeps working, but what you change is not kept. Restart now stops agents at work first, and asks once more when there are any. Cancel restore removes what was copied, and the next start is a normal one; the backup of today's data stays in its folder.
+4. **After the restart.** Hersir shows your data as it was then, and a notice here and in the sidebar says how it went, until Dismiss. Agents are paused: resume them in Settings → Runs. If the restore failed, the notice says why, and Hersir started with today's data.
 
 A restore never touches keys and passwords: they stay as they are on this computer, in your system's keychain. This computer also keeps its own identity and its own settings, such as its programs, the Editor's folders, these backup settings and Runs at once. Everything else comes from the backup, also projects' linked folders and agents' folders: on a new computer, change those that are elsewhere there. [docs/backup-format.md](backup-format.md#restore) has it step by step.
 
@@ -70,9 +74,9 @@ On a new computer: on the first screen, **Restore from Hersir Cloud** under step
 Work on one computer's projects from another one, for example your PC's from your MacBook. The computer that holds the projects (a host) does the work: its agents, folders and runs stay on it, and Hersir keeps no copies of its data elsewhere. Both need Hersir Cloud with the Personal plan.
 
 - **On the host:** Settings → Hersir Cloud → **Use from other devices** turns it on; the host must stay on. **Keep PC awake while this is on** keeps it from sleeping (on by default on a computer without a battery). **Add a device** shows a QR code for a phone and a code (`HP-…`) to type on another computer, for 5 minutes; when a device joins, you add it or not: it can do what you can do on PC, apart from what only PC itself does (the terminal, the editor, folders, accounts, backups and updates). *Board and chat only* is gone for now: it didn't hold, as such a device could still start agents by moving a card or through the Chief. A limited mode comes back with the phone app. **Your devices** lists them, connected now or when last seen, each with **Last actions** (what it did here in the last 30 days) and **Remove…**, which disconnects it and signs it out at once. While devices are connected the sidebar's foot says so, with **Disconnect**.
-- **On the other computer:** **Add a computer** (the + in the rail on the left, or Settings → Hersir Cloud → Your other computers) lists your computers on Hersir Cloud that aren't paired yet; **Pair** asks for the code the host shows. Each computer then has a tile in the rail, this computer first: a click switches the whole window to that computer's projects, board, chats, Inbox and Settings, and the top of the sidebar says which computer you work on ("On PC · connected"). The Chief's chat there is that computer's Chief ("Chief on PC"). The address keeps the computer beside the page (`?hersir.host=…`), so a link opens on the right one. With one other computer and no projects of your own the rail stays hidden.
-- **A computer that is off** keeps its tile and its projects, grayed with the offline icon; a click shows the offline page, never its data, with Check again and Tell me when it is back. A page left open when it goes off stays grayed under a band, and anything you try gets "PC is offline." at once: nothing waits to be sent later.
-- **Only on the host itself:** the Editor and the Terminal, its folders, its agents' settings and the Settings tabs that run programs or sign in to accounts (General, Agents and runs, MCP servers, GitHub and Bitbucket, Hersir Cloud): on the other computer they say "Change this on PC" and can't be changed.
+- **On the other computer:** Settings → Hersir Cloud starts with **Computers**: a row for each computer, this computer first, with its state ("This computer", "Connected", "Offline since 09:12") and its count of what needs you. **Show** switches the whole window to that computer's projects, board, chats and Settings, and closes Settings; the computer the window shows reads "Shown now". **Add a computer** under the rows lists your computers on Hersir Cloud that aren't paired yet; **Pair** asks for the code the host shows. While the window shows another computer, a chip at the top left, beside the menu button, says which ("On PC"); a click on it opens Computers. The Chief's chat there is that computer's Chief ("Chief on PC"). The address keeps the computer beside the page (`?hersir.host=…`), so a link opens on the right one. A computer used only for another one's projects opens on that one.
+- **A computer that is off** keeps its row and its projects, grayed with the offline icon, and its chip shows that icon; Show opens the offline page, never its data, with Check again and Tell me when it is back. A page left open when it goes off stays grayed under a band, and anything you try gets "PC is offline." at once: nothing waits to be sent later.
+- **Only on the host itself:** the Editor and the Terminal, its folders, its agents' settings, the team rules (Team) and the Settings tabs that run programs or sign in to accounts (General, Coding CLIs, Defaults, Runs, GitHub and Bitbucket, Hersir Cloud): on the other computer they say "Change this on PC" and can't be changed.
 - **The same repository twice:** adding a folder whose repository is already a project on another computer says so under the folder, with **Open EUQR on PC**; Create project still makes a separate project here.
 
 ## Appearance
@@ -80,17 +84,17 @@ Work on one computer's projects from another one, for example your PC's from you
 - **Font:** one font for the whole app: Atkinson Hyperlegible, JetBrains Mono, Inter, Geist or Hack, all bundled.
 - **Text size:** one for the chat, one for the interface, and one for tasks and docs. Reading text grows, headings half as much, and IDs and labels stay put; the chat column gets wider with it.
 - **Theme and density**, also with the t and d keys.
-- **Background → Glass:** Show the desktop through the background. The background behind the panels is a soft gradient; with this on, it is see-through and your desktop shows through it, blurred and tinted. The panels, menus and drawers stay solid. On by default on macOS (vibrancy) and Windows 11 (Mica). Off by default on Linux, where your desktop's compositor does the blurring: on Hyprland, which blurs see-through windows, you can turn it on. On Windows 10 and on Linux desktops other than Hyprland there is no blur: the checkbox is off and can't be turned on. While your system asks for reduced transparency, the background stays plain and the checkbox keeps its value.
+- **Background → Glass:** Show the desktop through the sidebar. The window is one flat surface; with this on, the sidebar is see-through and your desktop shows through it, blurred and tinted. The pages, the side panel, menus and drawers stay solid. On by default on macOS (vibrancy) and Windows 11 (Mica). Off by default on Linux, where your desktop's compositor does the blurring: on Hyprland, which blurs see-through windows, you can turn it on. On Windows 10 and on Linux desktops other than Hyprland there is no blur: the checkbox is off and can't be turned on. While your system asks for reduced transparency, the sidebar stays solid and the checkbox keeps its value.
 
 Changes show at once and are kept on this computer.
 
 ## Screenshots
 
-Agents take [screenshots of what they built](features/screenshots.md), and the card shows them on its Screenshots tab. Their settings live in four places. A run takes screenshots only when its agent's browser and Take screenshots of what it built are on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command.
+Agents take [screenshots of what they built](features/screenshots.md), and the card shows them on its Screenshots tab. Their settings live in three places. A run takes screenshots only when its agent has Hersir's browser and Take screenshots of what it built on, the card's Screenshots before Review is on (until you set it, its project's Screenshots), and the project has a Preview command. Since HT-19 no run gets the browser, so no run takes them for now ([Agent tools](agent-tools.md#the-browser-and-screenshots)).
 
 Each value has a default and a range. A value outside its range is refused when you save, with why, like "Screenshots per run must be from 1 to 30."
 
-### Settings → Agents and runs → Screenshots
+### Settings → Runs → Screenshots
 
 What Hersir keeps of the screenshots, for every project, and the ports the projects' previews get.
 
@@ -119,14 +123,6 @@ Each project's own (its page → Edit → Preview): whether its cards get screen
 
 For Hersir's own project, use Window 1440 × 900 and Small 900 × 600 (its window's default and smallest size), with both themes on.
 
-### The agent's form → Tools → Browser
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| Take screenshots of what it built | on for Frontend, Design and QA agents (also ones made before it existed), off for the rest | on or off, only with the browser on | At the end of a run that changed a screen, the agent saves screenshots of it for the card's Screenshots tab, at the project's sizes. With the browser off it is off and can't be switched. |
-
-The browser works on Claude Code only, so Codex and Gemini agents take none. Once you have listed the browser's tools, its `take_screenshot` must be on too.
-
 ### The card's Properties
 
 | Setting | Default | Range | What it does |
@@ -141,4 +137,4 @@ Hersir keeps running when you close its window (Super+W on Omarchy, or the X but
 - Starting Hersir again also brings the window back.
 - Settings → Quit quits too, and says how many runs and chat answers it stops.
 
-The sidebar closes so the page gets its width: Close sidebar at its top right, or Ctrl+\ (Cmd+\ on macOS) on any page. Closed, a small toolbar at the top left keeps Show sidebar, New task, Search and the Inbox with its count; Ctrl+\ opens it again. In a terminal Ctrl+\ stays the shell's. The sidebar stays closed or open after a restart, kept on this computer.
+The sidebar starts closed. The menu button at the top left of every page opens it; Close sidebar at the sidebar's top right closes it. Ctrl+\ (Cmd+\ on macOS) opens and closes it from any page. In a terminal Ctrl+\ stays the shell's. The sidebar stays closed or open after a restart, kept on this computer. Search is Ctrl+K (Cmd+K on macOS), from any page.

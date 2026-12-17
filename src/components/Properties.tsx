@@ -8,6 +8,7 @@ import { files } from "../lib/changes";
 import { cardShotsHint } from "../lib/screenshotSettings";
 import { useData } from "../lib/useData";
 import { HOLD_NAMES } from "../lib/holds";
+import { withText, withTitle } from "../lib/runs";
 import type { CardChanges, Person, Task, Team } from "../types";
 import { PRIORITY_NAMES, PriorityIcon, StatusIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
@@ -96,8 +97,8 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
         {/* GA-228: the cards it builds on (it waits until they are merged) and the cards that build on it */}
         <BuildsOnRows task={task} readOnly={readOnly} />
         {task.hold && row("Hold", <span className="v" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-          {/* GA-70: the question is with the Team Lead (an agent at work, so teal), not with you yet. */}
-          {task.withLead ? <span className="badge live" title="The Chief answers it, or asks you in the Inbox">With the Chief</span>
+          {/* GA-70: the question is with the Chief, or HT-56 with its project's Coordinator by name (an agent at work, so teal), not with you yet. */}
+          {task.withLead ? <span className="badge live" title={withTitle(task.withCoordinator)}>{withText(task.withCoordinator)}</span>
             : <span className="badge needs">{HOLD_NAMES[task.hold] ?? task.hold}</span>}
           {task.holdReason && <span className="muted" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }} title={reasonEnd ? task.holdReason : undefined}>
             {reasonEnd ?? task.holdReason}</span>}

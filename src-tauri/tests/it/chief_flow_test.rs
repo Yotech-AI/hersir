@@ -28,7 +28,8 @@ fn a_new_install_starts_with_the_chief_and_is_marked_so_it_never_renames_again()
     let st = open(&dir.path().join("data"));
     let chief = team::chat_agent(&st.db).unwrap().expect("the lead agent has Chat");
     assert_eq!((chief.name.as_str(), chief.role_key.as_str(), chief.handle.as_str()), ("Chief", "lead", "chief"));
-    assert!(chief.instructions_md.as_deref().unwrap().starts_with("You are the Chief in Hersir's Software team."));
+    // HT-46: a new install's Chief gets the lean Chief's template
+    assert!(chief.instructions_md.as_deref().unwrap().starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page"));
     assert!(!agents(&st).iter().any(|(_, (n, _, _))| n == "Team Lead"));
     let done: serde_json::Value = gizai_core::settings::get(&st.db, "lead_named_chief").unwrap().expect("marked done at the first start");
     assert_eq!(done["renamed"], 0);
@@ -98,13 +99,18 @@ fn the_mcp_tools_descriptions_say_the_chief_and_chief_for_the_memory_folder() {
     }
     assert!(chief > 0, "some descriptions name the Chief");
     let update_agent = all.iter().find(|t| t.name == "update_agent").expect("update_agent");
-    assert!(update_agent.input_schema.to_string().contains("Only for the agent with Chat on (the Chief)"), "{}", update_agent.input_schema);
+    // HT-49: board_check_minutes is the Chief's heartbeat, on update_agent only
+    assert!(update_agent.input_schema.to_string().contains("Only the Chief: its heartbeat, a look across all boards for anything stuck"), "{}", update_agent.input_schema);
+    let create_agent = all.iter().find(|t| t.name == "create_agent").expect("create_agent");
+    assert!(create_agent.input_schema["properties"].get("board_check_minutes").is_none(), "{}", create_agent.input_schema);
     let merge = all.iter().find(|t| t.name == "merge_pull_request").unwrap();
     assert!(merge.description.contains("its project's Chief may merge switch is on"), "{}", merge.description);
     let search = all.iter().find(|t| t.name == "memory_search").unwrap();
     assert!(search.description.contains("path:\"Chief\""), "the Memory path is Chief/ (GA-258): {}", search.description);
     let list = all.iter().find(|t| t.name == "memory_list").unwrap();
-    assert!(list.description.contains("and you have Chief/."), "{}", list.description);
+    // HT-90: Memory is the Chief's: Chief/, and its archive Chief/Archive/
+    assert!(list.description.contains("Your notes are in Chief/") && list.description.contains("Chief/Archive/ keeps the rest, read only"),
+            "{}", list.description);
     let append = all.iter().find(|t| t.name == "memory_append").unwrap();
     assert!(append.input_schema.to_string().contains("like Chief/Notes"), "{}", append.input_schema);
     for t in &all {

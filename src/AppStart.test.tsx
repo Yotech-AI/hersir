@@ -1,7 +1,7 @@
 // GA-178 QA: how Gizai starts. A normal start never loads the self-test (src/selftest.ts); a test run loads it before its
 // first step (GIZAI_SELFTEST_MODE=steps: and appearance:, the tour's capture) or probe (GIZAI_SELFTEST, each mode
 // scripts/ui-test.sh and close-save-test.sh use), and the probes run and report as before. Every route shows its page as
-// before: the board and the Inbox (TasksPage) at once, every other page through React.lazy, in one Suspense whose
+// before: the chat (ChatPage, HT-35; the board before) at once, every other page, TasksPage too, through React.lazy, in one Suspense whose
 // fallback is nothing (no spinner). A hash change sets the route in a transition, so React keeps the page you came from
 // on screen while the next one loads. A small hook runtime stands in for React (App runs as a function, its effects by
 // hand); the api, the components, the pages and the self-test are fakes, and the fake self-test notes when it is loaded.
@@ -50,8 +50,9 @@ const fakeSelftest = () => {
     h.log.push(`${name} ${JSON.stringify(args.filter((a) => typeof a === "string" || Array.isArray(a)))}`);
     return { ok: true, moved: true, saved: true, editor_closed: true };
   };
-  return Object.fromEntries(["runSteps", "appearanceProbe", "changesProbe", "chatArchiveProbe", "chatPinsProbe", "chatProbe", "closeSaveProbe", "docProbe", "dragProbe",
-    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe"].map((n) => [n, probe(n)]));
+  return Object.fromEntries(["runSteps", "appearanceProbe", "boardSummaryProbe", "changesProbe", "chatArchiveProbe", "chatDraftProbe", "chatProbe", "closeSaveProbe", "coordinatorsProbe", "docProbe", "dragProbe",
+    "editorProbe", "memoryEmptyProbe", "memoryProbe", "pasteProbe", "reviewBlockProbe", "runProbe", "screenshotsProbe", "teamProbe", "terminalProbe", "usageProbe", "waitingHideProbe"]
+    .map((n) => [n, probe(n)]));
 };
 vi.mock("./lib/appearance", () => ({ appearanceOf: (spec: string) => ({ spec }), setAppearance: (a: unknown) => { h.log.push(`setAppearance ${JSON.stringify(a)}`); }, toggleDensity: () => {}, toggleTheme: () => {} }));
 vi.mock("./lib/terminals", () => ({ startTerminals: () => { h.log.push("startTerminals"); } }));
@@ -198,8 +199,18 @@ describe("a test run", () => {
     ["chat", "chat", "chatProbe []"],
     ["usage", "", "usageProbe []"],
     ["chat", "archive", "chatArchiveProbe []"],
-    ["chat", "pins-a", 'chatPinsProbe ["a"]'],
-    ["chat", "pins-b", 'chatPinsProbe ["b"]'],
+    // HT-48: the Coordinators on screen (prep_coordinators' data)
+    ["chat", "coordinators", "coordinatorsProbe []"],
+    // HT-62: Hide for later (prep_chats' data), then a restart on the same WebKit storage
+    ["chat", "waiting-hide-a", 'waitingHideProbe ["a"]'],
+    ["chat", "waiting-hide-b", 'waitingHideProbe ["b"]'],
+    // HT-85: the Chief chat's text box keeps its draft (prep_chats' data), then a restart on the same WebKit storage
+    ["chat", "draft-a", 'chatDraftProbe ["a"]'],
+    ["chat", "draft-b", 'chatDraftProbe ["b"]'],
+    // HT-73: the summary of the boards in a quiet main chat (prep_board_summary's data), with stills in dark and light
+    ["chat", "board-summary", "boardSummaryProbe []"],
+    // HT-84: the cards to review as one block (prep_review_block's data), with stills in dark and light
+    ["chat", "review-block", "reviewBlockProbe []"],
     ["settings/appearance", "appearance-set", 'appearanceProbe ["set"]'],
     ["settings/appearance", "appearance-kept", 'appearanceProbe ["kept"]'],
     ["memory/n1", "memory:a1", 'memoryProbe ["n1","a1"]'],
@@ -232,17 +243,54 @@ describe("the page area", () => {
     expect(suspense.props.fallback).toBeNull();
   });
 
-  it.each(["", "#/", "#/board", "#/tasks", "#/inbox", "#/nothing-here"])("shows the board or the Inbox at once on '%s'", async (hash) => {
+  // HT-35: Hersir opens on the chat. An empty address (how Hersir starts), #/ and an address that isn't a page show the one
+  // chat, at once: ChatPage is in the start, not lazy.
+  it.each([
+    ["", { archive: false }],
+    ["#/", { archive: false }],
+    ["#/nothing-here", { archive: false }],
+    ["#/chat", { archive: false }],
+    ["#/chat/c1", { id: "c1", archive: false }],
+    ["#/chats", { archive: true }],
+    // HT-13: the Inbox is gone; an old link to it opens the chat, where what waits for you is
+    ["#/inbox", { archive: false }],
+    ["#/inbox/project/p1", { archive: false }],
+  ])("shows the chat at once on '%s'", async (hash, props) => {
     const { page } = pageArea(await start({}, hash));
-    expect((page.type as { name?: string }).name).toBe("TasksPage");
+    expect((page.type as { name?: string }).name).toBe("ChatPage");
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBeUndefined();
+    expect(page.props).toMatchObject(props);
+  });
+
+  it.each(["", "#/", "#/nothing-here"])("leaves the address '%s' as it is (no redirect to #/chat)", async (hash) => {
+    await start({}, hash);
+    expect(fakeWindow.location.hash).toBe(hash);
+  });
+
+  // HT-35: the board (TasksPage) loads like every other page now, on #/tasks and #/board
+  it.each([
+    ["#/board", { initialView: "board" }],
+    ["#/tasks", { initialView: undefined }],
+    ["#/tasks/project/p1", { project: "p1" }],
+  ])("opens %s as the lazy TasksPage with its props", async (hash, props) => {
+    const { page } = pageArea(await start({}, hash));
+    expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);
+    expect(await resolveLazy(page.type)).toBe("TasksPage");
+    expect(page.props).toMatchObject(props);
+    // HT-13: no Inbox mode any more
+    expect(page.props).not.toHaveProperty("inboxFor");
+  });
+
+  // HT-35: HERSIR_ROUTE (start_route) still decides the first page of a start without a self-test
+  it.each(["board", "tasks", "team", "task/t1", "chat", "settings"])("with start route '%s' goes there from an empty address", async (route) => {
+    await start({ start_route: route });
+    expect(fakeWindow.location.hash).toBe(`#/${route}`);
+    expect(h.log).not.toContain("selftest loaded");
   });
 
   it.each([
     ["#/task/t1", "TaskPage", { id: "t1", view: "card" }],
     ["#/task/t1/changes/run/r1", "TaskPage", { id: "t1", view: "changes", run: "r1" }],
-    ["#/chat/c1", "ChatPage", { id: "c1", archive: false }],
-    ["#/chats", "ChatPage", { archive: true }],
     ["#/editor/%2Fhome%2Fa", "EditorPage", { id: "/home/a" }],
     ["#/memory/graph", "MemoryPage", {}],
     ["#/memory/agent/a1/n1", "MemoryPage", {}],
@@ -253,7 +301,9 @@ describe("the page area", () => {
     ["#/client/k1", "ClientPage", { id: "k1" }],
     ["#/terminal/s1", "TerminalPage", { id: "s1" }],
     ["#/projects", "ProjectsPage", {}],
-    ["#/project/p1", "ProjectPage", { id: "p1" }],
+    ["#/project/p1", "ProjectPage", { id: "p1", view: undefined }],
+    ["#/project/p1/overview", "ProjectPage", { id: "p1", view: "overview" }],
+    ["#/project/p1/time", "ProjectPage", { id: "p1", view: "time" }],
   ])("opens %s as a lazy %s with its props", async (hash, name, props) => {
     const { page } = pageArea(await start({}, hash));
     expect((page.type as { $$typeof?: symbol }).$$typeof).toBe(LAZY);
@@ -262,18 +312,20 @@ describe("the page area", () => {
   });
 
   // GA-389 QA: Settings, Usage and Users are no longer pages. Their addresses open the Settings window, lazily and in a
-  // Suspense of its own outside <main>, over the page under it: Tasks when Hersir starts at one of them.
+  // Suspense of its own outside <main>, over the page under it: the chat when Hersir starts at one of them (HT-35, Tasks
+  // before), and closing the window shows the chat at #/chat.
   it.each([
     ["#/settings", { page: "settings" }],
     ["#/settings/appearance", { page: "settings", id: "appearance" }],
     ["#/usage", { page: "usage" }],
     ["#/usage/agents", { page: "usage", id: "agents" }],
     ["#/users", { page: "users" }],
-  ])("opens %s as the lazy Settings window over Tasks, with its route", async (hash, route) => {
+  ])("opens %s as the lazy Settings window over the chat, with its route", async (hash, route) => {
     const tree = await start({}, hash);
     const { page } = pageArea(tree);
-    expect((page.type as { name?: string }).name).toBe("TasksPage");
-    expect(page.props).toMatchObject({ project: undefined });
+    expect((page.type as { name?: string }).name).toBe("ChatPage");
+    expect((page.type as { $typeof?: symbol }).$typeof).toBeUndefined();
+    expect(page.props).toMatchObject({ id: undefined, archive: false });
     const all: ReactElement<{ children?: ReactNode }>[] = [];
     const walk = (n: ReactNode) => {
       if (!n || typeof n !== "object") return;
@@ -291,6 +343,9 @@ describe("the page area", () => {
     expect(win.props.route).toEqual(route);
     expect(typeof win.props.onClose).toBe("function");
     expect(placed(tree).get("SettingsWindow")).toBeUndefined(); // still lazy, so no named element yet
+    // Close (and Escape, and a click on the dimmed app: SettingsWindow calls the same onClose) shows the chat, at #/chat
+    (win.props.onClose as () => void)();
+    expect(fakeWindow.location.hash).toBe("#/chat");
   });
 
   it.each(["#/board", "#/task/t1", "#/team", "#/projects"])("opens no Settings window on '%s'", async (hash) => {
@@ -308,14 +363,16 @@ describe("the page area", () => {
   });
 
   // GA-178 QA: a page whose code is still loading suspends only the page area; the drawers (DrawerHost renders them beside
-  // the app), the sidebar, Ctrl+K's command palette and the close guard stay on screen and work as before.
+  // the app), the sidebar, Ctrl+K's command palette and the close guard stay on screen and work as before. HT-24: a start
+  // with nothing kept has the sidebar closed, so its menu button (SidebarToolbar) is where the sidebar was.
   it.each(["#/board", "#/task/t1", "#/memory/graph", "#/settings"])("leaves the drawers, the sidebar, the command palette and the close guard outside it on '%s'", async (hash) => {
     const tree = await start({}, hash);
     expect((tree.type as { name?: string }).name).toBe("DrawerHost");
     const at = placed(tree);
     expect(at.get("Suspense")).toBe(false);
     expect(at.get("main")).toBe(false);
-    for (const name of ["Sidebar", "CommandPalette", "CloseGuard"]) expect(at.get(name), name).toBe(false);
+    for (const name of ["SidebarToolbar", "CommandPalette", "CloseGuard"]) expect(at.get(name), name).toBe(false);
+    expect(at.has("Sidebar")).toBe(false);
     expect(at.has("Band")).toBe(false); // the mountains went with the islands (GA-290)
   });
 
@@ -329,7 +386,8 @@ describe("the page area", () => {
       const el = n as ReactElement<{ className?: string; children?: ReactNode }>;
       return [...(pred(el) ? [el] : []), ...find(el.props?.children, pred)];
     };
-    const [app] = find(tree, (el) => el.props?.className === "app");
+    // HT-24: the sidebar starts closed, so the window is .app.side-closed
+    const [app] = find(tree, (el) => el.props?.className === "app side-closed");
     expect(app?.type).toBe("div");
     const [main] = find(app, (el) => el.type === "main");
     expect(main?.props.className).toBe("main");
@@ -356,7 +414,7 @@ describe("a route change", () => {
 // and warn banners and right before the page area's Suspense, not inside it, so it shows on every page and stays while a
 // page's code loads. It has no key and no props, so a page change doesn't mount it again (it reads getLogsInfo once).
 describe("the notice after an unexpected end (GA-282)", () => {
-  it.each(["#/board", "#/inbox", "#/chat/c1", "#/task/t1", "#/settings", "#/memory/graph", "#/terminal/s1"])("sits in the page island right above the page area on '%s'", async (hash) => {
+  it.each(["#/board", "#/tasks", "#/chat/c1", "#/task/t1", "#/settings", "#/memory/graph", "#/terminal/s1"])("sits in the page island right above the page area on '%s'", async (hash) => {
     const tree = await start({}, hash);
     const islands: ReactElement<{ children?: ReactNode }>[] = [];
     const walk = (n: ReactNode) => {

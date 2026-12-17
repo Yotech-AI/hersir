@@ -95,7 +95,7 @@ export function SettingsWindow({ route, onClose }: { route: Route; onClose: () =
           </nav>
           <section ref={main} className="sw-main" aria-labelledby="sw-item">
             <Suspense fallback={null}>
-              {page === "settings" ? <SettingsPage tab={item} /> : page === "usage" ? <UsagePage tab={item} /> : <UsersPage />}
+              {page === "settings" ? <SettingsPage tab={item} onClose={onClose} /> : page === "usage" ? <UsagePage tab={item} /> : <UsersPage />}
             </Suspense>
           </section>
         </div>

@@ -4,12 +4,12 @@
 //! opens it.
 //!
 //! - **What sends one**: only the Chief's chats, from the same places as the desktop's notifications
-//!   (`notifications.rs`): `leadAsks` when the Chief starts a Question or Approval chat (`look`), `leadAnswered` when the
+//!   (`notifications.rs`): `leadAsks` when the Chief asks you a question or an approval (`look`), `leadAnswered` when the
 //!   Chief answered (`answered`), and `approval` when an answer leaves calls waiting for your OK or cards on hold for your
 //!   OK (`answered`). `leadAsks` and `leadAnswered` follow their switches in Settings → Notifications, and
 //!   `leadAnswered`, like the desktop's own, only while Hersir's window is hidden, minimised or not focused.
 //! - **The text** is the desktop's, with this computer's name first: "PC: The Chief waits for your OK: Release notes"
-//!   (GA-321's frame N), and what a tap opens: `#/chat/<id>`.
+//!   (GA-321's frame N), and what a tap opens: `#/chat/<id>`, or `#/chat?item=<id>` for what the Chief asks you (HT-7).
 //! - **Who gets it**: each paired web device with push on (`remote_devices.push_on`, which the device sets with the session
 //!   command `remote_push_set`) that isn't removed and isn't connected now: a connected one has the session. Nothing while
 //!   *Use from other devices* is off, while signed out of Hersir Cloud, or while Hersir quits.
@@ -36,7 +36,7 @@ pub const EVERY: Duration = Duration::from_secs(30);
 /// What a push is for: its `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PushKind {
-    /// The Chief started a Question or Approval chat.
+    /// The Chief asks you something: a question or an approval.
     LeadAsks,
     /// The Chief answered in a chat, or couldn't.
     LeadAnswered,

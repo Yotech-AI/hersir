@@ -1,5 +1,6 @@
 //! Bitbucket Cloud through its REST API (https://api.bitbucket.org/2.0), with your Atlassian account's email and an API
-//! token: who the token belongs to, a branch's pull requests, opening one and changing its description. Bitbucket has no
+//! token: who the token belongs to, a branch's pull requests, opening one and changing its description, and (HT-83) a pull
+//! request's statuses and diffstat for the chat's rows. Bitbucket has no
 //! CLI like gh, so this is Gizai's own small client. Pushes go over SSH with your own keys
 //! (`connection::PushOver::Bitbucket`).
 //!
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::connection::Problem;
-use crate::github::{Commit, PullRequest};
+use crate::github::{CheckState, Commit, PullRequest};
 use crate::secrets::Keychain;
 
 /// Bitbucket Cloud's REST API.
@@ -138,8 +139,9 @@ fn pull(v: &Value) -> Option<PullRequest> {
     };
     let head = v.pointer("/source/commit/hash").and_then(Value::as_str).unwrap_or_default().to_string();
     let branch = v.pointer("/source/branch/name").and_then(Value::as_str).unwrap_or_default().to_string();
+    // whether it conflicts comes from its diffstat (`pull_diffstat`), not from this list
     Some(PullRequest { number, url, state: state.into(), is_draft, head_ref_name: branch, head_ref_oid: head, commits: vec![],
-                       merge_commit: merge_commit_of(v) })
+                       merge_commit: merge_commit_of(v), mergeable: String::new(), merge_state_status: String::new() })
 }
 
 /// The commit that merged a pull request (`merge_commit.hash`, often a short hash), once merged.
@@ -161,19 +163,25 @@ pub fn merge_commit(login: &Login, repo: &str, number: u64) -> Result<Option<Str
 /// Pull request `number`'s diff, as Bitbucket has it: every file's patch. Bitbucket answers with a redirect to the
 /// repository's own diff; Gizai follows it only to Bitbucket's API itself, so the login never goes anywhere else.
 pub fn pull_diff(login: &Login, repo: &str, number: u64) -> Result<String, String> {
+    follow(login, repo, &format!("/repositories/{repo}/pullrequests/{number}/diff"), "text/plain", "that diff")
+}
+
+/// One GET of `path` on the API, following Bitbucket's redirects (at most three) only to Bitbucket's API itself, so the
+/// login never goes anywhere else: the answer's body. `what` names what it asks for in an error ("that diff").
+fn follow(login: &Login, repo: &str, path: &str, accept: &str, what: &str) -> Result<String, String> {
     let base = api();
     // "https://api.bitbucket.org": where a redirect may lead
     let origin = base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-    let mut url = format!("{base}/repositories/{repo}/pullrequests/{number}/diff");
+    let mut url = format!("{base}{path}");
     for _ in 0..3 {
-        let answer = request_text(login, &url)?;
+        let answer = request_text(login, &url, accept)?;
         match answer.status {
             200..=299 => return Ok(answer.body),
             301 | 302 | 303 | 307 | 308 => {
                 let to = answer.location.unwrap_or_default();
                 let to = if to.starts_with('/') { format!("{origin}{to}") } else { to };
                 if to != origin && !to.starts_with(&format!("{origin}/")) {
-                    return Err(format!("Bitbucket sent Hersir elsewhere for that diff ({}), and Hersir only takes your login to Bitbucket's API",
+                    return Err(format!("Bitbucket sent Hersir elsewhere for {what} ({}), and Hersir only takes your login to Bitbucket's API",
                                        to.split('?').next().unwrap_or_default()));
                 }
                 url = to;
@@ -181,7 +189,91 @@ pub fn pull_diff(login: &Login, repo: &str, number: u64) -> Result<String, Strin
             status => return Err(refused(status, &answer.body, Some(repo))),
         }
     }
-    Err("Bitbucket kept sending Hersir elsewhere for that diff".into())
+    Err(format!("Bitbucket kept sending Hersir elsewhere for {what}"))
+}
+
+/// HT-83: how the statuses (builds) of pull request `number` of `repo` ("workspace/repository") stand together, as
+/// GitHub's checks do (`github::PullDetails::checks`): Failed when one is FAILED or STOPPED, else Running while one is
+/// INPROGRESS, else Passed (SUCCESSFUL); None without statuses. Only a key's newest status counts (a build run again on a
+/// later commit replaces it), and a state Bitbucket's API doesn't list is left out. Its first 50 statuses.
+pub fn pull_checks(login: &Login, repo: &str, number: u64) -> Result<Option<CheckState>, String> {
+    let answer = request(login, "GET", &format!("/repositories/{repo}/pullrequests/{number}/statuses"),
+                         &[("pagelen", "50")], None)?;
+    if !(200..300).contains(&answer.status) {
+        return Err(refused(answer.status, &answer.body, Some(repo)));
+    }
+    let doc: Value = serde_json::from_str(&answer.body).map_err(|e| format!("Bitbucket gave an answer Hersir can't read ({e})"))?;
+    Ok(checks_of(doc.get("values").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()))
+}
+
+/// The statuses `values` together (see `pull_checks`).
+fn checks_of(values: &[Value]) -> Option<CheckState> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    // per key, its newest status: (when, state)
+    let mut newest: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
+    for (i, v) in values.iter().enumerate() {
+        let key = Some(text(v, "key")).filter(|k| !k.is_empty()).unwrap_or_else(|| format!("#{i}"));
+        let when = Some(text(v, "updated_on")).filter(|w| !w.is_empty()).unwrap_or_else(|| text(v, "created_on"));
+        let state = text(v, "state");
+        if newest.get(&key).is_none_or(|(w, _)| *w < when) {
+            newest.insert(key, (when, state));
+        }
+    }
+    let all: Vec<CheckState> = newest.values().filter_map(|(_, state)| match state.as_str() {
+        "SUCCESSFUL" => Some(CheckState::Passed),
+        "INPROGRESS" => Some(CheckState::Running),
+        "FAILED" | "STOPPED" => Some(CheckState::Failed),
+        _ => None,
+    }).collect();
+    if all.is_empty() {
+        None
+    } else if all.contains(&CheckState::Failed) {
+        Some(CheckState::Failed)
+    } else if all.contains(&CheckState::Running) {
+        Some(CheckState::Running)
+    } else {
+        Some(CheckState::Passed)
+    }
+}
+
+/// HT-83: what a pull request's diffstat says: its lines added and removed and the files it changes, and whether a file
+/// has a conflict with the branch it goes into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Diffstat {
+    pub additions: u64,
+    pub deletions: u64,
+    pub files: u64,
+    pub conflicts: bool,
+}
+
+/// HT-83: the diffstat of pull request `number` of `repo` ("workspace/repository"), its first page as Bitbucket gives it.
+/// Bitbucket answers with a redirect to the repository's diffstat of the pull request's merge with its base, followed
+/// as `pull_diff`'s. The lines are those of the files on that page; `files` is its `size` (every file), or the files on
+/// the page when Bitbucket doesn't say.
+pub fn pull_diffstat(login: &Login, repo: &str, number: u64) -> Result<Diffstat, String> {
+    let body = follow(login, repo, &format!("/repositories/{repo}/pullrequests/{number}/diffstat"), "application/json", "that diffstat")?;
+    let doc: Value = serde_json::from_str(&body).map_err(|e| format!("Bitbucket gave an answer Hersir can't read ({e})"))?;
+    Ok(diffstat_of(&doc))
+}
+
+/// A diffstat page in Gizai's terms (see `pull_diffstat`).
+fn diffstat_of(doc: &Value) -> Diffstat {
+    let values = doc.get("values").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let lines = |k: &str| values.iter().filter_map(|v| v.get(k).and_then(Value::as_u64)).sum();
+    Diffstat {
+        additions: lines("lines_added"),
+        deletions: lines("lines_removed"),
+        files: doc.get("size").and_then(Value::as_u64).unwrap_or(values.len() as u64),
+        conflicts: values.iter().any(|v| v.get("status").and_then(Value::as_str).is_some_and(is_conflict)),
+    }
+}
+
+/// Whether a diffstat entry's `status` marks a conflict. Its API lists added, removed, modified and renamed; a file that
+/// conflicts with the base gets "merge conflict" (or "rename conflict", "rename/delete conflict", "subrepo conflict"),
+/// and one changed on one side and deleted on the other "local deleted", "remote deleted" or "local and remote deleted".
+fn is_conflict(status: &str) -> bool {
+    let s = status.trim().to_ascii_lowercase();
+    s.contains("conflict") || s.ends_with(" deleted")
 }
 
 /// The commits of pull request `number` (its first 100).
@@ -279,9 +371,9 @@ struct TextAnswer {
     location: Option<String>,
 }
 
-/// One GET of a text (a diff) at `url`, as the login, with the same rules as `request`: https only (or this computer),
-/// no redirect followed.
-fn request_text(login: &Login, url: &str) -> Result<TextAnswer, String> {
+/// One GET at `url` (a diff, a diffstat) that may answer with a redirect, as the login, asking for `accept`, with the same
+/// rules as `request`: https only (or this computer), no redirect followed.
+fn request_text(login: &Login, url: &str, accept: &str) -> Result<TextAnswer, String> {
     let base = api();
     let local = is_local(&base);
     if !url.starts_with("https://") && !local {
@@ -296,7 +388,7 @@ fn request_text(login: &Login, url: &str) -> Result<TextAnswer, String> {
         config = config.proxy(None);
     }
     let agent: ureq::Agent = config.build().into();
-    let mut response = agent.get(url).header("Authorization", &login.authorization()).header("Accept", "text/plain").call()
+    let mut response = agent.get(url).header("Authorization", &login.authorization()).header("Accept", accept).call()
         .map_err(|e| unreachable(&base, e))?;
     let status = response.status().as_u16();
     let location = response.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);

@@ -1,15 +1,15 @@
-//! Agents ask the Chief before a person (GA-70), the app's half. When a task agent's question went to the Chief
+//! Agents ask the Chief before a person (GA-70), the app's half. HT-47: the card's project's Coordinator now, in its own thread
+//! (`questions::hand_over_in` picks it; the Chief only for a card whose project has none); 'the Chief' below is whichever took it. When a task agent's question went to the Chief
 //! (`gizai_core::questions::hand_over_in`, `GateResult::lead`), the Chief's run on it (`chat::question_once`) reads
-//! it, looks in memory and ends with a result line. Gizai then does what that line says: an answer goes on the card as the
-//! Chief's comment and continues the agent's session (Continue with a message, GA-31), and is kept in memory, linked
-//! to the card; an escalation puts a comment "Needs <you>: why, the options, my advice" on the card, which lands in the
-//! Inbox. An error, a timeout, a run without its result line, and an answer the agent can't be continued with all go to
-//! you too. When you answer a question the Chief escalated, the Chief keeps your answer in memory as the agent
-//! starts again (`learn`).
+//! it, looks at the card, the docs and the code, and ends with a result line. Gizai then does what that line says: an answer goes on
+//! the card as the Chief's comment and continues the agent's session (Continue with a message, GA-31); an escalation puts a
+//! comment "Needs <you>: why, the options, my advice" on the card, which lands in the Inbox. An error, a timeout, a run without
+//! its result line, and an answer the agent can't be continued with all go to you too. HT-89: neither the answer nor yours to
+//! an escalated question is kept in Memory any more (GA-70 kept both): they stay on the card.
 use std::time::{Duration, Instant};
 
 use gizai_core::questions::{self, Question};
-use gizai_core::{comments, ids, team};
+use gizai_core::{comments, team};
 
 use crate::AppState;
 use crate::runs::{Note, RunSummary};
@@ -41,14 +41,15 @@ pub struct Settled {
 /// What the Chief's result line says about a question.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
-    /// The answer for the agent, and where to keep it in memory when the Chief names a note (a shared one) and a line.
+    /// The answer for the agent; `path` and `text`: the `memory` object an answer had before HT-89, which still parses but is
+    /// ignored, as nothing is kept in Memory.
     Answered { answer: String, path: Option<String>, text: Option<String> },
     /// The user decides: why, the options and the Chief's advice.
     Escalated { reason: String, options: Vec<String>, advice: String },
 }
 
 /// The last result line of the Chief's message (`HERSIR_RESULT:`, or `GIZAI_RESULT:` before GA-434): `answered` with a
-/// non-empty `answer` (and an optional `memory` object with `path` and `text`), or `escalated` (`reason`, `options`,
+/// non-empty `answer` (and an optional `memory` object with `path` and `text`, from before HT-89, ignored), or `escalated` (`reason`, `options`,
 /// `advice`; a `needs_decision` line counts as escalated, its summary as the reason). None: no such line, a line that
 /// isn't JSON, another outcome, or an answer without text.
 pub fn verdict(text: &str) -> Option<Verdict> {
@@ -116,7 +117,8 @@ pub fn prompt(st: &AppState, q: &Question) -> String {
     if !said.is_empty() {
         p.push_str(&format!("The card's last comments, oldest first:\n\n{}\n\n", said[said.len().saturating_sub(COMMENTS)..].join("\n")));
     }
-    p.push_str(&format!("Look in memory first. Answer it when memory, the card, the project's docs or the code settle it; otherwise leave it to {you}. \
+    // HT-89: the look has no Memory: the card, the project's docs and the code
+    p.push_str(&format!("Look at the card first. Answer it when the card, the project's docs or the code settle it; otherwise leave it to {you}. \
                          End with your HERSIR_RESULT line."));
     p
 }
@@ -164,12 +166,13 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     let escalated = |run_id: Option<String>, reason: String, comment: String| {
         let done = questions::escalate(&st.db, asked, run_id.as_deref(), &reason, &comment);
         if let Err(e) = &done {
-            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to you failed: {e}");
         }
         let state = if done.unwrap_or(false) { "escalated" } else { "dropped" };
         Settled { state: state.into(), run_id, reason: Some(reason), continued: None }
     };
-    // The reasons follow "Chief escalated to you: " on the card; the comments are the Chief's own.
+    // The reasons follow "Chief escalated to you: " (or "HT Coordinator escalated to you: ", HT-56) on the card; the comments are
+    // the Chief's or the Coordinator's own.
     let (q, lead) = match (questions::question(&st.db, asked), team::agent(&st.db, lead_id)) {
         (Ok(q), Ok(lead)) => (q, lead),
         (Err(e), _) | (_, Err(e)) => {
@@ -179,9 +182,9 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     };
     // It can't run here at all (no MCP helper, not on a Claude Code it finds): the question goes to you as before.
     if let Err(why) = crate::chat::question_ready(st, &lead) {
-        eprintln!("hersir: the Chief can't look at the question of run {asked}, so it goes to the Inbox: {why}");
+        eprintln!("hersir: the Chief can't look at the question of run {asked}, so it goes to you: {why}");
         if let Err(e) = questions::skip(&st.db, asked, &why) {
-            eprintln!("hersir: sending the question of run {asked} to the Inbox failed: {e}");
+            eprintln!("hersir: sending the question of run {asked} to you failed: {e}");
         }
         return Settled { state: "skipped".into(), run_id: None, reason: Some(why), continued: None };
     }
@@ -204,7 +207,8 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
         None => escalated(run_id, "it ended without an answer".into(),
                           format!("Needs {you}: I ended without an answer to {}'s question, so it is yours to decide.", q.agent_name)),
         Some(Verdict::Escalated { reason, options, advice }) => escalated(run_id, reason.clone(), escalation_comment(&you, &reason, &options, &advice)),
-        Some(Verdict::Answered { answer, path, text }) => {
+        // HT-89: the `memory` object, if any, is ignored: nothing is kept in Memory
+        Some(Verdict::Answered { answer, .. }) => {
             match questions::answering(&st.db, asked, &answer, None) {
                 Ok(true) => {}
                 Ok(false) => return Settled { state: "dropped".into(), run_id, reason: None, continued: None },
@@ -212,15 +216,6 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
                     return escalated(run_id, format!("Hersir couldn't record its answer ({e})"),
                                      format!("Needs {you}: Hersir couldn't record my answer ({e}). My answer:\n\n{}", quote(&answer)));
                 }
-            }
-            // Kept in memory, linked to the card, before the agent goes on.
-            match questions::remember(&st.db, lead_id, asked, run_id.as_deref(), &lead.name, &answer, path.as_deref(), text.as_deref(),
-                                      &crate::tools::ymd(ids::now_ms())) {
-                Ok(saved) => {
-                    let _ = questions::noted(&st.db, asked, &saved.path);
-                    (st.notify)(Note::RowsChanged("docs"));
-                }
-                Err(e) => eprintln!("hersir: keeping the Chief's answer to run {asked} in memory failed: {e}"),
             }
             let mut tries = 0;
             loop {
@@ -252,12 +247,3 @@ async fn settle(st: &AppState, asked: &str, lead_id: &str) -> Settled {
     }
 }
 
-/// A run `new_run_id` starts on the card after its last question went to you from the Chief: what people wrote on
-/// the card since is kept in memory as the Chief's (`questions::learn_from_person`), linked to the card.
-pub fn learn(st: &AppState, task_id: &str, new_run_id: &str) {
-    match questions::learn_from_person(&st.db, task_id, new_run_id, &crate::tools::ymd(ids::now_ms())) {
-        Ok(Some(_)) => (st.notify)(Note::RowsChanged("docs")),
-        Ok(None) => {}
-        Err(e) => eprintln!("hersir: keeping your answer on card {task_id} in memory failed: {e}"),
-    }
-}

@@ -14,7 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Bridge, BridgeError, PROTOCOL, reportSize, type ToolResult } from "./bridge";
 import { boardOf, statesOf, tasksOf, titleOf, workingOf, WORKING } from "./board";
-import { CUT, cardOf, changesOf, chiefOf, jsonOf, keyOf, sentOf, touches, viewOf, type BoardData, type CardData } from "./views";
+import { CUT, cardOf, changesOf, chiefOf, jsonOf, keyOf, sentOf, touches, viewOf, type BoardData, type CardData, type ChiefData } from "./views";
 import { FakeBoard, PROJECT, sentence } from "../widget-host/fakeBoard";
 import { FakeCards } from "../widget-host/fakeCard";
 import { DESKTOP_THREAD, FakeChief } from "../widget-host/fakeChief";
@@ -551,13 +551,19 @@ describe("the stand-in host's card and Chief answer as Hersir does (GA-349)", ()
     expect(lines().at(-1)).toBe(CUT);
   });
 
-  it("the Chief: no thread before the first message; ask_chief makes the chat From Claude Desktop, the draft grows, then its answer", () => {
+  it("the Chief: no thread before the first message; ask_chief makes the chat with the Chief, the draft grows, then its answer", () => {
     let now = Date.parse("2026-11-23T14:00:00Z");
     const chief = new FakeChief(() => now);
     expect(chief.view(null)).toEqual({ thread: null, status: "answered", messages: [], draft: null });
     expect(chief.reply(undefined)).toMatch(/thread/);
-    expect(chief.ask("Hi", "other")).toMatch(/There is no chat other/);
+    expect(chief.sentence(chief.view(null) as ChiefData)).toBe(`The user sees the Chief's chat "Chat with the Chief" from Hersir in this chat: no messages yet.`);
+    expect(chief.ask("Hi", "other")).toBe("There is no chat other in Hersir: give the thread id ask_chief answered with.");
     expect(chief.ask("Hi")).toEqual({ thread: DESKTOP_THREAD, message: "msg-1", status: "working" });
+    // HT-8: what you type in Hersir goes in the same chat
+    const typed = new FakeChief(() => now);
+    typed.fromHersir("Typed in Hersir");
+    expect(typed.ask("And from Claude Desktop")).toMatchObject({ thread: DESKTOP_THREAD });
+    expect((typed.view(null) as ChiefData).messages.map((m) => m.text)).toEqual(["Typed in Hersir", "And from Claude Desktop"]);
     now += 3000;
     const working = chief.reply(DESKTOP_THREAD) as Exclude<ReturnType<FakeChief["reply"]>, string>;
     expect(working.status).toBe("working");

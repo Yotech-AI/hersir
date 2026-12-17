@@ -168,7 +168,7 @@ fn over_a_slow_relay_a_forwarded_call_waits_the_delay_twice_and_its_measure_has_
     let (pc, mac) = paired(&f);
     let small = pc_card(&pc, "short");
 
-    let delay = Duration::from_millis(300);
+    let delay = gizai_cloud_client::pusher::POLL * 5;
     f.set_relay_delay(delay);
     let (out, m) = measured(&mac, &pc, "get_task", json!({ "id": small }));
     let card = out.unwrap();
@@ -198,6 +198,8 @@ fn over_a_slow_relay_a_forwarded_call_waits_the_delay_twice_and_its_measure_has_
     f.set_relay_delay(Duration::ZERO);
     let (out, m) = measured(&mac, &pc, "get_task", json!({ "id": small }));
     assert!(out.is_ok());
+    // each side sends only between two polls of at most `POLL`, so the call can wait one on MacBook's side and its
+    // answer one on PC's: a call without delay takes up to about two of them. `delay` is five, for a busy computer too
     assert!(m.answered < delay, "{m:?}");
 }
 

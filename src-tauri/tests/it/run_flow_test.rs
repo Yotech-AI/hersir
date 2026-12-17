@@ -344,7 +344,8 @@ async fn a_missing_claude_holds_one_card_without_counting_a_failure_and_leaves_t
 }
 
 #[tokio::test]
-async fn an_agent_over_its_monthly_budget_does_not_start() {
+async fn an_agent_over_its_monthly_budget_as_saved_still_starts() {
+    // HT-49: a monthly budget saved before no longer counts
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -354,12 +355,15 @@ async fn an_agent_over_its_monthly_budget_does_not_start() {
         name: agent.name.clone(), role_key: agent.role_key.clone(), budget_usd_micros: Some(500_000), ..Default::default() }).unwrap();
     gizai_lib::runs::run_once(&st, &task, Some(agent.actor_id.clone()), Some(FAKE.into())).await.unwrap(); // $0.42
     gizai_lib::runs::run_once(&st, &task, Some(agent.actor_id.clone()), Some(FAKE.into())).await.unwrap(); // $0.84 ≥ $0.50
-    let err = gizai_lib::runs::run_once(&st, &task, Some(agent.actor_id.clone()), Some(FAKE.into())).await.unwrap_err();
-    assert!(err.contains("monthly budget"), "{err}");
+    let s = gizai_lib::runs::run_once(&st, &task, Some(agent.actor_id.clone()), Some(FAKE.into())).await.unwrap();
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    assert_eq!(gizai_core::team::agent(&st.db, &agent.actor_id).unwrap().budget_usd_micros, Some(500_000), "the budget stays as saved");
 }
 
+// HT-19: a card's run goes on your CLI's own setup: your settings and the project's, with your hooks, skills and slash
+// commands. (Before HT-19 this test was task_agents_run_without_the_users_hooks_and_skills.)
 #[tokio::test]
-async fn task_agents_run_without_the_users_hooks_and_skills() {
+async fn task_agents_run_with_your_own_and_the_projects_settings_hooks_and_skills() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -367,9 +371,10 @@ async fn task_agents_run_without_the_users_hooks_and_skills() {
     let s = gizai_lib::runs::run_once(&st, &task, None, Some(FAKE.into())).await.unwrap();
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let stderr = std::fs::read_to_string(std::path::Path::new(&run.log_path).with_extension("stderr.log")).unwrap();
-    assert!(stderr.contains(r#"--settings {"disableAllHooks":true}"#), "{stderr}");
-    assert!(stderr.contains("--disable-slash-commands"), "{stderr}");
-    assert!(stderr.contains("--setting-sources user"), "{stderr}");
+    assert!(!stderr.contains("disableAllHooks"), "{stderr}");
+    assert!(!stderr.contains("--disable-slash-commands"), "{stderr}");
+    assert!(stderr.contains("--setting-sources user,project,local "), "{stderr}");
+    assert!(!stderr.contains("--strict-mcp-config"), "{stderr}");
 }
 
 #[tokio::test]

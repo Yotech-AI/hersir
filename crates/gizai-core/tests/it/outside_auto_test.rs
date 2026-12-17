@@ -2,10 +2,10 @@
 // its CLI tools as `outside_auto` (JSON `outsideAuto`, under `cli` in `mcp_extra_json`, next to `webTrusted`).
 // - A new Chief and one saved before the switch existed read as Ask; Auto saves, reads back and goes back to Ask.
 // - Only the Chief's switch counts (`team::outside_auto`): another agent's saved value, or none without a Chief, is Ask.
-// - With Auto every chat as Hersir shows it has `outside_tool` None, in every list the window, Remote, the phone and the
-//   terminal app read; `chat::outside_tool` still gives the mark, which shows again back on Ask.
+// - HT-18: a tool from outside Hersir counts per answer, so no chat as Hersir shows it carries a mark, on Ask or Auto, in
+//   every list the window, Remote and the phone read; the column `chat_threads.outside_tool` stays, unread (A8).
 use gizai_core::db::Db;
-use gizai_core::mcp_servers::{self as m, CliTools};
+use gizai_core::cli_tools::{self as m, CliTools};
 use gizai_core::model::AgentInput;
 use gizai_core::{chat, pending, seed, team};
 
@@ -33,7 +33,7 @@ fn extra(db: &Db, id: &str) -> serde_json::Value {
 }
 
 fn set_auto(db: &Db, you: &str, id: &str, on: bool) -> CliTools {
-    let tools = CliTools { outside_auto: on, ..team::agent(db, id).unwrap().cli_tools.tools.clone() };
+    let tools = CliTools { outside_auto: on, ..m::agent_cli_tools(db, id).unwrap() };
     m::set_cli_tools(db, you, id, tools).unwrap()
 }
 
@@ -41,15 +41,15 @@ fn set_auto(db: &Db, you: &str, id: &str, on: bool) -> CliTools {
 fn a_new_chief_and_one_saved_before_the_switch_read_as_ask_and_auto_saves_reads_back_and_goes_back_to_ask() {
     let (db, you, id, _) = setup();
     assert!(!CliTools::default().outside_auto, "Ask for my OK is the default");
-    assert!(!team::agent(&db, &id).unwrap().cli_tools.outside_auto);
+    assert!(!m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(!team::outside_auto(&db).unwrap());
 
     // saved before GA-418: no `outsideAuto` in the JSON, Web on Allow
     let before = r#"{"mcp":[],"cli":{"webSearch":true,"webFetch":true,"fetchDomains":[],"insecureCerts":false,"builtin":[],"slashCommands":false,
         "webTrusted":true},"screenshots":false}"#;
     raw_extra(&db, &id, before);
-    let a = team::agent(&db, &id).unwrap();
-    assert!(!a.cli_tools.outside_auto && a.cli_tools.web_trusted, "{:?}", a.cli_tools);
+    let a = m::agent_cli_tools(&db, &id).unwrap();
+    assert!(!a.outside_auto && a.web_trusted, "{:?}", a);
     assert!(!m::parse_cli_tools(Some(before)).outside_auto);
     assert!(!team::outside_auto(&db).unwrap());
 
@@ -59,7 +59,7 @@ fn a_new_chief_and_one_saved_before_the_switch_read_as_ask_and_auto_saves_reads_
     let x = extra(&db, &id);
     assert_eq!((&x["cli"]["outsideAuto"], &x["cli"]["webTrusted"]), (&serde_json::json!(true), &serde_json::json!(true)), "{x}");
     assert!(x["cli"].get("outside_auto").is_none(), "{x}");
-    assert!(team::agent(&db, &id).unwrap().cli_tools.outside_auto);
+    assert!(m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(m::agent_cli_tools(&db, &id).unwrap().outside_auto);
     assert!(team::outside_auto(&db).unwrap());
 
@@ -87,57 +87,48 @@ fn only_the_chiefs_switch_counts() {
 }
 
 #[test]
-fn with_auto_every_chat_hersir_shows_has_no_mark_and_the_database_keeps_it_for_ask() {
+fn ht18_no_chat_hersir_shows_carries_a_mark_on_ask_or_auto_and_the_column_stays_unread() {
     let (db, you, chief, _) = setup();
     let marked = chat::create_thread(&db, &you, &chief, "Release notes from Otus").unwrap();
-    assert!(chat::mark_outside(&db, &marked, OTUS).unwrap());
+    // a mark a build before HT-18 left in the column, which stays (A8) and is read no more
+    db.write(None, |w| {
+        w.conn().execute("UPDATE chat_threads SET outside_tool=?2 WHERE id=?1", rusqlite::params![marked, OTUS])?;
+        Ok(())
+    }).unwrap();
     let plain = chat::create_thread(&db, &you, &chief, "Release plan").unwrap();
-    chat::set_pinned(&db, &marked, true).unwrap();
     pending::keep(&db, pending::NewPending { thread_id: marked.clone(), actor_id: chief.clone(), tool: "comment_on_task".into(),
         args: serde_json::json!({"task": "KADE-1", "body_md": "Kept."}), outside_tool: OTUS.into(), ..Default::default() }).unwrap();
-    // a chat the Chief starts from the marked one, marked with its tool (GA-319), waiting in the Inbox
-    let (asked, _, from) = chat::start_lead_chat_from(&db, &chief, "KADE-1: export", "question", &[], "Which format?", None, Some(OTUS)).unwrap();
-    assert!(from);
+    // a chat the Chief starts, waiting (GA-319's mark from the chat it asked from went with HT-18)
+    let (asked, new) = chat::start_lead_chat(&db, &chief, "KADE-1: export", "question", &[], "Which format?", None).unwrap();
+    assert!(new);
 
-    // every list of chats, as Hersir shows them: (what, id, outside_tool)
-    let shown = || -> Vec<(&'static str, String, Option<String>)> {
+    // every list of chats, as Hersir shows them: (what, id, the chat as the window, Remote and the phone get it)
+    let shown = || -> Vec<(&'static str, String, serde_json::Value)> {
         let mut out = vec![];
-        let mut add = |what: &'static str, list: Vec<chat::ChatThread>| out.extend(list.into_iter().map(|c| (what, c.id, c.outside_tool)));
+        let mut add = |what: &'static str, list: Vec<chat::ChatThread>| {
+            out.extend(list.into_iter().map(|c| (what, c.id.clone(), serde_json::to_value(&c).unwrap())))
+        };
         add("list", chat::list_threads(&db).unwrap());
         add("recent", chat::recent_threads(&db, 10).unwrap());
-        add("pinned", chat::pinned_threads(&db).unwrap());
         add("with pending", chat::chats_with_pending(&db).unwrap());
         add("waiting", chat::waiting_lead_chats(&db).unwrap());
         add("get", [&marked, &plain, &asked].into_iter().map(|id| chat::get_thread(&db, id).unwrap()).collect());
         add("search", chat::search_threads(&db, "Release").unwrap().into_iter().map(|h| h.thread).collect());
         out
     };
-    let ask = shown();
-    for what in ["list", "recent", "pinned", "with pending", "waiting", "get", "search"] {
-        assert!(ask.iter().any(|(w, _, tool)| *w == what && tool.as_deref() == Some(OTUS)), "{what} shows a mark on Ask: {ask:?}");
+    for auto in [false, true, false] {
+        set_auto(&db, &you, &chief, auto);
+        let all = shown();
+        for what in ["list", "recent", "with pending", "waiting", "get", "search"] {
+            assert!(all.iter().any(|(w, _, _)| *w == what), "auto {auto}: {what} lists a chat: {all:?}");
+        }
+        for (what, id, c) in &all {
+            assert!(c.get("outsideTool").is_none() && c.get("outside_tool").is_none(), "auto {auto}: {what} {id} carries no mark: {c}");
+        }
+        assert!(all.iter().any(|(_, id, _)| id == &marked), "the chat with a mark in the column still reads");
     }
-    for (what, id, tool) in &ask {
-        let want = (id == &marked || id == &asked).then(|| OTUS.to_string());
-        assert_eq!(tool, &want, "Ask: {what} {id}");
-    }
-
-    set_auto(&db, &you, &chief, true);
-    let auto = shown();
-    assert_eq!(auto.len(), ask.len());
-    assert!(auto.iter().all(|(_, _, tool)| tool.is_none()), "Auto: {auto:?}");
-    for id in [&marked, &asked] {
-        assert_eq!(chat::outside_tool(&db, id).unwrap().as_deref(), Some(OTUS), "kept in the database");
-    }
-    assert_eq!(chat::outside_tool(&db, &plain).unwrap(), None);
-    // a chat marked during Auto keeps its first tool too
-    assert!(chat::mark_outside(&db, &plain, "WebFetch").unwrap());
-    assert!(!chat::mark_outside(&db, &plain, OTUS).unwrap(), "its first tool stays");
-    assert_eq!(chat::get_thread(&db, &plain).unwrap().outside_tool, None);
-
-    set_auto(&db, &you, &chief, false);
-    assert_eq!(chat::get_thread(&db, &plain).unwrap().outside_tool.as_deref(), Some("WebFetch"), "back on Ask it shows");
-    for (what, id, tool) in shown() {
-        let want = if id == plain { Some("WebFetch".to_string()) } else { Some(OTUS.to_string()) };
-        assert_eq!(tool, want, "Ask again: {what} {id}");
-    }
+    let column = |id: &str| -> Option<String> {
+        db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [id], |r| r.get(0))?)).unwrap()
+    };
+    assert_eq!((column(&marked).as_deref(), column(&plain), column(&asked)), (Some(OTUS), None, None), "the column keeps what it had");
 }

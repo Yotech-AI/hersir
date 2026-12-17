@@ -690,7 +690,7 @@ fn invoke(w: &tauri::WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Resu
 }
 
 #[test]
-fn on_the_pcs_workspace_you_id_is_you_on_the_pc_whose_cards_in_review_and_deploy_wait_for_you() {
+fn on_the_pcs_workspace_you_id_is_you_on_the_pc_whose_cards_in_review_wait_for_you() {
     let f = FakeCloud::start().unwrap();
     // any scope may read it
     let (pc, mac) = paired(&f, "board");
@@ -726,10 +726,11 @@ fn on_the_pcs_workspace_you_id_is_you_on_the_pc_whose_cards_in_review_and_deploy
         assert!(["review", "deploy"].contains(&t["stateCategory"].as_str().unwrap_or_default()), "{t}");
         assert_eq!(t["assigneeId"] == you, *yours, "{t}");
     }
-    // PC's own Inbox has the same two, and none of them is MacBook's person's
+    // PC's own Inbox has the one in Review that is yours (HT-93: not the one in Deploy), and none of them is MacBook's person's
     let inbox: BTreeSet<String> = gizai_core::tasks::needs_you(&pc.st.db, you.as_str().unwrap()).unwrap().into_iter().map(|t| t.id).collect();
     let yours: BTreeSet<String> = cards.iter().filter(|(_, y)| *y).map(|(c, _)| c.clone()).collect();
-    assert!(yours.is_subset(&inbox), "{inbox:?}");
+    let (review, deploy) = (&cards[0].0, &cards[1].0);
+    assert!(inbox.contains(review) && !inbox.contains(deploy), "{inbox:?}");
     assert!(gizai_core::tasks::needs_you(&pc.st.db, &mac.st.you_id).unwrap().iter().all(|t| !yours.contains(&t.id)));
     // back on MacBook's own workspace: MacBook's person again
     assert_eq!(invoke(&w, "host_select", json!({ "hostId": mac.id })), Ok(Value::Null));

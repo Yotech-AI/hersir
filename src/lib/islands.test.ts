@@ -1,7 +1,9 @@
 // GA-290 QA: the islands build 1 of 9 (design/islands/README.md, round 3). The README's token table is in design/tokens.json
-// and tokens.css (made from it) in both themes; the window paints the README's opaque gradient and holds the sidebar and the
-// page as islands (island fill, island-radius, island-gap from the edges and each other, no border); each page's top bar
-// sits on the background (size-topbar 44, no fill, no border, its buttons without fill until hovered, faint text text-2);
+// and tokens.css (made from it) in both themes. HT-38 (Figma hersir-slim, "Now: one flat window" in the README) took the
+// islands out of the window: .app is one flat bg with no gradient, no glow, no gap and no padding; the sidebar is side with a
+// 1px line on its right and square corners; the page fills .main on bg; no island gap or radius is left in the window's
+// frame (only a drawer keeps them); each page's top bar is size-topbar 52, on bg, no fill, no border, its buttons without
+// fill until hovered, faint text text-2;
 // scrollbars are a 6px thumb in scroll-thumb; inputs, selects, checkboxes, kbd and segmented controls fill with raised; what
 // floats is float (no overlay left in the app's styles); the mountains are gone from the app (and, since GA-295, from the
 // onboarding too); and design/README.md's Visual foundations describes the islands. Files are read from disk (Vitest
@@ -107,107 +109,159 @@ describe("the tokens (design/islands, round 3)", () => {
     }
   });
 
-  it("have the card's values in dark: island and bg #181a1c, float and overlay #22242a, raised, side and text-3 lifted", () => {
-    const want: Record<string, string> = { island: "#181a1c", bg: "#181a1c", float: "#22242a", overlay: "#22242a", raised: "#1f2125", hover: "#292b30",
-      selected: "#2e3138", line: "#31343b", "line-2": "#3f434a", side: "#141519", "text-3": "#8a8e98", "scroll-thumb": "#414348", "scroll-thumb-hover": "#696c72" };
+  // HT-37 brought round 3's dark island, bg, raised, hover, line, line-2 and side to Figma's hersir-slim; float, overlay,
+  // selected, text-3 and the scroll thumbs kept round 3's. HT-68 (a darker dark mode) took the surfaces, the lines and the
+  // thumb at rest darker on purpose; text-3, hover and the thumb under the pointer keep theirs.
+  it("have the card's values in dark: island and bg #141518 (HT-68), float and overlay #1c1e22, raised, side and text-3 as set", () => {
+    const want: Record<string, string> = { island: "#141518", bg: "#141518", float: "#1c1e22", overlay: "#1c1e22", raised: "#1f2125", hover: "rgba(232, 233, 236, 0.075)",
+      selected: "#292c32", line: "#282a2f", "line-2": "#3c3f46", side: "#0f1012", "text-3": "#8a8e98", "scroll-thumb": "#3c3e43", "scroll-thumb-hover": "#696c72" };
     for (const [name, value] of Object.entries(want)) expect([name, colour("dark", `--${name}`)]).toEqual([name, value]);
     expect(raw("dark", "--bg")).toBe("var(--island)");
     expect(raw("dark", "--overlay")).toBe("var(--float)");
     expect(raw("dark", "--canvas-hover")).toBe("rgba(255, 255, 255, 0.07)");
-    const sizes: Record<string, string> = { "island-radius": "10px", "island-gap": "6px", "size-island-head": "40px", "size-island-tab": "28px", "size-topbar": "44px", "size-tool": "28px", "size-scroll": "6px" };
+    const sizes: Record<string, string> = { "island-radius": "10px", "island-gap": "6px", "size-island-head": "40px", "size-island-tab": "28px", "size-topbar": "52px", "size-tool": "28px", "size-scroll": "6px" };
     for (const [name, value] of Object.entries(sizes)) expect([name, plain.get(`--${name}`)]).toEqual([name, value]);
     // the README's equalities: island-radius = radius-l, island-gap = size-handle
     expect(plain.get("--island-radius")).toBe(plain.get("--radius-l"));
     expect(plain.get("--island-gap")).toBe(plain.get("--size-handle"));
   });
 
-  it("in light, white islands on the soft grey: the background a step below them, the glow a soft blue", () => {
-    for (const name of ["island", "bg", "float", "raised"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#ffffff"]);
+  it("in light, near-white islands (#fcfcfd, Figma's since HT-37) on the soft grey: the background a step below them, the glow a soft blue", () => {
+    for (const name of ["island", "bg"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#fcfcfd"]);
+    for (const name of ["float", "raised"]) expect([name, colour("light", `--${name}`)]).toEqual([name, "#ffffff"]);
     expect([colour("light", "--canvas-from"), colour("light", "--canvas-to"), colour("light", "--canvas-glow")]).toEqual(["#ebedf1", "#e2ecf1", "#dce9f4"]);
     for (const c of ["--canvas-from", "--canvas-to", "--canvas-glow"]) expect(lum(colour("light", c)), c).toBeLessThan(lum(colour("light", "--island")));
     const glow = colour("light", "--canvas-glow");
     expect(parseInt(glow.slice(5, 7), 16)).toBeGreaterThan(parseInt(glow.slice(1, 3), 16)); // more blue than red
   });
 
-  it("in dark, the background is a clear step lighter than the islands (1.18 at the top, as the README measures)", () => {
+  // HT-68 turned this round on purpose: the background (the glass's tint and the web app's) is now dark's deepest surface,
+  // a step below the islands, and only its glow from the top left is a hair lighter than them
+  it("in dark since HT-68, the background is the deepest surface, a step below the islands (1.07 at the top)", () => {
     const island = colour("dark", "--island");
-    for (const c of ["--canvas-from", "--canvas-to", "--canvas-glow"]) expect(lum(colour("dark", c)), c).toBeGreaterThan(lum(island));
-    expect(contrast(colour("dark", "--canvas-from"), island)).toBeCloseTo(1.18, 1);
-    expect(contrast(colour("dark", "--canvas-glow"), island)).toBeCloseTo(1.48, 1);
+    for (const c of ["--canvas-from", "--canvas-to"]) expect(lum(colour("dark", c)), c).toBeLessThan(lum(island));
+    expect(lum(colour("dark", "--canvas-glow"))).toBeGreaterThan(lum(island));
+    expect(contrast(colour("dark", "--canvas-from"), island)).toBeCloseTo(1.07, 1);
+    expect(contrast(colour("dark", "--canvas-glow"), island)).toBeCloseTo(1.02, 1);
     // text-3 keeps AA on the island, on raised and on float; on the background faint text is text-2
     for (const s of ["--island", "--raised", "--float"]) expect(contrast(colour("dark", "--text-3"), colour("dark", s)), s).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colour("dark", "--text-2"), colour("dark", "--canvas-glow"))).toBeGreaterThanOrEqual(4.5);
   });
 });
 
-describe("the window: the background and the islands", () => {
-  it("paints the README's opaque gradient on .app, with the glow from the top left", () => {
+describe("the window: one flat surface (HT-38, Figma hersir-slim)", () => {
+  /** Rules of the window's frame: the phone's own layout (design/hersir-phone.md, out of HT-38's scope) and drawers aside. */
+  const frame = all.filter((r) => !/\.phone\b|\.web-app\b|\.drawer\b/.test(r.selector));
+
+  it("paints .app in flat bg: no gradient, no glow, no padding and no gap round or between its parts, as the README's flat window says", () => {
     const want = /\.app \{\s*background:\s*([^;]+);/.exec(islandsMd)?.[1]?.replace(/\s+/g, " ").trim();
-    expect(want).toBe("radial-gradient(ellipse 60% 75% at 0 0, var(--canvas-glow) 45%, transparent), linear-gradient(180deg, var(--canvas-from), var(--canvas-to))");
+    expect(want).toBe("var(--bg)");
     const app = decl("app.css", ".app");
     expect(app.get("background")).toBe(want);
-    expect(app.get("padding")).toBe("var(--island-gap)");
-    expect(app.get("gap")).toBe("var(--island-gap)");
     expect(app.get("height")).toBe("100vh");
+    expect(app.get("grid-template-columns")).toBe("var(--size-side) minmax(0, 1fr)");
+    for (const k of ["padding", "gap", "column-gap", "row-gap", "border-radius"]) expect([k, app.get(k)]).toEqual([k, undefined]);
+    // no rule of the frame paints a gradient or the canvas-* colours any more; the glass's tint is only under html.glass
+    for (const r of frame) {
+      const v = [...r.decl.values()].join(";");
+      expect([r.file, r.selector, /var\(--canvas-(from|to|glow)\)/.test(v)]).toEqual([r.file, r.selector, false]);
+      if (/gradient\(/.test(v) && /^(\.app|\.main|\.page-island|\.side|body|html)\b/.test(r.selector)) expect(r.selector).toMatch(/^html\.glass\b/);
+    }
     // the glass (card 3, GA-292) is only under html.glass: glassCss.test.ts
     for (const r of all.filter((x) => /--glass-(from|to|glow)\)/.test([...x.decl.values()].join(";")))) expect(r.selector).toMatch(/^html\.glass\b/);
   });
 
-  it("draws the sidebar as an island: island fill, island-radius, no border, no shadow", () => {
-    const side = decl("components.css", ".side");
-    expect(side.get("background")).toBe("var(--island)");
-    expect(side.get("border-radius")).toBe("var(--island-radius)");
-    expect(side.get("overflow")).toBe("hidden");
-    expect(borders(side)).toEqual([]);
-    // no other rule gives the sidebar a border, a shadow or the old side fill
-    for (const r of all.filter((x) => x.selector === ".side")) {
-      expect([r.file, borders(r.decl)]).toEqual([r.file, []]);
-      expect(r.decl.has("box-shadow")).toBe(false);
-      expect(r.decl.get("background")).not.toBe("var(--side)");
+  it("has no island gap and no island radius in the window's frame: only a drawer floats island-gap in, with island-radius", () => {
+    const uses = frame.filter((r) => /var\(--island-(gap|radius)\)/.test([...r.decl.values()].join(";"))).map((r) => `${r.file} ${r.selector}`);
+    expect(uses).toEqual([]);
+    const drawer = decl("components.css", ".drawer");
+    expect([drawer.get("top"), drawer.get("right"), drawer.get("bottom"), drawer.get("border-radius")]).toEqual(["var(--island-gap)", "var(--island-gap)", "var(--island-gap)", "var(--island-radius)"]);
+    // the parts of the window are square: the sidebar, the main column, the page and the panes that sit side by side
+    const parts: [string, string][] = [["components.css", ".side"], ["app.css", ".main"], ["app.css", ".page-island"], ["app.css", ".chat-main"], ["terminal.css", ".chat-side-in"],
+      ["app.css", ".card-island"], ["app.css", ".task-page > .props"], ["components.css", ".ed-side"], ["components.css", ".ed-code-island"], ["terminal.css", ".term-panel-in"]];
+    for (const [file, sel] of parts) {
+      const d = decl(file, sel);
+      expect([sel, d.get("border-radius")]).toEqual([sel, undefined]);
+      expect([sel, d.get("margin")]).toEqual([sel, undefined]);
     }
-    // side-main starts 6px in, as the README says
-    expect(decl("components.css", ".side-main").get("padding")).toBe("6px 10px 14px");
+    // and no rule gives a page or a pane its old island look back (no fill of island, no gap)
+    for (const sel of [".task-page", ".ed", ".chat", ".split.doc-split", ".split.memory.islands"]) {
+      for (const r of all.filter((x) => x.selector === sel)) {
+        expect([sel, r.decl.get("gap"), r.decl.get("column-gap")]).toEqual([sel, undefined, undefined]);
+      }
+    }
+    // HT-41: one :has rule stays, and it only ends the chat's top bar where the side panel (the window's full height) starts:
+    // its right edge and its layer, no fill, gap, radius or margin for the page
+    const bar = ".page-island:has(> .chat.has-side) > .topbar.chat-topbar";
+    expect(frame.filter((r) => /^\.page-island:has/.test(r.selector) && r.selector !== bar).map((r) => r.selector)).toEqual([]);
+    for (const r of frame.filter((x) => x.selector === bar)) {
+      expect([...r.decl.keys()].filter((k) => !k.startsWith("--")).sort()).toEqual(["right", "z-index"]);
+      expect(r.decl.get("right")).toBe("calc(var(--chat-side-w) + var(--chat-strip))");
+    }
   });
 
-  it("draws the page as one island in .main, under the top bar's row", () => {
+  it("draws the sidebar in side, size-side (248) wide, with a 1px line on its right and square corners, no shadow", () => {
+    const side = decl("components.css", ".side");
+    expect(side.get("background")).toBe("var(--side)");
+    expect(side.get("width")).toBe("var(--size-side)");
+    expect(plain.get("--size-side")).toBe("248px");
+    expect(side.get("border-right")).toBe("1px solid var(--line)");
+    expect(borders(side)).toEqual(["border-right"]);
+    expect(side.has("border-radius")).toBe(false);
+    expect(side.get("overflow")).toBe("hidden");
+    // no other rule gives the sidebar a radius, a shadow or the island's fill back; with the glass on it is see-through
+    for (const r of all.filter((x) => x.selector === ".side")) {
+      expect([r.file, r.decl.has("border-radius"), r.decl.has("box-shadow")]).toEqual([r.file, false, false]);
+      expect([r.file, r.decl.get("background")]).not.toEqual([r.file, "var(--island)"]);
+    }
+    expect(decl("app.css", "html.glass .side").get("background")).toBe("transparent");
+    // side-main: 6px in until HT-41, as the README says; since HT-41 (Figma frame 20) the head is 52 high, so no space on top,
+    // and 8px at the sides
+    expect(decl("components.css", ".side-main").get("padding")).toBe("0 8px 14px");
+  });
+
+  it("draws the page in .main on solid bg, filling the column under the top bar's row, with no radius", () => {
     const page = decl("app.css", ".page-island");
-    expect(page.get("background")).toBe("var(--island)");
-    expect(page.get("border-radius")).toBe("var(--island-radius)");
+    expect(page.get("background")).toBe("var(--bg)");
+    expect(page.has("border-radius")).toBe(false);
     expect(page.get("overflow")).toBe("hidden");
-    expect(page.has("position")).toBe(false); // so the top bar is placed on .main, outside the island's clip
+    expect(page.has("position")).toBe(false); // so the top bar is placed on .main
     expect(borders(page)).toEqual([]);
     const main = decl("app.css", ".main");
     expect(main.get("padding-top")).toBe("var(--size-topbar)");
     expect(main.get("position")).toBe("relative");
-    expect(main.has("background")).toBe(false); // the background shows around the island
+    expect(main.get("background")).toBe("var(--bg)"); // solid, with the glass on too (glassCss.test.ts)
     expect(borders(main)).toEqual([]);
     const bar = decl("app.css", ".page-island .topbar");
     expect([bar.get("position"), bar.get("top"), bar.get("left"), bar.get("right")]).toEqual(["absolute", "0", "0", "0"]);
-    // the page's own wrappers stay unpositioned, or the top bar would sit inside the island
+    // the page's own wrappers stay unpositioned, or the top bar would sit inside the page
     for (const sel of [".ed-page", ".term-page", ".page-island"]) for (const r of all.filter((x) => x.selector === sel)) expect([sel, r.decl.get("position")]).toEqual([sel, undefined]);
   });
 
-  it("keeps the top bar on the background: 44px, no fill, no border, the README's padding; buttons without fill until hovered", () => {
+  it("keeps the top bar 52 high on every page, on bg: no fill, no line under it, the README's padding; buttons without fill until hovered", () => {
     const bar = decl("components.css", ".topbar");
     expect(bar.get("height")).toBe("var(--size-topbar)");
+    expect(plain.get("--size-topbar")).toBe("52px");
+    expect(tokensJson.size.tokens.find((t) => t.name === "size-topbar")?.value).toBe("52px");
     expect(bar.get("padding")).toBe("0 4px 0 12px");
     expect(borders(bar)).toEqual([]);
     expect(bar.has("background")).toBe(false);
-    // no rule anywhere gives a top bar a border or a fill back
+    // no rule anywhere gives a top bar a border, a fill or another height back
     for (const r of all.filter((x) => /(^|\s)\.topbar$/.test(x.selector))) {
       expect([r.selector, borders(r.decl)]).toEqual([r.selector, []]);
       expect([r.selector, r.decl.get("background")]).toEqual([r.selector, undefined]);
+      expect([r.selector, r.decl.get("height") ?? "var(--size-topbar)"]).toEqual([r.selector, "var(--size-topbar)"]);
     }
     expect(decl("components.css", ".topbar .btn:not(.primary):not(.danger)").get("background-color")).toBe("transparent");
     expect(decl("components.css", ".topbar .btn:not(.primary):not(.danger):hover").get("background-color")).toBe("var(--canvas-hover)");
     expect(decl("components.css", ".topbar select.chip:hover").get("background-color")).toBe("var(--canvas-hover)");
-    // faint text on the background is text-2
+    // faint text in the top bar is text-2
     expect(decl("components.css", ".crumbs .sep").get("color")).toBe("var(--text-2)");
     for (const sel of [".main .topbar .faint", ".main .topbar .sep", ".main .topbar .id"]) expect([sel, decl("app.css", sel).get("color")]).toEqual([sel, "var(--text-2)"]);
-    // the Chief's chip, coloured text on the background, sits on island
-    expect(decl("components.css", ".lead-chip").get("background")).toBe("var(--island)");
-    // and grows with the interface from 44px
-    expect(block(css["appearance.css"] ?? "", ":root").get("--size-topbar")).toBe("calc(44px + var(--ui-box, 0px))");
+    // HT-39 changed this on purpose (Figma frame 01): the Chief's chip left the Chat page's top bar, and its style with it
+    expect(all.filter((r) => /\.lead-chip\b/.test(r.selector))).toEqual([]);
+    // and grows with the interface from 52px
+    expect(block(css["appearance.css"] ?? "", ":root").get("--size-topbar")).toBe("calc(52px + var(--ui-box, 0px))");
   });
 });
 
@@ -299,11 +353,18 @@ describe("the mountains are gone from the window (the gradient took their place)
 describe("design/README.md's Visual foundations", () => {
   const md = read("design/README.md");
   const vf = md.slice(md.indexOf("## Visual foundations"), md.indexOf("\n## ", md.indexOf("## Visual foundations") + 5));
-  it("describes the background, the islands and what floats, as design/islands/README.md says", () => {
+  it("describes one flat window (HT-38), the sidebar, the top bar, panes split by a line and what floats, as design/islands/README.md says", () => {
     expect(vf).toContain("design/islands/README.md");
-    for (const s of ["**The background**", "**The islands**", "**On the background**", "**On an island**", "**What floats**",
-      "`canvas-from`", "`canvas-to`", "`canvas-glow`", "`island`", "`island-radius` (10)", "`island-gap` (6)", "`size-topbar`, 44", "`canvas-hover`",
-      "`float`", "`raised`", "`size-scroll` (6px)", "`scroll-thumb`", "No border and no shadow"]) expect(vf).toContain(s);
+    for (const s of ["**One flat window** (since HT-38, Figma hersir-slim frames 01, 20 and 21", "**The window** is `bg`", "no gradient, no glow",
+      "**The sidebar** is `size-side` (248) wide", "in `side`, with a 1px `line` on its right", "**The top bar** of each page is `size-topbar` (52) high",
+      "**Panes side by side** are one surface split by a 1px `line`", "**On the surface**", "**What floats**", "With the glass on (Settings → Appearance) it is the see-through part",
+      "`canvas-hover`", "`float`", "`raised`", "`size-scroll` (6px)", "`scroll-thumb`"]) expect(vf).toContain(s);
+    // the islands' words are gone from it
+    for (const s of ["**The islands**", "**On an island**", "`size-topbar`, 44", "`island-gap` (6) from the window's edges", "Islands on a background"]) expect(vf).not.toContain(s);
+    // and the README itself opens with the flat window, which holds where the islands' round differs
+    expect(islandsMd).toContain("## Now: one flat window (Figma's round, HT-38)");
+    expect(islandsMd.indexOf("## Now: one flat window")).toBeLessThan(islandsMd.indexOf("## Round 3"));
+    expect(islandsMd).toContain("Where they differ, this section holds.");
   });
   it("no longer says the sidebar is dimmer than the canvas, nor that 1px borders separate regions", () => {
     expect(vf).not.toContain("The sidebar is dimmer than the canvas");

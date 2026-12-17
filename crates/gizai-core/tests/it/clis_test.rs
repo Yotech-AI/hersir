@@ -1,4 +1,4 @@
-// Settings → Coding CLIs (GA-3): Claude Code plus the CLIs you add (Codex, Gemini, other programs, more accounts), and
+// Settings → Coding CLIs (GA-3): Claude Code plus the CLIs you add (Codex, other programs, more accounts), and
 // which permission modes and effort levels an agent on each kind may have.
 use gizai_core::clis::{self, Cli};
 use gizai_core::model::AgentInput;
@@ -65,7 +65,7 @@ fn bad_clis_are_refused_with_the_reason() {
     let bad = [
         (cli("", "codex", "codex"), "give the CLI a name"),
         (cli(&"x".repeat(61), "codex", "codex"), "at most 60"),
-        (cli("Cursor", "cursor", "cursor-agent"), "Claude Code, Codex, Gemini or Other, not cursor"),
+        (cli("Cursor", "cursor", "cursor-agent"), "a CLI is Claude Code, Codex or Other, not cursor"),
         (cli("Codex", "codex", "  "), "give Codex its program"),
         (Cli { env: vec!["no equals sign".into()], ..cli("Codex", "codex", "codex") }, "NAME=value lines, not no equals sign"),
         (Cli { env: vec!["1BAD=x".into()], ..cli("Codex", "codex", "codex") }, "NAME=value"),
@@ -78,7 +78,7 @@ fn bad_clis_are_refused_with_the_reason() {
     }
     let e = clis::save(&db, vec![cli("Codex", "codex", "codex"), cli("CODEX", "codex", "codex")]).unwrap_err().to_string();
     assert!(e.contains("already a CLI called CODEX"), "{e}");
-    let e = clis::save(&db, vec![Cli { id: "x1".into(), ..cli("A", "codex", "codex") }, Cli { id: "x1".into(), ..cli("B", "gemini", "gemini") }]).unwrap_err().to_string();
+    let e = clis::save(&db, vec![Cli { id: "x1".into(), ..cli("A", "codex", "codex") }, Cli { id: "x1".into(), ..cli("B", "other", "crush") }]).unwrap_err().to_string();
     assert!(e.contains("two CLIs have the id x1"), "{e}");
     assert_eq!(clis::list(&db).unwrap().len(), 1, "nothing saved");
 }
@@ -86,58 +86,54 @@ fn bad_clis_are_refused_with_the_reason() {
 #[test]
 fn a_cli_that_agents_run_on_cannot_be_removed() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Gemini", "gemini", "gemini")]);
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush")]);
     let a = team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", &ids["Codex"])).unwrap();
     let qa = team::add_agent(&db, &s.you_id, &s.team_id, agent("QA Agent", &ids["Codex"])).unwrap();
-    let keep_gemini = vec![Cli { id: ids["Gemini"].clone(), ..cli("Gemini", "gemini", "gemini") }];
-    let e = clis::save(&db, keep_gemini.clone()).unwrap_err().to_string();
+    let keep_crush = vec![Cli { id: ids["Crush"].clone(), ..cli("Crush", "other", "crush") }];
+    let e = clis::save(&db, keep_crush.clone()).unwrap_err().to_string();
     assert!(e.contains("Backend Agent, QA Agent runs on Codex"), "{e}");
     assert_eq!(clis::list(&db).unwrap().len(), 3);
     // once its agents run on something else, it can go
     team::update_agent(&db, &s.you_id, &a, agent("Backend Agent", "claude_code")).unwrap();
-    let e = clis::save(&db, keep_gemini.clone()).unwrap_err().to_string();
+    let e = clis::save(&db, keep_crush.clone()).unwrap_err().to_string();
     assert!(e.contains("QA Agent runs on Codex"), "{e}");
-    team::update_agent(&db, &s.you_id, &qa, agent("QA Agent", &ids["Gemini"])).unwrap();
-    let left = clis::save(&db, keep_gemini).unwrap();
-    assert_eq!(left.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Gemini"]);
+    team::update_agent(&db, &s.you_id, &qa, agent("QA Agent", &ids["Crush"])).unwrap();
+    let left = clis::save(&db, keep_crush).unwrap();
+    assert_eq!(left.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Crush"]);
 }
 
+// HT-21: no CLI has permission modes of Hersir's own any more: only its efforts.
 #[test]
-fn each_kind_has_its_own_permission_modes_and_efforts() {
-    assert_eq!(clis::permission_modes("claude_code")[0], "acceptEdits");
-    assert_eq!(clis::permission_modes("codex"), ["workspace-write", "read-only", "danger-full-access"]);
-    assert_eq!(clis::permission_modes("gemini"), ["auto_edit", "yolo", "plan", "default"]);
-    assert!(clis::permission_modes("other").is_empty());
+fn each_kind_has_its_own_efforts() {
     assert_eq!(clis::efforts("claude_code"), ["low", "medium", "high", "xhigh", "max"]);
-    assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh"]);
-    assert!(clis::efforts("gemini").is_empty() && clis::efforts("other").is_empty());
+    // HT-102: every level one of Codex's models takes, and minimal, which an agent may have saved before
+    assert_eq!(clis::efforts("codex"), ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
+    assert!(clis::efforts("other").is_empty());
 }
 
 #[test]
-fn agents_run_on_any_cli_with_that_clis_modes_and_efforts() {
+fn agents_run_on_any_cli_with_that_clis_efforts() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Gemini", "gemini", "gemini"), cli("Crush", "other", "crush"),
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush"),
                             Cli { env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..cli("Claude 2", "claude_code", "claude") }]);
     let add_agent = |i: AgentInput| team::add_agent(&db, &s.you_id, &s.team_id, i);
 
+    // HT-21: no permission mode is saved for any CLI: the column keeps its default, unread
+    let mode = |id: &str| -> String { db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [id], |r| r.get(0))?)).unwrap() };
     let codex = add_agent(agent("Codex Agent", &ids["Codex"])).unwrap();
-    let m = team::agent(&db, &codex).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref()), (Some(ids["Codex"].as_str()), Some("workspace-write")), "the CLI's first mode is the default");
-    let gemini = add_agent(agent("Gemini Agent", &ids["Gemini"])).unwrap();
-    assert_eq!(team::agent(&db, &gemini).unwrap().permission_mode.as_deref(), Some("auto_edit"));
-    let other = add_agent(AgentInput { permission_mode: "acceptEdits".into(), ..agent("Crush Agent", &ids["Crush"]) }).unwrap();
-    assert_eq!(team::agent(&db, &other).unwrap().permission_mode.as_deref(), Some(""), "an Other CLI has no modes");
+    assert_eq!(team::agent(&db, &codex).unwrap().adapter.as_deref(), Some(ids["Codex"].as_str()));
+    let other = add_agent(agent("Crush Agent", &ids["Crush"])).unwrap();
+    assert_eq!(team::agent(&db, &other).unwrap().adapter.as_deref(), Some(ids["Crush"].as_str()));
     let second = add_agent(AgentInput { effort: Some("max".into()), ..agent("Claude 2 Agent", &ids["Claude 2"]) }).unwrap();
-    let m = team::agent(&db, &second).unwrap();
-    assert_eq!((m.permission_mode.as_deref(), m.effort.as_deref()), (Some("acceptEdits"), Some("max")), "a second Claude Code account is Claude Code");
+    assert_eq!(team::agent(&db, &second).unwrap().effort.as_deref(), Some("max"), "a second Claude Code account is Claude Code");
+    for id in [&codex, &other, &second] {
+        assert_eq!(mode(id), "ask", "the column's default, as no mode is written");
+    }
     let builtin = add_agent(agent("Plain Agent", "")).unwrap();
     assert_eq!(team::agent(&db, &builtin).unwrap().adapter.as_deref(), Some("claude_code"), "no CLI: Claude Code");
 
     let refused = [
-        (AgentInput { permission_mode: "acceptEdits".into(), ..agent("A", &ids["Codex"]) }, "unknown permission mode acceptEdits for Codex: use workspace-write, read-only, danger-full-access"),
-        (AgentInput { permission_mode: "workspace-write".into(), ..agent("B", "claude_code") }, "unknown permission mode workspace-write for Claude Code"),
-        (AgentInput { effort: Some("max".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, not max"),
-        (AgentInput { effort: Some("high".into()), ..agent("D", &ids["Gemini"]) }, "Gemini takes no effort level"),
+        (AgentInput { effort: Some("banana".into()), ..agent("C", &ids["Codex"]) }, "effort is minimal, low, medium, high, xhigh, max, ultra, not banana"),
         (AgentInput { effort: Some("high".into()), ..agent("E", &ids["Crush"]) }, "Crush takes no effort level"),
         (agent("F", "gone"), "no coding CLI with id gone"),
     ];
@@ -147,6 +143,9 @@ fn agents_run_on_any_cli_with_that_clis_modes_and_efforts() {
     }
     let ok = add_agent(AgentInput { effort: Some("Minimal".into()), ..agent("G", &ids["Codex"]) }).unwrap();
     assert_eq!(team::agent(&db, &ok).unwrap().effort.as_deref(), Some("minimal"));
+    // HT-102: Codex's models take max and ultra too
+    let max = add_agent(AgentInput { effort: Some("max".into()), ..agent("H", &ids["Codex"]) }).unwrap();
+    assert_eq!(team::agent(&db, &max).unwrap().effort.as_deref(), Some("max"));
 }
 
 #[test]
@@ -154,30 +153,35 @@ fn moving_an_agent_to_another_cli_is_saved() {
     let (db, s) = setup();
     let ids = add(&db, vec![cli("Codex", "codex", "codex")]);
     let id = team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", "")).unwrap();
-    team::update_agent(&db, &s.you_id, &id, AgentInput { permission_mode: "read-only".into(), effort: Some("xhigh".into()), ..agent("Backend Agent", &ids["Codex"]) }).unwrap();
+    team::update_agent(&db, &s.you_id, &id, AgentInput { effort: Some("xhigh".into()), ..agent("Backend Agent", &ids["Codex"]) }).unwrap();
     let m = team::agent(&db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref(), m.effort.as_deref()), (Some(ids["Codex"].as_str()), Some("read-only"), Some("xhigh")));
+    assert_eq!((m.adapter.as_deref(), m.effort.as_deref()), (Some(ids["Codex"].as_str()), Some("xhigh")));
     team::update_agent(&db, &s.you_id, &id, agent("Backend Agent", "claude_code")).unwrap();
-    let m = team::agent(&db, &id).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.permission_mode.as_deref()), (Some("claude_code"), Some("acceptEdits")));
+    assert_eq!(team::agent(&db, &id).unwrap().adapter.as_deref(), Some("claude_code"));
+    // HT-21: a move writes no permission mode either way
+    let mode: String = db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [&id], |r| r.get(0))?)).unwrap();
+    assert_eq!(mode, "ask");
 }
 
 #[test]
-fn chat_stays_on_claude_code() {
+fn chat_stays_on_a_cli_that_can_run_it() {
     let (db, s) = setup();
-    let ids = add(&db, vec![cli("Codex", "codex", "codex"), Cli { env: vec!["CLAUDE_CONFIG_DIR=/x".into()], ..cli("Claude 2", "claude_code", "claude") }]);
-    let e = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Lead", &ids["Codex"]) }).unwrap_err().to_string();
+    let ids = add(&db, vec![cli("Codex", "codex", "codex"), cli("Crush", "other", "crush"), Cli { env: vec!["CLAUDE_CONFIG_DIR=/x".into()], ..cli("Claude 2", "claude_code", "claude") }]);
+    let e = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Lead", &ids["Crush"]) }).unwrap_err().to_string();
     assert!(e.contains("Chat runs on Claude Code"), "{e}");
+    // HT-102: Codex runs the chat on its own app server
+    let on_codex = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), ..agent("Codex Lead", &ids["Codex"]) }).unwrap();
+    assert!(team::agent(&db, &on_codex).unwrap().chat_enabled);
     // a second Claude Code account can be the Team Lead
     let lead = team::add_agent(&db, &s.you_id, &s.team_id, AgentInput { chat_enabled: Some(true), role_key: "lead".into(), ..agent("Team Lead", &ids["Claude 2"]) }).unwrap();
     assert!(team::agent(&db, &lead).unwrap().chat_enabled);
-    // moving the Team Lead to Codex while its Chat is on is refused; turning Chat off in the same save is fine
-    let e = team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), ..agent("Team Lead", &ids["Codex"]) }).unwrap_err().to_string();
+    // moving the Team Lead to an Other CLI while its Chat is on is refused; turning Chat off in the same save is fine
+    let e = team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), ..agent("Team Lead", &ids["Crush"]) }).unwrap_err().to_string();
     assert!(e.contains("turn Chat off"), "{e}");
     assert_eq!(team::agent(&db, &lead).unwrap().adapter.as_deref(), Some(ids["Claude 2"].as_str()), "unchanged");
-    team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), chat_enabled: Some(false), ..agent("Team Lead", &ids["Codex"]) }).unwrap();
+    team::update_agent(&db, &s.you_id, &lead, AgentInput { role_key: "lead".into(), chat_enabled: Some(false), ..agent("Team Lead", &ids["Crush"]) }).unwrap();
     let m = team::agent(&db, &lead).unwrap();
-    assert_eq!((m.adapter.as_deref(), m.chat_enabled), (Some(ids["Codex"].as_str()), false));
+    assert_eq!((m.adapter.as_deref(), m.chat_enabled), (Some(ids["Crush"].as_str()), false));
 }
 
 #[test]
@@ -189,4 +193,80 @@ fn environment_lines_expand_the_home_folder() {
     let c = Cli { env: vec!["CLAUDE_CONFIG_DIR = \"~/.claude-2\"".into(), "A='x=y'".into(), "B=".into()], ..cli("C", "claude_code", "claude") };
     assert_eq!(clis::env_pairs(&c, "/home/u"), [("CLAUDE_CONFIG_DIR".to_string(), "/home/u/.claude-2".to_string()),
         ("A".to_string(), "x=y".to_string()), ("B".to_string(), String::new())]);
+}
+
+/// HT-15: an account that is the command you type (`claude2`).
+fn typed(name: &str, command: &str) -> Cli {
+    Cli { shell: true, ..cli(name, "claude_code", command) }
+}
+
+#[test]
+fn an_account_that_is_the_command_you_type_is_one_line_of_at_most_500_characters() {
+    let (db, _) = setup();
+    let bad = [
+        (typed("Claude 2", "  "), "Claude 2: give the command you type to start it, like claude2"),
+        (typed("Claude 2", "claude2\nrm -rf ~"), "Claude 2: the command you type is one line"),
+        (typed("Claude 2", "claude2\rx"), "the command you type is one line"),
+        (typed("Claude 2", "claude2\0x"), "the command you type is one line"),
+        (typed("Claude 2", &"x".repeat(clis::MAX_TYPED + 1)), "the command you type is at most 500 characters"),
+    ];
+    for (c, want) in bad {
+        let e = clis::check(std::slice::from_ref(&c)).unwrap_err().to_string();
+        assert!(e.contains(want), "check {c:?}: {e}");
+        let e = clis::save(&db, vec![c.clone()]).unwrap_err().to_string();
+        assert!(e.contains(want), "save {c:?}: {e}");
+    }
+    assert_eq!(clis::list(&db).unwrap().len(), 1, "nothing saved");
+    // check takes a good list and saves nothing
+    let good = vec![typed("Claude 2", " claude2 "), typed("Claude 3", " CLAUDE_CONFIG_DIR=~/.claude-3 claude --x 'a b' "),
+                    typed("Claude 4", &"y".repeat(clis::MAX_TYPED))];
+    clis::check(&good).unwrap();
+    assert_eq!(clis::list(&db).unwrap().len(), 1, "check saves nothing");
+    let saved = clis::save(&db, good).unwrap();
+    assert_eq!(saved.iter().skip(1).map(|c| (c.command.as_str(), c.shell)).collect::<Vec<_>>(),
+               [("claude2", true), ("CLAUDE_CONFIG_DIR=~/.claude-3 claude --x 'a b'", true), ("y".repeat(500).as_str(), true)],
+               "kept as you type it, trimmed");
+    assert!(!saved[0].shell, "the built-in Claude Code is a program");
+    assert_eq!(clis::list(&db).unwrap(), saved);
+    // a program (not the command you type) still needs its program, and isn't held to the one-line rule's words
+    let e = clis::save(&db, vec![cli("Codex", "codex", " ")]).unwrap_err().to_string();
+    assert!(e.contains("give Codex its program"), "{e}");
+}
+
+#[test]
+fn an_account_saved_before_ht15_with_its_environment_lines_is_a_program_and_stays_one() {
+    let (db, _) = setup();
+    // the list as a Hersir before HT-15 wrote it: no `shell`
+    let old = serde_json::json!([{ "id": "cc2", "name": "Claude Code (2nd account)", "kind": "claude_code", "command": "claude",
+                                   "env": ["CLAUDE_CONFIG_DIR=~/.claude-2"], "args": "" },
+                                 { "id": "cx2", "name": "Codex (2nd account)", "kind": "codex", "command": "codex",
+                                   "env": ["CODEX_HOME=~/.codex-2"], "args": "" }]);
+    settings::set(&db, "clis", &old).unwrap();
+    let cc2 = clis::get(&db, "cc2").unwrap();
+    assert!(!cc2.shell, "a program, started directly as before");
+    assert_eq!((cc2.command.as_str(), cc2.env.clone()), ("claude", vec!["CLAUDE_CONFIG_DIR=~/.claude-2".to_string()]));
+    assert_eq!(clis::env_pairs(&cc2, "/home/u"), [("CLAUDE_CONFIG_DIR".to_string(), "/home/u/.claude-2".to_string())]);
+    // saving the list again (Settings adds an account beside them) keeps both as they were
+    let mut list = clis::list(&db).unwrap();
+    list.push(typed("Claude Work", "claude-work"));
+    let saved = clis::save(&db, list).unwrap();
+    let by = |id: &str| saved.iter().find(|c| c.id == id).unwrap().clone();
+    assert_eq!(by("cc2"), cc2);
+    assert!(!by("cx2").shell && by("cx2").env == ["CODEX_HOME=~/.codex-2"]);
+    assert!(saved.iter().any(|c| c.name == "Claude Work" && c.shell));
+}
+
+#[test]
+fn what_runs_on_each_cli_lists_every_agent_with_one_without_its_own_on_claude_code() {
+    let (db, s) = setup();
+    let ids = add(&db, vec![typed("Claude 2", "claude2"), cli("Codex", "codex", "codex")]);
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("Backend Agent", &ids["Claude 2"])).unwrap();
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("QA Agent", &ids["Codex"])).unwrap();
+    team::add_agent(&db, &s.you_id, &s.team_id, agent("Docs Agent", "")).unwrap();
+    let on = clis::agents_on(&db).unwrap();
+    let names_on = |cli: &str| on.iter().filter(|(c, _, _)| c == cli).map(|(_, _, n)| n.clone()).collect::<Vec<_>>();
+    assert_eq!(names_on(&ids["Claude 2"]), ["Backend Agent"]);
+    assert_eq!(names_on(&ids["Codex"]), ["QA Agent"]);
+    assert_eq!(names_on(clis::CLAUDE_CODE), ["Docs Agent"], "an agent without its own CLI runs on Claude Code");
+    assert!(on.iter().all(|(c, _, _)| !c.is_empty()), "{on:?}");
 }

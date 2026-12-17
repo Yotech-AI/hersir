@@ -18,7 +18,7 @@ export function thisKind(): string {
   return "this computer";
 }
 
-/** The tile's mark: the host's initials ("PC", "MB" for "MacBook Pro"), at most two letters. */
+/** A computer's mark (Settings → Hersir Cloud → Computers): the host's initials ("PC", "MB" for "MacBook Pro"), at most two letters. */
 export function initials(name: string): string {
   const words = name.trim().split(/[\s\-_.]+/).filter(Boolean);
   if (words.length === 0) return "?";
@@ -31,7 +31,7 @@ export function initials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-/** The sign that you work on another computer, at the top of the sidebar: "On PC · connected", "On PC · offline since 09:12". */
+/** The tooltip of the chip that says you work on another computer (HT-43): "On PC · connected", "On PC · offline since 09:12". */
 export function hostSign(h: Pick<Host, "name" | "state" | "offlineSince">, now: number): string {
   return `On ${h.name} · ${hostWord(h, now)}`;
 }
@@ -49,20 +49,19 @@ export function hostWord(h: Pick<Host, "name" | "state" | "offlineSince">, now: 
   }
 }
 
-/** A tile's tooltip. */
-export function tileTip(h: Pick<Host, "name" | "state" | "offlineSince" | "inbox">, now: number): string {
-  switch (h.state) {
-    case "this": return h.inbox > 0 ? `${h.name} · this computer · ${needYou(h.inbox)}` : `${h.name} · this computer`;
-    case "connected": return h.inbox > 0 ? `${h.name} · ${needYou(h.inbox)}` : h.name;
-    case "connecting": return `Connecting to ${h.name}…`;
-    case "offline": return h.offlineSince != null ? `${h.name} is offline since ${since(h.offlineSince, now)}` : `${h.name} is offline`;
-    case "remote_off": return `Remote use is off on ${h.name}`;
-    case "old_version": return `Update Hersir on ${h.name} to use it from here`;
-    case "removed": return `This device was removed from ${h.name}`;
-  }
+// ---- Settings → Hersir Cloud → Computers (HT-43), on a device
+
+/** The section's line. */
+export const COMPUTERS_TEXT = "The computers whose projects this window can show.";
+
+/** A computer's state in its row: "This computer", "Connected", "Offline since 09:12", "Remote use is off", … */
+export function computerState(h: Pick<Host, "name" | "state" | "offlineSince">, now: number): string {
+  const w = hostWord(h, now);
+  return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
-const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
+/** A computer's count, in words: "1 needs you", "3 need you". */
+export const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
 
 /** "EUQR, GA and its other projects", "EUQR and GA", "EUQR". */
 function projectsPhrase(keys: string[]): string {
@@ -162,6 +161,7 @@ export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
     case "create_task": return "Added";
     case "update_task": return "Changed";
     case "send_chat": return "Wrote to the Chief in";
+    case "dismiss_item": return "Dismissed a question in";
   }
   return null;
 }
@@ -185,7 +185,7 @@ export function repoNote(list: RepoElsewhere[], now: number): { lines: string[];
   const lines = list.map((r) => `This repository is already the project ${r.key} on ${hostOf(r)}.`);
   if (list.length === 1) {
     const r = list[0];
-    return { lines, after: `Adding it here makes a separate project on ${here}, with its own cards, agents and runs; nothing is shared with ${r.key} on ${r.hostName}. To work on ${r.key}, open ${r.hostName} in the rail.` };
+    return { lines, after: `Adding it here makes a separate project on ${here}, with its own cards, agents and runs; nothing is shared with ${r.key} on ${r.hostName}. To work on ${r.key}, show ${r.hostName} from Settings → Hersir Cloud → Computers.` };
   }
-  return { lines, after: `Adding it here makes a separate project on ${here}, with its own cards, agents and runs; nothing is shared with them. To work on one, open its computer in the rail.` };
+  return { lines, after: `Adding it here makes a separate project on ${here}, with its own cards, agents and runs; nothing is shared with them. To work on one, show its computer from Settings → Hersir Cloud → Computers.` };
 }

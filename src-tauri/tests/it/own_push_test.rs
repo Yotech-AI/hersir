@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::CliTools;
+use gizai_core::cli_tools::CliTools;
 use gizai_core::model::{AgentInput, TaskPatch};
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -404,8 +404,8 @@ async fn to_bitbucket_your_own_rule_to_an_alias_decides_where_the_agents_git_goe
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_clis_push_the_same_way() {
-    for kind in ["codex", "gemini", "other"] {
+async fn codex_and_other_clis_push_the_same_way() {
+    for kind in ["codex", "other"] {
         let tmp = tempfile::tempdir().unwrap();
         let tmp = tmp.path();
         let st = gizai_lib::test_state(tmp);
@@ -413,6 +413,9 @@ async fn codex_gemini_and_other_clis_push_the_same_way() {
         let task = card(&st, &local, Some(LINK));
         let cli = agent(tmp, kind, &format!("{LOOK}\n{PUSH}"), FAKE_CLI);
         backend_on_cli(&st, kind, kind, &cli, &[&format!("FAKE_KIND={kind}")]);
+        // HT-102: saving Codex in Settings starts its program to read its version (`app-server`) and its login (`login
+        // status`), outside any card's folder: what those saw isn't the run's
+        let _ = std::fs::remove_file(tmp.join("seen"));
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!((s.status.as_str(), s.outcome.as_deref()), ("succeeded", Some("ready_for_testing")), "{kind}: {:?}: {}", s.error, seen(tmp));
         let (run, wt, branch) = run_of(&st, &s.run_id);
@@ -519,7 +522,7 @@ async fn a_claude_code_run_with_slash_commands_on_gets_the_push_settings_and_the
     let cli = agent(tmp, "claude-slash", &format!("{LOOK}\n{PUSH}"), FAKE);
     backend_on_cli(&st, "Claude Code (slash)", "claude_code", &cli, &[]);
     let (_, backend) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
-    let saved = gizai_lib::mcp_servers::save_cli_tools(&st, &backend.actor_id, CliTools { slash_commands: true, ..Default::default() }).unwrap();
+    let saved = gizai_lib::cli_tools::save(&st, &backend.actor_id, CliTools { slash_commands: true, ..Default::default() }).unwrap();
     assert!(saved.slash_commands);
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
@@ -534,16 +537,13 @@ async fn a_claude_code_run_with_slash_commands_on_gets_the_push_settings_and_the
     assert!(env.iter().any(|l| l.contains("=url.git@github.com:acme/shop.git.pushInsteadOf")), "{env:?}");
     assert_pushed_itself(tmp, &bare, &wt, &branch);
 
-    // GA-93: the same run's command line has slash commands and skills
+    // GA-93: the same run's command line has slash commands and skills. HT-19: they come from your own settings, so no
+    // --disable-slash-commands and no allowed tools of Hersir's (before HT-19 it had SlashCommand and Skill allowed)
     let err = stderr_of(&run);
     let line = err.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {err}"));
     let argv: Vec<&str> = line.split_whitespace().collect();
     assert!(!argv.contains(&"--disable-slash-commands"), "{argv:?}");
-    // GA-318: the allowed tools as one argument, --allowedTools=<rule>,<rule>,…
-    let value = line.split(" --allowedTools=").nth(1).unwrap_or_else(|| panic!("no --allowedTools= in {line}"));
-    let allowed: Vec<&str> = value.split(" --").next().unwrap().split(',').collect();
-    for id in ["SlashCommand", "Skill"] {
-        assert_eq!(allowed.iter().filter(|a| **a == id).count(), 1, "{id} once: {allowed:?}");
-    }
+    assert!(!line.contains("--allowedTools"), "{line}");
+    assert!(line.contains("--setting-sources user,project,local"), "{line}");
     assert!(notes(&st, &s.run_id).is_empty(), "{:?}", notes(&st, &s.run_id));
 }

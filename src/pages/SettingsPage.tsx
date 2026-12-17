@@ -9,33 +9,37 @@ import { AppearanceSettings } from "../components/AppearanceSettings";
 import { AskLeadSetting } from "../components/AskLeadSetting";
 import { BackupSettings } from "../components/BackupSettings";
 import { BitbucketSettings } from "../components/BitbucketSettings";
+import { BoardWatchSetting } from "../components/BoardWatchSetting";
 import { ClaudeDesktopSettings } from "../components/ClaudeDesktopSettings";
 import { CliSettings } from "../components/CliSettings";
+import { DefaultsSettings } from "../components/DefaultsSettings";
 import { CloudSettings } from "../components/CloudSettings";
 import { EditorFoldersSetting } from "../components/EditorFoldersSetting";
 import { GithubSettings } from "../components/GithubSettings";
 import { LogsSetting } from "../components/LogsSetting";
-import { McpSettings } from "../components/McpSettings";
 import { MemorySetting } from "../components/MemorySetting";
+import { TeamRulesSettings } from "../components/TeamRulesSettings";
 import { OldWorktrees } from "../components/OldWorktrees";
 import { QuitSettings } from "../components/QuitSettings";
 import { focusLimit, ScreenshotSettings } from "../components/ScreenshotSettings";
-import { TerminalAppSettings } from "../components/TerminalAppSettings";
 import { UpdateSettings } from "../components/UpdateSettings";
 import { limitsProblem, type LimitsProblem } from "../lib/screenshotSettings";
 import { CD_TEXT, CD_TITLE } from "../lib/claudeDesktop";
-import { TA_TITLE, terminalText } from "../lib/terminalApp";
+import { CLIS_TEXT } from "../lib/clis";
 import { cardAgents, CONTROLLERS_AFTER, controllersNote, RUNS_MEMORY_PER_RUN_HINT, runsAtOnceWarning, runsCpuError, runsCpuHint, runsMemoryError, runsMemoryHint,
   runsMemoryPerRunError, type CardAgent } from "../lib/settings";
 import { RunForMe } from "../components/RunForMe";
 import { RemoteSettings } from "../components/RemoteSettings";
 import { ChangeOnHost } from "../components/HostOffline";
 import { useWorkspace } from "../lib/hosts";
+import { isReachable } from "../lib/remote";
+import { ComputersSettings } from "../components/ComputersSettings";
 
 /** GA-328: on another computer's workspace these tabs are read-only (research 3.12: what runs programs on that computer,
  *  widens what its agents may run, or is its own account), with "Change this on PC" at their top. Appearance is this
- *  window's own, and Notifications are that computer's and may be changed from here. */
-const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "agents", "mcp", "github", "cloud"];
+ *  window's own, and Notifications are that computer's and may be changed from here. HT-32: Coding CLIs, Defaults and Runs
+ *  are what Agents and runs was. HT-113: Team's rules go to every Coordinator, so they are changed on that computer too. */
+const HOST_ONLY_TABS: readonly SettingsTab[] = ["general", "clis", "defaults", "runs", "team", "github", "cloud"];
 
 /** The Runs fields whose refused value shows under its row too (GA-393). */
 type RunsLimit = "memory" | "perRun" | "cpu";
@@ -54,18 +58,20 @@ function runsLimitOf(text: string): RunsLimit | null {
 /** Settings → Notifications: a switch per kind, in this order. */
 const NOTIFY: [keyof NotificationSwitches, string][] = [
   ["hold", "A card goes on hold"],
-  ["waiting", "A card waits for your review or deploy"],
-  ["leadAsks", "The Chief asks you something (a Question or Approval chat)"],
+  ["waiting", "A card waits for your review"],
+  ["leadAsks", "The Chief asks you something in the chat"],
   ["leadAnswered", "The Chief answers in a chat while the Hersir window is hidden or in the background"],
 ];
 
 /** Settings in the Settings window (GA-389): its tabs (GA-42) are the window's items under Settings, in the address as
  *  #/settings/<tab>, General first. Every tab stays mounted and only the open one shows, so a change not saved yet is still
  *  there after opening another; Save settings, in the content's header on every tab, saves the fields that need it on any tab. */
-export function SettingsPage({ tab }: { tab?: string } = {}) {
+export function SettingsPage({ tab, onClose }: { tab?: string; onClose?: () => void } = {}) {
   const open: SettingsTab = settingsTab(tab);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown?.name ?? null : null;
+  // HT-43: another computer that can't be reached reads no settings; its Hersir Cloud tab still shows Computers
+  const cut = !!host && !!ws.shown && !isReachable(ws.shown.state);
   const locked = (t: SettingsTab) => !!host && HOST_ONLY_TABS.includes(t);
   const [s, setS] = useState<Settings | null>(null);
   const [budget, setBudget] = useState("");
@@ -82,7 +88,13 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
   useEffect(() => { getSettings().then((x) => { setS(x); setBudget(x.maxRunUsd != null ? String(x.maxRunUsd) : ""); }).catch((e) => setMsg({ ok: false, text: String(e) })); }, []);
   useEffect(() => { listTeams().then((ts) => Promise.all(ts.map((t) => getTeam(t.id)))).then((teams) => setAgents(cardAgents(teams))).catch(() => {}); }, []);
   const title = itemLabel("settings", open);
-  if (!s) return <WindowPane title={title}>{msg && <div className="error-banner">{msg.text}</div>}</WindowPane>;
+  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
+  if (!s) return (
+    <WindowPane title={title}>
+      {msg && !(cut && open === "cloud") && <div className="error-banner">{msg.text}</div>}
+      {open === "cloud" && <div className="page settings-page" style={{ maxWidth: 1100 }}><div {...panel("cloud")}><ComputersSettings onShown={onClose} /></div></div>}
+    </WindowPane>
+  );
   const detect = async () => {
     setDetecting(true);
     try {
@@ -97,7 +109,7 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     const memory = runsMemoryError(next.runsMemoryGb) ?? runsMemoryPerRunError(next.runsMemoryPerRunGb) ?? runsCpuError(next.runsCpuCores);
     setRunsErr(memory ? { key: runsLimitOf(memory) ?? "memory", text: memory } : null);
     if (memory) { setMsg({ ok: false, text: memory }); return; }
-    // Settings → Agents and runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
+    // Settings → Runs → Screenshots (GA-185): a value outside its range is refused with why, before the backend would
     const shots = limitsProblem(next);
     setShotsErr(shots);
     if (shots) { setMsg({ ok: false, text: shots.message }); focusLimit(shots.key); return; }
@@ -113,7 +125,6 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
     getSettings().then((x) => { if (x) setS(x); }).catch(() => {});
   };
   const runsError = (key: RunsLimit) => (runsErr?.key === key ? runsErr.text : null);
-  const panel = (t: SettingsTab) => ({ role: "tabpanel", className: "form settings-panel", hidden: open !== t, "aria-label": SETTINGS_ITEMS.find(([k]) => k === t)?.[2] });
   /** A tab's fields, disabled on another computer's workspace when that tab is host-only. */
   const fields = (t: SettingsTab, children: React.ReactNode) => locked(t)
     ? <><ChangeOnHost host={host ?? ""} /><fieldset className="host-locked" disabled>{children}</fieldset></>
@@ -126,6 +137,8 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
           <QuitSettings />
           <UpdateSettings />
           <EditorFoldersSetting s={s} setS={setS} />
+          {/* HT-20: Claude Desktop came here with the MCP servers tab gone */}
+          {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
           <FormSection title="Data" text="Everything Hersir stores lives in this folder on this computer.">
             <Field label="Data folder"><span className="mono">{s.dataDir}</span></Field>
             <Field label="Worktrees"><span className="mono">{s.dataDir}/worktrees</span></Field>
@@ -151,13 +164,18 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             </Field>
           </FormSection>
         </div>
-        <div {...panel("agents")}>{fields("agents", <>
-          <FormSection title="Coding CLIs" text="Agents run one of these in their worktree; each picks its own under Runs on.">
+        {/* HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs */}
+        <div {...panel("clis")}>{fields("clis", <>
+          <FormSection title="Coding CLIs" text={CLIS_TEXT}>
             <Field label="Claude Code" htmlFor="s-bin" hint="Its program. Detect looks in your shell and the usual install folders.">
               <div className="input-group"><input id="s-bin" className="input mono" value={s.claudeBin ?? ""} onChange={(e) => setS({ ...s, claudeBin: e.target.value })} placeholder="/home/you/.local/bin/claude" />
                 <button className="btn" onClick={detect} disabled={detecting}>{detecting ? "Looking…" : "Detect"}</button></div></Field>
-            <Field label="More CLIs" wide hint="Saved as soon as you add, change or remove one."><CliSettings /></Field>
+            <Field label="Accounts" wide hint="Add an account to run work on a second sign-in of the same CLI."><CliSettings /></Field>
           </FormSection>
+        </>)}</div>
+        {/* HT-22: what the Chief, the Coordinators and the agents start on, and a project's own line */}
+        <div {...panel("defaults")}>{fields("defaults", <DefaultsSettings say={say} />)}</div>
+        <div {...panel("runs")}>{fields("runs", <>
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20; each agent also has its own cards at once"
               warn={runsAtOnceWarning(s.maxConcurrentRuns, agents)}><input id="s-max" className="input" type="number" min={1} max={20} value={s.maxConcurrentRuns} onChange={(e) => setS({ ...s, maxConcurrentRuns: Number(e.target.value) })} /></Field>
@@ -182,25 +200,23 @@ export function SettingsPage({ tab }: { tab?: string } = {}) {
             <Field label="Tool calls per chat answer" htmlFor="s-chat-calls" hint="20 to 500"><input id="s-chat-calls" className="input" type="number" min={20} max={500} value={s.maxChatToolCalls} onChange={(e) => setS({ ...s, maxChatToolCalls: Number(e.target.value) })} /></Field>
             <Field label="Pause all agents" hint={s.agentsPaused ? "Paused: no automatic starts from Auto columns. Run still works by hand." : "The agents on Auto columns take their cards by themselves."}>
               <label className="check"><input type="checkbox" checked={s.agentsPaused} onChange={(e) => { const next = { ...s, agentsPaused: e.target.checked }; setS(next); save(next); }} />Pause all agents</label></Field>
+            {/* HT-49: the board watch and the Chief's heartbeat, which left the Chief's agent form */}
+            <BoardWatchSetting s={s} setS={setS} save={save} say={say} />
             <MemorySetting say={say} />
             <AskLeadSetting say={say} />
           </FormSection>
           <ScreenshotSettings s={s} setS={setS} problem={shotsErr} />
         </>)}</div>
-        <div {...panel("mcp")}>{fields("mcp", <>
-          <FormSection title="MCP servers" text="Outside services your agents can use, switched on per agent in its form → Tools.">
-            <Field label="Servers" wide hint="Saved at once. Only you add, sign in to and switch on servers, not the Chief."><McpSettings /></Field>
-          </FormSection>
-          {!host && <FormSection title={CD_TITLE} text={CD_TEXT}><ClaudeDesktopSettings /></FormSection>}
-          {/* GA-417: the terminal app's key, this computer's own as Claude Desktop's is */}
-          {!host && <FormSection title={TA_TITLE} text={terminalText()}><TerminalAppSettings /></FormSection>}
-        </>)}</div>
+        {/* HT-113: the team rules, saved with their own button */}
+        <div {...panel("team")}>{fields("team", <TeamRulesSettings say={say} />)}</div>
         <div {...panel("github")}>{fields("github", <>
           <GithubSettings s={s} setS={setS} save={save} say={say} savedAt={savedAt} />
           <BitbucketSettings say={say} />
         </>)}</div>
         {/* Hersir Cloud (GA-360): its controls save at once; Save settings is for the other tabs */}
         <div {...panel("cloud")}>
+          {/* HT-43: first the computers this window can show (moved here from the rail) */}
+          <ComputersSettings onShown={onClose} />
           {/* GA-328: on another computer's workspace its Hersir Cloud is its own, changed on it */}
           {host ? <ChangeOnHost host={host} /> : <>
             <CloudSettings shown={open === "cloud"} />

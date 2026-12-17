@@ -15,16 +15,11 @@
 //!   it (`forward::hides`).
 //! - Not forwarded: `editor-updated`, `terminals-changed` and `quit-requested` (the host's own screens), and the
 //!   window's own `remote-changed`, `hosts-changed` and `cloud-changed`.
-//! - GA-404: **a terminal client on this computer** (the client API's `watch`, `client`) gets this computer's events
-//!   through the same queues and batches (`watch_local`, `take_local`): the eight, and `terminals-changed` too
-//!   (`LOCAL_EVENTS`), at once rather than on the doorbell's round, with `run-events` and `chat-events` at most once per
-//!   run or chat every `BATCH`, in order, and nothing before the runs' and chats' events that came first (GA-396).
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tokio::sync::Notify;
 
 use super::{Live, Remote, doorbell, lock, noise};
 use crate::AppState;
@@ -34,36 +29,19 @@ use crate::runs::Note;
 pub const FORWARDED: [&str; 8] =
     ["rows-changed", "runs-changed", "run-events", "chat-changed", "chat-events", "backups-changed", "restore-changed", "update-changed"];
 
-/// GA-404: the events a terminal client on this computer may watch (contract C1): a device's eight, and this computer's
-/// own terminals (`terminals-changed`), which a device never sees.
-pub const LOCAL_EVENTS: [&str; 9] = [
-    "rows-changed", "runs-changed", "run-events", "chat-changed", "chat-events", "backups-changed", "restore-changed", "update-changed",
-    "terminals-changed",
-];
-
 /// `run-events` and `chat-events` go at most this often per device, per run or chat.
 pub const BATCH: Duration = Duration::from_millis(250);
 
-/// What waits for a host's devices, and for the terminal clients on this computer that watch (GA-404).
+/// What waits for a host's devices.
 #[derive(Default)]
 pub struct Queues {
     /// device → the events it watches (its session's last `watch`).
     watch: HashMap<String, Vec<String>>,
     /// device → its events that wait.
     out: HashMap<String, Waiting>,
-    /// GA-404: a terminal client's connection (`client`) → the events it watches, those that wait, and what wakes it.
-    local: HashMap<u64, Local>,
 }
 
-/// GA-404: a terminal client that watches (its connection's last `watch`).
-struct Local {
-    events: Vec<String>,
-    out: Waiting,
-    /// Told when an event waits for it.
-    wake: Arc<Notify>,
-}
-
-/// A device's events that wait for their message (or a terminal client's: GA-404).
+/// A device's events that wait for their message.
 #[derive(Default)]
 struct Waiting {
     /// To send on the next round, in order.
@@ -122,11 +100,6 @@ impl Waiting {
     fn is_empty(&self) -> bool {
         self.now.is_empty() && self.batched.is_empty()
     }
-
-    /// When the batch that waits is due; None when none waits.
-    fn due_at(&self) -> Option<Instant> {
-        if self.batched.is_empty() { None } else { self.since.map(|t| t + BATCH) }
-    }
 }
 
 /// A notifier that also queues this computer's events for its devices that watch them (`AppState::notify`). A test that
@@ -159,69 +132,18 @@ pub(crate) fn is_own_event(note: &Note) -> bool {
     own_event(note).is_some()
 }
 
-/// GA-404: this computer's own event of `note` for a terminal client: one of the eight, or `terminals-changed`.
-fn local_event(note: &Note) -> Option<&'static str> {
-    match note {
-        Note::TerminalsChanged(_) => Some("terminals-changed"),
-        _ => own_event(note),
-    }
-}
-
-/// Queues `note` for each device that watches its event, and for each terminal client on this computer that does
-/// (GA-404), whom it wakes.
+/// Queues `note` for each device that watches its event.
 fn queue(remote: &Remote, note: &Note) {
-    let Some(name) = local_event(note) else { return };
+    let Some(name) = own_event(note) else { return };
     let mut q = lock(&remote.events);
-    let devices: Vec<String> = match own_event(note) {
-        Some(_) => q.watch.iter().filter(|(_, w)| w.iter().any(|e| e == name)).map(|(d, _)| d.clone()).collect(),
-        None => vec![],
-    };
-    let locals: Vec<u64> = q.local.iter().filter(|(_, l)| l.events.iter().any(|e| e == name)).map(|(id, _)| *id).collect();
-    if devices.is_empty() && locals.is_empty() {
+    let devices: Vec<String> = q.watch.iter().filter(|(_, w)| w.iter().any(|e| e == name)).map(|(d, _)| d.clone()).collect();
+    if devices.is_empty() {
         return;
     }
     let (_, payload) = note.event();
     for device in devices {
         q.out.entry(device).or_default().add(name, &payload);
     }
-    for id in locals {
-        if let Some(l) = q.local.get_mut(&id) {
-            l.out.add(name, &payload);
-            l.wake.notify_one();
-        }
-    }
-}
-
-/// GA-404: a terminal client's connection `id` watches `events` from now on (the client API's `watch`), in place of what
-/// it watched: those of `LOCAL_EVENTS`, the rest ignored; none, nothing. `wake` is told when an event waits for it
-/// (`take_local`).
-pub(crate) fn watch_local(remote: &Remote, id: u64, events: &[String], wake: Arc<Notify>) {
-    let events: Vec<String> = LOCAL_EVENTS.iter().filter(|e| events.iter().any(|w| w == *e)).map(|e| e.to_string()).collect();
-    let mut q = lock(&remote.events);
-    if events.is_empty() {
-        q.local.remove(&id);
-        return;
-    }
-    match q.local.get_mut(&id) {
-        Some(l) => l.events = events,
-        None => {
-            q.local.insert(id, Local { events, out: Waiting::default(), wake });
-        }
-    }
-}
-
-/// GA-404: the connection `id` has ended: it watches nothing any more.
-pub(crate) fn unwatch_local(remote: &Remote, id: u64) {
-    lock(&remote.events).local.remove(&id);
-}
-
-/// GA-404: what is due for the connection `id` now, in order (the events it still watches), and when its batch that
-/// waits is due (None: none waits).
-pub(crate) fn take_local(remote: &Remote, id: u64) -> (Vec<(String, Value)>, Option<Instant>) {
-    let mut q = lock(&remote.events);
-    let Some(Local { events, out, .. }) = q.local.get_mut(&id) else { return (vec![], None) };
-    let due = out.due().into_iter().filter(|(name, _)| events.contains(name)).collect();
-    (due, out.due_at())
 }
 
 /// A device's session asked for these events (`watch`), or started (none yet).

@@ -7,22 +7,30 @@
 //   answers link (set by the conversation). The Board tab shows their project's board and marks them; an answer's files
 //   are looked for in their project's folder first.
 // - Tabs belong to the chat they were opened in, in the order they opened (a new one goes at the end). Another chat shows
-//   its own; a chat's terminals keep running while another chat is shown. New chat (no chat yet) has its own until the
-//   first message makes the chat, which takes them (adoptNewChat).
+//   its own; a chat's terminals keep running while another chat is shown.
 // - Closing the shown tab shows the one to its right, else its left; closing the last hides the island, and the strip goes.
 // - The strip: one icon per kind open in the chat, in the order Terminal, Editor, Board, Card, with the count. A click shows
 //   that kind's last shown tab (showing the island), or hides the island when that kind is on show.
 // - A terminal that leaves Hersir's list (closed anywhere, or its shell exited) leaves every chat's tabs.
+// - HT-26: the Projects tab (kind projects, one per chat, PROJECTS_TAB) is always the first tab: every project, what runs
+//   there and its active cards (components/chat/ChatProjects.tsx). A click on the status bar opens it, on a chip with that
+//   project opened (openProjectsTab). It has no Alt key: Alt+1 to Alt+4 stay Terminal, Editor, Board and Card.
+// - HT-48: a Coordinator's conversation (kind coordinator, by its project's key: openCoordinatorTab), "HT Coordinator":
+//   its thread's messages and tool rows, a text box that writes to it directly, and Stop while it works
+//   (components/chat/CoordinatorChat.tsx). It has no Alt key either.
 import { useSyncExternalStore } from "react";
 import { isMac } from "./keys";
 import { nextAfterClose, terminalsNow, watchTerminals } from "./terminals";
 
 // ---------- the kinds (pure parts) ----------
 
-export type SideKind = "terminal" | "editor" | "board" | "card";
-/** The strip's order, and Alt+1 to Alt+4's. */
-export const SIDE_KINDS: readonly SideKind[] = ["terminal", "editor", "board", "card"];
-export const KIND_NAME: Record<SideKind, string> = { terminal: "Terminal", editor: "Editor", board: "Board", card: "Card" };
+export type SideKind = "projects" | "terminal" | "editor" | "board" | "card" | "coordinator";
+/** The strip's order (HT-26: Projects first; HT-48: a Coordinator's conversation last). */
+export const SIDE_KINDS: readonly SideKind[] = ["projects", "terminal", "editor", "board", "card", "coordinator"];
+/** Alt+1 to Alt+4's kinds, in order. */
+export const KEY_KINDS: readonly SideKind[] = ["terminal", "editor", "board", "card"];
+export const KIND_NAME: Record<SideKind, string> = { projects: "Projects", terminal: "Terminal", editor: "Editor", board: "Board", card: "Card",
+  coordinator: "Coordinator" };
 
 export type SideTab = { kind: SideKind; id: string };
 /** A tab's key: its kind and its id ("terminal:7f3a…"). */
@@ -60,10 +68,10 @@ export function withShown(side: ChatSide, key: string): ChatSide {
   if (!side.tabs.some((t) => tabKey(t) === key)) return side;
   return { ...side, current: key, open: true, last: { ...side.last, [kindOf(key)]: key } };
 }
-/** A tab opened: at the end (where it was, when it is open already), shown. */
+/** A tab opened: at the end (where it was, when it is open already), shown. The Projects tab goes first (HT-26). */
 export function withTab(side: ChatSide, tab: SideTab): ChatSide {
   const key = tabKey(tab);
-  const tabs = side.tabs.some((t) => tabKey(t) === key) ? side.tabs : [...side.tabs, tab];
+  const tabs = side.tabs.some((t) => tabKey(t) === key) ? side.tabs : tab.kind === "projects" ? [tab, ...side.tabs] : [...side.tabs, tab];
   return withShown({ ...side, tabs }, key);
 }
 /** Tabs closed: the shown one gives way to the one to its right, else its left; with none left the island hides. */
@@ -87,13 +95,17 @@ export function toggledKind(side: ChatSide, kind: SideKind): ChatSide {
 
 // ---------- the strip's words (design: The tool strip) ----------
 
-/** The kind's key: Ctrl+` for Terminal (on all three systems, as today), Alt+2 to Alt+4 for the others (Option on macOS). */
+/** The kind's key: Ctrl+` for Terminal (on all three systems, as today), Alt+2 to Alt+4 for the others (Option on macOS);
+ *  none ("") for Projects. */
 export const kindKey = (kind: SideKind, mac = isMac()) =>
-  kind === "terminal" ? "Ctrl+`" : `${mac ? "Option" : "Alt"}+${SIDE_KINDS.indexOf(kind) + 1}`;
+  kind === "terminal" ? "Ctrl+`" : KEY_KINDS.includes(kind) ? `${mac ? "Option" : "Alt"}+${KEY_KINDS.indexOf(kind) + 1}` : "";
 /** "Terminal, 2 open": the icon's label for screen readers, and its tooltip before the key. */
 export const stripLabel = (kind: SideKind, count: number) => `${KIND_NAME[kind]}, ${count} open`;
 /** "Terminal, 2 open (Ctrl+`)": the icon's title. */
-export const stripTitle = (kind: SideKind, count: number, mac = isMac()) => `${stripLabel(kind, count)} (${kindKey(kind, mac)})`;
+export const stripTitle = (kind: SideKind, count: number, mac = isMac()) => {
+  const key = kindKey(kind, mac);
+  return key ? `${stripLabel(kind, count)} (${key})` : stripLabel(kind, count);
+};
 /** "Card · 3 open": the head of the icon's menu. */
 export const stripMenuHead = (kind: SideKind, count: number) => `${KIND_NAME[kind]} · ${count} open`;
 
@@ -112,28 +124,38 @@ export function closeAllQuestion(busy: { name: string; busy: string }[]): string
 export function sideKindKey(e: { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): SideKind | null {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
   const m = /^Digit([1-4])$/.exec(e.code);
-  return m ? SIDE_KINDS[Number(m[1]) - 1] ?? null : null;
+  return m ? KEY_KINDS[Number(m[1]) - 1] ?? null : null;
 }
 
 // ---------- every chat's side island, while Hersir runs ----------
 
-/** The key of New chat (no chat yet) and of Chat → Archive, which have their own tabs. */
-export const NEW_CHAT = "new";
+/** The key while the page doesn't know its chat yet, and the one of Earlier chats (#/chats), which has tabs of its own. */
+export const NO_CHAT = "none";
 export const ARCHIVE = "archive";
-export const chatSideKey = (id: string | undefined, archive: boolean) => id ?? (archive ? ARCHIVE : NEW_CHAT);
+export const chatSideKey = (id: string | undefined, archive: boolean) => id ?? (archive ? ARCHIVE : NO_CHAT);
 
 const chats = new Map<string, ChatSide>();
-let chat = NEW_CHAT;
+let chat = NO_CHAT;
 /** Counts up each time a tab is opened, picked or shown on the page: the tab shown then takes the focus. */
 let focus = 0;
 export type SideSnapshot = { chat: string; side: ChatSide; focus: number };
 let snap: SideSnapshot = { chat, side: NO_SIDE, focus };
 const subs = new Set<() => void>();
 
+/** HT-48: opens the conversation of the Coordinator of the project with the key `key` beside the chat, or shows it. */
+export function openCoordinatorTab(key: string) {
+  const id = key.trim();
+  if (id) openSideTab({ kind: "coordinator", id });
+}
+/** HT-31: the project a chat's Board tab was opened on from the Tasks page (null: all projects, the team's board), while
+ *  that tab is open. Without one, the Board tab follows the chat's cards. */
+const boardPins = new Map<string, string | null>();
+
 const sideOf = (key: string) => chats.get(key) ?? NO_SIDE;
 function setSide(key: string, next: ChatSide, focusIt = false) {
   if (next.tabs.length) chats.set(key, next);
   else chats.delete(key);
+  if (!next.tabs.some((t) => t.kind === "board")) boardPins.delete(key);
   if (focusIt) focus += 1;
   publish();
 }
@@ -164,8 +186,27 @@ function watch() {
   watchTerminals(update);
 }
 
-/** The chat the page shows (its id, NEW_CHAT or ARCHIVE): the island and the strip are its. */
+/** HT-28: Card tabs opened on the way to the chat you write in (a search hit chosen on another page), while the Chat page
+ *  doesn't show it yet; null when nothing is on its way. */
+let ahead: string[] | null = null;
+/** HT-28: the page goes to the chat you write in: Card tabs opened until the Chat page shows a chat (not NO_CHAT, not
+ *  ARCHIVE) open beside that one, not beside the chat shown last. */
+export function toTheChatYouWriteIn() {
+  ahead = ahead ?? [];
+}
+
+/** The chat the page shows (its id, NO_CHAT or ARCHIVE): the island and the strip are its. */
 export function showChat(key: string) {
+  if (ahead && key !== NO_CHAT && key !== ARCHIVE) {
+    const ids = ahead;
+    ahead = null;
+    chat = key;
+    if (ids.length) {
+      watch();
+      setSide(key, ids.reduce((side, id) => withTab(side, { kind: "card", id }), sideOf(key)), true);
+      return;
+    }
+  }
   if (key === chat) return;
   chat = key;
   publish();
@@ -174,15 +215,6 @@ export function showChat(key: string) {
 export const chatNow = () => chat;
 /** The chat's side island now, for code outside React. */
 export const sideNow = (key = chat): ChatSide => sideOf(key);
-
-/** The first message made New chat's chat: it takes the tabs New chat had. */
-export function adoptNewChat(id: string) {
-  const had = chats.get(NEW_CHAT);
-  if (!had || chats.has(id)) return;
-  chats.delete(NEW_CHAT);
-  chats.set(id, had);
-  publish();
-}
 
 /** Opens a tab in the chat (the one on show by default) and shows it, with the focus. */
 export function openSideTab(tab: SideTab, key = chat) {
@@ -202,12 +234,52 @@ export function openSideTabs(tabs: SideTab[], key = chat) {
  *  a board's card open it so (GA-297). */
 export function openCardTab(identifier: string) {
   const id = cardTabId(identifier);
-  if (id) openSideTab({ kind: "card", id });
+  if (!id) return;
+  // HT-28: on the way to the chat you write in, it opens there once the page shows it
+  if (ahead) ahead = [...ahead.filter((x) => x !== id), id];
+  else openSideTab({ kind: "card", id });
 }
 /** The Board tab's id: a chat has one, the board of the chat's project (else the team's), following its cards. */
 export const BOARD_TAB = "board";
 /** Opens the chat's Board tab, or shows it (Open board, Board in the menus, Alt+3 with none open). */
 export const openBoardTab = () => openSideTab({ kind: "board", id: BOARD_TAB });
+/** HT-31: a message sent from the Tasks page. The chat `key` opens its Board tab on the project you were on there (null:
+ *  all projects), shown without the focus, so the chat's text box keeps it. The tab stays on that project until it closes. */
+export function openBoardOn(key: string, projectId: string | null) {
+  boardPins.set(key, projectId);
+  openSideTabs([{ kind: "board", id: BOARD_TAB }], key);
+}
+/** The project the chat's Board tab was opened on (HT-31): its id, null for all projects, undefined when it follows the
+ *  chat's cards. The chat on show by default. */
+export const boardPinNow = (key = chat): string | null | undefined => boardPins.get(key);
+const pinSnap = () => boardPinNow();
+/** The Board tab's pin of the chat on show (boardPinNow). */
+export function useBoardPin(): string | null | undefined {
+  return useSyncExternalStore(subscribe, pinSnap, pinSnap);
+}
+/** HT-26: the Projects tab's id: a chat has one, always the first tab. */
+export const PROJECTS_TAB = "projects";
+/** HT-26: per chat, the project opened in its Projects tab (null: none). */
+const projectsOpened = new Map<string, string | null>();
+/** HT-26: opens the chat's Projects tab, or shows it, with the focus; with `projectId` (a click on its chip in the status bar)
+ *  that project opened in it. */
+export function openProjectsTab(projectId?: string | null, key = chat) {
+  if (projectId !== undefined) projectsOpened.set(key, projectId);
+  openSideTab({ kind: "projects", id: PROJECTS_TAB }, key);
+}
+/** The project opened in the Projects tab of the chat on show: its id, or null. */
+export const projectOpenNow = (key = chat): string | null => projectsOpened.get(key) ?? null;
+/** Opens a project in the chat's Projects tab, or closes it (null). */
+export function openProjectIn(projectId: string | null, key = chat) {
+  if ((projectsOpened.get(key) ?? null) === projectId) return;
+  projectsOpened.set(key, projectId);
+  publish();
+}
+const openedSnap = () => projectOpenNow();
+/** The project opened in the Projects tab of the chat on show (null: none). */
+export function useProjectOpened(): string | null {
+  return useSyncExternalStore(subscribe, openedSnap, openedSnap);
+}
 /** An Editor tab's id: its folder (an EditorFolder id, a canonical path, which never holds //) and the file's path in it. */
 export const editorTabId = (folder: string, path: string) => `${folder}//${path}`;
 /** An Editor tab's folder and path, from its id. */

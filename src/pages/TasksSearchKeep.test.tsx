@@ -2,17 +2,19 @@
 // keystroke; a pick in Filters writes at once; leaving the page writes what still waits, so nothing is lost. By design the
 // search text itself is kept only while the page shows: what is stored is the filter without its text. GA-372: the project
 // is no longer kept at all; it is the page's address (#/tasks/project/<id>), so the page here is drawn as App draws it
-// (Routed below), its project following the address the page goes to. React itself renders (react-dom/client) into a small stand-in DOM (there is no DOM library in
-// the project), with the real search box, Filters popover and task list; the data hooks answer at once, and timers are
-// fake. Typing goes through React's own listeners, an input event per character.
+// (Routed below), its project following the address the page goes to. HT-42 (Figma hersir-slim, frame 23 Board): the
+// project is picked in the top bar's project select, no longer in Filters, and Filters counts and clears the rest. React
+// itself renders (react-dom/client) into a small stand-in DOM (there is no DOM library in the project), with the real
+// search box, project select, Filters popover and task list; the data hooks answer at once, and timers are fake. Typing
+// goes through React's own listeners, an input event per character.
 import { act, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM uses (as in components/StreamParses.test.tsx) ----
 const HTML = "http://www.w3.org/1999/xhtml";
-/** GA-300: the Tasks toolbar's width, and what it needs at fold level 0, 1 and 2; wide enough by default. */
-const bar = { have: 0, need: [0, 0, 0] };
+/** GA-300: the Tasks toolbar's width, and what it needs at fold level 0, 1, 2 and 3 (HT-42); wide enough by default. */
+const bar = { have: 0, need: [0, 0, 0, 0] };
 type Listener = { f: (e: unknown) => void; capture: boolean };
 class FakeNode {
   childNodes: FakeNode[] = [];
@@ -26,7 +28,8 @@ class FakeNode {
   dataset: Record<string, string> = {};
   get scrollWidth() { return this.isBar() ? bar.need[Number(this.dataset.fold ?? 0)] ?? 0 : 0; }
   get clientWidth() { return this.isBar() ? bar.have : 0; }
-  isBar() { return (this.getAttribute("class") ?? "").split(" ").includes("island-toolbar"); }
+  // HT-42: the row that folds is the top bar's .board-tools (GA-293's island toolbar is gone)
+  isBar() { return (this.getAttribute("class") ?? "").split(" ").includes("board-tools"); }
   // an <input>'s value and type, as React sets and reads them
   declare value?: string;
   declare type?: string;
@@ -34,6 +37,7 @@ class FakeNode {
   get options(): FakeNode[] { return this.all().filter((n) => n.nodeName === "OPTION"); }
   constructor(public nodeType: number, public nodeName: string, public ownerDocument: FakeNode | null, public namespaceURI = HTML) {}
   get tagName() { return this.nodeName; }
+  get parentElement(): FakeNode | null { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
   get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): FakeNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get nextSibling(): FakeNode | null { const p = this.parentNode; return p ? p.childNodes[p.childNodes.indexOf(this) + 1] ?? null : null; }
@@ -94,6 +98,16 @@ const win = { document: doc, event: undefined, HTMLIFrameElement: class {}, devi
 Object.assign(doc, { body, documentElement: body, activeElement: body, defaultView: win, hidden: false });
 vi.stubGlobal("window", win);
 vi.stubGlobal("document", doc);
+/** HT-42: a ResizeObserver as useFold uses it: what each one watches, and its callback, which a test calls as the browser
+ *  does when a watched box changes size. */
+const observers: { fit: () => void; watched: FakeNode[]; gone: boolean }[] = [];
+vi.stubGlobal("ResizeObserver", class {
+  o: { fit: () => void; watched: FakeNode[]; gone: boolean };
+  constructor(fit: () => void) { this.o = { fit, watched: [], gone: false }; observers.push(this.o); }
+  observe(n: FakeNode) { this.o.watched.push(n); }
+  unobserve() {}
+  disconnect() { this.o.gone = true; }
+});
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** An event at `target`, through the listeners on the way as a browser calls them (capture down, then bubble up). */
@@ -144,6 +158,7 @@ vi.mock("../router", async (orig) => ({ ...(await orig<Record<string, unknown>>(
 
 const { createRoot } = await import("react-dom/client");
 const { TasksPage, KEEP_AFTER_MS } = await import("./TasksPage");
+const { ASK_CHIEF_FOR_CARD, clearTyped, peekTyped } = await import("../lib/askChief");
 
 // ---- the data ----
 const team = { id: "team", name: "Software", labels: [{ id: "l1", name: "Bug", color: null }],
@@ -187,6 +202,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await unmount();
   vi.useRealTimers();
+  clearTyped();
 });
 
 // ---- the page ----
@@ -200,10 +216,11 @@ function mount(el: ReactNode) {
 }
 /** The page as App draws it (GA-372): its project is the address's, and a go() from it (a project picked in Filters, All
  *  projects, Clear filters) changes the address and with it the project. The page itself stays, as App keys it by page. */
-function Routed({ start, view = "list", onNewTask = () => {} }: { start?: string; view?: "list" | "board"; onNewTask?: (stateId?: string) => void }) {
+function Routed({ start, view = "list" }: { start?: string; view?: "list" | "board" }) {
   const [project, setProject] = useState(start);
-  h.go = (r) => setProject(r.project);
-  return <TasksPage initialView={view} project={project} onNewTask={onNewTask} />;
+  // HT-14: Ask the Chief for a card goes to the chat, where App draws no Tasks page; here the page stays, as it was
+  h.go = (r) => { if (r.page !== "chat") setProject(r.project); };
+  return <TasksPage initialView={view} project={project} />;
 }
 /** The Tasks page, the list: every project's (#/tasks), or `project`'s (#/tasks/project/<id>). */
 const mountTasks = (project?: string) => mount(<Routed start={project} />);
@@ -228,6 +245,18 @@ const matching = (q: string, among = tasks) => among.filter((t) => `${t.identifi
 const filtersButton = () => container.all().find((n) => n.nodeName === "BUTTON" && /^Filters/.test(n.textContent.trim()))!;
 const openFilters = () => act(() => { fire(filtersButton(), "click"); });
 const pick = (name: string) => act(() => { fire(buttonsNamed(byLabel(container, "Filters").find((n) => n.getAttribute("role") === "menu")!, name)[0]!, "click"); });
+/** HT-42: the project select in the top bar, its menu while open, and the project it shows. */
+const projectSelect = () => container.all().find((n) => cls(n).includes("proj-select"))!;
+const projectMenu = () => byLabel(container, "Project").find((n) => n.getAttribute("role") === "menu");
+const shownProject = () => projectSelect().textContent;
+const openProjects = () => act(() => { fire(projectSelect(), "click"); });
+/** Picks `name` in the project select (All projects or a project): opens it and clicks it; the menu closes. */
+function pickProject(name: string) {
+  if (!projectMenu()) openProjects();
+  act(() => { fire(buttonsNamed(projectMenu()!, name)[0]!, "click"); });
+}
+/** The ticked lines of an open menu. */
+const tickedIn = (menu: FakeNode) => menu.all().filter((n) => n.nodeName === "BUTTON" && n.all().some((c) => cls(c).includes("tick"))).map((n) => n.textContent);
 
 const TEXT = "login page";
 const GAP = 50;
@@ -277,7 +306,9 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
   it("on a project's tasks with an assignee kept, typing writes the assignee again once it pauses (and never the text, nor the project)", () => {
     store.set("gizai-task-filter", JSON.stringify({ assigneeId: "u1" }));
     mountTasks("p1");
-    expect(filtersButton().textContent).toBe("Filters: 2");
+    // HT-42: the project is the project select's, Filters counts the rest
+    expect(shownProject()).toBe("Gizai");
+    expect(filtersButton().textContent).toBe("Filters: 1");
     expect(rows()).toEqual(["GA-1"]);
     expect(writes()).toEqual([]);
 
@@ -299,12 +330,12 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
     expect(byLabel(container, "Filters").filter((n) => n.getAttribute("role") === "menu")).toHaveLength(1);
     expect(writes()).toEqual([]);
 
-    // a project (GA-372): its address, and nothing kept for it
-    pick("Gizai");
+    // a project (GA-372), in the project select since HT-42: its address, and nothing kept for it
+    pickProject("Gizai");
     expect(went()).toEqual([{ page: "tasks", project: "p1" }]);
     expect(setsOf("gizai-task-project")).toEqual([]);
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
-    expect(filtersButton().textContent).toBe("Filters: 1");
+    expect(filtersButton().textContent).toBe("Filters");
 
     // an assignee: at once, the filter without the project
     ls.setItem.mockClear();
@@ -312,7 +343,7 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
     expect(setsOf("gizai-task-filter")).toEqual([JSON.stringify({ assigneeId: "u1" })]);
     expect(writes()).toHaveLength(1);
     expect(rows()).toEqual(["GA-1"]);
-    expect(filtersButton().textContent).toBe("Filters: 2");
+    expect(filtersButton().textContent).toBe("Filters: 1");
     // the project stays: no second address
     expect(went()).toEqual([{ page: "tasks", project: "p1" }]);
 
@@ -337,7 +368,7 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
     expect(writes()).toHaveLength(1);
     expect(search().value).toBe("log");
     // then a project: its address, the text and the assignee kept on the page
-    pick("Website");
+    pickProject("Website");
     expect(went()).toEqual([{ page: "tasks", project: "p2" }]);
     expect(rows()).toEqual(["WEB-5"]);
     expect(search().value).toBe("log");
@@ -382,8 +413,8 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
 
   it("a page opened again reads back what was kept: the picks in Filters but not the project (GA-372), nor the search text", async () => {
     mountTasks();
+    pickProject("Gizai");
     openFilters();
-    pick("Gizai");
     pick("Jeffrey");
     key("f");
     key("fi");
@@ -398,93 +429,141 @@ describe("the Tasks page keeps its filter once typing pauses (GA-190)", () => {
     mountTasks();
     expect(search().value).toBe("");
     expect(filtersButton().textContent).toBe("Filters: 1");
-    const crumbs = () => container.all().find((n) => cls(n).includes("crumbs"))!.textContent;
-    expect(crumbs()).not.toContain("Gizai");
+    expect(shownProject()).toBe("All projects");
     expect(rows().sort()).toEqual(["GA-1", "WEB-5"]);
     openFilters();
-    const ticks = () => byLabel(container, "Filters").find((n) => n.getAttribute("role") === "menu")!.all()
-      .filter((n) => n.nodeName === "BUTTON" && n.all().some((c) => (c.getAttribute("class") ?? "").includes("tick"))).map((n) => n.textContent);
-    expect(ticks()).toEqual(["All projects", "Jeffrey"]);
+    const ticks = () => tickedIn(byLabel(container, "Filters").find((n) => n.getAttribute("role") === "menu")!);
+    expect(ticks()).toEqual(["Jeffrey"]);
+    openProjects();
+    expect(tickedIn(projectMenu()!)).toEqual(["All projects"]);
     await unmount();
 
     // a project's tasks: that project, and the assignee still kept
     mountTasks("p2");
-    expect(filtersButton().textContent).toBe("Filters: 2");
-    expect(crumbs()).toContain("Website/");
+    expect(filtersButton().textContent).toBe("Filters: 1");
+    expect(shownProject()).toBe("Website");
     expect(rows()).toEqual(["WEB-5"]);
     openFilters();
-    expect(ticks()).toEqual(["Website", "Jeffrey"]);
+    expect(ticks()).toEqual(["Jeffrey"]);
+    openProjects();
+    expect(tickedIn(projectMenu()!)).toEqual(["Website"]);
     // opening it writes nothing
     expect(writes()).toHaveLength(before);
   });
 });
 
-// GA-372 QA: a project's tasks have their own address, #/tasks/project/<id> (on the board #/board/project/<id>, in the Inbox
-// #/inbox/project/<id>); #/tasks is every project's, so the sidebar's Tasks always shows every project. The project shows
-// in the crumbs, its name linking to its page and × (All projects) to every project's. Filters → a project goes to its
-// address, All projects and Clear filters to #/tasks. Nothing of the project is kept on this computer, and a project kept
-// there by an older Hersir (gizai-task-project) is cleared once.
+// GA-372 QA: a project's tasks have their own address, #/tasks/project/<id> (on the board #/board/project/<id>; HT-13: the
+// Inbox is gone); #/tasks is every project's, so the sidebar's Tasks always shows every project. Since HT-42 (Figma
+// hersir-slim, frame 23 Board) the project is the top bar's project select: it shows the project's name (All projects for
+// every project's), and its menu has All projects, the team's projects (the one shown ticked) and Open <project>, a link to
+// the project's page, where the crumbs had the name and ×. A project picked there goes to its address, All projects to
+// #/tasks; Clear filters clears the rest and keeps the project. Nothing of the project is kept on this computer, and a
+// project kept there by an older Hersir (gizai-task-project) is cleared once.
 describe("a project's tasks have their own address (GA-372)", () => {
   const crumbs = () => container.all().find((n) => cls(n).includes("crumbs"))!;
-  const links = () => crumbs().all().filter((n) => n.nodeName === "A").map((n) => [n.textContent, n.getAttribute("href"), n.getAttribute("aria-label")]);
+  /** The project menu's links: its text, where it goes. */
+  const links = () => (projectMenu()?.all() ?? []).filter((n) => n.nodeName === "A").map((n) => [n.textContent, n.getAttribute("href")]);
   const menu = () => byLabel(container, "Filters").find((n) => n.getAttribute("role") === "menu")!;
-  const ticked = () => menu().all().filter((n) => n.nodeName === "BUTTON" && n.all().some((c) => cls(c).includes("tick"))).map((n) => n.textContent);
+  const ticked = () => tickedIn(menu());
 
-  it("#/tasks/project/<id> shows only that project's cards, its name in the crumbs before Tasks, and × back to every project's", () => {
+  it("#/tasks/project/<id> shows only that project's cards, its name in the project select, and the select's menu has All projects and Open <project>", () => {
     mountTasks("p1");
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
-    expect(crumbs().textContent).toBe("Gizai/Tasks3");
-    // the name links to the project's page; × is All projects, to #/tasks
-    expect(links()).toEqual([["Gizai", "#/project/p1", null], ["", "#/tasks", "All projects"]]);
-    expect(crumbs().all().find((n) => n.getAttribute("aria-label") === "All projects")!.getAttribute("title")).toBe("All projects");
-    expect(filtersButton().textContent).toBe("Filters: 1");
+    // the crumbs are the page's name alone: no project, no × and no count (HT-42)
+    expect(crumbs().textContent).toBe("Tasks");
+    expect(crumbs().all().filter((n) => n.nodeName === "A")).toEqual([]);
+    expect(shownProject()).toBe("Gizai");
+    expect(projectSelect().getAttribute("title")).toBe("Gizai: its tasks");
+    // its menu: All projects, the team's projects with this one ticked, and a link to the project's page
+    openProjects();
+    expect(buttonsNamed(projectMenu()!, "All projects")).toHaveLength(1);
+    expect(tickedIn(projectMenu()!)).toEqual(["Gizai"]);
+    expect(projectMenu()!.all().filter((n) => n.nodeName === "BUTTON").map((n) => n.textContent)).toEqual(["All projects", "Gizai", "Website"]);
+    expect(links()).toEqual([["Open Gizai", "#/project/p1"]]);
+    // Filters has no Project section any more and doesn't count it
+    expect(filtersButton().textContent).toBe("Filters");
     openFilters();
-    expect(ticked()).toEqual(["Gizai", "Anyone"]);
+    expect(ticked()).toEqual(["Anyone"]);
+    expect(buttonsNamed(menu(), "Gizai")).toEqual([]);
+    expect(buttonsNamed(menu(), "All projects")).toEqual([]);
+    expect(menu().textContent).not.toContain("Project");
     // nothing was written or went anywhere to show it
     expect(writes()).toEqual([]);
     expect(went()).toEqual([]);
   });
 
-  it("#/tasks shows every project's cards, with no project in the crumbs and All projects ticked", () => {
+  it("#/tasks shows every project's cards, with All projects in the project select, ticked in its menu, and no Open link", () => {
     mountTasks();
     expect(rows().sort()).toEqual(tasks.map((t) => t.identifier).sort());
-    expect(crumbs().textContent).toBe("Tasks5");
+    expect(crumbs().textContent).toBe("Tasks");
+    expect(shownProject()).toBe("All projects");
+    expect(projectSelect().getAttribute("title")).toBe("Every project's tasks");
+    openProjects();
+    expect(tickedIn(projectMenu()!)).toEqual(["All projects"]);
     expect(links()).toEqual([]);
     expect(filtersButton().textContent).toBe("Filters");
     openFilters();
-    expect(ticked()).toEqual(["All projects", "Anyone"]);
+    expect(ticked()).toEqual(["Anyone"]);
   });
 
-  it("a project picked in Filters goes to its address; another project to that one; All projects and Clear filters go to #/tasks", () => {
+  it("Open <project> in the project select's menu links to the project's page and closes the menu", () => {
+    mountTasks("p2");
+    openProjects();
+    const open = projectMenu()!.all().find((n) => n.nodeName === "A")!;
+    expect([open.textContent, open.getAttribute("href"), cls(open)]).toEqual(["Open Website", "#/project/p2", ["opt"]]);
+    act(() => { fire(open, "click"); });
+    expect(projectMenu()).toBeUndefined();
+  });
+
+  it("a project picked in the project select goes to its address; another project to that one; All projects goes to #/tasks", () => {
     mountTasks();
-    openFilters();
-    pick("Gizai");
+    pickProject("Gizai");
     expect(went()).toEqual([{ page: "tasks", project: "p1" }]);
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
-    expect(crumbs().textContent).toBe("Gizai/Tasks3");
+    expect(shownProject()).toBe("Gizai");
+    // a pick closes the menu
+    expect(projectMenu()).toBeUndefined();
     // the same project again: it is there already
-    pick("Gizai");
+    pickProject("Gizai");
     expect(went()).toHaveLength(1);
-    pick("Website");
+    pickProject("Website");
     expect(went()).toEqual([{ page: "tasks", project: "p1" }, { page: "tasks", project: "p2" }]);
     expect(rows().sort()).toEqual(["WEB-3", "WEB-5"]);
-    expect(crumbs().textContent).toBe("Website/Tasks2");
-    pick("All projects");
+    expect(shownProject()).toBe("Website");
+    pickProject("All projects");
     expect(went()[2]).toEqual({ page: "tasks" });
     expect(rows()).toHaveLength(5);
-    expect(crumbs().textContent).toBe("Tasks5");
-
-    // Clear filters: every project's, and the other filters gone too
-    pick("Website");
-    pick("Jeffrey");
-    expect(rows()).toEqual(["WEB-5"]);
-    act(() => { fire(byLabel(container, "Clear filters")[0]!, "click"); });
-    expect(went().at(-1)).toEqual({ page: "tasks" });
-    expect(rows()).toHaveLength(5);
-    expect(filtersButton().textContent).toBe("Filters");
+    expect(shownProject()).toBe("All projects");
     // never kept on this computer
     expect(setsOf("gizai-task-project")).toEqual([]);
     for (const v of setsOf("gizai-task-filter")) expect(JSON.parse(v as string)).not.toHaveProperty("projectId");
+  });
+
+  // HT-42: Clear filters clears what Filters holds (and the search) and keeps the project the select shows
+  it("Clear filters clears the assignee, the labels and the search, and keeps the project: the page stays at its address", async () => {
+    mountTasks();
+    pickProject("Website");
+    openFilters();
+    pick("Jeffrey");
+    pick("Bug");
+    key("l");
+    key("lo");
+    // the person, the label and the search; not the project
+    expect(filtersButton().textContent).toBe("Filters: 3");
+    expect(rows()).toEqual([]);
+    const before = went().length;
+    act(() => { fire(byLabel(container, "Clear filters")[0]!, "click"); });
+    expect(went()).toHaveLength(before);
+    expect(shownProject()).toBe("Website");
+    expect(rows().sort()).toEqual(["WEB-3", "WEB-5"]);
+    expect(filtersButton().textContent).toBe("Filters");
+    expect(search().value).toBe("");
+    expect(byLabel(container, "Clear filters")).toEqual([]);
+    expect(store.get("gizai-task-filter")).toBe("{}");
+    // with only a project picked there is nothing to clear: no Clear filters
+    await unmount();
+    mountTasks("p1");
+    expect(byLabel(container, "Clear filters")).toEqual([]);
   });
 
   it("a person or label picked on a project's tasks keeps that project: the page stays at its address", () => {
@@ -493,49 +572,46 @@ describe("a project's tasks have their own address (GA-372)", () => {
     pick("Jeffrey");
     pick("Bug");
     expect(went()).toEqual([]);
-    expect(crumbs().textContent).toContain("Website/");
+    expect(shownProject()).toBe("Website");
     expect(store.get("gizai-task-filter")).toBe(JSON.stringify({ assigneeId: "u1", labelIds: ["l1"] }));
   });
 
-  it("on the board, × and a project picked in Filters stay on the board: #/board and #/board/project/<id>", () => {
+  it("on the board, Open <project>, All projects and a project picked in the select stay on the board: #/board and #/board/project/<id>", () => {
     store.set("gizai-tasks-view", JSON.stringify("board"));
     mount(<Routed start="p1" view="board" />);
     expect(h.board!.map((t) => t.identifier).sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
-    expect(links()).toEqual([["Gizai", "#/project/p1", null], ["", "#/board", "All projects"]]);
-    openFilters();
-    pick("Website");
+    expect(crumbs().textContent).toBe("Board");
+    openProjects();
+    expect(links()).toEqual([["Open Gizai", "#/project/p1"]]);
+    pickProject("Website");
     expect(went()).toEqual([{ page: "board", project: "p2" }]);
     expect(h.board!.map((t) => t.identifier).sort()).toEqual(["WEB-3", "WEB-5"]);
-    pick("All projects");
+    pickProject("All projects");
     expect(went()[1]).toEqual({ page: "board" });
-  });
-
-  it("in the Inbox, × goes to #/inbox and a project picked in Filters to #/inbox/project/<id>", () => {
-    mount(<TasksPage inboxFor="u1" project="p1" onNewTask={() => {}} />);
-    expect(links()).toEqual([["Gizai", "#/project/p1", null], ["", "#/inbox", "All projects"]]);
-    expect(crumbs().textContent.startsWith("Gizai/Inbox")).toBe(true);
-    openFilters();
-    pick("Website");
-    expect(went()).toEqual([{ page: "inbox", project: "p2" }]);
   });
 
   it("the List and Board switch keeps the scope: a project's tasks stay that project's, every project's stay every project's", () => {
     mountTasks("p1");
-    const board = byLabel(container, "Board")[0]!, list = byLabel(container, "List")[0]!;
+    // HT-42: Board | List are two text buttons, the view that shows pressed
+    const board = buttonsNamed(container, "Board")[0]!, list = buttonsNamed(container, "List")[0]!;
+    expect([board.getAttribute("aria-pressed"), list.getAttribute("aria-pressed")]).toEqual(["false", "true"]);
     act(() => { fire(board, "click"); });
     expect(board.getAttribute("aria-pressed")).toBe("true");
+    expect(list.getAttribute("aria-pressed")).toBe("false");
     expect(h.board!.map((t) => t.identifier).sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
     expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("board"));
-    expect(crumbs().textContent).toBe("Gizai/Tasks3");
+    expect(crumbs().textContent).toBe("Board");
+    expect(shownProject()).toBe("Gizai");
     act(() => { fire(list, "click"); });
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
+    expect(crumbs().textContent).toBe("Tasks");
     // Ctrl+B both ways
     const ctrlB = () => act(() => { for (const f of onWindow.get("keydown") ?? []) f({ key: "b", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, target: body, preventDefault() {} }); });
     h.board = null;
     ctrlB();
     expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("board"));
     expect(h.board!.map((t) => t.identifier).sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
-    expect(crumbs().textContent).toBe("Gizai/Tasks3");
+    expect(shownProject()).toBe("Gizai");
     ctrlB();
     expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
     // the switch never changes the address
@@ -543,13 +619,34 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(setsOf("gizai-task-project")).toEqual([]);
   });
 
+  // HT-31 QA: Ctrl+B typed in the Chief's text box under the page (its CodeMirror editor, .cm-editor) is the editor's own
+  // (bold); the page leaves Board and List as they are and doesn't take the key from it
+  it("Ctrl+B typed in the Chief's text box leaves Board and List as they are (HT-31)", () => {
+    mountTasks("p1");
+    act(() => { fire(buttonsNamed(container, "List")[0]!, "click"); });
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("list"));
+    let prevented = 0;
+    const ctrlB = (target: unknown) => act(() => {
+      for (const f of onWindow.get("keydown") ?? []) f({ key: "b", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, target, preventDefault() { prevented += 1; } });
+    });
+    const inTheBox = { closest: (sel: string) => (sel === ".cm-editor" ? {} : null) };
+    ctrlB(inTheBox);
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("list"));
+    expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
+    expect(prevented).toBe(0);
+    // outside the box Ctrl+B switches as before
+    ctrlB(body);
+    expect(store.get("gizai-tasks-view")).toBe(JSON.stringify("board"));
+    expect(prevented).toBe(1);
+  });
+
   it("the List and Board switch on every project's tasks stays every project's", async () => {
     mountTasks();
-    act(() => { fire(byLabel(container, "Board")[0]!, "click"); });
+    act(() => { fire(buttonsNamed(container, "Board")[0]!, "click"); });
     expect(h.board).toHaveLength(5);
-    act(() => { fire(byLabel(container, "List")[0]!, "click"); });
+    act(() => { fire(buttonsNamed(container, "List")[0]!, "click"); });
     expect(rows()).toHaveLength(5);
-    expect(crumbs().textContent).toBe("Tasks5");
+    expect(shownProject()).toBe("All projects");
     expect(went()).toEqual([]);
   });
 
@@ -560,15 +657,14 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(removesOf("gizai-task-project")).toBe(1);
     expect(store.has("gizai-task-project")).toBe(false);
     // every project's, the rest of the filter as it was kept
-    expect(crumbs().textContent).not.toContain("Website");
+    expect(shownProject()).toBe("All projects");
     expect(filtersButton().textContent).toBe("Filters: 1");
     expect(went()).toEqual([]);
     await unmount();
     // the next time there is nothing left to clear, and nothing is written back
     mountTasks();
     expect(removesOf("gizai-task-project")).toBe(1);
-    openFilters();
-    pick("Website");
+    pickProject("Website");
     await unmount();
     expect(setsOf("gizai-task-project")).toEqual([]);
     expect(store.has("gizai-task-project")).toBe(false);
@@ -577,10 +673,10 @@ describe("a project's tasks have their own address (GA-372)", () => {
   it("a project's address with a project that isn't there (removed, another data folder's) is replaced by every project's", () => {
     mountTasks("gone");
     expect(h.calls.filter(([k]) => k === "replace")).toEqual([["replace", ["#/tasks"]]]);
-    expect(crumbs().textContent).not.toContain("/");
+    expect(shownProject()).toBe("All projects");
   });
 
-  it("with two teams, arriving at a project's address picks its team, once; every project's tasks and the Inbox leave the pick as it is", () => {
+  it("with two teams, arriving at a project's address picks its team, once; every project's tasks leave the pick as it is", () => {
     h.data = { ...h.data, teams: [{ id: "team", name: "Software" }, { id: "web", name: "Web" }],
       projects: [{ ...projects[0], teamId: "team" }, { ...projects[1], teamId: "web" }] };
     store.set("gizai-team", "team");
@@ -599,71 +695,105 @@ describe("a project's tasks have their own address (GA-372)", () => {
     expect(setsOf("gizai-team")).toEqual(["web"]);
   });
 
-  it("the Inbox at a project's address picks no team: it shows every team's cards", () => {
-    h.data = { ...h.data, teams: [{ id: "team", name: "Software" }, { id: "web", name: "Web" }],
-      projects: [{ ...projects[0], teamId: "team" }, { ...projects[1], teamId: "web" }] };
-    store.set("gizai-team", "team");
-    mount(<TasksPage inboxFor="u1" project="p2" onNewTask={() => {}} />);
-    expect(setsOf("gizai-team")).toEqual([]);
+  // HT-14: no New task and no + on a group's head; Ask the Chief for a card, a quiet line where New task was, opens the
+  // chat with the address's project named in its text box (lib/askChief.ts), or with nothing typed on every project's
+  it("Ask the Chief for a card on a project's tasks opens the chat with '@<project key> ' typed, and there is no New task or +", () => {
+    mount(<Routed start="p1" />);
+    expect(buttonsNamed(container, "New task")).toEqual([]);
+    expect(container.all().filter((n) => (n.getAttribute("aria-label") ?? "").startsWith("New task"))).toEqual([]);
+    const ask = buttonsNamed(container, ASK_CHIEF_FOR_CARD);
+    expect(ask).toHaveLength(1);
+    expect(cls(ask[0]!)).toEqual(["link", "ask-chief"]);
+    // HT-42: the last of the top bar's controls that fold (.board-tools), after Archived cards
+    const bar = container.all().find((n) => cls(n).includes("board-tools"))!;
+    expect(bar.lastChild).toBe(ask[0]);
+    expect(bar.childNodes.indexOf(byLabel(container, "Archived cards")[0]!)).toBe(bar.childNodes.length - 2);
+    act(() => { fire(ask[0]!, "click"); });
+    expect(went()).toEqual([{ page: "chat" }]);
+    expect(peekTyped()).toBe("@GA ");
+    clearTyped();
   });
 
-  it("New task on the page asks App for it (App picks the address's project, AppProjectTasks.test.tsx), a column's + with its column", () => {
-    const asked: (string | undefined)[] = [];
-    mount(<Routed start="p1" onNewTask={(s) => asked.push(s)} />);
-    act(() => { fire(buttonsNamed(container, "New task")[0]!, "click"); });
-    expect(asked).toEqual([undefined]);
+  it("Ask the Chief for a card on every project's tasks opens the chat with nothing typed", () => {
+    mountTasks();
+    act(() => { fire(buttonsNamed(container, ASK_CHIEF_FOR_CARD)[0]!, "click"); });
+    expect(went()).toEqual([{ page: "chat" }]);
+    expect(peekTyped()).toBeNull();
+  });
+
+  it("an empty list says to ask the Chief for a card, not to press N", () => {
+    h.data = { ...h.data, tasks: [] };
+    mountTasks();
+    expect(container.textContent).toContain("No tasks here.Ask the Chief for a card.");
+    expect(container.textContent).not.toContain("Press N");
   });
 });
 
-// GA-300 QA: the toolbar (the list's island header) folds when it doesn't fit, measured before it is drawn (useFold): level 1
-// turns Filters, Sort and Group into icon buttons named in their tooltips, level 2 New task too (its tooltip with its key N).
-// Here the toolbar is as wide as bar.have and needs bar.need[level] (the CSS that makes each level narrower is checked in
-// src/lib/useFold.test.ts, and the real 900 × 600 window in the self-test's appearance probe). Folded, every action works.
+// GA-300 QA: the toolbar folds when it doesn't fit, measured before it is drawn (useFold): level 1 turns Filters, Sort and
+// Group into icon buttons named in their tooltips; level 2 lets the search and the team box give up width. HT-14: Ask the
+// Chief for a card, where New task was, keeps its words and has no tooltip. HT-42: the controls that fold are the top
+// bar's .board-tools, after Board | List; a level 3 cuts Ask the Chief for a card off, its words in its tooltip, and the
+// row also measures again when the top bar's size changes (useFold watches the row's parent), so a wider window unfolds
+// it. Here the row is as wide as bar.have and needs bar.need[level] (the CSS of each level is checked in
+// components/chat/ChatSideOverflow.test.ts). Folded, every action works.
 describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
-  afterEach(() => { bar.have = 0; bar.need = [0, 0, 0]; });
-  const toolbar = () => container.all().find((n) => cls(n).includes("island-toolbar"))!;
+  afterEach(() => { bar.have = 0; bar.need = [0, 0, 0, 0]; observers.length = 0; });
+  const toolbar = () => container.all().find((n) => cls(n).includes("board-tools"))!;
   const button = (text: string) => container.all().find((n) => n.nodeName === "BUTTON" && n.textContent.trim() === text);
-  const titles = () => ["New task", "Sort", "Group"].map((t) => [t, button(t)?.getAttribute("title") ?? null]);
+  const titles = () => [ASK_CHIEF_FOR_CARD, "Sort", "Group"].map((t) => [t, button(t)?.getAttribute("title") ?? null]);
   const menu = (label: string) => byLabel(container, label).find((n) => n.getAttribute("role") === "menu");
 
   it("draws it as before while it fits: no data-fold, every button with its name and no tooltip of its own", () => {
-    bar.have = 900; bar.need = [708, 640, 600];
+    bar.have = 900; bar.need = [708, 640, 600, 560];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBeNull();
-    expect(titles()).toEqual([["New task", null], ["Sort", null], ["Group", null]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", null], ["Group", null]]);
     expect(filtersButton().getAttribute("title")).toBeNull();
   });
 
-  it("a little short: Filters, Sort and Group fold (data-fold 1), each named in its tooltip; New task keeps its label", () => {
-    bar.have = 660; bar.need = [708, 640, 600];
+  it("a little short: Filters, Sort and Group fold (data-fold 1), each named in its tooltip; Ask the Chief for a card keeps its words", () => {
+    bar.have = 660; bar.need = [708, 640, 600, 560];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBe("1");
-    expect(titles()).toEqual([["New task", null], ["Sort", "Sort"], ["Group", "Group"]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", "Sort"], ["Group", "Group"]]);
     expect(filtersButton().getAttribute("title")).toBe("Filters");
     // the names stay in the buttons for screen readers (the CSS draws them at no size)
     for (const b of [filtersButton(), button("Sort")!, button("Group")!]) expect(cls(b)).toContain("fold");
-    expect(cls(button("New task")!)).toContain("fold-2");
+    expect(cls(button(ASK_CHIEF_FOR_CARD)!)).toEqual(["link", "ask-chief"]);
   });
 
-  it("at 900 × 600 (the list's island 634 wide where 708 was needed, GA-290 QA): New task folds too, its tooltip with its key", () => {
-    bar.have = 634; bar.need = [708, 680, 600];
+  it("at 900 × 600 (the list's island 634 wide where 708 was needed, GA-290 QA): Ask the Chief for a card still keeps its words, without a tooltip", () => {
+    bar.have = 634; bar.need = [708, 680, 600, 560];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBe("2");
-    expect(titles()).toEqual([["New task", "New task (N)"], ["Sort", "Sort"], ["Group", "Group"]]);
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", "Sort"], ["Group", "Group"]]);
     // nothing on it goes: the search, the view switch, Filters, Sort, Group and Archived cards are all there
     expect(byLabel(container, "Search tasks")).toHaveLength(1);
-    expect(byLabel(container, "Board")).toHaveLength(1);
-    expect(byLabel(container, "List")).toHaveLength(1);
+    expect(buttonsNamed(container, "Board")).toHaveLength(1);
+    expect(buttonsNamed(container, "List")).toHaveLength(1);
     expect(byLabel(container, "Archived cards")).toHaveLength(1);
   });
 
-  it("folded, every action still works: Filters filters and keeps its count, Sort and Group open, New task and Clear filters run", () => {
-    bar.have = 634; bar.need = [708, 680, 600];
-    let asked = 0;
-    mount(<Routed onNewTask={() => { asked += 1; }} />);
+  // HT-42: the last level, where even the narrower search doesn't make room
+  it("very short: level 3 cuts Ask the Chief for a card off, its words in its tooltip; Board | List and the project select stay outside the row", () => {
+    bar.have = 500; bar.need = [708, 680, 600, 560];
+    mountTasks();
+    expect(toolbar().getAttribute("data-fold")).toBe("3");
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, ASK_CHIEF_FOR_CARD], ["Sort", "Sort"], ["Group", "Group"]]);
+    expect(button(ASK_CHIEF_FOR_CARD)!.textContent).toBe(ASK_CHIEF_FOR_CARD);
+    // the view switch and the project select never fold: they come before the row
+    expect(toolbar().contains(buttonsNamed(container, "Board")[0]!)).toBe(false);
+    expect(toolbar().contains(projectSelect())).toBe(false);
+    act(() => { fire(button(ASK_CHIEF_FOR_CARD)!, "click"); });
+    expect(went().at(-1)).toEqual({ page: "chat" });
+  });
+
+  it("folded, every action still works: Filters filters and keeps its count, Sort and Group open, Ask the Chief for a card and Clear filters run", () => {
+    bar.have = 634; bar.need = [708, 680, 600, 560];
+    mountTasks();
     openFilters();
-    pick("Gizai");
-    expect(rows().sort()).toEqual(["GA-1", "GA-2", "GA-4"]);
+    pick("Jeffrey");
+    expect(rows().sort()).toEqual(["GA-1", "WEB-5"]);
     // the count after the icon (data-count, drawn by ::after) and in its tooltip; measured again with the Clear button there
     expect(filtersButton().getAttribute("data-count")).toBe("1");
     expect(filtersButton().getAttribute("title")).toBe("Filters: 1");
@@ -672,24 +802,50 @@ describe("the Tasks toolbar folds to fit a narrow island (GA-300)", () => {
     expect(menu("Sort")).toBeDefined();
     act(() => { fire(button("Group")!, "click"); });
     expect(menu("Group")).toBeDefined();
-    act(() => { fire(button("New task")!, "click"); });
-    expect(asked).toBe(1);
+    act(() => { fire(button(ASK_CHIEF_FOR_CARD)!, "click"); });
+    expect(went().at(-1)).toEqual({ page: "chat" });
     act(() => { fire(byLabel(container, "Clear filters")[0]!, "click"); });
     expect(rows().sort()).toEqual(tasks.map((t) => t.identifier).sort());
     expect(filtersButton().getAttribute("data-count")).toBeNull();
     expect(filtersButton().getAttribute("title")).toBe("Filters");
+    // the project select still picks, folded
+    pickProject("Website");
+    expect(rows().sort()).toEqual(["WEB-3", "WEB-5"]);
   });
 
   it("measures again when what it holds changes, and unfolds when it fits again", () => {
-    bar.have = 634; bar.need = [708, 680, 600];
+    bar.have = 634; bar.need = [708, 680, 600, 560];
     mountTasks();
     expect(toolbar().getAttribute("data-fold")).toBe("2");
-    // the island grows (here: a window made wider), and a filter changes what the toolbar holds
+    // the room grows (here: a window made wider), and a filter changes what the toolbar holds
     bar.have = 900;
     openFilters();
-    pick("Gizai");
+    pick("Jeffrey");
     expect(toolbar().getAttribute("data-fold")).toBeNull();
-    expect(titles()).toEqual([["New task", null], ["Sort", null], ["Group", null]]);
-    expect(filtersButton().getAttribute("title")).toBeNull();
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", null], ["Group", null]]);
+    expect(filtersButton().getAttribute("title")).toBe(null);
+  });
+
+  // HT-42 QA round 1: the row is only as wide as what it holds, so a wider window doesn't change its own size; the top bar's
+  // does. Narrow, then wide again, with nothing else changing: it unfolds without a reload.
+  it("watches the top bar too, and unfolds when the top bar grows with nothing else changing", () => {
+    bar.have = 634; bar.need = [708, 680, 600, 560];
+    mountTasks();
+    expect(toolbar().getAttribute("data-fold")).toBe("2");
+    const live = observers.filter((o) => !o.gone);
+    const watched = live.flatMap((o) => o.watched);
+    const top = container.all().find((n) => cls(n).includes("board-top"))!;
+    expect(watched).toContain(toolbar());
+    expect(watched).toContain(top);
+    expect(toolbar().parentNode).toBe(top);
+    // the window is made wider: the browser tells the observer the top bar changed size
+    bar.have = 900;
+    act(() => { for (const o of live) o.fit(); });
+    expect(toolbar().getAttribute("data-fold")).toBeNull();
+    expect(titles()).toEqual([[ASK_CHIEF_FOR_CARD, null], ["Sort", null], ["Group", null]]);
+    // and narrower again: it folds again
+    bar.have = 690;
+    act(() => { for (const o of live) o.fit(); });
+    expect(toolbar().getAttribute("data-fold")).toBe("1");
   });
 });

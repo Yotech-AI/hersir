@@ -1,22 +1,24 @@
 // The rules of the first start's onboarding (src/lib/onboarding.ts): the coding CLIs found, the groups and ticks from
-// the scanned repositories, the projects finishing makes, what the agents may do, and the chat's first message. The
+// the scanned repositories, the projects finishing makes, and the chat's first message (HT-51: no step for what the
+// agents may do, as their CLI's own settings decide it). The
 // welcome message is the backend's word for word (gizai_core::onboarding::WELCOME, which finish_onboarding sends) and
 // the known CLIs are src-tauri's KNOWN. Files are read from disk; node:fs comes in through a computed specifier, as in
 // band.test.ts.
 import { describe, expect, it } from "vitest";
 import type { Cli, CliStatus, FoundRepo } from "../types";
-import { ACCESS, accessLine, accessThatHolds, agentsCli, CLAUDE_CODE_DOCS, claudeCodeFound, clientName, cliRows, clisToSave, defaultPicks, firstMessage,
+import { CAN_NOTHING } from "./clis";
+import * as onboarding from "./onboarding";
+import { agentsCli, chiefCliFound, CLAUDE_CODE_DOCS, claudeCodeFound, clientName, cliRows, clisToSave, defaultPicks, firstMessage,
   freeKey, groupRepos, isActive, KNOWN_CLIS, noChatNote, ownerOf, picksLine, projectsToMake, repoLine, STEPS, WELCOME } from "./onboarding";
 
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const read = (path: string): string => fs.readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
 const cli = (id: string, name: string, kind: Cli["kind"], command: string): Cli => ({ id, name, kind, command, env: [], args: "" });
-const status = (c: Cli, path: string | null = c.command): CliStatus => ({ ...c, path, problem: null });
+const status = (c: Cli, path: string | null = c.command): CliStatus => ({ ...c, path, problem: null, can: CAN_NOTHING, login: "unknown", loginHint: null });
 const CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), "/home/me/.local/bin/claude");
 const NO_CLAUDE = status(cli("claude_code", "Claude Code", "claude_code", "claude"), null);
 const CODEX = cli("", "Codex", "codex", "/bin/codex");
-const GEMINI = cli("", "Gemini", "gemini", "/bin/gemini");
 const CRUSH = cli("", "Crush", "other", "/bin/crush");
 
 const NOW = Date.UTC(2026, 10, 23, 12);
@@ -29,9 +31,15 @@ const repo = (name: string, url: string | null, daysAgo: number | null, extra: P
 describe("the coding CLIs found", () => {
   it("Claude Code first and built in, then the ones found in KNOWN's order; a listed CLI not found is left out", () => {
     const listedCodex = status(cli("c1", "Codex", "codex", "/bin/codex"));
-    const listedGone = status(cli("c2", "Gemini", "gemini", "gemini"), null);
+    const listedGone = status(cli("c2", "Aider", "other", "aider"), null);
     const rows = cliRows([CLAUDE, listedGone, listedCodex], [CRUSH, cli("", "OpenCode", "other", "/bin/opencode")]);
     expect(rows.map((r) => [r.cli.name, r.builtIn])).toEqual([["Claude Code", true], ["Codex", false], ["OpenCode", false], ["Crush", false]]);
+  });
+
+  it("HT-104: a found Grok Build comes right after Codex, before OpenCode, Cursor Agent and Crush", () => {
+    const grok = cli("", "Grok Build", "grok", "/bin/grok");
+    const found = [CRUSH, cli("", "Cursor Agent", "other", "/bin/cursor-agent"), grok, cli("", "OpenCode", "other", "/bin/opencode"), CODEX];
+    expect(cliRows([CLAUDE], found).map((r) => r.cli.name)).toEqual(["Claude Code", "Codex", "Grok Build", "OpenCode", "Cursor Agent", "Crush"]);
   });
 
   it("a CLI that is found but can't run says why", () => {
@@ -46,17 +54,40 @@ describe("the coding CLIs found", () => {
     expect(claudeCodeFound([])).toBe(false);
   });
 
+  it("HT-102: chiefCliFound is whether the Chief's CLI is found: Claude Code, or Codex after a Codex-only first start", () => {
+    // no CLI marked as the Chief's, or Claude Code marked: as claudeCodeFound
+    expect(chiefCliFound([CLAUDE])).toBe(true);
+    expect(chiefCliFound([NO_CLAUDE])).toBe(false);
+    expect(chiefCliFound([{ ...NO_CLAUDE, chief: true }])).toBe(false);
+    // only Codex installed: the first start put the Chief on it
+    const codex = status(cli("c1", "Codex", "codex", "/bin/codex"));
+    expect(chiefCliFound([NO_CLAUDE, { ...codex, chief: true }])).toBe(true);
+    // the Chief on a Codex that isn't found, or one that can't run (too old for the chat): not found
+    expect(chiefCliFound([NO_CLAUDE, { ...codex, chief: true, path: null }])).toBe(false);
+    expect(chiefCliFound([CLAUDE, { ...codex, chief: true, problem: "Codex 0.1.0 is too old for the chat: update Codex" }])).toBe(false);
+  });
+
   it("the ones found are added to what Settings → Coding CLIs lists, and nothing is saved when none is new", () => {
     const openCode = cli("c1", "OpenCode", "other", "/bin/opencode");
-    expect(clisToSave([CLAUDE, status(openCode)], [CODEX, GEMINI])).toEqual([openCode, CODEX, GEMINI]);
+    expect(clisToSave([CLAUDE, status(openCode)], [CODEX, CRUSH])).toEqual([openCode, CODEX, CRUSH]);
     expect(clisToSave([CLAUDE], [])).toBeNull();
     expect(clisToSave([CLAUDE, status(cli("c9", "codex", "codex", "/bin/codex"))], [CODEX])).toBeNull();
+  });
+
+  it("keeps an account that is the command you type when it saves the list again, and lists it when it started (HT-15)", () => {
+    const typed: Cli = { ...cli("c5", "Claude 2", "claude_code", "claude2"), shell: true };
+    const old: Cli = { ...cli("c6", "Claude Code (2nd account)", "claude_code", "claude"), env: ["CLAUDE_CONFIG_DIR=~/.claude-2"] };
+    expect(clisToSave([CLAUDE, status(typed, null), status(old)], [CODEX])).toEqual([typed, old, CODEX]);
+    // listed when its try started (it has no program path), left out when it didn't
+    const started = { ...status(typed, null), version: "2.1.341 (Claude Code)" };
+    const failed = { ...status({ ...typed, id: "c7", name: "Claude 3", command: "claude3" }, null), problem: "`claude3` didn't start: not found" };
+    expect(cliRows([CLAUDE, started, failed], []).map((r) => [r.cli.name, r.cli.shell ?? false])).toEqual([["Claude Code", false], ["Claude 2", true]]);
   });
 
   it("the agents get Claude Code when it is found, else the first one found, once it is saved", () => {
     const saved = (c: Cli) => status({ ...c, id: `cli-${c.name}` });
     expect(agentsCli(cliRows([CLAUDE, saved(CODEX)], []))).toBe("claude_code");
-    expect(agentsCli(cliRows([NO_CLAUDE, saved(GEMINI), saved(CODEX)], []))).toBe("cli-Codex");
+    expect(agentsCli(cliRows([NO_CLAUDE, saved(CRUSH), saved(CODEX)], []))).toBe("cli-Codex");
     expect(agentsCli(cliRows([NO_CLAUDE], [CODEX]))).toBeNull();
     expect(agentsCli([])).toBeNull();
   });
@@ -74,7 +105,7 @@ describe("the texts", () => {
   });
 
   it("the steps, the docs link and why there is no chat", () => {
-    expect(STEPS).toEqual(["Welcome", "Projects", "Team", "Access", "Start"]);
+    expect(STEPS).toEqual(["Welcome", "Projects", "Team", "Start"]);
     expect(read("docs/install.md")).toContain(CLAUDE_CODE_DOCS);
     expect(noChatNote(false)).toContain("needs Claude Code");
     expect(noChatNote(true)).toContain("couldn't start");
@@ -199,33 +230,11 @@ describe("what finishing makes", () => {
   });
 });
 
-describe("what the agents may do", () => {
-  const folder = { path: "/home/me/projects", problem: null };
-  const home = { path: "/home/me", problem: "that's your home folder: pick the folder the agent needs inside it" };
-
-  it("three levels, each with the one before it", () => {
-    expect(ACCESS.map((a) => a.title)).toEqual(["Careful", "Balanced", "Full speed"]);
-    expect(accessLine("careful", true, folder)).toEqual({ line: "Agents edit files and run the commands of their role.", off: false });
-    expect(accessLine("balanced", true, folder)).toEqual({ line: "The Chief may also read everything in /home/me/projects.", off: false });
-    expect(accessLine("auto", true, folder).off).toBe(false);
-  });
-
-  it("Balanced needs a folder the Chief may have, and Full speed needs Claude Code", () => {
-    expect(accessLine("balanced", true, null)).toEqual({ line: "Needs a projects folder: pick one on the Projects step.", off: true });
-    expect(accessLine("balanced", true, home))
-      .toEqual({ line: "The Chief can't read /home/me: that's your home folder: pick the folder the agent needs inside it.", off: true });
-    expect(accessLine("auto", false, folder)).toEqual({ line: "Needs Claude Code, which isn't installed.", off: true });
-    expect(accessLine("careful", false, null).off).toBe(false);
-  });
-
-  it("a level that can't be picked falls back to the highest one under it", () => {
-    expect(accessThatHolds("auto", true, folder)).toBe("auto");
-    expect(accessThatHolds("auto", true, null)).toBe("auto");
-    expect(accessThatHolds("auto", false, folder)).toBe("balanced");
-    expect(accessThatHolds("auto", false, home)).toBe("careful");
-    expect(accessThatHolds("balanced", true, folder)).toBe("balanced");
-    expect(accessThatHolds("balanced", true, null)).toBe("careful");
-    expect(accessThatHolds("careful", true, folder)).toBe("careful");
+describe("what the agents may do (HT-51: the step goes)", () => {
+  it("no access levels, no Chief's folder and no auto mode are left in the rules", () => {
+    for (const gone of ["ACCESS", "accessLine", "accessThatHolds"]) expect(onboarding, gone).not.toHaveProperty(gone);
+    const rules = read("src/lib/onboarding.ts");
+    expect(rules).not.toMatch(/\bAccess\b|ChiefFolder|Careful|Balanced|Full speed|auto mode/);
   });
 });
 
@@ -238,10 +247,17 @@ describe("the chat's first message", () => {
     expect(text).not.toMatch(/setup mode|test command|preview command|You may read/);
   });
 
-  it("says so when the Chief may read the folder", () => {
+  it("is the same word for word, with no line about the folder (HT-51)", () => {
     const projects = [{ client: null, name: "sandbox", key: "SAND" }];
-    expect(firstMessage("/home/me/projects", projects, true)).toMatch(/on the board\. You may read everything else in \/home\/me\/projects too\.$/);
-    expect(firstMessage(null, projects, true)).not.toMatch(/You may read/);
+    expect(firstMessage("/home/me/projects", projects)).toBe([
+      "Hi! I just installed Hersir. It added these projects from /home/me/projects:",
+      "- sandbox (SAND)",
+      "",
+      "Please read each project's README and CLAUDE.md in your copy of its code and propose a one-line goal for it. " +
+        "Then ask me what to build first, and put those cards on the board.",
+    ].join("\n"));
+    expect(firstMessage("/home/me/projects", projects)).not.toMatch(/You may read|everything else/);
+    expect(firstMessage.length, "firstMessage takes the folder and the projects only").toBe(2);
   });
 
   it("a name read from disk stays on one line, in the project and in the first message", () => {

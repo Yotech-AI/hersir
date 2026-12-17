@@ -1,36 +1,50 @@
-// The sidebar (design system: Sidebar): quick actions, work areas, projects, the team's agents and their memory scroll;
+// The sidebar (design system: Sidebar): quick actions, work areas, projects and the team's agents scroll;
 // your name stays at the bottom (GA-391, YouMenu: its menu has Usage, Team, Users and Settings), with the update notice
 // above it when a newer release is out, and the restore's (GA-219) when one runs, is ready or has just been done. A Gizai
 // on other data than the usual folder says so there. Team, the Team page, is the first row under Agents (GA-391).
-// Terminal (GA-136), Editor (GA-113), Agents, Docs and Memory fold with the caret at the end of their heading (GA-90).
+// HT-52: under Team, Agents lists only the agents and Coordinators that work now or wait for you (lib/sidebar's agentRows),
+// and the one whose page is open; the Team page lists them all.
+// Terminal (GA-136), Editor (GA-113), Agents and Docs fold with the caret at the end of their heading (GA-90). HT-67: Memory
+// has no section in the list any more; it is a row in the foot, below Usage.
 // Docs, below Agents, lists the projects whose Docs is on (project form → Docs), each linking to its Docs page.
-// Close sidebar (GA-291) sits at the top right, on New task's row; closed, App.tsx shows the toolbar (SidebarToolbar) instead.
-// GA-328: on another computer's workspace the sidebar's top says which (HostSign: "On PC · connected"); its Terminal and
+// HT-24 (Figma hersir-slim frame 20): its head is the mark, "Hersir" and Close sidebar (GA-291) at the right; closed, App.tsx
+// shows the toolbar (SidebarToolbar) instead. Search has no row (Ctrl/Cmd K stays); HT-14: no New task. HT-13: no Inbox row;
+// what waits for you is in the chat (Waiting for you).
+// GA-328, HT-43: on another computer's workspace the sidebar's head says which (HostChip: "On PC", beside Close sidebar;
+// a click opens Settings → Hersir Cloud at Computers); its Terminal and
 // Editor are links to their pages, which say they work on that computer itself. A host that can't be used shows only its
 // projects from its directory, grayed with the offline icon; each opens its offline page. On this computer, while devices
 // use it, the sidebar's foot says which, with Disconnect.
+// HT-41 (Figma hersir-slim frame 20): the head 52 high; rows 30 high, a 16px icon in text-2 and the name in text, the shown
+// page's row in hover; "working" beside Chat and "3 working" beside Agents in accent (no pulse); the foot is Usage, Memory
+// (HT-67), Users and Settings under a line, in place of your name's menu (Team is the first row under Agents).
+// HT-79: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
+// rest (lib/sidebar's projectRows), with HT-74's dot at the row's right end (orange or green); the project's own colour dot
+// stays on the left.
+// HT-91: the foot's Memory row says how many characters the Chief's notes use, like "3,114" (memory_size).
 import {
-  Building2, ChevronDown, ChevronUp, Crown, FlaskConical, FolderCode, FolderKanban, Inbox, Keyboard, Library, ListTodo, LoaderCircle, MessagesSquare,
-  MonitorOff, Network, PanelLeftClose, Plus, Search, SquarePen, Terminal as TerminalIcon, Unplug, type LucideIcon,
+  Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
+  MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
 import { useWorkspace } from "../lib/hosts";
 import { connectedLine, isReachable } from "../lib/remote";
 import { useRemote } from "../lib/useRemote";
 import type { Host } from "../types";
-import { HostSign } from "./HostOffline";
+import { HostChip } from "./HostChip";
+import mark from "../assets/hersir-mark.svg?raw";
 import { Fragment, useEffect, useState } from "react";
-import { editorFolders, editorGit, editorMain, getTeam, listChatThreads, listProjects, listTasks, memoryNotes, onEditorUpdated } from "../api";
+import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memorySize, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
-import { leadOf, memoryHome, memoryScope, noteCount, sharersOf } from "../lib/memory";
-import type { EditorFolder, FolderGit, FolderMain, Member, MemoryNote, Task, TerminalSession } from "../types";
+import type { EditorFolder, FolderGit, FolderMain, Task, TerminalSession } from "../types";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
 import { useLiveRuns } from "../lib/useLiveRuns";
-import { inboxCount } from "../lib/inbox";
 import { useDrawer } from "../lib/drawers";
 import { modKey } from "../lib/keys";
-import { liveTotal, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
+import { settingsKeyLabel } from "../lib/youMenu";
+import { agentRows, liveTotal, projectRows, sidebarKeyName, useFolded, type Fold } from "../lib/sidebar";
+import { useCoordinators } from "../lib/coordinators";
 import { forgetFolder, useOpenedFolders } from "../lib/editor";
 import { askGit, askMain, foldedBehind, onTold, rowTip, rowWord } from "../lib/behind";
 import { asksToClose, closeQuestion, folderNameOf, openTip, openWord, rowTitle, showsCardId, useTerminals } from "../lib/terminals";
@@ -41,24 +55,23 @@ import { ContextMenu, openInItems, useEditorApps, type MenuItem } from "./editor
 import { useChatLive } from "./chat/useChat";
 import { RestoreNotice } from "./RestoreNotice";
 import { UpdateNotice } from "./UpdateNotice";
-import { YouMenu } from "./YouMenu";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
 
 type Props = {
-  route: Route; youId: string; onSearch: () => void; onNewTask: () => void; dataLabel?: string | null; dataDir?: string;
+  route: Route; youId: string; dataLabel?: string | null; dataDir?: string;
   /** Close sidebar (GA-291): the button at the top right, and Ctrl+\ (App.tsx). */
   onClose?: () => void;
 };
 
-function Item({ to, icon: I, label, active, meta }: { to: Route; icon: LucideIcon; label: string; active: boolean; meta?: React.ReactNode }) {
+function Item({ to, icon: I, label, active, meta, title }: { to: Route; icon: LucideIcon; label: string; active: boolean; meta?: React.ReactNode; title?: string }) {
   return (
-    <a className={`nav-item${active ? " on" : ""}`} aria-current={active ? "page" : undefined} href={href(to)}>
+    <a className={`nav-item${active ? " on" : ""}`} aria-current={active ? "page" : undefined} href={href(to)} title={title}>
       <I className="icon" /><span>{label}</span>{meta && <span className="meta">{meta}</span>}
     </a>
   );
 }
 
-export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir, onClose }: Props) {
+export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const projects = useData(() => listProjects(), [], { counts: false });
   const allTasks = useData(() => listTasks());
   const [teamId] = useCurrentTeam();
@@ -67,35 +80,23 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
   const live = useLiveRuns();
   const chatLive = useChatLive();
   const agents = (team.data?.members ?? []).filter((m) => m.kind === "agent");
-  const notes = useData(() => memoryNotes().catch(() => []));
-  const lead = leadOf(agents);
-  const threads = useData(() => listChatThreads().catch(() => []));
-  const inbox = inboxCount(allTasks.data ?? [], threads.data ?? [], youId);
   const [folded, fold] = useFolded();
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
-  const liveFor = (id: string) => live.filter((r) => r.agentId === id).length;
-  const allLive = liveTotal(live, agents);
+  const coordinators = useCoordinators();
+  const shown = agentRows(agents, live, allTasks.data ?? [], coordinators, route.page === "agent" ? route.id : null);
+  const allLive = liveTotal(live, agents, coordinators);
   const docs = (projects.data ?? []).filter((p) => p.devDocs);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown : null;
-  if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onSearch={onSearch} onNewTask={onNewTask} onClose={onClose} />;
+  if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onClose={onClose} />;
   return (
     <aside className="side" id="sidebar" aria-label="Navigation">
       <div className="side-main">
-      {host && <HostSign host={host} />}
-      {/* New task gets the row but the 28px of Close sidebar, 4px before it (design/islands: A sidebar that closes) */}
-      <div className="side-top">
-        <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
-        <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
-          title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
-      </div>
-      <button className="nav-item" onClick={onSearch}><Search className="icon" /><span>Search</span><span className="meta"><span className="kbd">{`${modKey()} K`}</span></span></button>
-      <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} meta={inbox > 0 ? <span className="count alert">{inbox}</span> : undefined} />
-
+      <SideHead onClose={onClose} />
       <div className="nav-section">
         <div className="nav-label">Work</div>
         <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")}
-          meta={chatLive.length > 0 ? <span className="live-tag"><span className="pulse" />working</span> : undefined} />
+          meta={chatLive.length > 0 ? <span className="side-working">working</span> : undefined} />
         <Item to={{ page: "tasks" }} icon={ListTodo} label="Tasks" active={is("tasks", "board", "task")} />
         <Item to={{ page: "clients" }} icon={Building2} label="Clients" active={is("clients", "client")} />
         <Item to={{ page: "projects" }} icon={FolderKanban} label="Projects" active={is("projects")} />
@@ -103,9 +104,11 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
 
       <div className="nav-section">
         <div className="nav-label">Projects<button aria-label="New project" title="New project" onClick={() => open({ kind: "project" })}><Plus className="icon sm" /></button></div>
-        {(projects.data ?? []).filter((p) => p.status === "active").slice(0, 12).map((p) => (
+        {/* HT-79: a project whose Coordinator waits for you or works comes first, with a dot of its state at the right end */}
+        {projectRows(projects.data ?? [], coordinators).map(({ project: p, dot }) => (
           <a key={p.id} className={`nav-item${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}>
             <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+            {dot && <span className="meta"><span className={`work-dot ${dot.kind}`} role="img" aria-label={dot.label} title={dot.label} /></span>}
           </a>
         ))}
       </div>
@@ -123,17 +126,17 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
         </>
       )}
 
-      <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} tag={allLive > 0 ? liveTag(allLive) : null}>
+      <FoldSection section="agents" name="Agents" folded={folded("agents")} onFold={() => fold("agents")} note={allLive > 0 ? working(allLive) : null}>
         {/* GA-391: the Team page (its organisation chart and workflow) first, above the agents */}
         <Item to={{ page: "team" }} icon={Network} label="Team" active={is("team")} />
         {agents.length === 0 && <a className="nav-item" href={href({ page: "team" })}><span className="faint">No agents yet</span></a>}
-        {agents.map((a) => {
+        {/* HT-52: only who works now or waits for you, and the agent whose page is open; the Team page lists them all */}
+        {shown.map(({ agent: a, working: n, waits }) => {
           const Role = roleIcon(a.roleKey);
-          const n = liveFor(a.actorId);
           return (
             <a key={a.actorId} className={`nav-item${route.page === "agent" && route.id === a.actorId ? " on" : ""}`} href={href({ page: "agent", id: a.actorId })}>
               <Role className="icon" /><span>{a.name}</span>
-              <span className="meta">{n > 0 ? liveTag(n) : a.status !== "active" ? <span className="faint">paused</span> : null}</span>
+              <span className="meta">{waits ? <span className="side-waits">waits for you</span> : n > 0 ? working(n, true) : null}</span>
             </a>
           );
         })}
@@ -148,9 +151,6 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
         ))}
       </FoldSection>
 
-      <MemorySection route={route} lead={lead} agents={agents} notes={notes.data ?? []} folded={folded("memory")} onFold={() => fold("memory")}
-        setUpLead={() => { go({ page: "team" }); open({ kind: "agent", teamId: team.data?.id, preset: { name: "Chief", role: "lead", chat: true } }); }} />
-
       </div>
 
       <div className="side-foot">
@@ -158,9 +158,43 @@ export function Sidebar({ route, youId, onSearch, onNewTask, dataLabel, dataDir,
         <RestoreNotice />
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
         {!host && <ConnectedLine />}
-        <YouMenu youId={youId} />
+        <SideFootRows route={route} />
       </div>
     </aside>
+  );
+}
+
+/** The foot's rows (HT-41, Figma frame 20; HT-67): Usage, Memory, Users and Settings. Usage, Users and Settings open the
+ *  Settings window at that page over the page you were on (GA-389); Settings' tooltip has its shortcut. Memory isn't a
+ *  Settings page: it opens the Memory page with every note in the window itself, and is marked on any Memory page. HT-91:
+ *  Memory's row has the characters the Chief's notes use at its right end, and their limit in its tooltip. */
+function SideFootRows({ route }: { route: Route }) {
+  const is = (page: Route["page"]) => route.page === page;
+  const size = useData(() => memorySize()).data;
+  const used = size ? size.chars.toLocaleString("en-US") : null;
+  return (
+    <div className="side-foot-rows">
+      <Item to={{ page: "usage" }} icon={ChartColumn} label="Usage" active={is("usage")} />
+      <Item to={{ page: "memory" }} icon={Brain} label="Memory" active={is("memory")}
+        meta={used !== null ? <span className="side-count">{used}</span> : undefined}
+        title={size ? `Memory: ${used} of ${size.limit.toLocaleString("en-US")} characters` : undefined} />
+      <Item to={{ page: "users" }} icon={Users} label="Users" active={is("users")} />
+      <Item to={{ page: "settings" }} icon={Settings} label="Settings" active={is("settings")} title={`Settings (${settingsKeyLabel()})`} />
+    </div>
+  );
+}
+
+/** The sidebar's head (HT-24): the mark and "Hersir", and Close sidebar at the right (32px, panel-left since HT-41, its
+ *  tooltip, aria-expanded, aria-controls #sidebar). On another computer's workspace the chip "On PC" sits beside Close
+ *  sidebar (HT-43). */
+function SideHead({ onClose }: { onClose?: () => void }) {
+  return (
+    <div className="side-top">
+      <span className="side-name"><span className="side-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} />Hersir</span>
+      <HostChip />
+      <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
+        title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeft className="icon" /></button>
+    </div>
   );
 }
 
@@ -183,19 +217,12 @@ function ConnectedLine() {
 
 /** The sidebar of another computer that can't be used now (A2): which computer, and its projects from its directory,
  *  grayed with the offline icon; every page shows the offline page (App.tsx), never data. */
-function HostCutSidebar({ host, route, onSearch, onNewTask, onClose }: { host: Host; route: Route; onSearch: () => void; onNewTask: () => void; onClose?: () => void }) {
+function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; onClose?: () => void }) {
   const is = (...pages: Route["page"][]) => pages.includes(route.page);
   return (
     <aside className="side host-cut" id="sidebar" aria-label="Navigation">
       <div className="side-main">
-        <HostSign host={host} />
-        <div className="side-top">
-          <button className="nav-item" onClick={onNewTask}><SquarePen className="icon" /><span>New task</span><span className="meta"><span className="kbd">N</span></span></button>
-          <button type="button" className="tool" data-side-toggle aria-label="Close sidebar" aria-expanded="true" aria-controls="sidebar"
-            title={`Close sidebar (${sidebarKeyName(modKey())})`} onClick={onClose}><PanelLeftClose className="icon" /></button>
-        </div>
-        <button className="nav-item" onClick={onSearch}><Search className="icon" /><span>Search</span><span className="meta"><span className="kbd">{`${modKey()} K`}</span></span></button>
-        <Item to={{ page: "inbox" }} icon={Inbox} label="Inbox" active={is("inbox")} />
+        <SideHead onClose={onClose} />
         <div className="nav-section">
           <div className="nav-label">Work</div>
           <Item to={{ page: "chat" }} icon={MessagesSquare} label="Chat" active={is("chat", "chats")} />
@@ -217,13 +244,17 @@ function HostCutSidebar({ host, route, onSearch, onNewTask, onClose }: { host: H
   );
 }
 
-/** An agent at work (teal means only that): on its row, and on folded Agents' heading for them all. */
-const liveTag = (n: number) => <span className="live-tag"><span className="pulse" />{n} live</span>;
+/** Agents at work (HT-41, Figma frame 20): "working" on an agent's row ("2 working" with two runs; a Coordinator's own turn
+ *  counts as one, HT-52), and "3 working" on Agents' heading for them all, folded or not; in accent, 12. A row says "waits
+ *  for you" instead, in --needs, while something of it waits for you (HT-52). */
+const working = (n: number, row = false) => <span className="side-working">{row && n === 1 ? "working" : `${n} working`}</span>;
 
 /** A section that folds (GA-90): a click on its heading's text or on the caret at the heading's end leaves only the
  *  heading, another shows its list again. `tag` shows on the heading while it is folded. */
-function FoldSection({ section, name, label, folded, onFold, tag, add, children }: {
+function FoldSection({ section, name, label, folded, onFold, tag, note, add, children }: {
   section: Fold; name: string; label?: string; folded: boolean; onFold: () => void; tag?: React.ReactNode;
+  /** Beside the heading's name, folded or not (Agents' "3 working"). */
+  note?: React.ReactNode;
   /** A + on the heading, before the caret (Terminal's New terminal, Editor's Open a folder). */
   add?: { label: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void };
   children: React.ReactNode;
@@ -233,50 +264,12 @@ function FoldSection({ section, name, label, folded, onFold, tag, add, children 
   return (
     <div className="nav-section" aria-label={label}>
       <div className="nav-label">
-        <span className="fold" onClick={onFold}>{name}{folded && tag}</span>
+        <span className="fold" onClick={onFold}>{name}{note}{folded && tag}</span>
         {add && <button aria-label={add.label} title={add.label} onClick={add.onClick}><Plus className="icon sm" /></button>}
         <button aria-expanded={!folded} aria-controls={`side-${section}`} aria-label={does} title={does} onClick={onFold}><Caret className="icon sm" /></button>
       </div>
       <div className="nav-list" id={`side-${section}`} hidden={folded}>{!folded && children}</div>
     </div>
-  );
-}
-
-/** Memory (GA-68), under Agents: the Team Lead first (it opens every note), then each other agent (its own folder, or the
- *  folder it shares with other agents, GA-96), each with how many notes it opens. Without a Team Lead: the shared notes
- *  and a link that sets one up. */
-function MemorySection({ route, lead, agents, notes, folded, onFold, setUpLead }: {
-  route: Route; lead: Member | null; agents: Member[]; notes: MemoryNote[]; folded: boolean; onFold: () => void; setUpLead: () => void;
-}) {
-  const on = (scope?: string) => route.page === "memory" && route.scope === scope;
-  const count = (scope?: string, name?: string) => <span className="count" title="Notes">{noteCount(notes, memoryScope(scope, name))}</span>;
-  const LeadIcon = lead ? roleIcon(lead.roleKey) : Crown;
-  return (
-    <FoldSection section="memory" name="Memory" label="Memory" folded={folded} onFold={onFold}>
-      {lead ? (
-        <a className={`nav-item${on() ? " on" : ""}`} href={href({ page: "memory" })} title={`${lead.name}: every note (its own, the shared folders and each agent's)`}>
-          <LeadIcon className="icon" /><span>{lead.name}</span><span className="meta">{count()}</span>
-        </a>
-      ) : (
-        <>
-          <a className={`nav-item${on("shared") ? " on" : ""}`} href={href({ page: "memory", scope: "shared" })} title="The shared folders">
-            <Library className="icon" /><span>Shared notes</span><span className="meta">{count("shared")}</span>
-          </a>
-          <button className="nav-item" onClick={setUpLead}><Crown className="icon" /><span>Set up the Chief</span></button>
-        </>
-      )}
-      {agents.filter((a) => a.actorId !== lead?.actorId).map((a) => {
-        const Role = roleIcon(a.roleKey);
-        const home = memoryHome(a, agents, notes);
-        const sharers = sharersOf(a.actorId, agents);
-        const title = home.shares ? `Shares ${home.name}'s folder` : `${a.name}: its own folder${sharers.length ? `, shared with ${sharers.join(", ")}` : ""}`;
-        return (
-          <a key={a.actorId} className={`nav-item${on(a.actorId) ? " on" : ""}`} href={href({ page: "memory", scope: a.actorId })} title={title}>
-            <Role className="icon" /><span>{a.name}</span><span className="meta">{count(home.ownerId, home.name)}</span>
-          </a>
-        );
-      })}
-    </FoldSection>
   );
 }
 

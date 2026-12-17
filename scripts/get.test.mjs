@@ -571,9 +571,9 @@ function tarGz(name, files) {
   if (run.status !== 0) throw new Error(`tar failed: ${run.stderr}`);
   return run.stdout;
 }
-// GA-417: hersir-tui is in each archive too.
-const BUILD = { "target/release/hersir": "hersir from the archive\n", "target/release/hersir-mcp": "hersir-mcp from the archive\n",
-  "target/release/hersir-tui": "hersir-tui from the archive\n" };
+const BUILD = { "target/release/hersir": "hersir from the archive\n", "target/release/hersir-mcp": "hersir-mcp from the archive\n" };
+// HT-1: an archive of 0.23.0 or 0.24.0 holds the terminal app too, which their install.sh --skip-build asks for.
+const TUI_BUILD = { ...BUILD, "target/release/hersir-tui": "hersir-tui from the archive\n" };
 
 // uname as on Linux on `machine`, whatever runs the tests: get.sh picks the archive by it.
 function linuxOn(c, machine = "x86_64") {
@@ -732,7 +732,7 @@ describe.skipIf(!unix)("scripts/get.sh: the release's ready-made build (GA-252)"
     expect(runs(c).map((run) => run.args)).toEqual(["--check --skip-build", "--skip-build"]);
     expect(readFileSync(join(c.src, "target", "release", "hersir"), "utf8")).toBe(BUILD["target/release/hersir"]);
     expect(readFileSync(join(c.src, "target", "release", "hersir-mcp"), "utf8")).toBe(BUILD["target/release/hersir-mcp"]);
-    expect(readFileSync(join(c.src, "target", "release", "hersir-tui"), "utf8")).toBe(BUILD["target/release/hersir-tui"]);
+    expect(readdirSync(join(c.src, "target", "release")).sort()).toEqual(["hersir", "hersir-mcp"]);
     // only the files --skip-build installs come out of the archive
     expect(readFileSync(join(c.src, "VERSION"), "utf8")).toBe("0.1.0\n");
     expect(existsSync(join(c.src, "README.md"))).toBe(false);
@@ -749,6 +749,27 @@ describe.skipIf(!unix)("scripts/get.sh: the release's ready-made build (GA-252)"
     expect(r.code, r.out).toBe(0);
     expect(readFileSync(join(c.src, "target", "release", "hersir"), "utf8")).toBe(BUILD["target/release/hersir"]);
     expect(readFileSync(join(c.src, "target", "release", "deps", "kept"), "utf8")).toBe("kept\n");
+  });
+
+  it("takes hersir-tui along from a release that still has it, 0.23.0 or 0.24.0, whose install.sh asks for it (HT-1)", () => {
+    const c = newCase();
+    const r = getSh(c, [], { PATH: linuxOn(c), HERSIR_BUILDS_URL: readyMade("tui", tarGz("tui", { ...TUI_BUILD, "README.md": "not installed\n" })) });
+    expect(r.code, r.out).toBe(0);
+    expect(runs(c).map((run) => run.args)).toEqual(["--check --skip-build", "--skip-build"]);
+    expect(readdirSync(join(c.src, "target", "release")).sort()).toEqual(["hersir", "hersir-mcp", "hersir-tui"]);
+    expect(readFileSync(join(c.src, "target", "release", "hersir-tui"), "utf8")).toBe(TUI_BUILD["target/release/hersir-tui"]);
+    expect(existsSync(join(c.src, "README.md"))).toBe(false);
+    expect(readdirSync(c.tmp)).toEqual([]);
+  });
+
+  it("removes the hersir-tui an earlier download left in target/release when the release has none, and says nothing about it (HT-1)", () => {
+    const c = newCase();
+    mkdirSync(join(c.src, "target", "release"), { recursive: true });
+    writeFileSync(join(c.src, "target", "release", "hersir-tui"), "0.24.0's\n");
+    const r = getSh(c, [], { PATH: linuxOn(c), HERSIR_BUILDS_URL: readyMade("no-tui", tarGz("no-tui", BUILD)) });
+    expect(r.code, r.out).toBe(0);
+    expect(readdirSync(join(c.src, "target", "release")).sort()).toEqual(["hersir", "hersir-mcp"]);
+    expect(r.out).not.toMatch(/hersir-tui|terminal app/);
   });
 
   it("with --check, checks for a ready-made build without downloading it, and runs install.sh --check --skip-build only", () => {

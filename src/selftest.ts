@@ -5,12 +5,14 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatMessages, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, pinnedChats, previewTeamTemplate, readClipboardText, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
 import { hardwareWebgl2, probeView, setWebglAllowed, showIn } from "./lib/terminals";
 import { OPENED_AT_KEY, OPENED_KEY, TABS_KEY, forgetFolder, openedAtOf, openedOf, rememberFolder } from "./lib/editor";
+import { openProjectsTab } from "./lib/chatSide";
+import { FOLLOW_NEAR } from "./components/chat/useFollow";
 import { shotUrlCount } from "./lib/shotUrls";
 import { tellMain } from "./lib/behind";
 import { boardDrawn, perfCalls, perfCount, perfFirst, perfFrames, perfHeard, perfOn } from "./lib/perf";
@@ -20,7 +22,7 @@ import { boardOrder } from "./lib/columns";
 import { roleLabel } from "./lib/agents";
 import { pickTeam } from "./lib/team";
 import { PAUSED_LINE, kindWord } from "./components/TeamTemplate";
-import type { FolderMain, Team, TemplatePlan } from "./types";
+import type { FolderMain, MemorySize, Team, TemplatePlan } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -43,20 +45,64 @@ export async function dragProbe(from = "To do", to = "In progress") {
   const card = await waitFor(() => document.querySelector(`[data-col="${from}"] .card`) as HTMLElement | null);
   const target = document.querySelector(`[data-col="${to}"] .col-body`) as HTMLElement | null;
   if (!card || !target) return { moved: false, error: `no card in ${from} or no ${to} column` };
-  // GA-293 QA (design/islands: Tasks as a board, frame 273:1172): the view toolbar is the page island's header, 44px high at
-  // its top, no line under it, padding 0 8; the columns sit 12px in and 4px under it. Checked before the drag; a miss makes
-  // the probe fail with what it saw in `island`.
+  // HT-42 QA (Figma hersir-slim, frame 23 Board): the board's controls are in the top bar (the project select, Board | List,
+  // .board-tools; no island toolbar of GA-293), and the columns are lanes 12px in from the page's left and 4px under the
+  // top bar: at least 192 wide at the default size (HT-75: the open columns share the board's width), 8 apart, strip (side)
+  // with radius 10 and padding 8, a head 28 high in sentence case. Checked before the drag; a miss makes the probe fail with
+  // what it saw in `island`.
   const island = (() => {
-    const page = document.querySelector(".main > .page-island"), bar = document.querySelector(".page-island > .toolbar.island-toolbar"), col = document.querySelector(".board > .col");
-    if (!page || !bar || !col) return { ok: false, error: `no ${!page ? "page island" : !bar ? "island-toolbar" : "column"}` };
-    const p = page.getBoundingClientRect(), b = bar.getBoundingClientRect(), c = col.getBoundingClientRect(), cs = getComputedStyle(bar);
-    const seen = { bar_top: Math.round((b.top - p.top) * 10) / 10, bar_h: Math.round(b.height * 10) / 10, bar_line: cs.borderBottomWidth, bar_bg: cs.backgroundColor, bar_pad: `${cs.paddingLeft} ${cs.paddingRight}`,
-      col_in: Math.round((c.left - p.left) * 10) / 10, col_under: Math.round((c.top - b.bottom) * 10) / 10 };
-    const ok = Math.abs(seen.bar_top) <= 0.6 && Math.abs(seen.bar_h - 44) <= 0.6 && seen.bar_line === "0px" && seen.bar_bg === "rgba(0, 0, 0, 0)" && seen.bar_pad === "8px 8px"
-      && Math.abs(seen.col_in - 12) <= 0.6 && Math.abs(seen.col_under - 4) <= 0.6;
+    const page = document.querySelector(".main > .page-island"), top = document.querySelector(".page-island .topbar.board-top"), cols = [...document.querySelectorAll(".board > .col:not(.rail)")];
+    const col = cols[0], head = col?.querySelector(".col-head");
+    if (!page || !top || !col || !head) return { ok: false, error: `no ${!page ? "page island" : !top ? "board top bar" : "column"}` };
+    const p = page.getBoundingClientRect(), b = top.getBoundingClientRect(), c = col.getBoundingClientRect(), cs = getComputedStyle(col), hs = getComputedStyle(head.querySelector(".name") ?? head);
+    const lane = document.createElement("div");
+    lane.style.cssText = "position:fixed;left:-20px;top:0;width:4px;height:4px;background:var(--side)";
+    document.body.appendChild(lane);
+    const side = getComputedStyle(lane).backgroundColor;
+    lane.remove();
+    const first = document.querySelector(".board > .col");
+    const second = cols[1]?.getBoundingClientRect();
+    const seen = { old_toolbar: !!document.querySelector(".island-toolbar"), select: !!top.querySelector(".proj-select"), views: [...top.querySelectorAll(".view-seg button")].map((x) => (x.textContent ?? "").trim()),
+      tools: !!top.querySelector(".board-tools"), first_in: Math.round((first!.getBoundingClientRect().left - p.left) * 10) / 10, col_under: Math.round((c.top - b.bottom) * 10) / 10,
+      col_w: Math.round(c.width * 10) / 10, gap: second ? Math.round((second.left - c.right) * 10) / 10 : null, col_bg: cs.backgroundColor, side, radius: cs.borderTopLeftRadius, pad: cs.paddingTop,
+      head_h: Math.round(head.getBoundingClientRect().height * 10) / 10, caps: hs.textTransform, spacing: hs.letterSpacing };
+    const ok = !seen.old_toolbar && seen.select && seen.tools && JSON.stringify(seen.views) === JSON.stringify(["Board", "List"]) && Math.abs(seen.first_in - 12) <= 0.6
+      && Math.abs(seen.col_under - 4) <= 0.6 && seen.col_w >= 192 - 0.6 && (seen.gap == null || Math.abs(seen.gap - 8) <= 0.6) && seen.col_bg === seen.side
+      && seen.radius === "10px" && seen.pad === "8px" && Math.abs(seen.head_h - 28) <= 0.6 && seen.caps === "none" && (seen.spacing === "normal" || seen.spacing === "0px");
     return { ok, ...seen };
   })();
-  if (!island.ok) return { moved: false, error: "the board's island (GA-293)", island };
+  if (!island.ok) return { moved: false, error: "the board's lanes and top bar (HT-42)", island };
+  // HT-75 QA: the open columns share the board's width, an equal share each and at least 192 at the default size, and a
+  // folded column stays 40. Where they fit, the last column ends 12px from the board's right edge (its padding) with no
+  // sideways scroll; where they don't, each is 192 and the board scrolls sideways. Measured in the cage's window, then with
+  // the app drawn 3396 wide (the big screen of HT-75, the sidebar open: wider than 192 and fitting) and 900 wide (the
+  // window's least size: 192 and scrolling), then as it was. A miss makes the probe fail with what it saw in `lanes`.
+  const lanes = (() => {
+    const app = document.querySelector<HTMLElement>(".app"), board = document.querySelector<HTMLElement>(".board:not(.compact)");
+    if (!app || !board) return { ok: false, error: `no ${!app ? "app" : "board"}` };
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    const measure = () => {
+      const all = [...board.querySelectorAll<HTMLElement>(":scope > .col")], b = board.getBoundingClientRect();
+      const open = all.filter((c) => !c.classList.contains("rail")).map((c) => c.getBoundingClientRect().width);
+      const last = all[all.length - 1]?.getBoundingClientRect();
+      return { board: r1(b.width), open: open.length, min: r1(Math.min(...open)), max: r1(Math.max(...open)),
+        rails: all.filter((c) => c.classList.contains("rail")).map((c) => r1(c.getBoundingClientRect().width)),
+        fits: board.scrollWidth <= board.clientWidth + 1, right: last ? r1(b.right - last.right) : null };
+    };
+    type Lanes = ReturnType<typeof measure>;
+    const good = (m: Lanes) => m.open > 0 && m.min >= 192 - 0.6 && m.max - m.min <= 1 && m.rails.every((w) => Math.abs(w - 40) <= 0.6)
+      && (m.fits ? m.right != null && Math.abs(m.right - 12) <= 0.6 : Math.abs(m.max - 192) <= 0.6);
+    const was = app.style.width;
+    const here = measure();
+    app.style.width = "3396px";
+    const big = measure();
+    app.style.width = "900px";
+    const small = measure();
+    app.style.width = was;
+    const ok = good(here) && good(big) && big.fits && big.min > 192 + 0.6 && good(small) && !small.fits;
+    return { ok, here, big, small };
+  })();
+  if (!lanes.ok) return { moved: false, error: "the board's open columns share its width (HT-75)", lanes };
   const identifier = card.dataset.card ?? "";
   const r = card.getBoundingClientRect(), cr = target.getBoundingClientRect();
   const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2, x1 = cr.left + cr.width / 2, y1 = cr.top + 40;
@@ -73,7 +119,7 @@ export async function dragProbe(from = "To do", to = "In progress") {
     if (stateName === to) break;
   }
   const onScreen = !!document.querySelector(`[data-col="${to}"] [data-card="${identifier}"]`);
-  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen };
+  return { moved: stateName === to && onScreen, identifier, from, to, stored_in: stateName, on_screen_in_target: onScreen, lanes };
 }
 
 /** Opens the task's description editor, links two items with the @ picker (GA-41), types like a keyboard would, saves with
@@ -99,7 +145,7 @@ export async function editorProbe(taskId: string, getDescription: (id: string) =
     if (stored.endsWith(typed)) break;
   }
   const closed = !document.querySelector(".md-edit-box");
-  const links = /\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\)/.test(stored) && /\]\(gizai:project\/[A-Z0-9]+\)/.test(stored);
+  const links = /\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\)/.test(stored) && /\]\(hersir:project\/[A-Z0-9]+\)/.test(stored);
   const shown = await shownChipsProbe();
   return { saved: stored.endsWith(typed) && links && shown.ok, editor_closed: closed, dimmed_marks: dimmed, task: taskId, links_saved: links, picker, shown };
 }
@@ -141,7 +187,7 @@ async function taskPickerProbe(content: HTMLElement) {
   press(content, "Enter", 13);
   await sleep(200);
   const afterEnter = docOf(content);
-  const enterLinks = /\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(afterEnter);
+  const enterLinks = /\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(afterEnter);
   const noNewLine = afterEnter.split("\n").length === lines;
   const stillEditing = !!document.querySelector(".md-edit-box") && !document.querySelector(".item-picker");
 
@@ -151,7 +197,7 @@ async function taskPickerProbe(content: HTMLElement) {
   row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   row?.click();
   await sleep(250);
-  const clickLinks = /\]\(gizai:project\/[A-Z0-9]+\) $/.test(docOf(content));
+  const clickLinks = /\]\(hersir:project\/[A-Z0-9]+\) $/.test(docOf(content));
   const keptOpen = !!document.querySelector(".md-edit-box") && document.activeElement === content;
   const chips = [...document.querySelectorAll(".md-edit-box .cm-item-chip")].map((e) => e.textContent ?? "");
 
@@ -165,7 +211,9 @@ async function taskPickerProbe(content: HTMLElement) {
     click_keeps_edit_focused: keptOpen, chips, at_name_stays_mention: mention };
 }
 
-/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. */
+/** The saved description shows its links as chips with the items' names; a click on the project's opens its page. HT-80: a
+ * project opens on its Coordinator's tab (Overview for one without a Coordinator), so the page's name is read from its top
+ * bar (Projects / <name>), which every tab has. */
 async function shownChipsProbe() {
   const chips = await waitFor(() => { const c = [...document.querySelectorAll(".md-click a.item-chip, .prose a.item-chip")] as HTMLElement[]; return c.length >= 2 ? c : null; }, 3000);
   if (!chips) return { ok: false, error: "no chips in the saved description" };
@@ -173,7 +221,7 @@ async function shownChipsProbe() {
   const project = chips.find((c) => c.classList.contains("kind-project"));
   project?.click();
   const opened = await waitFor(() => (window.location.hash.startsWith("#/project/") ? window.location.hash : null), 3000);
-  const page = await waitFor(() => textOf(document.querySelector(".entity-head h1")) || null, 3000);
+  const page = await waitFor(() => (document.querySelector(".project-head") ? textOf(document.querySelector(".project-head")?.parentElement?.querySelector(".topbar .crumbs b")) || null : null), 3000);
   const ok = kinds.includes("kind-task") && !!opened && !!page && page === textOf(project);
   return { ok, kinds, chip_texts: chips.map((c) => textOf(c)), opened, page };
 }
@@ -212,31 +260,39 @@ export async function docProbe(
   return { ok: first && !!banner && kept && islands.ok, first_save: first, conflict_shown: !!banner, kept_mine: kept, versions: [v0, d1.currentVersion, d3.currentVersion], islands };
 }
 
-/** GA-295 QA (design/islands-settings: 2. A doc): two islands right of the sidebar, the doc and History (320 wide) on its
- *  right, island-gap (6) apart, each in the sidebar island's fill with island-radius and no border, the page's own island
- *  giving way (no fill); History's head is the island's header (40 high) titled History, with no line under it; the
- *  conflict banner sits at the top of the doc island; the top bar keeps the status and Save. */
+/** GA-295 QA (design/islands-settings: 2. A doc), flat since HT-38: the doc and History (320 wide) on its right, one surface
+ *  on bg right of the sidebar, with no gap between them and square corners, History with one 1px line on its left and the
+ *  doc with none; the page itself on bg too; History's head is its header (40 high) titled History, with no line under it;
+ *  the conflict banner sits at the top of the doc; the top bar keeps the status and Save. */
 function docIslands(banner: HTMLElement | null) {
   const errors: string[] = [];
   const check = (ok: unknown, what: string) => { if (!ok) errors.push(what); };
   const doc = document.querySelector<HTMLElement>(".split.doc-split > .doc");
   const props = document.querySelector<HTMLElement>('.split.doc-split > aside.props[aria-label="History"]');
-  const side = document.querySelector<HTMLElement>(".side");
-  if (!doc || !props || !side) return { ok: false, errors: [`the doc's islands are missing (doc ${!!doc}, History ${!!props}, sidebar ${!!side})`] };
-  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: s.borderLeftWidth, shadow: s.boxShadow }; };
-  const island = look(side).bg;
+  const main = document.querySelector<HTMLElement>(".main");
+  if (!doc || !props || !main) return { ok: false, errors: [`the doc's panes are missing (doc ${!!doc}, History ${!!props}, main ${!!main})`] };
+  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius,
+    border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(" "), left: s.borderLeftColor, shadow: s.boxShadow }; };
+  // bg and line as this theme computes them
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--line)";
+  document.body.appendChild(probe);
+  const tok = { bg: getComputedStyle(probe).backgroundColor, line: getComputedStyle(probe).borderLeftColor };
+  probe.remove();
+  const island = tok.bg;
   const d = doc.getBoundingClientRect(), p = props.getBoundingClientRect();
-  const out = { island, doc: { ...look(doc), w: Math.round(d.width) }, history: { ...look(props), w: Math.round(p.width) }, gap: Math.round(p.left - d.right),
-    page_bg: getComputedStyle(doc.closest(".page-island") ?? doc).backgroundColor };
-  for (const [name, l] of [["doc", out.doc], ["History", out.history]] as const)
-    check(l.bg === island && l.radius === "10px" && l.border === "0px" && l.shadow === "none", `the ${name} island: the sidebar island's fill, radius 10, no border (${JSON.stringify(l)}, island ${island})`);
+  const out = { island, line: tok.line, doc: { ...look(doc), w: Math.round(d.width) }, history: { ...look(props), w: Math.round(p.width) }, gap: Math.round(p.left - d.right),
+    page_bg: getComputedStyle(doc.closest(".page-island") ?? doc).backgroundColor, main_bg: getComputedStyle(main).backgroundColor };
+  check(out.doc.bg === island && out.doc.radius === "0px" && out.doc.border === "0px 0px 0px 0px" && out.doc.shadow === "none", `the doc: bg, square, no line (${JSON.stringify(out.doc)}, bg ${island})`);
+  check(out.history.bg === island && out.history.radius === "0px" && out.history.border === "0px 0px 0px 1px" && out.history.left === tok.line && out.history.shadow === "none",
+    `History: bg, square, one 1px line on its left (${JSON.stringify(out.history)}, bg ${island}, line ${tok.line})`);
   check(out.history.w === 320, `History is 320 wide (${out.history.w})`);
-  check(out.gap === 6 && Math.round(p.top) === Math.round(d.top) && Math.round(p.bottom) === Math.round(d.bottom), `the doc and History side by side, 6 apart (${out.gap})`);
-  check(out.page_bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to them (${out.page_bg})`);
+  check(out.gap === 0 && Math.round(p.top) === Math.round(d.top) && Math.round(p.bottom) === Math.round(d.bottom), `the doc and History side by side, with no gap (${out.gap})`);
+  check(out.page_bg === island && out.main_bg === island, `the page and the main column are solid bg (${out.page_bg}, ${out.main_bg})`);
   const head = props.firstElementChild as HTMLElement | null;
   check(head?.classList.contains("island-head") && Math.round(head.getBoundingClientRect().height) === 40 && head.textContent === "History"
     && getComputedStyle(head).borderBottomWidth === "0px", `History's header: 40 high, the title History, no line (${head?.className}, ${head?.getBoundingClientRect().height}, ${head?.textContent})`);
-  check(banner && doc.contains(banner) && banner.getBoundingClientRect().top - d.top < 24, `the conflict banner at the top of the doc island (${banner ? Math.round(banner.getBoundingClientRect().top - d.top) : "none"})`);
+  check(banner && doc.contains(banner) && banner.getBoundingClientRect().top - d.top < 24, `the conflict banner at the top of the doc (${banner ? Math.round(banner.getBoundingClientRect().top - d.top) : "none"})`);
   const bar = document.querySelector(".topbar");
   check(bar && !doc.contains(bar) && [...bar.querySelectorAll("button")].some((b) => b.textContent === "Save") && bar.textContent?.includes("Not saved"), `the top bar keeps the status and Save (${bar?.textContent})`);
   return { ok: errors.length === 0, errors, ...out };
@@ -375,13 +431,13 @@ async function dragOnto(handle: HTMLElement, target: () => HTMLElement | null) {
 
 type ProbeTeam = { states: { id: string; name: string; category: string; sortKey: string; auto?: boolean; nextStateId?: string | null; agentIds?: string[] }[];
   members: { actorId: string; name: string; kind: string; roleKey: string; wakeup?: string | null; heartbeatMinutes?: number | null; model?: string | null; effort?: string | null;
-    allowedTools?: string[] }[];
+    allowedTools?: string[]; permissionMode?: string | null }[];
   branches?: { key: string; name: string; roles: string[] }[] };
 
 /** GA-53, Team page against the demo data (no agents yet): the organisation chart's empty spot opens the agent form with the
  * branch's role and no wake-up; "+ Agent" and ×; Auto and Manual; the next column and the backend's refusals (a link to
  * itself, Auto without a next column); Review; Add column; dragging a column to a new place; the bin's confirm and removing a
- * column; a new label (and a name in use); a new branch. Then "New label…" in a task's Properties and in the New task drawer. */
+ * column; a new label (and a name in use); a new branch. Then "New label…" in a task's Properties. */
 export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   // GA-227 QA: MODE=templates:<folder> runs the team templates' probe instead (see templatesProbe)
   const mode = (await appInfo()).selftest_mode ?? "";
@@ -403,28 +459,22 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   if (!dialog) return fail("the empty spot opened no agent form");
   out.spot_form = { name: q<HTMLInputElement>("#a-name", dialog)?.value, role: q<HTMLSelectElement>("#a-role", dialog)?.value,
     wake_up: !!q("input[aria-label=Minutes]", dialog) || (dialog.textContent ?? "").includes("Wakes up"),
-    // GA-39's Tools section next to this card's Work section (merged in from main)
+    // GA-39: the sections after the Work section (HT-20: no Tools section)
     sections: [...dialog.querySelectorAll("h3")].map((h) => h.textContent ?? "") };
-  // GA-63: the role fills in its allowed commands like its instructions, and another role replaces both, until you edit
-  // the list (here with a suggestion's + button); then a role change keeps it.
+  // GA-63: the role fills in its instructions, and another role replaces them. HT-21: the form asks nothing about tools: no
+  // permission mode and no allowed commands (Hersir has no tool rules of its own), so a role fills in no commands.
   const roleSel = q<HTMLSelectElement>("#a-role", dialog);
-  const hasTool = (t: string) => (q<HTMLTextAreaElement>("#a-tools", dialog)?.value ?? "").split("\n").includes(t);
   const instructions = () => q("[aria-label=Instructions]", dialog)?.textContent ?? "";
-  const isFrontend = () => hasTool("Bash(git push:*)") && !hasTool("Bash(gh pr view:*)") && instructions().includes("You are the Frontend Agent in Hersir's Software team.");
+  const isFrontend = () => instructions().includes("You are the Frontend Agent in Hersir's Software team.");
   const frontendFirst = !!(await waitFor(() => isFrontend() || null, 5000));
   if (roleSel) pickOption(roleSel, "qa");
-  const qaNext = !!(await waitFor(() => (hasTool("Bash(gh pr view:*)") && instructions().includes("You are the QA Agent in Hersir's Software team.")) || null, 5000));
+  const qaNext = !!(await waitFor(() => instructions().includes("You are the QA Agent in Hersir's Software team.") || null, 5000));
   if (roleSel) pickOption(roleSel, "frontend");
   const frontendAgain = !!(await waitFor(() => isFrontend() || null, 5000));
-  buttonByText(dialog, "+ Bash(make test:*)")?.click();
-  await sleep(100);
-  if (roleSel) pickOption(roleSel, "qa");
-  const qaInstructions = !!(await waitFor(() => instructions().includes("You are the QA Agent") || null, 5000));
-  await sleep(300);
-  const keptEdit = hasTool("Bash(make test:*)") && hasTool("Bash(git push:*)") && !hasTool("Bash(gh pr view:*)");
-  if (roleSel) pickOption(roleSel, "frontend");
-  await waitFor(() => instructions().includes("You are the Frontend Agent") || null, 5000);
-  out.role_fills = { frontend_first: frontendFirst, qa_next: qaNext, frontend_again: frontendAgain, qa_instructions: qaInstructions, kept_edit: keptEdit };
+  const fieldNames = [...dialog.querySelectorAll("label")].map((l) => l.textContent ?? "");
+  const noTools = !q("#a-tools", dialog) && !q("#a-perm", dialog) && !q(".tool-sugg", dialog)
+    && !fieldNames.some((l) => l.includes("Permission mode") || l.includes("Allowed commands"));
+  out.role_fills = { frontend_first: frontendFirst, qa_next: qaNext, frontend_again: frontendAgain, no_tools: noTools };
   const modelSel = await waitFor(() => { const el = q<HTMLSelectElement>("#a-model", dialog); return el && !el.disabled && [...el.options].some((o) => o.value === "opus") ? el : null; }, 8000);
   if (modelSel) pickOption(modelSel, "opus");
   await sleep(100);
@@ -440,8 +490,8 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     agent_page: !!(await waitFor(() => (q(".entity-head h1")?.textContent ?? "") === "Frontend Agent" || null, 3000)),
     columns: (await getTeam()).states.filter((s) => s.agentIds?.includes(id)).map((s) => s.name),
     added_once: (await getTeam()).members.filter((m) => m.name === "Frontend Agent" && m.kind === "agent").length === 1,
-    // GA-63: saved with the frontend role's list and the command added in the form
-    tools: agent.allowedTools?.includes("Bash(git push:*)") && agent.allowedTools.includes("Bash(make test:*)") && !agent.allowedTools.includes("Bash(gh pr view:*)") };
+    // HT-21: saved without a permission mode or allowed commands: the team's agents have neither
+    tools: !("allowedTools" in agent) && !("permissionMode" in agent) };
   window.location.hash = "#/team";
   if (!(await waitFor(() => column("Testing"), 4000))) return fail("back on the Team page: no columns");
 
@@ -614,20 +664,7 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   const onCard = await until(async () => (await getTask(task.id)).labels.some((l) => l.name === "Could have"));
   out.props_new_label = { menu: !!labelMenu, on_card: onCard, kept_others: (await getTask(task.id)).labels.map((l) => l.name) };
 
-  // 12. "New label…" in the New task drawer: Enter creates it and turns it on; the new card has it.
-  [...document.querySelectorAll(".side button")].find((b) => b.textContent?.startsWith("New task"))?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  const drawer = await waitFor(() => q("#t-title")?.closest("[role=dialog]") as HTMLElement | null, 3000);
-  let drawerCard = false, pill = false;
-  if (drawer) {
-    typeInto(q<HTMLInputElement>("#t-title", drawer)!, "Probe card with a new label");
-    (drawer.querySelector(".new-label") as HTMLElement | null)?.click();
-    const input = await waitFor(() => drawer.querySelector("[aria-label='New label name']") as HTMLInputElement | null);
-    if (input) { typeInto(input, "Should have"); await sleep(50); keyOn(input, "Enter"); }
-    pill = !!(await waitFor(() => [...drawer.querySelectorAll(".label-pill[aria-pressed=true]")].some((b) => b.textContent?.includes("Should have")) || null, 2000));
-    buttonByText(drawer, "Create task")?.click();
-    drawerCard = await until(async () => (await listTasks()).some((t) => t.title === "Probe card with a new label" && t.labels.some((l) => l.name === "Should have")));
-  }
-  out.drawer_new_label = { drawer: !!drawer, pill_on: pill, card_has_it: drawerCard };
+  // 12. HT-14: no New task drawer, so "New label…" is only in a card's Properties (11)
 
   const a = out.agent as { role?: string; wakeup?: string | null; model?: string | null; effort?: string | null; agent_page?: boolean; columns?: string[]; added_once?: boolean; tools?: boolean };
   const sf = out.spot_form as { name?: string; role?: string; wake_up?: boolean; sections?: string[] };
@@ -642,8 +679,8 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
   const checks: Record<string, boolean> = {
     design_first: (out.branches as string[]).slice(0, 4).join(",") === "Design,Development,Quality,Operations",
     one_spot_each: !!out.one_spot_each,
-    // GA-19 adds the Memory section (Use memory) after Chat.
-    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Chat,Memory,Work,Permissions,Tools,Instructions",
+    // HT-49: the form keeps only the basics: no Chat, Memory or Permissions (folders and budget) section any more
+    spot_form: sf.name === "Frontend Agent" && sf.role === "frontend" && !sf.wake_up && sf.sections?.join(",") === "Agent,Work,Instructions",
     agent: a.role === "frontend" && a.wakeup !== "heartbeat" && !!a.agent_page && a.model === "opus" && a.effort === "xhigh" && a.columns?.join(",") === "To do,In progress"
       && !!a.added_once && !!a.tools,
     role_fills: Object.values(out.role_fills as Record<string, boolean>).every(Boolean),
@@ -661,7 +698,6 @@ export async function teamProbe(getTeam: () => Promise<ProbeTeam>) {
     labels: lb.created && !!lb.duplicate_refused && lb.only_one && !!lb.remove_confirm?.includes("1 card loses it.") && lb.removed,
     branch: br.added && br.shown && br.empty_spot && br.removed && br.development_locked,
     props_new_label: !!(out.props_new_label as { on_card: boolean }).on_card,
-    drawer_new_label: (out.drawer_new_label as { pill_on: boolean; card_has_it: boolean }).pill_on && (out.drawer_new_label as { card_has_it: boolean }).card_has_it,
   };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
@@ -693,8 +729,8 @@ export async function runProbe(taskId: string, api: {
   return { ok, live_panel: !!live, stream_started: started, stopped, state, result_shown: shown };
 }
 
-/** Chat page against the fake Claude Code: the setup panel opens the agent form with Chat on, saving it
- * makes the Chief, then a message streams an answer whose tool card links the task it created. */
+/** Chat page against the fake Claude Code: the setup panel opens the Chief's form (HT-49: only the basics), saving it
+ * makes the Chief, then a message streams an answer whose tool card shows its create_task, refused since HT-46. */
 export async function chatProbe(listTitles: () => Promise<string[]>) {
   const setup = await waitFor(() => document.querySelector(".chat-setup .btn.primary") as HTMLButtonElement | null, 6000);
   if (!setup) return { ok: false, error: "no setup panel" };
@@ -702,93 +738,179 @@ export async function chatProbe(listTitles: () => Promise<string[]>) {
   const dialog = await waitFor(() => document.querySelector("[role=dialog]") as HTMLElement | null);
   if (!dialog) return { ok: false, error: "the agent form did not open" };
   const onTeam = window.location.hash.startsWith("#/team");
-  const name = (dialog.querySelector("#a-name") as HTMLInputElement | null)?.value;
-  const chatOn = !!(dialog.querySelector("#a-chat") as HTMLInputElement | null)?.checked;
+  // HT-49: the Chief's form keeps only the basics (Runs on, Model, Effort and Instructions): no Name, Role or Chat to set
+  const basics = !dialog.querySelector("#a-name") && !dialog.querySelector("#a-role") && !dialog.querySelector("#a-chat");
   await waitFor(() => (dialog.querySelector(".cm-content")?.textContent ?? "").includes("Chat page") || null, 3000);
   buttonByText(dialog, "Add agent")?.click();
   const agentPage = !!(await waitFor(() => (document.querySelector(".entity-head h1")?.textContent ?? "") === "Chief" || null, 4000));
   window.location.hash = "#/chat";
   // GA-41: the text box is a Markdown editor without a toolbar.
   const box = await waitFor(composer, 4000);
-  if (!box) return { ok: false, error: "no composer", name, chatOn, onTeam, agentPage };
+  if (!box) return { ok: false, error: "no composer", basics, onTeam, agentPage };
+  // HT-53: the empty box's height as the chat first shows, and a second later (Jefsev's odd space: taller at one open)
+  const opened = { first: tallBoxHeight(), later: NaN };
+  await sleep(1000);
+  opened.later = tallBoxHeight();
   typeIn(box, "create task Chat probe task in KADE");
   await sleep(50);
   enter(box);
-  const card = await waitFor(() => document.querySelector('.tool-card a[href^="#/task/"]') as HTMLAnchorElement | null, 15000);
-  const reply = !!(await waitFor(() => [...document.querySelectorAll(".chat-msg.agent")].some((e) => (e.textContent ?? "").includes("Done:")) || null, 15000));
+  // HT-46: making a card is a project's Coordinator's work now, so the Chief's create_task (through the real hersir-mcp shim
+  // and socket) is refused with the card's words, the answer says so ("Here is the overview.": no card made) and no card is made
+  const card = await waitFor(() => [...document.querySelectorAll(".tool-card")].find((e) => (e.textContent ?? "").includes("create_task")) ?? null, 15000);
+  const reply = !!(await waitFor(() => [...document.querySelectorAll(".chat-msg.agent")].some((e) => (e.textContent ?? "").includes("Here is the overview.")) || null, 15000));
+  // Without this answer the start has failed, and each check after it would wait for an answer too, past the start's 40 s:
+  // report now, with what the chat says went wrong.
+  if (!card || !reply) return { ok: false, error: "no first answer from the Chief to its create_task", notes: textsOf(".chat-note"), tool_card: card?.textContent, reply };
   const made = (await listTitles()).includes("Chat probe task");
-  const thread = window.location.hash.startsWith("#/chat/");
-  const listed = !!document.querySelector(".chat-threads .th.on");
-  const first = onTeam && name === "Chief" && chatOn && agentPage && !!card && reply && made && thread && listed;
-  const layout = await composerLayoutProbe();
-  const runsOn = await runsOnAndQueueProbe();
+  // HT-9: the first message goes in the one chat you write in: the address stays #/chat, and there is no list of chats
+  const thread = window.location.hash === "#/chat" && !document.querySelector(".chat-threads, .chat-read-only");
+  const main = await mainChat();
+  const mainMessages = await chatMessages(main.id);
+  const refusedCall = mainMessages.find((m) => m.toolName === "mcp__hersir__create_task")?.tool ?? null;
+  const refused = refusedCall?.isError === true
+    && String(refusedCall.result ?? "") === "create_task is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator.";
+  const threads = (await listChatThreads()).map((t) => t.id);
+  const listed = threads.join() === main.id && mainMessages.some((m) => m.role === "user");
+  const first = onTeam && basics && agentPage && !!card && reply && refused && !made && thread && listed;
+  const layout = await composerLayoutProbe(opened);
+  const runsOn = await pillAndQueueProbe();
   const linksAndFiles = await chatPickerAndFilesProbe();
   const ok = first && layout.ok && runsOn.ok && linksAndFiles.ok;
-  return { ok, on_team: onTeam, name, chat_on: chatOn, agent_page: agentPage, tool_card: card?.textContent, reply, task_made: made, thread_url: thread,
-    thread_listed: listed, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
+  return { ok, on_team: onTeam, basics, agent_page: agentPage, tool_card: card?.textContent, reply, refused, refused_call: refusedCall, task_made: made,
+    stays_at_chat: thread, in_main_chat: listed, threads: threads.length, composer_layout: layout, runs_on: runsOn, links_and_files: linksAndFiles };
 }
 
 const rectOf = (el: Element | null | undefined) => el?.getBoundingClientRect();
 const round = (n: number | undefined) => (n === undefined ? undefined : Math.round(n * 10) / 10);
-/** How wide `text` is in `el`'s font (the select's), in px. */
-function textWidth(el: Element, text: string) {
-  const cs = getComputedStyle(el);
-  const ctx = document.createElement("canvas").getContext("2d")!;
-  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  return ctx.measureText(text).width;
-}
 
-/** GA-83, in a chat that has answered once, in the 1280x720 window: the composer is one rounded box with the text on top, two
- * lines high when empty, and under it, inside the box, one 28px row: + lined up with the text's left edge, the three tips
- * on one line, Runs on as wide as the picked CLI's name (not its longest option), and Send lined up with the text's right
- * edge. No hint row under the box. A press on the tips or the box's edge puts the cursor in the text. */
-async function composerLayoutProbe() {
-  const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
+/** HT-53: the chat's own box (composer-tall), as tall as it is now. HT-78: the board's text box is the same box, so the chat's
+ *  is the one in .chat-composer. */
+const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
+
+/** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
+ * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
+ * height (112 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
+ * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its
+ * right edge, both 9 px up from its bottom, and nothing else. Under the box, 6 px below it, a quiet 28 px row: the @ hint
+ * on the left, whole, with no Enter or Shift Enter tips and no Runs on, and (HT-97) the pills on the right (pillsUnderBox):
+ * the Coordinators', then the Chief's with its line (the CLI's letter, the model and effort, a caret) and its title. A
+ * press on the hint, the box's edge or the room between + and Send puts the cursor in the text. The empty box has the same
+ * height when the chat first showed and a second later (`opened`, measured by chatProbe), now, and back from the board, at
+ * once and a second later. */
+async function composerLayoutProbe(opened: { first: number; later: number }) {
+  const pillEl = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
-  if (!sel || !boxEl) return { ok: false, error: "no idle composer with Runs on" };
-  const oneBox = document.querySelectorAll(".composer-box").length === 1 && boxEl.parentElement?.lastElementChild === boxEl
-    && [...document.querySelectorAll(".composer-foot, .composer-hint, .runs-on")].every((e) => boxEl.contains(e));
+  const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
+  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the pill under its box" };
+  const rowEl = boxEl.querySelector(".composer-actions");
+  const pills = pillsUnderBox(boxEl, footEl);
+  const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
+    && boxEl.classList.contains("composer-tall")
+    && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
+    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && footEl.contains(pillEl)
+    // HT-59: the Chief's pill, and the Coordinators' beside it before it; HT-97: both under the box, none in its row
+    && document.querySelectorAll('.runs-on-pill[data-who="chief"]').length === 1 && document.querySelectorAll(".runs-on-pill").length === 2
+    && pills.pills.join() === "Coordinators,chief" && !rowEl?.querySelector(".runs-on-pill")
+    // in the row under the box, only the pills are buttons
+    && [...footEl.querySelectorAll("button")].every((b) => b.classList.contains("runs-on-pill-btn"))
+    && !footEl.querySelector("select") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
+  const boxR = rectOf(boxEl)!;
+  const row = rectOf(rowEl)!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
-  const line = boxEl.querySelector(".cm-line") as HTMLElement | null;
-  const textLeft = (rectOf(line)?.left ?? NaN) + parseFloat(line ? getComputedStyle(line).paddingLeft : "0");
-  const foot = rectOf(boxEl.querySelector(".composer-foot"))!;
+  const line = rectOf(boxEl.querySelector(".cm-line"))!;
+  const foot = rectOf(footEl)!;
   const plus = rectOf(boxEl.querySelector(".composer-plus"))!;
-  const send = rectOf(boxEl.querySelector('button[aria-label="Send"]'))!;
-  const hint = rectOf(boxEl.querySelector(".composer-hint"))!;
-  const label = rectOf(sel.closest(".runs-on"))!;
-  const pick = rectOf(sel)!;
-  const plusAligned = Math.abs(plus.left - editor.left) <= 1 && Math.abs(plus.left - textLeft) <= 3;
-  const sendAligned = Math.abs(send.right - editor.right) <= 1;
-  const under = foot.top >= editor.bottom - 0.5;
+  const sendEl = boxEl.querySelector('button[aria-label="Send"]') as HTMLElement;
+  const send = rectOf(sendEl)!;
+  const hint = rectOf(footEl.querySelector(".composer-hint"))!;
+  const pillR = rectOf(pillEl)!;
   const mid = (r: DOMRect) => r.top + r.height / 2;
-  const oneRow = foot.height <= 29 && label.height <= 29 && [plus, pick, send, hint].every((r) => Math.abs(mid(r) - mid(foot)) <= 1)
-    && plus.height === 28 && send.height === 28 && pick.height === 28;
-  const tips = [...boxEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
-  const shownTips = tips.filter((t) => t.r.top < hint.bottom - 1 && t.r.right <= hint.right + 0.5).map((t) => t.text);
-  const tipsOneLine = shownTips.length === 3 && tips.every((t) => Math.abs(t.r.top - tips[0]!.r.top) <= 0.5);
+  const size = Math.abs(boxR.width - 760) <= 1 && boxR.height >= 100 && boxR.height <= 125;
+  const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
+  // the text across the box above the row; its first line at the top left (the box's border and padding, and the text's 6)
+  const textAbove = editor.left - boxR.left <= 10 && boxR.right - editor.right <= 10 && editor.bottom <= row.top + 0.5 && rowEl?.parentElement === boxEl
+    && line.top - boxR.top <= 16 && line.left - boxR.left <= 16;
+  // + and Send in one row at the box's foot, + at the left and Send at the right
+  const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
+    && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
+  // HT-65, HT-97: the pill under the box, last on the right of the row under it, 10 px in from its right edge, on its middle
+  const pillUnder = pills.ok && pillR.top >= boxR.bottom && Math.abs(foot.right - pillR.right - 10) <= 1 && Math.abs(mid(pillR) - mid(foot)) <= 1;
+  // and in the box's row nothing between + and Send
+  const nothingBetween = !!rowEl && [...rowEl.querySelectorAll("button")].every((b) => b === sendEl || b.classList.contains("composer-plus"));
+  const pillWords = { letter: textOf(pillEl.querySelector(".sb-cli")), line: textOf(pillEl.querySelector(".runs-on-pill-text")), title: pillEl.title };
+  const pillSays = pillWords.letter === "C" && pillWords.line.length > 0 && !!pillEl.querySelector(".lucide-chevron-down")
+    && pillWords.title === "What the Chief answers on. A change applies from the next message";
+  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5;
+  const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
+  // the hint whole, not cut, in this 760 wide box beside the two pills
+  const tipEl = footEl.querySelector<HTMLElement>(".composer-hint > span");
+  const whole = !!tipEl && tipEl.scrollWidth <= tipEl.clientWidth + 1 && tipEl.getBoundingClientRect().width > 0;
+  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5 && whole
+    && !/Enter|Shift/.test(textOf(footEl));
+  // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
-  const lines = rectOf(content)!.height / parseFloat(getComputedStyle(content).lineHeight);
+  const cs = getComputedStyle(content);
+  const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
   const twoLines = lines > 1.8 && lines < 2.2;
-  // Runs on: the select is its name plus its padding and border (8 + 26 + 2 px), well under its longest option.
-  const options = [...sel.options].map((o) => o.textContent ?? "");
-  const nameW = textWidth(sel, sel.selectedOptions[0]?.textContent ?? "");
-  const widestW = Math.max(...options.map((o) => textWidth(sel, o)));
-  const fitsName = Math.abs(pick.width - (nameW + 36)) <= 3 && pick.width < widestW + 36 - 20;
-  // A press on the first tip, then on the box's own edge, focuses the text and keeps the press from doing anything else.
+  // A press on the @ hint, on the box's own edge, then on the room between + and Send, focuses the text and keeps the press
+  // from doing anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     return quiet && content.contains(document.activeElement);
   };
-  const tipFocuses = pressFocuses(boxEl.querySelector(".composer-hint > span")!);
+  const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
-  const ok = oneBox && radius >= 14 && plusAligned && sendAligned && under && oneRow && tipsOneLine && twoLines && fitsName && tipFocuses && edgeFocuses;
-  return { ok, one_box: oneBox, radius, plus_aligned: plusAligned, send_aligned: sendAligned, row_under_text: under, one_row: oneRow, tips_one_line: tipsOneLine,
-    shown_tips: shownTips, empty_lines: round(lines), runs_on_fits_name: fitsName, tip_focuses: tipFocuses, edge_focuses: edgeFocuses,
-    px: { box: [round(rectOf(boxEl)?.left), round(rectOf(boxEl)?.right), round(rectOf(boxEl)?.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
-      text_left: round(textLeft), plus: [round(plus.left), round(plus.height)], send: [round(send.right), round(send.height)], foot_h: round(foot.height),
-      hint_w: round(hint.width), runs_on: [round(pick.width), round(nameW), round(widestW)] } };
+  const rowFocuses = !!rowEl && pressFocuses(rowEl);
+  // Back from the board: the empty box opens at the same height, and a second later it still is. (HT-78: the board's own text
+  // box is the Chief chat's box too, composer-tall and all, so the chat's is waited for in .chat-composer.)
+  window.location.hash = "#/board";
+  const left = !!(await waitFor(() => (document.querySelector(".chat-composer .composer-tall") ? null : true), 4000));
+  window.location.hash = "#/chat";
+  const backAgain = await waitFor(() => document.querySelector(".chat-composer .composer-tall .cm-content"), 5000);
+  const back = { first: backAgain ? tallBoxHeight() : NaN, later: NaN };
+  await sleep(1000);
+  back.later = tallBoxHeight();
+  const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
+  const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
+  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && nothingBetween && under && onlyAt && pillUnder && pillSays
+    && twoLines && tipFocuses && edgeFocuses && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, nothing_between: nothingBetween, row_under_box: under,
+    only_at_hint: onlyAt, hint_whole: whole, hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_under: pillUnder, pills, pill_says: pillSays,
+    pill: pillWords,
+    tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
+    px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
+      first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
+      plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
+      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width),
+      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(pillR.height), round(foot.right - pillR.right)] } };
+}
+
+/** HT-97: the pills of a text box (`box` its .composer-box, `foot` the row under it) are under it, none in the box's own row
+ * (+, Stop and Send only): in .composer-pills, on the right of that row, 10 px in from its right edge, with the @ hint
+ * on their left, 10 px in from its left edge. Each pill is 24 px high, within the 28 px row, with 12 px words in the
+ * hint's colour (quiet, while the pointer isn't on it and it isn't open). `pills` lists each pill's data-who in order. */
+function pillsUnderBox(box: Element | null, foot: Element | null) {
+  const group = foot?.querySelector(".composer-pills") ?? null;
+  const pills = [...(group?.querySelectorAll<HTMLElement>(".runs-on-pill") ?? [])];
+  const hint = foot?.querySelector(".composer-hint") ?? null;
+  const footR = rectOf(foot), groupR = rectOf(group), hintR = rectOf(hint);
+  const hintColor = hint ? getComputedStyle(hint).color : null;
+  const sizes = pills.map((p) => {
+    const btn = p.querySelector<HTMLElement>(".runs-on-pill-btn");
+    const r = rectOf(btn);
+    const cs = btn ? getComputedStyle(btn) : null;
+    const within = !!r && !!footR && r.top >= footR.top - 0.5 && r.bottom <= footR.bottom + 0.5;
+    return { height: round(r?.height), font: cs?.fontSize ?? null, quiet: !!cs && cs.color === hintColor, within };
+  });
+  const small = sizes.length > 0 && sizes.every((s) => s.height === 24 && s.font === "12px" && s.quiet && s.within);
+  const noneInBox = !!box && !box.querySelector(".runs-on-pill, .composer-pills");
+  const right = !!footR && !!groupR && Math.abs(footR.right - groupR.right - 10) <= 1;
+  const hintLeft = !!footR && !!groupR && !!hintR && Math.abs(hintR.left - footR.left - 10) <= 1 && hintR.right <= groupR.left + 0.5;
+  const ok = noneInBox && small && right && hintLeft;
+  return { ok, pills: pills.map((p) => p.dataset.who ?? ""), none_in_box: noneInBox, small, right, hint_left: hintLeft, sizes,
+    px: { foot: [round(footR?.left), round(footR?.right)], group: [round(groupR?.left), round(groupR?.right)], hint: [round(hintR?.left), round(hintR?.right)] } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -810,7 +932,7 @@ async function chatPickerAndFilesProbe() {
   const idle = await waitFor(() => { const c = composer(); return c && !document.querySelector(".composer-box .stop-btn") ? c : null; }, 15000);
   const plus = document.querySelector(".composer-box .composer-plus") as HTMLButtonElement | null;
   if (!idle || !plus) return { ok: false, error: "no idle composer or no + button" };
-  const threadId = window.location.hash.slice("#/chat/".length);
+  const threadId = (await mainChat()).id;
   // GA-190: a long chat has only the messages in sight on the page, so what was sent is counted where it is saved
   const savedUsers = async () => (await chatMessages(threadId)).filter((m) => m.role === "user").length;
   const savedBefore = await savedUsers();
@@ -834,7 +956,7 @@ async function chatPickerAndFilesProbe() {
   enter(content);
   await sleep(300);
   const linked = docOf(content);
-  const enterLinks = /^\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(gizai:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(linked) && sentCount() === before;
+  const enterLinks = /^\[[A-Z][A-Z0-9]*-\d+ - [^\]]+\]\(hersir:task\/[A-Z][A-Z0-9]*-\d+\) $/.test(linked) && sentCount() === before;
   const chipInBox = !!content.querySelector(".cm-item-chip");
   press(content, "Enter", 13, { shiftKey: true });
   typeIn(content, "please look");
@@ -883,14 +1005,27 @@ async function chatPickerAndFilesProbe() {
   const box = composer()!;
   const cm = () => document.querySelector(".composer-editor .cm-editor") as HTMLElement;
   const oneLine = cm().getBoundingClientRect().height;
+  // HT-53: the box keeps its empty height for two lines, then grows a line at a time; + and Send stay at its foot
+  const emptyBox = tallBoxHeight();
+  const byLines: number[] = [];
   typeIn(box, "line");
-  for (let i = 0; i < 14; i++) { press(box, "Enter", 13, { shiftKey: true }); typeIn(box, "line"); }
+  for (let i = 0; i < 14; i++) {
+    press(box, "Enter", 13, { shiftKey: true }); typeIn(box, "line");
+    if (i < 3) { await sleep(50); byLines.push(tallBoxHeight() - emptyBox); }
+  }
   await sleep(200);
   const tall = cm().getBoundingClientRect().height;
   const scroller = document.querySelector(".composer-editor .cm-scroller") as HTMLElement;
   const overflow = scroller.scrollHeight - scroller.clientHeight;
   const sentSaved = (await savedUsers()) - savedBefore;
-  const grows = oneLine < 60 && tall > 150 && tall <= 201 && overflow > 20 && sentSaved === 2;
+  const lineH = parseFloat(getComputedStyle(box).lineHeight);
+  const byLine = byLines.length === 3 && byLines.every((d, i) => Math.abs(d - i * lineH) <= 1);
+  const fullBox = rectOf(document.querySelector(".composer-box.composer-tall"))!;
+  const fullPlus = rectOf(document.querySelector(".composer-box .composer-plus"))!;
+  const fullSend = rectOf(document.querySelector(".composer-box .composer-send"))!;
+  const rowAtFoot = Math.abs(fullBox.bottom - fullPlus.bottom - 9) <= 1 && Math.abs(fullBox.bottom - fullSend.bottom - 9) <= 1
+    && cm().getBoundingClientRect().bottom <= fullPlus.top + 0.5;
+  const grows = oneLine < 60 && tall > 150 && tall <= 201 && overflow > 20 && sentSaved === 2 && byLine && rowAtFoot;
   const view = EditorView.findFromDOM(box)!;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "" } });
   await sleep(100);
@@ -916,16 +1051,16 @@ async function chatPickerAndFilesProbe() {
   const pausedOk = off && plusOff && noMenu && noDropState && noDrop && on;
 
   // Reopened: the link and the file are still shown.
-  window.location.hash = "#/chat";
+  window.location.hash = "#/chats";
   await waitFor(() => (!document.querySelector(".chat-msg.user") ? true : null), 3000);
-  window.location.hash = `#/chat/${threadId}`;
+  window.location.hash = "#/chat";
   const reopenedChip = await waitFor(() => document.querySelector(".chat-msg.user .bubble a.item-chip.kind-task") as HTMLElement | null, 5000);
   const reopenedFile = textOf(await waitFor(() => document.querySelector(".chat-msg.user .msg-files b"), 5000));
   // A click on the chip opens the task: beside the chat since GA-297 (a Card tab, the chat stays), its page with Ctrl+click
   // (Cmd+click on macOS).
   const chatHash = window.location.hash;
   reopenedChip?.click();
-  const chipKey = decodeURIComponent((reopenedChip?.getAttribute("href") ?? "").replace(/^gizai:task\//, "")).toUpperCase();
+  const chipKey = decodeURIComponent((reopenedChip?.getAttribute("href") ?? "").replace(/^hersir:task\//, "")).toUpperCase();
   const beside = await waitFor(() => (document.querySelector(`.chat-side .card-tab[aria-selected=true][data-tab="card:${chipKey}"]`) && window.location.hash === chatHash ? chipKey : null), 3000);
   reopenedChip?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: !isMac(), metaKey: isMac() }));
   const opened = await waitFor(() => (window.location.hash.startsWith("#/task/") ? window.location.hash : null), 3000);
@@ -935,41 +1070,112 @@ async function chatPickerAndFilesProbe() {
     && dropState === "Drop to add to this message" && JSON.stringify(chips) === '["gizai.db"]' && dropGone && refused.includes("is a folder, not a file") && removed
     && JSON.stringify(again) === '["gizai.db"]' && textOf(sentFile) === "gizai.db" && chipsCleared && saved?.files?.[0]?.name === "gizai.db"
     && !!reopenedChip && reopenedFile === "gizai.db" && !!beside && !!opened && grows && pausedOk && chipsAbove && shrinks;
-  return { ok, grows: { ok: grows, one_line: oneLine, tall, overflow, sent_saved: sentSaved, sent_in_page: sentCount() - before, back_to_two_lines: shrinks, sent_back_to_two_lines: sentBackToTwo, empty: emptyH }, chips_above_text: chipsAbove, paused: { ok: pausedOk, off, plus_off: plusOff, no_menu: noMenu, no_drop_state: noDropState,
+  return { ok, grows: { ok: grows, one_line: oneLine, tall, overflow, by_line: byLines, row_at_foot: rowAtFoot, sent_saved: sentSaved, sent_in_page: sentCount() - before, back_to_two_lines: shrinks, sent_back_to_two_lines: sentBackToTwo, empty: emptyH }, chips_above_text: chipsAbove, paused: { ok: pausedOk, off, plus_off: plusOff, no_menu: noMenu, no_drop_state: noDropState,
     no_drop: noDrop, on_again: on }, menu: items, menu_up: menuUp, menu_closed: menuClosed, kinds, typed_at: typedAt, picker_up: pickerUp, tasks: tasks?.slice(0, 3),
     enter_links_without_sending: enterLinks, chip_in_box: chipInBox, shift_enter_new_line: twoLines, sent_chip: sentChip?.textContent, cleared,
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
-const picker = () => document.querySelector('.composer-foot select[aria-label="Runs on"]') as HTMLSelectElement | null;
+/** HT-65: the pill with the Chief's line, under the text box on the right (HT-97), and its popover. */
+// HT-59: the Coordinators' pill comes first in that row (the demo data's projects have Coordinators): this is the Chief's
+const pill = () => document.querySelector('.composer-foot .composer-pills .runs-on-pill[data-who="chief"] .runs-on-pill-btn') as HTMLButtonElement | null;
+const pillPop = () => document.querySelector('.runs-on-pill[data-who="chief"] .runs-on-pop') as HTMLElement | null;
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
-/** GA-50, in a chat that has answered once: Runs on under the text box (right of the hints) lists the Claude Code
- * accounts and shows Codex disabled with why; picking Claude Code 2 saves it on the chat. Then, while a slow answer is
- * written, the picker is disabled and Enter queues a message, which shows as queued and goes by itself afterwards. */
-async function runsOnAndQueueProbe() {
-  // The first answer's text shows before its turn has ended: Runs on can change once it has.
-  const sel = await waitFor(() => { const p = picker(); return p && !p.disabled && !document.querySelector(".composer-box .stop-btn") ? p : null; }, 8000);
-  if (!sel) return { ok: false, error: "no usable Runs on under the text box", disabled: picker()?.disabled };
-  const hints = document.querySelector(".composer-foot .composer-hint")?.getBoundingClientRect();
-  const right = !!hints && sel.getBoundingClientRect().left > hints.right;
-  const options = [...sel.options].map((o) => ({ name: o.textContent ?? "", value: o.value, disabled: o.disabled }));
-  const onLead = sel.value === "claude_code" && !sel.disabled;
-  const cc2 = options.find((o) => o.name === "Claude Code 2" && !o.disabled);
-  const codexOff = options.some((o) => o.name.startsWith("Codex") && o.disabled && o.name.includes("the chat runs on Claude Code only"));
-  const widthBefore = sel.getBoundingClientRect().width;
-  sel.focus();
-  sel.click();
-  if (cc2) pickOption(sel, cc2.value);
-  const threadId = window.location.hash.slice("#/chat/".length);
-  let saved = false;
-  for (let i = 0; i < 40 && !saved && cc2; i++) { await sleep(100); saved = (await listChatThreads()).find((t) => t.id === threadId)?.cli === cc2.value; }
-  const shows = picker()?.value === cc2?.value;
-  // GA-83: Runs on's width follows the picked name ("Claude Code 2" is wider than "Claude Code" by the " 2").
+/** GA-50, HT-65 (like T3 Code), in a chat that has answered once: the pill under the text box opens a popover upward over the
+ * chat, from the row under the box: its right edge on the row's, and no wider than the row (HT-97). In it one button per
+ * coding CLI on a rail on its left, with its letter and its name in the title (Codex disabled, saying why),
+ * "Search models…" (it has the focus) and the models in the middle (one ticked; the first four, then Show more; typing
+ * filters them), and Reasoning on the right with the model's name and the efforts, one ticked. ↓ in the search reaches the
+ * first model and the next, ↑ goes back to the search; Esc closes it and gives the pill the focus, and so does a click
+ * outside. On Claude Code 2's rail nothing is ticked, and Medium saves at once: the Chief's line in Settings → Defaults is
+ * Claude Code 2 with Medium, the main chat has no Runs on of its own, the popover closes and the pill says Medium. Then,
+ * while a slow answer is written, the row under the box keeps the @ hint (and the pills), Stop shows before Send, and the text box
+ * says the Chief reads a message at its next step (HT-63); Enter sends a message into that answer: it shows in the chat at
+ * once, not queued, and as this fake doesn't read it, it is answered next by itself, once; that answer runs on Claude Code 2
+ * ("Now on Claude Code 2."). */
+async function pillAndQueueProbe() {
+  // The first answer's text shows before its turn has ended: wait for the turn to end.
+  const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? pill() : null), 8000);
+  if (!btn) return { ok: false, error: "no pill under the text box" };
+  btn.click();
+  const popEl = await waitFor(pillPop, 3000);
+  if (!popEl) return { ok: false, error: "a click on the pill opened no popover" };
+  const popR = rectOf(popEl)!, rowR = rectOf(btn.closest(".composer-foot"))!;
+  const upward = popR.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true"
+    && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5 && popR.right <= window.innerWidth;
+  const railButtons = () => [...(pillPop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
+  // HT-106: a CLI that isn't a choice is greyed (aria-disabled, so a click says why), not disabled. Codex runs the chat since
+  // HT-102: on the rail with its letter, a choice, or greyed with its own reason (not found, not signed in, too old) here
+  const rail = railButtons().map((b) => ({ title: b.title, letter: textOf(b), disabled: b.disabled || b.getAttribute("aria-disabled") === "true" }));
+  const codexOn = rail.some((r) => r.letter === "X" && (r.disabled ? r.title.startsWith("Codex: ") : r.title === "Codex"));
+  const accounts = rail.filter((r) => !r.disabled).map((r) => r.title);
+  const railOk = codexOn && accounts.includes("Claude Code") && accounts.includes("Claude Code 2");
+  // the models: the account's list (claude_models, from the fake): the first four, then Show more, one ticked
+  const rowsOf = (sel: string) => textsOf(sel, pillPop() ?? document);
+  const listed = !!(await waitFor(() => (rowsOf(".rop-models .rop-opt").length > 1 ? true : null), 8000));
+  const firstFour = rowsOf(".rop-models .rop-opt");
+  const foldedOk = firstFour.length === 5 && firstFour[4] === "Show more";
+  const tickedModel = rowsOf(".rop-models .rop-opt[aria-pressed='true']");
+  const searchEl = pillPop()?.querySelector<HTMLInputElement>(".rop-search input") ?? null;
+  const searchFocused = !!searchEl && document.activeElement === searchEl && searchEl.placeholder === "Search models…";
+  // Reasoning: the model's name, the efforts, one ticked
+  const reasoning = { title: textOf(pillPop()?.querySelector(".rop-title")), model: textOf(pillPop()?.querySelector(".rop-model")),
+    efforts: rowsOf(".rop-effort .rop-opt"), ticked: rowsOf(".rop-effort .rop-opt[aria-pressed='true']") };
+  const reasoningOk = reasoning.title === "Reasoning" && !!reasoning.model && reasoning.ticked.length === 1
+    && ["Low", "Medium", "High", "Extra high", "Max"].every((e) => reasoning.efforts.includes(e));
+  // typing filters the list; Show more shows them all
+  if (searchEl) typeInto(searchEl, "son");
   await sleep(100);
-  const widthAfter = picker()?.getBoundingClientRect().width ?? 0;
-  const grew = textWidth(sel, "Claude Code 2") - textWidth(sel, "Claude Code");
-  const follows = Math.abs(widthAfter - widthBefore - grew) <= 2;
+  const found = rowsOf(".rop-models .rop-opt");
+  if (searchEl) typeInto(searchEl, "");
+  await sleep(100);
+  buttonByText(pillPop() ?? document, "Show more")?.click();
+  await sleep(100);
+  const all = rowsOf(".rop-models .rop-opt");
+  const filters = found.length === 1 && found[0] === "Sonnet 5.5";
+  const showMore = all.length === firstFour.length && !all.includes("Show more");
+  // ↓ in the search reaches the first model and the next, ↑ goes back; Esc closes it and gives the pill the focus
+  const key = (el: Element | null, k: string) => el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  searchEl?.focus();
+  key(searchEl, "ArrowDown");
+  await sleep(50);
+  const modelRows = () => [...(pillPop()?.querySelectorAll(".rop-models [data-nav-item]") ?? [])];
+  const downReaches = !!modelRows()[0] && document.activeElement === modelRows()[0];
+  key(document.activeElement, "ArrowDown");
+  await sleep(50);
+  const downMoves = !!modelRows()[1] && document.activeElement === modelRows()[1];
+  key(document.activeElement, "ArrowUp");
+  key(document.activeElement, "ArrowUp");
+  await sleep(50);
+  const upBack = !!searchEl && document.activeElement === searchEl;
+  key(document.activeElement, "Escape");
+  const escCloses = !!(await waitFor(() => (!pillPop() ? true : null), 2000)) && document.activeElement === btn && btn.getAttribute("aria-expanded") === "false";
+  // a click outside closes it
+  btn.click();
+  const reopened = !!(await waitFor(pillPop, 2000));
+  document.querySelector(".chat-scroll")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  const outsideCloses = reopened && !!(await waitFor(() => (!pillPop() ? true : null), 2000));
+
+  // Claude Code 2's rail, then Medium: the Chief's line, saved at once
+  const cc2 = (await chatClis()).find((c) => c.name === "Claude Code 2");
+  btn.click();
+  await waitFor(pillPop, 2000);
+  railButtons().find((b) => b.title === "Claude Code 2")?.click();
+  const onCc2 = !!(await waitFor(() => (railButtons().find((b) => b.title === "Claude Code 2")?.getAttribute("aria-pressed") === "true"
+    && rowsOf(".rop-models .rop-opt").length > 1 ? true : null), 8000));
+  const noTickThere = rowsOf(".rop-models .rop-opt[aria-pressed='true'], .rop-effort .rop-opt[aria-pressed='true']").length === 0;
+  buttonByText(pillPop()?.querySelector(".rop-effort") ?? document, "Medium")?.click();
+  const mainId = (await mainChat()).id;
+  let saved = false;
+  for (let i = 0; i < 40 && !saved && cc2; i++) {
+    await sleep(100);
+    const chief = (await runsOnDefaults()).chief;
+    saved = chief.cli === cc2.id && chief.effort === "medium";
+  }
+  const chatCleared = !(await listChatThreads()).find((t) => t.id === mainId)?.cli;
+  const closed = !!(await waitFor(() => (!pillPop() ? true : null), 2000));
+  const pillSays = !!(await waitFor(() => (textOf(pill()?.querySelector(".runs-on-pill-text")).endsWith("· Medium") ? true : null), 3000));
 
   const box = composer();
   if (!box) return { ok: false, error: "no composer" };
@@ -977,76 +1183,99 @@ async function runsOnAndQueueProbe() {
   await sleep(50);
   enter(box);
   const answering = !!(await waitFor(() => document.querySelector(".composer-box .stop-btn"), 4000));
-  const locked = !!picker()?.disabled;
-  // GA-83: while it answers, Runs on is greyed with why, the tip says Enter queues, and Stop shows before Queue (once typed).
-  const lockedSel = picker();
-  const lockedLook = lockedSel ? { title: (lockedSel.closest(".runs-on") as HTMLElement | null)?.title, border: getComputedStyle(lockedSel).borderTopColor,
-    color: getComputedStyle(lockedSel).color } : null;
-  const lockedWhy = !!lockedLook?.title?.startsWith("Runs on can change when this answer is done");
-  const queuesTip = textOf(document.querySelector(".composer-hint > span")) === "Enter queues";
+  // HT-63: a message goes into the answer once its Claude Code has started (before that it waits in the queue): the working
+  // line has left "Starting Claude Code"
+  const started = !!(await waitFor(() => {
+    const line = textOf(document.querySelector(".chat-working"));
+    return line && !line.startsWith("Starting") ? true : null;
+  }, 4000));
+  // HT-65: while it answers, the row under the box keeps the @ hint; Stop shows before Send (once typed). HT-63: the text
+  // box says the Chief reads a message at its next step
+  const hintWhile = textsOf(".composer-foot .composer-hint > span");
+  const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
+  const placeholderWhile = textOf(document.querySelector(".composer-box .cm-placeholder"));
+  const readsNext = placeholderWhile === "Message the Chief. It reads it at its next step";
   const box2 = composer();
   let stopFirst = false;
+  let noQueueButton = false;
   if (box2) {
     typeIn(box2, "and one more thing");
     await sleep(50);
     const stop = rectOf(document.querySelector(".composer-box .stop-btn"));
-    const queueBtn = rectOf(document.querySelector('.composer-box button[aria-label="Queue"]'));
-    stopFirst = !!stop && !!queueBtn && stop.right <= queueBtn.left && Math.abs(stop.top - queueBtn.top) <= 1;
+    const sendBtn = rectOf(document.querySelector('.composer-box button[aria-label="Send"]'));
+    stopFirst = !!stop && !!sendBtn && stop.right <= sendBtn.left && Math.abs(stop.top - sendBtn.top) <= 1;
+    noQueueButton = !document.querySelector('.composer-box button[aria-label="Queue"]');
     enter(box2);
   }
-  const queued = !!(await waitFor(() => [...document.querySelectorAll(".chat-queue .chat-msg.queued")].find((e) =>
-    (e.textContent ?? "").includes("and one more thing") && (e.textContent ?? "").includes("Queued: goes when this answer is done")) || null, 3000));
-  const notYet = !userSaid("and one more thing");
-  const went = !!(await waitFor(() => (!document.querySelector(".chat-queue") && userSaid("and one more thing") ? true : null), 15000));
-  const done = !!(await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 10000));
+  // HT-63: Enter sends it into the answer: it shows in the chat at once, while the Chief still answers, and not as queued
+  const shownAtOnce = !!(await waitFor(() => (userSaid("and one more thing") ? true : null), 3000));
+  const whileAnswering = !!document.querySelector(".composer-box .stop-btn");
+  const notQueued = ![...document.querySelectorAll(".chat-queue .chat-msg")].some((e) => (e.textContent ?? "").includes("and one more thing"));
+  // this fake doesn't read it, so it goes as the next answer by itself: after it, the Chief's text comes from two answers (the
+  // one under way, then its own), and it shows once
+  const mine = (m: { role: string; bodyMd?: string | null }) => m.role === "user" && (m.bodyMd ?? "").includes("and one more thing");
+  let answeredAfter = false;
+  for (let i = 0; i < 200 && !answeredAfter; i++) {
+    const msgs = await chatMessages(mainId);
+    const at = msgs.findIndex(mine);
+    answeredAfter = at >= 0 && new Set(msgs.slice(at + 1).filter((m) => m.role === "agent" && m.runId).map((m) => m.runId)).size >= 2;
+    if (!answeredAfter) await sleep(100);
+  }
+  const done = !!(await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 15000));
+  const shownOnce = (await chatMessages(mainId)).filter(mine).length === 1 && !document.querySelector(".chat-queue");
   const note = [...document.querySelectorAll(".chat-note")].some((e) => (e.textContent ?? "").includes("Now on Claude Code 2."));
-  const ok = right && onLead && !!cc2 && codexOff && saved && shows && answering && locked && queued && notYet && went && done && note
-    && follows && lockedWhy && queuesTip && stopFirst;
-  return { ok, right_of_hints: right, on_lead: onLead, options, codex_disabled: codexOff, saved, shows, answering, locked_while_answering: locked,
-    queued, not_sent_yet: notYet, went_after: went, answer_done: done, switch_note: note,
-    width_follows_name: { ok: follows, before: round(widthBefore), after: round(widthAfter), text_grew: round(grew) }, locked_why: lockedWhy, locked_look: lockedLook,
-    enter_queues_tip: queuesTip, stop_before_queue: stopFirst };
+  const ok = upward && railOk && listed && foldedOk && tickedModel.length === 1 && searchFocused && reasoningOk && filters && showMore && downReaches
+    && downMoves && upBack && escCloses && outsideCloses && !!cc2 && onCc2 && noTickThere && saved && chatCleared && closed && pillSays
+    && answering && started && onlyAtWhile && readsNext && stopFirst && noQueueButton && shownAtOnce && whileAnswering && notQueued && answeredAfter && done
+    && shownOnce && note;
+  return { ok, upward, rail, rail_ok: railOk, listed, first_four: firstFour, folded_ok: foldedOk, ticked_model: tickedModel, search_focused: searchFocused,
+    reasoning, reasoning_ok: reasoningOk, found, filters, all, show_more: showMore, down_reaches: downReaches, down_moves: downMoves, up_back: upBack,
+    esc_closes: escCloses, outside_closes: outsideCloses, cc2: cc2?.id, on_cc2: onCc2, no_tick_there: noTickThere, saved, chat_cleared: chatCleared,
+    closed, pill_says: pillSays, pill: textOf(pill()), answering, started, only_at_while: onlyAtWhile, hint_while: hintWhile, placeholder_while: placeholderWhile,
+    reads_next: readsNext, stop_before_send: stopFirst, no_queue_button: noQueueButton, shown_at_once: shownAtOnce, while_answering: whileAnswering,
+    not_queued: notQueued, answered_after: answeredAfter, answer_done: done, shown_once: shownOnce, switch_note: note };
 }
 
 const DAY = 86_400_000;
 const textOf = (el: Element | null | undefined) => (el?.textContent ?? "").trim();
 const textsOf = (sel: string, root: ParentNode = document) => [...root.querySelectorAll(sel)].map((e) => textOf(e));
 const cellsOf = (tr: Element) => [...tr.querySelectorAll("td")].map((td) => textOf(td));
+/** A sidebar row's name, without what it shows at its right end (HT-91: the foot's Memory row has the characters the
+ *  Chief's notes use there, like "3,114"). */
+const rowLabel = (a: Element) => textOf(a.querySelector(":scope > span:not(.meta)"));
 
 /** GA-389: a page's group in the Settings window's sidebar (Usage, Users, Settings), and one of its items' links. */
 const windowGroup = (page: string) => [...document.querySelectorAll(".sw-side .sw-group")].find((g) => textOf(g.querySelector(".sw-group-row")) === page) ?? null;
 const windowItemLink = (page: string, item: string) => [...(windowGroup(page)?.querySelectorAll<HTMLAnchorElement>(".sw-item") ?? [])].find((a) => textOf(a) === item) ?? null;
 
-/** GA-391: opens the menu of your name at the sidebar's foot and chooses `item` in it. Says what the menu listed, whether
- *  it had `item` and whether it closed. A Settings window open already goes first (back to the page under it), so what
- *  opens after is the menu's doing. */
-async function viaYouMenu(item: string) {
+/** GA-391, HT-41: chooses `item` among the rows at the sidebar's foot (Usage, Users and Settings since HT-41, Figma frame
+ *  20; they replace the menu of your name; Memory after Usage since HT-67). Says which rows the foot lists, by their names
+ *  (HT-91: without Memory's count), and whether it had `item`. A Settings window open already goes first (back to the page
+ *  under it), so what opens after is the row's doing. */
+async function viaSideFoot(item: string) {
   if (q(".sw-scrim")) {
     window.location.hash = "#/tasks";
     await waitFor(() => (q(".sw-scrim") ? null : true), 4000);
   }
-  const button = await waitFor(() => q<HTMLButtonElement>(".side .you-wrap > .you-btn"), 4000);
-  if (!button) return { items: [] as string[], chose: false, closed: false, error: "no button with your name at the sidebar's foot" };
-  button.click();
-  const menu = await waitFor(() => q('.side .you-menu[role="menu"]'), 2000);
-  const options = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
-  const labelOf = (o: Element) => textOf(o.querySelector("span:not(.kbd)"));
-  const items = options.map(labelOf);
-  const option = options.find((o) => labelOf(o) === item);
-  option?.click();
-  const closed = !!(await waitFor(() => (q(".side .you-menu") ? null : true), 2000));
-  return { items, chose: !!option, closed, error: option ? null : `no ${item} in the menu` };
+  const foot = await waitFor(() => q(".side .side-foot-rows"), 4000);
+  if (!foot) return { items: [] as string[], chose: false, error: "no rows at the sidebar's foot" };
+  const rows = [...foot.querySelectorAll<HTMLAnchorElement>("a.nav-item")];
+  const items = rows.map(rowLabel);
+  const row = rows.find((a) => rowLabel(a) === item);
+  row?.click();
+  return { items, chose: !!row, error: row ? null : `no ${item} at the sidebar's foot` };
 }
 
 /** GA-33, against prep_usage's runs (today: $0.57 of the Backend Agent on KADE and GFW, a Codex run on KADE with tokens but
- * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391: the menu of your name at the sidebar's foot
- * lists Usage, Team, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
+ * no cost, a Team Lead chat turn of $0.03; 20 days ago: $1.00 on KADE). GA-391, HT-41: the sidebar's foot
+ * lists Usage, Users and Settings, and its Usage opens the Settings window at Usage. GA-62: it opens on
  * Subscription, the first tab, with a block per coding CLI entry and the limits prep_usage kept (Claude Code, Claude Code 2,
- * Codex, and Gemini, which can't be read) and the agents on each, no period switch and no table cut off. Then Total: the
+ * Codex, and OpenCode, an Other CLI whose limits can't be read), no period switch and no table cut off. HT-98: a Claude Code account shows its weekly
+ * and Fable limits only, also with the session reading prep_usage kept, and no block lists agents or chats. Then Total: the
  * period switch and the labels; today's numbers on each tab, which agree with each other; 30 days takes in the older run;
  * then the Projects list's AI usage column, sorted by a click on its header. */
 export async function usageProbe() {
-  const viaMenu = await viaYouMenu("Usage");
+  const viaMenu = await viaSideFoot("Usage");
   if (!(await waitFor(() => q(".usage-tab"), 6000))) return { ok: false, error: "the Usage page shows no tab", menu: viaMenu, page: textOf(q(".main")).slice(0, 300) };
   // GA-389: Usage is in the Settings window, its tabs the items under Usage in the window's sidebar, the open one highlighted
   // and its row open; the period's days follow the item's name in the content's header
@@ -1084,25 +1313,28 @@ export async function usageProbe() {
     tab: selectedTab(), chips: document.querySelectorAll('[aria-label="Period"]').length, days: shownDays(),
     blocks: blocks.map((b) => b.getAttribute("aria-label")),
     claude: limitRows("Claude Code"), claude2: limitRows("Claude Code 2"), codex: limitRows("Codex"),
-    gemini: textOf(blockOf("Gemini")), gemini_tables: blockOf("Gemini")?.querySelectorAll("table").length,
-    agents: blocks.map((b) => textsOf(".limits-agent", b)),
-    chats: textsOf(".limits-note", blockOf("Claude Code 2") ?? document),
+    other: textOf(blockOf("OpenCode")), other_tables: blockOf("OpenCode")?.querySelectorAll("table").length,
+    // HT-98: no list of agents and no line about chats under a block, only its table and the note
+    agents: blocks.map((b) => b.querySelectorAll(".limits-agents, .limits-agent").length),
+    leftovers: blocks.filter((b) => /Agents on it|No agent runs on|chat runs here|picked it under Runs on|Session limit/.test(textOf(b)))
+      .map((b) => b.getAttribute("aria-label")),
     states: blocks.map((b) => [...b.querySelectorAll("tbody tr")].map((tr) => tr.className)),
     clipped: blocks.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.getAttribute("aria-label")),
     foot: textOf(q(".usage-foot")),
   };
   const asOf = (r: string[] | undefined) => !!r && r[3]?.startsWith("as of ") === true;
   const subscriptionOk = subscription.tab === "Subscription" && subscription.chips === 0 && subscription.days === ""
-    && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "Gemini"])
-    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Session limit", "42%"], ["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
-    && asOf(subscription.claude[0]) && asOf(subscription.claude[1]) && subscription.claude[0]?.[2] !== "" && subscription.claude[2]?.[3] === ""
-    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Session limit", "Limit reached", "3pm (Europe/Amsterdam)"], ["Weekly limit", "35%", subscription.claude2[1]?.[2]], ["Fable limit", "Not reported yet", ""]])
-    && asOf(subscription.claude2[0]) && asOf(subscription.claude2[1])
+    && same(subscription.blocks, ["Claude Code", "Claude Code 2", "Codex", "OpenCode"])
+    // HT-98: prep_usage keeps a session reading on both Claude Code accounts (42%, and a limit hit on Claude Code 2): it doesn't show
+    && same(subscription.claude.map((r) => r.slice(0, 2)), [["Weekly limit", "85%"], ["Fable limit", "Not reported yet"]])
+    && asOf(subscription.claude[0]) && subscription.claude[0]?.[2] !== "" && subscription.claude[1]?.[3] === ""
+    && same(subscription.claude2.map((r) => r.slice(0, 3)), [["Weekly limit", "35%", subscription.claude2[0]?.[2]], ["Fable limit", "Not reported yet", ""]])
+    && asOf(subscription.claude2[0]) && subscription.claude2[0]?.[2] !== ""
     && same(subscription.codex.map((r) => r.slice(0, 2)), [["5-hour limit", "24%"], ["Weekly limit", "41%"]]) && asOf(subscription.codex[0])
-    && subscription.gemini.includes("Hersir can't read Gemini's limits yet.") && subscription.gemini_tables === 0
-    && same(subscription.agents, [["Backend Agent (paused)"], ["Chief (paused)"], ["Codex Agent (paused)"], []])
-    && subscription.chats.includes("The Chief's chat runs here.")
-    && same(subscription.states, [["limit-ok", "limit-near", "limit-unread"], ["limit-reached", "limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
+    && subscription.other.includes("OpenCode doesn't report your plan's limits to Hersir.") && subscription.other_tables === 0
+    && same(subscription.agents, [0, 0, 0, 0])
+    && subscription.leftovers.length === 0
+    && same(subscription.states, [["limit-near", "limit-unread"], ["limit-ok", "limit-unread"], ["limit-ok", "limit-ok"], []])
     && subscription.clipped.length === 0 && subscription.foot.includes("it never asks Anthropic or OpenAI");
 
   // Then the Total tab, with the period switch.
@@ -1175,7 +1407,8 @@ export async function usageProbe() {
   const sort1 = await sorted(), sort2 = await sorted();
   const sortOk = sort1.ok && sort2.ok && sort1.arrow !== sort2.arrow;
 
-  const menuOk = same(viaMenu.items, ["Usage", "Team", "Users", "Settings"]) && viaMenu.chose && viaMenu.closed && usageOn;
+  // HT-67: Memory is at the sidebar's foot too, after Usage
+  const menuOk = same(viaMenu.items, ["Usage", "Memory", "Users", "Settings"]) && viaMenu.chose && usageOn;
   const firstOk = same(tabs, ["Subscription", "Total", "Agents", "Projects"]) && same(chips, ["Today", "7 days", "30 days", "This month"])
     && toTotal && first.tab === "Total" && first.period === "This month" && first.days === first.want_days && first.bars === first.want_bars;
   const ok = menuOk && subscriptionOk && firstOk && labelled && totalOk && agentsOk && projectsOk && periodsOk && thirtyOk && columnOk && sortOk;
@@ -1185,274 +1418,242 @@ export async function usageProbe() {
     projects_30: projects30, total_30: total30, column, column_ok: columnOk, sort: [sort1, sort2] };
 }
 
-/** GA-46, against prep_chats' 36 chats (the newest "Which database?", a Team Lead question; then "Chat 1" … "Chat 35", the
- * oldest last). Recent shows the 30 newest with Archive under them, which stays in sight when Recent is scrolled to its end;
- * Archive opens #/chats with Recent still there, the crumbs Chat / Archive and the search box focused, over all 36 chats.
- * A word from the Team Lead's message in the oldest chat finds that chat alone (the same word in Chat 33's tool call and
- * note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere says so; clicking the hit opens the chat. */
+/** HT-9 (GA-46 before it), against prep_chats' 36 chats: "Chat 1", the one you wrote in last, is the main chat, and the
+ * Chief's question "Which database?" waits in it (its own chat became an item there at the start, HT-7). #/chat shows that one
+ * chat: no list of chats, no New chat, no title and no crumb (HT-39); a line with the day above its messages, the question where it was asked, and
+ * the text box. Earlier chats, the quiet link above its first message, opens #/chats (Chat / Earlier chats, the search box
+ * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
+ * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
+ * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
+ * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. HT-82: the question is its block in the chat, where
+ * it was asked (its title, "Question · The Chief asks", its text, Type your own answer and ×); as the block under the chat's
+ * last answer, Waiting for you at the end of the chat leaves it out (only GFW-2's Ready for review, HT-83) and the pill still
+ * counts it. Its Type your own answer opens the chat at it, the text box saying that the next message answers it, the
+ * message in view; so does its address (#/chat?item=<id>) opened from another page, as its notification opens it. */
 export async function chatArchiveProbe() {
-  const recentTitles = () => textsOf(".chat-threads-list a.th .ellipsis");
-  if (!(await waitFor(() => (recentTitles().length > 0 ? true : null), 6000))) return { ok: false, error: "Recent shows no chats", page: textOf(q(".main")).slice(0, 300) };
-  const want = ["Which database?", ...Array.from({ length: 35 }, (_, i) => `Chat ${i + 1}`)];
-  const recent = recentTitles();
-  const recentOk = recent.length === 30 && JSON.stringify(recent) === JSON.stringify(want.slice(0, 30));
-  const labelOk = textOf(q(".chat-threads-list a.th .badge")) === "Question";
-
-  // Archive sits under the list, outside the part that scrolls, and stays in sight when Recent is scrolled to its end.
-  const scroller = q(".chat-threads-list");
-  const button = q<HTMLAnchorElement>(".chat-threads-foot a.th");
-  const aside = q(".chat-threads");
-  const inSight = () => {
-    const b = button?.getBoundingClientRect(), a = aside?.getBoundingClientRect();
-    return !!b && !!a && b.height > 0 && b.top >= a.top && b.bottom <= a.bottom + 0.5 && b.bottom <= window.innerHeight + 0.5;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
+  const crumbs = () => textOf(q(".topbar .crumbs"));
+  const noList = () => !q(".chat-threads") && ![...document.querySelectorAll("button, a")].some((b) => textOf(b) === "New chat" || b.getAttribute("aria-label") === "New chat");
+  // HT-82: the question is its ask block in the chat (labelled by its title, also when it is folded)
+  const asked = () => [...document.querySelectorAll<HTMLElement>(".chat-msg.agent")].find((m) => m.querySelector(".ask-block")?.getAttribute("aria-label") === "Which database?") ?? null;
+  const inView = (el: Element | null) => {
+    const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
+    return !!r && !!s && r.height > 0 && r.bottom > s.top && r.top < s.bottom;
   };
-  const scrolls = !!scroller && scroller.scrollHeight > scroller.clientHeight;
-  const before = inSight();
-  if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  await sleep(100);
-  const atEnd = !!scroller && scroller.scrollTop > 0 && inSight();
-  // GA-257: each chat on the left is a .th-row, its link with its pin button beside it
-  const lastRowAbove = (q(".chat-threads-list > .th-row:last-child")?.getBoundingClientRect().bottom ?? 1e9) <= (button?.getBoundingClientRect().top ?? 0) + 0.5;
-  const buttonOk = !!button && textOf(button) === "Archive" && button.getAttribute("href") === "#/chats" && !!button.querySelector("svg.lucide-history")
-    && !button.classList.contains("on") && !scroller?.contains(button);
+  if (!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && asked() ? true : null), 8000))) {
+    return { ok: false, error: "#/chat doesn't show Chat 1 with the question Which database?", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
+  }
 
-  // The Archive page.
-  button?.click();
+  // 1. the one chat
+  const main = await mainChat();
+  const link = await waitFor(() => q<HTMLAnchorElement>(".chat-older a"), 4000);
+  const first = q(".chat-row");
+  const order = textsOf(".chat-row .chat-msg");
+  const one = { title: main.title, crumbs: crumbs(), no_list: noList(), box: !!q(".composer-box"), read_only: !!q(".chat-read-only"), days: textsOf(".chat-day"),
+    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]!.includes("Postgres or SQLite for the portal?"),
+    answering: !!q(".answering"), link: link ? `${textOf(link)} ${link.getAttribute("href")}` : null,
+    link_above: !!link && !!first && link.getBoundingClientRect().bottom <= first.getBoundingClientRect().top };
+  const days = one.days.length >= 1 && one.days.length <= 2 && one.days.every((d) => d === "Today" || d === "Yesterday");
+  // HT-39: the main chat's top bar has no crumb; Earlier chats and an earlier chat keep theirs, with the way back
+  const mainOk = one.title === "Chat 1" && one.crumbs === "" && one.no_list && one.box && !one.read_only && days && one.day_first && one.asked_last
+    && !one.answering && one.link === "Earlier chats #/chats" && one.link_above;
+
+  // 2. Earlier chats
+  link?.click();
   const opened = !!(await waitFor(() => (location.hash === "#/chats" && q(".chat-archive") ? true : null), 4000));
   const rows = () => [...document.querySelectorAll(".archive-row")];
   const rowTitles = () => rows().map((r) => textOf(r.querySelector(".title")));
-  const all = !!(await waitFor(() => (rows().length > 0 ? true : null), 4000)) ? rowTitles() : [];
-  const allOk = JSON.stringify(all) === JSON.stringify(want);
+  const all = (await waitFor(() => (rows().length > 0 ? true : null), 4000)) ? rowTitles() : [];
+  const allOk = same(all, ["Which database?", ...Array.from({ length: 34 }, (_, i) => `Chat ${i + 2}`)]);
   const firstRow = rows()[0];
-  // "Which database?" was asked half an hour before the seed ran
-  const rowOk = textOf(firstRow?.querySelector(".badge")) === "Question" && /^3\dm ago$/.test(textOf(firstRow?.querySelector(".when")))
-    && !firstRow?.querySelector(".snippet");
-  const crumbs = textOf(q(".topbar .crumbs"));
+  // "Which database?" was asked half an hour before the seed ran; it waits in the main chat now, so here it doesn't say Question
+  const rowOk = /^3\dm ago$/.test(textOf(firstRow?.querySelector(".when"))) && !firstRow?.querySelector(".badge.needs") && !firstRow?.querySelector(".snippet");
+  const listCrumbs = crumbs();
   const search = q<HTMLInputElement>(".chat-archive input.archive-search");
   const focused = !!search && document.activeElement === search;
   const focusedEl = `${document.activeElement?.tagName} ${document.activeElement?.className}`;
-  const highlighted = !!q('.chat-threads-foot a.th.on[aria-current="page"]');
   const chatNavOn = textOf(q('.side a.nav-item[aria-current="page"]')) === "Chat";
-  const recentStays = recentTitles().length === 30;
+  const listNoBox = noList() && !q(".composer-box");
   const searchOnTop = !!search && !!firstRow && search.getBoundingClientRect().bottom <= firstRow.getBoundingClientRect().top;
 
   const find = async (text: string, done: () => boolean) => {
     if (search) typeInto(search, text);
     return !!(await waitFor(() => (done() ? true : null), 4000));
   };
-  const flamingo = await find("FLAMINGO", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 35"]));
+  const flamingo = await find("FLAMINGO", () => same(rowTitles(), ["Chat 35"]));
   await sleep(400); // a later answer would add Chat 33 if the search took tool calls or notes
   const hit = rows()[0];
   const found = { titles: rowTitles(), who: textOf(hit?.querySelector(".snippet .who")), snippet: textOf(hit?.querySelector(".snippet")),
     marks: textsOf(".snippet mark", hit ?? document) };
-  const hitOk = flamingo && found.titles.length === 1 && found.who === "Chief:" && found.snippet === "Chief: The old flamingo plan is in the docs."
-    && JSON.stringify(found.marks) === JSON.stringify(["flamingo"]);
-  const percent = await find("0%", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 34"]));
+  const hitOk = flamingo && found.titles.length === 1 && found.who === "Chief:" && found.snippet === "Chief: The old flamingo plan is in the docs." && same(found.marks, ["flamingo"]);
+  const percent = await find("0%", () => same(rowTitles(), ["Chat 34"]));
   await sleep(400);
-  const percentOk = percent && JSON.stringify(rowTitles()) === JSON.stringify(["Chat 34"]) && JSON.stringify(textsOf(".snippet mark")) === JSON.stringify(["0%"]);
+  const percentOk = percent && same(rowTitles(), ["Chat 34"]) && same(textsOf(".snippet mark"), ["0%"]);
   const none = await find("zebra-crossing", () => textOf(q(".chat-archive .empty b")) === "No chats match “zebra-crossing”." && rows().length === 0);
-  await find("flamingo", () => JSON.stringify(rowTitles()) === JSON.stringify(["Chat 35"]));
+  await find("flamingo", () => same(rowTitles(), ["Chat 35"]));
 
-  // Clicking the hit opens the chat, older than the 30 in Recent: its title in the crumbs, its messages.
+  // 3. the hit opens to read, and Back to the chat goes back
   q<HTMLAnchorElement>(".archive-row")?.click();
-  const openedChat = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")).includes("Chat 35")
-    && [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes("flamingo plan")) ? true : null), 5000));
-  const chatCrumbs = textOf(q(".topbar .crumbs"));
-  const notInRecent = !recentTitles().includes("Chat 35") && !q(".chat-threads-list a.th.on") && !q(".chat-threads-foot a.th.on");
+  const openedChat = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && q(".chat-read-only") && says("flamingo plan") ? true : null), 5000));
+  await sleep(300);
+  const earlier = { line: textOf(q(".chat-read-only span")), back: textOf(q(".chat-read-only a")), crumbs: crumbs(), box: !!q(".composer-box"), editable: !!q(".chat-main [contenteditable=true]"),
+    no_list: noList(), day: q(".chat-row")?.firstElementChild?.className === "chat-day", older: !!q(".chat-older"), focus: document.activeElement?.className ?? "" };
+  const earlierOk = openedChat && earlier.line === "An earlier chat. Read only." && earlier.back === "Back to the chat" && earlier.crumbs === "Chat/Earlier chats"
+    && !earlier.box && !earlier.editable && earlier.no_list && earlier.day && !earlier.older && earlier.focus === "chat-scroll";
+  q<HTMLAnchorElement>(".chat-read-only a")?.click();
+  const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  const ok = recentOk && labelOk && scrolls && before && atEnd && lastRowAbove && buttonOk && opened && allOk && rowOk && crumbs === "Chat/Archive" && focused
-    && highlighted && chatNavOn && recentStays && searchOnTop && hitOk && percentOk && none && openedChat && notInRecent;
-  return { ok, recent_ok: recentOk, recent: recent.length, label_ok: labelOk, scrolls, in_sight: before, in_sight_at_end: atEnd, last_row_above: lastRowAbove,
-    button_ok: buttonOk, opened, all: all.length, all_ok: allOk, row_ok: rowOk, crumbs, focused, focused_el: focusedEl, highlighted,
-    chat_nav_on: chatNavOn, recent_stays: recentStays, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
-    opened_chat: openedChat, chat_crumbs: chatCrumbs, not_in_recent: notInRecent };
+  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. HT-82: the question is its block in the chat,
+  // which Waiting for you leaves out as the block under the chat's last answer; the pill still counts it.
+  await goTo("#/projects", ".page-island .topbar");
+  location.hash = "#/inbox";
+  const inboxGone = !!(await waitFor(() => (location.hash === "#/inbox" && q(".chat-main") && says("Hello from chat 1") && q(".composer-box") ? true : null), 5000));
+  const askBlock = () => asked()?.querySelector<HTMLElement>(".ask-block") ?? null;
+  const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block, .waiting-for-you .ask-block")];
+  // HT-83: the demo data's GFW-2, in Review, waits for your review too
+  await waitFor(() => (askBlock() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
+  const block = askBlock();
+  const own = block ? [...block.querySelectorAll<HTMLButtonElement>(".ask-row")].find((b) => textOf(b) === "Type your own answer") ?? null : null;
+  const waiting = { head: textOf(block?.querySelector(".ask-title")), who: textOf(block?.querySelector(".ask-who")), text: textOf(block?.querySelector(".ask-text")),
+    own: !!own, dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
+    count: textOf(q(".waiting-pill .wf-count")), title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
+  own?.click();
+  const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
+  await sleep(300);
+  // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
+  const where = () => {
+    const sc = q(".chat-scroll"), ar = asked()?.getBoundingClientRect(), sr = sc?.getBoundingClientRect();
+    return ar && sr ? [Math.round(ar.top - sr.top), Math.round(ar.bottom - sr.top), Math.round(sr.height), sc!.scrollTop, sc!.scrollHeight] : null;
+  };
+  const item = { hash: location.hash, in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), read_only: !!q(".chat-read-only"), says_main: says("Hello from chat 1"),
+    at: where() };
+  // its address opened from another page, as its notification opens it: the chat is drawn anew at it
+  const address = location.hash;
+  await goTo("#/projects", ".page-island .topbar");
+  location.hash = address;
+  const again = !!(await waitFor(() => (location.hash === address && asked() && q(".answering") ? true : null), 5000));
+  await sleep(500);
+  const notified = { in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), at: where() };
+  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "2 waiting for you"
+    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?" && waiting.own
+    && waiting.dismiss && atIt && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main
+    && again && notified.in_view && notified.answering === "Which database?";
+
+  const ok = mainOk && opened && allOk && rowOk && listCrumbs === "Chat/Earlier chats" && focused && chatNavOn && listNoBox && searchOnTop && hitOk && percentOk && none
+    && earlierOk && back && itemOk;
+  return { ok, main_ok: mainOk, main: one, opened, all: all.length, all_ok: allOk, row_ok: rowOk, row: textOf(firstRow), crumbs: listCrumbs, focused, focused_el: focusedEl,
+    chat_nav_on: chatNavOn, list_no_box: listNoBox, search_on_top: searchOnTop, found, hit_ok: hitOk, percent_ok: percentOk, no_match: none,
+    earlier_ok: earlierOk, earlier, back, waiting, item_ok: itemOk, item, notified };
 }
 
-/** GA-257, against prep_chats' 36 chats ("Which database?", a Team Lead question, then "Chat 1" … "Chat 35", the oldest last),
- * in two starts on the same data. (a) Nothing pinned: no Pinned heading, and each chat on the left has a pin button, "Pin to
- * the top" (label and tooltip), beside its link (a click on the button's spot reaches the button), hidden until the row is
- * pointed at or focused. A click pins Chat 3; the focused button of "Which database?" pressed pins it, the focus going
- * along; the top bar's pin pins Chat 5; the Archive's pins Chat 34 and Chat 35 (older than the 30 newest) and unpins Chat
- * 34; in a search, Chat 35 is unpinned and pinned again, the search staying as it was; Chat 3's Unpin on the left puts it
- * back in Recent at its place. Each time the list changes at once, the chat isn't opened (the address stays), Pinned is
- * above Recent with the newest pin first, a pinned chat isn't under Recent again, its button says Unpin, and the backend
- * has the same pins. (b) After a restart: Pinned still has Chat 35, Chat 5 and "Which database?" with their label and time;
- * Chat 35 opened from Pinned and unpinned in its top bar leaves Pinned and isn't in Recent, and stays open. */
-export async function chatPinsProbe(stage: "a" | "b") {
-  const NEWEST = ["Which database?", ...Array.from({ length: 29 }, (_, i) => `Chat ${i + 1}`)];
-  const titleOf = (r: Element | null | undefined) => textOf(r?.querySelector("a.th .ellipsis"));
-  /** The rows under heading `name` on the left, up to the next heading. */
-  const part = (name: "Pinned" | "Recent") => {
-    const out: HTMLElement[] = [];
-    let on = false;
-    for (const el of [...(q(".chat-threads-list")?.children ?? [])]) {
-      if (el.classList.contains("nav-label")) { on = textOf(el) === name; continue; }
-      if (on && el.classList.contains("th-row")) out.push(el as HTMLElement);
-    }
-    return out;
+/** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
+ * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. HT-82: the question is the block under the
+ * chat's last answer, which Waiting for you leaves out, so the block to hide is GFW-2's Ready for review. Phase a:
+ * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "2 waiting for you"
+ * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
+ * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
+ * and nothing is kept any more. */
+export async function waitingHideProbe(phase: "a" | "b") {
+  const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => b.getAttribute("aria-label") === "Ready for review") ?? null;
+  const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")),
+    blocks: [...document.querySelectorAll(".waiting-for-you .waiting-block")].map((x) => textOf(x).slice(0, 80)) });
+  const kept = () => { try { return localStorage.getItem("hersir.waiting.hidden"); } catch { return null; } };
+  const inView = (el: Element | null) => {
+    const r = el?.getBoundingClientRect(), s = q(".chat-scroll")?.getBoundingClientRect();
+    return !!r && !!s && r.height > 0 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
   };
-  const titles = (name: "Pinned" | "Recent") => part(name).map(titleOf);
-  const row = (name: "Pinned" | "Recent", title: string) => part(name).find((r) => titleOf(r) === title);
-  const pinIn = (r: Element | null | undefined) => r?.querySelector<HTMLButtonElement>(":scope > button.pin-btn") ?? null;
-  const label = (b: HTMLButtonElement | null) => (b ? `${b.getAttribute("aria-label")}|${b.title}` : null);
-  const headings = () => textsOf(".chat-threads-list > .nav-label");
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const opacity = (b: Element | null) => (b ? Number(getComputedStyle(b).opacity) : -1);
-  /** A click at the middle of `b` reaches `b` (it lies on top of the chat's link there). */
-  const onTop = (b: Element | null) => {
-    if (!b) return false;
-    const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return r.width > 0 && !!at && (at === b || b.contains(at));
-  };
-  /** Presses `b` as a mouse does at its middle (pointer, mouse and click events); a key's press is a click on the focused button. */
-  const press = (b: HTMLButtonElement, how: "mouse" | "key") => {
-    if (how === "key") {
-      b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
-      b.click();
-      b.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
-      return;
-    }
-    const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 };
-    b.dispatchEvent(pe("pointerdown", x, y));
-    b.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 }));
-    b.dispatchEvent(pe("pointerup", x, y));
-    b.dispatchEvent(new MouseEvent("mouseup", init));
-    b.dispatchEvent(new MouseEvent("click", init));
-  };
-  /** Presses `b` and waits until `done`: how long the list took (ms), whether the address stayed, and the backend's pins. */
-  const step = async (b: HTMLButtonElement | null, how: "mouse" | "key", done: () => boolean) => {
-    if (!b) return { pressed: false, ms: -1, stayed: false, at_once: false, backend: [] as string[], shown: [] as string[] };
-    const hash = location.hash, t0 = performance.now();
-    press(b, how);
-    const changed = await waitFor(() => (done() ? true : null), 3000);
-    const ms = Math.round(performance.now() - t0);
-    await sleep(500); // the backend's notice (chat_pins) reloads the list: it must stay as it is
-    const backend = (await pinnedChats()).map((t) => t.title);
-    return { pressed: true, ms, stayed: location.hash === hash, at_once: !!changed && ms < 300 && done(), backend, shown: titles("Pinned") };
-  };
-  const stepOk = (s: Awaited<ReturnType<typeof step>>, pinned: string[]) => s.pressed && s.stayed && s.at_once && same(s.backend, pinned) && same(s.shown, pinned);
-  /** Pinned above Recent, the pinned chats not again under Recent, which is the 30 newest without them. */
-  const listOk = (pinned: string[]) => {
-    const h = headings();
-    return same(titles("Pinned"), pinned) && (pinned.length ? same(h, ["Pinned", "Recent"]) : same(h, ["Recent"]))
-      && same(titles("Recent"), NEWEST.filter((t) => !pinned.includes(t)))
-      && part("Pinned").every((r) => r.classList.contains("pinned") && label(pinIn(r)) === "Unpin|Unpin" && opacity(pinIn(r)) === 1 && !!textOf(r.querySelector(".when")))
-      && part("Recent").every((r) => !r.classList.contains("pinned") && label(pinIn(r)) === "Pin to the top|Pin to the top");
-  };
-  /** The stylesheet shows a row's pin when the row is pointed at (a pointer can't be moved in the cage). */
-  const hoverRule = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
-    .some((r) => r instanceof CSSStyleRule && r.selectorText.split(",").map((s) => s.trim()).includes(".th-row:hover > .pin-btn") && r.style.opacity === "1");
-  const focusRule = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch { return []; } })
-    .some((r) => r instanceof CSSStyleRule && r.selectorText.split(",").map((s) => s.trim()).includes(".th-row:focus-within > .pin-btn") && r.style.opacity === "1");
-  const noHover = matchMedia("(hover: none)").matches;
-  const crumbsPin = () => q<HTMLButtonElement>(".topbar .crumbs button.pin-btn");
-
-  if (!(await waitFor(() => (part("Recent").length > 0 ? true : null), 6000))) return { ok: false, error: "Recent shows no chats", page: textOf(q(".main")).slice(0, 300) };
-
-  if (stage === "b") {
-    const kept = ["Chat 35", "Chat 5", "Which database?"];
-    await waitFor(() => (titles("Pinned").length ? true : null), 3000);
-    const keptOk = listOk(kept) && textOf(row("Pinned", "Which database?")?.querySelector(".badge")) === "Question" && !titles("Recent").includes("Chat 35");
-    const shown = { pinned: titles("Pinned"), recent: titles("Recent").length, headings: headings() };
-    // Chat 35, older than the 30 newest, opened from Pinned: its title in the crumbs, Unpin in the top bar
-    row("Pinned", "Chat 35")?.querySelector<HTMLAnchorElement>("a.th")?.click();
-    const opened = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")).includes("Chat 35") && crumbsPin() ? true : null), 5000));
-    const onOk = !!row("Pinned", "Chat 35")?.querySelector('a.th.on[aria-current="page"]');
-    const topLabel = label(crumbsPin());
-    const unpin = await step(crumbsPin(), "mouse", () => !titles("Pinned").includes("Chat 35"));
-    const after = { pinned: titles("Pinned"), in_recent: titles("Recent").includes("Chat 35"), crumbs: textOf(q(".topbar .crumbs")), top: label(crumbsPin()) };
-    const unpinOk = stepOk(unpin, ["Chat 5", "Which database?"]) && listOk(["Chat 5", "Which database?"]) && !after.in_recent
-      && after.crumbs === "Chat/Chat 35" && after.top === "Pin to the top|Pin to the top";
-    const ok = keptOk && opened && onOk && topLabel === "Unpin|Unpin" && unpinOk && hoverRule;
-    return { ok, stage, kept_ok: keptOk, shown, opened, on_ok: onOk, top_label: topLabel, unpin, after, unpin_ok: unpinOk, hover_rule: hoverRule };
+  const asked = () => [...document.querySelectorAll(".chat-msg.agent")].some((m) => m.querySelector(".ask-block")?.getAttribute("aria-label") === "Which database?");
+  if (!(await waitFor(() => (q(".composer-box") && asked() && q(".waiting-pill .wf-count") ? true : null), 8000))) {
+    return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
   }
+  if (phase === "a") {
+    const b = await waitFor(block, 5000);
+    const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
+    // HT-82: Ready for review has no × (the question's block, with Hide for later before ×, is in the chat, not here)
+    const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
+      last: !!hide && !hide.nextElementSibling };
+    const before = pill();
+    hide?.click();
+    const gone = !!(await waitFor(() => (!block() && pill().show === "Show 1 hidden" ? true : null), 4000));
+    await sleep(300);
+    const after = { ...pill(), block: !!block(), kept: kept() };
+    const keptOk = !!after.kept && after.kept.includes('"since"');
+    const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.last
+      && before.count === "2 waiting for you" && before.show === "" && gone && after.count === "2 waiting for you" && !after.block && keptOk;
+    return { ok, phase, button, before, gone, after, kept_ok: keptOk };
+  }
+  // b: after a restart
+  const still = !!(await waitFor(() => (pill().show === "Show 1 hidden" ? true : null), 5000));
+  await sleep(500);
+  const before = { ...pill(), block: !!block(), kept: kept() };
+  q<HTMLButtonElement>(".waiting-pill .wf-show")?.click();
+  const back = await waitFor(block, 4000);
+  await sleep(1000); // the scroll is smooth
+  const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
+  const ok = still && before.count === "2 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "2 waiting for you" && after.kept === null;
+  return { ok, phase, still, before, after };
+}
 
-  // (a) nothing pinned yet
-  const startOk = listOk([]) && part("Recent").length === 30 && !headings().includes("Pinned");
-  const recentRows = part("Recent");
-  const buttonsBeside = recentRows.every((r) => { const b = pinIn(r), a = r.querySelector("a.th"); return !!b && !!a && !a.contains(b) && !b.closest("a"); });
-  const chat3 = row("Recent", "Chat 3");
-  chat3?.scrollIntoView({ block: "center" });
-  await sleep(200);
-  const onTopOk = onTop(pinIn(chat3));
-  // hidden until pointed at or focused (always shown where the screen has no pointer that hovers)
-  const hiddenOk = noHover ? opacity(pinIn(recentRows[5])) === 1 : opacity(pinIn(recentRows[5])) === 0;
-
-  // 1. a click on Chat 3's pin
-  const s1 = await step(pinIn(chat3), "mouse", () => same(titles("Pinned"), ["Chat 3"]));
-  const ok1 = stepOk(s1, ["Chat 3"]) && listOk(["Chat 3"]) && location.hash === "#/chat" && !q(".chat-threads-list a.th.on[href^='#/chat/']");
-
-  // 2. the keyboard: Which database?'s pin focused (shown then) and pressed; the focus goes along to its button under Pinned
-  const wd = row("Recent", "Which database?");
-  const wdPin = pinIn(wd);
-  wdPin?.focus();
-  await sleep(250);
-  // where the cage's window has no focus (document.hasFocus()), WebKit matches no :focus, so the stylesheet's rule is read
-  const focusShown = document.activeElement === wdPin && (opacity(wdPin) === 1 || (!document.hasFocus() && focusRule));
-  const focusState = { active: document.activeElement === wdPin, opacity: opacity(wdPin), has_focus: document.hasFocus(),
-    focus: wdPin?.matches(":focus") ?? null, visible: wdPin?.matches(":focus-visible") ?? null, within: wd?.matches(":focus-within") ?? null };
-  const s2 = await step(wdPin, "key", () => same(titles("Pinned"), ["Which database?", "Chat 3"]));
-  await nextFrame(); await nextFrame();
-  const focusFollows = document.activeElement === pinIn(row("Pinned", "Which database?"));
-  const ok2 = stepOk(s2, ["Which database?", "Chat 3"]) && listOk(["Which database?", "Chat 3"]) && focusShown && focusFollows
-    && textOf(row("Pinned", "Which database?")?.querySelector(".badge")) === "Question";
-
-  // 3. the top bar: Chat 5 opened, its pin after the title
-  row("Recent", "Chat 5")?.querySelector<HTMLAnchorElement>("a.th")?.click();
-  const opened5 = !!(await waitFor(() => (location.hash.startsWith("#/chat/") && textOf(q(".topbar .crumbs")) === "Chat/Chat 5" && crumbsPin() ? true : null), 5000));
-  const top5 = { label: label(crumbsPin()), shown: opacity(crumbsPin()) === 1, on_top: onTop(crumbsPin()),
-    after_title: crumbsPin()?.previousElementSibling?.classList.contains("ellipsis") ?? false };
-  const s3 = await step(crumbsPin(), "mouse", () => same(titles("Pinned"), ["Chat 5", "Which database?", "Chat 3"]));
-  const ok3 = opened5 && top5.label === "Pin to the top|Pin to the top" && top5.shown && top5.on_top && top5.after_title
-    && stepOk(s3, ["Chat 5", "Which database?", "Chat 3"]) && listOk(["Chat 5", "Which database?", "Chat 3"])
-    && label(crumbsPin()) === "Unpin|Unpin" && !!row("Pinned", "Chat 5")?.querySelector('a.th.on[aria-current="page"]')
-    && textOf(q(".topbar .crumbs")) === "Chat/Chat 5";
-
-  // 4. the Archive: every row has its pin; Chat 34 and Chat 35, older than the 30 newest, pinned there, Chat 34 unpinned
-  q<HTMLAnchorElement>(".chat-threads-foot a.th")?.click();
-  const items = () => [...document.querySelectorAll<HTMLElement>(".archive-item")];
-  const item = (title: string) => items().find((r) => textOf(r.querySelector(".archive-row .title")) === title);
-  const archiveOpen = !!(await waitFor(() => (location.hash === "#/chats" && items().length === 36 ? true : null), 5000));
-  const archiveLabels = items().every((r) => label(pinIn(r)) === (["Chat 5", "Which database?", "Chat 3"].includes(textOf(r.querySelector(".title"))) ? "Unpin|Unpin" : "Pin to the top|Pin to the top")
-    && !r.querySelector(".archive-row")?.contains(pinIn(r)));
-  item("Chat 34")?.scrollIntoView({ block: "center" });
-  await sleep(200);
-  const archiveOnTop = onTop(pinIn(item("Chat 34")));
-  const s4 = await step(pinIn(item("Chat 34")), "mouse", () => titles("Pinned")[0] === "Chat 34");
-  const s5 = await step(pinIn(item("Chat 35")), "mouse", () => titles("Pinned")[0] === "Chat 35");
-  const five = ["Chat 35", "Chat 34", "Chat 5", "Which database?", "Chat 3"];
-  const ok45 = archiveOpen && archiveLabels && archiveOnTop && stepOk(s4, ["Chat 34", "Chat 5", "Which database?", "Chat 3"]) && stepOk(s5, five) && listOk(five)
-    && label(pinIn(item("Chat 35"))) === "Unpin|Unpin" && items().length === 36;
-  const s6 = await step(pinIn(item("Chat 34")), "mouse", () => !titles("Pinned").includes("Chat 34"));
-  const four = ["Chat 35", "Chat 5", "Which database?", "Chat 3"];
-  const ok6 = stepOk(s6, four) && listOk(four) && !titles("Recent").includes("Chat 34") && !!item("Chat 34") && label(pinIn(item("Chat 34"))) === "Pin to the top|Pin to the top";
-
-  // 5. in a search: Chat 35 unpinned and pinned again, the search as it was
-  const search = q<HTMLInputElement>(".chat-archive input.archive-search");
-  if (search) typeInto(search, "flamingo");
-  const found = !!(await waitFor(() => (items().length === 1 && item("Chat 35") ? true : null), 4000));
-  const s7 = await step(pinIn(item("Chat 35")), "mouse", () => !titles("Pinned").includes("Chat 35"));
-  const stays = items().length === 1 && !!item("Chat 35") && label(pinIn(item("Chat 35"))) === "Pin to the top|Pin to the top" && search?.value === "flamingo";
-  const s8 = await step(pinIn(item("Chat 35")), "mouse", () => titles("Pinned")[0] === "Chat 35");
-  const ok78 = found && stepOk(s7, ["Chat 5", "Which database?", "Chat 3"]) && stays && stepOk(s8, four) && items().length === 1
-    && JSON.stringify(textsOf(".archive-item mark")) === JSON.stringify(["flamingo"]);
-
-  // 6. Chat 3 unpinned on the left, by the keyboard: back in Recent at its place, the focus going along
-  const c3pin = pinIn(row("Pinned", "Chat 3"));
-  c3pin?.focus();
-  const s9 = await step(c3pin, "key", () => !titles("Pinned").includes("Chat 3"));
-  await nextFrame(); await nextFrame();
-  const three = ["Chat 35", "Chat 5", "Which database?"];
-  const backAt = titles("Recent").slice(0, 3);
-  const ok9 = stepOk(s9, three) && listOk(three) && same(backAt, ["Chat 1", "Chat 2", "Chat 3"]) && titles("Recent").length === 28
-    && document.activeElement === pinIn(row("Recent", "Chat 3")) && location.hash === "#/chats";
-
-  const ok = startOk && buttonsBeside && onTopOk && hiddenOk && ok1 && ok2 && ok3 && ok45 && ok6 && ok78 && ok9 && hoverRule;
-  return { ok, stage, start_ok: startOk, buttons_beside: buttonsBeside, on_top: onTopOk, hidden_ok: hiddenOk, no_hover: noHover, hover_rule: hoverRule, focus_rule: focusRule,
-    s1, ok1, focus_shown: focusShown, focus_state: focusState, focus_follows: focusFollows, s2, ok2, opened5, top5, s3, ok3, archive_open: archiveOpen, archive_labels: archiveLabels,
-    archive_on_top: archiveOnTop, s4, s5, ok45, s6, ok6, found, stays, s7, s8, ok78, back_at: backAt, s9, ok9,
-    pinned: titles("Pinned"), recent: titles("Recent").length, active: `${document.activeElement?.tagName} ${document.activeElement?.className} ${document.activeElement?.getAttribute("data-pin")}` };
+/** HT-85, against prep_chats' data (route chat), with its paused Chief resumed: the Chief chat's text box keeps its draft. Phase a: text typed in the box is
+ * still there after the board and back, and localStorage (hersir.chat.drafts) keeps it. Phase b, a restart on the same
+ * WebKit storage: the text is back; then the box is emptied, and its draft goes (the later starts share this storage). */
+export async function chatDraftProbe(phase: "a" | "b") {
+  const TEXT = "Draft kept while I look at the board";
+  // HT-78: the board has the same text box (with a draft of its own), so the chat's is the one in .chat-composer
+  const box = () => q(".chat-composer .composer-tall .cm-content");
+  // the box's text, without its placeholder
+  const text = () => [...(box()?.querySelectorAll(".cm-line") ?? [])]
+    .map((l) => [...l.childNodes].filter((n) => !(n instanceof Element && n.classList.contains("cm-placeholder"))).map((n) => n.textContent ?? "").join(""))
+    .join("\n");
+  const kept = () => { try { return localStorage.getItem("hersir.chat.drafts"); } catch { return null; } };
+  const key = (el: HTMLElement, k: string, ctrl = false) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: ctrl, metaKey: false, bubbles: true, cancelable: true }));
+  // empties the box as the keyboard would (Ctrl+A, Backspace)
+  const empty = async () => {
+    const el = box()!;
+    el.focus();
+    key(el, "a", true);
+    key(el, "Backspace");
+    if (text() !== "") { document.execCommand("selectAll"); document.execCommand("delete"); }
+    return !!(await waitFor(() => (text() === "" ? true : null), 2000));
+  };
+  if (!(await waitFor(box, 8000))) return { ok: false, phase, error: "the chat's text box did not show", hash: location.hash };
+  // prep_chats' Chief is paused, and a paused Chief's text box takes no typing: Resume first (it stays resumed for phase b)
+  const resume = await waitFor(() => [...document.querySelectorAll<HTMLButtonElement>(".chat-composer .chat-banner .btn")].find((x) => textOf(x) === "Resume") ?? null, 2000);
+  resume?.click();
+  if (!(await waitFor(() => q(".chat-composer .composer-box.composer-tall:not(.disabled)"), 6000))) {
+    return { ok: false, phase, error: "the chat's text box stayed off (the Chief not resumed?)", resume: !!resume };
+  }
+  await sleep(300);
+  if (phase === "a") {
+    // a draft an earlier run of this script left (its phase b failed) goes first
+    const leftover = text();
+    const before = leftover === "" || (await empty()) ? text() : leftover;
+    typeIn(box()!, TEXT);
+    await sleep(600); // the draft is saved once typing stops for a moment
+    const typed = text();
+    const keptTyped = (kept() ?? "").includes(TEXT);
+    location.hash = "#/board";
+    const left = !!(await waitFor(() => (box() ? null : true), 4000));
+    const board = !!(await waitFor(() => q(".col:not(.rail)"), 5000));
+    await sleep(300);
+    location.hash = "#/chat";
+    const backBox = !!(await waitFor(box, 5000));
+    const back = !!(await waitFor(() => (text() === TEXT ? true : null), 3000));
+    const after = text();
+    const ok = before === "" && typed === TEXT && keptTyped && left && board && backBox && back;
+    return { ok, phase, leftover, before, typed, kept_typed: keptTyped, left, board, back, after };
+  }
+  // b: after a restart
+  const back = !!(await waitFor(() => (text() === TEXT ? true : null), 4000));
+  const restarted = text();
+  const emptied = await empty();
+  await sleep(700); // the empty box's draft goes once typing stops for a moment
+  const left = kept();
+  const ok = back && emptied && !(left ?? "").includes(TEXT);
+  return { ok, phase, back, restarted, emptied, kept: left };
 }
 
 // ---------- GA-42: Settings → Appearance ----------
@@ -1492,49 +1693,57 @@ const htmlVars = () => {
   const s = document.documentElement.style;
   return Object.fromEntries([...Array(s.length).keys()].map((i) => s.item(i)).filter((n) => n.startsWith("--")).map((n) => [n, s.getPropertyValue(n).trim()]));
 };
-/** GA-290 (design/islands): the window as it shows now. The background is .app's gradient (canvas-from to canvas-to, with
- *  canvas-glow from the top left); the sidebar and the page are islands on it, island-gap (6px) from the window's edges and
- *  from each other, island-radius (10px), the island's fill and no border; the page's top bar sits on the background over
- *  the page's island, size-topbar high, with no fill and no border. The mountains are gone: no .band, no data-band. */
+/** GA-290 (design/islands), flat since HT-38 (Figma hersir-slim frames 01, 20, 21; design/islands/README.md → Now: one flat
+ *  window): the window as it shows now. .app is one flat bg, with no gradient, no glow, no padding and no gap; the sidebar
+ *  runs from the window's top left corner down its full height, in side, with a 1px line on its right and square corners;
+ *  the page fills the rest edge to edge, on bg with square corners, right of the sidebar's line and under the top bar's
+ *  row; .main is solid bg too; the page's top bar sits at the window's top, size-topbar high, with no fill and no line.
+ *  The mountains are gone: no .band, no data-band. */
 const islandsState = () => {
   const html = document.documentElement, app = q(".app"), side = q(".side"), main = q(".main"), page = q(".main > .page-island"), bar = q(".page-island .topbar");
   const rect = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), h: Math.round(r.height * 10) / 10 } : null; };
-  const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
-    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), shadow: cs.boxShadow } : null; };
+  const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, image: cs.backgroundImage, radius: cs.borderTopLeftRadius,
+    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), line: cs.borderRightColor, shadow: cs.boxShadow } : null; };
   const acs = app ? getComputedStyle(app) : null;
   return { W: html.clientWidth, H: window.innerHeight, attr: html.dataset.band ?? null, kept: localStorage.getItem("gizai-band"), band: !!q(".band"),
-    app_bg: acs?.backgroundImage ?? null, app_pad: acs?.paddingTop ?? null, app_gap: acs?.columnGap ?? null,
-    side: rect(side), side_look: look(side), main: rect(main), page: rect(page), page_look: look(page), page_in_main: !!page && page.parentElement === main,
+    app_bg: acs?.backgroundImage ?? null, app_color: acs?.backgroundColor ?? null, app_pad: acs?.paddingTop ?? null, app_gap: acs?.columnGap ?? null,
+    side: rect(side), side_look: look(side), main: rect(main), main_look: look(main), page: rect(page), page_look: look(page), page_in_main: !!page && page.parentElement === main,
     bar: rect(bar), bar_look: look(bar), bar_in_page: !!bar && !!page?.contains(bar),
-    // under the Settings window's dimmed layer when it is open (GA-389)
-    corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}` : null; })() };
+    // what is at the window's top left corner (under the Settings window's dimmed layer when it is open, GA-389): the
+    // sidebar, now that nothing is round the window's edge
+    corner: (() => { const e = document.elementsFromPoint(2, 2).find((x) => !x.closest(".sw-scrim")); return e ? (e.closest(".side") ? "side" : `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`) : null; })() };
 };
 type IslandsState = ReturnType<typeof islandsState>;
-/** The tokens of design/islands round 3 as the WebView computes them: the island's fill and the background's three colours. */
-const ISLANDS = { dark: { island: "rgb(24, 26, 28)", from: "rgb(38, 40, 46)", to: "rgb(34, 43, 49)", glow: "rgb(43, 57, 70)" },
-  light: { island: "rgb(255, 255, 255)", from: "rgb(235, 237, 241)", to: "rgb(226, 236, 241)", glow: "rgb(220, 233, 244)" } };
-/** The islands in `theme`, with a top bar `bar` px high (44 at the defaults, 49 at the largest interface size). */
+/** The tokens as the WebView computes them: bg (= island, Figma's since HT-37), the sidebar's side and its line (HT-38);
+ *  dark's darker since HT-68. */
+const ISLANDS = { dark: { island: "rgb(20, 21, 24)", side: "rgb(15, 16, 18)", line: "rgb(40, 42, 47)" },
+  light: { island: "rgb(252, 252, 253)", side: "rgb(243, 244, 247)", line: "rgb(229, 231, 235)" } };
+/** The flat window in `theme`, with a top bar `bar` px high (52 at the defaults, 57 at the largest interface size). */
 const islandsOn = (s: IslandsState, theme: "dark" | "light", bar: number) => {
-  const c = ISLANDS[theme], gap = 6;
-  const bg = s.app_bg ?? "", glowAt = bg.indexOf(c.glow), fromAt = bg.indexOf(c.from), toAt = bg.indexOf(c.to);
+  const c = ISLANDS[theme], none4 = "0px 0px 0px 0px";
   return s.attr === null && s.kept === null && !s.band
-    && bg.startsWith("radial-gradient(") && bg.includes("linear-gradient(") && glowAt > 0 && glowAt < bg.indexOf("linear-gradient(") && fromAt > glowAt && toAt > fromAt
-    && s.app_pad === "6px" && s.app_gap === "6px" && s.corner === "div.app"
-    && !!s.side && s.side.l === gap && s.side.t === gap && s.side.b === s.H - gap
-    && !!s.side_look && s.side_look.bg === c.island && s.side_look.radius === "10px" && s.side_look.border === "0px 0px 0px 0px" && s.side_look.shadow === "none"
-    && s.page_in_main && !!s.page && s.page.l === s.side.r + gap && s.page.r === s.W - gap && s.page.b === s.H - gap && s.page.t === gap + bar
-    && !!s.page_look && s.page_look.bg === c.island && s.page_look.radius === "10px" && s.page_look.border === "0px 0px 0px 0px" && s.page_look.shadow === "none"
-    && s.bar_in_page && !!s.bar && s.bar.t === gap && s.bar.h === bar && s.bar.l === s.page.l && s.bar.r === s.page.r
-    && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === "0px 0px 0px 0px";
+    // one flat bg: no gradient, no glow, no padding round the window, no gap between its parts
+    && s.app_bg === "none" && s.app_color === c.island && s.app_pad === "0px" && ["normal", "0px"].includes(s.app_gap ?? "") && s.corner === "side"
+    // the sidebar: from the window's top left, its full height, side with a 1px line on its right, square corners
+    && !!s.side && s.side.l === 0 && s.side.t === 0 && s.side.b === s.H
+    && !!s.side_look && s.side_look.bg === c.side && s.side_look.image === "none" && s.side_look.radius === "0px" && s.side_look.border === "0px 1px 0px 0px"
+    && s.side_look.line === c.line && s.side_look.shadow === "none"
+    // the main column solid bg; the page edge to edge right of the sidebar, under the top bar's row, square
+    && !!s.main_look && s.main_look.bg === c.island && s.main_look.image === "none"
+    && s.page_in_main && !!s.page && s.page.l === s.side.r && s.page.r === s.W && s.page.b === s.H && s.page.t === bar
+    && !!s.page_look && s.page_look.bg === c.island && s.page_look.radius === "0px" && s.page_look.border === none4 && s.page_look.shadow === "none"
+    // the top bar at the window's top, over the page's width, no fill of its own and no line under it
+    && s.bar_in_page && !!s.bar && s.bar.t === 0 && s.bar.h === bar && s.bar.l === s.page.l && s.bar.r === s.page.r
+    && !!s.bar_look && s.bar_look.bg === "rgba(0, 0, 0, 0)" && s.bar_look.border === none4;
 };
 /** GA-294 QA (design/islands-pages): the work pages and what floats over them, measured in the window. `ui` is what the
- *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). The Inbox's, the task list's,
- *  Projects' and Clients' toolbars are their island's header: at the island's top, its width, 44 + ui high, no fill and no
- *  line under it. A card's page is two islands with the page's own island see-through: the card's (the island's fill, 10px
- *  corners, no border; its header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in
- *  `selected`, no underline) and Properties' (as tall, 6px to its right up to the island's right edge, 320 wide, its header
- *  40 + ui with Properties and Close properties (])). The New task drawer opened over it sits 6px in from the window's top,
- *  right and bottom edges, min(1024, window − 48) wide, 10px corners all round, float with a 1px line-2 border all round, a
+ *  interface size adds to rows and controls (--ui-box: 0 at the defaults, 5 at the largest). Projects' and Clients'
+ *  toolbars are their island's header (HT-42: the task list's controls are in its top bar, checked by dragProbe): at the island's top, its width, 44 + ui high, no fill and no
+ *  line under it. A card's page (flat since HT-38) is one surface on bg: the card (bg, square corners, no border; its
+ *  header 40 + ui with Card, Changes (and Screenshots) as 28 + ui tabs, the selected one in `selected`, no underline) and
+ *  Properties (as tall, right after it up to the page's right edge with no gap, 320 wide, bg, square corners, one 1px line
+ *  on its left; its header 40 + ui with Properties and Close properties (])). N there opens nothing (HT-14: no New task).
+ *  The New project drawer, opened on Projects, sits 6px in from the window's top, right and bottom edges, min(1024, window − 48) wide, 10px corners all round, float with a 1px line-2 border all round, a
  *  shadow and its content kept to the corners, over a scrim covering the window; the sidebar and the page don't move. The
  *  palette (Ctrl K) and the Filters popover are float with a 1px line-2 border and a shadow. */
 async function islandsPagesState(taskId: string, ui: number) {
@@ -1543,20 +1752,20 @@ async function islandsPagesState(taskId: string, ui: number) {
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor,
     radii: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].join(" "),
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "),
-    colours: [...new Set([cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor])], shadow: cs.boxShadow, overflow: cs.overflow } : null; };
+    colours: [...new Set([cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor])], left: cs.borderLeftColor, shadow: cs.boxShadow, overflow: cs.overflow } : null; };
   // the tokens as this theme computes them
   const probe = document.createElement("div");
-  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--float);border:1px solid var(--line-2);color:var(--selected);outline:1px solid var(--island)";
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--float);border:1px solid var(--line-2);color:var(--selected);outline:1px solid var(--island);caret-color:var(--line)";
   document.body.appendChild(probe);
   const pcs = getComputedStyle(probe);
-  const tok = { float: pcs.backgroundColor, line2: pcs.borderTopColor, selected: pcs.color, island: pcs.outlineColor };
+  const tok = { float: pcs.backgroundColor, line2: pcs.borderTopColor, selected: pcs.color, island: pcs.outlineColor, line: pcs.caretColor };
   probe.remove();
   const floats = (l: ReturnType<typeof look>) => !!l && l.bg === tok.float && l.border === "1px 1px 1px 1px" && l.colours.length === 1 && l.colours[0] === tok.line2 && l.shadow !== "none";
 
   // the toolbars
   const bars: Record<string, any> = {};
-  for (const hash of ["#/inbox", "#/tasks", "#/projects", "#/clients"]) {
-    if (hash === "#/tasks") await showTasks("list"); else await goTo(hash, ".main > .page-island .toolbar");
+  for (const hash of ["#/projects", "#/clients"]) {
+    await goTo(hash, ".main > .page-island .toolbar");
     await sleep(150);
     const bar = q(".main > .page-island .toolbar"), page = q(".main > .page-island");
     bars[hash] = { island_bar: !!bar?.classList.contains("island-bar"), bar: rect(bar), page: rect(page), look: look(bar) };
@@ -1575,30 +1784,39 @@ async function islandsPagesState(taskId: string, ui: number) {
     props_title: (phead?.firstChild?.textContent ?? "").trim(), close: phead?.querySelector("button")?.getAttribute("title") ?? null,
     tabs: tabs.map((t) => { const cs = getComputedStyle(t); return { text: textOf(t), selected: t.getAttribute("aria-selected") === "true", h: Math.round(t.getBoundingClientRect().height), bg: cs.backgroundColor, under: cs.borderBottomWidth }; }) };
   const c = cardPage;
-  const cardOk = !!c.page && !!c.card && !!c.props && !!c.head && !!c.props_head && c.page_look?.bg === clear
+  const square = "0px 0px 0px 0px";
+  const cardOk = !!c.page && !!c.card && !!c.props && !!c.head && !!c.props_head && c.page_look?.bg === tok.island && c.page_look.radii === square
     && c.card.t === c.page.t && c.card.l === c.page.l && c.card.b === c.page.b && c.props.r === c.page.r && c.props.t === c.card.t && c.props.b === c.card.b
-    && c.props.w === 320 && c.props.l === c.card.r + 6
-    && c.card_look?.bg === tok.island && c.card_look.radii === "10px 10px 10px 10px" && c.card_look.border === none4
-    && c.props_look?.bg === tok.island && c.props_look.radii === "10px 10px 10px 10px" && c.props_look.border === none4
+    && c.props.w === 320 && c.props.l === c.card.r
+    && c.card_look?.bg === tok.island && c.card_look.radii === square && c.card_look.border === none4
+    && c.props_look?.bg === tok.island && c.props_look.radii === square && c.props_look.border === "0px 0px 0px 1px" && c.props_look.left === tok.line
     && c.head.t === c.card.t && c.head.h === 40 + ui && c.props_head.t === c.props.t && c.props_head.h === 40 + ui && c.props_title === "Properties" && c.close === "Close properties (])"
     && c.tabs.length >= 2 && c.tabs[0]?.text === "Card" && (c.tabs[1]?.text ?? "").startsWith("Changes")
     && c.tabs.every((t) => t.h === 28 + ui && t.under === "0px" && (t.selected ? t.bg === tok.selected : t.bg === clear)) && c.tabs.filter((t) => t.selected).length === 1 && !!c.tabs[0]?.selected;
 
-  // the New task drawer over it
-  const before = { side: rect(q(".side")), page: rect(q(".main > .page-island")), card: rect(q(".task-page > .card-island")) };
+  // HT-14: N on it opens nothing
+  (document.activeElement as HTMLElement | null)?.blur?.();
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
+  await sleep(500);
+  const nNothing = !q(".drawer") && !q("[role=dialog]");
+
+  // the New project drawer, over Projects
+  await goTo("#/projects", ".main > .page-island .toolbar");
+  await sleep(150);
+  const before = { side: rect(q(".side")), page: rect(q(".main > .page-island")) };
+  buttonByText(q(".main > .page-island") ?? document, "New project")?.click();
   const drawerEl = await waitFor(() => q(".drawer"), 4000);
   await sleep(450); // its slide-in (.2s) is over
   const scrimEl = q(".scrim");
   const drawer = { label: drawerEl?.getAttribute("aria-label") ?? null, rect: rect(drawerEl), look: look(drawerEl), scrim: rect(scrimEl), scrim_bg: scrimEl ? getComputedStyle(scrimEl).backgroundColor : null,
-    side: rect(q(".side")), page: rect(q(".main > .page-island")), card: rect(q(".task-page > .card-island")), W, H };
+    side: rect(q(".side")), page: rect(q(".main > .page-island")), n_nothing: nNothing, W, H };
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
   const drawerClosed = !!(await waitFor(() => (q(".drawer") ? null : true), 3000));
   const d = drawer, same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const drawerOk = drawerClosed && d.label === "New task" && !!d.rect && d.rect.t === 6 && d.rect.r === W - 6 && d.rect.b === H - 6 && d.rect.w === Math.min(1024, W - 48)
+  const drawerOk = nNothing && drawerClosed && d.label === "New project" && !!d.rect && d.rect.t === 6 && d.rect.r === W - 6 && d.rect.b === H - 6 && d.rect.w === Math.min(1024, W - 48)
     && floats(d.look) && d.look?.radii === "10px 10px 10px 10px" && d.look.overflow === "hidden"
     && !!d.scrim && d.scrim.l === 0 && d.scrim.t === 0 && d.scrim.r === W && d.scrim.b === H && d.scrim_bg !== clear
-    && same(d.side, before.side) && same(d.page, before.page) && same(d.card, before.card);
+    && same(d.side, before.side) && same(d.page, before.page);
 
   // the palette and a popover
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -1606,14 +1824,14 @@ async function islandsPagesState(taskId: string, ui: number) {
   const palette = { look: look(pal), radii: pal ? getComputedStyle(pal).borderTopLeftRadius : null };
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
   const palClosed = !!(await waitFor(() => (q(".pal") ? null : true), 2000)) || (q<HTMLElement>(".pal-backdrop")?.click(), !!(await waitFor(() => (q(".pal") ? null : true), 2000)));
-  await goTo("#/inbox", ".main > .page-island .toolbar");
-  const filtersBtn = [...document.querySelectorAll<HTMLElement>(".toolbar .pop-wrap > span")].find((s) => textOf(s).startsWith("Filters"));
+  await showTasks("list");
+  const filtersBtn = [...document.querySelectorAll<HTMLElement>(".board-tools .pop-wrap > span")].find((s) => textOf(s).startsWith("Filters"));
   filtersBtn?.click();
-  const pop = await waitFor(() => q('.toolbar .pop[aria-label="Filters"]'), 2000);
+  const pop = await waitFor(() => q('.board-tools .pop[aria-label="Filters"]'), 2000);
   const btnRect = rect(filtersBtn?.parentElement ?? null), popRect = rect(pop); // under its .pop-wrap, aligned right
   const popover = { look: look(pop), under: popRect && btnRect ? popRect.t - btnRect.b : null, right: popRect && btnRect ? popRect.r - btnRect.r : null };
   filtersBtn?.click();
-  const popClosed = !!(await waitFor(() => (q('.toolbar .pop[aria-label="Filters"]') ? null : true), 2000));
+  const popClosed = !!(await waitFor(() => (q('.board-tools .pop[aria-label="Filters"]') ? null : true), 2000));
   const floatsOk = floats(palette.look) && palette.radii === "14px" && palClosed && floats(popover.look) && popover.look?.radii === "10px 10px 10px 10px" && popover.under === 6 && popover.right === 0 && popClosed;
 
   return { ok: barsOk && cardOk && drawerOk && floatsOk, bars_ok: barsOk, card_ok: cardOk, drawer_ok: drawerOk, floats_ok: floatsOk, ui, tok, bars, card_page: cardPage, drawer, palette, popover };
@@ -1655,7 +1873,9 @@ function appFonts(): [string, string] {
 }
 
 // ---------- GA-291 QA: the sidebar closes to a small toolbar at the top left (design/islands → A sidebar that closes) ----------
-const SIDE_KEPT = "gizai.sidebar.closed";
+// HT-24 (Figma hersir-slim frames 01 and 20): it starts closed, "1" kept under hersir.sidebar.open while open and nothing
+// while closed; its head is the mark and "Hersir" with Close sidebar at the right; closed, the toolbar is one menu button.
+const SIDE_KEPT = "hersir.sidebar.open";
 type Rect = { l: number; t: number; r: number; b: number; w: number; h: number };
 const sideRect = (el: Element | null | undefined): Rect | null => {
   const r = el?.getBoundingClientRect();
@@ -1670,19 +1890,27 @@ const sideKey = (target: EventTarget, more: KeyboardEventInit = {}) => {
   target.dispatchEvent(e);
   return e.defaultPrevented;
 };
-/** The sidebar open: Close sidebar on New task's row, at the top right of the island. */
+/** The sidebar open: its head (the mark and "Hersir") with Close sidebar at the top right of the island, the Work section
+ *  with the Chat row right after it; no New task or Search row (HT-24), no Inbox row (HT-13). */
 const sideOpenState = () => {
-  const side = q(".side"), top = q(".side .side-main > .side-top"), close = q<HTMLElement>('.side .side-top > button.tool[aria-label="Close sidebar"]'), nt = q(".side .side-top > .nav-item");
+  const side = q(".side"), top = q(".side .side-main > .side-top"), close = q<HTMLElement>('.side .side-top > button.tool[aria-label="Close sidebar"]'), name = q(".side .side-top > .side-name");
   const list = q(".side .side-main");
-  return { side: sideRect(side), side_id: side?.id ?? null, scrollbar: list ? list.offsetWidth - list.clientWidth : null, first_row: !!top && q(".side .side-main")?.firstElementChild === top, new_task: sideRect(nt), new_task_kbd: textOf(q(".kbd", nt ?? undefined)),
+  // the name's own text, without the mark's <title>
+  const nameText = name ? [...name.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("").trim() : null;
+  return { side: sideRect(side), side_id: side?.id ?? null, scrollbar: list ? list.offsetWidth - list.clientWidth : null, first_row: !!top && q(".side .side-main")?.firstElementChild === top,
+    name: sideRect(name), name_text: nameText, mark: sideRect(q(".side .side-top .side-mark svg")), next: top?.nextElementSibling?.querySelector("a.nav-item")?.getAttribute("href") ?? null,
+    gone: [...document.querySelectorAll(".side .nav-item")].map((r) => textOf(r)).filter((t) => /^(New task|Search|Inbox)/.test(t) || /\binbox\b/i.test(t)),
+    inbox_row: !!q('.side a[href^="#/inbox"]'),
     close: close ? { ...sideRect(close)!, title: close.title, expanded: close.getAttribute("aria-expanded"), controls: close.getAttribute("aria-controls"),
       icon: close.querySelector("svg")?.getAttribute("class") ?? "", toggle: close.hasAttribute("data-side-toggle"), fill: getComputedStyle(close).backgroundColor } : null,
-    inbox: textOf(q('.side a.nav-item[href="#/inbox"] .count')), tools: !!q(".side-tools"), app: q(".app")?.className ?? null, kept: localStorage.getItem(SIDE_KEPT) };
+    tools: !!q(".side-tools"), app: q(".app")?.className ?? null, kept: localStorage.getItem(SIDE_KEPT) };
 };
-const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.new_task && s.side_id === "sidebar" && s.first_row && s.new_task_kbd === "N"
-  && s.close.w === 28 && s.close.h === 28 && s.close.l - s.new_task.r === 4 && Math.abs((s.close.t + s.close.b) - (s.new_task.t + s.new_task.b)) <= 2
-  && s.scrollbar !== null && s.side.r - s.close.r === 10 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
-  && s.close.icon.includes("lucide-panel-left-close") && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === null;
+const sideOpenOk = (s: ReturnType<typeof sideOpenState>) => !!s.side && !!s.close && !!s.name && !!s.mark && s.side_id === "sidebar" && s.first_row && s.name_text === "Hersir"
+  && s.mark.w === 16 && s.mark.h === 16 && s.next === "#/chat" && s.gone.length === 0 && !s.inbox_row
+  && s.close.w === 32 && s.close.h === 32 && s.close.l - s.name.r === 4 && Math.abs((s.close.t + s.close.b) - (s.name.t + s.name.b)) <= 2
+  // HT-38: the sidebar's 1px line on its right is inside its box, so Close sidebar sits 8px (HT-41) and the scrollbar's room from it
+  && s.scrollbar !== null && s.side.r - 1 - s.close.r === 8 + s.scrollbar && s.close.title === "Close sidebar (Ctrl+\\)" && s.close.expanded === "true" && s.close.controls === "sidebar"
+  && /\blucide-panel-left(\s|$)/.test(s.close.icon) && s.close.toggle && s.close.fill === "rgba(0, 0, 0, 0)" && !s.tools && s.app === "app" && s.kept === "1";
 /** The sidebar closed: the toolbar at the top left, the page's top bar after it, the page the width of the window. */
 const sideClosedState = () => {
   const app = q(".app"), tools = q(".side-tools"), bar = q(".page-island .topbar"), page = q(".main > .page-island");
@@ -1693,7 +1921,7 @@ const sideClosedState = () => {
   return { side: !!q(".side"), app_class: app?.className ?? null, app: sideRect(app), tools: t, tools_bg: tools ? getComputedStyle(tools).backgroundColor : null,
     group: tools ? [tools.getAttribute("role"), tools.getAttribute("aria-label")] : null,
     items: items.map((el) => ({ tag: el.tagName.toLowerCase(), label: el.getAttribute("aria-label"), title: el.title, ...sideRect(el)!, icon: (el.querySelector("svg")?.getAttribute("class") ?? "").replace(/lucide |icon/g, "").trim(),
-      fill: getComputedStyle(el).backgroundColor, href: el.getAttribute("href") })),
+      fill: getComputedStyle(el).backgroundColor, href: el.getAttribute("href"), toggle: el.hasAttribute("data-side-toggle"), expanded: el.getAttribute("aria-expanded") })),
     count: textOf(q(".side-tools .count")), bar: sideRect(bar), bar_pad: bar ? getComputedStyle(bar).paddingLeft : null, first: sideRect(kids[0]), page: sideRect(page),
     bar_over: bar ? bar.scrollWidth - bar.clientWidth : null,
     // what of the top bar runs under the toolbar, or out of the top bar's sides
@@ -1702,48 +1930,47 @@ const sideClosedState = () => {
     kept: localStorage.getItem(SIDE_KEPT) };
 };
 type SideClosed = ReturnType<typeof sideClosedState>;
-/** Closed as the notes draw it, with the Inbox showing `inbox` (the sidebar's count), in a top bar row `row` px high. */
-const sideClosedOk = (s: SideClosed | null, inbox: string, row = 44) => {
+/** Closed as the notes draw it (HT-24: one menu button, with no count on it since HT-13), in a top bar row `row` px high
+ *  (52 since HT-38). */
+const sideClosedOk = (s: SideClosed | null, row = 52) => {
   if (!s || s.side || s.app_class !== "app side-closed" || !s.app || !s.tools || !s.bar || !s.first || !s.page) return false;
-  const [show, add, search, box] = s.items;
+  const [show] = s.items;
   const mid = (r: Rect) => r.t + r.b;
-  return s.items.length === 4 && !!show && !!add && !!search && !!box
+  return s.items.length === 1 && !!show
     && JSON.stringify(s.group) === '["group","Sidebar actions"]' && s.tools_bg === "rgba(0, 0, 0, 0)"
-    && JSON.stringify(s.items.map((i) => i.label)) === JSON.stringify(["Show sidebar", "New task", "Search", inbox ? `Inbox, ${inbox} need you` : "Inbox"])
-    && JSON.stringify(s.items.map((i) => i.title)) === JSON.stringify(["Show sidebar (Ctrl+\\)", "New task (N)", "Search (Ctrl K)", inbox ? `Inbox (${inbox} need you)` : "Inbox"])
-    && JSON.stringify(s.items.map((i) => i.icon)) === JSON.stringify(["lucide-panel-left-open", "lucide-square-pen", "lucide-search", "lucide-inbox"])
-    && s.count === inbox && box.href === "#/inbox" && box.tag === "a"
-    // 6px from the window's edges, as tall as the top bar's row and in it, the buttons 28px, centred, 2px apart
-    && s.tools.l === s.app.l + 6 && s.tools.t === s.app.t + 6 && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
-    && s.items.every((i) => i.h === 28 && i.w >= 28 && Math.abs(mid(i) - mid(s.tools!)) <= 1 && i.fill === "rgba(0, 0, 0, 0)")
-    && [show, add, search].every((i) => i.w === 28) && show.l === s.tools.l && box.r === s.tools.r
-    && s.items.slice(1).every((i, n) => Math.abs(i.l - s.items[n]!.r - 2) <= 1)
+    && show.tag === "button" && show.label === "Show sidebar" && show.title === "Show sidebar (Ctrl+\\)"
+    && show.icon === "lucide-panel-left" && show.toggle && show.expanded === "false" && s.count === ""
+    // HT-38: 12px from the window's left edge, at its top, as tall as the top bar's row and in it; the button 32px high,
+    // centred, 32 wide (HT-41), the toolbar no wider than it
+    && s.tools.l === s.app.l + 12 && s.tools.t === s.app.t && s.tools.h === row && s.bar.t === s.tools.t && s.bar.h === row
+    && show.h === 32 && show.w === 32 && Math.abs(mid(show) - mid(s.tools)) <= 1 && show.fill === "rgba(0, 0, 0, 0)"
+    && show.l === s.tools.l && show.r === s.tools.r
     // the top bar starts where the toolbar ends, and its crumbs 12px after it; nothing of it runs under the toolbar or out
     && s.bar.l - s.tools.r >= 0 && s.bar.l - s.tools.r <= 1 && s.bar_pad === "12px" && s.first.l - s.tools.r >= 12 && s.first.l - s.tools.r <= 13 && s.under.length === 0 && s.outside.length === 0 && (s.bar_over ?? 9) <= 1
-    // the page's island takes the sidebar's width: 6px from the window's left and right edges
-    && s.page.l === s.app.l + 6 && s.page.r === s.app.r - 6 && s.page.t === s.app.t + 6 + row
-    && s.kept === "1";
+    // the page takes the sidebar's width: from the window's left edge to its right edge, with no gap (HT-38)
+    && s.page.l === s.app.l && s.page.r === s.app.r && s.page.t === s.app.t + row
+    && s.kept === null;
 };
 
 /** GA-291 at the defaults (dark), in the "set" phase of the appearance probe; it leaves the sidebar open on Settings →
- *  Appearance. The sidebar open has Close sidebar at the top right, on New task's row (28px, panel-left-close, its
- *  tooltip, aria-expanded, aria-controls #sidebar). A click on it (with the keyboard focus on it) closes it, kept at once,
- *  and the focus moves to Show sidebar. Closed, on every page (but #/terminal: it starts a shell) and again at 900 × 600:
- *  no sidebar, the toolbar 6px from the window's top left, in the top bar's 44px row, Show sidebar, New task, Search and
- *  the Inbox with the sidebar's count, the notes' tooltips and icons, 28px buttons 2px apart; the top bar from its right
- *  edge, the crumbs 12px after it, nothing under it or cut off; the page's island the window's width. Search opens the
- *  palette, New task the New task drawer, the Inbox the Inbox. Ctrl+\ opens and closes it, also from a text field; not
- *  Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
+ *  Appearance. The sidebar open (App opens it at a self-test start, HT-24) has its head: the mark (16px) and "Hersir", and
+ *  Close sidebar at the top right, 4px after the name (32px, panel-left since HT-41, its tooltip, aria-expanded, aria-controls
+ *  #sidebar); the Work section with the Chat row right after it, no New task, Search or Inbox row; kept as "1". A click on Close sidebar (with the
+ *  keyboard focus on it) closes it, kept at once (nothing kept), and the focus moves to the menu button. Closed, on every
+ *  page (but #/terminal: it starts a shell) and again at 900 × 600: no sidebar, the toolbar 12px from the window's left
+ *  edge at its top (HT-38), in the top bar's 52px row, one menu button (Show sidebar, panel-left, 32px since HT-41) with no count on it
+ *  (HT-13); the top bar from its right edge, the crumbs 12px after it, nothing under it or cut off; the page
+ *  the window's width, edge to edge. Ctrl+K opens Search with it closed, and N opens nothing (HT-14). Ctrl+\ opens and closes it, also from a
+ *  text field; not Ctrl+Shift+\ or Ctrl+Alt+\; in a terminal (xterm.js with the app's key filter, no shell) the key goes to the terminal
  *  as its quit signal (\x1c) and the sidebar stays. Show sidebar, with the focus on it, opens it and the focus moves to
  *  Close sidebar. (A start with the sidebar closed is left to SidebarClose.test.tsx and AppSidebarKey.test.tsx: App's
  *  self-test start wants the sidebar's rows, so leaving it closed for the next start would fail every start after it.) */
 async function sidebarCloseProbe() {
   const tasks = await listTasks().catch(() => []);
   const task = tasks.find((t) => t.identifier === "KADE-1") ?? tasks[0];
-  await goTo("#/inbox", ".page-island .topbar");
+  await goTo("#/chat", ".page-island .topbar");
   await sleep(600);
   const open = sideOpenState();
-  const inbox = open.inbox;
   // 1. Close sidebar, from the keyboard focus
   const closeBtn = q<HTMLElement>('.side [aria-label="Close sidebar"]');
   closeBtn?.focus();
@@ -1752,7 +1979,7 @@ async function sidebarCloseProbe() {
   const closed = { ...sideClosedState(), focus: document.activeElement?.getAttribute("aria-label") ?? null };
   // 2. every page, at the window's size, then at 900 × 600
   // GA-389: Users, Usage and Settings are in the Settings window, over one of these, no longer pages of their own
-  const PAGES = ["#/inbox", "#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team",
+  const PAGES = ["#/tasks", "#/board", ...(task ? [`#/task/${task.id}`] : []), "#/chat", "#/chats", "#/projects", "#/clients", "#/team",
     "#/memory/shared", "#/editor"];
   const visit = async (hash: string) => {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
@@ -1765,21 +1992,16 @@ async function sidebarCloseProbe() {
   for (const hash of PAGES) { await visit(hash); small[hash] = sideClosedState(); }
   if (appEl) { appEl.style.width = ""; appEl.style.height = ""; }
   await sleep(200);
-  // 3. the toolbar's buttons do what the sidebar's do
+  // 3. HT-24: Search has no button any more; Ctrl+K opens it with the sidebar closed. HT-14: N opens nothing
   await goTo("#/projects", ".page-island .topbar");
-  const toolBtn = (label: string) => q<HTMLElement>(`.side-tools [aria-label="${label}"]`);
-  toolBtn("Search")?.click();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
   const palette = !!(await waitFor(() => q('.pal[role="dialog"]'), 3000));
   q<HTMLElement>(".pal-backdrop")?.click();
   await sleep(250);
-  toolBtn("New task")?.click();
-  const drawer = textOf(q("h2", (await waitFor(() => q('.drawer[role="dialog"]'), 3000)) ?? undefined));
-  q<HTMLElement>('.drawer [aria-label="Close"]')?.click();
-  await sleep(300);
-  q<HTMLElement>(".side-tools a.tool")?.click();
-  const toInbox = !!(await waitFor(() => (location.hash === "#/inbox" ? true : null), 3000));
-  await sleep(300);
-  const buttons = { palette, palette_gone: !q(".pal"), drawer, drawer_gone: !q(".drawer"), inbox: toInbox, still_closed: !q(".side") && !!q(".side-tools") };
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
+  await sleep(500);
+  const buttons = { palette, palette_gone: !q(".pal"), n_nothing: !q(".drawer") && !q("[role=dialog]"), still_closed: !q(".side") && !!q(".side-tools") };
   // 4. the keys
   (document.activeElement as HTMLElement | null)?.blur?.();
   const keys: Record<string, unknown> = {};
@@ -1835,7 +2057,7 @@ async function sidebarCloseProbe() {
   // 5. Show sidebar, from the keyboard focus (close it first with the key)
   if (q(".side")) sideKey(document.body);
   await sleep(150);
-  const showBtn = q<HTMLElement>('.side-tools [aria-label="Show sidebar"]');
+  const showBtn = q<HTMLElement>(".side-tools button[data-side-toggle]");
   showBtn?.focus();
   showBtn?.click();
   await sleep(200); await nextFrame();
@@ -1845,22 +2067,22 @@ async function sidebarCloseProbe() {
 
   const k = keys as Record<string, Record<string, unknown>>;
   const openOk = sideOpenOk(open);
-  const closedOk = sideClosedOk(closed, inbox) && closed.focus === "Show sidebar";
-  const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null, inbox));
-  const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null, inbox) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
-  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.drawer === "New task" && buttons.drawer_gone && buttons.inbox && buttons.still_closed;
-  const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === null
-    && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === "1"
+  const closedOk = sideClosedOk(closed) && !!closed.focus?.startsWith("Show sidebar");
+  const pagesFailing = PAGES.filter((h) => !sideClosedOk(pages[h] ?? null));
+  const smallFailing = PAGES.filter((h) => !sideClosedOk(small[h] ?? null) || small[h]!.app!.w !== 900 || small[h]!.app!.h !== 600);
+  const buttonsOk = buttons.palette && buttons.palette_gone && buttons.n_nothing && buttons.still_closed;
+  const keysOk = k.open!.took === true && k.open!.side === true && k.open!.tools === false && k.open!.kept === "1"
+    && k.close!.took === true && k.close!.side === false && k.close!.tools === true && k.close!.kept === null
     && k.field_open!.field === true && k.field_open!.focused === true && k.field_open!.took === true && k.field_open!.side === true
     && k.field_close!.took === true && k.field_close!.side === false && k.field_close!.same_text === true
-    && ["shift", "alt", "plain"].every((n) => k[n]!.took === false && k[n]!.side === false && k[n]!.tools === true && k[n]!.kept === "1");
+    && ["shift", "alt", "plain"].every((n) => k[n]!.took === false && k[n]!.side === false && k[n]!.tools === true && k[n]!.kept === null);
   const termOk = term.in_xterm === true && term.closed_side === false && term.open_side === true
     && JSON.stringify(term.closed_sent) === "[[28]]" && JSON.stringify(term.sent) === "[[28],[28]]";
-  const shownOk = shown.side && !shown.tools && shown.kept === null && shown.focus === "Close sidebar";
+  const shownOk = shown.side && !shown.tools && shown.kept === "1" && shown.focus === "Close sidebar";
   const ok = openOk && closedOk && pagesFailing.length === 0 && smallFailing.length === 0 && buttonsOk && keysOk && termOk && shownOk;
   return { ok, open_ok: openOk, closed_ok: closedOk, pages_failing: pagesFailing, small_failing: smallFailing, buttons_ok: buttonsOk, keys_ok: keysOk, term_ok: termOk, shown_ok: shownOk,
     open, closed, buttons, keys, shown, pages: Object.fromEntries(pagesFailing.map((h) => [h, pages[h]])), small: Object.fromEntries(smallFailing.map((h) => [h, small[h]])),
-    sample: { inbox: pages["#/inbox"], small_tasks: small["#/tasks"], small_chat: small["#/chat"] } };
+    sample: { chat: pages["#/chat"], small_tasks: small["#/tasks"], small_chat: small["#/chat"] } };
 }
 
 /** GA-42, against prep_chats' data (the demo plus a paused Team Lead and 36 chats). Phase "set": Settings → Appearance opens
@@ -1872,7 +2094,7 @@ async function sidebarCloseProbe() {
  * chat, in dark and in light. Then Compact, and each font everywhere at once. It leaves Geist, light, compact and the
  * largest sizes kept. Phase "kept" (the next start): they are all still there, and Reset to defaults brings everything back.
  * GA-292: the tab ends with Background → Glass; in the cage (Linux, not Hyprland: no blur) its checkbox is off and disabled
- * with the no-blur hint, and the window stays plain. */
+ * with the no-blur hint (HT-38's words), and everything stays solid. */
 export async function appearanceProbe(phase: "set" | "kept") {
   if (!(await waitFor(() => appearancePanel(), 6000))) return { ok: false, error: "Settings → Appearance did not open", page: textOf(q(".main")).slice(0, 300) };
   await sleep(300);
@@ -1895,21 +2117,23 @@ export async function appearanceProbe(phase: "set" | "kept") {
     nav: box(q(".side .nav-item")), side: box(q(".side")).w, topbar: box(q(".topbar")).h, save: box(q(".sw-head .btn.primary")).h, tab: box(q(".sw-side .sw-item")).fs,
     bubble: box(q(".chat-sample .bubble")).fs, agent: box(q(".chat-sample .prose")).fs, docs: box(q(".docs-sample .prose")).fs, docs_h3: box(q(".docs-sample h3")).fs,
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") } };
-  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Agents and runs", "MCP servers", "GitHub and Bitbucket", "Hersir Cloud"])
+  // HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs
+  const tabOk = JSON.stringify(tabs.labels) === JSON.stringify(["General", "Appearance", "Notifications", "Coding CLIs", "Defaults", "Runs", "GitHub and Bitbucket", "Hersir Cloud"])
     && tabs.selected === "Appearance" && JSON.stringify(tabs.shown) === '["Appearance"]';
   const controlsOk = JSON.stringify(controls.groups) === JSON.stringify(["Font", "Chat size", "Interface size", "Tasks and docs size", "Theme", "Density"])
     && JSON.stringify(controls.fonts) === JSON.stringify(["Atkinson Hyperlegible", "JetBrains Mono", "Inter", "Geist", "Hack"])
     && controls.reset_disabled === true && controls.reset_text === "Reset to defaults";
   // tab: an item's name in the Settings window's sidebar (GA-389), the size of the app's sidebar rows
   const defaultsOk = Object.keys(defaults.html_vars).length === 0 && defaults.font_attr === null && defaults.theme === "dark" && defaults.density === null
-    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 32 && defaults.side === 248 && defaults.topbar === 44
-    && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 13.5 && defaults.agent === 15 && defaults.docs === 15 && defaults.docs_h3 === 15.5
-    && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
+    && Object.keys(defaults.kept).length === 0 && defaults.nav.fs === 13.5 && defaults.nav.h === 30 && defaults.side === 248 && defaults.topbar === 52
+    && defaults.save === 30 && defaults.tab === 13.5 && defaults.bubble === 16 && defaults.agent === 16 && defaults.docs === 15 && defaults.docs_h3 === 15.5
+    && JSON.stringify(defaults.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
     && defaults.nav.family === "Atkinson Hyperlegible Next";
-  // GA-290: the window in islands at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
-  // GA-292: Background → Glass in its place, with its one checkbox. The cage isn't Hyprland (no HYPRLAND_INSTANCE_SIGNATURE)
-  // and WebKitGTK's user agent is Linux's: no blur, so the checkbox is off and disabled with the no-blur hint, and the window
-  // stays plain (no html.glass, html and body opaque, .app's opaque gradient as islandsOn checks).
+  // GA-290, flat since HT-38: the window at the defaults (Settings has a top bar), in dark; the mountains' checkbox is gone.
+  // GA-292: Background → Glass in its place, with its one checkbox, in HT-38's words (the sidebar is the see-through part).
+  // The cage isn't Hyprland (no HYPRLAND_INSTANCE_SIGNATURE) and WebKitGTK's user agent is Linux's: no blur, so the checkbox
+  // is off and disabled with the no-blur hint, and everything stays solid (no html.glass, html and body opaque, the sidebar
+  // side and the rest one flat bg, as islandsOn checks).
   const glassField = [...panel.querySelectorAll(".field")].find((f) => textOf(f.querySelector(":scope > label")) === "Glass") ?? null;
   const glassBox = glassField ? q<HTMLInputElement>('input[type="checkbox"]', glassField) : null;
   const islands = { dark: islandsState(), checkboxes: panel.querySelectorAll('input[type="checkbox"]').length,
@@ -1917,9 +2141,9 @@ export async function appearanceProbe(phase: "set" | "kept") {
       hint: textOf(glassField ? q(".hint", glassField) : null), html_glass: document.documentElement.classList.contains("glass"),
       html_bg: getComputedStyle(document.documentElement).backgroundColor, body_bg: getComputedStyle(document.body).backgroundColor,
       linux_ua: !/Macintosh|Mac OS X|Windows/.test(navigator.userAgent), kept: localStorage.getItem("gizai-glass") } };
-  const islandsOk = islandsOn(islands.dark, "dark", 44) && islands.checkboxes === 1 && controls.sections[controls.sections.length - 1] === "Background"
-    && islands.glass.label === "Show the desktop through the background" && islands.glass.checked === false && islands.glass.disabled === true
-    && islands.glass.hint === "Your system doesn't blur windows behind Hersir, so the background stays plain."
+  const islandsOk = islandsOn(islands.dark, "dark", 52) && islands.checkboxes === 1 && controls.sections[controls.sections.length - 1] === "Background"
+    && islands.glass.label === "Show the desktop through the sidebar" && islands.glass.checked === false && islands.glass.disabled === true
+    && islands.glass.hint === "Your system doesn't blur windows behind Hersir, so the sidebar stays solid."
     && !islands.glass.html_glass && islands.glass.html_bg === ISLANDS.dark.island && islands.glass.body_bg === ISLANDS.dark.island
     && islands.glass.linux_ua && islands.glass.kept === null;
 
@@ -1929,7 +2153,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
     return !!(await waitFor(() => (textOf(q('.sw-side .sw-item[aria-current="page"]')) === label ? true : null), 3000));
   };
   const shownPanels = () => [...document.querySelectorAll(".settings-panel")].filter((p) => p.getClientRects().length > 0).map((p) => p.getAttribute("aria-label"));
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const onAgents = { address: location.hash, shown: shownPanels() };
   const runsAtOnce = q<HTMLInputElement>("#s-max");
   const before = runsAtOnce?.value ?? "";
@@ -1939,12 +2163,12 @@ export async function appearanceProbe(phase: "set" | "kept") {
   await tabTo("General");
   const onGeneral = { address: location.hash, shown: shownPanels(), quit_first: textOf(q('.settings-panel[aria-label="General"] .form-section > header h3')),
     value: q<HTMLInputElement>("#s-max")?.value };
-  await tabTo("Agents and runs");
+  await tabTo("Runs");
   const back = q<HTMLInputElement>("#s-max")?.value;
   if (runsAtOnce) typeInto(runsAtOnce, before); // nothing was saved; put the field back as it was
   await tabTo("Appearance");
   const switching = { on_agents: onAgents, on_general: onGeneral, back, edited, address: location.hash };
-  const switchingOk = onAgents.address === "#/settings/agents" && JSON.stringify(onAgents.shown) === '["Agents and runs"]' && !!runsAtOnce
+  const switchingOk = onAgents.address === "#/settings/runs" && JSON.stringify(onAgents.shown) === '["Runs"]' && !!runsAtOnce
     && onGeneral.address === "#/settings/general" && JSON.stringify(onGeneral.shown) === '["General"]' && onGeneral.quit_first === "Quit"
     && onGeneral.value === edited && back === edited && switching.address === "#/settings/appearance" && !!appearancePanel()?.getClientRects().length;
 
@@ -1962,11 +2186,14 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const small0 = smallThings();
   const row0 = { row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs };
   await showTasks("board");
-  const col0 = box(q(".col:not(.rail)")).w;
+  // HT-75: an open column takes its share of the board, so its width depends on the window; the Interface size grows its
+  // minimum (min-width, size-board-col: 192 at the default size), which is what these checks read.
+  const colMin = () => { const c = q(".board > .col:not(.rail)"); return c ? parseFloat(getComputedStyle(c).minWidth) : null; };
+  const col0 = colMin();
 
-  // GA-290: every page's top bar sits on the background over the page's island: 6px from the window's top, 44px high, the
-  // island's width, no fill and no border, its buttons (not primary or danger) with no fill until hovered; the island right
-  // under it. Then the app drawn at 900 × 600 (the window's least size; the cage's window is larger, so its media queries
+  // GA-290, flat since HT-38: every page's top bar sits at the window's top, 52px high, the page's width, no fill and no
+  // line, its buttons (not primary or danger) with no fill until hovered; the page right under it, down to the window's
+  // bottom edge. Then the app drawn at 900 × 600 (the window's least size; the cage's window is larger, so its media queries
   // stay as they are): nothing is cut off sideways or at the bottom of an island (they clip what doesn't fit), and the top
   // bar's crumbs and actions fit in it. (#/terminal is left out: it starts a shell.)
   const barState = () => {
@@ -1986,7 +2213,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
           need: Math.round(x.parentElement ? x.parentElement.scrollWidth : r.width), text: textOf(x).slice(0, 30) }; }) : [] };
   };
   // GA-389: Users, Usage and Settings are in the Settings window, no longer pages with a top bar
-  const BAR_PAGES = ["#/inbox", "#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/memory/shared", "#/editor"];
+  const BAR_PAGES = ["#/tasks", "#/board", "#/chat", "#/chats", "#/projects", "#/clients", "#/team", "#/memory/shared", "#/editor"];
   const bars: Record<string, unknown> = {}, small: Record<string, unknown> = {};
   for (const hash of BAR_PAGES) {
     if (hash === "#/tasks" || hash === "#/board") await showTasks(hash === "#/tasks" ? "list" : "board"); else await goTo(hash, ".page-island .topbar .crumbs, .page-island .topbar");
@@ -2006,10 +2233,10 @@ export async function appearanceProbe(phase: "set" | "kept") {
   const tasks294 = await listTasks();
   const task294 = tasks294.find((t) => t.identifier === "KADE-1") ?? tasks294[0];
   const pages294 = task294 ? await islandsPagesState(task294.id, 0) : null;
-  const barOk = (b: any) => !!b && b.t === 6 && b.h === 44 && b.l === 0 && b.r === 0 && b.page_t === 50 && b.bg === "rgba(0, 0, 0, 0)" && b.border === "0px 0px 0px 0px" && b.fills.length === 0;
-  const fitsOk = (b: any) => barOk(b) && b.app_b === 600 && b.page_b === 594 && b.bar_over <= 1 && b.page_over.every((n: number) => n <= 1) && b.side_over.every((n: number) => n <= 1) && b.outside.length === 0;
+  const barOk = (b: any) => !!b && b.t === 0 && b.h === 52 && b.l === 0 && b.r === 0 && b.page_t === 52 && b.bg === "rgba(0, 0, 0, 0)" && b.border === "0px 0px 0px 0px" && b.fills.length === 0;
+  const fitsOk = (b: any) => barOk(b) && b.app_b === 600 && b.page_b === 600 && b.bar_over <= 1 && b.page_over.every((n: number) => n <= 1) && b.side_over.every((n: number) => n <= 1) && b.outside.length === 0;
   const barsOk = BAR_PAGES.every((h) => barOk(bars[h]));
-  // GA-290 QA found the task list's toolbar (list view: New task, the search, the view switch, Filters, Sort, Group and
+  // GA-290 QA found the task list's toolbar (list view: then New task, the search, the view switch, Filters, Sort, Group and
   // Archived cards) 74px too wide at 900; since GA-300 it folds to fit (useFold), so #/tasks counts here again like the rest.
   const SMALL_KNOWN = new Set<string>();
   const smallOk = BAR_PAGES.every((h) => SMALL_KNOWN.has(h) ? barOk(small[h]) : fitsOk(small[h]));
@@ -2024,26 +2251,27 @@ export async function appearanceProbe(phase: "set" | "kept") {
     section: box(q(".settings-panel:not([hidden]) .form-section > header h3")).fs, settings_cut: cutOff([...ROWS, ".sw-side .nav-item", ".sw-head"]),
     settings_wide: sideways([".side", ".main", ".content", ".sw-side", ".sw-head", ".sw-body"]),
     islands: islandsState() };
-  const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "5px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
+  // HT-39: the chat's default is 16, so its largest size (20) grows it 4px, your message and the Chief's answer alike
+  const bigOk = clicked.every(Boolean) && big.html_vars["--chat-grow"] === "4px" && big.html_vars["--ui-grow"] === "3px" && big.html_vars["--docs-grow"] === "5px"
     && JSON.stringify(big.kept) === JSON.stringify({ "gizai-size-chat": "20", "gizai-size-ui": "16.5", "gizai-size-docs": "20" }) && big.reset_disabled === false
-    && big.nav.fs === 16.5 && big.nav.h === 37 && big.side === 266 && big.topbar === 49 && big.save === 35 && big.tab === 16.5
-    && big.bubble === 18.5 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
-    && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 49);
+    && big.nav.fs === 16.5 && big.nav.h === 35 && big.side === 266 && big.topbar === 57 && big.save === 35 && big.tab === 16.5
+    && big.bubble === 20 && big.agent === 20 && big.docs === 20 && big.docs_h3 === 18 && near(big.section, 16.5, 0.01)
+    && big.settings_cut.length === 0 && big.settings_wide.length === 0 && islandsOn(big.islands, "dark", 57);
 
-  // Dark, then light: the task list, the board, a task page with its editor and the New task drawer, a doc, a chat.
+  // Dark, then light: the task list, the board, a task page with its editor and the New project drawer, a doc, a chat.
   const tasks = await listTasks();
   // a task with a description and acceptance criteria (and comments, if the demo has one)
   let task = tasks.find((t) => t.identifier === "KADE-1") ?? tasks[0];
   for (const t of tasks.slice(0, 20)) { const full = await getTask(t.id); if (full.descriptionMd.trim() && full.acceptanceMd?.trim()) { task = t; break; } }
   let docId = "";
   for (const p of await listProjects()) { const d = (await listDocs(p.id)).find((x) => x.title === "Requirements"); if (d) { docId = d.id; break; } }
-  const chat = (await listChatThreads()).find((t) => t.title === "Chat 35");
+  const chat = await mainChat(); // prep_chats' Chat 1, with the Chief's question in it: the one with a text box (HT-9)
   const pages = async () => {
     const out: Record<string, unknown> = {};
     await showTasks("list");
     out.tasks = { small: smallThings(), row: box(q(".task-row")).h, title: box(q(".task-row .title")).fs, cut: cutOff(ROWS), wide: sideways([".side", ".side .nav-item", ".main", ".content", ".task-list", ".task-row"]) };
     await showTasks("board");
-    out.board = { col: box(q(".col:not(.rail)")).w, card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
+    out.board = { col: box(q(".col:not(.rail)")).w, col_min: colMin(), card: box(q(".col .card")).fs, cut: cutOff([...ROWS, ".col-head"]), wide: sideways([".side", ".main", ".col", ".col .card", ".col-head"]) };
     if (task) {
       await goTo(`#/task/${task.id}`, ".md-click");
       const blocks = [...document.querySelectorAll(".md-click")];
@@ -2055,17 +2283,17 @@ export async function appearanceProbe(phase: "set" | "kept") {
       out.doc = { text: box(q(".main .cm-editor") ?? q(".main .prose")).fs, wide: sideways([".main", ".content", ".split", ".split > *"]) };
     }
     if (chat) {
-      await goTo(`#/chat/${chat.id}`, ".chat-msg.agent .prose");
+      await goTo("#/chat", ".chat-msg.agent .prose");
       const col = q(".chat-scroll .chat-col") ?? q(".chat-col");
       out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(".chat-msg.agent .prose")).fs, composer: box(q(".composer-editor .cm-editor")).fs,
-        col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, meta: box(q(".chat-meta, .chat-head")).fs,
-        threads: box(q(".chat-threads")).w, cut: cutOff([...ROWS, ".chat-threads-list a.th"]), wide: sideways([".side", ".main", ".chat-threads", ".chat-scroll", ".chat-col", ".composer-box", ".chat-msg"]) };
+        col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, time: box(q(".answer-time")).fs,
+        cut: cutOff(ROWS), wide: sideways([".side", ".main", ".chat-scroll", ".chat-col", ".chat-day", ".composer-box", ".chat-msg"]) };
     }
     return out;
   };
   const dark = await pages();
   // The editors: the description's and the acceptance criteria's on the task page (opened, then Escape: nothing saved), and
-  // the New task drawer's.
+  // the New project drawer's Goal (HT-14: no New task drawer).
   let editors: Record<string, unknown> = {};
   if (task) {
     await goTo(`#/task/${task.id}`, ".md-click");
@@ -2080,10 +2308,10 @@ export async function appearanceProbe(phase: "set" | "kept") {
     };
     const description = await edit(0);
     const acceptance = await edit(1);
-    location.hash = "#/inbox";
+    location.hash = "#/projects";
     await waitFor(() => q(".topbar"), 4000);
     await sleep(300);
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", bubbles: true, cancelable: true }));
+    buttonByText(q(".main > .page-island") ?? document, "New project")?.click();
     const drawer = await waitFor(() => q('[role="dialog"] .cm-editor'), 4000);
     const inDrawer = box(drawer).fs;
     const drawerTitle = box(q('[role="dialog"] h2, [role="dialog"] .t-drawer-title')).fs;
@@ -2094,7 +2322,7 @@ export async function appearanceProbe(phase: "set" | "kept") {
   }
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
   await pick("Theme", "Light");
-  // GA-290: light has white islands on the soft grey gradient
+  // GA-290, flat since HT-38: light is the same flat window in its own colours (bg #fcfcfd, the sidebar side, its line)
   const light = { theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.documentElement).backgroundColor, kept: localStorage.getItem("gizai-theme"),
     islands: islandsState() };
   const lightPages = await pages();
@@ -2105,21 +2333,21 @@ export async function appearanceProbe(phase: "set" | "kept") {
     const s = p.tasks?.small ?? {};
     const smallOk = Object.entries(small0).every(([k, v]) => v == null || (s[k] != null && s[k] - v >= -0.01 && s[k] - v <= 1.01));
     return smallOk && near(p.tasks?.title, (row0.title ?? 14) + 3, 0.01) && (p.tasks?.row ?? 0) >= (row0.row ?? 40) + 5
-      && near(p.board?.col, (col0 ?? 286) + 24, 0.5)
+      && near(col0, 192, 0.5) && near(p.board?.col_min, 192 + 24, 0.5) && (p.board?.col ?? 0) >= (p.board?.col_min ?? 216) - 0.6
       && (!task || (p.task?.description === 20 && (p.task?.acceptance == null || p.task?.acceptance === 20) && p.task?.title === 24.5 && (p.task?.comment == null || p.task?.comment === 18.5)))
       && (!docId || p.doc?.text === 20)
-      && (!chat || (p.chat?.user === 18.5 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 18.5) && near(p.chat?.col_max, 760 * 1.333, 0.5)))
+      && (!chat || (p.chat?.user === 20 && p.chat?.agent === 20 && (p.chat?.composer == null || p.chat?.composer === 20) && near(p.chat?.col_max, 760 * 1.25 + 48, 0.5)))
       && ["tasks", "board", "task", "doc", "chat"].every((k) => !p[k] || ((p[k].cut ?? []).length === 0 && (p[k].wide ?? []).length === 0));
   };
   const editorsOk = !task || (editors.description === 20 && editors.description_closed === true && editors.acceptance === 20 && editors.acceptance_closed === true
     && editors.drawer === 20 && editors.drawer_closed === true);
-  const lightOk = light.theme === "light" && light.bg === "rgb(255, 255, 255)" && light.kept === "light" && islandsOn(light.islands, "light", 49);
+  const lightOk = light.theme === "light" && light.bg === "rgb(252, 252, 253)" && light.kept === "light" && islandsOn(light.islands, "light", 57);
 
   // Compact, then each font everywhere at once; Geist stays for the next start.
   await goTo("#/settings/appearance", '.settings-panel[aria-label="Appearance"]');
   await pick("Density", "Compact");
   const compact = { density: document.documentElement.dataset.density, nav_h: box(q(".side .nav-item")).h, box: htmlVars()["--ui-box"], kept: localStorage.getItem("gizai-density") };
-  const compactOk = compact.density === "compact" && compact.nav_h === 33 && compact.box === "1px" && compact.kept === "compact";
+  const compactOk = compact.density === "compact" && compact.nav_h === 31 && compact.box === "1px" && compact.kept === "compact";
   const fonts: Record<string, unknown> = {};
   for (const key of ["jetbrains-mono", "inter", "hack", "atkinson", "geist"]) {
     q<HTMLInputElement>(`.font-choice[data-font="${key}"] input`, appearancePanel() ?? document)?.click();
@@ -2150,11 +2378,11 @@ async function appearanceKeptProbe() {
   const start = { font: html.dataset.font ?? null, theme: html.dataset.theme ?? null, density: html.dataset.density ?? null, vars: htmlVars(), kept: kept(),
     pressed: { chat: pressedIn("Chat size"), ui: pressedIn("Interface size"), docs: pressedIn("Tasks and docs size"), theme: pressedIn("Theme"), density: pressedIn("Density") },
     checked: q(".font-choice.on", appearancePanel() ?? document)?.getAttribute("data-font") ?? null, fams: appFonts(), nav: box(q(".side .nav-item")), islands: islandsState() };
-  const startOk = start.font === "geist" && start.theme === "light" && start.density === "compact" && start.vars["--chat-grow"] === "5px"
+  const startOk = start.font === "geist" && start.theme === "light" && start.density === "compact" && start.vars["--chat-grow"] === "4px"
     && start.vars["--ui-grow"] === "3px" && start.vars["--docs-grow"] === "5px" && start.vars["--ui-box"] === "1px"
     && JSON.stringify(start.pressed) === JSON.stringify({ chat: ["20"], ui: ["16.5"], docs: ["20"], theme: ["Light"], density: ["Compact"] })
-    && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 33
-    && islandsOn(start.islands, "light", 45); // GA-290: the gizai-band the "set" phase left is gone, the islands in light (compact: the top bar 44 + 5 - 4)
+    && start.checked === "geist" && JSON.stringify(start.fams) === JSON.stringify(FAMILIES.geist) && start.nav.fs === 16.5 && start.nav.h === 31
+    && islandsOn(start.islands, "light", 53); // GA-290: the gizai-band the "set" phase left is gone; HT-38: the flat window in light (compact: the top bar 52 + 5 - 4)
   const reset = q<HTMLButtonElement>("button.link", appearancePanel() ?? document);
   const resetEnabled = !!reset && !reset.disabled;
   reset?.click();
@@ -2164,9 +2392,9 @@ async function appearanceKeptProbe() {
     reset_disabled: reset?.disabled ?? null, fams: appFonts(), nav: box(q(".side .nav-item")), bg: getComputedStyle(document.documentElement).backgroundColor,
     islands: islandsState() };
   const afterOk = after.font === null && after.theme === "dark" && after.density === null && Object.keys(after.vars).length === 0 && Object.keys(after.kept).length === 0
-    && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["15"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
-    && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 32
-    && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 44); // GA-290: Reset to defaults: the islands in dark, the top bar 44
+    && JSON.stringify(after.pressed) === JSON.stringify({ chat: ["16"], ui: ["13.5"], docs: ["15"], theme: ["Dark"], density: ["Comfortable"] })
+    && after.reset_disabled === true && JSON.stringify(after.fams) === JSON.stringify(FAMILIES.atkinson) && after.nav.fs === 13.5 && after.nav.h === 30
+    && after.bg === ISLANDS.dark.island && islandsOn(after.islands, "dark", 52); // Reset to defaults: the flat window in dark, the top bar 52 (HT-38)
   // whatever happened, leave the defaults for the next test's start
   if (Object.keys(kept()).length) resetAppearance();
   await sleep(1500);
@@ -2174,25 +2402,101 @@ async function appearanceKeptProbe() {
 }
 
 // ---------- GA-68: the Memory page ----------
-/** GA-68 on the demo data (no agents, no notes), route memory/shared: the sidebar's Memory has Shared notes (0) and Set up
- *  the Chief; the page says what memory is, and its tree has only the shared folders. Set up the Chief opens the
- *  agent form on the Team page with the Chief's name (GA-254). */
+/** The sidebar's foot rows (HT-41, HT-67): "<name>:<href>", with ":on" while marked. HT-91: the name without Memory's
+ *  count, which memCount reads. */
+const footRows = () => [...document.querySelectorAll(".side .side-foot-rows .nav-item")]
+  .map((e) => `${rowLabel(e)}:${e.getAttribute("href") ?? ""}${e.classList.contains("on") ? ":on" : ""}`);
+/** HT-91: the foot's Memory row: the characters the Chief's notes use, at its right end ("3,114"), and its tooltip. */
+const memCount = () => {
+  const row = q('.side .side-foot-rows a.nav-item[href="#/memory"]');
+  return { count: textOf(row?.querySelector(":scope > .meta")), title: row?.getAttribute("title") ?? null };
+};
+/** HT-91: the bar above the tree, how full Memory is: its words ("3,114 of 10,000 characters"), its meter, its fill (the
+ *  share of the limit, in --accent) and whether it sits between Notes' header and the search box, above the tree. */
+const memBar = () => {
+  const bar = q<HTMLElement>(".mem-files .mem-size");
+  if (!bar) return null;
+  const meter = bar.querySelector<HTMLElement>('[role="meter"]'), fill = meter?.querySelector<HTMLElement>(":scope > span") ?? null;
+  const head = q(".mem-files .mem-files-head"), search = q(".mem-files .mem-search"), tree = q(".mem-files .mem-tree");
+  const below = (a: Element | null, b: Element | null) => !!a && !!b && a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1;
+  return {
+    text: textOf(bar.querySelector(":scope > span:not(.mem-size-bar)")),
+    meter: meter ? [meter.getAttribute("aria-label"), meter.getAttribute("aria-valuenow"), meter.getAttribute("aria-valuemax"), meter.getAttribute("aria-valuetext")].join("|") : "none",
+    share: fill && meter ? Math.round((fill.getBoundingClientRect().width / Math.max(1, meter.getBoundingClientRect().width)) * 1000) / 1000 : -1,
+    fill: fill ? getComputedStyle(fill).backgroundColor : "none",
+    placed: below(head, bar) && below(bar, search) && (!tree || below(bar, tree)),
+  };
+};
+/** HT-91: what memBar should read for `s`, the bar's colour being --accent as this theme computes it. */
+const memBarWants = (s: MemorySize) => ({
+  text: sizeWords(s), meter: `Memory used|${Math.min(s.chars, s.limit)}|${s.limit}|${sizeWords(s)}`,
+  share: Math.round(Math.min(1, s.chars / s.limit) * 1000) / 1000, fill: tokenColour("--accent"), placed: true,
+});
+/** HT-91: memBar matches memBarWants (the fill's share within a pixel or so of the bar's width). */
+const memBarOk = (b: ReturnType<typeof memBar>, s: MemorySize) => {
+  const w = memBarWants(s);
+  return !!b && b.text === w.text && b.meter === w.meter && Math.abs(b.share - w.share) <= 0.02 && b.fill === w.fill && b.placed;
+};
+/** The Memory page's Folder (HT-67) in its top bar: gone since HT-90, as Memory is the Chief's. */
+const memFolder = () => q<HTMLSelectElement>('.topbar select[aria-label="Folder"]');
+/** The tree's top folders, by name. */
+const memTop = () => [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
+/** How full Memory is as the page writes it (HT-90), like "1,423 of 10,000 characters". */
+const sizeWords = (s: MemorySize) => `${s.chars.toLocaleString("en-US")} of ${s.limit.toLocaleString("en-US")} characters`;
+/** The buttons a tree row offers (New note, New folder, Rename), by their names. */
+const rowActs = (row: Element | null) => [...(row?.querySelectorAll(".mem-acts button") ?? [])].map((b) => b.getAttribute("aria-label"));
+
+/** GA-68 on the demo data (no Chief, no notes), on the old route memory/shared, which opens #/memory (HT-91): Memory is
+ *  the Chief's. HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked.
+ *  HT-91: Memory's row there says 0, its tooltip "Memory: 0 of 10,000 characters", and the bar above the tree "0 of
+ *  10,000 characters", empty. HT-90: no Folder in the top bar; the page says what Memory is (the Chief's, at most 10,000
+ *  characters, Chief/Archive/ read only), its tree has only Chief, and New note's Folder only Chief, its hint saying how
+ *  full Memory is (0 of 10,000 characters now); HT-91: with no Type and no template to pick. From the board the foot's
+ *  Memory opens #/memory, every note, in the window itself (no Settings window), marked there. */
 export async function memoryEmptyProbe() {
-  const items = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-    .map((e) => `${e.tagName.toLowerCase()}:${textOf(e)}:${e.getAttribute("href") ?? ""}`);
-  await waitFor(() => (items().length === 2 ? true : null), 6000);
-  const nav = items();
-  const navOk = JSON.stringify(nav) === JSON.stringify(["a:Shared notes0:#/memory/shared", "button:Set up the Chief:"]);
-  const empty = await waitFor(() => q(".mem-empty"), 5000);
+  await waitFor(() => (footRows().length === 4 && q(".mem-empty") ? true : null), 6000);
+  const nav = footRows();
+  const navOk = JSON.stringify(nav) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+    && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]');
+  const noFolder = !memFolder();
+  const empty = q(".mem-empty");
   const emptyText = textOf(empty);
-  const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief and the agents keep for later")
-    && !!buttonByText(empty ?? document, "New note");
-  const top = [...document.querySelectorAll(".mem-tree > [role=treeitem]")].map((e) => e.getAttribute("aria-label"));
-  const topOk = JSON.stringify(top) === JSON.stringify(["Clients", "Decisions", "Dependencies", "Deployments", "Lessons", "Projects", "Standards", "Workflows"]);
+  const emptyOk = textOf(empty?.querySelector("b")) === "No notes yet" && emptyText.includes("Memory is what the Chief keeps for later")
+    && emptyText.includes("at most 10,000 characters") && emptyText.includes("Chief/Archive/") && !!buttonByText(empty ?? document, "New note");
+  const top = memTop();
+  const topOk = JSON.stringify(top) === JSON.stringify(["Chief"]);
   const crumbs = textOf(q(".topbar .crumbs"));
-  [...document.querySelectorAll<HTMLButtonElement>('.side .nav-section[aria-label="Memory"] button.nav-item')][0]?.click();
-  const setUp = !!(await waitFor(() => (location.hash === "#/team" && q<HTMLInputElement>(".drawer #a-name")?.value === "Chief" ? true : null), 5000));
-  return { ok: navOk && emptyOk && topOk && crumbs === "Memory/Shared notes" && setUp, nav_ok: navOk, nav, empty_ok: emptyOk, top_ok: topOk, top, crumbs, set_up: setUp };
+  // HT-91: how full Memory is, in the foot's Memory row and in the bar above the tree: nothing yet
+  const size = await memorySize();
+  await waitFor(() => (memCount().count === "0" && memBar() ? true : null), 4000);
+  const count = memCount(), bar = memBar();
+  const sizeOk = size.chars === 0 && size.limit === 10000 && count.count === "0" && count.title === "Memory: 0 of 10,000 characters"
+    && memBarOk(bar, size) && bar?.text === "0 of 10,000 characters";
+  // New note: its Folder lists only Chief, and its hint says how full Memory is; HT-91: no Type, no template
+  buttonByText(empty ?? document, "New note")?.click();
+  const folderBox = await waitFor(() => q<HTMLSelectElement>("#mem-folder"), 3000);
+  const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
+  await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
+  const newNote = { folders: [...(folderBox?.options ?? [])].map((o) => o.value), value: folderBox?.value ?? null, hint: hintOf(),
+    type: !!q("#mem-type"), template: !!q(".mem-template"), fields: [...document.querySelectorAll(".drawer .fields label")].map((l) => textOf(l)) };
+  const newNoteOk = JSON.stringify(newNote.folders) === JSON.stringify(["Chief"]) && newNote.value === "Chief"
+    && newNote.hint === "Notes go in Chief/, at most 10,000 characters in all (0 of 10,000 characters now); Chief/Archive/ is read only."
+    && !newNote.type && !newNote.template && JSON.stringify(newNote.fields) === JSON.stringify(["Title", "Folder"]);
+  buttonByText(q(".drawer") ?? document, "Cancel")?.click();
+  const drawerClosed = !!(await waitFor(() => (q("#mem-folder") ? null : true), 3000));
+  // From another page: the foot's Memory opens every note in this window, and is marked there (not on the board)
+  location.hash = "#/board";
+  const onBoard = !!(await waitFor(() => (location.hash === "#/board" && !q(".mem-tree") && !footRows().some((r) => r.endsWith(":on")) ? true : null), 5000));
+  q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+  const opened = !!(await waitFor(() => (location.hash === "#/memory" && q(".mem-empty") && footRows()[1] === "Memory:#/memory:on" ? true : null), 5000));
+  const noWindow = !q(".sw");
+  const allCrumbs = textOf(q(".topbar .crumbs"));
+  const allTop = memTop();
+  return { ok: navOk && noFolder && emptyOk && topOk && crumbs === "Memory/All notes" && sizeOk && newNoteOk && drawerClosed && onBoard && opened && noWindow
+      && allCrumbs === "Memory/All notes" && JSON.stringify(allTop) === JSON.stringify(["Chief"]),
+    nav_ok: navOk, nav, no_folder: noFolder, empty_ok: emptyOk, empty: emptyText.slice(0, 160), top_ok: topOk, top, crumbs,
+    size_ok: sizeOk, size, count, bar, bar_wants: memBarWants(size), new_note_ok: newNoteOk, new_note: newNote,
+    drawer_closed: drawerClosed, on_board: onBoard, opened, no_window: noWindow, all_crumbs: allCrumbs, all_top: allTop, hash: location.hash };
 }
 
 const MEMORY_PREFS = ["gizai.memory.mode", "gizai.memory.open", "gizai.memory.closed", "gizai.memory.panel", "gizai.memory.folders"];
@@ -2226,37 +2530,54 @@ async function stripTip(b: HTMLElement | null): Promise<string> {
   return gone ? out : `${out}|stays`;
 }
 
-/** GA-68, against prep_memory's notes, starting on Decisions/Use SQLite (`noteId`); `agentId`: the Backend Agent. The
- *  sidebar's Memory lists the Team Lead first with every note, then the Backend Agent with its own folder's two (its Notes
- *  and, since GA-172, its note for project KADE, Agents/Backend Agent/KADE) and Backend Agent 2 with its one. The note
- *  reads with its links: Deploy steps and an alias to its #Rollback heading, Backup plan dashed (no such note), Release
- *  checklist embedded, KADE-1 a card chip; the panel has its outgoing links (Backup plan with Make it), outline, properties
- *  and tags. Resting on a link previews the note, which closes when the mouse leaves the link and stays when it moves
- *  into the preview (until it leaves that too); clicking it opens Deploy steps, selected in the tree, with Use SQLite as
- *  a linked mention and Flaky tests as an unlinked one, which Link makes a link. Search finds by tag: and by words with
- *  path:, marked; a tag in the panel filters the tree; Ctrl+K finds a note. In the tree a rename (the embed that names the
- *  note follows) and a drag into another folder. The missing link makes the note from the New note drawer, after which
- *  the link finds it; in the new note's editor [[ lists notes, [[Note# their headings, and Ctrl+click opens a link.
- *  KADE-1 opens the card. The agent's page shows only its folder, also when searching (Backend Agent 2's folder starts
- *  the same), and Recently changed says the agent wrote its KADE note in a run on KADE-1. The Team Lead's page searches
- *  every note (path:"Chief" only its own, GA-258), the shared page lists none of the agents' or the Team Lead's. The Memory page's
- *  prefs are put back at the end. */
+/** GA-68, against prep_memory's notes, starting on Chief/Use SQLite (`noteId`); `agentId`: the Backend Agent. HT-67: the
+ *  sidebar has no Memory section (Docs, right under Agents, is the list's last); its foot reads Usage, Memory, Users,
+ *  Settings, Memory marked. HT-91: Memory's row there has the characters the Chief's notes use, like 1,423, as memory_size
+ *  answers, and the bar above the tree "1,423 of 10,000 characters", filled that far in the accent colour. HT-90: Memory
+ *  is the Chief's, so the top bar has no Folder and the tree one top folder, Chief, with its archive, Chief/Archive, in it. The note reads with its links: Deploy steps and an alias to its #Rollback
+ *  heading, Backup plan dashed (no such note), Release checklist embedded, KADE-1 a card chip; the panel has its outgoing
+ *  links (Backup plan with Make it), outline, properties and tags. Resting on a link previews the note, which closes when
+ *  the mouse leaves the link and stays when it moves into the preview (until it leaves that too); clicking it opens Deploy
+ *  steps, selected in the tree, with Use SQLite as a linked mention and Flaky tests as an unlinked one, which Link makes a
+ *  link. Search finds by tag: and by words with path:, marked; a tag in the panel filters the tree; Ctrl+K finds a note. In
+ *  the tree a rename (the embed that names the note follows), and a drag of Flaky tests into the archive and out of it
+ *  again; an archived note has no Rename, the archive and its folders no New note or New folder. The missing link makes
+ *  the note from the New note drawer (Title and Folder only, HT-91: no Type or template; its Folder only Chief, its hint
+ *  how full Memory is), a note of type note, after which the link finds it; in the new note's editor [[ lists notes,
+ *  [[Note# their headings, and Ctrl+click opens a link. KADE-1 opens the card. The foot's Memory opens Recently changed
+ *  with every note, and by agents only the Chief's Notes, written in a run on KADE-1; the foot's count and the bar have
+ *  followed the new note (as memory_size answers now). Search finds archived notes too (path:"Chief/Archive" only those),
+ *  and an archived note reads with its link to Use SQLite. HT-91: it opens read only, though Edit was chosen last: Read,
+ *  Edit off, no Save, "Read only · version N", its title and properties not to change, a double-click doesn't edit, and
+ *  both New note buttons are off; back in Chief/ they are on again. The old addresses #/memory/agent/<id> and
+ *  #/memory/shared, and their note and graph forms, open #/memory's notes (Recently changed), from a note's page. The
+ *  Memory page's prefs are put back at the end. */
 export async function memoryProbe(noteId: string, agentId: string) {
-  // GA-69: MODE=memory:graph-a|graph-b|graph-c <agent id> <note id> runs the graph's probe on prep_graph's notes instead.
+  // GA-69: MODE=memory:graph-a|graph-b|graph-c|graph-d <agent id> <note id> runs the graph's probe on prep_graph's notes instead.
   if (agentId.startsWith("graph-")) return memoryGraphProbe(agentId);
   const prefs = Object.fromEntries(MEMORY_PREFS.map((k) => [k, localStorage.getItem(k)]));
   const out: Record<string, unknown> = {};
   try {
-    // The sidebar: the Team Lead first (every note, 8), then the Backend Agent (its own folder: Notes and KADE, 2) and
-    // Backend Agent 2 (its Notes, 1).
-    const nav = () => [...document.querySelectorAll('.side .nav-section[aria-label="Memory"] .nav-item')]
-      .map((e) => ({ name: textOf(e.querySelector("span")), count: textOf(e.querySelector(".count")), href: e.getAttribute("href") }));
-    await waitFor(() => (nav().length === 3 && nav()[0]?.count === "8" ? true : null), 6000);
-    out.nav = nav();
-    const navOk = JSON.stringify(nav().map((n, i) => (i === 2 ? { ...n, href: "" } : n))) === JSON.stringify([
-      { name: "Chief", count: "8", href: "#/memory" }, { name: "Backend Agent", count: "2", href: `#/memory/agent/${agentId}` },
-      { name: "Backend Agent 2", count: "1", href: "" }]) && (nav()[2]?.href ?? "").startsWith("#/memory/agent/");
-    const agentsFirst = textOf(q('.side .nav-section[aria-label="Memory"]')?.previousElementSibling?.querySelector(".nav-label")) === "Agents";
+    // HT-67: no Memory section in the sidebar; its foot reads Usage, Memory, Users, Settings, Memory marked on this note's
+    // page. HT-90: no Folder in the top bar, and one top folder in the tree: Chief.
+    await waitFor(() => (footRows().length === 4 && memTop().length > 0 ? true : null), 6000);
+    out.nav = footRows();
+    out.top = memTop();
+    out.folder = !!memFolder();
+    const navOk = JSON.stringify(footRows()) === JSON.stringify(["Usage:#/usage", "Memory:#/memory:on", "Users:#/users", "Settings:#/settings"])
+      && !q('.side .nav-section[aria-label="Memory"]') && !q('.side .nav-section a[href^="#/memory"]')
+      && !memFolder() && JSON.stringify(out.top) === JSON.stringify(["Chief"]);
+    // HT-91: how full Memory is, in the foot's Memory row (its tooltip with the limit) and in the bar above the tree
+    const firstSize = await memorySize();
+    const countWords = (sz: MemorySize) => sz.chars.toLocaleString("en-US");
+    await waitFor(() => (memCount().count === countWords(firstSize) && memBarOk(memBar(), firstSize) ? true : null), 5000);
+    out.size = { answer: firstSize, count: memCount(), bar: memBar(), wants: memBarWants(firstSize) };
+    const sizeOk = firstSize.limit === 10000 && firstSize.chars > 0 && firstSize.chars < 10000 && memCount().count === countWords(firstSize)
+      && memCount().title === `Memory: ${sizeWords(firstSize)}` && memBarOk(memBar(), firstSize);
+    // the list's last sections: Agents, then Docs right under it
+    const navLabels = [...document.querySelectorAll(".side .nav-section")].slice(-2).map((e) => textOf(e.querySelector(".nav-label")));
+    out.last_sections = navLabels;
+    const agentsFirst = JSON.stringify(navLabels) === JSON.stringify(["Agents", "Docs"]);
 
     // Read, with the panel and its sections open (a shot may have left them otherwise).
     if (!(await waitFor(() => q(".mem-note-bar"), 6000))) return { ok: false, error: "the note did not open", page: textOf(q(".main")).slice(0, 300) };
@@ -2274,7 +2595,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const links = wikiLinks().map((a) => ({ text: textOf(a), missing: a.classList.contains("missing"), title: a.title }));
     out.links = links;
     const linksOk = JSON.stringify(links) === JSON.stringify([
-      { text: "Deploy steps", missing: false, title: "Workflows/Deploy steps" }, { text: "roll back", missing: false, title: "Workflows/Deploy steps" },
+      { text: "Deploy steps", missing: false, title: "Chief/Deploy steps" }, { text: "roll back", missing: false, title: "Chief/Deploy steps" },
       { text: "Backup plan", missing: true, title: "No note called Backup plan yet: click to make it" }]);
     const missingLink = wikiLink("Backup plan");
     const missingDashed = !!missingLink && getComputedStyle(missingLink).textDecorationStyle === "dashed"
@@ -2283,8 +2604,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.embed = textOf(embed).slice(0, 120);
     const embedOk = !!embed && textOf(embed.querySelector(".embed-title")) === "Release checklist" && textOf(embed).includes("EMBED-MARK");
     const chip = q<HTMLAnchorElement>(".mem-note .note-view a.item-chip");
-    const chipOk = textOf(chip) === "KADE-1" && (chip?.getAttribute("href") ?? "").startsWith("gizai:task/");
-    const selectedOk = treeNotes().includes("Decisions/Use SQLite") && !!q('.mem-tree .mem-item.note.on[title="Decisions/Use SQLite"]');
+    const chipOk = textOf(chip) === "KADE-1" && (chip?.getAttribute("href") ?? "").startsWith("hersir:task/");
+    const selectedOk = treeNotes().includes("Chief/Use SQLite") && !!q('.mem-tree .mem-item.note.on[title="Chief/Use SQLite"]');
 
     // The panel.
     const rows = (title: string, sel: string) => [...(memSection(title)?.querySelectorAll(sel) ?? [])].map((e) => textOf(e));
@@ -2341,7 +2662,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
     wikiLink("Deploy steps")?.click();
     const opened = !!(await waitFor(() => (location.hash.startsWith("#/memory/") && !location.hash.includes(noteId) && noteTitle() === "Deploy steps" ? true : null), 5000));
     out.opened_hash = location.hash;
-    const deployOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Workflows/Deploy steps"]'), 3000));
+    const deployOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Chief/Deploy steps"]'), 3000));
     const crumbs = textOf(q(".topbar .crumbs"));
     const linked = () => [...(memSection("Backlinks")?.querySelectorAll(".mem-mention > button.mem-row") ?? [])].map((e) => textOf(e));
     const unlinked = () => [...(memSection("Backlinks")?.querySelectorAll(".mem-mention > .mem-row-line > button.mem-row") ?? [])].map((e) => textOf(e));
@@ -2349,7 +2670,8 @@ export async function memoryProbe(noteId: string, agentId: string) {
     out.backlinks = { linked: linked(), unlinked: unlinked() };
     const backlinksOk = JSON.stringify(out.backlinks) === JSON.stringify({ linked: ["Use SQLite"], unlinked: ["Flaky tests"] });
     buttonByText(memSection("Backlinks") ?? document, "Link")?.click();
-    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Use SQLite", "Flaky tests"]) && unlinked().length === 0 ? true : null), 5000));
+    // in the order of their paths: Chief/Flaky tests, then Chief/Use SQLite
+    const linkedNow = !!(await waitFor(() => (JSON.stringify(linked()) === JSON.stringify(["Flaky tests", "Use SQLite"]) && unlinked().length === 0 ? true : null), 5000));
     out.backlinks_after_link = { linked: linked(), unlinked: unlinked() };
 
     // Search: tag:, then words in a path: folder, marked.
@@ -2358,20 +2680,20 @@ export async function memoryProbe(noteId: string, agentId: string) {
     if (search) typeInto(search, "tag:ops");
     const byTag = !!(await waitFor(() => (JSON.stringify(hits().map((h) => h.title)) === JSON.stringify(["Deploy steps"]) ? true : null), 4000));
     out.search_tag = hits();
-    if (search) typeInto(search, "changelog path:Standards");
+    if (search) typeInto(search, "changelog path:Chief");
     const byWord = !!(await waitFor(() => { const h = hits(); return h.length === 1 && h[0]?.title === "Release checklist" && h[0].marks.some((m) => m.toLowerCase() === "changelog") ? true : null; }, 4000));
     out.search_words = hits();
-    if (search) typeInto(search, "changelog path:Decisions");
+    if (search) typeInto(search, 'changelog path:"Chief/Archive"');
     const narrowed = !!(await waitFor(() => (textOf(q(".mem-results")).includes("No note matches") ? true : null), 4000));
     if (search) typeInto(search, "");
     await waitFor(() => q(".mem-tree"), 3000);
 
     // A tag in the panel filters the tree, and back.
     [...document.querySelectorAll<HTMLButtonElement>(".mem-side .mem-tag")].find((b) => textOf(b).startsWith("ops"))?.click();
-    const filtered = !!(await waitFor(() => (JSON.stringify(treeNotes()) === JSON.stringify(["Workflows/Deploy steps"]) && q(".mem-filter") ? true : null), 3000));
+    const filtered = !!(await waitFor(() => (JSON.stringify(treeNotes()) === JSON.stringify(["Chief/Deploy steps"]) && q(".mem-filter") ? true : null), 3000));
     out.filtered_tree = treeNotes();
     q<HTMLButtonElement>(".mem-filter button")?.click();
-    const unfiltered = !!(await waitFor(() => (treeNotes().includes("Decisions/Use SQLite") && !q(".mem-filter") ? true : null), 3000));
+    const unfiltered = !!(await waitFor(() => (treeNotes().includes("Chief/Use SQLite") && !q(".mem-filter") ? true : null), 3000));
 
     // Ctrl+K finds notes.
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: !isMac(), metaKey: isMac(), bubbles: true, cancelable: true }));
@@ -2382,37 +2704,57 @@ export async function memoryProbe(noteId: string, agentId: string) {
     palItem?.click();
     const palOpened = !!(await waitFor(() => (noteTitle() === "Flaky tests" && !q(".pal") ? true : null), 4000));
 
-    // The tree: open Standards, rename Release checklist there (the embed that names it follows), drag Flaky tests into it.
+    // The tree: rename Release checklist (the embed that names it follows); drag Flaky tests into the archive, and out of it
+    // again (HT-90: a note moves into Chief/Archive and back to Chief).
     const folderRow = (name: string) => q(`.mem-tree [role=treeitem][aria-label="${name}"] > .mem-item.folder`);
-    if (q('.mem-tree [role=treeitem][aria-label="Standards"]')?.getAttribute("aria-expanded") !== "true") folderRow("Standards")?.click();
-    await waitFor(() => (treeNotes().includes("Standards/Release checklist") ? true : null), 3000);
-    // which folders are open is kept for the next start
-    const openKept = ["Standards", "Decisions", "Workflows"].every((f) => (JSON.parse(localStorage.getItem("gizai.memory.open") ?? "[]") as string[]).includes(f));
+    const noteRow = (path: string) => q(`.mem-tree .mem-item.note[title="${path}"]`);
+    await waitFor(() => (treeNotes().includes("Chief/Release checklist") ? true : null), 3000);
     q<HTMLButtonElement>('.mem-tree button[aria-label="Rename Release checklist"]')?.click();
     const nameInput = await waitFor(() => q<HTMLInputElement>(".mem-tree input.mem-name"), 3000);
     if (nameInput) { typeInto(nameInput, "Release list"); nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true })); }
-    const renamed = !!(await waitFor(() => (treeNotes().includes("Standards/Release list") && !treeNotes().includes("Standards/Release checklist") ? true : null), 5000));
-    const flakyRow = q('.mem-tree .mem-item.note[title="Lessons/Flaky tests"]');
-    const standards = folderRow("Standards");
-    if (flakyRow && standards) await pointerDrag(flakyRow, standards);
-    const dragged = !!(await waitFor(() => (treeNotes().includes("Standards/Flaky tests") && !treeNotes().includes("Lessons/Flaky tests") ? true : null), 5000));
+    const renamed = !!(await waitFor(() => (treeNotes().includes("Chief/Release list") && !treeNotes().includes("Chief/Release checklist") ? true : null), 5000));
+    const flakyRow = noteRow("Chief/Flaky tests"), archiveRow = folderRow("Archive");
+    if (flakyRow && archiveRow) await pointerDrag(flakyRow, archiveRow);
+    const archived = !!(await waitFor(() => (treeNotes().includes("Chief/Archive/Flaky tests") && !treeNotes().includes("Chief/Flaky tests") ? true : null), 5000));
+    out.tree_archived = treeNotes();
+    const archivedRow = noteRow("Chief/Archive/Flaky tests"), chiefRow = folderRow("Chief");
+    if (archivedRow && chiefRow) await pointerDrag(archivedRow, chiefRow);
+    const unarchived = !!(await waitFor(() => (treeNotes().includes("Chief/Flaky tests") && !treeNotes().includes("Chief/Archive/Flaky tests") ? true : null), 5000));
     out.tree_after_moves = treeNotes();
+    // which folders are open is kept for the next start
+    const openKept = ["Chief", "Chief/Archive"].every((f) => (JSON.parse(localStorage.getItem("gizai.memory.open") ?? "[]") as string[]).includes(f));
+    // Read only: an archived note has no Rename, the archive and its folders no New note or New folder; Chief has both, and a
+    // note in it Rename.
+    if (q('.mem-tree [role=treeitem][aria-label="Lessons"]')?.getAttribute("aria-expanded") !== "true") folderRow("Lessons")?.click();
+    await waitFor(() => (treeNotes().includes("Chief/Archive/Lessons/Old lesson") ? true : null), 3000);
+    out.read_only = { old_lesson: noteRow("Chief/Archive/Lessons/Old lesson") ? rowActs(noteRow("Chief/Archive/Lessons/Old lesson")) : "not shown",
+      archive: rowActs(folderRow("Archive")), lessons: rowActs(folderRow("Lessons")), chief: rowActs(folderRow("Chief")), use_sqlite: rowActs(noteRow("Chief/Use SQLite")) };
+    const readOnlyOk = JSON.stringify(out.read_only) === JSON.stringify({ old_lesson: [], archive: [], lessons: [], chief: ["New note in Chief", "New folder in Chief"],
+      use_sqlite: ["Rename Use SQLite"] });
 
-    // The missing link makes the note (New note, its title and folder filled in), and then finds it.
+    // The missing link makes the note (New note, its title and folder filled in; Folder lists only Chief, and its hint says
+    // how full Memory is), and then finds it.
     location.hash = `#/memory/${encodeURIComponent(noteId)}`;
     await waitFor(() => (noteTitle() === "Use SQLite" && wikiLink("Backup plan") ? true : null), 5000);
     const embedFollowed = !!(await waitFor(() => { const e = q(".mem-note .note-view .embed"); return e && textOf(e.querySelector(".embed-title")) === "Release list" && textOf(e).includes("EMBED-MARK") ? true : null; }, 4000));
     out.embed_after_rename = textOf(q(".mem-note .note-view .embed")).slice(0, 80);
     wikiLink("Backup plan")?.click();
     const drawer = await waitFor(() => q<HTMLInputElement>("#mem-title"), 3000);
-    out.new_note = { title: drawer?.value ?? null, folder: q<HTMLSelectElement>("#mem-folder")?.value ?? null, type: q<HTMLSelectElement>("#mem-type")?.value ?? null };
-    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Decisions", type: "note" });
+    const folderBox = q<HTMLSelectElement>("#mem-folder");
+    const sizeBefore = await memorySize();
+    const hintOf = () => textOf(folderBox?.parentElement?.querySelector(".hint"));
+    await waitFor(() => (hintOf().includes("now)") ? true : null), 3000);
+    // HT-91: Title and Folder only: no Type and no template to pick, the note is of type note
+    out.new_note = { title: drawer?.value ?? null, folder: folderBox?.value ?? null, type: !!q("#mem-type"), template: !!q(".mem-template"),
+      fields: [...document.querySelectorAll(".drawer .fields label")].map((l) => textOf(l)), folders: [...(folderBox?.options ?? [])].map((o) => o.value), hint: hintOf() };
+    const drawerOk = JSON.stringify(out.new_note) === JSON.stringify({ title: "Backup plan", folder: "Chief", type: false, template: false, fields: ["Title", "Folder"],
+      folders: ["Chief"], hint: `Notes go in Chief/, at most 10,000 characters in all (${sizeWords(sizeBefore)} now); Chief/Archive/ is read only.` });
     const make = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => textOf(b) === "Make the note");
     make?.click();
     const made = await waitFor(() => { const c = q(".mem-note .doc-editor .cm-content"); return noteTitle() === "Backup plan" && c ? c : null; }, 5000);
     const madeText = made ? docOf(made) : "";
     out.made = madeText.slice(0, 80);
-    const madeOk = !!made && madeText.startsWith("---\ntype: note\n") && madeText.includes("# Backup plan") && treeNotes().includes("Decisions/Backup plan");
+    const madeOk = !!made && madeText.startsWith("---\ntype: note\n") && madeText.includes("# Backup plan") && treeNotes().includes("Chief/Backup plan");
 
     // The new note's editor: [[ lists notes (Enter links one), [[Note# its headings; the links are styled; Ctrl+click opens one.
     const view = made ? EditorView.findFromDOM(made as HTMLElement) : null;
@@ -2437,7 +2779,7 @@ export async function memoryProbe(noteId: string, agentId: string) {
       out.wiki_text = text.slice(text.indexOf("See "));
       const styled = [...made.querySelectorAll(".cm-wikilink")].map((e) => ({ text: textOf(e), missing: e.classList.contains("missing") }));
       out.wiki_styled = styled;
-      editorOk = JSON.stringify(noteRows) === JSON.stringify(["Deploy stepsWorkflows"]) && out.wiki_label === "Link a note"
+      editorOk = JSON.stringify(noteRows) === JSON.stringify(["Deploy stepsChief"]) && out.wiki_label === "Link a note"
         && JSON.stringify(headRows) === JSON.stringify(["RollbackH2"]) && text.endsWith("See [[Deploy steps]] and [[Deploy steps#Rollback]]")
         && styled.length >= 2 && styled.every((s) => !s.missing);
       // Ctrl+click on the first link opens Deploy steps (what was typed is saved on the way)
@@ -2455,39 +2797,31 @@ export async function memoryProbe(noteId: string, agentId: string) {
     const card = !!(await waitFor(() => (location.hash.startsWith("#/task/") ? true : null), 4000));
     out.card_hash = location.hash;
 
-    // An agent's page: only its folder, its Notes and (GA-172) its note for project KADE; Recently changed says it wrote
-    // the KADE note in a run on KADE-1.
-    const sorted = (a: string[]) => [...a].sort();
-    location.hash = `#/memory/agent/${encodeURIComponent(agentId)}`;
-    await waitFor(() => (treeNotes().length >= 2 && textsOf(".mem-change").length >= 2 ? true : null), 5000);
-    out.agent_tree = treeNotes();
-    out.agent_recent = textsOf(".mem-change");
-    const agentOk = JSON.stringify(sorted(out.agent_tree as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && (out.agent_recent as string[]).length === 2 && (out.agent_recent as string[]).some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && !!q(`.side .nav-section[aria-label="Memory"] a.nav-item.on[href="#/memory/agent/${agentId}"]`);
-    // its search keeps to its folder too: Backend Agent 2's notes say "learned" as well
-    const agentSearch = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (agentSearch) typeInto(agentSearch, "learned");
-    await waitFor(() => (hitPaths().length >= 2 ? true : null), 4000);
-    await sleep(400);
-    out.agent_search = hitPaths();
-    out.agent_search_count = resultsCount();
-    const agentSearchOk = JSON.stringify(sorted(out.agent_search as string[])) === JSON.stringify(["Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && out.agent_search_count === "2 notes";
-    if (agentSearch) typeInto(agentSearch, "");
-    location.hash = "#/memory";
-    await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === 9 ? true : null), 5000);
+    // HT-67: from the card, the foot's Memory opens every note: Recently changed lists each note once; by agents only the
+    // Chief's Notes, written in a run on KADE-1. HT-91: the bar says how full Memory is, not Recently changed; the foot's
+    // count and the bar have followed Backup plan, as memory_size answers now.
+    q<HTMLAnchorElement>('.side .side-foot-rows a.nav-item[href="#/memory"]')?.click();
+    const every = await memoryNotes(true);
+    const size = await memorySize();
+    const recentLine = "Who wrote each note last, and when: review what the Chief adds here.";
+    const sizeShown = () => textOf(q(".mem-recent > p.faint"));
+    const recentShown = !!(await waitFor(() => (location.hash === "#/memory" && !q(".mem-note-bar") && textsOf(".mem-change").length === Math.min(every.length, 30)
+      && sizeShown() === recentLine && memCount().count === countWords(size) && memBarOk(memBar(), size) ? true : null), 5000));
     const everyone = textsOf(".mem-change").length;
     buttonByText(q(".mem-recent") ?? document, "Agents")?.click();
     await sleep(200);
-    out.recent = { everyone, agents: textsOf(".mem-change") };
-    // by agents: the Backend Agent's KADE note (in a run) and Notes, Backend Agent 2's and the Chief's in Chief/ (each made its own)
     const byAgents = textsOf(".mem-change");
-    const recentOk = everyone === 9 && byAgents.length === 4 && byAgents.some((t) => t.startsWith("KADEAgents/Backend AgentBackend Agent in a run on KADE-1"))
-      && byAgents.some((t) => t.startsWith("NotesAgents/Backend AgentBackend Agent")) && byAgents.some((t) => t.startsWith("NotesChiefChief"));
+    buttonByText(q(".mem-recent") ?? document, "Everyone")?.click();
+    // what memory_size counts: the notes in Chief/ outside its archive
+    const live = every.filter((n) => n.path.startsWith("Chief/") && !n.path.startsWith("Chief/Archive/"));
+    out.recent = { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), line: sizeShown(), size_answer: size,
+      count: memCount(), bar: memBar(), live_chars: live.reduce((s, n) => s + [...n.bodyMd].length, 0), notes: every.map((n) => n.path).sort(), everyone, agents: byAgents };
+    const recentOk = recentShown && everyone === every.length && footRows()[1] === "Memory:#/memory:on" && textOf(q(".topbar .crumbs")) === "Memory/Chief"
+      && !memFolder() && JSON.stringify(memTop()) === JSON.stringify(["Chief"]) && size.limit === 10000 && size.chars > firstSize.chars && size.chars < 10000
+      && byAgents.length === 1 && byAgents[0]!.startsWith("NotesChiefChief in a run on KADE-1");
 
-    // The Team Lead's page searches every note: both agents' notes say "learned"; path:"Chief" keeps to its folder.
-    // The shared notes' page lists no agent's or Team Lead note: they all say "data", as Use SQLite does.
+    // Search finds archived notes too: both Notes say "learned", the Chief's and the Backend Agent's from before HT-90, now in
+    // the archive; path:"Chief/Archive" keeps to the archive.
     const searchFor = async (text: string, done: () => boolean) => {
       const box = q<HTMLInputElement>('input[aria-label="Search notes"]');
       if (box) typeInto(box, text);
@@ -2495,47 +2829,102 @@ export async function memoryProbe(noteId: string, agentId: string) {
       await sleep(400);
       return { hits: hitPaths(), count: resultsCount() };
     };
-    const leadLearned = await searchFor("learned", () => hitPaths().length >= 3);
-    const leadPath = await searchFor('path:"Chief" data', () => hitPaths().length === 1 && hitPaths()[0] === "Chief/Notes");
-    const leadData = await searchFor("data", () => hitPaths().length >= 5);
-    out.lead_search = { learned: leadLearned, team_lead: leadPath, data: leadData };
-    const leadSearchOk = JSON.stringify(sorted(leadLearned.hits)) === JSON.stringify(["Agents/Backend Agent 2/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes"])
-      && leadLearned.count === "3 notes"
-      && JSON.stringify(leadPath.hits) === JSON.stringify(["Chief/Notes"]) && leadPath.count === "1 note"
-      && ["Decisions/Use SQLite", "Chief/Notes", "Agents/Backend Agent/KADE", "Agents/Backend Agent/Notes", "Agents/Backend Agent 2/Notes"].every((p) => leadData.hits.includes(p));
-    const typed = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (typed) typeInto(typed, "");
-    location.hash = "#/memory/shared";
-    await waitFor(() => (location.hash === "#/memory/shared" && textOf(q(".topbar .crumbs")) === "Memory/Shared notes" && q('input[aria-label="Search notes"]') ? true : null), 5000);
-    await sleep(300);
-    const sharedData = await searchFor("data", () => hitPaths().includes("Decisions/Use SQLite"));
-    const sharedOnly = await searchFor("learned", () => textOf(q(".mem-results")).includes("No note matches"));
-    out.shared_search = { data: sharedData, learned: { ...sharedOnly, text: textOf(q(".mem-results")).slice(0, 40) } };
-    const sharedSearchOk = sharedData.hits.includes("Decisions/Use SQLite") && sharedData.hits.every((p) => !p.startsWith("Agents/") && !p.startsWith("Chief/"))
-      && sharedData.count === `${sharedData.hits.length} ${sharedData.hits.length === 1 ? "note" : "notes"}`
-      && sharedOnly.hits.length === 0 && textOf(q(".mem-results")).includes("No note matches");
-    const typed2 = q<HTMLInputElement>('input[aria-label="Search notes"]');
-    if (typed2) typeInto(typed2, "");
+    const sorted = (a: string[]) => [...a].sort();
+    const learned = await searchFor("learned", () => hitPaths().length >= 2);
+    const inArchive = await searchFor('path:"Chief/Archive" learned', () => hitPaths().length === 1);
+    out.search = { learned, archive: inArchive };
+    const searchOk = JSON.stringify(sorted(learned.hits)) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes", "Chief/Notes"]) && learned.count === "2 notes"
+      && JSON.stringify(inArchive.hits) === JSON.stringify(["Chief/Archive/Agents/Backend Agent/Notes"]) && inArchive.count === "1 note";
+    // An archived note opens from search and reads with its link to Use SQLite, which found its note in Chief/ when it moved.
+    // HT-91: Edit was the view chosen last, and the archived note opens in Read all the same.
+    await searchFor('path:"Chief/Archive/Lessons"', () => hitPaths().length === 1);
+    localStorage.setItem("gizai.memory.mode", "edit");
+    q<HTMLButtonElement>(".mem-hit")?.click();
+    const oldOpened = !!(await waitFor(() => (noteTitle() === "Old lesson" && wikiLink("Use SQLite") ? true : null), 5000));
+    const oldLink = wikiLink("Use SQLite");
+    const cleared = q<HTMLInputElement>('input[aria-label="Search notes"]');
+    if (cleared) typeInto(cleared, "");
+    const oldOn = !!(await waitFor(() => q('.mem-tree .mem-item.note.on[title="Chief/Archive/Lessons/Old lesson"]'), 3000));
+    out.archived_note = { opened: oldOpened, on: oldOn, link: oldLink ? { title: oldLink.title, missing: oldLink.classList.contains("missing") } : null,
+      crumbs: textOf(q(".topbar .crumbs")) };
+    const archivedOk = oldOpened && oldOn && oldLink?.title === "Chief/Use SQLite" && !oldLink.classList.contains("missing");
 
-    const ok =navOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
-      && !!offer && opened && deployOn && backlinksOk && linkedNow && byTag && byWord && narrowed && filtered && unfiltered && palOpened && openKept && renamed && dragged
-      && embedFollowed && drawerOk && madeOk && editorOk && ctrlClicked && nowFound && card && agentOk && agentSearchOk && recentOk
-      && previewStays && previewLeft && leadSearchOk && sharedSearchOk && islands.ok;
-    return { ok, islands_ok: islands.ok, nav_ok: navOk, agents_first: agentsFirst, links_ok: linksOk, missing_dashed: missingDashed, embed_ok: embedOk, chip_ok: chipOk,
+    // HT-91: the archived note is read only: Read pressed, Edit off and why, no Save, "Read only · version N" in the note
+    // bar, the title read only, the properties as text (nothing to change or add); a double-click leaves it in Read; both
+    // New note buttons (the top bar's and Notes' header's) are off and say why. Back on Use SQLite, in Chief/, Edit (still
+    // the choice) and both New note buttons are on.
+    const viewBtn = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".mem-note-bar .seg button")].find((b) => textOf(b) === name) ?? null;
+    const offWhy = (b: HTMLButtonElement | null | undefined) => (b ? `${b.disabled ? "off" : "on"}|${b.title}` : "none");
+    const newNoteBtns = () => ({ top: offWhy(buttonByText(q(".topbar .actions") ?? document, "New note")), files: offWhy(q<HTMLButtonElement>('.mem-files-head button[aria-label="New note"]')) });
+    const readOnly = () => ({
+      read: viewBtn("Read")?.getAttribute("aria-pressed") ?? null, edit: offWhy(viewBtn("Edit")), save: !!buttonByText(q(".mem-note-bar") ?? document, "Save"),
+      editor: !!q(".mem-note .doc-editor"), status: textOf(q(".mem-note-bar [role=status]")).split(" · ").slice(0, 2).join(" · "),
+      title: q<HTMLInputElement>('input[aria-label="Note title"]')?.readOnly ?? null,
+      props: [...(memSection("Properties")?.querySelectorAll(".mem-prop.read") ?? [])].map((p) => `${textOf(p.querySelector(".mem-prop-key"))}=${textOf(p.querySelector(".ellipsis"))}`),
+      prop_fields: memSection("Properties")?.querySelectorAll("input, select, .mem-prop.add").length ?? -1, new_note: newNoteBtns(),
+    });
+    const ARCHIVE_WHY = "Chief/Archive/ is read only";
+    const roWant = { read: "true", edit: `off|${ARCHIVE_WHY}: move the note out of it to edit it`, save: false, editor: false, title: true, props: ["type=lesson"],
+      prop_fields: 0, new_note: { top: `off|${ARCHIVE_WHY}`, files: `off|${ARCHIVE_WHY}` } };
+    const roWanted = (r: ReturnType<typeof readOnly>) => {
+      const { status, ...rest } = r;
+      return JSON.stringify(rest) === JSON.stringify(roWant) && /^Read only · version \d+$/.test(status);
+    };
+    await waitFor(() => (roWanted(readOnly()) ? true : null), 3000);
+    const roFirst = readOnly();
+    q(".mem-note .note-view p")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+    await sleep(300);
+    const roAfterDbl = readOnly();
+    location.hash = `#/memory/${encodeURIComponent(noteId)}`;
+    await waitFor(() => (noteTitle() === "Use SQLite" && viewBtn("Edit") && !viewBtn("Edit")!.disabled ? true : null), 5000);
+    const backInChief = { edit: offWhy(viewBtn("Edit")), pressed: viewBtn("Edit")?.getAttribute("aria-pressed") ?? null, save: !!buttonByText(q(".mem-note-bar") ?? document, "Save"),
+      new_note: newNoteBtns() };
+    viewBtn("Read")?.click();
+    await waitFor(() => (viewBtn("Read")?.getAttribute("aria-pressed") === "true" ? true : null), 3000);
+    out.read_only_note = { first: roFirst, after_double_click: roAfterDbl, back_in_chief: backInChief };
+    const archivedReadOnlyOk = roWanted(roFirst) && roWanted(roAfterDbl) && JSON.stringify(backInChief) === JSON.stringify({ edit: "on|Edit the note's Markdown", pressed: "true", save: true,
+      new_note: { top: "on|", files: "on|New note" } });
+
+    // HT-91: the old addresses open #/memory, the notes with Recently changed, each from Use SQLite's page: an agent's
+    // (#/memory/agent/<id>) and the shared notes' (#/memory/shared), and their note and graph forms after them.
+    const oldRoute = async (hash: string) => {
+      location.hash = `#/memory/${encodeURIComponent(noteId)}`;
+      await waitFor(() => (noteTitle() === "Use SQLite" ? true : null), 5000);
+      location.hash = hash;
+      await waitFor(() => (location.hash === hash && !q(".mem-note-bar") && textsOf(".mem-change").length === everyone ? true : null), 5000);
+      await frames(3);
+      return { hash: location.hash, crumbs: textOf(q(".topbar .crumbs")), top: memTop(), folder: !!memFolder(), changes: textsOf(".mem-change").length,
+        note: !!q(".mem-note-bar"), graph: !!globalCanvas(), view: textOf(q('.mem-views button[aria-pressed="true"]')) };
+    };
+    const agent = encodeURIComponent(agentId), id = encodeURIComponent(noteId);
+    const oldRoutes = [`#/memory/agent/${agent}`, "#/memory/shared", `#/memory/shared/${id}`, `#/memory/agent/${agent}/${id}`, `#/memory/agent/${agent}/graph`, "#/memory/shared/graph"];
+    const routes: Awaited<ReturnType<typeof oldRoute>>[] = [];
+    for (const hash of oldRoutes) routes.push(await oldRoute(hash));
+    out.old_routes = routes;
+    const routeOk = (r: Awaited<ReturnType<typeof oldRoute>>) => r.crumbs === "Memory/Chief" && JSON.stringify(r.top) === JSON.stringify(["Chief"]) && !r.folder
+      && r.changes === everyone && !r.note && !r.graph && r.view === "Notes";
+    const oldRoutesOk = routes.length === oldRoutes.length && routes.every(routeOk);
+
+    const ok = navOk && sizeOk && agentsFirst && linksOk && missingDashed && embedOk && chipOk && selectedOk && outgoingOk && panelOk && !!preview && previewGone
+      && !!offer && opened && deployOn && backlinksOk && linkedNow && byTag && byWord && narrowed && filtered && unfiltered && palOpened && openKept && renamed
+      && archived && unarchived && readOnlyOk && embedFollowed && drawerOk && madeOk && editorOk && ctrlClicked && nowFound && card && recentOk && searchOk
+      && archivedOk && archivedReadOnlyOk && oldRoutesOk && previewStays && previewLeft && islands.ok;
+    return { ok, islands_ok: islands.ok, nav_ok: navOk, size_ok: sizeOk, agents_first: agentsFirst, links_ok: linksOk, missing_dashed: missingDashed, embed_ok: embedOk, chip_ok: chipOk,
       selected_ok: selectedOk, outgoing_ok: outgoingOk, panel_ok: panelOk, previewed: !!preview, preview_gone: previewGone, offer: !!offer, opened,
-      lead_search_ok: leadSearchOk, shared_search_ok: sharedSearchOk,
       deploy_on: deployOn, crumbs, backlinks_ok: backlinksOk, linked_now: linkedNow, by_tag: byTag, by_word: byWord, narrowed, filtered, unfiltered,
-      pal_opened: palOpened, open_kept: openKept, renamed, dragged, embed_followed: embedFollowed, drawer_ok: drawerOk, made_ok: madeOk, editor_ok: editorOk, ctrl_clicked: ctrlClicked, now_found: nowFound, card,
-      agent_ok: agentOk, agent_search_ok: agentSearchOk, recent_ok: recentOk, ...out };
+      pal_opened: palOpened, open_kept: openKept, renamed, archived, unarchived, read_only_ok: readOnlyOk, embed_followed: embedFollowed, drawer_ok: drawerOk,
+      made_ok: madeOk, editor_ok: editorOk, ctrl_clicked: ctrlClicked, now_found: nowFound, card, recent_ok: recentOk, search_ok: searchOk,
+      archived_ok: archivedOk, archived_read_only_ok: archivedReadOnlyOk, old_routes_ok: oldRoutesOk, ...out };
   } finally {
     for (const [k, v] of Object.entries(prefs)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
   }
 }
 
-/** GA-295 QA (design/islands-settings: 1. Memory): with a note open, three islands right of the sidebar, island-gap (6)
- *  apart and as high as each other: Notes (260), the note (the rest) and About this note (300), each in the sidebar island's
- *  fill with island-radius and no border, the page's own island giving way (no fill). Notes' header is the scope's name
- *  (t-body-strong, text) with New note and New folder, above the search box; the note bar is the note island's header (40,
+/** GA-295 QA (design/islands-settings: 1. Memory), flat since HT-38: with a note open, three panes right of the sidebar on
+ *  one surface, with no gap between them and as high as each other: Notes (260), the note (the rest) and About this note
+ *  (300), each on bg with square corners, the note and About this note with one 1px line on their left, Notes with none;
+ *  the page itself on bg too. Notes' header is the scope's name
+ *  (t-body-strong, text) with New note and New folder, above the bar with how full Memory is (HT-91) and the search box; the note bar is the note island's header (40,
  *  no line), at its top; About this note has no header: Outline, Properties, Tags, History, Backlinks and Outgoing links,
  *  in that order; the open note's row is selected with its icon in text; the panel toggle shows pressed in the top bar. */
 function memoryIslands() {
@@ -2544,27 +2933,35 @@ function memoryIslands() {
   const split = q<HTMLElement>(".split.memory.islands");
   const files = q<HTMLElement>(".split.memory.islands > .mem-files"), note = q<HTMLElement>(".split.memory.islands > .mem-note");
   const side = q<HTMLElement>(".split.memory.islands > .mem-side"), sidebar = q<HTMLElement>(".side");
-  if (!split || !files || !note || !side || !sidebar) return { ok: false, errors: [`the islands are missing (${[split, files, note, side, sidebar].map((x) => !!x).join(", ")})`] };
-  const island = getComputedStyle(sidebar).backgroundColor;
-  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: [s.borderLeftWidth, s.borderRightWidth].join(" ") }; };
+  if (!split || !files || !note || !side || !sidebar) return { ok: false, errors: [`the panes are missing (${[split, files, note, side, sidebar].map((x) => !!x).join(", ")})`] };
+  // bg and line as this theme computes them
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:-60px;top:0;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--line)";
+  document.body.appendChild(probe);
+  const island = getComputedStyle(probe).backgroundColor, line = getComputedStyle(probe).borderLeftColor;
+  probe.remove();
+  const look = (el: Element) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, radius: s.borderTopLeftRadius, border: [s.borderLeftWidth, s.borderRightWidth].join(" "), left: s.borderLeftColor }; };
   const f = files.getBoundingClientRect(), n = note.getBoundingClientRect(), a = side.getBoundingClientRect();
-  const out = { island, notes: { ...look(files), w: Math.round(f.width) }, note: look(note), about: { ...look(side), w: Math.round(a.width) },
+  const out = { island, line, notes: { ...look(files), w: Math.round(f.width) }, note: look(note), about: { ...look(side), w: Math.round(a.width) },
     gaps: [Math.round(n.left - f.right), Math.round(a.left - n.right)], page_bg: getComputedStyle(split.parentElement ?? split).backgroundColor };
-  for (const [name, l] of [["Notes", out.notes], ["note", out.note], ["About this note", out.about]] as const)
-    check(l.bg === island && l.radius === "10px" && l.border === "0px 0px", `the ${name} island: the sidebar island's fill, radius 10, no border (${JSON.stringify(l)}, island ${island})`);
+  check(out.notes.bg === island && out.notes.radius === "0px" && out.notes.border === "0px 0px", `Notes: bg, square, no line (${JSON.stringify(out.notes)}, bg ${island})`);
+  for (const [name, l] of [["the note", out.note], ["About this note", out.about]] as const)
+    check(l.bg === island && l.radius === "0px" && l.border === "1px 0px" && l.left === line, `${name}: bg, square, one 1px line on its left (${JSON.stringify(l)}, bg ${island}, line ${line})`);
   // as today: 260 and 300, or 230 and 270 in a window up to 1300 wide (the cage's is 1280)
   const [nw, aw] = window.innerWidth > 1300 ? [260, 300] : [230, 270];
   check(out.notes.w === nw && out.about.w === aw, `Notes ${nw} and About this note ${aw} wide in a ${window.innerWidth}px window (${out.notes.w}, ${out.about.w})`);
-  check(out.gaps.every((g) => g === 6) && [f, n, a].every((r) => Math.round(r.top) === Math.round(f.top) && Math.round(r.bottom) === Math.round(f.bottom)), `side by side, 6 apart, as high as each other (${out.gaps})`);
-  check(out.page_bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to them (${out.page_bg})`);
-  // Notes' header: the scope's name with New note and New folder, above the search box
+  check(out.gaps.every((g) => g === 0) && [f, n, a].every((r) => Math.round(r.top) === Math.round(f.top) && Math.round(r.bottom) === Math.round(f.bottom)), `side by side, with no gap, as high as each other (${out.gaps})`);
+  check(out.page_bg === island, `the page is solid bg under them (${out.page_bg})`);
+  // Notes' header: the scope's name with New note and New folder, above the search box; HT-91: how full Memory is, the
+  // bar, between them
   const head = files.firstElementChild as HTMLElement | null;
   const title = head?.querySelector<HTMLElement>(".island-title");
   const acts = [...(head?.querySelectorAll(".acts button") ?? [])].map((b) => b.getAttribute("aria-label"));
   check(head?.classList.contains("island-head") && Math.round(head.getBoundingClientRect().height) === 40 && textOf(title) === "Chief"
     && getComputedStyle(title!).color === getComputedStyle(document.body).color && getComputedStyle(title!).textTransform === "none"
-    && JSON.stringify(acts) === JSON.stringify(["New note", "New folder"]) && head.nextElementSibling?.classList.contains("mem-search"),
-    `Notes' header: Chief with New note and New folder, above the search (${head?.className}, ${textOf(title)}, ${acts})`);
+    && JSON.stringify(acts) === JSON.stringify(["New note", "New folder"]) && head.nextElementSibling?.classList.contains("mem-size")
+    && head.nextElementSibling.nextElementSibling?.classList.contains("mem-search"),
+    `Notes' header: Chief with New note and New folder, then the bar, above the search (${head?.className}, ${textOf(title)}, ${acts}, ${head?.nextElementSibling?.className})`);
   // the note bar: the note island's header, at its top, 40 high, no line under it
   const bar = note.firstElementChild as HTMLElement | null;
   check(bar?.classList.contains("mem-note-bar") && Math.round(bar.getBoundingClientRect().height) === 40 && Math.round(bar.getBoundingClientRect().top) === Math.round(n.top)
@@ -2690,13 +3087,15 @@ const accessibleName = (el: Element) => el.getAttribute("aria-label") || textOf(
  *  Notes goes back to it, as does the browser's Back; dragging a dot moves it, the layout follows and nothing opens; the
  *  wheel zooms around the pointer and labels show only once zoomed in; dragging the background pans; the zoom buttons
  *  and the + - 0 keys; the arrow keys pick a dot and list its connections; no teal or gold pixel, in dark and light. b:
- *  the settings panel's Filters, Groups (a colour per top folder), Display and Forces each do what they say and are kept
- *  when the page opens again; Animate grows the graph in the order the notes were made; Restore puts the defaults back.
- *  c: the local graph beside Note 0 lists its connections, follows depth, incoming and outgoing, and follows the note
- *  that is opened; an agent's page and the shared page show only their notes and what those name; reduced motion gives a
- *  layout that doesn't move. d: a click on a dim dot offers New note with its name, next to the note that links it; on a
- *  card, an agent or a tag dot opens the card, the agent, or the tree filtered by the tag. The graph's prefs are put back
- *  at the end. */
+ *  the settings panel's Filters, Groups (a colour per top folder: since HT-90 one, Chief), Display and Forces each do what
+ *  they say and are kept when the page opens again; Animate grows the graph in the order the notes were made; Restore puts
+ *  the defaults back. c: the local graph beside Note 0 lists its connections, follows depth, incoming and outgoing, and
+ *  follows the note that is opened; an agent's old graph (#/memory/agent/<id>/graph) opens #/memory's notes, no graph
+ *  (HT-91); #/memory/graph shows every note (HT-90), and the Filters keep the agent's old folder in Chief/Archive/ with
+ *  what its notes name; reduced motion gives a layout that doesn't move. d: a click on a dim
+ *  dot offers New note with its name, next to the note that links it (in Chief when that note is archived); on a card, an
+ *  agent or a tag dot opens the card, the agent, or the tree filtered by the tag. The graph's prefs are put back at the
+ *  end. */
 async function memoryGraphProbe(args: string) {
   const [part = "", agentId = "", hubId = ""] = args.split(" ");
   const prefs = Object.fromEntries(GRAPH_PREFS.map((k) => [k, localStorage.getItem(k)]));
@@ -2907,12 +3306,13 @@ async function graphPartB() {
   const kinds = () => [...new Set(gdots(c()).map((d) => d.kind))].sort().join(",");
   const notesShown = () => gdots(c()).filter((d) => d.kind === "note");
 
-  // Groups to start with: a colour per top folder, so a Lessons note and a Decisions note differ, and neither is grey.
+  // Groups to start with: a colour per top folder. HT-90: every note is in Chief/ (the older ones in Chief/Archive/), so one
+  // colour for all, none grey: an archived Lessons note, an archived Decisions note and a note in Chief/ alike.
   const grey = hexRgb(cssVar("--text-3"));
   const at = (label: string) => { const d = dotNamed(c(), label)!; return pixel(c(), d.x, d.y); };
-  const lessons = at("Note 3"), decisions = at("Note 0"), lessons2 = at("Note 12");
-  out.group_px = { lessons, lessons2, decisions };
-  const groupColoursOk = !nearRgb(lessons, decisions, 30) && nearRgb(lessons, lessons2, 6) && !nearRgb(lessons, grey, 30) && !nearRgb(decisions, grey, 30);
+  const lessons = at("Note 3"), decisions = at("Note 0"), chief = at("Note 8");
+  out.group_px = { lessons, decisions, chief };
+  const groupColoursOk = nearRgb(lessons, decisions, 6) && nearRgb(lessons, chief, 6) && !nearRgb(lessons, grey, 30);
 
   // The panel and its four sections, every one opened.
   q<HTMLButtonElement>("button.graph-panel-open")?.click();
@@ -2931,9 +3331,8 @@ async function graphPartB() {
     && JSON.stringify(out.checks) === JSON.stringify(["Tags", "Orphans", "Existing notes only", "Cards", "Projects", "Clients", "Agents", "People", "Arrows"])
     && JSON.stringify(out.sliders) === JSON.stringify(["Text fade threshold", "Node size", "Link thickness", "Centre force", "Repel force", "Link force", "Link distance"])
     && !!buttonByText(p, "Animate") && !!p.querySelector('input[aria-label="Search the graph"]') && unnamed === 0;
-  // One group per top folder that has notes: the Chief's first, Agents last; each its own colour.
-  const groupsOk = JSON.stringify(out.groups) === JSON.stringify(["path:Chief/", "path:Clients/", "path:Decisions/", "path:Dependencies/", "path:Deployments/",
-    "path:Lessons/", "path:Projects/", "path:Standards/", "path:Workflows/", "path:Agents/"]) && new Set(swatches).size === swatches.length;
+  // One group per top folder that has notes: since HT-90 only Chief, with its colour.
+  const groupsOk = JSON.stringify(out.groups) === JSON.stringify(["path:Chief/"]) && swatches.length === 1;
 
   // Filters.
   graphStage = "filters";
@@ -2952,7 +3351,7 @@ async function graphPartB() {
   await click(checkbox(P(), "Existing notes only"));
   graphStage = "search";
   const search = q<HTMLInputElement>('input[aria-label="Search the graph"]')!;
-  typeInto(search, "path:Lessons/");
+  typeInto(search, "path:Chief/Archive/Lessons/");
   await frames(2);
   const lessonsOnly = notesShown().map((d) => noteIndex(d.label));
   const countLessons = textOf(q(".graph-count"));
@@ -2969,17 +3368,21 @@ async function graphPartB() {
     && lessonsOnly.length === 53 && lessonsOnly.every((i) => i % 9 === 3) && countLessons.startsWith("53 notes")
     && tagged.length > 0 && tagged.every((i) => i % 8 === 0 && i % 3 === 1) && noneText === "No dot matches these filters." && gdots(c()).length === before;
 
-  // A group colours what its query matches: the first group's query made tag:topic1 gives those notes its colour.
+  // A group colours what its query matches: the first group's query made tag:topic1 keeps its colour on those notes, and
+  // the others, which no group matches now, turn grey.
   await settledIn(globalCanvas, 8000);
-  const recolour = tagged.filter((i) => i % 9 !== 8).slice(0, 4).map((i) => `Note ${i}`);
+  const recolour = tagged.slice(0, 4).map((i) => `Note ${i}`);
+  const untagged = ["Note 3", "Note 0", "Note 8"];
   const was = recolour.map(at);
   graphStage = "group query";
   const firstQuery = q<HTMLInputElement>(".graph-panel .graph-group input.input")!;
   typeInto(firstQuery, "tag:topic1");
   await frames(3);
   const now = recolour.map(at);
-  out.recoloured = { notes: recolour, was, now };
-  const groupQueryOk = now.length > 0 && now.every((px, i) => !nearRgb(px, was[i]!, 20) && nearRgb(px, now[0]!, 6) && !nearRgb(px, grey, 30));
+  const greyed = untagged.map(at);
+  out.recoloured = { notes: recolour, was, now, untagged, greyed };
+  const groupQueryOk = now.length > 0 && now.every((px, i) => nearRgb(px, was[i]!, 20) && nearRgb(px, now[0]!, 6) && !nearRgb(px, grey, 30))
+    && greyed.every((px) => !nearRgb(px, now[0]!, 30));
 
   // Display and Forces change the drawing and the layout; arrows on.
   graphStage = "display";
@@ -3119,78 +3522,72 @@ async function graphPartC(agentId: string, hubId: string) {
   await frames(2);
   const closedOk = !q(".mem-local") && localStorage.getItem("gizai.memory.local") === "off";
 
-  // An agent's page: only its folder's 20 notes and what they name (KADE-2 and their own missing notes).
-  location.hash = `#/memory/agent/${agentId}/graph`;
-  await waitFor(() => (gdots(globalCanvas()).some((d) => d.label.startsWith("Agent note")) ? true : null), 6000);
+  // HT-91: Memory is the Chief's (HT-90), so an agent's old graph (#/memory/agent/<id>/graph) opens #/memory: the notes
+  // with Recently changed, no graph. #/memory/graph shows every note, the archived ones too.
+  graphStage = "old address";
+  const every = await memoryNotes(true);
+  const agentHash = `#/memory/agent/${agentId}/graph`;
+  location.hash = agentHash;
+  const oldOpened = !!(await waitFor(() => (location.hash === agentHash && !globalCanvas() && q(".mem-tree") && q(".mem-recent") && !q(".mem-note-bar") ? true : null), 6000));
   await frames(3);
-  const agentDots = gdots(globalCanvas());
-  // Its notes: the 20 and the agent's own Notes; what they name: KADE-2 and Not here <n>.
-  const own = (d: GDot) => (d.kind === "note" && (d.label.startsWith("Agent note") || d.label === "Notes")) || d.label === "KADE-2" || d.label.startsWith("Not here");
-  const foreign = agentDots.filter((d) => !own(d)).map((d) => `${d.kind}:${d.label}`);
-  out.agent_page = { notes: agentDots.filter((d) => d.kind === "note").length, dots: agentDots.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")),
-    foreign: foreign.slice(0, 12), foreign_count: foreign.length };
-  const agentOk = agentDots.filter((d) => d.kind === "note").length === 21 && textOf(q(".graph-count")).startsWith("21 notes") && foreign.length === 0
-    && textOf(q(".topbar .crumbs")) === "Memory/Backend Agent/Graph";
+  out.old_address = { opened: oldOpened, graph: !!globalCanvas(), tree: !!q(".mem-tree"), recent: !!q(".mem-recent"), crumbs: textOf(q(".topbar .crumbs")),
+    view: textOf(q('.mem-views button[aria-pressed="true"]')) };
+  const oldAddressOk = oldOpened && !globalCanvas() && textOf(q(".topbar .crumbs")) === "Memory/Chief" && textOf(q('.mem-views button[aria-pressed="true"]')) === "Notes";
+  graphStage = "every note";
+  location.hash = "#/memory/graph";
+  await waitFor(() => (location.hash === "#/memory/graph" && gdots(globalCanvas()).filter((d) => d.kind === "note").length === every.length ? true : null), 6000);
+  await frames(3);
+  const graphNotes = gdots(globalCanvas()).filter((d) => d.kind === "note").length;
+  out.graph = { notes: graphNotes, every: every.length, count: textOf(q(".graph-count")), crumbs: textOf(q(".topbar .crumbs")) };
+  const everyOk = graphNotes === every.length && graphNotes >= 500 && textOf(q(".graph-count")).startsWith(`${every.length} notes`)
+    && textOf(q(".topbar .crumbs")) === "Memory/Chief/Graph";
 
-  // The Filters on top of the page: Tags on adds only #agent (the agent's own Notes has it; the shared notes' #topic tags
-  // and the Team Lead's #team-lead stay out), a path: query keeps Agent note 1 and 10 to 19 with their KADE-2 and Not here
-  // dots, Existing notes only drops the Not here dots, Cards off drops KADE-2; the count top left follows what is drawn.
-  // Everything is put back for the reduced-motion check below.
-  graphStage = "agent page filters";
+  // The Filters on top of the page, on the Backend Agent's folder from before HT-90, now in the archive: a path: query keeps
+  // its 20 notes and what they name (KADE-2 and Not here <n>), nothing else; Existing notes only drops the Not here dots,
+  // Cards off drops KADE-2; a path: query keeps Agent note 1 and 10 to 19 with theirs; the count top left follows what is
+  // drawn. Everything is put back for the reduced-motion check below.
+  graphStage = "archive filters";
+  const folder = "Chief/Archive/Agents/Backend Agent/";
+  const inFolder = every.filter((n) => n.path.startsWith(folder)).length;
   q<HTMLButtonElement>("button.graph-panel-open")?.click();
   await waitFor(() => q(".graph-panel"), 3000);
   const AP = () => q(".graph-panel") ?? document;
-  if (!checkbox(AP(), "Tags")) { [...AP().querySelectorAll<HTMLButtonElement>(".graph-section-head")].find((h) => textOf(h) === "Filters")?.click(); await frames(2); }
+  if (!checkbox(AP(), "Cards")) { [...AP().querySelectorAll<HTMLButtonElement>(".graph-section-head")].find((h) => textOf(h) === "Filters")?.click(); await frames(2); }
   const toggle = async (label: string) => { checkbox(AP(), label)?.click(); await frames(3); };
-  const agentNow = () => gdots(globalCanvas());
-  const notesNow = () => agentNow().filter((d) => d.kind === "note");
-  await toggle("Tags");
-  const tagsOn = { tags: agentNow().filter((d) => d.kind === "tag").map((d) => d.label), foreign: agentNow().filter((d) => !own(d) && d.label !== "#agent").length,
-    dots: agentNow().length };
-  await toggle("Tags");
+  const dotsNow = () => gdots(globalCanvas());
+  const notesNow = () => dotsNow().filter((d) => d.kind === "note");
+  const own = (d: GDot) => (d.kind === "note" && (d.label.startsWith("Agent note") || d.label === "Notes")) || d.label === "KADE-2" || d.label.startsWith("Not here");
+  const look = () => ({ notes: notesNow().length, not_here: dotsNow().filter((d) => d.label.startsWith("Not here")).length,
+    cards: dotsNow().filter((d) => d.kind === "card").map((d) => d.label), foreign: dotsNow().filter((d) => !own(d)).map((d) => `${d.kind}:${d.label}`).slice(0, 12),
+    count: textOf(q(".graph-count")) });
   const aSearch = q<HTMLInputElement>('input[aria-label="Search the graph"]');
-  if (aSearch) typeInto(aSearch, 'path:"Agents/Backend Agent/Agent note 1"');
+  if (aSearch) typeInto(aSearch, `path:"${folder}"`);
   await frames(3);
-  const queried = { notes: notesNow().map((d) => d.label).sort(), not_here: agentNow().filter((d) => d.label.startsWith("Not here")).length,
-    cards: agentNow().filter((d) => d.kind === "card").map((d) => d.label), foreign: agentNow().filter((d) => !own(d)).length, count: textOf(q(".graph-count")) };
+  const inArchive = look();
+  await toggle("Existing notes only");
+  const existingOn = look();
+  await toggle("Existing notes only");
+  await toggle("Cards");
+  const cardsOff = look();
+  await toggle("Cards");
+  if (aSearch) typeInto(aSearch, `path:"${folder}Agent note 1"`);
+  await frames(3);
+  const queried = { ...look(), labels: notesNow().map((d) => d.label).sort() };
   if (aSearch) typeInto(aSearch, "");
   await frames(3);
-  await toggle("Existing notes only");
-  const existingOn = { not_here: agentNow().filter((d) => d.kind === "missing").length, notes: notesNow().length, count: textOf(q(".graph-count")) };
-  await toggle("Existing notes only");
-  await toggle("Cards");
-  const cardsOff = { cards: agentNow().filter((d) => d.kind === "card").length, notes: notesNow().length };
-  await toggle("Cards");
-  const back = { dots: agentNow().length, count: textOf(q(".graph-count")) };
-  out.agent_filters = { tags_on: tagsOn, queried, existing_on: existingOn, cards_off: cardsOff, back };
-  const wantQueried = ["Agent note 1", ...Array.from({ length: 10 }, (_, k) => `Agent note ${10 + k}`)].sort();
-  const agentFiltersOk = !!aSearch && JSON.stringify(tagsOn.tags) === JSON.stringify(["#agent"]) && tagsOn.foreign === 0 && tagsOn.dots === agentDots.length + 1
-    && JSON.stringify(queried.notes) === JSON.stringify(wantQueried) && queried.not_here === 11 && JSON.stringify(queried.cards) === JSON.stringify(["KADE-2"])
-    && queried.foreign === 0 && queried.count.startsWith("11 notes")
-    && existingOn.not_here === 0 && existingOn.notes === 21 && existingOn.count.startsWith("21 notes")
-    && cardsOff.cards === 0 && cardsOff.notes === 21 && back.dots === agentDots.length && back.count.startsWith("21 notes");
-
-  // The shared page: no Team Lead's or agent's note.
-  location.hash = "#/memory/shared/graph";
-  await waitFor(() => (location.hash === "#/memory/shared/graph" && gdots(globalCanvas()).filter((d) => d.kind === "note").length > 300 ? true : null), 6000);
-  await frames(3);
-  const shared = gdots(globalCanvas()).filter((d) => d.kind === "note");
-  // And only what shared notes name: KADE-1, the Backend Agent and Missing <n> of shared notes (not 80 or 440, which only
-  // Team Lead notes link), no KADE-2 or Not here <n> (only the agent's notes name those).
-  const sharedOthers = gdots(globalCanvas()).filter((d) => d.kind !== "note").map((d) => `${d.kind}:${d.label}`).sort();
-  const wantShared = ["agent:Backend Agent", "card:KADE-1", ...[0, 40, 120, 160, 200, 240, 280, 320, 360, 400].map((i) => `missing:Missing ${i}`)].sort();
-  const sharedCount = textOf(q(".graph-count"));
-  // With Tags on, the shared notes' #topic tags only: not #agent or #team-lead (the agent's and the Team Lead's Notes).
-  if (!q(".graph-panel")) { q<HTMLButtonElement>("button.graph-panel-open")?.click(); await waitFor(() => q(".graph-panel"), 3000); }
-  await toggle("Tags");
-  const sharedTags = gdots(globalCanvas()).filter((d) => d.kind === "tag").map((d) => d.label).sort();
-  await toggle("Tags");
+  const back = look();
   q<HTMLButtonElement>('button[aria-label="Close the settings"]')?.click();
   await frames(2);
-  out.shared_page = { notes: shared.length, count: sharedCount, others: sharedOthers, tags: sharedTags };
-  const sharedOk = shared.length === 427 && shared.every((d) => noteIndex(d.label) >= 0 && noteIndex(d.label) % 9 !== 8)
-    && sharedCount.startsWith("427 notes") && JSON.stringify(sharedOthers) === JSON.stringify(wantShared)
-    && JSON.stringify(sharedTags) === JSON.stringify(["#topic0", "#topic1", "#topic2"]) && !q(".graph-panel");
+  out.archive_filters = { in_folder: inFolder, in_archive: inArchive, existing_on: existingOn, cards_off: cardsOff, queried, back };
+  const wantQueried = ["Agent note 1", ...Array.from({ length: 10 }, (_, k) => `Agent note ${10 + k}`)].sort();
+  const archiveFiltersOk = !!aSearch && inFolder >= 20
+    && inArchive.notes === inFolder && inArchive.not_here === 20 && JSON.stringify(inArchive.cards) === JSON.stringify(["KADE-2"]) && inArchive.foreign.length === 0
+    && inArchive.count.startsWith(`${inFolder} notes`)
+    && existingOn.not_here === 0 && existingOn.notes === inFolder && existingOn.count.startsWith(`${inFolder} notes`)
+    && cardsOff.cards.length === 0 && cardsOff.notes === inFolder
+    && JSON.stringify(queried.labels) === JSON.stringify(wantQueried) && queried.not_here === 11 && JSON.stringify(queried.cards) === JSON.stringify(["KADE-2"])
+    && queried.foreign.length === 0 && queried.count.startsWith("11 notes")
+    && back.notes === every.length && back.count.startsWith(`${every.length} notes`) && !q(".graph-panel");
 
   // Reduced motion: the layout is worked out at once and doesn't move.
   const mm = window.matchMedia;
@@ -3244,9 +3641,9 @@ async function graphPartC(agentId: string, hubId: string) {
   }
   const reducedOk = still && quick >= 0 && quick < 3000;
 
-  const ok = localOk && reachable && depthOk && followOk && closedOk && agentOk && agentFiltersOk && sharedOk && reducedOk;
-  return { ok, part: "c", local_ok: localOk, reachable, depth_ok: depthOk, follow_ok: followOk, closed_ok: closedOk, agent_ok: agentOk,
-    agent_filters_ok: agentFiltersOk, shared_ok: sharedOk, reduced_ok: reducedOk, ...out };
+  const ok = localOk && reachable && depthOk && followOk && closedOk && oldAddressOk && everyOk && archiveFiltersOk && reducedOk;
+  return { ok, part: "c", local_ok: localOk, reachable, depth_ok: depthOk, follow_ok: followOk, closed_ok: closedOk, old_address_ok: oldAddressOk, every_ok: everyOk,
+    archive_filters_ok: archiveFiltersOk, reduced_ok: reducedOk, ...out };
 }
 
 async function graphPartD(agentId: string) {
@@ -3266,13 +3663,14 @@ async function graphPartD(agentId: string) {
   await ready();
   const notes0 = textOf(q(".graph-count"));
 
-  // A dim dot: New note with its name, in the folder of the note that links it (Note 40 is in Clients); nothing is made.
+  // A dim dot: New note with its name, in the folder of the note that links it; HT-90: Note 40 is in Chief/Archive/Clients,
+  // which is read only, so in Chief. Nothing is made.
   clickDot("Missing 40");
   const title = await waitFor(() => q<HTMLInputElement>(".drawer #mem-title"), 4000);
   out.missing = { title: title?.value, folder: q<HTMLSelectElement>(".drawer #mem-folder")?.value, hash: location.hash };
   if (title) buttonByText(q(".drawer") ?? document, "Cancel")?.click();
   await waitFor(() => (!q(".drawer #mem-title") ? true : null), 3000);
-  const missingOk = title?.value === "Missing 40" && q<HTMLSelectElement>("#mem-folder") === null && (out.missing as { folder?: string }).folder === "Clients"
+  const missingOk = title?.value === "Missing 40" && q<HTMLSelectElement>("#mem-folder") === null && (out.missing as { folder?: string }).folder === "Chief"
     && location.hash === "#/memory/graph";
 
   // A card: its page.
@@ -3300,7 +3698,10 @@ async function graphPartD(agentId: string) {
   out.tag = { hash: location.hash, filter: textOf(filtered), tree: document.querySelectorAll(".mem-tree .mem-item.note").length };
   const tagOk = !!filtered && textOf(filtered?.querySelector(".mem-tag.on")) === "topic1" && textOf(filtered?.querySelector(".faint")) === "20 notes" && !location.hash.endsWith("/graph");
 
-  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && notes0.startsWith("502 notes");
+  // every note: prep_graph's 500 and the Chief's Notes (HT-90: the archived ones too)
+  const every = (await memoryNotes(true)).length;
+  out.every = every;
+  const ok = missingOk && card && agent && tagOk && textOf(q(".graph-count")) === "" && every >= 501 && notes0.startsWith(`${every} notes`);
   return { ok, part: "d", missing_ok: missingOk, card, agent, tag_ok: tagOk, notes0, ...out };
 }
 
@@ -3571,7 +3972,7 @@ export async function changesProbe(part: "a" | "b", ids: string[]) {
 // run's set at …/screenshots/<run>. The larger view from the fix's first picture: Fit | 100% (also 1), Previous and Next
 // (also ← →), Compare (C) side by side and with the slider, paired by file name (Unchanged, New), and Open; Esc closes it
 // and gives the focus back to the picture. Leaving the tab frees every blob: URL. Then the board's sign, only on the card
-// in Review, which opens the tab, and its Inbox row's "6 screenshots", which does too.
+// in Review, which opens the tab. (The Inbox row's "6 screenshots" went with the Inbox, HT-13.)
 
 /** The newest set's pictures (QA's pass), and the fix's under it: name, caption, format · size · theme, and its pairing
  *  with the build before it. */
@@ -3764,13 +4165,6 @@ export async function screenshotsProbe(ids: string[]) {
   sign?.click();
   check(await tabOpen(), `the board's sign opens the Screenshots tab: ${location.hash}`);
   restoreView();
-  // its Inbox row: "6 screenshots", and it opens the tab
-  await goTo("#/inbox", ".task-row");
-  const row = await waitFor(() => { const r = document.getElementById(`row-${card}`); return r?.querySelector(".shot-sign") ? r : null; }, 5000);
-  out.inbox = textOf(row?.querySelector(".shot-sign"));
-  check(row && out.inbox === "6 screenshots" && row.getAttribute("href") === `#/task/${card}/screenshots`, `the Inbox row: ${out.inbox}, ${row?.getAttribute("href")}`);
-  row?.click();
-  check(await tabOpen(), `the Inbox row opens the Screenshots tab: ${location.hash}`);
   return { ok: errors.length === 0, errors, ...out };
 }
 
@@ -4257,41 +4651,46 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
   const handle = q<HTMLElement>(".term-panel > .term-handle");
   if (!handle) { errors.push("no drag handle"); return done(); }
   out.handle = { h: ht(handle), grab: getComputedStyle(handle, "::before").height, cursor: getComputedStyle(handle).cursor, now: handle.getAttribute("aria-valuenow") };
-  // GA-293 (design/islands: The gap as a resize handle): the handle is the whole 6px gap between the code island and the
-  // panel's island, the glass showing through it at rest (no fill, no line), with the row-resize pointer
-  check(ht(handle) === 6 && getComputedStyle(handle, "::before").height === "6px" && getComputedStyle(handle).cursor === "row-resize", `the handle is the 6px gap, all of it the grab area, with the row-resize pointer (${JSON.stringify(out.handle)})`);
-  const islandBox = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, bg: cs.backgroundColor, radius: cs.borderRadius, border: cs.borderWidth, shadow: cs.boxShadow }; };
+  // HT-38 (design/islands: Now: one flat window): the handle is the 1px line between the code and the panel, in line, its
+  // grab area size-handle (6px) centred on it, with the row-resize pointer
+  check(ht(handle) === 1 && getComputedStyle(handle, "::before").height === "6px" && getComputedStyle(handle).cursor === "row-resize", `the handle is the 1px line with a 6px grab area and the row-resize pointer (${JSON.stringify(out.handle)})`);
+  const islandBox = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, bg: cs.backgroundColor, radius: cs.borderRadius,
+    border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), line: cs.borderRightColor, shadow: cs.boxShadow }; };
   const codeIsland = islandBox(q(".ed-main > .ed-code-island")), termIsland = islandBox(q(".term-panel > .term-panel-in")), filesIsland = islandBox(q(".ed > .ed-side")), gap = islandBox(handle);
   const pageIsland = q(".main > .page-island"), status = islandBox(q(".ed-code-island > .ed-status")), selTab = q(".ed-code-island > .ed-tabs > .ed-tab[aria-selected=true]");
   const restLine = getComputedStyle(handle, "::after").backgroundColor;
   const isl = { files: filesIsland, code: codeIsland, term: termIsland, gap, status, rest: { bg: gap?.bg, line: restLine }, page: pageIsland ? getComputedStyle(pageIsland).backgroundColor : null,
     tab: selTab ? { bg: getComputedStyle(selTab).backgroundColor, radius: getComputedStyle(selTab).borderRadius, shadow: getComputedStyle(selTab).boxShadow, h: ht(selTab) } : null };
   out.islands = isl;
-  const isIsland = (b: ReturnType<typeof islandBox>) => !!b && b.bg === "rgb(24, 26, 28)" && b.radius === "10px" && b.border === "0px" && b.shadow === "none";
-  check(isIsland(filesIsland) && isIsland(codeIsland) && isIsland(termIsland), `the files panel, the code and the terminal panel are islands: island fill, radius 10, no border, no shadow (${JSON.stringify(out.islands)})`);
-  check(!!filesIsland && !!codeIsland && !!termIsland && !!gap && Math.abs(codeIsland.left - filesIsland.right - 6) <= 0.6 && Math.abs(termIsland.top - codeIsland.bottom - 6) <= 0.6
+  // HT-38: the three panes are one surface on bg (dark since HT-68: rgb(20, 21, 24)), square, no shadow; the files a 1px
+  // line (dark: rgb(40, 42, 47)) on their right, the code and the panel none of their own (the handle is the line between them)
+  const BG = "rgb(20, 21, 24)", LINE = "rgb(40, 42, 47)";
+  const flat = (b: ReturnType<typeof islandBox>, border: string) => !!b && b.bg === BG && b.radius === "0px" && b.border === border && b.shadow === "none";
+  check(flat(filesIsland, "0px 1px 0px 0px") && filesIsland?.line === LINE && flat(codeIsland, "0px 0px 0px 0px") && flat(termIsland, "0px 0px 0px 0px"),
+    `the files panel, the code and the terminal panel are flat on bg, square, no shadow, the files with a 1px line on their right (${JSON.stringify(out.islands)})`);
+  check(!!filesIsland && !!codeIsland && !!termIsland && !!gap && Math.abs(codeIsland.left - filesIsland.right) <= 0.6 && Math.abs(termIsland.top - codeIsland.bottom - 1) <= 0.6
     && Math.abs(gap.top - codeIsland.bottom) <= 0.6 && Math.abs(gap.bottom - termIsland.top) <= 0.6 && Math.abs(termIsland.left - codeIsland.left) <= 0.6 && Math.abs(termIsland.right - codeIsland.right) <= 0.6,
-    `the islands are 6px apart and the handle is the gap between the code and the terminal panel (${JSON.stringify(out.islands)})`);
-  check(isl.page === "rgba(0, 0, 0, 0)" && isl.rest.bg === "rgba(0, 0, 0, 0)" && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
-    `the page's own island gives way and the gap shows the background at rest (${JSON.stringify(isl.rest)}, page ${isl.page})`);
+    `the panes sit edge to edge and the handle is the 1px line between the code and the terminal panel (${JSON.stringify(out.islands)})`);
+  check(isl.page === BG && isl.rest.bg === LINE && (restLine === "rgba(0, 0, 0, 0)" || restLine === "transparent"),
+    `the page is solid bg and the handle at rest is the 1px line (${JSON.stringify(isl.rest)}, page ${isl.page})`);
   check(!!status && !!codeIsland && Math.abs(status.bottom - codeIsland.bottom) <= 0.6, `the status bar is at the code island's bottom, above the terminal panel (${JSON.stringify(status)})`);
-  check(isl.tab?.bg === "rgb(46, 49, 56)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
+  check(isl.tab?.bg === "rgb(41, 44, 50)" && isl.tab.radius === "6px" && isl.tab.shadow === "none" && Math.abs(isl.tab.h - 28) < 0.6,
     `the open file's tab is a pill in selected, 28px high, radius 6, without the accent line (${JSON.stringify(isl.tab)})`);
-  // dragging: the 2px accent line across the gap's middle and accent-soft across the whole gap (radius 4), the pointer kept
+  // dragging (HT-38): the line in accent, 2px with its shadow above it, the pointer kept
   {
     const r = handle.getBoundingClientRect();
     handle.dispatchEvent(pe("pointerdown", r.left + r.width / 2, r.top + r.height / 2));
     await nextFrame();
     const after = getComputedStyle(handle, "::after");
-    const dr = { cls: handle.className, bg: getComputedStyle(handle).backgroundColor, radius: getComputedStyle(handle).borderRadius, line: after.backgroundColor, lineH: after.height, lineTop: after.top,
-      lineW: after.width, w: Math.round(r.width), col: q(".ed-main")?.classList.contains("is-dragging") };
+    const dr = { cls: handle.className, bg: getComputedStyle(handle).backgroundColor, shadow: getComputedStyle(handle).boxShadow, line: after.backgroundColor, h: Math.round(r.height * 10) / 10,
+      w: Math.round(r.width), col: q(".ed-main")?.classList.contains("is-dragging") };
     out.dragging = dr;
     handle.dispatchEvent(pe("pointerup", r.left + r.width / 2, r.top + r.height / 2));
     await sleep(150);
-    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgba(111, 151, 255, 0.14)" && dr.radius === "4px" && dr.line === "rgb(111, 151, 255)" && dr.lineH === "2px" && dr.lineTop === "2px"
-      && Math.abs(parseFloat(dr.lineW) - r.width) <= 0.6 && dr.col === true,
-      `while dragged the gap is accent-soft (radius 4) with the 2px accent line across its middle, the column is-dragging (${JSON.stringify(dr)})`);
-    check(!handle.classList.contains("is-drag") && getComputedStyle(handle).backgroundColor === "rgba(0, 0, 0, 0)", "letting go puts the gap back at rest");
+    check(/\bis-drag\b/.test(dr.cls) && dr.bg === "rgb(143, 170, 240)" && dr.shadow.includes("rgb(143, 170, 240)") && dr.shadow.includes("-1px") && dr.h === 1
+      && !!codeIsland && Math.abs(codeIsland.right - codeIsland.left - dr.w) <= 1 && dr.col === true,
+      `while dragged the line is accent, 2px with its shadow, across the code column, the column is-dragging (${JSON.stringify(dr)})`);
+    check(!handle.classList.contains("is-drag") && getComputedStyle(handle).backgroundColor === LINE, "letting go puts the line back at rest");
   }
   check(handle.getAttribute("role") === "separator" && handle.getAttribute("aria-label") === "Terminal panel's height" && handle.getAttribute("aria-valuenow") === "30",
     "the handle is a separator named Terminal panel's height, at 30");
@@ -4453,27 +4852,28 @@ async function terminalPanelProbe(phase: "a" | "b", card: string) {
 // ---------- the Chat's side island and its tool strip (GA-296; GA-278's terminal panel before it) ----------
 // GIZAI_SELFTEST_MODE=terminal:chat-a, then terminal:chat-b, on route terminal (scripts/ui-test.sh: prep_chats' Chief and
 // chats, /bin/sh as the shell, a scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other), two starts on the same
-// WebKit storage. (a) In chat A: the chat list and the conversation are islands (island fill, island-radius, no border, 6px
-// apart, no line above the text box), the page's own island gives way; the top bar has one Open (panel-right, a chevron)
-// right before New chat, whose menu has New terminal, opening the picker titled "Open terminal in" under Open while the
-// chat has no terminal; a pick starts a terminal in the side island right of the conversation (45% of the room right of the
-// chat list), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
-// count, selected (a pill in the island's fill), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
+// WebKit storage. (a) In chat A, the chat you write in (#/chat, HT-9): the conversation is flat on bg (HT-38: square, no
+// border, no line above the text box) over the page's whole width, with no list of chats, the page solid bg under it; the top bar has search, the status bar with the
+// side-panel button (panel-right, "Side panel") at its end and the gear, and no Open, crumb or New chat (HT-39); Ctrl+Shift+`
+// opens the picker titled "Open terminal in" under the side-panel button while the chat has no terminal; a pick starts a terminal
+// in the side island right of the conversation (45% of the page's room), with the focus, its folder in mono, and the tool strip at the window's right edge: the Terminal icon with its
+// count, selected (a pill in selected), its tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab; the
 // island's + (a menu) and Ctrl+Shift+` start one in the shown terminal's folder; × asks while a program runs; middle click,
 // Ctrl+PgUp, Ctrl+PgDn, ← → and F2 on the tabs; Hide keeps sleep 600 running and the strip stays (none selected); a click on
 // the icon shows the island, a click on the selected icon hides it; Ctrl+` (also from inside the terminal) and Alt+1 do the
 // same; Alt+1 inside the terminal reaches the shell; Alt+4 does nothing with no card, Alt+3 opens the Board tab and Alt+2
 // Open a file… (GA-298; the Board tab is closed again, the picker too); the icon's right-click menu
-// (and the context menu key): its head, Hide or Show, Close all; the drag handle in the gap left of the island between 360px
-// of island and 400px of conversation; chat B shows none of A's tabs (and its own one), New chat and the Archive none,
-// another page and back: A's tabs are there, sleep 600 still running; Own page closes the tab here; a narrow window hides
-// the chat list first and the strip stays; the largest text size and light; Close all asks while sleep runs, then closes
+// (and the context menu key): its head, Hide or Show, Close all; the drag handle, the 1px line left of the panel (HT-38: the
+// conversation, the panel and the strip edge to edge, the strip 41px with its line), between 360px of panel and 400px of
+// conversation; chat B, an earlier chat, shows none of A's tabs (and its own one), Earlier chats none,
+// another page and back: A's tabs are there, sleep 600 still running, also at A's own address and after a message sent there;
+// Own page closes the tab here; in a narrow window the conversation keeps its 400px while there is room, and the strip stays; the largest text size and light; Close all asks while sleep runs, then closes
 // every terminal of the chat: no island, no strip. (b) After the restart: the width kept.
 // GA-302 (GA-296 started them at the left while the island showed): the messages and the text box stay centred in the
 // conversation, each as wide as before the island or filling a narrower conversation, when the island opens, hidden, dragged
 // 80px, to its widest and its narrowest and back with the keys, 1100 and 1000px wide, at 900 × 600 (filling the
 // conversation, laid out to the pixel as with GA-296's rule, the text box in it in full, the page not scrolling sideways), at
-// the largest text size and after Close all; the Archive with a terminal of its own beside it: its search and its list
+// the largest text size and after Close all; Earlier chats (#/chats) with a terminal of its own beside it: its search and its list
 // centred, one under the other, also with the island narrowed, and closing it leaves no island and no strip.
 
 const CHAT_SHARE = "gizai.chat.panel";
@@ -4489,7 +4889,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const other = folders.find((f) => f.kind === "root" && f.name === "chat-other");
   if (!site || !other) { errors.push(`no folders chat-site and chat-other (${folders.map((f) => `${f.kind} ${f.name}`).join(", ")})`); return done(); }
   const threads = await listChatThreads(50);
-  const chatA = threads[0], chatB = threads[1];
+  const chatA = await mainChat(), chatB = threads.find((t) => t.title === "Chat 2");
   if (!chatA || !chatB) { errors.push(`prep_chats' chats are missing (${threads.length})`); return done(); }
   if (phase === "a") localStorage.removeItem(CHAT_SHARE);
 
@@ -4497,7 +4897,9 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const island = () => q<HTMLElement>(".chat > .chat-side");
   const strip = () => q<HTMLElement>(".chat > .chat-strip");
   const termIcon = () => q<HTMLButtonElement>('.chat > .chat-strip .strip-btn[data-kind="terminal"]');
-  const openBtn = () => q<HTMLButtonElement>(".topbar .actions > button.chat-open");
+  // HT-39: the side-panel button at the status bar's end (the top bar's Open is gone); the side panel's own +
+  const panelBtn = () => q<HTMLButtonElement>('.topbar .status-bar > button.sb-panel');
+  const plusBtn = () => q<HTMLButtonElement>('.chat-side .island-head button[aria-label="Open beside the chat"]');
   const menuOf = (label: string) => q<HTMLElement>(`.pop[role="menu"][aria-label="${label}"]`);
   /** A menu's items: their own words (without the key), the key, disabled, danger. */
   const itemsOf = (m: Element | null) => [...(m?.querySelectorAll<HTMLButtonElement>(".opt") ?? [])].map((b) => ({
@@ -4509,22 +4911,22 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const tabOf = (id: string) => q<HTMLElement>(`.chat-side .term-tab[data-term="${CSS.escape(id)}"]`);
   const wd = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
   const r1 = (n: number) => Math.round(n * 10) / 10;
-  /** The island's share of the room right of the chat list (the conversation and the island), in %. */
+  /** The island's share of the page's room (the conversation and the island), in %. */
   const shareNow = () => { const p = wd(island()), c = wd(q(".chat > .chat-main")); return p + c ? (p / (p + c)) * 100 : 0; };
-  const sizes = () => ({ chat: r1(wd(chat())), list: r1(wd(q(".chat > .chat-threads"))), talk: r1(wd(q(".chat > .chat-main"))), island: r1(wd(island())),
+  const sizes = () => ({ chat: r1(wd(chat())), talk: r1(wd(q(".chat > .chat-main"))), island: r1(wd(island())),
     strip: r1(wd(strip())), share: r1(shareNow()) });
   /** The strip's Terminal icon: pressed, its count, label and tooltip. */
   const iconState = () => { const b = termIcon(); return b ? { pressed: b.getAttribute("aria-pressed"), n: textOf(b.querySelector(".n")), label: b.getAttribute("aria-label"), title: b.title } : null; };
   /** Where each .chat-col of the conversation starts and ends against its column: left-aligned or centred. */
-  // GA-302 QA: against the room its box gives it, so a box's scrollbar (the Archive's list scrolls: 10px in the cage) isn't
-  // taken for room on the column's right; for the text box and the Archive's head that is the conversation's width
+  // GA-302 QA: against the room its box gives it, so a box's scrollbar (Earlier chats' list scrolls: 10px in the cage) isn't
+  // taken for room on the column's right; for the text box and Earlier chats' head that is the conversation's width
   const cols = () => [...document.querySelectorAll<HTMLElement>(".chat > .chat-main .chat-col")].map((c) => {
     const p = c.parentElement!, b = p.getBoundingClientRect(), r = c.getBoundingClientRect();
     const from = b.left + p.clientLeft, to = from + p.clientWidth;
     return { left: r1(r.left - from), right: r1(to - r.right), w: r1(r.width) };
   });
   const centred = () => { const c = cols(); return c.length > 0 && c.every((x) => Math.abs(x.left - x.right) <= 1.5); };
-  /** GA-302: each .chat-col of the conversation (or the Archive) as wide as it may be (its max-width, 760px at the default
+  /** GA-302: each .chat-col of the conversation (or Earlier chats) as wide as it may be (its max-width, 760px at the default
    *  sizes), or, in a box narrower than that, as wide as its box: it fills it, and nothing in it is cut off at the side. */
   const colFit = () => [...document.querySelectorAll<HTMLElement>(".chat > .chat-main .chat-col")].map((c) => {
     const room = c.parentElement?.clientWidth ?? 0, max = parseFloat(getComputedStyle(c).maxWidth);
@@ -4533,7 +4935,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const fits = () => { const f = colFit(); return f.length > 0 && f.every((x) => Math.abs(x.w - x.want) <= 1 && x.over <= 1); };
   /** Centred and fitting, with what was measured for the message. */
   const colsOk = (where: string) => check(centred() && fits(), `${where}: the messages and the text box are centred in the conversation, as wide as they may be or filling it (${JSON.stringify({ cols: cols(), fit: colFit(), talk: r1(wd(q(".chat > .chat-main"))) })})`);
-  // The cage's window is 1280px wide, which leaves the island no room between its limits beside the chat list. The app is
+  // The cage's window is 1280px wide, which leaves the island no room between its limits. The app is
   // drawn 1920px wide for the width and the alignment, and narrower for the narrow window, the largest text size and light.
   const app = q<HTMLElement>(".app");
   const wide = (on: boolean) => { if (app) app.style.width = on ? "1920px" : ""; return sleep(250); };
@@ -4550,13 +4952,16 @@ async function chatTerminalProbe(phase: "a" | "b") {
     // the path may wrap in a narrow island: the screen's lines joined
     return waitFor(() => (termLines(term).map((l) => l.trimEnd()).join("").includes(`pwd${path}`) ? path : null), 5000);
   };
-  /** Open's menu, then `item` (New terminal, or New terminal in…), then a folder in the picker; the new terminal's id once
-   *  its tab shows. */
+  /** New terminal with no terminal in the chat (Ctrl+Shift+`: the picker under the side-panel button, HT-39), or `item`
+   *  from the side panel's + (New terminal in…), then a folder in the picker; the new terminal's id once its tab shows. */
   const pick = async (name: string, item = "New terminal") => {
     const before = tabIds();
-    openBtn()?.click();
-    const m = await waitFor(() => menuOf("Open beside the chat"), 2000);
-    itemIn(m, item)?.click();
+    if (item === "New terminal") backquote(true);
+    else {
+      plusBtn()?.click();
+      const m = await waitFor(() => menuOf("Open beside the chat"), 2000);
+      itemIn(m, item)?.click();
+    }
     const picker = await waitFor(() => q('.ed-picker[aria-label="Open terminal in"]'));
     const opt = await waitFor(() => [...(picker?.querySelectorAll<HTMLElement>(".opt") ?? [])].find((o) => textOf(o.querySelector(".label")) === name), 8000);
     if (!opt) return null;
@@ -4565,16 +4970,16 @@ async function chatTerminalProbe(phase: "a" | "b") {
   };
   const toChat = async (hash: string) => {
     window.location.hash = hash;
-    return waitFor(() => (openBtn() && chat() ? true : null), 8000);
+    return waitFor(() => (panelBtn() && chat() ? true : null), 8000);
   };
-  const A = `#/chat/${encodeURIComponent(chatA.id)}`, B = `#/chat/${encodeURIComponent(chatB.id)}`;
+  const A = "#/chat", B = `#/chat/${encodeURIComponent(chatB.id)}`;
 
   if (phase === "b") {
     // after a restart: the width kept, and no terminal (quitting ended them)
     const kept = Number(localStorage.getItem(CHAT_SHARE));
     out.kept = kept;
     check(kept >= 54 && kept <= 56, `the width kept before the restart is still there (${localStorage.getItem(CHAT_SHARE)})`);
-    if (!(await toChat(A))) { errors.push("no Open on the Chat page"); return done(); }
+    if (!(await toChat(A))) { errors.push("no side-panel button on the Chat page"); return done(); }
     check(!island() && !strip() && (await terminalList()).length === 0, "after a restart the chat has no terminals, no island and no strip");
     const id = await pick("chat-site");
     if (!id || !(await viewInIsland(id))) { errors.push(`no terminal opened after the restart: ${textOf(q(".ed-row-note"))}`); return done(); }
@@ -4585,44 +4990,49 @@ async function chatTerminalProbe(phase: "a" | "b") {
     return done();
   }
 
-  // 1. chat A in islands; the top bar's Open, right before New chat
-  if (!(await toChat(A))) { errors.push("no Open on the Chat page"); return done(); }
+  // 1. chat A in its island; the top bar (HT-39): search, the status bar with the side-panel button at its end, the gear
+  if (!(await toChat(A))) { errors.push("no side-panel button on the Chat page"); return done(); }
   await waitFor(() => q(".chat-msg"), 5000);
   const look = (el: Element | null) => { const cs = el ? getComputedStyle(el) : null; return cs ? { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
     border: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" ") } : null; };
   const rectOf = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom) } : null; };
-  const ISLAND_DARK = "rgb(24, 26, 28)", ISLAND_LIGHT = "rgb(255, 255, 255)";
-  const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "10px" && l.border === "0px 0px 0px 0px";
-  const list0 = q(".chat > .chat-threads"), talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
-  out.islandsBefore = { list: look(list0), talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth,
-    gap: r1((talk0?.getBoundingClientRect().left ?? 0) - (list0?.getBoundingClientRect().right ?? 0)), listR: rectOf(list0), talkR: rectOf(talk0), pageR: rectOf(page0) };
-  check(isIsland(look(list0)) && isIsland(look(talk0)), `the chat list and the conversation are islands (${JSON.stringify(out.islandsBefore)})`);
-  check(look(page0)?.bg === "rgba(0, 0, 0, 0)", `the page's own island gives way to the chat's, on the background (${JSON.stringify(look(page0))})`);
-  check(Math.abs(Number((out.islandsBefore as { gap: number }).gap) - 6) <= 0.5, `the chat list and the conversation are 6px apart (${JSON.stringify(out.islandsBefore)})`);
+  const ISLAND_DARK = "rgb(20, 21, 24)", ISLAND_LIGHT = "rgb(252, 252, 253)"; // bg (= island), Figma's since HT-37, dark's darker since HT-68
+  const LINE_DARK = "rgb(40, 42, 47)", SELECTED_DARK = "rgb(41, 44, 50)", SELECTED_LIGHT = "rgb(230, 233, 240)";
+  // HT-38: one flat surface: bg, square corners, no border of its own (the 1px lines are the handle and the strip's)
+  const isIsland = (l: ReturnType<typeof look>, fill = ISLAND_DARK) => !!l && l.bg === fill && l.radius === "0px" && l.border === "0px 0px 0px 0px";
+  // the tool strip: the line on its left (1px), 6px either side of its 28px buttons (HT-38)
+  const STRIP_W = 41;
+  const talk0 = q(".chat > .chat-main"), page0 = q(".main > .page-island");
+  out.islandsBefore = { talk: look(talk0), page: look(page0), composer: getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth, chatR: rectOf(chat()), talkR: rectOf(talk0), pageR: rectOf(page0),
+    children: [...(chat()?.children ?? [])].map((c) => c.className) };
+  const I = out.islandsBefore as { chatR: { l: number; r: number } | null; talkR: { l: number; r: number } | null; children: string[] };
+  check(isIsland(look(talk0)), `the conversation is flat on bg, square, no border (${JSON.stringify(out.islandsBefore)})`);
+  check(look(page0)?.bg === ISLAND_DARK && look(page0)?.radius === "0px", `the page is solid bg under the chat, square (${JSON.stringify(look(page0))})`);
+  // HT-9: no list of chats beside it: the conversation starts at the chat's left edge
+  check(!q(".chat-threads") && same2(I.children, ["chat-main"]) && I.chatR && I.talkR && Math.abs(I.chatR.l - I.talkR.l) <= 6.5 && Math.abs(I.chatR.r - I.talkR.r) <= 6.5,
+    `no list of chats: the conversation has the page's whole width (${JSON.stringify(out.islandsBefore)})`);
   check(getComputedStyle(q(".chat-composer") ?? document.body).borderTopWidth === "0px", "no line above the text box");
-  const acts = [...(openBtn()?.parentElement?.children ?? [])].map((el) => textOf(el));
+  const acts = [...(q(".topbar .chat-actions")?.children ?? [])].map((el) => (el.classList.contains("sb-room") ? "status bar" : el.getAttribute("aria-label") ?? textOf(el)));
   out.topBar = acts;
-  check(acts.indexOf("Open") >= 0 && acts[acts.indexOf("Open") + 1] === "New chat" && !acts.includes("Open terminal"), `one Open right before New chat, no Open terminal (${acts.join(" | ")})`);
-  const ob = openBtn();
-  out.openButton = { cls: ob?.className, title: ob?.title, popup: ob?.getAttribute("aria-haspopup"), icons: [...(ob?.querySelectorAll("svg") ?? [])].map((s) => s.getAttribute("class")) };
-  check(ob && /\bbtn\b/.test(ob.className) && ob.title === "Open a terminal, a file or the board beside the chat" && ob.getAttribute("aria-haspopup") === "menu"
-    && !!ob.querySelector("svg.lucide-panel-right") && !!ob.querySelector("svg.lucide-chevron-down"), `Open has panel-right, a chevron, its tooltip and a menu (${JSON.stringify(out.openButton)})`);
+  // HT-39 QA: prep_chats' Chief is paused, as the text box's banner says: then a quiet "Chief paused" stands before the gear
+  const chiefPaused = [...document.querySelectorAll(".chat-composer .chat-banner")].some((b) => textOf(b).includes("is paused"));
+  out.chiefPaused = chiefPaused;
+  check(same2(acts, chiefPaused ? ["Search", "status bar", "Chief paused", "Settings"] : ["Search", "status bar", "Settings"]) && !q(".topbar .crumbs") && !q(".topbar button.chat-open"),
+    `the top bar has search, the status bar, "Chief paused" while the Chief is (${chiefPaused}) and the gear, with no Open, no crumb and no New chat (${acts.join(" | ")})`);
+  const pb = panelBtn(), sbar = pb?.parentElement;
+  out.panelButton = { title: pb?.title, label: pb?.getAttribute("aria-label"), pressed: pb?.getAttribute("aria-pressed"), last: !!pb && sbar?.lastElementChild === pb,
+    icons: [...(pb?.querySelectorAll("svg") ?? [])].map((x) => x.getAttribute("class")), line: pb ? getComputedStyle(pb).borderLeftWidth : null };
+  check(pb && pb.title === "Side panel" && pb.getAttribute("aria-label") === "Side panel" && pb.getAttribute("aria-pressed") === "false" && sbar?.lastElementChild === pb
+    && !!pb.querySelector("svg.lucide-panel-right"), `the side-panel button (panel-right, Side panel) is the status bar's last, not pressed (${JSON.stringify(out.panelButton)})`);
   check(!island() && !strip() && chat()?.className === "chat" && centred(), `without anything open no island, no strip, the conversation centred (${chat()?.className}, ${JSON.stringify(cols())})`);
   out.colsBefore = cols();
   colsOk("without anything open");
-  ob?.click();
-  const menu0 = await waitFor(() => menuOf("Open beside the chat"), 2000);
-  out.openMenu = itemsOf(menu0);
-  // GA-298 adds Open a file… (Alt+2) and Board (Alt+3)
-  check(JSON.stringify(itemsOf(menu0)) === JSON.stringify([{ label: "New terminal", kbd: "Ctrl+Shift+`", off: false, danger: false },
-    { label: "Open a file…", kbd: "Alt+2", off: false, danger: false }, { label: "Board", kbd: "Alt+3", off: false, danger: false }]),
-    `with no terminal in the chat, Open's menu has New terminal, Open a file… and Board (${JSON.stringify(out.openMenu)})`);
-  itemIn(menu0, "New terminal")?.click();
+  // with no terminal in the chat, New terminal (here Ctrl+Shift+`) opens the folder picker under the side-panel button
+  backquote(true);
   const picker = await waitFor(() => q('.ed-picker[aria-label="Open terminal in"]'));
-  out.picker = { title: textOf(picker?.querySelector(".ed-picker-title")), top: r1(picker?.getBoundingClientRect().top ?? 0), button: r1(openBtn()?.getBoundingClientRect().bottom ?? 0) };
+  out.picker = { title: textOf(picker?.querySelector(".ed-picker-title")), top: r1(picker?.getBoundingClientRect().top ?? 0), button: r1(panelBtn()?.getBoundingClientRect().bottom ?? 0) };
   check(textOf(picker?.querySelector(".ed-picker-title")) === "Open terminal in", `New terminal opens the picker titled Open terminal in (${JSON.stringify(out.picker)})`);
-  check(picker && picker.getBoundingClientRect().top >= (openBtn()?.getBoundingClientRect().bottom ?? 1e9) - 1, `the picker opens under Open (${JSON.stringify(out.picker)})`);
-  closeMenus();
+  check(picker && picker.getBoundingClientRect().top >= (panelBtn()?.getBoundingClientRect().bottom ?? 1e9) - 1, `the picker opens under the side-panel button (${JSON.stringify(out.picker)})`);
   picker?.querySelector<HTMLElement>("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
   await waitFor(() => (!q(".ed-picker") ? true : null), 2000);
 
@@ -4635,8 +5045,8 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(!q(".ed-picker"), "the picker closes after a pick that starts");
   await sleep(300);
   out.opened = { ...sizes(), cls: chat()?.className, cols: term.cols, rows: term.rows, icon: iconState() };
-  check(chat()?.className === "chat has-side has-strip" && island() && wd(q(".chat > .chat-threads")) > 0, `the side island and the strip are the chat's last columns, the chat list still there (${JSON.stringify(out.opened)})`);
-  check(Math.abs(shareNow() - 45) < 0.6, `the island opens at 45% of the room right of the chat list (${JSON.stringify(out.opened)})`);
+  check(chat()?.className === "chat has-side has-strip" && island(), `the side island and the strip are the chat's last columns (${JSON.stringify(out.opened)})`);
+  check(Math.abs(shareNow() - 45) < 0.6, `the island opens at 45% of the page's room (${JSON.stringify(out.opened)})`);
   check(await waitFor(() => (document.activeElement === term.textarea ? true : null), 2000), "the new terminal has the focus");
   check(textOf(q(".chat-term-where")) === site.path && /Mono|monospace/.test(getComputedStyle(q(".chat-term-where")!).fontFamily),
     `the island shows the terminal's folder in mono (${textOf(q(".chat-term-where"))})`);
@@ -4648,22 +5058,28 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const before = out.colsBefore as { w: number }[];
   check(before.length === cols().length && colFit().every((x, i) => Math.abs(x.w - Math.min(before[i].w, x.want)) <= 1),
     `while the island shows each column is as wide as before it, or as its box when that is narrower (${JSON.stringify({ before, now: colFit() })})`);
-  // the islands: the conversation, the island (its inner box) and the strip, 6px apart; the strip at the window's right edge
+  // HT-38: the conversation, the side panel (its inner box) and the strip edge to edge, one 1px line (the handle) between
+  // the conversation and the panel and one on the strip's left; the strip at the window's right edge
   const talk = q(".chat > .chat-main"), inner = q(".chat > .chat-side > .chat-side-in"), stripEl = strip(), btn = termIcon();
   const appRight = app?.getBoundingClientRect().right ?? window.innerWidth;
+  const sideEdge = q(".chat > .chat-side > .term-handle");
   out.layout = { talk: rectOf(talk), island: rectOf(inner), strip: rectOf(stripEl), button: rectOf(btn), appRight: r1(appRight), islandLook: look(inner),
+    edge: sideEdge ? { w: r1(sideEdge.getBoundingClientRect().width), bg: getComputedStyle(sideEdge).backgroundColor } : null,
+    stripLine: stripEl ? { w: getComputedStyle(stripEl).borderLeftWidth, colour: getComputedStyle(stripEl).borderLeftColor } : null,
     btnLook: btn ? { bg: getComputedStyle(btn).backgroundColor, color: getComputedStyle(btn).color, h: r1(btn.getBoundingClientRect().height), w: r1(btn.getBoundingClientRect().width) } : null,
     stripRole: [stripEl?.getAttribute("role"), stripEl?.getAttribute("aria-label"), stripEl?.getAttribute("aria-orientation")] };
   const L = out.layout as Record<string, { l: number; t: number; r: number; b: number } | null>;
-  check(isIsland(look(inner)), `the side island is an island (${JSON.stringify(look(inner))})`);
-  check(L.talk && L.island && L.strip && Math.abs(L.island.l - L.talk.r - 6) <= 0.5 && Math.abs(L.strip.l - L.island.r - 6) <= 0.5 && L.island.t === L.talk.t && L.island.b === L.talk.b,
-    `the conversation, the island and the strip are 6px apart, the island as tall as the conversation (${JSON.stringify(out.layout)})`);
-  check(L.strip && Math.abs(appRight - 6 - L.strip.r) <= 0.5 && Math.abs(L.strip.r - L.strip.l - 28) <= 0.5 && L.strip.t === L.talk?.t,
-    `the strip is 28px wide on the window's right edge, 6px in, from the islands' top (${JSON.stringify(out.layout)})`);
+  check(isIsland(look(inner)), `the side panel is flat on bg, square, no border (${JSON.stringify(look(inner))})`);
+  const E = out.layout as { edge: { w: number; bg: string } | null; stripLine: { w: string; colour: string } | null };
+  check(L.talk && L.island && L.strip && Math.abs(L.island.l - L.talk.r - 1) <= 0.5 && Math.abs(L.strip.l - L.island.r) <= 0.5 && L.island.t === L.talk.t && L.island.b === L.talk.b
+    && E.edge?.w === 1 && E.edge.bg === LINE_DARK && E.stripLine?.w === "1px" && E.stripLine.colour === LINE_DARK,
+    `the conversation, the panel and the strip edge to edge, one 1px line between the conversation and the panel and one on the strip's left, the panel as tall as the conversation (${JSON.stringify(out.layout)})`);
+  check(L.strip && Math.abs(appRight - L.strip.r) <= 0.5 && Math.abs(L.strip.r - L.strip.l - STRIP_W) <= 0.5 && L.strip.t === L.talk?.t,
+    `the strip is ${STRIP_W}px wide (its line, 6px, a 28px button, 6px) at the window's right edge, from the conversation's top (${JSON.stringify(out.layout)})`);
   check(JSON.stringify(L.stripRole) === JSON.stringify(["toolbar", "Beside the chat", "vertical"]), `the strip is a vertical toolbar Beside the chat (${JSON.stringify(L.stripRole)})`);
   const btnLook = (out.layout as { btnLook: { bg: string; h: number; w: number } | null }).btnLook;
-  check(btnLook && btnLook.bg === ISLAND_DARK && btnLook.h === 42 && btnLook.w === 28 && !!btn?.querySelector("svg.lucide-terminal"),
-    `the Terminal icon is a 28 × 42 button, selected: a pill in the island's fill (${JSON.stringify(btnLook)})`);
+  check(btnLook && btnLook.bg === SELECTED_DARK && btnLook.h === 42 && btnLook.w === 28 && !!btn?.querySelector("svg.lucide-terminal"),
+    `the Terminal icon is a 28 × 42 button, selected: a pill in selected (${JSON.stringify(btnLook)})`);
   check(JSON.stringify(iconState()) === JSON.stringify({ pressed: "true", n: "1", label: "Terminal, 1 open", title: "" }),
     `the Terminal icon says 1, selected, with its label and no title of its own (${JSON.stringify(iconState())})`);
   // GA-300: its tooltip is drawn as the notes say, 6px left of it and centred on it, its key after the label
@@ -4675,10 +5091,10 @@ async function chatTerminalProbe(phase: "a" | "b") {
 
   // 3. New terminal in… adds a tab, shown, with the focus; the island's header; + and Ctrl+Shift+` start one in the shown
   // terminal's folder
-  openBtn()?.click();
+  plusBtn()?.click();
   const menu1 = await waitFor(() => menuOf("Open beside the chat"), 2000);
   out.openMenu1 = itemsOf(menu1);
-  check(JSON.stringify(itemsOf(menu1).map((i) => i.label)) === JSON.stringify(["New terminal", "New terminal in…", "Open a file…", "Board"]), `with a terminal, Open's menu has New terminal, New terminal in…, Open a file… and Board (${JSON.stringify(out.openMenu1)})`);
+  check(JSON.stringify(itemsOf(menu1).map((i) => i.label)) === JSON.stringify(["Projects", "New terminal", "New terminal in…", "Open a file…", "Board"]), `with a terminal, +'s menu has Projects, New terminal, New terminal in…, Open a file… and Board (${JSON.stringify(out.openMenu1)})`);
   closeMenus();
   await waitFor(() => (!menuOf("Open beside the chat") ? true : null), 2000);
   const id2 = await pick("chat-other", "New terminal in…");
@@ -4695,7 +5111,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
     && hide?.title === "Hide (Ctrl+`): terminals keep running" && !!own, `the header: the tabs Beside the chat, + (a menu), Own page and Hide with the notes' tooltips (${JSON.stringify(out.head)})`);
   plus?.click();
   const plusMenu = await waitFor(() => menuOf("Open beside the chat"), 2000);
-  check(itemsOf(plusMenu)[0]?.label === "New terminal", `+ opens a menu with New terminal (${JSON.stringify(itemsOf(plusMenu))})`);
+  check(itemsOf(plusMenu).some((i) => i.label === "New terminal"), `+ opens a menu with New terminal (${JSON.stringify(itemsOf(plusMenu))})`);
   itemIn(plusMenu, "New terminal")?.click();
   const id3 = await waitFor(() => { const t = shownTab(); return t && t !== id1 && t !== id2 ? t : null; }, 10000);
   const v3 = id3 ? await viewInIsland(id3) : null;
@@ -4773,7 +5189,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   check(chat()?.className === "chat has-strip" && JSON.stringify(iconState()) === JSON.stringify({ pressed: "false", n: "2", label: "Terminal, 2 open", title: "" })
     && (out.hidden as { bg: string }).bg === "rgba(0, 0, 0, 0)", `hidden: the strip with the Terminal icon, 2, none selected and no fill (${JSON.stringify(out.hidden)})`);
   const H = out.hidden as { strip: { l: number; r: number } | null; talk: { r: number } | null; appR: number };
-  check(H.strip && H.talk && Math.abs(H.strip.l - H.talk.r - 6) <= 0.5 && Math.abs(H.appR - 6 - H.strip.r) <= 0.5, `the conversation reaches the strip, 6px before it, on the window's edge (${JSON.stringify(out.hidden)})`);
+  check(H.strip && H.talk && Math.abs(H.strip.l - H.talk.r) <= 0.5 && Math.abs(H.appR - H.strip.r) <= 0.5, `the conversation reaches the strip, its line right after it, at the window's edge (${JSON.stringify(out.hidden)})`);
   out.centredAgain = cols();
   check(centred(), `hidden, the conversation is centred as before (${JSON.stringify(out.centredAgain)})`);
   colsOk("hidden, the strip staying");
@@ -4855,14 +5271,14 @@ async function chatTerminalProbe(phase: "a" | "b") {
   itemIn(cm2, "Show")?.click();
   check(await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 3000), "the menu's Show shows the island");
 
-  // 7. the drag handle: the gap left of the island, a vertical separator; between 360px of island and 400px of conversation;
+  // 7. the drag handle: the 1px line left of the panel (HT-38), a vertical separator; between 360px of island and 400px of conversation;
   // a double click gives 45% back; ← and → move it 5%
   const handle = q<HTMLElement>(".chat-side > .term-handle");
   if (!handle) { errors.push("no drag handle on the island's left edge"); return done(); }
   const hr = handle.getBoundingClientRect(), ir = (q(".chat > .chat-side > .chat-side-in") ?? handle).getBoundingClientRect(), cr = q(".chat > .chat-main")!.getBoundingClientRect();
   out.handle = { w: r1(hr.width), l: r1(hr.left), r: r1(hr.right), islandL: r1(ir.left), talkR: r1(cr.right), cursor: getComputedStyle(handle).cursor, label: handle.getAttribute("aria-label"), now: handle.getAttribute("aria-valuenow") };
   check(handle.getAttribute("role") === "separator" && handle.getAttribute("aria-orientation") === "vertical" && getComputedStyle(handle).cursor === "col-resize"
-    && Math.abs(hr.left - cr.right) <= 0.5 && Math.abs(hr.right - ir.left) <= 0.5, `the handle is the gap between the conversation and the island, a vertical separator (${JSON.stringify(out.handle)})`);
+    && Math.abs(hr.width - 1) <= 0.5 && Math.abs(hr.left - cr.right) <= 0.5 && Math.abs(hr.right - ir.left) <= 0.5, `the handle is the 1px line between the conversation and the panel, a vertical separator (${JSON.stringify(out.handle)})`);
   const drag = async (dx: number) => {
     const r = handle.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -4889,7 +5305,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   out.drag = { start, grown, widest, narrow, atWidest, atNarrow };
   check(Math.abs(widest.talk - 400) <= 1.5, `dragging far left leaves the conversation 400px (${JSON.stringify(widest)})`);
   check(Math.abs(narrow.island - 360) <= 1.5, `dragging far right stops at 360px of island (${JSON.stringify(narrow)})`);
-  check(Math.abs(widest.strip - 28) <= 0.5 && Math.abs(narrow.strip - 28) <= 0.5, "the strip keeps its 28px while dragging");
+  check(Math.abs(widest.strip - STRIP_W) <= 0.5 && Math.abs(narrow.strip - STRIP_W) <= 0.5, `the strip keeps its ${STRIP_W}px while dragging`);
   handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
   await sleep(200);
   out.doubleClick = { ...sizes(), kept: localStorage.getItem(CHAT_SHARE), now: handle.getAttribute("aria-valuenow") };
@@ -4905,7 +5321,7 @@ async function chatTerminalProbe(phase: "a" | "b") {
   await sleep(200);
   check(Math.abs(term.cols - (out.opened as { cols: number }).cols) <= 2, `back at 45% the terminal has the columns it opened with (${term.cols}, ${(out.opened as { cols: number }).cols})`);
 
-  // 8. tabs per chat: chat B shows none of A's (no island, no strip), and its own terminal only; New chat and the Archive
+  // 8. tabs per chat: chat B shows none of A's (no island, no strip), and its own terminal only; Earlier chats
   // none; back in A (also from another page) its tabs, the shown one and its width are there, and sleep 600 still runs
   const tabsA = tabIds(), shownA = shownTab(), shareA = r1(shareNow());
   const backInA = (where: string) => {
@@ -4925,14 +5341,13 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const vB = idB ? await viewInIsland(idB) : null;
   out.chatB = { tabs: tabIds(), icon: iconState() };
   check(vB && same2(tabIds(), [idB]) && iconState()?.n === "1", `a terminal opened in chat B is its only tab (${JSON.stringify(out.chatB)})`);
-  await toChat("#/chat");
-  await sleep(300);
-  nothingOpen("New chat");
-  q<HTMLAnchorElement>(".chat-threads-foot a.th")?.click();
+  // B is an earlier chat, there to read: its crumb goes to Earlier chats
+  check(q(".chat-read-only") && !q(".composer-box"), "chat B is there to read, also with a terminal beside it");
+  q<HTMLAnchorElement>('.topbar .crumbs a[href="#/chats"]')?.click();
   await waitFor(() => (location.hash === "#/chats" && q(".chat-archive") ? true : null), 5000);
   await sleep(300);
-  nothingOpen("the Archive");
-  // GA-302: a terminal opened in the Archive shows in the Archive's own side island; its search and its list stay centred
+  nothingOpen("Earlier chats");
+  // GA-302: a terminal opened in Earlier chats shows in its own side island; its search and its list stay centred
   // in their island, one under the other, and closing it (no program runs) leaves no island and no strip
   const idArc = await pick("chat-site");
   const vArc = idArc ? await viewInIsland(idArc) : null;
@@ -4940,31 +5355,31 @@ async function chatTerminalProbe(phase: "a" | "b") {
   const arcHead = () => rectOf(q(".chat > .chat-archive > .archive-head .chat-col")), arcList = () => rectOf(q(".chat > .chat-archive > .chat-scroll .chat-col"));
   out.archiveSide = { cls: chat()?.className, tabs: tabIds(), cols: cols(), fit: colFit(), head: arcHead(), list: arcList(), rows: document.querySelectorAll(".chat-archive .archive-row").length };
   check(vArc && chat()?.className === "chat has-side has-strip" && same2(tabIds(), [idArc]) && q(".chat > .chat-archive"),
-    `a terminal opened in the Archive shows in its own side island (${JSON.stringify(out.archiveSide)})`);
-  colsOk("the Archive with its island");
+    `a terminal opened in Earlier chats shows in its own side island (${JSON.stringify(out.archiveSide)})`);
+  colsOk("Earlier chats with its island");
   // one under the other: their middles apart by at most half the list's scrollbar (the list is centred in the room left of it)
   const aH = arcHead(), aL = arcList(), arcScroll = q<HTMLElement>(".chat > .chat-archive > .chat-scroll");
   const arcBar = arcScroll ? arcScroll.offsetWidth - arcScroll.clientWidth : 0;
   (out.archiveSide as Record<string, unknown>).scrollbar = arcBar;
   check(aH && aL && Math.abs((aH.l + aH.r) / 2 - (aL.l + aL.r) / 2) <= arcBar / 2 + 1 && document.querySelectorAll(".chat-archive .archive-row").length > 0,
-    `the Archive's search and its list are centred the same way, one under the other (${JSON.stringify(out.archiveSide)})`);
-  // the island narrowed 15% with → on its edge: the Archive's island now has room beside its columns, on both sides the
+    `Earlier chats' search and its list are centred the same way, one under the other (${JSON.stringify(out.archiveSide)})`);
+  // the island narrowed 15% with → on its edge: Earlier chats' island now has room beside its columns, on both sides the
   // same; ← three times gives the width back
   const arcEdge = q<HTMLElement>(".chat > .chat-side > .term-handle"), arcShare = r1(shareNow());
   if (arcEdge) { arcEdge.focus(); for (let i = 0; i < 3; i++) { keyOn(arcEdge, "ArrowRight"); await sleep(150); } }
   out.archiveRoom = { share: r1(shareNow()), talk: r1(wd(q(".chat > .chat-main"))), cols: cols(), fit: colFit() };
-  colsOk("the Archive with its island narrowed");
-  check(arcEdge && shareNow() < arcShare - 5 && cols().every((x) => x.left >= 20), `with its island narrowed the Archive's columns have room on their left and right (${JSON.stringify(out.archiveRoom)})`);
+  colsOk("Earlier chats with its island narrowed");
+  check(arcEdge && shareNow() < arcShare - 5 && cols().every((x) => x.left >= 20), `with its island narrowed Earlier chats' columns have room on their left and right (${JSON.stringify(out.archiveRoom)})`);
   if (arcEdge) { for (let i = 0; i < 3; i++) { keyOn(arcEdge, "ArrowLeft"); await sleep(150); } }
   check(Math.abs(shareNow() - arcShare) < 0.6, `← three times gives the island its width back (${r1(shareNow())}, ${arcShare})`);
   (document.activeElement as HTMLElement | null)?.blur();
   if (idArc) tabOf(idArc)?.querySelector<HTMLButtonElement>(".x")?.click();
-  check(await waitFor(() => (!island() && !strip() && chat()?.className === "chat" ? true : null), 5000), `closing the Archive's terminal hides its island and its strip (${chat()?.className})`);
-  colsOk("the Archive after its terminal closed");
+  check(await waitFor(() => (!island() && !strip() && chat()?.className === "chat" ? true : null), 5000), `closing Earlier chats' terminal hides its island and its strip (${chat()?.className})`);
+  colsOk("Earlier chats after its terminal closed");
   await toChat(A);
   check(await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000), "back in chat A the view is in the island again");
   await sleep(300);
-  backInA("from chat B, New chat and the Archive");
+  backInA("from chat B and Earlier chats");
   check(!tabIds().includes(idB ?? "-"), "chat B's terminal isn't among chat A's tabs");
   check((await terminalList()).find((s) => s.id === id1)?.busy === "sleep", "back in chat A sleep 600 still runs");
   window.location.hash = "#/tasks";
@@ -4990,38 +5405,14 @@ async function chatTerminalProbe(phase: "a" | "b") {
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
   backInA("after chat B closed its own");
-  // New chat has its own tabs until the first message makes the chat, which takes them; New chat is empty again then
-  await toChat("#/chat");
-  await sleep(300);
-  const idN = await pick("chat-other");
-  const vN = idN ? await viewInIsland(idN) : null;
-  check(vN && same2(tabIds(), [idN]), `a terminal opened in New chat is its tab (${tabIds().join(", ")})`);
-  // prep_chats leaves the Chief paused, which turns the text box off: active for this message, paused again after
-  await setAgentStatus(chatA.agentId, "active");
-  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
-  if (box0 && idN) {
-    typeIn(box0, "GA-296 side island");
-    enter(box0);
-    const made = await waitFor(() => { const m = /^#\/chat\/(.+)$/.exec(location.hash); return m && m[1] !== encodeURIComponent(chatA.id) && m[1] !== encodeURIComponent(chatB.id) ? m[1] : null; }, 8000);
-    await sleep(400);
-    out.adopted = { made, tabs: tabIds(), icon: iconState() };
-    check(made && same2(tabIds(), [idN]) && iconState()?.n === "1", `the chat New chat's first message made takes its terminal (${JSON.stringify(out.adopted)})`);
-    await toChat("#/chat");
-    await sleep(300);
-    nothingOpen("New chat after its first message");
-    if (made) {
-      await toChat(`#/chat/${made}`);
-      await waitFor(() => tabOf(idN), 5000);
-      tabOf(idN)?.querySelector<HTMLButtonElement>(".x")?.click();
-      await waitFor(() => (!island() ? true : null), 5000);
-    }
-  } else check(false, `no text box in New chat, or no terminal (${idN})`);
-  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
-  for (const s of await terminalList()) if (s.id === idN) await Promise.race([terminalClose(s.id).catch(() => {}), sleep(3000)]);
-  await toChat(A);
+  // HT-9: the main chat's own address shows the same chat with the same tabs.
+  await toChat(`#/chat/${encodeURIComponent(chatA.id)}`);
   await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
   await sleep(200);
-  backInA("after New chat");
+  backInA("at the main chat's own address");
+  check(!q(".chat-read-only"), "the main chat at its own address can be written in");
+  await toChat(A);
+  await waitFor(() => (island()?.contains(term.element ?? null) ? true : null), 5000);
 
   // 9. Own page: the shown tab on its own page, #/terminal/<id>; its tab closes here, its shell keeps running. While another
   // place has a terminal of the island, the island offers Show here.
@@ -5054,15 +5445,14 @@ async function chatTerminalProbe(phase: "a" | "b") {
   root.unmount();
   box.remove();
 
-  // 10. narrow windows: the chat list hides first while the island shows, the conversation keeps 400px while the island has
-  // its 360, and the strip stays; hidden, the list is back where it fits
+  // 10. narrow windows: the conversation keeps 400px while the island has its 360, and the strip stays
   if (app) {
     const at = async (w: number) => { app.style.width = `${w}px`; await sleep(300); const s = sizes(); return { w, ...s, cls: chat()?.className,
-      threads: getComputedStyle(q(".chat > .chat-threads")!).display, stripR: r1(strip()?.getBoundingClientRect().right ?? 0),
+      stripR: r1(strip()?.getBoundingClientRect().right ?? 0),
       appR: r1(app.getBoundingClientRect().right), scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth }; };
     const n1100 = await at(1100);
-    check(n1100.cls?.includes("no-list") && n1100.threads === "none" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - 28) <= 0.5
-      && Math.abs(n1100.appR - 6 - n1100.stripR) <= 0.5, `1100px wide: the chat list hides, the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
+    check(n1100.cls === "chat has-side has-strip" && n1100.talk >= 399.5 && n1100.island >= 359.5 && Math.abs(n1100.strip - STRIP_W) <= 0.5
+      && Math.abs(n1100.appR - n1100.stripR) <= 0.5, `1100px wide: the conversation keeps 400px, the island 360px, the strip stays at the edge (${JSON.stringify(n1100)})`);
     colsOk("1100px wide with the island");
     const n1000 = await at(1000);
     colsOk("1000px wide with the island");
@@ -5086,46 +5476,65 @@ async function chatTerminalProbe(phase: "a" | "b") {
     out.at900x600 = { now: now900, withGA296: was900, app: app900, scroll: n900.scroll };
     check(now900.cols.length > 0 && now900.cols.every((x) => Math.abs(x.left) <= 1 && Math.abs(x.right) <= 1) && now900.fit.every((x) => Math.abs(x.w - x.want) <= 1),
       `at 900 × 600 with the island the columns fill the conversation (${JSON.stringify(out.at900x600)})`);
-    check(JSON.stringify(now900) === JSON.stringify(was900), `at 900 × 600 with the island the conversation is laid out as before GA-302, with GA-296's rule (${JSON.stringify(out.at900x600)})`);
+    // HT-9 QA: the text box's top aside. Its placeholder, "Ask the Chief. @ names a project", wraps here, and the empty box
+    // stays 10px taller until the next restyle (here the style added), which then lays it out 10px shorter: not GA-302's question
+    const laid = (l: ReturnType<typeof look900>) => JSON.stringify({ ...l, box: l.box && { l: l.box.l, r: l.box.r, b: l.box.b } });
+    check(laid(now900) === laid(was900), `at 900 × 600 with the island the conversation is laid out as before GA-302, with GA-296's rule (${JSON.stringify(out.at900x600)})`);
     const { box: box900, talk: talk900 } = now900;
     check(box900 && talk900 && app900 && box900.l >= talk900.l - 0.5 && box900.r <= talk900.r + 0.5 && box900.t >= talk900.t - 0.5 && box900.b <= talk900.b + 0.5
       && talk900.b <= app900.b + 0.5 && n900.scroll <= 0 && !now900.wide.some((w) => w.startsWith("page ")),
     `at 900 × 600 with the island the text box is in the conversation in full, and the page doesn't scroll sideways (${JSON.stringify(out.at900x600)})`);
     app.style.height = "";
     out.narrow = { n1100, n1000, n900 };
-    check([n1000, n900].every((n) => n.cls?.includes("no-list") && n.threads === "none" && Math.abs(n.strip - 28) <= 0.5 && Math.abs(n.appR - 6 - n.stripR) <= 0.5),
-      `narrower still the list stays hidden and the strip stays at the edge (${JSON.stringify(out.narrow)})`);
+    check([n1000, n900].every((n) => n.cls === "chat has-side has-strip" && Math.abs(n.strip - STRIP_W) <= 0.5 && Math.abs(n.appR - n.stripR) <= 0.5),
+      `narrower still the island shows and the strip stays at the edge (${JSON.stringify(out.narrow)})`);
     q<HTMLButtonElement>('.chat-side button[aria-label="Hide"]')?.click();
     await waitFor(() => (!island() ? true : null), 2000);
     const h1000 = await at(1000);
     out.narrowHidden = h1000;
-    check(h1000.threads !== "none" && h1000.talk >= 399.5 && Math.abs(h1000.strip - 28) <= 0.5, `1000px wide with the island hidden: the chat list is back, the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
+    check(h1000.cls === "chat has-strip" && h1000.talk >= 399.5 && Math.abs(h1000.strip - STRIP_W) <= 0.5, `1000px wide with the island hidden: the conversation has 400px, the strip stays (${JSON.stringify(h1000)})`);
     const h900 = await at(900);
     out.narrowHidden900 = h900;
-    check(h900.talk >= 399.5 && Math.abs(h900.strip - 28) <= 0.5 && (h900.threads === "none") === !!h900.cls?.includes("no-list"),
-      `900px wide with the island hidden: the conversation keeps 400px (the list hides when it must), the strip stays (${JSON.stringify(h900)})`);
+    check(h900.talk >= 399.5 && Math.abs(h900.strip - STRIP_W) <= 0.5,
+      `900px wide with the island hidden: the conversation keeps 400px, the strip stays (${JSON.stringify(h900)})`);
     termIcon()?.click();
     await waitFor(() => (island() ? true : null), 2000);
     await wide(true);
-    check(await waitFor(() => (!chat()?.classList.contains("no-list") && getComputedStyle(q(".chat > .chat-threads")!).display !== "none" ? true : null), 2000), "a wide window shows the chat list again beside the island");
   }
 
-  // 11. the largest text size, then light: the island and the strip fit, nothing scrolls sideways; in light the island and
-  // the selected pill are white
+  // 11. the largest text size, then light: the island and the strip fit, nothing scrolls sideways; in light the panel and
+  // the conversation are bg's near-white and the selected pill light selected
   const looks = getAppearance();
   await wide(false);
   setAppearance({ ui: 16.5, chat: 20, docs: 20 }, false);
   await sleep(500);
   out.largest = { ...sizes(), cls: chat()?.className, scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-  check(island() && wd(island()) >= 359.5 && wd(q(".chat > .chat-main")) >= 399.5 && Math.abs(wd(strip()) - 28) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  check(island() && wd(island()) >= 359.5 && wd(q(".chat > .chat-main")) >= 399.5 && Math.abs(wd(strip()) - STRIP_W) <= 0.5 && document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     `at the largest text size the island, the conversation and the strip fit (${JSON.stringify(out.largest)})`);
   colsOk("at the largest text size with the island");
   setAppearance({ theme: "light" }, false);
   await sleep(300);
-  out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, list: getComputedStyle(q(".chat-threads")!).backgroundColor };
-  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: ISLAND_LIGHT, list: ISLAND_LIGHT }), `in light the islands and the selected pill are white (${JSON.stringify(out.light)})`);
+  out.light = { island: getComputedStyle(q(".chat-side-in")!).backgroundColor, pill: termIcon() ? getComputedStyle(termIcon()!).backgroundColor : null, talk: getComputedStyle(q(".chat > .chat-main")!).backgroundColor };
+  check(JSON.stringify(out.light) === JSON.stringify({ island: ISLAND_LIGHT, pill: SELECTED_LIGHT, talk: ISLAND_LIGHT }), `in light the panel and the conversation are bg's near-white and the selected pill light selected (${JSON.stringify(out.light)})`);
   setAppearance(looks, false);
   await wide(true);
+
+  // HT-9: a message sent in the main chat leaves the address and the tabs as they are, and makes no other chat. After the
+  // narrow windows, as the fake's answer is one long word. prep_chats leaves the Chief paused, which turns the text box off:
+  // active for this message, paused again after.
+  await setAgentStatus(chatA.agentId, "active");
+  const box0 = await waitFor(() => (q(".composer-box") && !q(".composer-box.disabled") ? composer() : null), 5000);
+  const chatsBefore = (await listChatThreads(50)).length;
+  if (box0) {
+    typeIn(box0, "GA-296 side island");
+    enter(box0);
+    const sent = await waitFor(() => (userSaid("GA-296 side island") ? true : null), 8000);
+    await sleep(400);
+    out.sentInMain = { sent, hash: location.hash, chats: [chatsBefore, (await listChatThreads(50)).length], tabs: tabIds() };
+    check(sent && location.hash === A && (await listChatThreads(50)).length === chatsBefore, `a message in the main chat stays there and makes no other chat (${JSON.stringify(out.sentInMain)})`);
+    check(island() && same2(tabIds(), [id1]) && iconState()?.n === "1", `after a message in the main chat its terminal is still there (${JSON.stringify(out.sentInMain)}, ${JSON.stringify(iconState())})`);
+  } else check(false, "no text box in the main chat");
+  await setAgentStatus(chatA.agentId, "paused").catch(() => {});
 
   // 12. the width for the restart: 55%; Close all on the strip asks while sleep 600 runs (Cancel keeps them), then closes
   // every terminal of the chat: no island, no strip
@@ -5463,12 +5872,15 @@ async function chatRunProbe() {
     dot.style.color = "var(--accent)";
     const accent = getComputedStyle(dot).color;
     dot.remove();
-    const bd = { shown: shownSide(), name: textOf(boardTab?.querySelector(".name")), title: boardTab?.getAttribute("title"), head: textOf(q(".chat-side .chat-board-head")),
+    // HT-26: the head picks the project (the select's chosen one here) and counts the open cards, and Open the board
+    const headParts = [...(q(".chat-side .chat-board-head")?.children ?? [])]
+      .map((c) => (c.classList.contains("board-pick-box") ? textOf(c.querySelector("select")?.selectedOptions[0] ?? null) : textOf(c)));
+    const bd = { shown: shownSide(), name: textOf(boardTab?.querySelector(".name")), title: boardTab?.getAttribute("title"), head: headParts.join("|"),
       marked: marked.map((c) => c.dataset.card).sort(), k1: k1 ? [k1.getAttribute("aria-label"), !!k1.querySelector("svg.lucide-messages-square")] : null,
       // the 1.5px accent border: WebKit draws it as a whole device pixel at 1x; its colour the accent
       border: k1 ? [getComputedStyle(k1).borderTopWidth, getComputedStyle(k1).borderTopColor, accent] : null };
     out.board = bd;
-    check(board && JSON.stringify(bd) === JSON.stringify({ shown: "board:board", name: "Kade portal", title: "Board of Kade portal", head: "Kade portalthe chat's projectIn this chat",
+    check(board && JSON.stringify(bd) === JSON.stringify({ shown: "board:board", name: "Kade portal", title: "Board of Kade portal", head: "Kade portal|the chat's project|4 cards open|In this chat|Open the board",
       marked: ["KADE-1", "KADE-2", "KADE-3"], k1: ["KADE-1, in this chat", true], border: bd.border }), `the Board tab: Kade portal, its cards, the chat's marked (${JSON.stringify(bd)})`);
     check(bd.border && ["1px", "1.5px", "2px"].includes(bd.border[0]!) && bd.border[1] === bd.border[2], `a marked card's border is the accent (${JSON.stringify(bd.border)})`);
     k1?.click();
@@ -5604,7 +6016,8 @@ async function chatCardsProbe(phase: "a" | "b") {
   check(JSON.stringify(out.head) === JSON.stringify({ id: "KADE-1", project: "Kade portal", title: "Export invoices as CSV from the portal" }), `the head and title (${JSON.stringify(out.head)})`);
   check(!q('.chat-side section[aria-label="Pull request"]') && !sec("QA's verdict"), "no pull request or verdict on a card that isn't in Review");
   out.props = [...document.querySelectorAll(".chat-side .chat-card-props dt")].map((d) => textOf(d));
-  check(same2(out.props as string[], ["Column", "Hold", "Assignee", "Labels"]), `the fields Column, Hold, Assignee, Labels (${JSON.stringify(out.props)})`);
+  // HT-26: Ran on and Time (its runs' CLI and model, their time and tokens) after Assignee
+  check(same2(out.props as string[], ["Column", "Hold", "Assignee", "Ran on", "Time", "Labels"]), `the fields Column, Hold, Assignee, Ran on, Time, Labels (${JSON.stringify(out.props)})`);
   const hold = prop("Hold");
   out.fields = { column: plain(prop("Column")), badge: textOf(hold?.querySelector(".badge")), reason: textOf(hold?.querySelector(".reason")),
     readIn: !!linkIn(hold, "Read in comments"), assignee: textOf(prop("Assignee")), labels: prop("Labels")?.querySelectorAll(".label-pill").length ?? 0 };
@@ -5690,7 +6103,8 @@ async function chatCardsProbe(phase: "a" | "b") {
   check(textOf(pr?.querySelector("a")) === "#231", `the pull request #231 (${JSON.stringify(out.review)})`);
   check(verdict?.querySelector("svg.lucide-circle-check") && textOf(verdict?.querySelector(".badge")) === "QA passed" && textOf(verdict?.querySelector(".right")).startsWith("Run 1 · ")
     && textOf(verdict?.querySelector(".handover")).startsWith("QA passed: the slider"), `QA's verdict: QA passed, Run 1, the hand-over (${JSON.stringify(out.review)})`);
-  check(same2(footButtons(), ["Comment", "Move to"]), `no Run or Continue in Review (${JSON.stringify(out.review)})`);
+  // HT-26: in Review the foot has Send back and Merge
+  check(same2(footButtons(), ["Comment", "Send back", "Move to", "Merge"]), `no Run or Continue in Review, but Send back and Merge (${JSON.stringify(out.review)})`);
 
   // 3b. GA-314 QA: GFW-2 put on a hold whose reason is in none of its comments. Read in comments opens its page on the
   // Comments tab at the top of its comments (the tabs row, card-thread, the focus on Comments); back in the chat its tab is
@@ -5724,7 +6138,7 @@ async function chatCardsProbe(phase: "a" | "b") {
   out.g2Clear = { found: !!g2Clear, rowGone: !!cleared, props: [...document.querySelectorAll(".chat-side .chat-card-props dt")].map((d) => textOf(d)), db: g2Db.hold ?? null,
     alert: textOf(q('.chat-side [role="alert"]')), foot: footButtons() };
   check(g2Clear && cleared && !g2Db.hold && !q('.chat-side [role="alert"]'), `Clear hold takes GFW-2's hold off: the Hold row goes without a reload, the database agrees (${JSON.stringify(out.g2Clear)})`);
-  check(same2(footButtons(), ["Comment", "Move to"]), `GFW-2's foot is as before, in Review (${JSON.stringify(out.g2Clear)})`);
+  check(same2(footButtons(), ["Comment", "Send back", "Move to", "Merge"]), `GFW-2's foot is as before, in Review (${JSON.stringify(out.g2Clear)})`);
 
   // 4. Comment from the tab (KADE-1): the box, no formatting bar; it posts, and the tab shows it
   q<HTMLElement>('.chat-side .card-tab[data-tab="card:KADE-1"]')?.click();
@@ -5765,14 +6179,14 @@ async function chatCardsProbe(phase: "a" | "b") {
     await waitFor(() => (!q(".chip-card") ? true : null), 2000);
     return t;
   };
-  out.hover = { task: await foot(chip("gizai:task/KADE-3")), project: await foot(chip("gizai:project/KADE")) };
+  out.hover = { task: await foot(chip("hersir:task/KADE-3")), project: await foot(chip("hersir:project/KADE")) };
   check(JSON.stringify(out.hover) === JSON.stringify({ task: "Click to open beside the chat", project: "Click to open" }), `the hover cards' last lines on the Chat page (${JSON.stringify(out.hover)})`);
-  chip("gizai:task/KADE-3")?.click();
+  chip("hersir:task/KADE-3")?.click();
   const k3 = await waitFor(() => (shown() === "card:KADE-3" ? true : null), 3000);
   out.chipClick = { hash: location.hash, tabs: tabKeys(), shown: shown(), strip: strip() };
   check(k3 && location.hash === chatHash && same2(tabKeys(), ["card:KADE-1", "card:GFW-2", "card:KADE-3"]), `a click on KADE-3's chip opens it in a Card tab at the end, in the chat (${JSON.stringify(out.chipClick)})`);
   check(strip()?.n === "3", `the strip counts 3 (${JSON.stringify(out.chipClick)})`);
-  chip("gizai:task/KADE-1")?.click();
+  chip("hersir:task/KADE-1")?.click();
   await waitFor(() => (shown() === "card:KADE-1" ? true : null), 3000);
   check(shown() === "card:KADE-1" && tabKeys().length === 3, `a click on KADE-1's chip shows its tab, no second one (${tabKeys().join(", ")}, ${shown()})`);
 
@@ -5798,7 +6212,7 @@ async function chatCardsProbe(phase: "a" | "b") {
 
   // 9. Ctrl+click on a chip opens the card's page
   const ctrlClick = (el: HTMLElement | null) => el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: !isMac(), metaKey: isMac() }));
-  ctrlClick(chip("gizai:task/KADE-3"));
+  ctrlClick(chip("hersir:task/KADE-3"));
   const k3page = await waitFor(() => (location.hash === `#/task/${idOf("KADE-3")}` ? true : null), 4000);
   out.ctrlClick = { hash: location.hash };
   check(k3page, `Ctrl+click on KADE-3's chip opens its page (${location.hash})`);
@@ -5806,7 +6220,7 @@ async function chatCardsProbe(phase: "a" | "b") {
 
   // 10. a chip outside the Chat page (KADE-1's comment on its page) says Click to open and opens the page
   window.location.hash = `#/task/${idOf("KADE-1")}`;
-  const pageChip = await waitFor(() => q<HTMLAnchorElement>('.comment a.item-chip[href="gizai:task/KADE-3"]'), 6000);
+  const pageChip = await waitFor(() => q<HTMLAnchorElement>('.comment a.item-chip[href="hersir:task/KADE-3"]'), 6000);
   out.pageChip = { found: !!pageChip, foot: await foot(pageChip) };
   check(pageChip && (out.pageChip as { foot: string }).foot === "Click to open", `a chip on the card's page says Click to open (${JSON.stringify(out.pageChip)})`);
   pageChip?.click();
@@ -6244,12 +6658,12 @@ async function editorRowsProbe() {
     ["default sizes", {}, true], ["the largest text", { ui: 16.5, chat: 20, docs: 20 }, false], ["compact", { density: "compact" }, false],
     ["the largest text, compact", { ui: 16.5, chat: 20, docs: 20, density: "compact" }, false]];
   for (const [at, look, exact] of looks) {
-    setAppearance({ ui: 13.5, chat: 15, docs: 15, density: "comfortable", ...look }, false);
+    setAppearance({ ui: 13.5, chat: 16, docs: 15, density: "comfortable", ...look }, false);
     tell();
     await nextFrame(); await sleep(150);
     measure(at, exact);
   }
-  setAppearance({ ui: 13.5, chat: 15, docs: 15, density: "comfortable" }, false);
+  setAppearance({ ui: 13.5, chat: 16, docs: 15, density: "comfortable" }, false);
   await nextFrame();
 
   // 3. folded, the heading says 1 behind; unfolded, the rows come back
@@ -6450,17 +6864,17 @@ async function perfSettle() {
   await sleep(1000);
 }
 
-/** `start` (the default route): when the page's file came and its first script ran, app_info answered, the sidebar and
- *  the first card were drawn (ms since the page began); the calls and bytes of the first 5 s; the first calls in order. */
+/** `start` (the default route, the chat since HT-35): when the page's file came and its first script ran, app_info
+ *  answered, the sidebar and the chat were drawn (ms since the page began); the calls and bytes of the first 5 s; the first calls in order. */
 async function perfStart(o: PerfResult) {
   const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  if (!(await shown(() => perfFirst.card !== undefined, 20000))) o.errors.push("no card was drawn");
+  if (!(await shown(() => perfFirst.chat !== undefined, 20000))) o.errors.push("the chat was not drawn");
   const wait = 5000 - performance.now();
   if (wait > 0) await sleep(wait);
   const info = perfCalls.find((c) => c.cmd === "app_info");
   Object.assign(o.numbers, {
     response_start_ms: ms(nav?.responseStart), dom_content_loaded_ms: ms(nav?.domContentLoadedEventEnd),
-    app_info_ms: info ? ms(info.at + info.ms) : -1, sidebar_ms: ms(perfFirst.sidebar), first_card_ms: ms(perfFirst.card),
+    app_info_ms: info ? ms(info.at + info.ms) : -1, sidebar_ms: ms(perfFirst.sidebar), chat_ms: ms(perfFirst.chat),
   });
   const c = counted(o, "first_5s", 0, 5000);
   o.numbers.first_5s_listens = c.commands.find((x) => x.cmd === "listen")?.calls ?? 0;
@@ -6469,8 +6883,8 @@ async function perfStart(o: PerfResult) {
 }
 
 /** Waits until the whole board is drawn and has stayed so for `steady` ms (false after `timeout` ms). A start on #/board
- *  may draw it twice: the default route's board first, then, when app_info has sent the app to #/board, that page's own,
- *  with no board between the two while its cards load. */
+ *  shows the default route's page (the chat since HT-35) until app_info has sent the app to #/board; a board may also be
+ *  drawn twice, with no board between the two while its cards load. */
 async function boardSteady(timeout: number, steady = 500) {
   const end = performance.now() + timeout;
   let since: number | null = null;
@@ -6757,7 +7171,7 @@ export async function perfProbe(spec: string): Promise<PerfResult> {
 }
 
 /** GA-222 (Linux): the paste guard's step (scripts/ui-test.sh, in a cage of its own, whose clipboard and primary selection
- *  start empty), in the agent form's folder field, where Jefsev's paste crashed Gizai. WebKit pastes through the backend
+ *  start empty), in the agent form's Name field (its folder field, where Jefsev's paste crashed Gizai, went with HT-49). WebKit pastes through the backend
  *  (selftest_paste) the way Ctrl+V does ("Paste") and middle-click does ("PasteGlobalSelection"); after each paste Gizai
  *  still answers (appInfo) and the field holds what it should. With nothing copied the guard's count rises and the
  *  field is unchanged; text selected in it is replaced by nothing, WebKit's own paste of an empty clipboard, as before
@@ -6769,9 +7183,9 @@ export async function pasteProbe() {
   const steps: Record<string, unknown>[] = [];
   await goTo("#/team", ".topbar .actions");
   buttonByText(document, "Add agent")?.click();
-  (await waitFor(() => buttonByText(q(".drawer") ?? document.createDocumentFragment(), "Add folder"), 6000))?.click();
-  const field = await waitFor(() => q<HTMLInputElement>('.drawer input[aria-label="Folder 1"]'), 4000);
-  if (!field) return { ok: false, error: "no folder field in the agent form", steps };
+  // HT-49: the agent form has no folders any more; its Name is a plain text field as well
+  const field = await waitFor(() => q<HTMLInputElement>(".drawer input#a-name"), 6000);
+  if (!field) return { ok: false, error: "no Name field in the agent form", steps };
   const answers = async () => { try { return !!(await appInfo()).version; } catch { return false; } };
   const paste = async (name: string, command: "Paste" | "PasteGlobalSelection", o: { value: string; select?: boolean; clipboard?: string; want: string; guarded: boolean }) => {
     typeInto(field, o.value);
@@ -6968,6 +7382,10 @@ async function templatesProbe(dir: string) {
   }
 }
 
+/** HT-21: the note a template file with permission modes or allowed commands gets, once (`TOOL_RULES_LEFT_OUT` in
+ *  crates/gizai-core/src/templates.rs, word for word). */
+const TOOL_RULES_LEFT_OUT = "Hersir has no tool rules of its own: the template's permission modes and allowed commands are left out. Set them in your CLI.";
+
 async function templatesSteps(dir: string, dialog: { asked: { cmd: string; options: Record<string, unknown> }[]; answer: (path: string | null) => void }) {
   const out: Record<string, unknown> = {};
   const fail = (step: string) => ({ ok: false, failed_at: step, ...out });
@@ -7002,13 +7420,13 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   };
   const agentsOf = (t: Team) => t.members.filter((m) => m.kind === "agent");
   /** A team's columns and agents, names aside: each column's name, kind, Auto, next column and its agents' roles; each agent's
-   *  role, model, effort, permission mode, allowed commands and cards at once. */
+   *  role, model, effort and cards at once (HT-21: no permission mode and no allowed commands). */
   const shape = (t: Team) => {
     const role = new Map(t.members.map((m) => [m.actorId, m.roleKey]));
     const name = new Map(t.states.map((s) => [s.id, s.name]));
     return {
       columns: boardOrder(t.states).map((s) => [s.name, s.category, !!s.auto, s.nextStateId ? name.get(s.nextStateId) ?? "?" : null, (s.agentIds ?? []).map((a) => role.get(a))]),
-      agents: agentsOf(t).map((m) => [m.roleKey, m.model ?? null, m.effort ?? null, m.permissionMode ?? null, [...m.allowedTools].sort(), m.maxRuns ?? 1])
+      agents: agentsOf(t).map((m) => [m.roleKey, m.model ?? null, m.effort ?? null, m.maxRuns ?? 1])
         .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
     };
   };
@@ -7073,9 +7491,9 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   out.software = software;
   if (!madeSw.id || !swTeam) return fail("Software team made no team");
 
-  // 5. A template file: the open dialog asks for .json; the check shows its columns, agents, CLIs, modes, the extra commands
-  //    under their heading in the error banner's colours, missing servers, added labels and every note, with the paused line
-  //    above the agents. Create team makes it with its agents paused.
+  // 5. A template file: the open dialog asks for .json; the check shows its columns, agents, CLIs, missing servers, added
+  //    labels and every note (HT-21: no permission modes and no extra commands: a template's are left out, with a note), with
+  //    the paused line above the agents. Create team makes it with its agents paused.
   const good = `${dir}/Mobile team.gizai-team.json`;
   const filePlan = await previewTeamTemplate({ path: good });
   if (!(await openDrawer())) return fail("New team opened no drawer (file)");
@@ -7088,31 +7506,24 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   const cards = [...document.querySelectorAll(".tt-agent")];
   const agentsOk = filePlan.agents.map((a, i) => {
     const c = cards[i];
-    const extra = c?.querySelector(".tt-extra");
     return {
       name: textOf(c?.querySelector(".h b")) === a.name,
       file_name: a.fileName === a.name || textsOf(".h .faint", c ?? document).includes(`${a.fileName} in the file`),
-      props: same(textsOf(".tt-props dd", c ?? document), [roleLabel(a.role), a.cliName, a.model ?? "The CLI's default", a.effort ?? "The CLI's default", a.permissionMode || "None"]),
-      extra: a.extraTools.length ? textOf(extra?.querySelector("h4")) === "Commands beyond its role's usual ones" && same(textsOf("li", extra ?? document), a.extraTools) : !extra,
-      missing: same(textsOf(".tt-missing", c ?? document), a.missingServers.map((s) => `Needs MCP server ${s}: add it in Settings → MCP to switch it on.`)),
+      props: same(textsOf(".tt-props dd", c ?? document), [roleLabel(a.role), a.cliName, a.model ?? "The CLI's default", a.effort ?? "The CLI's default"]),
+      // HT-21: no commands beyond a role's usual ones: a role has none
+      extra: !c?.querySelector(".tt-extra"),
+      missing: same(textsOf(".tt-missing", c ?? document), a.missingServers.map((s) => `Uses MCP server ${s}: add it to your CLI, for example with claude mcp add.`)),
     };
   });
-  // the extra commands' block against an error banner in the same drawer
-  const banner = document.createElement("div");
-  banner.className = "error-banner";
-  q(".drawer-body", drawer() ?? document)?.appendChild(banner);
-  const colours = (el: Element | null | undefined) => { if (!el) return null; const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor]; };
-  const extraColours = colours(q(".tt-extra")), bannerColours = colours(banner);
-  banner.remove();
   const file: Record<string, unknown> = {
     asked: openAsk?.cmd, filters: openAsk?.options.filters, multiple: openAsk?.options.multiple, directory: openAsk?.options.directory,
     shown: fileShown, picked: textOf(q(".tt-start.on .tt-note")), name: nameField()?.value, plan_name: filePlan.teamName,
     rows_match: same(rowsShown(), planRows(filePlan)), agents: agentsOk,
     paused_line: textOf(paused) === PAUSED_LINE, paused_above: !!paused && !!list && !!(paused.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
-    extra_colours: extraColours, banner_colours: bannerColours, labels: textOf(q(".tt-labels")), plan_labels: filePlan.labelsAdded,
+    labels: textOf(q(".tt-labels")), plan_labels: filePlan.labelsAdded,
     notes: textsOf(".tt-notes li"), plan_notes: filePlan.notes,
     // what the file brings, so the check above had something to show
-    plan_has: { extra: filePlan.agents.some((a) => a.extraTools.length > 0), missing: filePlan.agents.some((a) => a.missingServers.length > 0),
+    plan_has: { missing: filePlan.agents.some((a) => a.missingServers.length > 0),
       renamed: filePlan.agents.some((a) => a.fileName !== a.name), codex: filePlan.agents.some((a) => a.cliName === "Codex") || filePlan.notes.some((x) => x.includes("Codex")),
       notes: filePlan.notes.length, paused: filePlan.agents.every((a) => !a.active) },
   };
@@ -7218,7 +7629,7 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   const sw = software as { shown: boolean; description: string; name?: string; plan_name: string; plan_columns: number; plan_agents: number; first_role?: string; rows_match: boolean;
     rows: number; cards: string[]; props: string[]; heading: boolean; paused_line: boolean; on: boolean; made: { on: boolean; closed: boolean; shown: boolean; name: string; agents: unknown[][] | null; columns: string[] | null } };
   const f = file as { asked?: string; filters?: { extensions?: string[] }[]; multiple?: boolean; directory?: boolean; shown: boolean; picked: string; name?: string; plan_name: string;
-    rows_match: boolean; agents: Record<string, boolean>[]; paused_line: boolean; paused_above: boolean; extra_colours: string[] | null; banner_colours: string[] | null;
+    rows_match: boolean; agents: Record<string, boolean>[]; paused_line: boolean; paused_above: boolean;
     labels: string; plan_labels: string[]; notes: string[]; plan_notes: string[]; plan_has: Record<string, boolean | number>;
     made: { on: boolean; closed: boolean; shown: boolean; name: string; agents: string[][] | null } };
   const w = warn as { expected: number; shown: boolean; title: string; each: boolean; buttons: string[]; focus_cancel: boolean; cancel: Record<string, boolean>;
@@ -7246,9 +7657,10 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
     file_dialog: f.asked === "open" && same(f.filters?.[0]?.extensions, ["json"]) && f.multiple === false && f.directory === false,
     file_check: f.shown && f.picked === "Mobile team.gizai-team.json" && f.name === f.plan_name && f.rows_match && f.agents.length > 0
       && f.agents.every((a) => Object.values(a).every(Boolean)) && f.paused_line && f.paused_above,
-    file_extras_highlighted: !!f.extra_colours && same(f.extra_colours, f.banner_colours),
+    // HT-21: the file's permission modes and allowed commands are left out, with one note (three of its agents have them)
+    file_tool_rules_note: f.plan_notes.filter((n) => n === TOOL_RULES_LEFT_OUT).length === 1 && f.notes.includes(TOOL_RULES_LEFT_OUT),
     file_labels_notes: f.plan_labels.length > 0 && f.labels === `Labels added: ${f.plan_labels.join(", ")}` && f.plan_notes.length > 0 && same(f.notes, f.plan_notes),
-    file_brings_all: !!f.plan_has.extra && !!f.plan_has.missing && !!f.plan_has.renamed && !!f.plan_has.codex && Number(f.plan_has.notes) >= 2 && !!f.plan_has.paused,
+    file_brings_all: !!f.plan_has.missing && !!f.plan_has.renamed && !!f.plan_has.codex && Number(f.plan_has.notes) >= 2 && !!f.plan_has.paused,
     file_made: f.made.on && f.made.closed && f.made.shown && f.made.name === f.plan_name && !!f.made.agents?.length && f.made.agents.every((a) => a[1] !== "active"),
     export_question: w.expected > 0 && w.shown && w.title === "This may share private details" && w.each && same(w.buttons, ["Cancel", "Export anyway"]) && w.focus_cancel,
     export_cancel: Object.values(w.cancel).every(Boolean) && Object.values(w.escape).every(Boolean),
@@ -7260,4 +7672,746 @@ async function templatesSteps(dir: string, dialog: { asked: { cmd: string; optio
   };
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-60: in a conversation (`root`: its scroller `scroll`, its text box and Stop under `composer`), a message the fake
+ *  answers after 3 s with about 20 KB in small pieces (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM). Once the answer is well taller than
+ *  the view, a scroll up of yours (the wheel, then the scroll bar's place) while it streams: after a wait, what you read is
+ *  where you put it, more of the answer has come below it, and Jump to the latest shows; a click on it brings the end, the
+ *  button goes, and the chat follows the answer again. */
+async function scrollUpWhileStreamingProbe(root: string, scroll: string, composerSel: string) {
+  const out: Record<string, unknown> = {};
+  const s = q<HTMLElement>(`${root} ${scroll}`);
+  const box = q(`${root} ${composerSel} .cm-content`);
+  if (!s || !box) return { ok: false, error: `no conversation or text box in ${root}` };
+  const stop = () => q(`${root} ${composerSel} .stop-btn`);
+  const jump = () => q<HTMLButtonElement>(`${root} .btn.jump-latest`);
+  const below = () => s.scrollHeight - s.scrollTop - s.clientHeight;
+  typeIn(box, "FAKE_CHAT_SLOW FAKE_CHAT_STREAM Please write out the whole plan.");
+  await sleep(50);
+  enter(box);
+  // it streams, and the answer is well taller than the view; the chat follows it until you scroll
+  const tall = !!(await waitFor(() => (stop() && s.scrollHeight - s.clientHeight > s.clientHeight + 1500 ? true : null), 20000));
+  const followed = tall && below() < FOLLOW_NEAR;
+  out.streaming = { tall, followed, below: Math.round(below()), no_jump_yet: !jump() };
+  if (!tall) return { ok: false, failed_at: "the answer did not stream taller than the view", ...out };
+  // your scroll up: the wheel's event comes first, then the view moves up by more than a screen
+  s.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true, cancelable: true }));
+  s.scrollTop = Math.max(0, s.scrollTop - (s.clientHeight + 400));
+  const box0 = s.getBoundingClientRect();
+  const atTop = () => document.elementFromPoint(box0.left + box0.width / 2, box0.top + 24);
+  await nextFrame();
+  const read = atTop();
+  const readY = read?.getBoundingClientRect().top;
+  const heightThen = s.scrollHeight;
+  await sleep(1500);
+  const holds = !!read && read.isConnected && Math.abs((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) <= 4 && below() > s.clientHeight;
+  const grew = s.scrollHeight > heightThen;
+  const shows = !!jump() && jump()!.title === "Jump to the latest" && jump()!.getAttribute("aria-label") === "Jump to the latest";
+  out.scrolled_up = { holds, more_came_below: grew, jump_shows: shows, still_streaming: !!stop(), below: Math.round(below()),
+    moved: read ? Math.round((read.getBoundingClientRect().top ?? 0) - (readY ?? 0)) : null };
+  // Jump to the latest: to the end, the button goes, and it follows the answer again while it streams
+  jump()?.click();
+  const atEnd = !!(await waitFor(() => (below() < 2 && !jump() ? true : null), 2000));
+  const samples: number[] = [];
+  for (let i = 0; i < 4 && stop(); i++) { await sleep(200); samples.push(Math.round(below())); }
+  const follows = samples.every((b) => b < FOLLOW_NEAR) && !jump();
+  out.jumped = { at_end: atEnd, follows, samples };
+  const done = !!(await waitFor(() => (!stop() ? true : null), 30000));
+  out.done = done;
+  const ok = followed && holds && grew && shows && atEnd && follows && done;
+  return { ok, ...out };
+}
+
+/** HT-48, against prep_coordinators' data (route chat, MODE=coordinators): the Coordinators on screen. (1) In the main chat KADE's
+ * Coordinator's answer has a head, KADE's colour dot and "KADE Coordinator", and no tool rows; the Chief's answer before it has
+ * no head. (2) The side panel's Projects tab: Kade portal's block has the line "Coordinator idle" with Open. (3) A message to
+ * the Chief, who hands a request on to KADE (fake-tool-calls.json): while KADE's Coordinator works on it, the Projects tab's
+ * line reads "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board" without a reload, and the main chat shows no
+ * "KADE Coordinator is working…" line at any time (HT-55); its answer comes into the main chat by itself, with its head and
+ * no tool rows, and the line is idle again. (4) A click on that head opens the tab "KADE Coordinator": its thread's messages
+ * (the hand-overs, its answers) and its tool rows. (5) A message written there that hangs (FAKE_CHAT_HANG) shows Stop and,
+ * in its own conversation, the line under its answer with what it does and for how long (HT-61: "Writing · 2 s"), and the main
+ * chat no working line; Stop ends its turn. (6) A message written there gets its answer in the tab, and nothing new in the
+ * main chat. HT-60: (7) in the main chat and (8) in KADE Coordinator's tab, a scroll up while a long answer streams holds, and
+ * Jump to the latest brings the end back (scrollUpWhileStreamingProbe). HT-71: (9) the tab has the Chief chat's text box, its
+ * pill and one scroll bar (coordinatorBoxProbe), and so has Kade portal's Coordinator tab (projectCoordinatorProbe). */
+export async function coordinatorsProbe() {
+  const out: Record<string, unknown> = {};
+  const heads = () => [...document.querySelectorAll<HTMLElement>(".chat-main .coord-head")];
+  const coordGroups = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.coordinator")];
+  const toolRowsInCoordGroups = () => coordGroups().reduce((n, g) => n + g.querySelectorAll(".tool-card").length, 0);
+  // a working line's own words, without Hersir's mark (an svg whose title is "Hersir", hidden from screen readers); since HT-61
+  // in a span of their own (StepWords: "Thinking · 12 s")
+  const ownWords = (e: Element) => (e.querySelector(".chat-working-words")?.textContent
+    ?? [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? "").join("")).trim();
+  // HT-61: the line under an answer says what it does and for how long
+  const stepLine = /^(Starting Claude Code|Thinking|Writing|Running .+|Compacting the conversation|Waiting for your OK below|The API is busy, trying again) · \d+ (s|min)\b/;
+  // HT-55: a Coordinator's working line in the main chat, by its class or its words ("The Chief is answering" isn't one)
+  const workingLines = () => [...document.querySelectorAll(".chat-main .coord-working, .chat-main .chat-working")].map(ownWords)
+    .filter((l) => l.includes("Coordinator"));
+  const mainSaysWorking = () => workingLines().length > 0 || textOf(q(".chat-main")).includes("Coordinator is working");
+  const kadeBlock = () => q('.pj-block[aria-label="Kade portal"]');
+  const kadeLine = () => textOf(kadeBlock()?.querySelector(".pj-coord .what"));
+  const mainMsgs = () => document.querySelectorAll(".chat-main .chat-msg").length;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".main")).slice(0, 400) });
+  if (!(await waitFor(() => (heads().length === 1 ? true : null), 10000))) return fail("the main chat shows no Coordinator's answer with a head");
+
+  // 1. the head over KADE's Coordinator's answer; the Chief's answer has none
+  const head = heads()[0]!;
+  const dot = head.querySelector(".coord-dot");
+  const dotColor = await waitFor(() => (dot && getComputedStyle(dot).backgroundColor === "rgb(232, 197, 71)" ? true : null), 5000);
+  const chief = [...document.querySelectorAll(".chat-main .chat-group.agent:not(.coordinator)")];
+  out.head = { text: textOf(head), dot: dot ? getComputedStyle(dot).backgroundColor : null, chief_groups: chief.length,
+    chief_heads: chief.filter((g) => g.querySelector(".coord-head")).length, tool_rows: toolRowsInCoordGroups() };
+  const headOk = textOf(head) === "KADE Coordinator" && !!dotColor && chief.length >= 1 && chief.every((g) => !g.querySelector(".coord-head"))
+    && toolRowsInCoordGroups() === 0;
+
+  // 2. the Projects tab: KADE's Coordinator's line, idle, with Open
+  openProjectsTab();
+  const idle = !!(await waitFor(() => (kadeLine() === "Coordinator idle" ? true : null), 8000));
+  const open = kadeBlock()?.querySelector<HTMLButtonElement>('.pj-coord button[aria-label="Open KADE Coordinator"]') ?? null;
+  out.projects = { idle, line: kadeLine(), open: textOf(open) };
+  const projectsOk = idle && textOf(open) === "Open";
+
+  // 3. the Chief hands a request on to KADE: the Projects tab's line, live, and (HT-55) no working line in the main chat,
+  // looked for all the time it works, until its answer comes in by itself
+  const box = q(".chat-main .composer-box .cm-content");
+  if (!box) return fail("no text box in the main chat");
+  typeIn(box, "Hand the board check to KADE");
+  enter(box);
+  let sawLine = false, sawMainLine = false;
+  const lineText = "Coordinator working on: FAKE_CHAT_SLOW Check the KADE board";
+  await waitFor(() => {
+    sawMainLine ||= mainSaysWorking();
+    sawLine ||= kadeLine() === lineText;
+    return sawLine ? true : null;
+  }, 20000);
+  out.working = { saw_line: sawLine, saw_main_line: sawMainLine, lines: workingLines(), line: kadeLine() };
+  const answered = !!(await waitFor(() => {
+    sawMainLine ||= mainSaysWorking();
+    return heads().length === 2 && kadeLine() === "Coordinator idle" ? true : null;
+  }, 20000));
+  await sleep(300);
+  sawMainLine ||= mainSaysWorking();
+  out.answered = { answered, saw_main_line: sawMainLine, heads: heads().length, lines: workingLines(), line: kadeLine(),
+    tool_rows: toolRowsInCoordGroups(), last_head: textOf(heads()[1]) };
+  const workingOk = sawLine && !sawMainLine && answered && toolRowsInCoordGroups() === 0 && textOf(heads()[1]) === "KADE Coordinator";
+
+  // 4. a click on the head opens the tab "KADE Coordinator" with its thread's messages and tool rows
+  heads()[heads().length - 1]?.click();
+  const tabName = () => textOf(q('.coordinator-tab[aria-selected="true"] .name'));
+  const conv = () => q(".coord-chat");
+  const opened = !!(await waitFor(() => (tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
+    && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null), 8000));
+  out.tab = { opened, name: tabName(), tool_rows: conv()?.querySelectorAll(".tool-card").length ?? 0, text: textOf(conv()).slice(0, 300) };
+
+  // 5. a message there that hangs: Stop and its own working line show in its conversation, the main chat has no working line;
+  // Stop ends its turn
+  const before = mainMsgs();
+  const ownBox = () => q(".coord-composer .cm-content");
+  const stopBtn = () => q<HTMLButtonElement>(".coord-composer .stop-btn");
+  const ownBox1 = ownBox();
+  if (!ownBox1) return fail("no text box in the Coordinator's tab");
+  typeIn(ownBox1, "FAKE_CHAT_HANG Wait for me");
+  enter(ownBox1);
+  const stopShown = !!(await waitFor(() => (stopBtn() && textOf(stopBtn()) === "Stop" ? true : null), 10000));
+  const ownLines = () => [...document.querySelectorAll(".coord-chat .chat-working")].map(ownWords);
+  const ownLine = !!(await waitFor(() => (ownLines().some((l) => stepLine.test(l)) ? true : null), 5000));
+  const noMainLine = !mainSaysWorking();
+  out.stop = { stop_shown: stopShown, own_line: ownLine, own_lines: ownLines(), no_main_line: noMainLine };
+  stopBtn()?.click();
+  const stopped = !!(await waitFor(() => (!stopBtn() && !q(".coord-chat .chat-working") ? true : null), 15000));
+  out.stop = { ...(out.stop as object), stopped };
+  const stopOk = stopShown && ownLine && noMainLine && stopped;
+
+  // 6. a message there gets its answer in the tab, and nothing new in the main chat
+  const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
+  const had = answers();
+  const ownBox2 = ownBox();
+  if (ownBox2) { typeIn(ownBox2, "Hello KADE"); enter(ownBox2); }
+  const sent = !!(await waitFor(() => (textOf(conv()).includes("Hello KADE") ? true : null), 5000));
+  const reply = !!(await waitFor(() => (answers() > had && !stopBtn() && !q(".coord-chat .chat-working") ? true : null), 20000));
+  await sleep(800);
+  out.reply = { sent, reply, answers: answers(), main_before: before, main_after: mainMsgs(), heads: heads().length };
+  const replyOk = sent && reply && mainMsgs() === before && heads().length === 2;
+
+  // 7, 8. HT-60: a scroll up while the answer streams, in the main chat and in the Coordinator's conversation
+  const mainFollow = await scrollUpWhileStreamingProbe(".chat-main", ".chat-scroll", ".composer-box");
+  const coordFollow = await scrollUpWhileStreamingProbe(".coord-chat", ".coord-scroll", ".coord-composer");
+  out.scroll_up = { main: mainFollow, coordinator: coordFollow };
+
+  // HT-71: its tab in the side panel has the Chief chat's text box, and one scroll bar
+  await waitFor(() => q(".chat-side-in .coord-chat .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
+  const sideBox = await coordinatorBoxProbe(".chat-side-in .coord-chat", "KADE Coordinator");
+  out.side_box = sideBox;
+
+  // 9. HT-80: Kade portal's page, opened from the Projects page, is on its Coordinator tab, with the same conversation
+  const projectPage = await projectCoordinatorProbe();
+  out.project_page = projectPage;
+
+  const checks = { head: headOk, projects: projectsOk, working: workingOk, tab: opened, stop: stopOk, reply: replyOk,
+    main_scroll_up: mainFollow.ok, coordinator_scroll_up: coordFollow.ok, side_box: sideBox.ok, project_page: projectPage.ok };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-71: a Coordinator's conversation in `scope` (the side panel's tab, or a project's Coordinator tab) has the Chief chat's
+ * text box: + (Add files or link an item) and Send in the box's bottom row, the placeholder "Write to <name>" and no scroll
+ * bar in the box, and under it the @ hint on the left and (HT-97) its pill (`data-who` its name) on the right, small
+ * (pillsUnderBox). A click on the pill opens its popover upward from that row, its right edge on the row's and no wider
+ * than the row, so the narrow side panel doesn't cut it off; Esc closes it. Only its conversation scrolls: one scroll bar,
+ * in `scope` and around it. */
+async function coordinatorBoxProbe(scope: string, name: string) {
+  const root = q(scope);
+  const composer = root?.querySelector(".coord-composer") ?? null;
+  const box = composer?.querySelector(".composer-box.composer-tall") ?? null;
+  const row = box?.querySelector(".composer-actions") ?? null;
+  const foot = composer?.querySelector(".composer-foot") ?? null;
+  const plus = row?.querySelector<HTMLButtonElement>(".composer-plus") ?? null;
+  const send = row?.querySelector<HTMLButtonElement>(".composer-send") ?? null;
+  const pill = foot?.querySelector(`.composer-pills .runs-on-pill[data-who="${name}"]`) ?? null;
+  const pillBtn = pill?.querySelector<HTMLButtonElement>(".runs-on-pill-btn") ?? null;
+  const hints = [...(composer?.querySelectorAll(".composer-foot .composer-hint > span") ?? [])].map((h) => textOf(h));
+  const placeholder = textOf(box?.querySelector(".cm-placeholder") ?? null);
+  const editorScroll = box?.querySelector<HTMLElement>(".cm-scroller") ?? null;
+  const boxBar = editorScroll ? editorScroll.offsetWidth - editorScroll.clientWidth : null;
+  // what scrolls with a bar: in the conversation (the text box's own scroller has none, above) and around it, up to the page
+  const scrolls = (e: Element) => {
+    const y = getComputedStyle(e).overflowY;
+    return (y === "auto" || y === "scroll") && e.scrollHeight > e.clientHeight + 1 && (e as HTMLElement).offsetWidth - e.clientWidth > 0;
+  };
+  const inside = root ? [...root.querySelectorAll("*")].filter((e) => !e.classList.contains("cm-scroller") && scrolls(e)) : [];
+  const around: Element[] = [];
+  for (let e = root?.parentElement ?? null; e; e = e.parentElement) if (scrolls(e)) around.push(e);
+  const scrollers = [...inside, ...around].map((e) => (typeof e.className === "string" ? e.className : e.tagName));
+  const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+  const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box), hintR = r(composer?.querySelector(".composer-hint") ?? null);
+  const under = pillsUnderBox(box, foot);
+  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && under.ok && under.pills.join() === name && pillR.top >= boxR.bottom
+    && plusR.right < sendR.left && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
+  // its popover: upward from the row under the box, within the row (and so within the side panel), closed again with Esc
+  let popover: Record<string, unknown> = { opened: false };
+  if (pillBtn && foot) {
+    pillBtn.click();
+    const pop = await waitFor(() => pill?.querySelector<HTMLElement>(".runs-on-pop") ?? null, 3000);
+    const popR = r(pop), footR = r(foot), panel = r(root);
+    popover = { opened: !!pop, pop: popR && [round(popR.left), round(popR.right), round(popR.bottom)], foot: footR && [round(footR.left), round(footR.right), round(footR.top)],
+      upward: !!popR && !!footR && popR.bottom <= footR.top + 0.5,
+      in_row: !!popR && !!footR && Math.abs(popR.right - footR.right) <= 1 && popR.left >= footR.left - 0.5,
+      in_scope: !!popR && !!panel && popR.left >= panel.left - 0.5 && popR.right <= panel.right + 0.5 && popR.top >= panel.top - 0.5 };
+    pop?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    popover.closed = !!(await waitFor(() => (!pill?.querySelector(".runs-on-pop") ? true : null), 2000));
+  }
+  const popOk = popover.opened === true && popover.upward === true && popover.in_row === true && popover.in_scope === true && popover.closed === true;
+  const out = {
+    plus: plus?.getAttribute("aria-label") ?? null, send: send?.getAttribute("aria-label") ?? null, pill: textOf(pillBtn),
+    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed, under, popover,
+  };
+  const ok = out.plus === "Add files or link an item" && out.send === "Send" && !!pillBtn && out.pill_title === `What ${name} answers on. A change applies from the next message`
+    && hints.length === 1 && hints[0] === "@ links a task, project, client or agent" && placeholder === `Write to ${name}` && boxBar === 0
+    && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed && popOk;
+  return { ok, ...out };
+}
+
+/** HT-80, the last step of coordinatorsProbe: a click on Kade portal on the Projects page opens its page (#/project/<id>) on
+ * the Coordinator tab, the first of Coordinator, Overview and Time tracking. It shows KADE's Coordinator's conversation, the
+ * side panel's (its earlier messages are there), and a message written there gets its answer there. The page doesn't scroll
+ * on this tab, the conversation does, and its text box sits at the page's foot, at most 760 wide. Overview is
+ * #/project/<id>/overview and Time tracking #/project/<id>/time; Back and Forward go between the three tabs. */
+async function projectCoordinatorProbe() {
+  const out: Record<string, unknown> = {};
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".main")).slice(0, 400) });
+  if (!(await goTo("#/projects", ".main > .page-island tbody tr", 8000))) return fail("the Projects page shows no projects");
+  const row = [...document.querySelectorAll<HTMLElement>(".main > .page-island tbody tr")].find((r) => textOf(r).includes("Kade portal"));
+  if (!row) return fail("no Kade portal on the Projects page");
+  row.click();
+  const id = await waitFor(() => /^#\/project\/([^/?]+)$/.exec(location.hash)?.[1] ?? null, 5000);
+  if (!id) return fail("a click on Kade portal didn't open #/project/<id>");
+  const at = (view?: string) => `#/project/${id}${view ? "/" + view : ""}`;
+  const tabs = () => [...document.querySelectorAll(".project-head .island-tabs .tab")].map((t) => textOf(t));
+  const tabOn = () => textOf(q('.project-head .island-tabs .tab[aria-selected="true"]'));
+  const page = () => q(".main .content.project-coord");
+  const conv = () => q(".main .content.project-coord .coord-chat");
+  const shown = !!(await waitFor(() => (tabOn() === "Coordinator" && textOf(conv()).includes("Check the KADE board") ? true : null), 8000));
+  out.opened = { hash: location.hash, tabs: tabs(), on: tabOn(), crumbs: textOf(q(".main .topbar .crumbs")),
+    same_conversation: textOf(conv()).includes("Hello KADE") && textOf(conv()).includes("KADE has three open cards.") };
+  const openedOk = shown && JSON.stringify(tabs()) === JSON.stringify(["Coordinator", "Overview", "Time tracking"])
+    && (out.opened as { same_conversation: boolean }).same_conversation && textOf(q(".main .topbar .crumbs b")) === "Kade portal";
+
+  // a message written there goes to KADE's Coordinator, and its answer shows there
+  const answers = () => conv()?.querySelectorAll(".chat-msg.agent:not(.draft)").length ?? 0;
+  const had = answers();
+  // the text box loads with import() (it is shared with the chat's), so it may come a moment after the conversation
+  const box = await waitFor(() => q<HTMLElement>(".main .content.project-coord .coord-composer .cm-content"), 5000);
+  if (!box) return fail("no text box on the Coordinator tab");
+  typeIn(box, "Hello from Kade portal's page");
+  enter(box);
+  const sent = !!(await waitFor(() => (textOf(conv()).includes("Hello from Kade portal's page") ? true : null), 5000));
+  const reply = !!(await waitFor(() => (answers() > had && !q(".main .content.project-coord .stop-btn") && !q(".main .content.project-coord .chat-working") ? true : null), 20000));
+  out.message = { sent, reply, answers: answers(), had };
+
+  // only the conversation scrolls; its text box at the page's foot, at most 760 wide
+  await sleep(300);
+  const p = page(), scroll = q(".main .content.project-coord .coord-scroll"), composer = q(".main .content.project-coord .coord-composer");
+  const boxEl = q(".main .content.project-coord .coord-composer .composer-box");
+  const island = q(".main > .page-island");
+  const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+  out.layout = { page_overflow: p ? getComputedStyle(p).overflowY : null, page_scrolls: p ? p.scrollHeight > p.clientHeight + 1 : null,
+    scroll_overflow: scroll ? getComputedStyle(scroll).overflowY : null, scroll_h: scroll?.clientHeight ?? null, content_h: scroll?.scrollHeight ?? null,
+    composer_bottom: r(composer)?.bottom ?? null, page_bottom: r(p)?.bottom ?? null, island_bottom: r(island)?.bottom ?? null,
+    box_w: r(boxEl)?.width ?? null, page_w: r(p)?.width ?? null };
+  const l = out.layout as Record<string, number | string | boolean | null>;
+  const layoutOk = l.page_overflow === "hidden" && l.page_scrolls === false && l.scroll_overflow === "auto"
+    && typeof l.composer_bottom === "number" && typeof l.page_bottom === "number" && typeof l.island_bottom === "number"
+    && Math.abs(l.composer_bottom - l.page_bottom) <= 1 && Math.abs(l.page_bottom - l.island_bottom) <= 1
+    && typeof l.box_w === "number" && l.box_w > 0 && l.box_w <= 761;
+
+  // each tab its address; Back and Forward go between them
+  const click = (name: string) => [...document.querySelectorAll<HTMLElement>(".project-head .island-tabs .tab")].find((t) => textOf(t) === name)?.click();
+  const reach = (hash: string, tab: string) => waitFor(() => (location.hash === hash && tabOn() === tab ? true : null), 4000);
+  const steps: [string, boolean][] = [];
+  click("Overview");
+  steps.push(["overview", !!(await reach(at("overview"), "Overview")) && !!(await waitFor(() => (textOf(q(".main .entity-head h1")) === "Kade portal" ? true : null), 4000))]);
+  click("Time tracking");
+  steps.push(["time", !!(await reach(at("time"), "Time tracking"))]);
+  history.back();
+  steps.push(["back to overview", !!(await reach(at("overview"), "Overview"))]);
+  history.back();
+  steps.push(["back to coordinator", !!(await reach(at(), "Coordinator")) && !!(await waitFor(() => conv(), 4000))]);
+  history.forward();
+  steps.push(["forward to overview", !!(await reach(at("overview"), "Overview"))]);
+  click("Coordinator");
+  steps.push(["coordinator", !!(await reach(at(), "Coordinator"))]);
+  out.tabs = Object.fromEntries(steps);
+  const tabsOk = steps.every(([, ok]) => ok);
+
+  // HT-71: the same text box here, and one scroll bar. Back from Overview the box's editor loads with import() again: it can
+  // come a moment after the tab, with its placeholder
+  await waitFor(() => q(".main .content.project-coord .coord-composer .composer-box .cm-scroller .cm-placeholder"), 5000);
+  const projectBox = await coordinatorBoxProbe(".main .content.project-coord", "KADE Coordinator");
+  out.box = projectBox;
+
+  const checks = { opened: openedOk, message: sent && reply, layout: layoutOk, box: projectBox.ok, tabs: tabsOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-73, against prep_board_summary's data (route chat, MODE=board-summary): the summary of the boards Hersir posted in the
+ * quiet main chat. (1) The Chief's line "What moved on the boards since HH:MM." and under it a block per project: Kade portal
+ * first (7 rows), then Groene Fiets webshop (3). (2) Each head: the project's colour dot, its name and, quieter, its counts. (3)
+ * Numbered rows with the id, the title, the agent's badge on a running card only, and a chip: the column for running and finished
+ * cards, "Waits for you" and "On hold" for the others; Kade portal shows its first 6, then Show all 7, Groene Fiets webshop all
+ * 3 and no Show all. (4) Each foot: the summary's time (not "then": it is new) and Open on the board. (5) In dark and in light:
+ * the block's colours follow the theme, the waiting chip in --needs; a still of the screen in each (`tour_still`
+ * board-summary-dark and board-summary-light, when the start has a folder for stills: GZ_SHOTS in scripts/smoke-cage.sh). (6)
+ * Show all 7 shows the 7th row and Show fewer, which goes back to 6. (7) A row opens its card beside the chat, the chat
+ * staying. (8) Open on the board opens the Board tab beside the chat. */
+export async function boardSummaryProbe() {
+  const out: Record<string, unknown> = {};
+  const group = () => q(".chat-main .chat-group.summary");
+  const blocks = () => [...document.querySelectorAll<HTMLElement>(".chat-main .chat-group.summary .summary-block")];
+  const block = (name: string) => blocks().find((b) => b.getAttribute("aria-label") === `What moved in ${name}`) ?? null;
+  const rowsOf = (b: Element | null) => [...(b?.querySelectorAll(".made-rows > li > .made-row") ?? [])].map((r) => ({
+    n: textOf(r.querySelector(".made-n")), id: textOf(r.querySelector(".id")), title: textOf(r.querySelector(".made-title")),
+    agent: r.querySelector(".avatar.agent")?.getAttribute("title") ?? null, chip: textOf(r.querySelector(".badge")),
+    chipCls: r.querySelector(".badge")?.className ?? "" }));
+  const allBtn = (b: Element | null) => b?.querySelector<HTMLButtonElement>(".made-foot .made-all") ?? null;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
+  if (!(await waitFor(() => (blocks().length === 2 ? true : null), 15000))) return fail("the main chat shows no summary with two blocks");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+
+  // 1. the Chief's line, the blocks in their order
+  const line = textOf(group()?.querySelector(".chat-body > :first-child"));
+  const names = blocks().map((b) => textOf(b.querySelector(".made-head b")));
+  out.line = { line, names };
+  const lineOk = /^What moved on the boards since \d\d:\d\d\.$/.test(line) && JSON.stringify(names) === JSON.stringify(["Kade portal", "Groene Fiets webshop"]);
+
+  // 2. the heads: the colour dot, the name, the counts
+  const kade = block("Kade portal"), gfw = block("Groene Fiets webshop");
+  const counts = (b: Element | null) => textOf(b?.querySelector(".made-head .made-counts"));
+  const dot = (b: Element | null) => { const d = b?.querySelector(".made-head .summary-dot"); return d ? getComputedStyle(d).backgroundColor : null; };
+  out.heads = { kade: counts(kade), gfw: counts(gfw), kade_dot: dot(kade), gfw_dot: dot(gfw) };
+  const headsOk = counts(kade) === "2 running · 1 waits for you · 1 on hold · 3 finished" && counts(gfw) === "1 running · 1 waits for you · 1 finished"
+    && dot(kade) === "rgb(232, 197, 71)" && dot(gfw) === "rgb(79, 193, 166)";
+
+  // 3. the rows: numbered, the agent's badge on a running card only, the chips
+  const kadeRows = rowsOf(kade), gfwRows = rowsOf(gfw);
+  out.rows = { kade: kadeRows, gfw: gfwRows };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const rowsOk = same(kadeRows.map((r) => r.n), ["1", "2", "3", "4", "5", "6"]) && same(gfwRows.map((r) => r.n), ["1", "2", "3"])
+    && same(kadeRows.map((r) => r.id), ["KADE-1", "KADE-2", "KADE-5", "KADE-3", "KADE-6", "KADE-7"])
+    && same(kadeRows.map((r) => r.chip), ["In progress", "Testing", "Waits for you", "On hold", "Deploy", "Done"])
+    && same(kadeRows.map((r) => r.agent), ["Backend Agent", "QA Agent", null, null, null, null])
+    && same(gfwRows.map((r) => r.id), ["GFW-1", "GFW-2", "GFW-4"]) && same(gfwRows.map((r) => r.chip), ["In progress", "Waits for you", "Done"])
+    && same(gfwRows.map((r) => r.agent), ["Backend Agent", null, null])
+    && kadeRows[0]?.title === "Export invoices as CSV from the portal"
+    && /\bneeds\b/.test(kadeRows[2]?.chipCls ?? "") && /\bwarn\b/.test(kadeRows[3]?.chipCls ?? "");
+
+  // 4. the feet: Show all 7 on Kade portal only, the time without "then", Open on the board
+  const foot = (b: Element | null) => ({ all: textOf(allBtn(b)), at: textOf(b?.querySelector(".made-foot .made-at-once")),
+    board: [...(b?.querySelectorAll(".made-foot button") ?? [])].map((e) => textOf(e)).includes("Open on the board") });
+  out.feet = { kade: foot(kade), gfw: foot(gfw) };
+  const feetOk = foot(kade).all === "Show all 7" && allBtn(kade)?.getAttribute("aria-expanded") === "false" && !allBtn(gfw)
+    && /^\d\d:\d\d$/.test(foot(kade).at) && /^\d\d:\d\d$/.test(foot(gfw).at) && foot(kade).board && foot(gfw).board;
+
+  // 5. dark and light: the block's colours follow the theme, the waiting chip in --needs; a still of each
+  const scroller = q<HTMLElement>(".chat-main .chat-scroll");
+  const colours = () => {
+    const b = kade!, chip = b.querySelector(".made-row .badge.needs");
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement("span");
+    probe.style.color = root.getPropertyValue("--needs").trim();
+    document.body.append(probe);
+    const needs = getComputedStyle(probe).color;
+    probe.remove();
+    return { theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color,
+      title: getComputedStyle(b.querySelector(".made-title")!).color, chip: chip ? getComputedStyle(chip).color : null, needs };
+  };
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light") => {
+    setAppearance({ theme }, false);
+    group()?.scrollIntoView({ block: "start" });
+    await nextFrame(); await nextFrame(); await sleep(500);
+    const c = colours();
+    const top = Math.round(group()?.getBoundingClientRect().top ?? -1), view = scroller?.getBoundingClientRect();
+    try { await tourStill(`board-summary-${theme}`); stills[theme] = "taken"; } catch (e) { stills[theme] = String(e); }
+    return { ...c, top, shown: !!view && top >= Math.round(view.top) - 1 };
+  };
+  const dark = await still("dark");
+  const light = await still("light");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame();
+  out.themes = { dark, light, stills };
+  const themeOk = (t: typeof dark, name: string) => t.theme === name && t.shown && !!t.chip && t.chip === t.needs && t.text !== t.background;
+  const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.background !== light.background && dark.title !== light.title;
+
+  // 6. Show all 7, then Show fewer
+  allBtn(kade)?.click();
+  const opened = !!(await waitFor(() => (rowsOf(block("Kade portal")).length === 7 && textOf(allBtn(block("Kade portal"))) === "Show fewer" ? true : null), 3000));
+  const seventh = rowsOf(block("Kade portal"))[6];
+  const expanded = allBtn(block("Kade portal"))?.getAttribute("aria-expanded");
+  allBtn(block("Kade portal"))?.click();
+  const closed = !!(await waitFor(() => (rowsOf(block("Kade portal")).length === 6 && textOf(allBtn(block("Kade portal"))) === "Show all 7" ? true : null), 3000));
+  out.show_all = { opened, seventh, expanded, closed };
+  const showAllOk = opened && seventh?.n === "7" && seventh.id === "KADE-8" && seventh.chip === "Done" && expanded === "true" && closed;
+
+  // 7. a row opens its card beside the chat, the chat staying
+  const hash = window.location.hash;
+  const waitingRow = [...(block("Kade portal")?.querySelectorAll<HTMLButtonElement>(".made-row") ?? [])].find((r) => textOf(r.querySelector(".id")) === "KADE-5");
+  waitingRow?.click();
+  const cardOpened = !!(await waitFor(() => (q('.chat-side .card-tab[aria-selected=true][data-tab="card:KADE-5"]') ? true : null), 5000));
+  out.row = { title: waitingRow?.title, opened: cardOpened, hash: window.location.hash };
+  const rowOk = waitingRow?.title === "Open KADE-5 beside the chat" && cardOpened && window.location.hash === hash && !!group();
+
+  // 8. Open on the board opens the Board tab beside the chat
+  const boardBtn = [...(block("Groene Fiets webshop")?.querySelectorAll<HTMLButtonElement>(".made-foot button") ?? [])].find((e) => textOf(e) === "Open on the board");
+  boardBtn?.click();
+  const boardOpened = !!(await waitFor(() => (q('.chat-side [data-tab="board:board"][aria-selected=true]') ? true : null), 5000));
+  out.board = { opened: boardOpened, hash: window.location.hash };
+  const boardOk = boardOpened && window.location.hash === hash;
+
+  const checks = { line: lineOk, heads: headsOk, rows: rowsOk, feet: feetOk, themes: themesOk, show_all: showAllOk, row: rowOk, board: boardOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
+ *  their pull requests from its fake gh: one block at the end of the main chat, "Ready for review" with "2 cards", a row
+ *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
+ *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
+ *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS
+ *  (review-block-dark.png, review-block-light.png). */
+export async function reviewBlockProbe() {
+  const out: Record<string, unknown> = {};
+  const block = () => q<HTMLElement>(".chat-main .waiting-for-you .wf-reviews");
+  const rowEls = () => [...(block()?.querySelectorAll<HTMLElement>(".wf-review-row") ?? [])];
+  const rowOf = (id: string) => rowEls().find((r) => textOf(r.querySelector(".pr-sub .id")) === id) ?? null;
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
+  // the rows are read from gh: wait until SHOP-2's conflicts show
+  if (!(await waitFor(() => (rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null), 20000))) {
+    out.rows_seen = rowEls().map((r) => textOf(r));
+    return fail("the main chat shows no block of 2 cards to review with SHOP-2's conflicts");
+  }
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  // 1. one block, its head
+  const blocks = document.querySelectorAll(".chat-main .waiting-for-you .wf-reviews").length;
+  const head = block()?.querySelector(".wf-head b");
+  const label = block()?.getAttribute("aria-label") ?? null, count = textOf(head?.querySelector(".wf-head-count"));
+  out.head = { blocks, label, text: textOf(head), count };
+  const headOk = blocks === 1 && label === "Ready for review" && textOf(head).startsWith("Ready for review") && count === "2 cards";
+
+  // 2. the rows: title, #number with GitHub's icon, identifier, branch → base, QA passed, lines and files
+  const read = (r: HTMLElement | null) => ({
+    title: textOf(r?.querySelector(".pr-title")), num: textOf(r?.querySelector(".pr-num")), icon: !!r?.querySelector(".pr-num svg"),
+    numTitle: r?.querySelector(".pr-num")?.getAttribute("title") ?? null, branch: textOf(r?.querySelector(".pr-branch")),
+    standing: [...(r?.querySelectorAll(".pr-standing") ?? [])].map((e) => textOf(e)), files: textOf(r?.querySelector(".pr-files")),
+    diffstat: textOf(r?.querySelector(".diffstat")), buttons: [...(r?.querySelectorAll(".pr-end button") ?? [])].map((b) => textOf(b)) });
+  const one = read(rowOf("SHOP-1")), two = read(rowOf("SHOP-2"));
+  out.rows = { order: rowEls().map((r) => textOf(r.querySelector(".pr-sub .id"))), one, two };
+  // both reached Review in the same second or so: which one is older isn't pinned here (the vitest tests pin the order)
+  const rowsOk = same([...(out.rows as { order: string[] }).order].sort(), ["SHOP-1", "SHOP-2"])
+    && one.title === "Checkout: pay with iDEAL" && one.num === "#88" && one.icon && one.numTitle === "Open pull request #88 on GitHub"
+    && one.branch === "hersir/shop-1-ideal → main" && same(one.standing, ["QA passed"]) && one.files === "9 files" && /214/.test(one.diffstat) && /37/.test(one.diffstat)
+    && two.title === "Order mails in Dutch and English" && two.num === "#91" && two.icon && two.branch === "hersir/shop-2-order-mails → main"
+    && same(two.standing, ["QA passed", "Conflicts"]) && two.files === "4 files"
+    && same(one.buttons, ["Send back", "Merge"]) && same(two.buttons, ["Send back", "Merge"]);
+
+  // 3. Merge: on for SHOP-1, off for SHOP-2 with why
+  const merge = (r: HTMLElement | null) => [...(r?.querySelectorAll<HTMLButtonElement>(".pr-end button") ?? [])].find((b) => textOf(b) === "Merge") ?? null;
+  const m1 = merge(rowOf("SHOP-1")), m2 = merge(rowOf("SHOP-2"));
+  out.merge = { one: { disabled: m1?.disabled ?? null, primary: !!m1?.classList.contains("primary") },
+    two: { disabled: m2?.disabled ?? null, title: m2?.getAttribute("title") ?? null, wrap: m2?.closest(".wf-merge")?.getAttribute("title") ?? null } };
+  const why = "It has conflicts with its base: send it back, or fix them first";
+  const mergeOk = m1?.disabled === false && !!m1?.classList.contains("primary") && m2?.disabled === true
+    && m2.getAttribute("title") === why && m2.closest(".wf-merge")?.getAttribute("title") === why;
+
+  // 4. the pill counts each card and steps to the block once
+  const pill = { count: textOf(q(".waiting-pill .wf-count")), step: textOf(q(".waiting-pill .wf-step")),
+    next: q<HTMLButtonElement>('.waiting-pill button[aria-label="Next"]')?.disabled ?? null };
+  out.pill = pill;
+  const pillOk = pill.count === "2 waiting for you" && pill.step === "1 of 1" && pill.next === true;
+
+  // 5. dark and light: the block's colours follow the theme, Conflicts in --danger; a still of each
+  const scroller = q<HTMLElement>(".chat-main .chat-scroll");
+  const resolved = (name: string) => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  };
+  const colours = () => {
+    const b = block()!, conflicts = rowOf("SHOP-2")?.querySelector(".pr-conflicts");
+    return { theme: document.documentElement.dataset.theme ?? null, background: getComputedStyle(b).backgroundColor, text: getComputedStyle(b).color,
+      title: getComputedStyle(rowOf("SHOP-1")!.querySelector(".pr-title")!).color, conflicts: conflicts ? getComputedStyle(conflicts).color : null,
+      danger: resolved("--danger") };
+  };
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light") => {
+    setAppearance({ theme }, false);
+    block()?.scrollIntoView({ block: "start" });
+    await nextFrame(); await nextFrame(); await sleep(500);
+    const c = colours();
+    const top = Math.round(block()?.getBoundingClientRect().top ?? -1), view = scroller?.getBoundingClientRect();
+    try { await tourStill(`review-block-${theme}`); stills[theme] = "taken"; } catch (e) { stills[theme] = String(e); }
+    return { ...c, top, shown: !!view && top >= Math.round(view.top) - 1 };
+  };
+  const dark = await still("dark");
+  const light = await still("light");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame();
+  out.themes = { dark, light, stills };
+  const themeOk = (t: typeof dark, name: string) => t.theme === name && t.shown && !!t.conflicts && t.conflicts === t.danger && t.text !== t.background;
+  const themesOk = themeOk(dark, "dark") && themeOk(light, "light") && dark.title !== light.title;
+
+  const checks = { head: headOk, rows: rowsOk, merge: mergeOk, pill: pillOk, themes: themesOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+/** HT-112, against prep_batch's data (route board/project/<Shop>, MODE=batch): the batch Checkout of SHOP-1, SHOP-2 and
+ *  SHOP-3 on Shop's board, SHOP-1 merged into the feature branch. (1) In Review the batch's cards sit together under its name,
+ *  in its order, at the place of its first card there: SHOP-5, then the group of SHOP-1, SHOP-2 and SHOP-3, then SHOP-4 (the
+ *  board's order is SHOP-5, SHOP-3, SHOP-4, SHOP-1, SHOP-2). The group is labelled "Batch Checkout: 1 of 3 merged into the
+ *  feature branch"; its head is the name and the state in words after a dot in In progress's colour. (2) Each of the three
+ *  names the batch first in its quiet line; SHOP-4 and SHOP-5, in no batch, have no such mark. (3) In dark and in light the
+ *  head follows the theme; a still of each goes to GZ_SHOTS (batch-dark.png, batch-light.png). (4) The check of SHOP-2's
+ *  pull request (check_pull_request; prep_batch's fake gh says it is merged into the feature branch) makes the state "2 of 3
+ *  merged into the feature branch" while the page stays; (5) SHOP-3's makes Hersir's QA card "Batch: Checkout" in Testing,
+ *  under the batch's name there without the mark, and the state "With QA" in both lanes with Testing's dot; a still of it
+ *  (batch-qa-dark.png). (6) No text on the page or in the board's tooltips says Inbox, New task or New chat. */
+export async function batchProbe() {
+  const out: Record<string, unknown> = {};
+  const NAME = "Checkout";
+  const lane = (col: string) => q(`.board [data-col="${col}"] .col-body`);
+  const group = (col: string) => lane(col)?.querySelector<HTMLElement>(`.batch-group[data-batch="${NAME}"]`) ?? null;
+  const idsIn = (root: Element | null | undefined) => [...(root?.querySelectorAll(".card") ?? [])].map((c) => c.getAttribute("data-card"));
+  // a lane's rows: a batch's group as "Checkout: SHOP-1 SHOP-2 SHOP-3", a card in no batch as its identifier
+  const rows = (col: string) => [...(lane(col)?.children ?? [])].flatMap((el) => el.classList.contains("batch-group")
+    ? [`${el.getAttribute("data-batch")}: ${idsIn(el).join(" ")}`] : el.classList.contains("card") ? [el.getAttribute("data-card")] : []);
+  const dotColour = (el: Element | null | undefined) => (el ? getComputedStyle(el).backgroundColor : null);
+  const colDot = (col: string) => dotColour(q(`.board [data-col="${col}"] .col-head .col-dot`));
+  const head = (col: string) => {
+    const g = group(col);
+    return { label: g?.getAttribute("aria-label") ?? null, role: g?.getAttribute("role") ?? null, name: textOf(g?.querySelector(".batch-head .batch-name")),
+      state: textOf(g?.querySelector(".batch-head .batch-state")), dot: dotColour(g?.querySelector(".batch-head .batch-state .col-dot")) };
+  };
+  const card = (id: string) => q(`.board .card[data-card="${id}"]`);
+  // the batch's name, when it is the first thing in the card's quiet line
+  const mark = (id: string) => { const first = card(id)?.querySelector(".quiet > :first-child"); return first?.classList.contains("batch") ? textOf(first) : null; };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const REVIEW = ["SHOP-5", `${NAME}: SHOP-1 SHOP-2 SHOP-3`, "SHOP-4"];
+  const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".board")).slice(0, 600) });
+  if (!(await waitFor(() => (idsIn(group("Review")).length === 3 ? true : null), 15000))) {
+    out.review = rows("Review");
+    return fail("Review shows no group of the batch's 3 cards");
+  }
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+
+  // 1. the group in Review: in the batch's order, at its first card's place, under its name and state
+  const first = head("Review");
+  out.review = { rows: rows("Review"), head: first, in_progress_dot: colDot("In progress") };
+  const groupOk = same(rows("Review"), REVIEW) && first.role === "group" && first.label === `Batch ${NAME}: 1 of 3 merged into the feature branch`
+    && first.name === NAME && first.state === "1 of 3 merged into the feature branch" && !!first.dot && first.dot === colDot("In progress");
+
+  // 2. the batch's name on its cards, not on the others
+  const marks = Object.fromEntries(["SHOP-1", "SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5"].map((id) => [id, mark(id)]));
+  const tip = card("SHOP-1")?.querySelector(".quiet .batch")?.getAttribute("title") ?? null;
+  out.marks = { marks, tip };
+  const marksOk = same(marks, { "SHOP-1": NAME, "SHOP-2": NAME, "SHOP-3": NAME, "SHOP-4": null, "SHOP-5": null }) && tip === `In the batch ${NAME}`
+    && !card("SHOP-4")?.querySelector(".batch") && !card("SHOP-5")?.querySelector(".batch");
+
+  // 3. dark and light: the head follows the theme; a still of each
+  const stills: Record<string, string> = {};
+  const still = async (theme: "dark" | "light", name: string) => {
+    setAppearance({ theme }, false);
+    group("Review")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    await nextFrame(); await nextFrame(); await sleep(400);
+    const g = group("Review"), col = lane("Review")?.closest(".col");
+    const seen = { theme: document.documentElement.dataset.theme ?? null, name: g ? getComputedStyle(g.querySelector(".batch-name")!).color : null,
+      state: g ? getComputedStyle(g.querySelector(".batch-state")!).color : null, lane: col ? getComputedStyle(col).backgroundColor : null };
+    try { await tourStill(`${name}-${theme}`); stills[`${name}-${theme}`] = "taken"; } catch (e) { stills[`${name}-${theme}`] = String(e); }
+    return seen;
+  };
+  const dark = await still("dark", "batch");
+  const light = await still("light", "batch");
+  setAppearance({ theme: "dark" }, false);
+  await nextFrame(); await nextFrame();
+  out.themes = { dark, light };
+  const themesOk = dark.theme === "dark" && light.theme === "light" && !!dark.name && dark.name !== light.name && !!dark.lane && dark.lane !== light.lane;
+
+  // 4. SHOP-2 merged into the feature branch: 2 of 3, on the page as it is
+  const tasks = await listTasks();
+  const idOf = (ident: string) => tasks.find((t) => t.identifier === ident)?.id ?? "";
+  const check = async (ident: string) => { try { await checkPullRequest(idOf(ident)); return "checked"; } catch (e) { return String(e); } };
+  const two = await check("SHOP-2");
+  const twoSeen = await waitFor(() => (head("Review").state === "2 of 3 merged into the feature branch" ? head("Review") : null), 8000);
+  out.merge_two = { check: two, head: twoSeen ?? head("Review"), rows: rows("Review") };
+  const twoOk = !!twoSeen && twoSeen.label === `Batch ${NAME}: 2 of 3 merged into the feature branch` && twoSeen.dot === colDot("In progress")
+    && same(rows("Review"), REVIEW);
+
+  // 5. SHOP-3 merged too: Hersir's QA card in Testing, under the batch's name without the mark, and With QA in both lanes
+  const three = await check("SHOP-3");
+  const qaSeen = await waitFor(() => (idsIn(group("Testing")).length === 1 && head("Review").state === "With QA" && head("Testing").state === "With QA" ? true : null), 8000);
+  const qaId = idsIn(group("Testing"))[0] ?? "";
+  const qa = { id: qaId, title: textOf(card(qaId)?.querySelector(".title")), mark: !!card(qaId)?.querySelector(".batch") };
+  const testing = head("Testing"), review = head("Review");
+  out.merge_three = { check: three, qa, testing, review, testing_rows: rows("Testing"), review_rows: rows("Review"), testing_dot: colDot("Testing") };
+  const qaOk = !!qaSeen && qa.title === `Batch: ${NAME}` && !qa.mark && testing.label === `Batch ${NAME}: With QA` && testing.name === NAME
+    && review.label === `Batch ${NAME}: With QA` && !!review.dot && review.dot === colDot("Testing") && testing.dot === colDot("Testing")
+    && same(rows("Review"), REVIEW);
+  if (qaSeen) {
+    const withQa = await still("dark", "batch-qa");
+    out.themes = { dark, light, with_qa: withQa, stills };
+  } else {
+    out.themes = { dark, light, stills };
+  }
+
+  // 6. no Inbox, New task or New chat on the page or in the board's tooltips and labels
+  const said = [q<HTMLElement>(".main")?.innerText ?? "", ...[...document.querySelectorAll(".board [title], .board [aria-label]")]
+    .flatMap((e) => [e.getAttribute("title") ?? "", e.getAttribute("aria-label") ?? ""])].join("\n");
+  const words = ["Inbox", "New task", "New chat"].filter((w) => said.includes(w));
+  out.words = words;
+  const wordsOk = words.length === 0;
+
+  const checks = { group: groupOk, marks: marksOk, themes: themesOk, merge_two: twoOk, with_qa: qaOk, words: wordsOk };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  return { ok: failed.length === 0, failed, ...out };
+}
+
+// HT-106 QA: GIZAI_SELFTEST_MODE=acp-chat on route chat (prep_acp_chat's data): the Chief's line is "my-agent", an Other that
+// speaks ACP (the fake, crates/gizai-agents/tests/fake-acp.cjs), and "aider" is an Other that reads plain text.
+// 1. The Chief's pill shows my-agent's letter, M.
+// 2. A message is answered on the fake ACP CLI: "Sure, on it.", then Hersir's get_overview with no question shown, then
+//    "Here is the overview.".
+// 3. The pill's popover: Claude Code and my-agent are choices; aider is greyed with its own reason, "reads plain text only: the
+//    chat needs a CLI that streams its answer and takes Hersir's tools", in its title, and picked on the rail it says that in
+//    place of its models, with nothing to pick; my-agent, which lists no models, has a text box for the model. Esc closes it.
+// 4. Settings → Coding CLIs: the Other CLIs with their letters and forms ("Speaks ACP: chat and cards", "Reads plain text: cards
+//    only") and my-agent's can't lines; no Gemini, Inbox, New task or New chat.
+// 5. Settings → Defaults: the Chief and the Coordinators are offered my-agent (on it now), not aider; the agents both.
+export async function acpChatProbe() {
+  const out: Record<string, unknown> = {};
+  const errors: string[] = [];
+  const check = (ok: unknown, what: string) => { if (!ok) errors.push(what); };
+  const done = () => ({ ok: errors.length === 0, errors, ...out });
+  const PLAIN = "reads plain text only: the chat needs a CLI that streams its answer and takes Hersir's tools";
+  const pill = () => q('.chat-main .runs-on-pill[data-who="chief"]');
+  const pop = () => q(".runs-on-pop");
+  const chatText = () => textOf(q(".chat-main"));
+
+  // 1. the pill
+  const letter = await waitFor(() => textOf(pill()?.querySelector(".sb-cli")) || null, 20000);
+  out.pill = { letter, label: pill()?.querySelector("button")?.getAttribute("aria-label") ?? null };
+  check(letter === "M", "the Chief's pill shows my-agent's letter M");
+
+  // 2. an answer on the fake ACP CLI
+  const box = await waitFor(() => composer(), 10000);
+  if (!box) { errors.push("no text box in the chat"); return done(); }
+  typeIn(box, "Hello from the UI test");
+  enter(box);
+  const answered = !!(await waitFor(() => (chatText().includes("Here is the overview.") ? true : null), 60000));
+  await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? true : null), 15000);
+  out.answer = { answered, first: chatText().includes("Sure, on it."), asks: document.querySelectorAll(".chat-main .ask-block, .chat-main .perm-ask").length,
+    tail: chatText().slice(-300) };
+  check(answered, "the Chief answered on the fake ACP CLI with Here is the overview.");
+  check(chatText().includes("Sure, on it."), "the answer's first message, Sure, on it., shows");
+  check(!/Not signed in|didn't start|was not allowed/.test(chatText()), "the answer has no error");
+
+  // 3. the popover
+  await sleep(500);
+  pill()?.querySelector<HTMLButtonElement>("button")?.click();
+  if (!(await waitFor(pop, 5000))) { errors.push("a click on the pill opened no popover"); return done(); }
+  const railOf = () => [...(pop()?.querySelectorAll<HTMLButtonElement>(".rop-rail .rop-cli") ?? [])];
+  const rail = railOf().map((b) => ({ title: b.title, letter: textOf(b), off: b.getAttribute("aria-disabled") === "true", disabled: b.disabled }));
+  out.rail = rail;
+  check(rail.some((r) => r.title === "Claude Code" && r.letter === "C" && !r.off), "Claude Code is a choice");
+  check(rail.some((r) => r.title === "my-agent" && r.letter === "M" && !r.off), "my-agent, which speaks ACP, is a choice");
+  check(rail.some((r) => r.title === `aider: ${PLAIN}` && r.letter === "A" && r.off && !r.disabled), "aider is greyed with its own reason");
+  const modelBox = await waitFor(() => q<HTMLInputElement>('.runs-on-pop input[aria-label="Model"]'), 3000);
+  out.model_box = { shown: !!modelBox, placeholder: modelBox?.placeholder ?? null, rows: textsOf(".rop-models .rop-opt", pop() ?? document) };
+  check(modelBox, "my-agent lists no models: the popover has a text box for the model");
+  railOf().find((b) => b.title.startsWith("aider"))?.click();
+  const why = await waitFor(() => textOf(q(".runs-on-pop .rop-why")) || null, 3000);
+  out.greyed = { why, search: !!q(".runs-on-pop .rop-models input"), rows: textsOf(".rop-opt", q(".runs-on-pop .rop-models") ?? document),
+    efforts: textsOf(".rop-opt", q(".runs-on-pop .rop-effort") ?? document) };
+  check(why === `aider: ${PLAIN}`, "aider picked on the rail says why in place of its models");
+  check(!q(".runs-on-pop .rop-models input") && textsOf(".rop-opt", q(".runs-on-pop .rop-models") ?? document).length === 0
+    && textsOf(".rop-opt", q(".runs-on-pop .rop-effort") ?? document).length === 0, "aider has no model and no effort to pick");
+  const k = (el: Element | null, key: string) => el?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  k(document.activeElement ?? pop(), "Escape");
+  if (pop()) k(pop(), "Escape");
+  check(await waitFor(() => (!pop() ? true : null), 3000), "Esc closes the popover");
+
+  // 4. Settings → Coding CLIs
+  window.location.hash = "#/settings/clis";
+  const others = await waitFor(() => q('.cli-list section.cli-group[aria-label="Other CLIs"]'), 15000);
+  const rowOf = (name: string) => [...(others?.querySelectorAll("li") ?? [])].find((li) => textOf(li.querySelector(".cl-title b")) === name);
+  await waitFor(() => (rowOf("my-agent") ? true : null), 10000);
+  const mine = textOf(rowOf("my-agent")), aider = textOf(rowOf("aider"));
+  out.settings = { mine, aider, letters: [...(others?.querySelectorAll(".cl-title .sb-cli") ?? [])].map(textOf) };
+  check(mine.includes("Speaks ACP: chat and cards"), "my-agent's row says it speaks ACP");
+  check(mine.includes("A message you send while my-agent answers waits in the queue.") && mine.includes("my-agent doesn't report your plan's limits to Hersir."),
+    "my-agent's row has its can't lines");
+  check(aider.includes("Reads plain text: cards only") && !/can't|doesn't/.test(aider), "aider's row says it reads plain text, and no can't lines");
+  check(!/\b(Gemini|Inbox|New task|New chat)\b/.test(textOf(q(".cli-list"))), "Coding CLIs names no Gemini, Inbox, New task or New chat");
+
+  // 5. Settings → Defaults
+  window.location.hash = "#/settings/defaults";
+  const optionsOf = (label: string) => [...(q<HTMLSelectElement>(`select[aria-label="${label}"]`)?.options ?? [])].map((o) => ({ text: o.text.trim(), on: o.selected }));
+  await waitFor(() => (optionsOf("The Chief: runs on").length > 1 ? true : null), 15000);
+  const chief = optionsOf("The Chief: runs on"), coords = optionsOf("Coordinators: runs on"), agents = optionsOf("Agents: runs on");
+  out.defaults = { chief, coords, agents: agents.map((o) => o.text) };
+  check(chief.some((o) => o.text === "my-agent (Other)" && o.on), "the Chief is on my-agent in Defaults");
+  check(coords.some((o) => o.text === "my-agent (Other)") && ![...chief, ...coords].some((o) => o.text.startsWith("aider")),
+    "the Chief and the Coordinators are offered my-agent, not aider");
+  check(agents.some((o) => o.text === "aider (Other)") && agents.some((o) => o.text === "my-agent (Other)"), "the agents are offered both");
+  return done();
 }

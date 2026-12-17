@@ -1,0 +1,272 @@
+// The chat's text box, one component for the Chief chat (ChatThread) and a Coordinator's conversation (CoordinatorChat,
+// HT-71), so both have the same box: HT-53's taller box, + for files or a link, HT-58's no scroll bar, HT-63's sending
+// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. HT-97: the pills sit under the box, on the right of
+// the row with the @ hint, so in the box stay only + and Stop and Send. What only one chat has comes in by props: the
+// Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text (`takesAsked`), the words (`words`).
+// What only a chat thread has (Stop, the queue's place) is behind props too, so a box with no thread on screen (HT-78:
+// the board's, under the board and the list) can use it: without `onStop` there is no Stop. The board's box loads this
+// module with import(): it holds the Markdown editor, which stays out of the start. HT-23: with `picks`, a pill per
+// project named with @ (ProjectPills), first of the pills: a pick there goes with the message only.
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
+import { checkFiles, pasteClipboardImage } from "../../api";
+import { addPaths, isUpload } from "../../lib/files";
+import { clearDraft, onDraftCleared, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
+import { clearTyped, peekTyped } from "../../lib/askChief";
+import { namedProjects, picksToSend, type Picks } from "../../lib/projectPicks";
+import type { RunsOn, RunsOnPick } from "../../types";
+import { ProjectPills } from "./ProjectPills";
+import type { Pending } from "../../lib/usePending";
+import { MarkdownEditor, type EditorHandle } from "../MarkdownEditor";
+import { PendingFileList, pickFiles } from "../FileDrop";
+import { Popover } from "../Popover";
+import { BusyButton } from "../BusyButton";
+import { usePhoneLayout } from "../phone/usePhone";
+import { PhoneAttach } from "../phone/PhoneAttach";
+
+/** Stop, Send now and Answer on <CLI>: each spins from its click until the chat shows what it did. */
+export type ChatButtons = Pending<"stop" | "send" | `answer:${string}`>;
+
+/** What the thread asks of the composer: it reads the text and the files to send, puts a suggestion in, adds files dropped
+ *  on the Chat page, and empties it (and its draft) once sent. */
+export type ComposerText = {
+  text: () => string; files: () => string[]; set: (text: string) => void; add: (paths: string[]) => Promise<string[]>; clear: () => void;
+  /** HT-23: the pills' picks for the projects the text still names, to send with it. */
+  picks: () => RunsOnPick[];
+};
+
+/** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
+ *  while it answers. */
+export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string };
+
+/** The Chief chat's words. `on`: " on <computer>" on another computer's workspace (GA-328), else "". */
+export const chiefWords = (on: string): ComposerWords => ({
+  label: "Message the Chief", placeholder: `Ask the Chief${on}. @ names a project`, working: "Message the Chief. It reads it at its next step",
+  phone: `Message the Chief${on}…`, sendWorking: "Send: the Chief reads it at its next step", stop: "Stop the answer",
+});
+
+/** HT-71: a Coordinator's words, by its name ("HT Coordinator"). */
+export const coordinatorWords = (name: string): ComposerWords => ({
+  label: `Message ${name}`, placeholder: `Write to ${name}`, working: `Message ${name}. It reads it at its next step`,
+  phone: `Message ${name}…`, sendWorking: `Send: ${name} reads it at its next step`, stop: `Stop ${name}'s answer`,
+});
+
+/** HT-85: how long typing waits before the draft is saved. */
+const DRAFT_WAIT_MS = 300;
+
+/** HT-85: what the box starts with when Ask the Chief (HT-14) typed `asked` and the box kept `kept`: `asked` on a line of its
+ *  own above the draft (once: a draft that starts with that line already keeps it), and where the cursor goes, after it. */
+function startText(asked: string | null, kept: string): { text: string; at: number | null } {
+  if (asked === null || !kept) return { text: asked ?? kept, at: null };
+  const text = kept.split("\n")[0]!.trimEnd() === asked.trimEnd() ? kept : `${asked}\n${kept}`;
+  const end = text.indexOf("\n");
+  return { text, at: end < 0 ? text.length : end };
+}
+
+// The check of files to add (a folder or a file over 1 GB refused with why; uploads on another computer's workspace) is in
+// lib/fileCheck.ts, so the board's box (HT-78) has it before this module, with the editor, has loaded.
+export { useFileCheck } from "../../lib/fileCheck";
+
+/** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Send once there
+ *  is text, while it answers) on the right. Under the box (HT-97) a row with the @ hint on the left and the pills on the
+ *  right: the projects' (HT-23, with `picks`), `coordinators` (HT-59: the Coordinators' pill, the Chief chat only) and
+ *  `picker` (HT-65: the box's own pill with the model and effort). The text being typed and the files added are the
+ *  composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
+ *  reaches them through `box`. `onCheck`: checks files to add and answers the paths to add (on another computer's
+ *  workspace, uploaded there). `onNote`: a sentence for the warning banner (an image that couldn't be pasted, files of a
+ *  kept draft that are gone). `onStop` and `pending`: Stop while it answers (none without them). `takesAsked`: the Chief
+ *  chat's box, which takes what Ask the Chief typed (HT-14). `autoFocus` (on when absent): the text takes the focus when
+ *  the box shows.
+ *  HT-85: `draftKey`, the box's draft (lib/drafts.ts): the text, the files and which of them were pasted are saved as you
+ *  type and add, and when the box goes; drawn again for the same key, they come back as they were, with nothing pasted,
+ *  copied or uploaded again. A draft kept from before a restart has its files checked again first: one that is gone is
+ *  dropped, and the banner says which. A `remote:` path (another computer's workspace) is kept as it is. */
+export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker, coordinators,
+  takesAsked = false, autoFocus = true, picks: withPicks = false }: {
+  box: React.Ref<ComposerText>; draftKey: string; words: ComposerWords; onCheck: (paths: string[]) => Promise<string[]>;
+  onNote: (note: string) => void;
+  onSend: (text?: string) => void; onStop?: () => void; working: boolean; disabled: boolean; busy: boolean; pending?: ChatButtons;
+  editor: React.MutableRefObject<EditorHandle | null>; picker?: ReactNode; coordinators?: ReactNode; takesAsked?: boolean; autoFocus?: boolean;
+  /** HT-23: a pill per project named with @, whose pick goes with the message (`box.picks`). */
+  picks?: boolean;
+}) {
+  // HT-14: Ask the Chief for a card (lib/askChief.ts) opens the chat with `@<project> ` typed, the cursor after it
+  const [asked] = useState(() => (takesAsked ? peekTyped() : null));
+  // HT-85: what the box held when it was last drawn for this key, and whether that was before a restart
+  const [kept] = useState(() => readDraft(draftKey));
+  const [fromBefore] = useState(() => kept !== null && !savedThisRun(draftKey));
+  const [start] = useState(() => startText(asked, kept?.text ?? ""));
+  const [value, setValue] = useState(start.text);
+  // Files added to the message (+ → Add files, dropped on the page, or an image pasted): their paths, until it is sent.
+  const [files, setFiles] = useState<string[]>(() => kept?.files ?? []);
+  // Images pasted from the clipboard (GA-304): their chips say so, instead of naming the folder Hersir saved them in.
+  const [pasted, setPasted] = useState<string[]>(() => kept?.pasted ?? []);
+  useEffect(() => { if (asked !== null) clearTyped(); }, [asked]);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  // HT-23: the pills' picks, by project key, until the message is sent (the box emptied): the next message has none
+  const [picked, setPicked] = useState<Picks>({});
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  const named = useMemo(() => (withPicks ? namedProjects(value) : []), [withPicks, value]);
+  const pickFor = useCallback((key: string, line: RunsOn | null) => setPicked((p) => {
+    const next = { ...p };
+    if (line) next[key] = line;
+    else delete next[key];
+    return next;
+  }), []);
+  // HT-85: the draft as the box holds it now, saved for `draftKey`
+  const now = useRef({ key: draftKey, value, files, pasted });
+  now.current = { key: draftKey, value, files, pasted };
+  const save = useCallback(() => { const d = now.current; saveDraft(d.key, { text: d.value, files: d.files, pasted: d.pasted }); }, []);
+  // typing: once it stops for a moment; a file added or removed: at once; the box going (another page): what it holds then
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!typed.current) { typed.current = true; return; }
+    const wait = setTimeout(save, DRAFT_WAIT_MS);
+    return () => clearTimeout(wait);
+  }, [value, save]);
+  const added = useRef(false);
+  useEffect(() => {
+    if (!added.current) { added.current = true; return; }
+    save();
+  }, [files, pasted, save]);
+  useEffect(() => () => save(), [save]);
+  // HT-85: after a restart a kept file may be gone (moved, deleted, or a pasted image older than a day, which Hersir removes
+  // at start): it is checked again, and one that is gone is dropped with "Not added: …". `remote:` paths stay as they are.
+  useEffect(() => {
+    const here = fromBefore ? (kept?.files ?? []).filter((p) => !isUpload(p)) : [];
+    if (here.length === 0) return;
+    let alive = true;
+    checkFiles(here).then((r) => {
+      const ok = r.ok ?? [];
+      const gone = here.filter((p) => !ok.includes(p));
+      if (gone.length && alive) setFiles((f) => f.filter((p) => !gone.includes(p)));
+      else if (gone.length) {
+        // the box went meanwhile: its draft loses them
+        const d = readDraft(draftKey);
+        if (d) saveDraft(draftKey, { text: d.text, files: d.files.filter((p) => !gone.includes(p)), pasted: d.pasted });
+      }
+      if (alive && (r.failed ?? []).length) onNote(`Not added: ${r.failed.join("; ")}`);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // the files `onCheck` lets in are added (a file added twice is listed once)
+  const add = async (paths: string[]): Promise<string[]> => {
+    const ok = await onCheck(paths);
+    if (ok.length) setFiles((f) => addPaths(f, ok));
+    return ok;
+  };
+  useImperativeHandle(box, () => ({
+    text: () => valueRef.current, files: () => filesRef.current, set: setValue, add,
+    clear: () => clearDraft(draftKey),
+    picks: () => picksToSend(valueRef.current, pickedRef.current),
+  }));
+  // The draft of this key cleared (a send that worked, also one sent before this box was drawn again): the box empties.
+  // It may go before it draws again (a new chat's first message opens that chat): what it saves then is empty.
+  useEffect(() => onDraftCleared(draftKey, () => {
+    setValue(""); setFiles([]); setPasted([]); setPicked({}); editor.current?.clear();
+    now.current = { key: draftKey, value: "", files: [], pasted: [] };
+  }), [draftKey, editor]);
+  // GA-398: the web app on a phone. Opening a chat there doesn't put the keyboard up.
+  const phone = usePhoneLayout();
+  useEffect(() => { if (autoFocus && !disabled && !phone) editor.current?.focus(); }, [autoFocus, disabled, editor, phone]);
+  // HT-85: Ask the Chief above a draft: the cursor after `@<project> `, not at the draft's end
+  useEffect(() => { if (start.at !== null && !disabled && !phone) editor.current?.goto(start.at); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // on the phone, while picked files go up to the computer; the message waits for them
+  const [adding, setAdding] = useState(false);
+  const ready = !!value.trim() || files.length > 0;
+  // A paste with no text, such as a screenshot: Hersir reads the clipboard's image itself (WebKitGTK may not hand it to
+  // the page) and saves it as a PNG, which the message adds like a picked file. No image on the clipboard: nothing happens.
+  const pasteImage = () => {
+    pasteClipboardImage().then(async (path) => {
+      if (!path) return;
+      setPasted((p) => addPaths(p, [path]));
+      // on another computer's workspace the image is uploaded there, and added by its path there (GA-374)
+      const there = await add([path]);
+      setPasted((p) => addPaths(p, there));
+    }).catch((e) => onNote(String(e)));
+  };
+  // A click in the box around the text (its edges) or on the tips under it puts the cursor in the text, as in one big text field.
+  const toText = (e: React.MouseEvent) => {
+    if (disabled || (e.target as Element).closest("button, select, label, a, .md-editor, .pop")) return;
+    e.preventDefault();
+    editor.current?.focus();
+  };
+  const chips = (
+    <PendingFileList paths={files} onRemove={(p) => setFiles((f) => f.filter((x) => x !== p))} disabled={disabled} compact
+      under={(p) => (pasted.includes(p) ? "Pasted from the clipboard" : undefined)} />
+  );
+  // While it answers, Enter sends the message into that answer (HT-63): it reads it at its next step. On a phone's
+  // keyboard Enter makes a new line, and the message goes with Send.
+  const text = (
+    <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
+      onPasteNoText={disabled ? undefined : pasteImage}
+      pickerUp handle={editor} ariaLabel={words.label} autoFocus={asked !== null && !disabled && !phone}
+      placeholder={working ? words.working : phone ? words.phone : words.placeholder} />
+  );
+  // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add
+  // photos and Add files, and a round Send (Stop beside it while it answers), each 44px for a thumb.
+  if (phone) {
+    return (
+      <>
+        <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>{chips}{text}</div>
+        <div className="phone-composer-foot">
+          <PhoneAttach disabled={disabled} onAdd={add} onAdding={setAdding} />
+          {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
+            title={words.stop}>Stop</BusyButton>}
+          {(!working || ready) && (
+            <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
+              aria-label="Send" title={working ? words.sendWorking : "Send"}><ArrowUp className="icon" /></button>
+          )}
+        </div>
+      </>
+    );
+  }
+  // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
+  // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
+  // right (Stop beside Send while it answers). HT-97: the pills (the projects', the Coordinators', the box's own, in that
+  // order) are under the box, small and on the right, with the @ hint on the left. HT-78: the board's box is this one too.
+  const pills = named.length > 0 || !!coordinators || !!picker;
+  return (
+    <>
+      <div className={`composer-box composer-tall${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+        {chips}
+        {text}
+        <div className="composer-input composer-actions">
+          <Popover up label="Add to this message" disabled={disabled} button={(open) => (
+            <button type="button" className={`btn ghost icon-only composer-plus${open ? " on" : ""}`} disabled={disabled}
+              aria-label="Add files or link an item" title="Add files or link an item"><Plus className="icon" /></button>
+          )}>
+            {(close) => (
+              <>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); pickFiles().then((paths) => { void add(paths); }).catch(() => {}); }}>
+                  <Paperclip className="icon sm" />Add files</button>
+                <button type="button" role="menuitem" className="opt" onClick={() => { close(); editor.current?.startLink(); }}>
+                  <AtSign className="icon sm" />Link an item</button>
+              </>
+            )}
+          </Popover>
+          {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
+            title={words.stop}>Stop</BusyButton>}
+          {(!working || ready) && (
+            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label="Send"
+              title={working ? `${words.sendWorking} (Enter)` : "Send (Enter)"}><ArrowUp className="icon" /></button>
+          )}
+        </div>
+      </div>
+      <div className="composer-foot" onMouseDown={toText}>
+        <div className="composer-hint"><span><span className="kbd">@</span> links a task, project, client or agent</span></div>
+        {pills && (
+          <div className="composer-pills">
+            {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
+            {coordinators}
+            {picker}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

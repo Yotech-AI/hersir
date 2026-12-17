@@ -34,12 +34,23 @@ pub fn from_claude(st: &AppState, run_id: &str, info: &Value) {
     keep(st, run_id, &core_limits::claude_info(info, ids::now_ms()));
 }
 
+/// HT-102: what a chat turn, a board check or the heartbeat in run `run_id` reported of its account's limits
+/// (`ChatEvent::Limits`): a Codex app server's snapshot (`core_limits::codex_snapshot`), else Claude Code's `rate_limit_info`.
+pub fn from_chat(st: &AppState, run_id: &str, info: &Value) {
+    if core_limits::is_codex_snapshot(info) {
+        keep(st, run_id, &core_limits::codex_snapshot(info, ids::now_ms()));
+    } else {
+        from_claude(st, run_id, info);
+    }
+}
+
 /// A limit run or chat turn `run_id` hit, as Claude Code said it in words (`chat_stream::usage_limit`).
 pub fn hit(st: &AppState, run_id: &str, limit: &UsageLimit) {
     keep(st, run_id, &[core_limits::hit(&limit.limit, limit.resets.as_deref(), limit.resets_at, ids::now_ms())]);
 }
 
-/// After a task run on `kind`: Codex's limits from the run's own session log (its output has none); a Claude Code run that
+/// After a task run on `kind`: Codex's limits from the run's own session log (`codex exec`'s output has none; HT-102: a chat
+/// turn on Codex reports them on its app server, `from_chat`); a Claude Code run that
 /// failed says in `failed_text` (its result, else the end of its stderr) when it hit a limit.
 pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Option<&str>) {
     match kind {
@@ -55,7 +66,8 @@ pub async fn after_run(st: &AppState, run_id: &str, kind: Kind, failed_text: Opt
             let readings = tokio::task::spawn_blocking(move || core_limits::codex_limits(&dir, &thread)).await.unwrap_or_default();
             keep(st, run_id, &readings);
         }
-        Kind::Gemini | Kind::Other => {}
+        // HT-101: ACP's limits ("quota pools") aren't stable yet: none are read
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => {}
     }
 }
 

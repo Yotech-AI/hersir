@@ -59,3 +59,25 @@ describe("Stream: Gizai's push after the run (GA-56)", () => {
     expect(text(left)).toBe("Its worktree has 1 uncommitted change, which Gizai doesn't push.");
   });
 });
+
+// HT-19 QA: a run's question whether a tool may run is marked where it happened: the command a Bash question asks to run,
+// else the tool, and that it waits in the chat.
+describe("Stream: a run's question (HT-19)", () => {
+  it("says the run asked you in the chat, with the command, or the tool for another one", () => {
+    const events: SeqEvent[] = [
+      { seq: 1, event: { kind: "permission_ask", request_id: "r1", tool: "Bash", input: { command: "  gh pr view 12 ", description: "x" }, suggestions: [] } },
+      { seq: 2, event: { kind: "permission_ask", request_id: "r2", tool: "WebFetch", input: { url: "https://docs.rs" }, suggestions: [{ type: "addRules" }] } },
+      { seq: 3, event: { kind: "permission_ask", request_id: "r3", tool: "Bash", input: {}, suggestions: [] } },
+      { seq: 4, event: { kind: "note", text: "You allowed: gh pr view 12" } },
+    ];
+    const html = renderToStaticMarkup(<Stream events={events} />);
+    const t = text(html);
+    expect(t).toContain("Asked you in the chat: may it run gh pr view 12 ?");
+    expect(html).toContain("<code>gh pr view 12</code>");
+    expect(t).toContain("Asked you in the chat: may it use WebFetch ?");
+    // a Bash question without a command names the tool
+    expect(t).toContain("Asked you in the chat: may it use Bash ?");
+    expect(html.match(/color:var\(--needs\)/g)).toHaveLength(3);
+    expect(t).toContain("You allowed: gh pr view 12");
+  });
+});

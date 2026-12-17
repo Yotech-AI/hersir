@@ -207,10 +207,14 @@ ready_made() {
     return 1
   fi
   # Only the files install.sh --skip-build installs, in place of those an earlier build or download left.
-  members="target/release/hersir target/release/hersir-mcp target/release/hersir-tui"
+  members="target/release/hersir target/release/hersir-mcp"
   if [ "$os" = Darwin ]; then members="$members target/release/bundle/macos/Hersir.app"; fi
+  # 0.23.0 and 0.24.0 have a third program, the terminal app, which their install.sh asks for: it comes along while one of
+  # them is the latest release.
+  tui=target/release/hersir-tui
+  if tar -tzf "$tmp/$archive" "$tui" >/dev/null 2>&1; then members="$members $tui"; fi
   # shellcheck disable=SC2086 # one path each
-  (cd "$dir" && rm -rf $members) || { say "Could not make room for the ready-made build in $dir/target, so $tag is built from source."; return 1; }
+  (cd "$dir" && rm -rf $members "$tui") || { say "Could not make room for the ready-made build in $dir/target, so $tag is built from source."; return 1; }
   # shellcheck disable=SC2086
   if ! tar -xzf "$tmp/$archive" -C "$dir" $members 2>"$tmp/error"; then
     say "Could not unpack $archive ($(sed -n 1p "$tmp/error")), so $tag is built from source."

@@ -136,4 +136,7 @@ writeFileSync(join(ROOT, "src-tauri/icons/gizai.svg"), svg(1024, 1024, bigIcon()
 // only, so the logo takes the colour of the text around it (text-2).
 writeFileSync(join(ROOT, "src/assets/gizai-logo.svg"), svg(162.32, 48, LOGO.horizontal.body({ mark: "currentColor", word: "currentColor" }),
   "Hersir's horizontal logo (design/brand/logo-horizontal-*.svg, GA-230) in one colour, currentColor: inside the app it is text-2, never gold. Made by design/brand/gen-brand.mjs."));
-console.log(`${Object.keys(files).length} files: ${Object.keys(files).join(", ")}; src-tauri/icons/gizai.svg, src/assets/gizai-logo.svg`);
+// The sidebar's head (HT-24): the mark in one colour, currentColor, beside the name "Hersir" as text.
+writeFileSync(join(ROOT, "src/assets/hersir-mark.svg"), svg(24, 24, mark("currentColor", 0, 0, 1),
+  "Hersir's mark (design/brand/mark-*.svg, GA-230) in one colour, currentColor: the sidebar's head, never gold. Made by design/brand/gen-brand.mjs."));
+console.log(`${Object.keys(files).length} files: ${Object.keys(files).join(", ")}; src-tauri/icons/gizai.svg, src/assets/gizai-logo.svg, src/assets/hersir-mark.svg`);

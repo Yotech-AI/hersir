@@ -1,17 +1,13 @@
-//! The coding CLIs' own tools (agent form → Tools): Gizai's catalog of what each CLI offers, in plain words with a risk and
-//! how a run gets it, merged with what the CLI itself reports (Claude Code's init line, in a run or when asked). Gizai
-//! builds no tools: every tool here is the CLI's own. A tool the CLI reports that the catalog doesn't know shows under
-//! "Other tools the CLI reports", risk unknown, off.
+//! The coding CLIs' own tools: Gizai's catalog of what each CLI offers, in plain words with a risk and how a run gets it.
+//! Gizai builds no tools: every tool here is the CLI's own. HT-20: the agent form no longer shows them, and Hersir no
+//! longer asks Claude Code for its tools or keeps the ones a run's init line named; saving an agent's CLI tools still
+//! checks them against this catalog, and Codex runs still go by the Web switches.
 //!
 //! Checked against the installed CLIs' own files, without starting them: Claude Code 2.1.289 (the tool names in its
-//! binary), Codex 0.154 (its config keys: `web_search = "live" | "cached" | "disabled"`) and Gemini CLI 0.62 (its bundled
-//! tool reference and policies: `google_web_search` is allowed by its read-only policy in every mode).
-use std::ffi::OsStr;
-
+//! binary) and Codex 0.154 (its config keys: `web_search = "live" | "cached" | "disabled"`).
 use serde::Serialize;
 
 use crate::cli::Kind;
-use crate::os::{self, End};
 
 /// How a run gets a tool.
 pub mod how {
@@ -110,37 +106,11 @@ const CODEX: [Row; 7] = [
     ("request_user_input", "Ask you a question", "planning", "Asks you for input.", "low", how::OFF, "A headless run can't ask: the agent asks in its result line (needs_decision) instead."),
 ];
 
-const GEMINI_ALWAYS: &str = "Gemini uses it without asking.";
-
-/// Gemini CLI 0.62 (its bundled tool reference): (id, label, group, description, risk, how, note).
-const GEMINI: [Row; 16] = [
-    ("google_web_search", "Web search", "web", "Searches Google. Results are untrusted text, and the search terms leave your computer.", "medium", how::ALWAYS,
-     "On in every Gemini run: Gemini's own read-only policy allows it, and Hersir has no checked per-run switch to turn it off."),
-    ("web_fetch", "Fetch web pages", "web", "Reads web pages (not private addresses). Pages are untrusted, and an address can carry data out.", "high", how::WEB, ""),
-    ("read_file", "Read files", "files", "Reads a file.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("read_many_files", "Read many files", "files", "Reads several files at once.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("list_directory", "List folders", "files", "Lists a folder.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("glob", "Find files", "files", "Finds files by name pattern.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("grep_search", "Search in files", "files", "Searches file contents (once called search_file_content).", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("replace", "Edit files", "files", "Changes text in a file.", "medium", how::ELSEWHERE, "On through the approval mode (Permissions → Permission mode)."),
-    ("write_file", "Write files", "files", "Creates or overwrites a file.", "medium", how::ELSEWHERE, "On through the approval mode (Permissions → Permission mode)."),
-    ("run_shell_command", "Run commands", "commands", "Runs shell commands.", "high", how::ELSEWHERE, "Only the Bash(…) lines under Permissions → Allowed commands."),
-    ("write_todos", "To-do list", "planning", "Keeps its own list of steps for the run.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("ask_user", "Ask you a question", "planning", "Asks you for input.", "low", how::OFF, "Gemini refuses it in a headless run: the agent asks in its result line instead."),
-    ("save_memory", "Memory", "other", "Saves a fact in Gemini's memory file under ~/.gemini.", "medium", how::OFF, "Hersir never lets an agent write in ~/.gemini."),
-    ("activate_skill", "Skills", "other", "Loads a skill from .gemini/skills.", "medium", how::OFF, "Not switched on by Hersir."),
-    ("list_mcp_resources", "MCP resources: list", "other", "Lists what its MCP servers offer to read.", "low", how::ALWAYS, GEMINI_ALWAYS),
-    ("read_mcp_resource", "MCP resources: read", "other", "Reads something an MCP server offers.", "low", how::ALWAYS, GEMINI_ALWAYS),
-];
-
-const GEMINI_NOTE: &str = "From Hersir's catalog: Gemini has no command that lists its tools without a model call.";
-
 fn rows(kind: Kind) -> &'static [Row] {
     match kind {
         Kind::ClaudeCode => &CLAUDE,
         Kind::Codex => &CODEX,
-        Kind::Gemini => &GEMINI,
-        Kind::Other => &[],
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => &[],
     }
 }
 
@@ -149,8 +119,7 @@ pub fn source_note(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some(CODEX_NOTE),
-        Kind::Gemini => Some(GEMINI_NOTE),
-        Kind::Other => Some("This CLI runs with its own settings: Hersir has no catalog of its tools and passes it none."),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => Some("This CLI runs with its own settings: Hersir has no catalog of its tools and passes it none."),
     }
 }
 
@@ -202,7 +171,7 @@ pub fn switchable(kind: Kind, id: &str) -> bool {
 /// A built-in tool name: letters, digits, `_` and `-`, starting with a letter (MCP tools are switched per server). GA-318:
 /// a run gives these to Claude Code as they are, and one that starts with `-` could pass for one of its own options, so a
 /// name like that (saved before this was checked) is never switchable, and never in a run. The same rule as
-/// `gizai_core::mcp_servers::valid_builtin_name` (this crate doesn't use gizai-core).
+/// `gizai_core::cli_tools::valid_builtin_name` (this crate doesn't use gizai-core).
 pub fn valid_name(n: &str) -> bool {
     n.starts_with(|c: char| c.is_ascii_alphabetic()) && n.len() <= 64 && !n.starts_with("mcp__")
         && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
@@ -221,8 +190,8 @@ pub fn only_by_switch(entry: &str) -> bool {
     }
 }
 
-/// Whether every run on a CLI of `kind` may reach the web whatever the agent's switches (Gemini's web search, which its own
-/// policy allows): its prompt says web content is data in every run.
+/// Whether every run on a CLI of `kind` may reach the web whatever the agent's switches (a web tool its catalog has on in
+/// every run): its prompt says web content is data in every run.
 pub fn web_in_every_run(kind: Kind) -> bool {
     rows(kind).iter().any(|r| r.2 == "web" && r.5 == how::ALWAYS)
 }
@@ -232,9 +201,7 @@ pub fn web_support(kind: Kind) -> (Option<&'static str>, Option<&'static str>, O
     match kind {
         Kind::ClaudeCode => (None, None, None),
         Kind::Codex => (None, Some("Codex has no tool that fetches a page: only web search."), Some("Codex has no tool that fetches a page.")),
-        Kind::Gemini => (Some("Gemini's own read-only policy allows its web search in every run, and Hersir has no checked per-run switch to turn it off."),
-                         None, Some("Gemini can't limit fetching to some domains: it gets web_fetch for any page.")),
-        Kind::Other => (Some(OTHER), Some(OTHER), Some(OTHER)),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => (Some(OTHER), Some(OTHER), Some(OTHER)),
     }
 }
 
@@ -246,9 +213,7 @@ pub fn slash_support(kind: Kind) -> Option<&'static str> {
     match kind {
         Kind::ClaudeCode => None,
         Kind::Codex => Some("Hersir has no checked per-run switch for Codex's slash commands and skills: they stay off for Codex agents."),
-        Kind::Gemini => Some("Hersir has no checked per-run switch for Gemini's custom commands and skills (activate_skill), and never \
-                              writes in ~/.gemini: they stay off for Gemini agents."),
-        Kind::Other => Some(OTHER),
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => Some(OTHER),
     }
 }
 
@@ -278,132 +243,4 @@ pub fn claude_web_rules(search: bool, fetch: bool, domains: &[String]) -> Vec<St
 /// Claude Code's tool names for the Web switches, for chat's `--tools` (which takes names, not rules).
 pub fn claude_web_names(search: bool, fetch: bool) -> Vec<String> {
     [(search, "WebSearch"), (fetch, "WebFetch")].into_iter().filter(|(on, _)| *on).map(|(_, n)| n.to_string()).collect()
-}
-
-// ---- what Claude Code reports ----
-
-/// The built-in tools in a Claude Code init line (`system`/`init`, `tools`), MCP servers' tools left out.
-pub fn init_tools(v: &serde_json::Value) -> Option<Vec<String>> {
-    if v.get("type")?.as_str()? != "system" || v.get("subtype")?.as_str()? != "init" {
-        return None;
-    }
-    let list = v.get("tools")?.as_array()?;
-    Some(list.iter().filter_map(|t| t.as_str()).filter(|t| !t.starts_with("mcp__")).map(str::to_string).collect())
-}
-
-/// The tools of the first init line in a run's or chat turn's log (Gizai's notes and other lines before it are skipped).
-/// Reads only up to that line.
-pub fn log_tools(path: &std::path::Path) -> Option<Vec<String>> {
-    use std::io::BufRead;
-    let f = std::fs::File::open(path).ok()?;
-    for line in std::io::BufReader::new(f).lines().map_while(Result::ok).take(200) {
-        if !line.contains("\"init\"") {
-            continue;
-        }
-        if let Some(tools) = serde_json::from_str::<serde_json::Value>(line.trim()).ok().and_then(|v| init_tools(&v)) {
-            return Some(tools);
-        }
-    }
-    None
-}
-
-/// Windows' own variables a program needs to start (node stops at once without SystemRoot), and where the Git Bash is that
-/// Claude Code runs its Bash tool in (docs/PLATFORMS.md, "Git Bash"): `ask_claude` passes them on from Gizai's environment
-/// when set.
-#[cfg(windows)]
-const WINDOWS_VARS: [&str; 12] = ["SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE",
-    "NUMBER_OF_PROCESSORS", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "CLAUDE_CODE_GIT_BASH_PATH"];
-
-/// How much of the line Claude Code last wrote to stderr the error of `ask_claude` shows.
-const STDERR_CHARS: usize = 300;
-/// How much of the end of Claude Code's stderr `ask_claude` reads for that line.
-const STDERR_TAIL: u64 = 64 * 1024;
-
-/// Asks the installed Claude Code for its tools without a login: starts `claude` with a scratch `CLAUDE_CONFIG_DIR` and
-/// HOME in `scratch` and only PATH from Gizai's environment (no API key or token can reach it, so nothing can be spent, and
-/// nothing is written in ~/.claude), reads its init line (printed before its "Not logged in" error), and ends its process
-/// group (its Job Object on Windows: `os::Tree`). Takes a second or two. `bin`: the Claude Code program; `path`: the PATH
-/// it gets.
-///
-/// Windows: a program doesn't start without some of Windows' own variables, so it also gets those of `WINDOWS_VARS` that
-/// Gizai's environment has, with USERPROFILE (the home folder there) in the scratch home and TEMP and TMP in the scratch
-/// tmp folder. Nothing else: still no key or token.
-///
-/// Its stderr goes to `stderr.log` in `scratch`: when it gives no list, the error ends with the last line it wrote there.
-pub async fn ask_claude(bin: &std::path::Path, scratch: &std::path::Path, path: &OsStr) -> Result<Vec<String>, String> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    let (home, config, tmp) = (scratch.join("home"), scratch.join("config"), scratch.join("tmp"));
-    for d in [&home, &config, &tmp] {
-        std::fs::create_dir_all(d).map_err(|e| format!("couldn't make a scratch folder {}: {e}", d.display()))?;
-    }
-    // a file, not a pipe: it can't fill up and block Claude Code, and the caller removes the scratch folder afterwards
-    let err_log = scratch.join("stderr.log");
-    let stderr = std::fs::File::create(&err_log).map_err(|e| format!("couldn't make a scratch file {}: {e}", err_log.display()))?;
-    let mut cmd = os::tokio_command(bin);
-    cmd.env_clear()
-        .env("PATH", path).env("HOME", &home).env("CLAUDE_CONFIG_DIR", &config).env("TMPDIR", &tmp).env("LANG", "C.UTF-8")
-        .args(["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "user",
-               "--settings", r#"{"disableAllHooks":true}"#, "--disable-slash-commands", "--strict-mcp-config",
-               "--permission-mode", "acceptEdits", "--max-budget-usd", "0.01"])
-        .current_dir(&home)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(stderr)
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        for k in WINDOWS_VARS {
-            if let Some(v) = std::env::var_os(k) {
-                cmd.env(k, v);
-            }
-        }
-        cmd.env("USERPROFILE", &home).env("TEMP", &tmp).env("TMP", &tmp);
-    }
-    let (mut child, tree) = os::spawn_tree_tokio(&mut cmd).map_err(|e| format!("couldn't start {}: {e}", bin.display()))?;
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let stdout = child.stdout.take().expect("stdout is piped");
-    let _ = stdin.write_all(b"Reply with OK.").await;
-    let _ = stdin.shutdown().await;
-    drop(stdin);
-    let read = async {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(tools) = serde_json::from_str::<serde_json::Value>(line.trim()).ok().and_then(|v| init_tools(&v)) {
-                return Some(tools);
-            }
-        }
-        None
-    };
-    let found = tokio::time::timeout(std::time::Duration::from_secs(30), read).await.ok().flatten();
-    // Its own process group only: SIGTERM, then SIGKILL if it lingers. On Windows the first ends its job at once (see
-    // `os::End`).
-    tree.end_for(End::Terminate, "Hersir had asked Claude Code for its tools");
-    if tokio::time::timeout(std::time::Duration::from_secs(3), child.wait()).await.is_err() {
-        tree.end_for(End::Kill, "Hersir had asked Claude Code for its tools, and it was still there 3 s after SIGTERM");
-        let _ = child.wait().await;
-    }
-    match found {
-        Some(t) if !t.is_empty() => Ok(t),
-        _ => {
-            let none = "Claude Code gave no list of its tools (is it installed and up to date?)";
-            Err(match last_line(&err_log) {
-                Some(said) => format!("{none}: {said}"),
-                None => none.into(),
-            })
-        }
-    }
-}
-
-/// The last non-empty line of the file at `p` (read from its last `STDERR_TAIL` bytes), trimmed and cut to
-/// `STDERR_CHARS` characters; None when it has nothing but blanks, or can't be read.
-fn last_line(p: &std::path::Path) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(p).ok()?;
-    let from = f.metadata().ok()?.len().saturating_sub(STDERR_TAIL);
-    let mut bytes = vec![];
-    f.seek(SeekFrom::Start(from)).ok()?;
-    f.read_to_end(&mut bytes).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    let line = text.split(['\n', '\r']).map(str::trim).rfind(|l| !l.is_empty())?;
-    Some(line.chars().take(STDERR_CHARS).collect())
 }

@@ -134,15 +134,17 @@ describe("the board badge", () => {
   it("names Bitbucket in the title of a Bitbucket pull request's badge, and GitHub for GitHub's", () => {
     const html = renderToStaticMarkup(<Board states={states} onMove={() => {}} onOpen={() => {}}
       tasks={[task({ prUrl: `${BB}/pull-requests/12`, prState: "open" }), task({ id: "t2", identifier: "SHOP-2", prUrl: `${GH}/pull/7`, prState: "merged" })]} />);
-    expect(html).toContain('<span class="badge info" title="Pull request: open on Bitbucket">PR #12</span>');
-    expect(html).toContain('<span class="badge ok" title="Pull request: merged on GitHub">PR #7</span>');
+    // HT-42: the pull request is its number in the card's quiet line, the host in its tooltip
+    expect(html).toContain('<span class="pr" title="Pull request: open on Bitbucket">#12</span>');
+    expect(html).toContain('<span class="pr" title="Pull request: merged on GitHub">#7</span>');
   });
 });
 
+// HT-80: the Repository row is on the project's Overview, #/project/<id>/overview (#/project/<id> is its Coordinator's tab)
 describe("the project page", () => {
   const page = (repoUrl: string | null) => {
     data.push(project(repoUrl), []);
-    try { return renderToStaticMarkup(<ProjectPage id="p1" />); } finally { data.length = 0; }
+    try { return renderToStaticMarkup(<ProjectPage id="p1" view="overview" />); } finally { data.length = 0; }
   };
   it("labels a Bitbucket link Bitbucket", () => {
     const html = page(BB);

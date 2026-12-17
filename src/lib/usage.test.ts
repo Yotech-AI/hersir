@@ -54,8 +54,8 @@ describe("the API cost", () => {
 
   it("explains an unknown cost on hover, and nothing when it is all known", () => {
     expect(unknownCostNote(0)).toBeUndefined();
-    expect(unknownCostNote(1)).toBe("1 run reported no cost (Codex, Gemini and other CLIs don't): its tokens count, its cost is unknown.");
-    expect(unknownCostNote(4)).toBe("4 runs reported no cost (Codex, Gemini and other CLIs don't): their tokens count, their cost is unknown.");
+    expect(unknownCostNote(1)).toBe("1 run reported no cost (Codex and other CLIs don't): its tokens count, its cost is unknown.");
+    expect(unknownCostNote(4)).toBe("4 runs reported no cost (Codex and other CLIs don't): their tokens count, their cost is unknown.");
   });
 
   it("is labelled as an estimate at API prices, not a bill, and the input tokens say they include cache", () => {

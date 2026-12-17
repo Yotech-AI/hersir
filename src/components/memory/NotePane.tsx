@@ -2,7 +2,8 @@
 // saving and conflict handling: useDocEditor; switching to Read saves, leaving the editor doesn't), and on the right the
 // panel with collapsible sections, in the islands design's order (GA-295): the outline, the properties as a small form,
 // the tags (a click filters the tree), the history, backlinks (linked and unlinked mentions, with Link) and outgoing
-// links (also those that find no note yet). The note and the panel are islands of their own.
+// links (also those that find no note yet). The note and the panel are islands of their own. HT-91: a note in
+// Chief/Archive/ is read only: it opens in Read with Edit off, and its title, properties and history's Restore are off too.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronDown, ChevronRight, FileText, Hash, Link2, Pencil, Plus, X } from "lucide-react";
 import { docVersionBody, docVersions, renameDoc, saveDoc } from "../../api";
@@ -11,8 +12,8 @@ import { useDocEditor } from "../../lib/useDocEditor";
 import { relTime } from "../../lib/format";
 import { modKey } from "../../lib/keys";
 import {
-  backlinksIn, folderOf, linkedNote, linkMention, LIST_PROPERTIES, NOTE_TYPES, outgoing, outline, properties, noteIndex, resolveIn, setProperty, tagCounts,
-  tags, titleOf, titleProblem, unlinkedMentionsIn, withoutFrontmatter, type Mention, type NoteIndex,
+  ARCHIVE, backlinksIn, folderOf, isArchived, linkedNote, linkMention, LIST_PROPERTIES, NOTE_TYPES, outgoing, outline, properties, noteIndex, resolveIn, setProperty,
+  tagCounts, tags, titleOf, titleProblem, unlinkedMentionsIn, withoutFrontmatter, type Mention, type NoteIndex,
 } from "../../lib/memory";
 import { MarkdownEditor, type EditorHandle, type WikiSupport } from "../MarkdownEditor";
 import { MarkdownView } from "../MarkdownView";
@@ -22,6 +23,8 @@ import type { MemoryNote } from "../../types";
 
 const MODE_KEY = "gizai.memory.mode";
 const SECTIONS_KEY = "gizai.memory.closed";
+/** HT-91: why an archived note can't be changed, and how it can again. */
+const READ_ONLY = `${ARCHIVE}/ is read only: move the note out of it to edit it`;
 
 type Props = {
   id: string;
@@ -46,7 +49,7 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
   const ed = useDocEditor(id);
   const { doc, text, base, status } = ed;
   const { data: versions } = useData(() => docVersions(id), [id]);
-  const [mode, setMode] = useState<"read" | "edit">(() => (editing || localStorage.getItem(MODE_KEY) === "edit" ? "edit" : "read"));
+  const [chosen, setMode] = useState<"read" | "edit">(() => (editing || localStorage.getItem(MODE_KEY) === "edit" ? "edit" : "read"));
   const [title, setTitle] = useState("");
   const [viewing, setViewing] = useState<{ version: number; body: string } | null>(null);
   const editor = useRef<EditorHandle | null>(null);
@@ -54,6 +57,9 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
   useEffect(() => { if (doc) setTitle(titleOf(doc.path ?? doc.title)); }, [doc?.path, doc?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const listed = notes.find((n) => n.id === id) ?? null;
+  // HT-91: an archived note reads only, whatever was chosen last
+  const fixed = isArchived(listed?.path ?? doc?.path ?? "");
+  const mode = fixed ? "read" : chosen;
   // The note as it is now: its place from the list (or the doc, just made), its text from the editor.
   const note: MemoryNote | null = doc && text !== null ? {
     id, path: listed?.path ?? doc.path ?? doc.title, scope: listed?.scope ?? "shared", ownerId: listed?.ownerId ?? null, bodyMd: text,
@@ -94,7 +100,7 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
     renameDoc(id, t).then(() => ed.setErr(null)).catch((e) => { ed.setErr(String(e)); setTitle(was); });
   };
   const openVersion = async (v: number) => { try { setViewing({ version: v, body: await docVersionBody(id, v) }); } catch (e) { ed.setErr(String(e)); } };
-  const statusText = { saved: `Saved · version ${base}`, unsaved: `Unsaved changes · ${modKey()}+S saves`, saving: "Saving…", conflict: "Not saved" }[status];
+  const statusText = fixed ? `Read only · version ${base}` : { saved: `Saved · version ${base}`, unsaved: `Unsaved changes · ${modKey()}+S saves`, saving: "Saving…", conflict: "Not saved" }[status];
   const last = versions?.[0];
   const wiki: WikiSupport = {
     notes: all, current: note,
@@ -112,9 +118,10 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
           <span className="grow" />
           <div className="seg" role="group" aria-label="View">
             <button className={mode === "read" ? "on" : undefined} aria-pressed={mode === "read"} title="The note as it reads, its links working" onClick={() => switchMode("read")}><BookOpen className="icon sm" />Read</button>
-            <button className={mode === "edit" ? "on" : undefined} aria-pressed={mode === "edit"} title="Edit the note's Markdown" onClick={() => switchMode("edit")}><Pencil className="icon sm" />Edit</button>
+            <button className={mode === "edit" ? "on" : undefined} aria-pressed={mode === "edit"} disabled={fixed} title={fixed ? READ_ONLY : "Edit the note's Markdown"}
+              onClick={() => switchMode("edit")}><Pencil className="icon sm" />Edit</button>
           </div>
-          <button className="btn sm primary" disabled={status === "saved" || status === "saving"} onClick={() => ed.save(text)}>Save</button>
+          {!fixed && <button className="btn sm primary" disabled={status === "saved" || status === "saving"} onClick={() => ed.save(text)}>Save</button>}
         </div>
         <div className="mem-note-body">
           {banner}
@@ -128,7 +135,7 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
           )}
           <div className="doc-in mem-note-in">
             <div className="mem-path faint">{folderOf(note.path)}</div>
-            <input className="title-input" aria-label="Note title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle}
+            <input className="title-input" aria-label="Note title" value={title} readOnly={fixed} title={fixed ? READ_ONLY : undefined} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setTitle(titleOf(note.path)); (e.target as HTMLInputElement).blur(); } }} />
             {mode === "edit" ? (
               <div className="doc-editor">
@@ -137,9 +144,9 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
                   wiki={wiki} onChange={ed.edit} onSave={(md) => ed.save(md)} />
               </div>
             ) : (
-              <div ref={reading} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("a, button")) switchMode("edit"); }}>
+              <div ref={reading} onDoubleClick={(e) => { if (!fixed && !(e.target as HTMLElement).closest("a, button")) switchMode("edit"); }}>
                 {text.trim() ? <NoteView md={withoutTitle(text, titleOf(note.path))} from={note} links={{ ...links, notes: all }} frontmatter />
-                  : <p className="faint">This note is empty. <button className="link-btn" onClick={() => switchMode("edit")}>Write in it</button></p>}
+                  : <p className="faint">This note is empty.{!fixed && <> <button className="link-btn" onClick={() => switchMode("edit")}>Write in it</button></>}</p>}
               </div>
             )}
           </div>
@@ -155,7 +162,7 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
             ))}
           </Section>
           <Section id="properties" title="Properties" count={properties(text).length}>
-            <PropertiesForm text={text} onChange={(md) => ed.replace(md)} />
+            <PropertiesForm text={text} readOnly={fixed} onChange={(md) => ed.replace(md)} />
           </Section>
           <Section id="tags" title="Tags" count={tagCounts(scopeNotes).length}>
             <TagList notes={scopeNotes} mine={tags(text)} active={tagFilter} onTag={onTag} />
@@ -172,10 +179,10 @@ export function NotePane({ id, notes, scopeNotes, links, tagFilter, onTag, editi
         </aside>
       )}
       {viewing && (
-        <Drawer wide title={`${titleOf(note.path)}, version ${viewing.version}`} subtitle="Restoring saves this text as a new version; nothing is lost." onClose={() => setViewing(null)}
+        <Drawer wide title={`${titleOf(note.path)}, version ${viewing.version}`} subtitle={fixed ? `${ARCHIVE}/ is read only.` : "Restoring saves this text as a new version; nothing is lost."} onClose={() => setViewing(null)}
           actions={<>
             <button className="btn ghost" onClick={() => setViewing(null)}>Close</button>
-            <button className="btn primary" onClick={() => { const b = viewing.body; setViewing(null); ed.replace(b, true); }}>Restore this version</button>
+            {!fixed && <button className="btn primary" onClick={() => { const b = viewing.body; setViewing(null); ed.replace(b, true); }}>Restore this version</button>}
           </>}>
           {viewing.body.trim() ? <MarkdownView md={viewing.body} /> : <p className="faint">This version is empty.</p>}
         </Drawer>
@@ -244,7 +251,8 @@ function Backlinks({ note, notes, index, links, onError }: { note: MemoryNote; n
         <div key={`${m.note.id}:${m.start}`} className="mem-mention">
           <div className="mem-row-line">
             <button className="mem-row" title={m.note.path} onClick={() => links.open(m.note)}><FileText className="icon sm" /><span className="ellipsis">{titleOf(m.note.path)}</span></button>
-            <button className="btn sm" disabled={busy !== null} title={`Make this a link to ${titleOf(note.path)}`} onClick={() => link(m)}><Link2 className="icon" />Link</button>
+            <button className="btn sm" disabled={busy !== null || isArchived(m.note.path)} title={isArchived(m.note.path) ? `${ARCHIVE}/ is read only` : `Make this a link to ${titleOf(note.path)}`}
+              onClick={() => link(m)}><Link2 className="icon" />Link</button>
           </div>
           <MentionLine m={m} />
         </div>
@@ -272,8 +280,9 @@ function Outgoing({ note, notes, index, links }: { note: MemoryNote; notes: Memo
   );
 }
 
-/** The note's properties (its frontmatter) as a small form: each change rewrites that line in the text and saves. */
-function PropertiesForm({ text, onChange }: { text: string; onChange: (md: string) => void }) {
+/** The note's properties (its frontmatter) as a small form: each change rewrites that line in the text and saves.
+ *  `readOnly` (an archived note, HT-91): the values as text, nothing to change or add. */
+function PropertiesForm({ text, readOnly, onChange }: { text: string; readOnly?: boolean; onChange: (md: string) => void }) {
   const props = properties(text);
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
@@ -290,6 +299,16 @@ function PropertiesForm({ text, onChange }: { text: string; onChange: (md: strin
     set(k, value);
     setKey(""); setValue("");
   };
+  if (readOnly) return (
+    <div className="mem-props">
+      {props.length === 0 && <p className="faint">No properties.</p>}
+      {props.map(([k, vals]) => (
+        <div key={k} className="mem-prop read">
+          <span className="mem-prop-key">{k}</span><span className="ellipsis" title={vals.join(", ")}>{vals.join(", ") || "—"}</span>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div className="mem-props">
       {props.length === 0 && <p className="faint">No properties yet.</p>}

@@ -1,12 +1,12 @@
 // GA-162: the first start's onboarding. A new install's seed marks it as waiting; finishing it saves your name, its
-// handle and the team's name, can move the Backend, Frontend, QA and DevOps Agents to another coding CLI (the Team Lead
-// stays on Claude Code) and clears the flag, in one write; skipping only clears the flag. Starting the welcome chat is the
-// app's (src-tauri/tests/it/onboarding_flow_test.rs).
+// handle and the team's name, can move the Backend, Frontend, QA and DevOps Agents to another coding CLI (the Chief stays
+// where it is: on Claude Code, or HT-102 on Codex when only Codex was installed) and clears the flag, in one write;
+// skipping only clears the flag. Starting the welcome chat is the app's (src-tauri/tests/it/onboarding_flow_test.rs).
 use gizai_core::clis::{self, Cli};
 use gizai_core::db::Db;
 use gizai_core::onboarding::{self, OnboardingInput, WELCOME};
 use gizai_core::seed::{SeedIds, ensure_seed, ensure_seed_with_agents};
-use gizai_core::{folders, settings, team, users};
+use gizai_core::{settings, team, users};
 use std::path::Path;
 
 /// A new install, as `open_state` seeds it: five agents on Claude Code, the onboarding waiting.
@@ -24,11 +24,10 @@ fn cli(name: &str, kind: &str, command: &str) -> Cli {
     Cli { name: name.into(), kind: kind.into(), command: command.into(), ..Default::default() }
 }
 
-/// Codex, Gemini, an Other CLI and a second Claude Code account under Settings → Coding CLIs; returns the full list.
+/// Codex, an Other CLI and a second Claude Code account under Settings → Coding CLIs; returns the full list.
 fn add_clis(db: &Db) -> Vec<Cli> {
     clis::save(db, vec![
         cli("Codex", "codex", "/opt/codex/bin/codex"),
-        cli("Gemini", "gemini", "/opt/gemini/bin/gemini"),
         cli("OpenCode", "other", "/opt/opencode/bin/opencode"),
         Cli { env: vec!["CLAUDE_CONFIG_DIR=~/.claude-2".into()], ..cli("Claude Code (2nd account)", "claude_code", "/opt/claude/bin/claude") },
     ]).unwrap();
@@ -49,21 +48,38 @@ fn team_name(db: &Db, s: &SeedIds) -> String {
     team::get(db, &s.team_id).unwrap().name
 }
 
-/// The team's agents as (name, adapter, permission mode, model, effort), by name.
-fn agents(db: &Db, s: &SeedIds) -> Vec<(String, String, String, Option<String>, Option<String>)> {
+/// The team's agents as (name, adapter, model, effort), by name. HT-21: no permission mode: Hersir has none of its own
+/// (`no_tool_rules` checks that none is written).
+fn agents(db: &Db, s: &SeedIds) -> Vec<(String, String, Option<String>, Option<String>)> {
     let mut out: Vec<_> = team::get(db, &s.team_id).unwrap().members.into_iter().filter(|m| m.kind == "agent")
-        .map(|m| (m.name, m.adapter.unwrap_or_default(), m.permission_mode.unwrap_or_default(), m.model, m.effort)).collect();
+        .map(|m| (m.name, m.adapter.unwrap_or_default(), m.model, m.effort)).collect();
     out.sort();
     out
 }
 
-/// The four builders on `cli` with `mode` and their CLI's own model and effort, the Team Lead on Claude Code.
-fn four_on(cli: &str, mode: &str) -> Vec<(String, String, String, Option<String>, Option<String>)> {
+/// The four builders on `cli` with their CLI's own model and effort, the Team Lead on Claude Code.
+fn four_on(cli: &str) -> Vec<(String, String, Option<String>, Option<String>)> {
+    four_on_and_the_chief_on(cli, clis::CLAUDE_CODE)
+}
+
+/// HT-102: the four builders on `cli`, the Chief on `chief`.
+fn four_on_and_the_chief_on(cli: &str, chief: &str) -> Vec<(String, String, Option<String>, Option<String>)> {
     let mut v: Vec<_> = ["Backend Agent", "DevOps Agent", "Frontend Agent", "QA Agent"].iter()
-        .map(|n| (n.to_string(), cli.to_string(), mode.to_string(), None, None)).collect();
-    v.push(("Chief".into(), clis::CLAUDE_CODE.into(), "acceptEdits".into(), None, None));
+        .map(|n| (n.to_string(), cli.to_string(), None, None)).collect();
+    v.push(("Chief".into(), chief.into(), None, None));
     v.sort();
     v
+}
+
+/// HT-21: no agent has a permission mode or allowed commands written: both columns keep their defaults ('ask', '[]'),
+/// unread.
+fn no_tool_rules(db: &Db) {
+    let rows: Vec<(String, String)> = db.read(|c| {
+        let mut st = c.prepare("SELECT permission_mode, allowed_tools_json FROM agent_configs")?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }).unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|(m, t)| m == "ask" && t == "[]"), "{rows:?}");
 }
 
 /// Every row that finishing or skipping could touch, and the change log's length: equal before and after means
@@ -134,10 +150,24 @@ fn the_input_is_camel_case_over_ipc() {
     assert_eq!(i.agents_cli, None);
     let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech"}"#).unwrap();
     assert_eq!(i.agents_cli, None, "agentsCli may be left out");
-    assert_eq!((i.chief_folder, i.auto_mode, i.first_message), (None, false, None), "and so may the first start's own");
-    let i: OnboardingInput =
+    assert_eq!(i.first_message, None, "and so may the first message");
+    let i: OnboardingInput = serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","firstMessage":"Set it up."}"#).unwrap();
+    assert_eq!(i.first_message.as_deref(), Some("Set it up."));
+}
+
+// HT-51: the input is your name, the team's, the agents' CLI and the first message, nothing else: no chief_folder and no
+// auto_mode (this struct literal, without `..`, doesn't build with a field more). An older window that still sends
+// chiefFolder or autoMode has them ignored.
+#[test]
+fn the_input_has_no_chief_folder_or_auto_mode_and_an_older_window_s_are_ignored() {
+    let all = OnboardingInput { you_name: "Jeffrey".into(), team_name: "YoTech".into(), agents_cli: None, first_message: Some("Set it up.".into()) };
+    let old: OnboardingInput =
         serde_json::from_str(r#"{"youName":"Jeffrey","teamName":"YoTech","chiefFolder":"~/projects","autoMode":true,"firstMessage":"Set it up."}"#).unwrap();
-    assert_eq!((i.chief_folder.as_deref(), i.auto_mode, i.first_message.as_deref()), (Some("~/projects"), true, Some("Set it up.")));
+    assert_eq!(old, all);
+    let json = serde_json::to_value(&all).unwrap();
+    let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["agentsCli", "firstMessage", "teamName", "youName"]);
 }
 
 #[test]
@@ -208,7 +238,7 @@ fn an_empty_name_or_team_name_fails_with_the_cards_error_and_changes_nothing() {
 
 #[test]
 fn an_agents_cli_puts_backend_frontend_qa_and_devops_on_it_and_the_team_lead_stays_on_claude_code() {
-    for (name, mode) in [("Codex", "workspace-write"), ("Gemini", "auto_edit"), ("OpenCode", ""), ("Claude Code (2nd account)", "acceptEdits")] {
+    for name in ["Codex", "OpenCode", "Claude Code (2nd account)"] {
         let (db, s) = new_install();
         let list = add_clis(&db);
         let id = id_of(&list, name);
@@ -217,7 +247,8 @@ fn an_agents_cli_puts_backend_frontend_qa_and_devops_on_it_and_the_team_lead_sta
         db.write(None, |w| Ok(w.conn().execute("UPDATE agent_configs SET model='opus', effort='high' WHERE actor_id=?1", [&backend])?)).unwrap();
 
         onboarding::finish(&db, &s.you_id, &input("Jeffrey", "YoTech", Some(&id))).unwrap();
-        assert_eq!(agents(&db, &s), four_on(&id, mode), "on {name}");
+        assert_eq!(agents(&db, &s), four_on(&id), "on {name}");
+        no_tool_rules(&db);
         let lead = team::chat_agent(&db).unwrap().unwrap();
         assert_eq!((lead.name.as_str(), lead.adapter.as_deref()), ("Chief", Some(clis::CLAUDE_CODE)), "on {name}: the chat stays");
         assert!(!onboarding::pending(&db).unwrap());
@@ -226,15 +257,18 @@ fn an_agents_cli_puts_backend_frontend_qa_and_devops_on_it_and_the_team_lead_sta
 }
 
 #[test]
-fn agents_on_codex_move_back_to_claude_code_with_accept_edits() {
-    // Only Codex was installed at the first start: the seed put the four on it.
+fn agents_on_codex_move_back_to_claude_code() {
+    // Only Codex was installed at the first start: the seed put the four on it, and HT-102 the Chief too.
     let db = Db::open_in_memory().unwrap();
     let s = ensure_seed_with_agents(&db, "jefsev", || Some(cli("Codex", "codex", "/opt/codex/bin/codex"))).unwrap();
     assert!(onboarding::pending(&db).unwrap());
     let codex = id_of(&clis::list(&db).unwrap(), "Codex");
-    assert_eq!(agents(&db, &s), four_on(&codex, "workspace-write"));
+    assert_eq!(agents(&db, &s), four_on_and_the_chief_on(&codex, &codex));
     onboarding::finish(&db, &s.you_id, &input("Jeffrey", "YoTech", Some(clis::CLAUDE_CODE))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE, "acceptEdits"));
+    // The Chief stays where it is: the welcome chat starts on it right after, so it isn't moved to a CLI that may not be
+    // installed or signed in (the chat's pill and Settings → Defaults move it)
+    assert_eq!(agents(&db, &s), four_on_and_the_chief_on(clis::CLAUDE_CODE, &codex));
+    assert_eq!(team::chat_agent(&db).unwrap().unwrap().adapter.as_deref(), Some(codex.as_str()));
 }
 
 #[test]
@@ -259,7 +293,7 @@ fn only_the_first_teams_agents_move_and_another_team_is_left_alone() {
         name: "Other Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     onboarding::finish(&db, &s.you_id, &input("Jeffrey", "YoTech", Some(&codex))).unwrap();
     assert_eq!(team_name(&db, &s), "YoTech", "the first team is renamed");
-    assert_eq!(agents(&db, &s), four_on(&codex, "workspace-write"));
+    assert_eq!(agents(&db, &s), four_on(&codex));
     let t = team::get(&db, &other).unwrap();
     assert_eq!(t.name, "Other team", "another team keeps its name");
     let m = t.members.iter().find(|m| m.name == "Other Backend").unwrap();
@@ -295,71 +329,81 @@ fn skipping_only_ends_the_onboarding() {
     assert_eq!(snapshot(&db), snap);
 }
 
-// ---- the first start's own: the Chief's folder, auto mode and the chat's first message ----
+// ---- HT-51: finishing gives the Chief no folder and sets no mode on any agent ----
 
-fn with_folder(folder: &str) -> OnboardingInput {
-    OnboardingInput { chief_folder: Some(folder.into()), ..input("Jeffrey", "Software team", None) }
+/// Every agent's folders, permission mode and allowed commands, as they are in the database.
+fn folders_and_modes(db: &Db) -> Vec<(String, String, Option<String>, String)> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT actor_id, folders_json, permission_mode, allowed_tools_json FROM agent_configs ORDER BY actor_id")?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }).unwrap()
+}
+
+/// The changes finishing logged on agent_configs, as their diffs.
+fn agent_changes(db: &Db) -> Vec<String> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT COALESCE(diff_json, '') FROM changes WHERE table_name='agent_configs' ORDER BY seq")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }).unwrap()
+}
+
+/// What an older window sends with a projects folder picked and Full speed on: chiefFolder and autoMode, now ignored.
+fn from_an_older_window(folder: &Path, cli: Option<&str>) -> OnboardingInput {
+    serde_json::from_value(serde_json::json!({
+        "youName": "Jeffrey", "teamName": "Software team", "agentsCli": cli, "chiefFolder": folder.display().to_string(), "autoMode": true,
+        "firstMessage": "Hi! I just installed Hersir. It added these projects from ~/code:\n- api (API)",
+    })).unwrap()
 }
 
 #[test]
-fn a_chief_folder_is_one_more_folder_the_chief_may_read_and_no_other_agent_gets_it() {
-    let (db, s) = new_install();
+fn finishing_gives_the_chief_no_folder_and_no_agent_a_folder_or_a_mode() {
     let dir = tempfile::tempdir().unwrap();
-    onboarding::finish(&db, &s.you_id, &with_folder(&format!(" {} ", dir.path().display()))).unwrap();
-    let chief = team::chat_agent(&db).unwrap().unwrap();
-    let got: Vec<_> = chief.folders.iter().map(|f| (folders::on_disk(Path::new(&f.path)), f.access.as_str())).collect();
-    assert_eq!(got, [(folders::on_disk(dir.path()), "read")]);
-    let others = team::get(&db, &s.team_id).unwrap().members.into_iter().filter(|m| m.actor_id != chief.actor_id);
-    assert!(others.flat_map(|m| m.folders).next().is_none(), "the agents that build keep to their worktree");
-    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE, "acceptEdits"), "and nothing else about them changes");
+    let (db, s) = new_install();
+    let before = folders_and_modes(&db);
+    let changes = agent_changes(&db).len();
+    onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), None)).unwrap();
+    assert_eq!(folders_and_modes(&db), before, "no agent's folders, mode or commands change");
+    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "the Chief has no folder of the onboarding's");
+    assert!(team::get(&db, &s.team_id).unwrap().members.iter().all(|m| m.folders.is_empty()), "nor does any other agent");
+    assert_eq!(agent_changes(&db).len(), changes, "and finishing logs no change on an agent when they stay on their CLI");
+    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE));
+    no_tool_rules(&db);
+    assert!(!onboarding::pending(&db).unwrap(), "the onboarding is done");
 }
 
 #[test]
-fn a_chief_folder_the_agent_form_would_refuse_fails_and_changes_nothing() {
-    let (db, s) = new_install();
-    let before = snapshot(&db);
-    let e = onboarding::finish(&db, &s.you_id, &with_folder("projects")).unwrap_err().to_string();
-    assert!(e.starts_with("Folders: projects can't be used: give the full path"), "{e}");
-    assert_eq!(snapshot(&db), before);
-    assert!(onboarding::pending(&db).unwrap(), "the onboarding still waits");
-
-    onboarding::finish(&db, &s.you_id, &with_folder("  ")).unwrap();
-    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "a blank one is none");
-}
-
-fn auto(cli: Option<&str>) -> OnboardingInput {
-    OnboardingInput { auto_mode: true, ..input("Jeffrey", "Software team", cli) }
-}
-
-#[test]
-fn auto_mode_puts_the_agents_without_chat_on_auto_and_the_chief_stays() {
-    let (db, s) = new_install();
-    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
-    assert_eq!(agents(&db, &s), four_on(clis::CLAUDE_CODE, "auto"));
-    assert!(team::chat_agent(&db).unwrap().unwrap().folders.is_empty(), "no agent gets a folder");
-}
-
-#[test]
-fn auto_mode_is_claude_codes_so_agents_on_another_kind_of_cli_keep_their_own() {
-    let (db, s) = new_install();
-    let codex = id_of(&add_clis(&db), "Codex");
-    onboarding::finish(&db, &s.you_id, &auto(Some(&codex))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(&codex, "workspace-write"));
-
-    let (db, s) = new_install();
-    let second = id_of(&add_clis(&db), "Claude Code (2nd account)");
-    onboarding::finish(&db, &s.you_id, &auto(Some(&second))).unwrap();
-    assert_eq!(agents(&db, &s), four_on(&second, "auto"), "a second Claude Code account is Claude Code too");
+fn moving_the_agents_to_another_cli_moves_only_the_cli_model_and_effort() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["Codex", "OpenCode", "Claude Code (2nd account)"] {
+        let (db, s) = new_install();
+        let to = id_of(&add_clis(&db), name);
+        let before = folders_and_modes(&db);
+        let changes = agent_changes(&db).len();
+        onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), Some(&to))).unwrap();
+        assert_eq!(agents(&db, &s), four_on(&to), "{name}");
+        assert_eq!(folders_and_modes(&db), before, "{name}: no folders or modes");
+        no_tool_rules(&db);
+        let logged = agent_changes(&db);
+        assert_eq!(logged.len(), changes + 4, "{name}: one change per agent that moved");
+        for diff in &logged[changes..] {
+            let diff: serde_json::Value = serde_json::from_str(diff).unwrap();
+            let mut keys: Vec<_> = diff.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            assert_eq!(keys, ["adapter", "effort", "model"], "{name}: {diff}");
+        }
+    }
 }
 
 #[test]
-fn auto_mode_reaches_a_team_made_from_a_template_too() {
+fn a_team_made_from_a_template_gets_no_folder_or_mode_either() {
+    let dir = tempfile::tempdir().unwrap();
     let (db, s) = new_install();
     let other = team::add_team(&db, &s.you_id, "Agency").unwrap();
     team::add_agent(&db, &s.you_id, &other, gizai_core::model::AgentInput { name: "Builder".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
-    onboarding::finish(&db, &s.you_id, &auto(None)).unwrap();
-    let builder = team::get(&db, &other).unwrap().members.into_iter().find(|m| m.name == "Builder").unwrap();
-    assert_eq!(builder.permission_mode.as_deref(), Some("auto"));
+    let before = folders_and_modes(&db);
+    onboarding::finish(&db, &s.you_id, &from_an_older_window(dir.path(), None)).unwrap();
+    assert_eq!(folders_and_modes(&db), before);
+    no_tool_rules(&db);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 // read only when the notice names one of the read's tables. A read that isn't here reloads after any write, as before.
 //
 // The names are the notices' names, which aren't always the table written: "team" is an agent's MCP servers and tools
-// (agent_configs, save_agent_mcp and save_agent_cli_tools), "subscription_limits" and "chat_pins" settings rows;
+// (agent_configs, save_agent_mcp and save_agent_cli_tools), "subscription_limits" a settings row;
 // "actors" also covers agent_configs and team_members, "teams" a new team's members and columns, "workflow_states" the
 // columns' agents, "projects" the repositories, "docs" a doc's versions, "tasks" a card's labels. Some writes name another table than one
 // they also change, so a read lists that notice too: a saved chat message also changes its chat's last activity but sends
@@ -20,12 +20,23 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   get_task: CARDS,
   get_builds_on: CARDS,
   list_archived_tasks: CARDS,
+  // HT-112: a batch's cards, their columns, their merge into the feature branch and its QA card. Every batch write sends
+  // "tasks" (src-tauri/src/batches.rs; the PR check's merge into the feature branch or into main moves or notes a card)
+  list_batches: ["tasks", "workflow_states"],
   task_activity: ["tasks", "comments", "actors", "runs"],
   list_comments: ["comments", "actors"],
   list_teams: ["teams"],
   get_team: ["teams", "team", "actors", "workflow_states", "labels"],
   get_agent: MEMBERS,
-  chat_agent: MEMBERS,
+  // HT-22: the Chief on its line, which Settings → Defaults may give it
+  chat_agent: [...MEMBERS, "settings"],
+  // HT-22: Settings → Defaults; what a card's next run runs on (its pick, its agent, its project's line, the defaults)
+  runs_on_defaults: ["settings"],
+  resolve_runs_on: ["tasks", "actors", "projects", "settings", "workflow_states"],
+  // HT-65: a chat's own Runs on, its agent's line, Settings → Defaults (and Settings → Coding CLIs)
+  thread_runs_on: ["chat_threads", "actors", "settings"],
+  // HT-59: each Coordinator's line and its conversation's own Runs on
+  coordinators_runs_on: ["chat_threads", "actors", "settings"],
   list_projects: ["projects", "clients", "tasks", "runs"],
   get_project: ["projects", "clients", "tasks", "runs"],
   list_users: ["actors", "tasks"],
@@ -35,9 +46,23 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   memory_notes: ["docs", "actors", "runs", "chat_messages"],
   memory_recent: ["docs", "actors", "runs", "tasks"],
   agent_notes: ["docs", "actors", "team", "teams", "tasks", "runs", "chat_messages"],
+  // HT-91: how full Memory is (the sidebar's Memory row, the Memory page's bar); the Chief's notes change with its answers
+  memory_size: ["docs", "runs", "chat_messages"],
   list_chat_threads: CHATS,
   get_chat_thread: CHATS,
-  pinned_chats: [...CHATS, "chat_pins"],
+  main_chat: CHATS,
+  // what the Chief asks names its cards by their identifiers, which never change: a card's write doesn't read it again
+  waiting_items: ["chat_messages", "chat_threads"],
+  // HT-81: one ask; your answer to it may wait in the chat's queue, which sends "chat_messages" too
+  chat_item: ["chat_messages", "chat_threads"],
+  // HT-12: what the Chief asks, the calls that wait for Approve, and the cards that need you (a run's end sends "tasks")
+  waiting: ["chat_messages", "chat_threads", "pending_actions", "tasks", "runs", "projects"],
+  // HT-25: a run's start sends "runs", its end "tasks"; what the Chief asks "chat_messages"; the agents' effort "team"
+  status_bar: ["runs", "tasks", "projects", "chat_messages", "chat_threads", "actors", "team", "settings"],
+  // HT-48: a turn's messages, what a Coordinator asks and its calls kept for Approve; the projects and their Coordinators
+  coordinators: ["chat_messages", "chat_threads", "pending_actions", "projects", "actors"],
+  // HT-26: a run's start sends "runs", its end "tasks"
+  work_between: ["runs", "tasks"],
   list_runs: ["runs", "tasks", "actors"],
   agent_runs: ["runs", "tasks", "actors"],
   agent_stats: ["runs", "tasks"],

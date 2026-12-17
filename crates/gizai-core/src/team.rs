@@ -27,10 +27,10 @@ pub struct Member {
     /// active | paused | archived
     pub status: String,
     pub is_lead: bool,
-    // Agent settings (None / empty for people)
+    // Agent settings (None / empty for people). HT-21: no permission mode, allowed commands or CLI tools: Hersir has no
+    // tool rules of its own (`permission_mode`, `allowed_tools_json` and `mcp_extra_json` stay in the database, unread
+    // here; `cli_tools` reads the Chief's Auto and the switches Codex still goes by).
     pub model: Option<String>,
-    pub permission_mode: Option<String>,
-    pub allowed_tools: Vec<String>,
     pub wakeup: Option<String>,
     pub heartbeat_minutes: Option<i64>,
     pub budget_usd_micros: Option<i64>,
@@ -49,16 +49,16 @@ pub struct Member {
     pub board_check_paused: Option<String>,
     /// Folders besides its worktree its file tools may read, or read and change (`folders`).
     pub folders: Vec<crate::folders::Folder>,
-    /// Its MCP servers and their tools, switched on or off (agent form → Tools; `mcp_servers`).
-    pub tools: crate::mcp_servers::AgentTools,
-    /// Its CLI's own tools switched on: web search and fetch, built-in tools (agent form → Tools; `mcp_servers::CliTools`),
-    /// and its Take screenshots of what it built (GA-182), its role's default until set.
-    pub cli_tools: crate::mcp_servers::SavedCliTools,
     /// Memory (GA-19): its runs get a Memory section and its `learned` lines are kept (agent form; on by default).
     pub use_memory: bool,
     /// Memory (GA-96): the agent whose memory folder it shares, its group's owner (agent form → Shares memory with);
     /// None: its own folder.
     pub shares_memory_with: Option<String>,
+    /// HT-44: the project it is the Coordinator of (`coordinator`); None for every other agent and for people.
+    pub coordinator_of: Option<String>,
+    /// HT-22: it runs on Default (`runs_on`): the chief line for the Chief, the coordinators line for a Coordinator, else
+    /// its card's project's line, else the agents' line. Its own `adapter`, `model` and `effort` stay, unread for its runs.
+    pub runs_on_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,35 +110,34 @@ pub struct Team {
     pub branches: Vec<Branch>,
 }
 
-const MEMBER_SELECT: &str = "SELECT a.id, a.name, a.kind, m.role_key, a.title, g.adapter, g.instructions_md, a.handle, a.status, m.is_lead,
-        g.model, g.permission_mode, g.allowed_tools_json, g.wakeup, g.heartbeat_minutes, g.budget_usd_micros, g.last_heartbeat_at, m.team_id,
+/// HT-21: without `g.permission_mode`, `g.allowed_tools_json` and `g.mcp_extra_json` (the columns stay, unread here).
+pub(crate) const MEMBER_SELECT: &str = "SELECT a.id, a.name, a.kind, m.role_key, a.title, g.adapter, g.instructions_md, a.handle, a.status, m.is_lead,
+        g.model, g.wakeup, g.heartbeat_minutes, g.budget_usd_micros, g.last_heartbeat_at, m.team_id,
         COALESCE(g.chat_enabled, 0), g.effort, COALESCE(g.max_concurrent_runs, 1), g.board_check_minutes, g.board_checked_at, g.board_check_paused,
-        g.folders_json, g.mcp_extra_json, COALESCE(g.use_memory, 1), g.shares_memory_with
+        g.folders_json, COALESCE(g.use_memory, 1), g.shares_memory_with, g.coordinator_of, COALESCE(g.runs_on_default, 0)
      FROM team_members m JOIN actors a ON a.id = m.actor_id LEFT JOIN agent_configs g ON g.actor_id = a.id";
 
-fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
-    let tools: Option<String> = r.get(12)?;
-    let folders: Option<String> = r.get(24)?;
-    let extra: Option<String> = r.get(25)?;
-    let role_key: String = r.get(3)?;
-    let cli_tools = crate::mcp_servers::SavedCliTools::parse(extra.as_deref(), &role_key);
-    Ok(Member { actor_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, role_key, title: r.get(4)?,
+/// The column of `m.team_id` in `MEMBER_SELECT`.
+const TEAM_ID_COLUMN: usize = 15;
+
+pub(crate) fn member_row(r: &rusqlite::Row) -> rusqlite::Result<Member> {
+    let folders: Option<String> = r.get(22)?;
+    Ok(Member { actor_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, role_key: r.get(3)?, title: r.get(4)?,
                 adapter: r.get(5)?, instructions_md: r.get(6)?, handle: r.get(7)?, status: r.get(8)?,
-                is_lead: r.get::<_, i64>(9)? != 0, model: r.get(10)?, permission_mode: r.get(11)?,
-                allowed_tools: tools.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
-                wakeup: r.get(13)?, heartbeat_minutes: r.get(14)?, budget_usd_micros: r.get(15)?, last_heartbeat_at: r.get(16)?,
-                chat_enabled: r.get::<_, i64>(18)? != 0, effort: r.get(19)?, max_runs: r.get(20)?,
-                board_check_minutes: r.get(21)?, board_checked_at: r.get(22)?, board_check_paused: r.get(23)?,
+                is_lead: r.get::<_, i64>(9)? != 0, model: r.get(10)?,
+                wakeup: r.get(11)?, heartbeat_minutes: r.get(12)?, budget_usd_micros: r.get(13)?, last_heartbeat_at: r.get(14)?,
+                chat_enabled: r.get::<_, i64>(16)? != 0, effort: r.get(17)?, max_runs: r.get(18)?,
+                board_check_minutes: r.get(19)?, board_checked_at: r.get(20)?, board_check_paused: r.get(21)?,
                 folders: folders.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default(),
-                tools: crate::mcp_servers::parse_tools(extra.as_deref()), cli_tools,
-                use_memory: r.get::<_, i64>(26)? != 0, shares_memory_with: r.get(27)? })
+                use_memory: r.get::<_, i64>(23)? != 0, shares_memory_with: r.get(24)?, coordinator_of: r.get(25)?,
+                runs_on_default: r.get::<_, i64>(26)? != 0 })
 }
 
 /// Every agent of every team, with its team id (for the heartbeat scheduler).
 pub fn all_agents(db: &Db) -> Result<Vec<(String, Member)>> {
     db.read(|c| {
         let mut st = c.prepare(&format!("{MEMBER_SELECT} WHERE a.kind='agent' AND m.deleted_at IS NULL AND a.deleted_at IS NULL ORDER BY m.created_at"))?;
-        Ok(st.query_map([], |r| Ok((r.get::<_, String>(17)?, member_row(r)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        Ok(st.query_map([], |r| Ok((r.get::<_, String>(TEAM_ID_COLUMN)?, member_row(r)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
     })
 }
 
@@ -153,16 +152,19 @@ pub(crate) fn chat_agent_in(c: &rusqlite::Connection) -> Result<Option<Member>> 
                              ORDER BY g.updated_at DESC LIMIT 1"), [], member_row).optional()?)
 }
 
-/// GA-418: whether the Chief (`chat_agent`) has After the Chief uses a tool from outside Hersir on Auto (agent form → Tools,
-/// `CliTools::outside_auto`): then nothing waits for your OK because of such a tool, in any chat. False without a Chief, and
-/// on Ask for my OK, the default.
+/// GA-418: whether the Chief (`chat_agent`) has After the Chief uses a tool from outside Hersir on Auto (agent form →
+/// Permissions since HT-20, `CliTools::outside_auto`): then nothing waits for your OK because of such a tool, in any chat.
+/// False without a Chief, and on Ask for my OK, the default.
 pub fn outside_auto(db: &Db) -> Result<bool> {
     db.read(outside_auto_in)
 }
 
-/// `outside_auto` on a connection that is open already.
+/// `outside_auto` on a connection that is open already. HT-21: the switch is read where it is saved (`cli_tools`).
 pub(crate) fn outside_auto_in(c: &rusqlite::Connection) -> Result<bool> {
-    Ok(chat_agent_in(c)?.is_some_and(|m| m.cli_tools.outside_auto))
+    match chat_agent_in(c)? {
+        Some(m) => crate::cli_tools::agent_cli_tools_in(c, &m.actor_id).map(|t| t.outside_auto),
+        None => Ok(false),
+    }
 }
 
 /// One agent's settings.
@@ -246,6 +248,10 @@ pub fn add_branch(db: &Db, actor: &str, team_id: &str, name: &str) -> Result<Vec
     if ["lead", "reviewer"].contains(&key.as_str()) {
         return Err(Error::Invalid(format!("{name} is taken: the Chief and the reviewer sit above the branches")));
     }
+    // HT-44: the Coordinators' role is Hersir's to give
+    if let Some(why) = crate::coordinator::role_taken(&key) {
+        return Err(Error::Invalid(why));
+    }
     db.write(Some(actor), |w| {
         let mut branches = branches_in(w.conn(), team_id)?;
         if branches.iter().any(|b| b.name.eq_ignore_ascii_case(&name) || b.key == key || b.roles.contains(&key)) {
@@ -283,8 +289,6 @@ pub fn remove_branch(db: &Db, actor: &str, team_id: &str, key: &str) -> Result<V
 /// The roles the agent form offers (any other key is allowed too).
 pub const ROLES: [&str; 6] = ["lead", "frontend", "backend", "design", "qa", "devops"];
 
-/// Claude Code 2.1 permission modes (Codex and Gemini have their own, see `clis::permission_modes`).
-pub const PERMISSION_MODES: [&str; 6] = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
 pub const WAKEUPS: [&str; 3] = ["manual", "on_assign", "heartbeat"];
 /// Claude Code `--effort` levels, lowest first.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -294,36 +298,20 @@ pub fn role_key(raw: &str) -> String {
     raw.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-/// GA-262: an allowed command is one rule: a tool name (letters, digits, `_` and `-`, starting with a letter), optionally
-/// followed by one `( … )` with no `(`, `)` or `,` inside, and nothing after it. Claude Code reads `--allowedTools` as rules
-/// separated by spaces or commas outside parentheses, so `Bash(ls:*) Bash(*)` saved as one entry would reach it as two
-/// rules, the second any command. GA-318: a name that starts with `-` could pass for one of Claude Code's own options.
-pub fn one_rule(entry: &str) -> bool {
-    let t = entry.trim();
-    let (name, rest) = t.split_at(t.find('(').unwrap_or(t.len()));
-    let name_ok = starts_with_letter(name) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    name_ok && (rest.is_empty() || rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')).is_some_and(|inner| !inner.contains(['(', ')', ','])))
-}
-
 /// GA-318: whether `name` starts with a letter (a-z, A-Z), as the name of a tool or an MCP server must: one that starts
 /// with `-` could reach Claude Code as one of its own options.
 pub fn starts_with_letter(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphabetic())
 }
 
-/// Why `entry` is refused, or left out of runs, when it isn't one rule (`one_rule`).
-pub fn not_one_rule(entry: &str) -> String {
-    let t = entry.trim();
-    if !starts_with_letter(t) {
-        return format!("{t} isn't a rule: a rule starts with a tool's name, which starts with a letter, like Bash(npm test:*).");
-    }
-    format!("{t} isn't one rule: write each command as its own entry, like Bash(npm test:*).")
-}
+/// HT-21: why a permission mode or allowed commands for an agent are refused (the Chief's create_agent and update_agent):
+/// your CLI's own settings have its tool rules.
+pub const NO_TOOL_RULES: &str = "Hersir has no tool rules of its own. Set them in your CLI.";
 
 struct CleanAgent {
-    name: String, role: String, title: Option<String>, adapter: String, model: Option<String>, permission_mode: String,
-    tools_json: String, wakeup: String, heartbeat_minutes: Option<i64>, budget: Option<i64>, effort: Option<String>,
-    /// The kind of its CLI: claude_code, codex, gemini or other.
+    name: String, role: String, title: Option<String>, adapter: String, model: Option<String>,
+    wakeup: String, heartbeat_minutes: Option<i64>, budget: Option<i64>, effort: Option<String>,
+    /// The kind of its CLI: claude_code, codex or other.
     kind: String,
     /// Its folders as saved; None: unchanged (none for a new agent).
     folders_json: Option<String>,
@@ -334,15 +322,15 @@ fn clean_agent(db: &Db, i: &AgentInput) -> Result<CleanAgent> {
     clean_agent_on(crate::clis::get(db, &i.adapter)?, i, places.as_ref())
 }
 
-/// GA-323: refuses settings `add_agent` and `update_agent` would refuse (a name, role, permission mode, effort, cards at once,
-/// board check, budget, allowed command), with the same error, and saves nothing: the Chief's create_agent and update_agent
-/// check them before a call waits for the user's Approve, so one that can never work is refused at once.
+/// GA-323: refuses settings `add_agent` and `update_agent` would refuse (a name, role, effort, cards at once, board check,
+/// budget), with the same error, and saves nothing: the Chief's create_agent and update_agent check them before a call
+/// waits for the user's Approve, so one that can never work is refused at once.
 pub fn check_agent(db: &Db, input: &AgentInput) -> Result<()> {
     clean_agent(db, input).map(|_| ())
 }
 
-/// `clean_agent` for an agent on `cli`, the CLI it runs on (Settings → Coding CLIs): its kind decides the permission
-/// modes and effort levels. Its folders are checked against `places`; without places they are left out.
+/// `clean_agent` for an agent on `cli`, the CLI it runs on (Settings → Coding CLIs): its kind decides the effort levels.
+/// Its folders are checked against `places`; without places they are left out.
 fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::folders::Places>) -> Result<CleanAgent> {
     let name = i.name.trim().to_string();
     if name.is_empty() {
@@ -353,16 +341,7 @@ fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::
         return Err(Error::Invalid("give the agent a role, like frontend, backend or qa".into()));
     }
     let (adapter, kind) = (cli.id, cli.kind);
-    let modes = crate::clis::permission_modes(&kind);
-    let permission_mode = match (i.permission_mode.trim(), modes.first()) {
-        (_, None) => String::new(),
-        ("", Some(first)) => first.to_string(),
-        (m, Some(_)) => m.to_string(),
-    };
-    if !modes.is_empty() && !modes.contains(&permission_mode.as_str()) {
-        return Err(Error::Invalid(format!("unknown permission mode {permission_mode} for {}: use {}", cli.name, modes.join(", "))));
-    }
-    if i.chat_enabled == Some(true) && kind != "claude_code" {
+    if i.chat_enabled == Some(true) && !crate::clis::chats(&kind) {
         return Err(Error::Invalid(format!("Chat runs on Claude Code: give the agent a Claude Code CLI to turn Chat on, not {}", cli.name)));
     }
     let wakeup = if i.wakeup.trim().is_empty() { "manual".to_string() } else { i.wakeup.trim().to_string() };
@@ -391,27 +370,56 @@ fn clean_agent_on(cli: crate::clis::Cli, i: &AgentInput, places: Option<&crate::
     if matches!(i.max_runs, Some(n) if !(1..=10).contains(&n)) {
         return Err(Error::Invalid("an agent works on between 1 and 10 cards at once".into()));
     }
-    let tools: Vec<String> = i.allowed_tools.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-    // GA-262: each entry one rule, from the agent form, chat and a team template alike.
-    if let Some(t) = tools.iter().find(|t| !one_rule(t)) {
-        return Err(Error::Invalid(not_one_rule(t)));
-    }
     let folders_json = match (&i.folders, places) {
         (Some(list), Some(places)) => Some(serde_json::to_string(&crate::folders::clean(list, places)?)?),
         _ => None,
     };
     Ok(CleanAgent {
-        name, role, title: util::clean(&i.title), adapter, model: util::clean(&i.model), permission_mode,
-        tools_json: serde_json::to_string(&tools)?, wakeup,
+        name, role, title: util::clean(&i.title), adapter, model: util::clean(&i.model), wakeup,
         heartbeat_minutes: if i.wakeup.trim() == "heartbeat" { i.heartbeat_minutes } else { i.heartbeat_minutes.filter(|m| *m > 0) },
         budget: i.budget_usd_micros, effort, kind, folders_json,
     })
 }
 
 /// Creates the agent (an actor reporting to `actor`), its settings and its team membership.
+/// HT-22: a new agent starts on Default (`runs_on`) unless `input` says otherwise (`runs_on_default`) or gives it a line of its
+/// own (a Runs on, a model or an effort).
 pub fn add_agent(db: &Db, actor: &str, team_id: &str, input: AgentInput) -> Result<String> {
+    let input = AgentInput { runs_on_default: Some(input.runs_on_default.unwrap_or_else(|| starts_on_default(&input))), ..input };
     let a = clean_agent(db, &input)?;
+    // HT-44: a Coordinator is made by Hersir only, one per project (`coordinator`).
+    if let Some(why) = crate::coordinator::role_taken(&a.role) {
+        return Err(Error::Invalid(why));
+    }
     db.write(Some(actor), |w| insert_agent(w, actor, team_id, &a, &input))
+}
+
+/// HT-22: whether a new agent given `input` starts on Default: it names no Runs on, model or effort of its own.
+fn starts_on_default(input: &AgentInput) -> bool {
+    input.adapter.trim().is_empty() && util::clean(&input.model).is_none() && util::clean(&input.effort).is_none()
+}
+
+/// HT-44: a project's new Coordinator (`coordinator::ensure_in`), on `cli`, inside the write that links it to its project:
+/// made as `add_agent_in` makes an agent (its role puts it on no column), sharing memory with no agent.
+pub(crate) fn add_coordinator_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput) -> Result<String> {
+    let a = clean_agent_on(cli, input, None)?;
+    insert_agent(w, actor, team_id, &a, input)
+}
+
+/// HT-44: why `update_agent` refuses to save `role` (and Chat on, `chat`) for the agent `actor_id`: a Coordinator keeps its
+/// role and stays off the Chat page; no other agent gets the Coordinators' role.
+fn coordinator_refuses(c: &Connection, actor_id: &str, role: &str, chat: Option<bool>) -> Result<()> {
+    match crate::coordinator::named_in(c, actor_id)? {
+        Some((name, key)) if role != crate::coordinator::ROLE =>
+            Err(Error::Invalid(format!("{name} is {key}'s Coordinator: its role stays coordinator"))),
+        Some((name, _)) if chat == Some(true) =>
+            Err(Error::Invalid(format!("{name} is a project's Coordinator: only the Chief has Chat"))),
+        Some(_) => Ok(()),
+        None => match crate::coordinator::role_taken(role) {
+            Some(why) => Err(Error::Invalid(why)),
+            None => Ok(()),
+        },
+    }
 }
 
 /// `add_agent` inside a write that is open already, for an agent on `cli`: a new install's agents, made with the seed
@@ -423,11 +431,9 @@ pub(crate) fn add_agent_in(w: &crate::db::Writer, actor: &str, team_id: &str, cl
 
 /// A team template's agent (`templates::import`), inside the import's write: made on `cli` as `add_agent_in` makes one,
 /// but on no column (the template puts it on its own), paused when `paused`, with `extra` as its tools (its
-/// `mcp_extra_json`; None: nothing on) and its own memory folder only when `own_folder` (an agent that is to share one gets
-/// none: the import sets that once all of the template's agents are there).
-#[allow(clippy::too_many_arguments)]
+/// `mcp_extra_json`; None: nothing on). HT-90: no memory folder of its own: Memory is the Chief's.
 pub(crate) fn add_template_agent_in(w: &crate::db::Writer, actor: &str, team_id: &str, cli: crate::clis::Cli, input: &AgentInput, paused: bool,
-                                    extra: Option<&str>, own_folder: bool) -> Result<String> {
+                                    extra: Option<&str>) -> Result<String> {
     let a = clean_agent_on(cli, input, None)?;
     let (id, now) = insert_agent_rows(w, actor, team_id, &a, input)?;
     let c = w.conn();
@@ -439,9 +445,6 @@ pub(crate) fn add_template_agent_in(w: &crate::db::Writer, actor: &str, team_id:
         w.update("actors", &id, serde_json::json!({"status": "paused"}))?;
     }
     agent_switches_in(w, &id, input, now)?;
-    if own_folder {
-        crate::memory::ensure_agent_notes_in(w, &id)?;
-    }
     Ok(id)
 }
 
@@ -453,9 +456,7 @@ fn insert_agent(w: &crate::db::Writer, actor: &str, team_id: &str, a: &CleanAgen
     if let Some(with) = input.shares_memory_with.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         crate::memory::set_shares_in(w, actor, &id, Some(with))?;
     }
-    // Its own memory folder, Agents/<name>/, with a Notes note, unless it shares one (the Chief's own Chief/Notes is
-    // made on first use).
-    crate::memory::ensure_agent_notes_in(w, &id)?;
+    // HT-90: no memory folder of its own: Memory is the Chief's.
     Ok(id)
 }
 
@@ -475,19 +476,23 @@ fn insert_agent_rows(w: &crate::db::Writer, actor: &str, team_id: &str, a: &Clea
          VALUES (?1, ?2, ?2, ?3, ?3, ?4, 'agent', ?5, ?6, ?7, ?3)",
         rusqlite::params![id, now, actor, util::org_id(c)?, a.name, handle, a.title],
     )?;
+    // HT-21: no permission mode and no allowed commands (the columns stay, empty)
     c.execute(
-        "INSERT INTO agent_configs(actor_id, created_at, updated_at, adapter, model, instructions_md, permission_mode, allowed_tools_json,
-                                   wakeup, heartbeat_minutes, budget_usd_micros, effort, max_concurrent_runs, board_check_minutes, folders_json)
-         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        rusqlite::params![id, now, a.adapter, a.model, instructions, a.permission_mode, a.tools_json, a.wakeup, a.heartbeat_minutes, a.budget, a.effort,
-                          input.max_runs.unwrap_or(1), input.board_check_minutes.filter(|m| *m > 0), a.folders_json.as_deref().unwrap_or("[]")],
+        "INSERT INTO agent_configs(actor_id, created_at, updated_at, adapter, model, instructions_md,
+                                   wakeup, heartbeat_minutes, budget_usd_micros, effort, max_concurrent_runs, board_check_minutes, folders_json,
+                                   runs_on_default)
+         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        rusqlite::params![id, now, a.adapter, a.model, instructions, a.wakeup, a.heartbeat_minutes, a.budget, a.effort,
+                          input.max_runs.unwrap_or(1), input.board_check_minutes.filter(|m| *m > 0), a.folders_json.as_deref().unwrap_or("[]"),
+                          input.runs_on_default.unwrap_or(false) as i64],
     )?;
     c.execute(
         "INSERT INTO team_members(team_id, actor_id, role_key, is_lead, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![team_id, id, a.role, (a.role == "lead") as i64, now],
     )?;
     w.insert("actors", &id, serde_json::json!({"kind": "agent", "name": a.name, "handle": handle}))?;
-    w.insert("agent_configs", &id, serde_json::json!({"adapter": a.adapter, "role": a.role, "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes}))?;
+    w.insert("agent_configs", &id, serde_json::json!({"adapter": a.adapter, "role": a.role, "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes,
+                                                       "runs_on_default": input.runs_on_default.unwrap_or(false)}))?;
     w.insert("team_members", &format!("{team_id}:{id}"), serde_json::json!({"role_key": a.role}))?;
     Ok((id, now))
 }
@@ -510,15 +515,14 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
     db.write(Some(actor), |w| {
         let c = w.conn();
         let now = ids::now_ms();
-        if a.kind != "claude_code" && input.chat_enabled.is_none() {
+        coordinator_refuses(c, actor_id, &a.role, input.chat_enabled)?;
+        if !crate::clis::chats(&a.kind) && input.chat_enabled.is_none() {
             let chat: i64 = c.query_row("SELECT COALESCE(chat_enabled, 0) FROM agent_configs WHERE actor_id=?1", [actor_id], |r| r.get(0))
                 .optional()?.unwrap_or(0);
             if chat != 0 {
                 return Err(Error::Invalid("Chat runs on Claude Code: turn Chat off for this agent, or keep it on a Claude Code CLI".into()));
             }
         }
-        let old_name: Option<String> = c.query_row("SELECT name FROM actors WHERE id=?1 AND kind='agent' AND deleted_at IS NULL", [actor_id], |r| r.get(0))
-            .optional()?;
         let n = c.execute(
             "UPDATE actors SET name=?2, title=?3, updated_at=?4, updated_by=?5, version=version+1 WHERE id=?1 AND kind='agent' AND deleted_at IS NULL",
             rusqlite::params![actor_id, a.name, a.title, now, actor],
@@ -526,21 +530,29 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
         if n == 0 {
             return Err(Error::NotFound(format!("agent {actor_id}")));
         }
-        // Its memory folder follows its name (Agents/<old>/ to Agents/<new>/), and the links to its notes with it.
-        if let Some(old) = old_name.filter(|o| *o != a.name) {
-            crate::memory::rename_agent_folder(w, actor, actor_id, &old, &a.name)?;
-        }
         if let Some(on) = input.use_memory {
             c.execute("UPDATE agent_configs SET use_memory = ?2 WHERE actor_id = ?1", rusqlite::params![actor_id, on as i64])?;
         }
+        // HT-22: without a choice of Default, a Runs on, model or effort other than the saved one is its own line
+        let runs_on_default = match input.runs_on_default {
+            Some(d) => Some(d),
+            None => {
+                let saved: Option<(String, Option<String>, Option<String>)> = c.query_row(
+                    "SELECT adapter, model, effort FROM agent_configs WHERE actor_id=?1", [actor_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+                let own = crate::runs_on::RunsOn { cli: a.adapter.clone(), model: a.model.clone(), effort: a.effort.clone() }.tidy();
+                saved.map(|(cli, model, effort)| crate::runs_on::RunsOn { cli, model, effort }.tidy()).filter(|was| *was != own).map(|_| false)
+            }
+        };
+        // HT-21: the permission mode and allowed commands as saved stay, unread
         c.execute(
-            "UPDATE agent_configs SET adapter=?2, model=?3, instructions_md=COALESCE(?4, instructions_md), permission_mode=?5, allowed_tools_json=?6,
-                    wakeup=?7, heartbeat_minutes=?8, budget_usd_micros=?9, updated_at=?10, effort=?11,
-                    max_concurrent_runs=COALESCE(?12, max_concurrent_runs),
-                    board_check_minutes=CASE WHEN ?13 IS NULL THEN board_check_minutes WHEN ?13 > 0 THEN ?13 END,
-                    board_check_paused=NULL, board_check_failures=0, folders_json=COALESCE(?14, folders_json), version=version+1 WHERE actor_id=?1",
-            rusqlite::params![actor_id, a.adapter, a.model, instructions, a.permission_mode, a.tools_json, a.wakeup, a.heartbeat_minutes, a.budget, now, a.effort,
-                              input.max_runs, input.board_check_minutes, a.folders_json],
+            "UPDATE agent_configs SET adapter=?2, model=?3, instructions_md=COALESCE(?4, instructions_md),
+                    wakeup=?5, heartbeat_minutes=?6, budget_usd_micros=?7, updated_at=?8, effort=?9,
+                    max_concurrent_runs=COALESCE(?10, max_concurrent_runs),
+                    board_check_minutes=CASE WHEN ?11 IS NULL THEN board_check_minutes WHEN ?11 > 0 THEN ?11 END,
+                    board_check_paused=NULL, board_check_failures=0, folders_json=COALESCE(?12, folders_json),
+                    runs_on_default=COALESCE(?13, runs_on_default), version=version+1 WHERE actor_id=?1",
+            rusqlite::params![actor_id, a.adapter, a.model, instructions, a.wakeup, a.heartbeat_minutes, a.budget, now, a.effort,
+                              input.max_runs, input.board_check_minutes, a.folders_json, runs_on_default.map(|d| d as i64)],
         )?;
         c.execute("UPDATE team_members SET role_key=?2, is_lead=?3 WHERE actor_id=?1 AND deleted_at IS NULL",
                   rusqlite::params![actor_id, a.role, (a.role == "lead") as i64])?;
@@ -555,9 +567,9 @@ pub fn update_agent(db: &Db, actor: &str, actor_id: &str, input: AgentInput) -> 
             crate::memory::set_shares_in(w, actor, actor_id, Some(with).filter(|s| !s.is_empty()))?;
         }
         crate::memory::lead_leaves_in(w, actor, actor_id)?;
-        w.update("agent_configs", actor_id, serde_json::json!({"name": a.name, "role": a.role, "adapter": a.adapter, "permission_mode": a.permission_mode,
+        w.update("agent_configs", actor_id, serde_json::json!({"name": a.name, "role": a.role, "adapter": a.adapter,
             "wakeup": a.wakeup, "heartbeat_minutes": a.heartbeat_minutes, "model": a.model, "effort": a.effort, "max_runs": input.max_runs, "board_check_minutes": input.board_check_minutes, "instructions_changed": instructions.is_some(),
-            "folders_changed": a.folders_json.is_some()}))
+            "folders_changed": a.folders_json.is_some(), "runs_on_default": runs_on_default}))
     })
 }
 

@@ -31,8 +31,10 @@ describe("the user docs say panel, never island", () => {
     const md = read("docs/settings.md");
     expect(md).toContain("| Appearance | The font, text sizes, theme and density, and the glass behind the panels |");
     const glass = md.slice(md.indexOf("- **Background → Glass:**"), md.indexOf("\n", md.indexOf("- **Background → Glass:**")));
-    expect(glass).toContain("The background behind the panels is a soft gradient;");
-    expect(glass).toContain("The panels, menus and drawers stay solid.");
+    // HT-38: the window is flat and the sidebar is the see-through part
+    expect(glass).toContain("The window is one flat surface; with this on, the sidebar is see-through");
+    expect(glass).toContain("The pages, the side panel, menus and drawers stay solid.");
+    expect(glass).not.toMatch(/island/i);
   });
 
   it("docs/features/chief.md calls the column beside the chat the side panel", () => {
@@ -54,10 +56,10 @@ describe("the user docs say panel, never island", () => {
 
   it("docs/features/editor-and-terminal.md says the conversation stays centred while the side panel shows (GA-302), not that it moves left", () => {
     const md = read("docs/features/editor-and-terminal.md");
-    expect(md).toContain("While the side panel shows, the conversation stays centred, with the text box and the Archive, as it is without the side panel.");
+    expect(md).toContain("While the side panel shows, the conversation stays centred, with the text box and Earlier chats, as it is without the side panel.");
     expect(md).not.toMatch(/moves to the left/);
     // what the app does: app.css centres the conversation with the side panel as without it (GA-302)
-    expect(read("src/styles/app.css")).toContain("The conversation, the text box and the Archive stay centred in their column,");
+    expect(read("src/styles/app.css")).toContain("text box and Earlier chats stay centred in their column, with the side panel as without it (GA-302).");
   });
 });
 
@@ -91,7 +93,7 @@ describe("the app's texts say panel, never island", () => {
   });
   it("Settings → Appearance's Background line and the side panel's drag handle use the new words", () => {
     expect(read("src/components/AppearanceSettings.tsx"))
-      .toContain('<FormSection title="Background" text="Behind the panels: a soft gradient, and glass where your system blurs windows.">');
+      .toContain('<FormSection title="Background" text="Glass where your system blurs windows: the desktop shows through the sidebar.">');
     expect(read("src/components/chat/ChatSide.tsx")).toContain('side: "left", label: "Side panel\'s width",');
   });
   it("the names in the code stay: the classes and the side panel's state still say island (GA-305 changes words only)", () => {

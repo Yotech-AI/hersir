@@ -1,4 +1,4 @@
-//! Runs agents for tasks on their coding CLI (Claude Code, Codex, Gemini, others): start (worktree, prompt, process), follow the stream, finish with
+//! Runs agents for tasks on their coding CLI (Claude Code, Codex, others): start (worktree, prompt, process), follow the stream, finish with
 //! the gates, stop, and the queue that starts the cards of Auto columns. Usable without a Tauri app (tests): everything the
 //! UI needs to hear goes through `AppState::notify`.
 use std::collections::{HashMap, HashSet};
@@ -12,10 +12,11 @@ use gizai_agents::prepare::{self as prep, Prepare};
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
 use gizai_agents::prompt::{self, BaseInfo, RunLimits, TaskContext};
 use gizai_agents::stream::RunEvent;
-use gizai_agents::{outcome, redact, worktree};
+use gizai_agents::{claude_settings, outcome, redact, worktree};
 use gizai_core::model::{Outcome, Project, Refusal, Task, TaskPatch};
 use gizai_core::{builds_on, comments, housekeeping, ids, projects, runs as core_runs, settings, tasks, team, workflow};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::AppState;
 
@@ -31,10 +32,6 @@ const BUFFER: usize = 500;
 /// Why a run or chat answer ended when Hersir quit (logging out and SIGTERM included), and the note a chat shows. Runs
 /// saved before the rename (GA-232) say "Stopped because Gizai quit.", which the board check reads the same way.
 pub const STOPPED_BY_QUIT: &str = "Stopped because Hersir quit.";
-
-/// Used when an agent has no allowed commands of its own. New agents start with their role's list, which builds on it
-/// (`gizai_core::seed::role_tools`).
-pub use gizai_core::seed::DEFAULT_TOOLS;
 
 /// What the UI hears about.
 pub enum Note {
@@ -123,6 +120,64 @@ struct Live {
     stop: StopHandle,
     events: Vec<SeqEvent>,
     next_seq: u64,
+    /// HT-19: the agent's name, for its questions under Waiting for you.
+    agent_name: String,
+    /// HT-19: answers the run's questions (a Claude Code run asks before a tool its settings don't allow).
+    answers: process::Answers,
+    /// HT-19: its questions that wait for your answer, the oldest first.
+    asks: Vec<Ask>,
+}
+
+/// HT-19: a question of a live run whether a tool may run, as it waits for your answer (`RunEvent::PermissionAsk`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    pub request_id: String,
+    pub tool: String,
+    pub input: Value,
+    /// Claude Code's own suggestions for Always allow, as it gave them.
+    pub suggestions: Vec<Value>,
+    /// When it came (ms).
+    pub since: i64,
+}
+
+impl Ask {
+    /// The command a Bash question asks to run; None for another tool.
+    pub fn command(&self) -> Option<String> {
+        (self.tool == "Bash").then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
+            .flatten().filter(|c| !c.is_empty())
+    }
+
+    /// What it asks in one line: the command, else the tool and what it is for (`Write /w/src/a.rs`,
+    /// `WebFetch https://docs.rs`), else the tool and its input (cut at 300 characters).
+    pub fn what(&self) -> String {
+        if let Some(c) = self.command() {
+            return c;
+        }
+        let field = ["file_path", "notebook_path", "path", "url", "query", "pattern"].iter()
+            .find_map(|k| self.input.get(*k).and_then(Value::as_str)).map(str::trim).filter(|s| !s.is_empty());
+        let detail = match field {
+            Some(f) => f.to_string(),
+            None if self.input.as_object().is_some_and(|o| o.is_empty()) || self.input.is_null() => String::new(),
+            None => self.input.to_string(),
+        };
+        let line = if detail.is_empty() { self.tool.clone() } else { format!("{} {detail}", self.tool) };
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.chars().count() > 300 { line.chars().take(299).collect::<String>() + "…" } else { line }
+    }
+
+    /// The head of its block under Waiting for you: "Backend Agent asks to run a command", "QA Agent asks to use Write".
+    pub fn title(&self, agent: &str) -> String {
+        if self.command().is_some() { format!("{agent} asks to run a command") } else { format!("{agent} asks to use {}", self.tool) }
+    }
+}
+
+/// HT-19: a live run's question that waits for your answer, with its run, card and agent (`waiting::entries`).
+#[derive(Debug, Clone)]
+pub struct OpenAsk {
+    pub run_id: String,
+    pub task_id: String,
+    pub agent_name: String,
+    pub ask: Ask,
 }
 
 #[derive(Default)]
@@ -348,6 +403,10 @@ pub struct Settings {
     pub runs_controllers_fix: Option<String>,
     #[serde(default)]
     pub agents_paused: bool,
+    /// HT-64: Hersir watches the boards: it wakes a project's Coordinator on what happens on its board (`board::tick_all`).
+    /// True by default; false starts no board checks at all.
+    #[serde(default = "default_watch_boards")]
+    pub watch_boards: bool,
     /// Claude Code stops a run once it has spent this much; None = no limit.
     #[serde(default)]
     pub max_run_usd: Option<f64>,
@@ -377,7 +436,7 @@ pub struct Settings {
     /// your own (`gizai_core::editor::roots`).
     #[serde(default = "default_editor_roots")]
     pub editor_roots: Vec<String>,
-    /// Settings → Agents and runs → Screenshots (GA-182, contract CP): Screenshots per run, 12 (1–30). Each of these is
+    /// Settings → Runs → Screenshots (GA-182, contract CP): Screenshots per run, 12 (1–30). Each of these is
     /// always given by `get_settings`; None (left out) keeps what was saved.
     #[serde(default)]
     pub screenshots_per_run: Option<u32>,
@@ -403,6 +462,15 @@ fn default_tool_calls() -> u32 { DEFAULT_MAX_RUN_TOOL_CALLS }
 fn default_chat_minutes() -> u64 { DEFAULT_MAX_CHAT_MINUTES }
 fn default_chat_tool_calls() -> u32 { DEFAULT_MAX_CHAT_TOOL_CALLS }
 fn default_push_over() -> String { "ssh".into() }
+fn default_watch_boards() -> bool { true }
+
+/// HT-64: Settings → Runs → watch the boards (`Settings::watch_boards`), as saved; true until someone turns it off.
+pub fn watch_boards(st: &AppState) -> bool {
+    settings::get::<bool>(&st.db, WATCH_BOARDS).ok().flatten().unwrap_or(true)
+}
+
+/// The setting `watch_boards` is saved under.
+const WATCH_BOARDS: &str = "watch_boards";
 
 pub fn get_settings(st: &AppState) -> Settings {
     let shots = gizai_core::screenshots::limits(&st.db);
@@ -422,6 +490,7 @@ pub fn get_settings(st: &AppState) -> Settings {
         runs_missing_controllers: crate::run_cpu::missing(st),
         runs_controllers_fix: crate::run_cpu::fix(st),
         agents_paused: settings::get(&st.db, "agents_paused").ok().flatten().unwrap_or(false),
+        watch_boards: watch_boards(st),
         max_run_usd: settings::get(&st.db, "max_run_usd").ok().flatten(),
         max_run_minutes: settings::get(&st.db, "max_run_minutes").ok().flatten().unwrap_or(DEFAULT_MAX_RUN_MINUTES),
         max_run_tool_calls: settings::get(&st.db, "max_run_tool_calls").ok().flatten().unwrap_or(DEFAULT_MAX_RUN_TOOL_CALLS),
@@ -472,7 +541,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
         return Err("pushes go over ssh or https".into());
     }
     let editor_roots = gizai_core::editor::clean_roots(&s.editor_roots, &gizai_core::folders::Places::without_checkouts(&st.db)).map_err(|e| e.to_string())?;
-    // Settings → Agents and runs → Screenshots (GA-182): a value left out keeps what was saved; one outside its range is
+    // Settings → Runs → Screenshots (GA-182): a value left out keeps what was saved; one outside its range is
     // refused with why, and nothing changes.
     let saved = gizai_core::screenshots::limits(&st.db);
     let shots = gizai_core::screenshots::Limits {
@@ -487,6 +556,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
     settings::set(&st.db, "gh_bin", &gh).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_concurrent_runs", &s.max_concurrent_runs).map_err(|e| e.to_string())?;
     settings::set(&st.db, "agents_paused", &s.agents_paused).map_err(|e| e.to_string())?;
+    settings::set(&st.db, WATCH_BOARDS, &s.watch_boards).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_usd", &s.max_run_usd).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_minutes", &s.max_run_minutes).map_err(|e| e.to_string())?;
     settings::set(&st.db, "max_run_tool_calls", &s.max_run_tool_calls).map_err(|e| e.to_string())?;
@@ -587,11 +657,13 @@ pub async fn models(st: &AppState, refresh: bool) -> Result<Vec<gizai_agents::mo
     models_for(st, None, refresh).await
 }
 
-/// The same for one Claude Code CLI (another account can offer other models); None = the built-in Claude Code. Other
-/// kinds of CLI have no list Gizai can ask for: empty.
+/// The same for one Claude Code CLI (another account can offer other models); None = the built-in Claude Code. HT-102: a
+/// Codex CLI's models, with each one's own effort levels, as its app server lists them (`kinds::codex::probe`). Other kinds of
+/// CLI have no list Gizai can ask for: empty.
 pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> Result<Vec<gizai_agents::models::ModelOption>, String> {
     let cli = crate::clis::of_agent(st, cli_id)?;
-    if cli.kind != "claude_code" {
+    let listed = Kind::parse(cli.kind.trim()).map(|k| gizai_agents::kinds::row(k).models);
+    if !matches!(listed, Some(gizai_agents::kinds::Models::Initialize | gizai_agents::kinds::Models::List)) {
         return Ok(vec![]);
     }
     if !refresh {
@@ -601,9 +673,20 @@ pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> R
             }
         }
     }
-    let spec = crate::clis::spec(st, &cli, None)?;
+    let launch = crate::clis::launch(st, &cli, None)?;
     let cwd = st.data_dir.clone();
-    let list = gizai_agents::models::fetch_models_with_env(&spec.bin, &cwd, &spec.env).await.map_err(|e| e.to_string())?;
+    let list = if listed == Some(gizai_agents::kinds::Models::List) {
+        let exec = gizai_agents::kinds::codex::app_server(&launch.spec, launch.typed.clone());
+        let probe = tokio::task::spawn_blocking(move || gizai_agents::kinds::codex::probe(&exec, &cwd, gizai_agents::kinds::codex::PROBE_LIMIT))
+            .await.map_err(|e| e.to_string())??;
+        if !probe.v2 {
+            return Err(gizai_agents::kinds::codex::old_line(probe.version.as_deref()));
+        }
+        probe.models
+    } else {
+        gizai_agents::models::fetch_models_typed(&launch.spec.bin, &cwd, &launch.spec.env, launch.typed.as_ref()).await
+            .map_err(|e| e.to_string())?
+    };
     st.runs.models.lock().unwrap().insert(cli.id.clone(), (Instant::now(), list.clone()));
     Ok(list)
 }
@@ -662,10 +745,27 @@ fn under_way(st: &AppState, agent: Option<&str>, except: Option<&str>) -> usize 
     cards.len()
 }
 
+/// HT-25: the cards whose run is starting (claimed, their worktree being made ready), with the agent whose run it will be
+/// ("" until the start has chosen it). A person's start by hand isn't a run and is left out.
+pub fn starting_runs(st: &AppState) -> Vec<(String, String)> {
+    st.runs.starting.lock().unwrap().iter().filter_map(|(t, by)| by.as_ref().map(|by| (t.clone(), by.clone()))).collect()
+}
+
 pub fn live(st: &AppState) -> Vec<LiveRun> {
     st.runs.live.lock().unwrap().iter()
         .map(|(id, l)| LiveRun { run_id: id.clone(), task_id: l.task_id.clone(), agent_id: l.agent_id.clone() })
         .collect()
+}
+
+/// HT-30: the newest step of a live run, as its tool call: "Edit: src/checkout/Shipping.tsx", or the tool alone when it
+/// named nothing. None for a run that isn't live, or took no step yet (among its last `BUFFER` events).
+pub fn latest_step(st: &AppState, run_id: &str) -> Option<String> {
+    let live = st.runs.live.lock().unwrap();
+    live.get(run_id)?.events.iter().rev().find_map(|e| match &e.event {
+        RunEvent::ToolUse { name, summary } if summary.trim().is_empty() => Some(name.clone()),
+        RunEvent::ToolUse { name, summary } => Some(format!("{name}: {}", summary.trim())),
+        _ => None,
+    })
 }
 
 /// The run's events: from memory while it is live (its last `BUFFER`), else re-read from its log. When housekeeping
@@ -771,7 +871,7 @@ pub fn suggest(st: &AppState, task_id: &str) -> Option<String> {
 }
 
 /// Why a run didn't start: a start that can't work (Claude Code missing, a wrong model, no repository, …), a card already
-/// put on hold for it (Gemini and a .gemini/ folder), a worktree that couldn't be prepared, a start that only has to wait
+/// put on hold for it (a git folder an earlier run changed), a worktree that couldn't be prepared, a start that only has to wait
 /// (the run limit, a paused agent, the agent's budget, …), or anything else.
 enum StartError {
     Card(String),
@@ -1085,6 +1185,11 @@ async fn prepare_worktree(st: &AppState, holder: Option<&str>, task: &Task, proj
         let (main, dir, plan, memory) = (repo.to_path_buf(), wt.path.clone(), plan.clone(), st.run_memory.clone());
         tokio::task::spawn_blocking(move || {
             let path = command_path();
+            // HT-19: the linked folder's own Claude Code settings (`.claude/settings.local.json`), as its vendor/ and
+            // node_modules/, kept out of git; one that can't be copied leaves the run on your user and project settings.
+            if let Err(e) = worktree::copy_claude_local(&main, &dir) {
+                eprintln!("hersir: couldn't copy {} into {}: {e}", claude_settings::LOCAL_SETTINGS, dir.display());
+            }
             // GA-202: in the slice of the agent runs, under their memory limit (Linux)
             prep::copy_in(&main, &dir, &plan, Some(path.as_os_str()), memory.slice().as_ref())
         }).await.map_err(|e| StartError::Other(e.to_string()))?
@@ -1230,13 +1335,16 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if agent.status != "active" {
         return Err(StartError::Wait(format!("{} is paused", agent.name)));
     }
-    if let Some(budget) = agent.budget_usd_micros {
-        let spent = core_runs::agent_spend_since(&st.db, &agent_id, core_runs::month_start_ms(ids::now_ms())).unwrap_or(0);
-        if spent >= budget {
-            return Err(StartError::Wait(format!("{} has used its monthly budget (${:.2} of ${:.2}); raise it on the Team page",
-                                                agent.name, spent as f64 / 1e6, budget as f64 / 1e6)));
-        }
+    // HT-49: a monthly budget as saved no longer counts
+    // HT-44: a Coordinator whose project is archived takes no more work
+    if let Some(p) = agent.coordinator_of.as_deref()
+        && !gizai_core::coordinator::takes_work(&st.db, p).unwrap_or(false)
+    {
+        return Err(StartError::Card(format!("{} takes no more work: its project is archived", agent.name)));
     }
+    // HT-22: the card's own pick, the agent's own line, the card's project's, the agents' default (`runs_on::resolve`)
+    let line = gizai_core::runs_on::resolve(&st.db, task_id, Some(&agent_id)).map_err(|e| StartError::Card(e.to_string()))?;
+    let agent = gizai_core::runs_on::with_line(agent, &line);
     let cli = crate::clis::of_agent(st, agent.adapter.as_deref()).map_err(StartError::Card)?;
     // The agent may have moved to another CLI since the run being continued: its session isn't there.
     if let Some(r) = resume.as_ref().filter(|r| r.cli.id != cli.id) {
@@ -1244,9 +1352,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                            agent.name, cli.name, r.cli.name, cli.name).into());
     }
     // finding the CLI's program can start your login shell (GA-191: off the async runtime)
-    let spec = {
+    // HT-15: for an account that is the command you type, `typed` starts it through your shell
+    let crate::clis::Launch { spec, typed } = {
         let (st2, cli2, bin) = (st.clone(), cli.clone(), bin_override.clone());
-        tokio::task::spawn_blocking(move || crate::clis::spec(&st2, &cli2, bin)).await.map_err(|e| StartError::Other(e.to_string()))?
+        tokio::task::spawn_blocking(move || crate::clis::launch(&st2, &cli2, bin)).await.map_err(|e| StartError::Other(e.to_string()))?
             .map_err(StartError::Card)?
     };
     if let Some(model) = agent.model.as_deref().map(str::trim).filter(|m| !m.is_empty() && *m != "default") {
@@ -1262,10 +1371,18 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     }
     // With a link (GitHub, Bitbucket or another git URL), a card starts from the main branch just fetched from it, and
     // a card that already has a branch hears how far that main has moved on.
-    let start = {
-        let (p, dir) = (project.clone(), PathBuf::from(&repo));
-        tokio::task::spawn_blocking(move || crate::git::start_point(&p, &dir, Some(crate::git::START_FETCH_LIMIT)))
-            .await.map_err(|e| StartError::Other(e.to_string()))?.map_err(|e| StartError::Card(e.to_string()))?
+    // HT-111: a card of a batch, and the batch's QA card, start from the batch's feature branch just fetched
+    // (`batches::project_for`); the QA card also gets the project's main branch just fetched, which it merges in.
+    let in_batch = crate::batches::project_for(st, task_id, &project);
+    let batch_qa = in_batch.default_branch != project.default_branch
+        && gizai_core::batches::of_task(&st.db, task_id).ok().flatten().is_some_and(|(_, r)| r == gizai_core::batches::Role::Qa);
+    let (start, main) = {
+        let (p, main_p, dir) = (in_batch.clone(), project.clone(), PathBuf::from(&repo));
+        tokio::task::spawn_blocking(move || -> Result<(String, Option<String>), gizai_agents::AgentError> {
+            let start = crate::git::start_point(&p, &dir, Some(crate::git::START_FETCH_LIMIT))?;
+            let main = if batch_qa { Some(crate::git::start_point(&main_p, &dir, Some(crate::git::START_FETCH_LIMIT))?) } else { None };
+            Ok((start, main))
+        }).await.map_err(|e| StartError::Other(e.to_string()))?.map_err(|e| StartError::Card(e.to_string()))?
     };
     if project.repo_url.is_some() {
         crate::code::fetched(st, &project.key);
@@ -1282,15 +1399,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(todo) = worktree::unprepared(&wt.path) {
         prepare_worktree(st, Some(&agent_id), &task, &project, Path::new(&repo), &wt, todo).await?;
     }
-    // GA-263: Gemini loads the worktree's .gemini/ (settings that start MCP servers, hooks and other programs), and runs
-    // headless only with --skip-trust: in a worktree with one it doesn't start, and the card goes on hold "blocked", as
-    // the agent. Checked after the preparation, which may copy files in, at every start, Continue too.
-    if spec.kind == Kind::Gemini && agent_cli::gemini_folder(&wt.path) {
-        hold_card(st, &agent_id, task_id, agent_cli::GEMINI_FOLDER);
-        return Err(StartError::Held(agent_cli::GEMINI_FOLDER.into()));
-    }
-    // GA-322: nor does a worktree whose git folder an earlier run changed (Codex's sandbox may write the worktree's own
-    // folder in the repository's git folder): the card goes on hold "blocked" with what changed, as the agent.
+    // GA-322: a run doesn't start in a worktree whose git folder an earlier run changed (Codex's sandbox may write the
+    // worktree's own folder in the repository's git folder): the card goes on hold "blocked" with what changed, as the
+    // agent. Checked after the preparation, at every start, Continue too.
     if let Some(why) = git_folder_problem(Path::new(&repo), &wt.path).await {
         hold_card(st, &agent_id, task_id, &why);
         return Err(StartError::Held(why));
@@ -1335,9 +1446,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             Err(e) => eprintln!("hersir: saving the note for run {run_id} as a comment failed: {e}"),
         }
     }
-    // GA-70: the card's last question went to you from the Chief, and you answered on the card: the Chief keeps
-    // your answer in memory, linked to the card.
-    crate::ask_lead::learn(st, task_id, &run_id);
+    // HT-89: your answer on the card to a question that went to you is no longer kept in Memory (GA-70 kept it there): it
+    // stays on the card.
 
     let head = { let dir = wt.path.clone(); tokio::task::spawn_blocking(move || worktree::rev_parse(&dir, "HEAD").ok()).await.ok().flatten() };
     if let Some(sha) = head {
@@ -1357,13 +1467,18 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         limits: Some(limits), base, project_goal_md: project.goal_md.clone().unwrap_or_default(), builds_on,
     };
     let instructions = agent.instructions_md.clone().filter(|i| !i.trim().is_empty()).unwrap_or_else(|| gizai_core::seed::role_template(&role));
-    // The agent's folders (agent form → Folders): one that is missing, or refused by now, is skipped and the run log
-    // says so, as it says which ones this CLI can't be given.
-    let (folders, mut notes) = gizai_core::folders::for_run(&agent.folders, &gizai_core::folders::Places::of(&st.db));
-    let folders: Vec<RunFolder> = folders.into_iter().map(|f| RunFolder { change: f.change(), path: f.path }).collect();
-    notes.extend(agent_cli::folders_left_out(spec.kind, &folders));
+    // HT-49: agents have no folders of Hersir's own any more: their CLI's own settings give them extra folders. Hersir still
+    // gives what it gives itself (the worktree, the run's temp folder, a Coordinator's code copy); folders as saved are
+    // left unread.
+    let folders: Vec<RunFolder> = vec![];
+    let mut notes: Vec<String> = vec![];
     // The worktree's own `.gizai-tmp`, out of git status and empty: the screenshots and the preview go there (GA-182).
     let own_temp = worktree::prepare_temp(&wt.path);
+    // HT-19: Claude Code's local settings stay out of the card's commits: the ones its worktree got from the linked folder,
+    // and the ones Claude Code writes there when you always allow something (each run, also in a worktree from before).
+    if let Err(e) = worktree::exclude_claude_local(&wt.path) {
+        eprintln!("hersir: couldn't keep {} out of git for run {run_id}: {e}", claude_settings::LOCAL_SETTINGS);
+    }
     // GA-210: the run's temp folder is short and outside the worktree, Gizai's data folder and any git repository, and
     // empty: every CLI gets it as TMPDIR, TMP and TEMP, and may read and change it. When it can't be used the run gets
     // `.gizai-tmp`, as before; without that either it still starts. Its log says why.
@@ -1402,88 +1517,54 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             vec![]
         }
     };
-    let allowed_tools: Vec<String> =
-        if agent.allowed_tools.is_empty() { DEFAULT_TOOLS.iter().map(|s| s.to_string()).collect() } else { agent.allowed_tools.clone() };
-    // Web search, fetching pages and the CLI's other tools come only from their switches (agent form → Tools), never from the
-    // allowed commands, whoever put them there: with a switch off, the tool is absent.
-    let (allowed_tools, by_switch): (Vec<String>, Vec<String>) =
-        allowed_tools.into_iter().partition(|t| !gizai_agents::tool_catalog::only_by_switch(t));
-    if !by_switch.is_empty() {
-        notes.push(format!("Left out of {}'s allowed commands: {}. Web search, fetching pages and the CLI's other tools come only from \
-                            their switches (agent form → Tools).", agent.name, by_switch.join(", ")));
-    }
-    // GA-262: an entry saved before each had to be one rule, like `Bash(ls:*) Bash(*)`, never reaches the CLI: it would read
-    // it as more than one rule.
-    let (allowed_tools, not_one): (Vec<String>, Vec<String>) = allowed_tools.into_iter().partition(|t| team::one_rule(t));
-    for t in &not_one {
-        notes.push(format!("Left out of {}'s allowed commands: {} Fix it in the agent form (Permissions → Allowed commands).", agent.name,
-                           team::not_one_rule(t)));
-    }
-    let permission_mode = agent.permission_mode.clone().unwrap_or_default();
+    // HT-19: a Claude Code run goes on your CLI's own setup (`agent_cli::task_exec`): your settings and the project's decide
+    // what it may do, with their MCP servers, hooks, skills and slash commands. HT-21: Hersir has no tool rules of its own for
+    // any CLI: no allowed commands and no permission mode of the agent's. Codex runs in its workspace-write sandbox; only
+    // its Web switches as saved still count (`web_for_run`).
+    let claude = spec.kind == Kind::ClaudeCode;
+    // The agent's CLI tools as saved (`gizai_core::cli_tools`): its Web switches and Slash commands and skills.
+    let saved_tools = gizai_core::cli_tools::agent_saved(&st.db, &agent_id, &role).unwrap_or_default();
+    // HT-19: a Claude Code run works in the permission mode you set for the project in Claude Code's own settings (its
+    // linked folder's, a folder above it, else yours: `claude_settings::permission_mode`), else acceptEdits, so a file edit
+    // never asks. HT-21: none for the other CLIs: their usual one (`agent_cli::task_exec`).
+    let permission_mode = if claude {
+        let (dir, env) = (PathBuf::from(&repo), spec.env.clone());
+        tokio::task::spawn_blocking(move || {
+            let home = PathBuf::from(gizai_core::clis::home());
+            let user = claude_settings::user_dir(&env, &home);
+            claude_settings::permission_mode(&dir, &home, &user)
+        }).await.ok().flatten().map(|f| f.mode).unwrap_or_else(|| claude_settings::NO_MODE.to_string())
+    } else {
+        String::new()
+    };
+    // HT-88: the worktree's AGENTS.md as it is now (a continued run's too): "How this run works" names it with its size.
+    let agents_md = { let dir = wt.path.clone(); tokio::task::spawn_blocking(move || gizai_agents::agents_md::read(&dir).map(|a| a.own)).await.ok().flatten() };
     // "How this run works" ends every task prompt, new and continued.
     let rules = prompt::RunRules {
-        kind: spec.kind, mode: permission_mode.clone(), allowed_tools: allowed_tools.clone(),
-        folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(),
+        kind: spec.kind, mode: permission_mode.clone(),
+        folders: folders.iter().map(|f| f.path.clone()).collect(), temp_dir: temp_dir.clone(), agents_md,
     };
-    // The agent's MCP servers (agent form → Tools), on Claude Code for now: each in this run's own MCP config, its tools
-    // allowed or refused by their switches. One it can't use (signed out, a refused refresh, a secret missing from the
-    // keychain) is left out, and the log says why.
-    let mut allowed_tools = allowed_tools;
-    let (mut mcp_config, mut mcp_refused) = (None, vec![]);
-    // GA-182: the browser is in this run, with its take_screenshot on (a run without it takes no screenshots)
-    let mut browser_in_run = false;
-    // The servers Claude Code signs in to: a needs-auth in the init line then says to sign Claude Code in, not Gizai.
-    let mut claude_code_signs_in: Vec<String> = vec![];
-    // The names of the run's own MCP servers: Gemini starts no other (GA-263), and has none for now.
-    let mut mcp_servers: Vec<String> = vec![];
-    if agent.tools.servers_on().next().is_some() {
-        if spec.kind == Kind::ClaudeCode {
-            let (st2, a2, cap) = (st.clone(), agent.clone(), std::time::Duration::from_secs(limits.minutes * 60));
-            let (servers, left_out) = tokio::task::spawn_blocking(move || crate::mcp_servers::for_run(&st2, &a2, cap)).await.unwrap_or_default();
-            notes.extend(left_out);
-            if !servers.is_empty() {
-                let path = log_dir.join(format!("{run_id}.mcp.json"));
-                match gizai_agents::mcp_run::write_config(&path, &gizai_agents::mcp_run::config(vec![], &servers)) {
-                    Ok(()) => {
-                        browser_in_run = servers.iter().any(|s| s.name == gizai_core::mcp_servers::BROWSER
-                                                                && !s.tools_off.iter().any(|t| t == "take_screenshot"));
-                        let (allow, refuse) = gizai_agents::mcp_run::permissions(&servers);
-                        allowed_tools.extend(allow);
-                        mcp_refused = refuse;
-                        mcp_config = Some(path);
-                        mcp_servers = servers.iter().map(|s| s.name.clone()).collect();
-                        claude_code_signs_in = crate::mcp_servers::claude_code_names(st, &servers);
-                    }
-                    Err(e) => notes.push(format!("Couldn't write this run's MCP config, so it goes without its MCP servers: {e}")),
-                }
-            }
-        } else {
-            notes.push(format!("{} runs on {}: MCP servers work on Claude Code for now, so this run goes without them.", agent.name, cli.name));
-        }
-    }
-    // The agent's Web switches and the CLI's built-in tools it has on (agent form → Tools), as far as its CLI takes them.
-    let (web, web_notes) = web_for_run(&agent, spec.kind, &cli.name);
+    // HT-19: no run gets MCP servers from Hersir: a Claude Code run has the ones of your own settings, and Codex runs never
+    // had them. HT-20: Hersir keeps no list of MCP servers any more.
+    let mcp_config: Option<PathBuf> = None;
+    // GA-182: the agent's browser (with its take_screenshot on) came with its MCP servers, on Claude Code only. HT-19: so no
+    // run has Hersir's browser now, and no run gets the Screenshots section.
+    let browser_in_run = false;
+    // The agent's Web switches as saved, as far as Codex takes them; Claude Code goes by your settings.
+    let (web, web_notes) = if claude { (agent_cli::WebTools::default(), vec![]) } else { web_for_run(&agent.name, &saved_tools, spec.kind, &cli.name) };
     notes.extend(web_notes);
-    if spec.kind == Kind::ClaudeCode {
-        allowed_tools.extend(agent.cli_tools.builtin.iter().filter(|t| gizai_agents::tool_catalog::switchable(spec.kind, t)).cloned());
-    }
-    // Slash commands and skills (agent form → Tools → Built-in tools): on Claude Code only, new, continued and nudged runs
-    // alike. On another CLI the run goes without them, and its log says why.
-    let no_slash = gizai_agents::tool_catalog::slash_support(spec.kind);
-    if agent.cli_tools.slash_commands && let Some(why) = no_slash {
+    // Slash commands and skills (the Built-in tools switch, as saved) were for Claude Code only, which has yours now: on
+    // another CLI the run goes without them, and its log says why.
+    if !claude && saved_tools.slash_commands && let Some(why) = gizai_agents::tool_catalog::slash_support(spec.kind) {
         notes.push(format!("{} runs on {}, so this run goes without slash commands and skills: {why}", agent.name, cli.name));
     }
-    let slash_commands = agent.cli_tools.slash_commands && no_slash.is_none();
     // Content from outside (an MCP server's answers, web pages, search results, the browser) is data: the prompt says so. A
-    // CLI that searches the web in every run (Gemini) gets it in every run.
-    let untrusted = mcp_config.is_some() || web.search || web.fetch || gizai_agents::tool_catalog::web_in_every_run(spec.kind);
+    // CLI that reaches the web in every run gets it in every run, and so does Claude Code, whose MCP servers and web tools
+    // come from your settings (HT-19).
+    let untrusted = claude || web.search || web.fetch || gizai_agents::tool_catalog::web_in_every_run(spec.kind);
     let note = resume.as_ref().and_then(|r| r.note.as_ref()).map(|n| prompt::Note { from: n.by_name.clone(), text: n.text.clone() });
-    // Memory (GA-19): the agent's own notes and the shared notes for this card, as a section after the task; the Runs tab
-    // lists them. A continued run has them in its session already.
-    let memory = if resume.is_none() { crate::memory::run_block(st, &agent, &role, &project) } else { Default::default() };
-    if !memory.given.is_empty() && let Err(e) = gizai_core::memory::record_given(&st.db, &run_id, &memory.given) {
-        eprintln!("hersir: saving which notes run {run_id} was given failed: {e}");
-    }
+    // HT-89: a card's run gets no Memory section: Memory is the Chief's. What the agents need is in the repository's
+    // AGENTS.md, which "How this run works" names (HT-88).
     // Screenshots (GA-182): a run whose agent has the browser and takes screenshots, on a card (or project) with them on,
     // in a project with a Preview command, gets the Screenshots section, and its preview is served first. Any other run
     // starts as before.
@@ -1496,32 +1577,16 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         notes.push(n);
     }
     // Docs: a builder's run in a project whose Docs page keeps a changelog is asked for the card's line
-    let changelog = project.dev_docs && !project.docs_off.iter().any(|s| s == "changelog") && !["lead", "qa", "devops"].contains(&role.as_str());
-    let base_prompt = prompt::with_rules(&prompt::with_changelog(&prompt::with_screenshots(&match &resume {
+    let changelog = project.dev_docs && !project.docs_off.iter().any(|s| s == "changelog") && !["lead", "coordinator", "qa", "devops"].contains(&role.as_str());
+    // HT-111: a card of a batch, and the batch's QA card, hear how the batch works at the end of "How this run works"
+    let batch = crate::batches::run_lines(st, task_id, &crate::batches::shown_ref(&start),
+                                          &crate::batches::shown_ref(main.as_deref().unwrap_or(&project.default_branch)));
+    let base_prompt = prompt::with_batch(&prompt::with_rules(&prompt::with_changelog(&prompt::with_screenshots(&match &resume {
         Some(Resume { nudge: true, .. }) => prompt::nudge_prompt(Some(limits)),
         Some(Resume { answer: Some(a), .. }) => prompt::answered_prompt_with(a, note.as_ref(), Some(limits)),
         Some(r) => prompt::continue_prompt_with(&r.reason, note.as_ref(), Some(limits)),
-        None => prompt::with_memory(&prompt::build_from(&ctx, &instructions, fetched_from(&project)), &memory.text),
-    }, shots.as_ref().map(|s| &s.section)), changelog), &rules);
-    // GA-322: a Gemini run reads its own system settings file, yours with the worktree's .env off
-    // (`agent_cli::gemini_settings`), so it doesn't load the .env's variables; it goes when the run ends. Without it the
-    // run doesn't start: Gemini would refuse system settings that can't be read, too.
-    let gemini_settings = if spec.kind == Kind::Gemini {
-        let path = log_dir.join(format!("{run_id}.gemini.json"));
-        let written = agent_cli::gemini_settings(&spec.env)
-            .and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Couldn't write {}: {e}", path.display())));
-        if let Err(e) = written {
-            if let Some(p) = &mcp_config {
-                let _ = std::fs::remove_file(p);
-            }
-            let _ = core_runs::finish(&st.db, &run_id, "failed", None, 0, 0, 0, Some(&e));
-            (st.notify)(Note::RowsChanged("runs"));
-            return Err(StartError::Card(e));
-        }
-        Some(path)
-    } else {
-        None
-    };
+        None => prompt::build_from(&ctx, &instructions, fetched_from(&project)),
+    }, shots.as_ref().map(|s| &s.section)), changelog), &rules), batch.as_ref());
     // A worktree's commits go to the repository's git folder, outside the worktree. GA-263: Codex's sandbox may write only
     // the parts of it that a commit writes (`worktree::commit_dirs`), never its config or hooks. With rerere on in your
     // git config, every commit would make the git folder's rr-cache, which the sandbox refuses: there the run's own git
@@ -1537,29 +1602,38 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         vec![]
     };
+    // HT-102: Codex's models no longer take the effort minimal: an agent that has it saved runs on low, and its log says so
+    let effort = match agent.effort.as_deref() {
+        Some(e) if spec.kind == Kind::Codex && gizai_agents::kinds::codex::effort(e) != e.trim() => {
+            notes.push(gizai_agents::kinds::codex::MINIMAL_NOTE.to_string());
+            Some(gizai_agents::kinds::codex::effort(e).to_string())
+        }
+        _ => agent.effort.clone(),
+    };
     let run = TaskRun {
         session_id: session.clone(), resume: resume.is_some(),
         prompt: if untrusted { format!("{base_prompt}\n\n{}", gizai_agents::mcp_run::UNTRUSTED) } else { base_prompt },
-        permission_mode, allowed_tools, mcp_config: mcp_config.clone(), disallowed_tools: mcp_refused, web, slash_commands,
-        model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort: agent.effort.clone(),
-        writable_dirs, mcp_servers,
-        folders, temp_dir, git_config, gemini_settings: gemini_settings.clone(),
+        permission_mode, mcp_config: None, disallowed_tools: vec![], web, slash_commands: false,
+        model: agent.model.clone(), max_budget_usd: get_settings(st).max_run_usd, effort,
+        writable_dirs, mcp_servers: vec![],
+        folders, temp_dir, git_config,
     };
     // GA-202: the CLI and everything it starts run in the slice of the agent runs, under their memory limit (Linux), in a
     // scope with the run's own limit, Memory per run (GA-277), which it keeps to its end.
-    let mut exec = process::Exec { slice: st.run_memory.slice(), ..agent_cli::task_exec(&spec, &run) };
+    let mut exec = process::Exec { slice: st.run_memory.slice(), typed, ..agent_cli::task_exec(&spec, &run) };
     let per_run = exec.slice.as_ref().and_then(|s| s.run_limit());
     // GA-182: the agent's own commands find the preview (HERSIR_PREVIEW_PORT, _URL and _DIR, and the GIZAI_ ones; not PORT)
     if let Some(s) = &shots {
         exec.env.extend(s.env.iter().cloned());
     }
-    // The log says which CLI wrote it, so it can be read again after the run (Claude Code's needs no header), then which
-    // MCP servers Claude Code signs in to, then Gizai's notes.
+    // The log says which CLI wrote it, so it can be read again after the run (Claude Code's needs no header), then Gizai's
+    // notes. HT-19: after them, a Claude Code run's log says it went on your own setup, so a finished run's notes on its
+    // MCP servers read as the live run's (`agent_cli::own_setup_line`).
     let head: String = (spec.kind != Kind::ClaudeCode).then(|| agent_cli::log_header(spec.kind)).into_iter()
-        .chain((!claude_code_signs_in.is_empty()).then(|| agent_cli::claude_code_line(&claude_code_signs_in)))
         .chain(notes.iter().map(|n| agent_cli::note_line(n)))
+        .chain((spec.kind == Kind::ClaudeCode).then(agent_cli::own_setup_line))
         .map(|l| format!("{l}\n")).collect();
-    let drop_config = || for p in mcp_config.iter().chain(&gemini_settings) { let _ = std::fs::remove_file(p); };
+    let drop_config = || if let Some(p) = &mcp_config { let _ = std::fs::remove_file(p); };
     if !head.is_empty() {
         if let Err(e) = std::fs::write(&log_path, head) {
             drop_config();
@@ -1567,8 +1641,9 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             return Err(StartError::Other(e.to_string()));
         }
     }
-    let mut parser = agent_cli::Parser::new(spec.kind);
-    parser.claude_code_signs_in(claude_code_signs_in);
+    // HT-19, HT-20: every MCP server of a Claude Code run is one of your own settings (`mcp_run::own_not_connected`). HT-101: a
+    // CLI on ACP's wire gets the run's turn through it (the prompt, its session again, the model, the folders)
+    let parser = agent_cli::Parser::for_run(&spec, &run, &wt.path);
     let mut handle = match process::spawn_exec::<RunEvent, _>(&exec, &wt.path, &log_path,
         Caps { max_time: std::time::Duration::from_secs(limits.minutes * 60), max_tool_calls: limits.tool_calls, after_result: st.runs.after_result() },
         parser) {
@@ -1588,6 +1663,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     let noted: Vec<SeqEvent> = notes.into_iter().enumerate().map(|(i, text)| SeqEvent { seq: i as u64, event: RunEvent::Note { text } }).collect();
     st.runs.live.lock().unwrap().insert(run_id.clone(), Live {
         task_id: task_id.to_string(), agent_id: agent_id.clone(), stop: handle.stop.clone(), next_seq: noted.len() as u64, events: noted,
+        agent_name: agent.name.clone(), answers: handle.answers.clone(), asks: vec![],
     });
     // The process runs: a card in a To do-type column moves to its next column (from Backlog, for a person's Run, to In
     // progress), as the agent. No dispatch.
@@ -1611,9 +1687,7 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     let cli_name = cli.name.clone();
     let kind = spec.kind;
     let dir = wt.path.clone();
-    let (run_agent, run_config) = (agent_id.clone(), mcp_config.clone());
-    let run_settings = gemini_settings.clone();
-    let (seen_log, seen_cli) = (log_path.clone(), cli.id.clone());
+    let run_config = mcp_config.clone();
     let agent_name = agent.name.clone();
     let shots_agent = agent_id.clone();
     let done = tokio::spawn(async move {
@@ -1630,6 +1704,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         // GA-221: whether Gizai ended the CLI because it stayed quiet once the agent was done, and the agent's last text
         // that said so (with its HERSIR_RESULT line), its result when the CLI gave none
         let (mut after_result, mut done_text) = (false, None);
+        // HT-19: the questions that still waited for your answer when the run hit its time limit
+        let mut unanswered: Vec<Ask> = vec![];
         while let Some(ev) = handle.events.recv().await {
             // What Claude Code heard of the account's limits: kept for this run's CLI (the Usage page's Subscription tab),
             // not shown in the Run panel.
@@ -1654,6 +1730,21 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                 left.push(l);
                 continue;
             }
+            // HT-19: a question whether a tool may run waits under Waiting for you in the chat, naming the agent and the
+            // card, until you answer it (`answer`) or the run ends.
+            if let RunEvent::PermissionAsk { request_id, tool, input, suggestions } = &ev {
+                let ask = Ask { request_id: request_id.clone(), tool: tool.clone(), input: input.clone(), suggestions: suggestions.clone(), since: ids::now_ms() };
+                if let Some(l) = st2.runs.live.lock().unwrap().get_mut(&rid) {
+                    l.asks.push(ask);
+                }
+                (st2.notify)(Note::RowsChanged("runs"));
+                // and a desktop notification, under the switch for cards on hold (`notifications::run_asks`)
+                crate::notifications::poke(&st2);
+            }
+            // At the time limit, the questions nobody answered yet: the run ends with needs_decision and them (`finish_run`).
+            if let RunEvent::Other { raw_type } = &ev && raw_type.starts_with("cap_exceeded") && raw_type.ends_with(":time") && capped.is_none() && !after_result {
+                unanswered = st2.runs.live.lock().unwrap().get(&rid).map(|l| l.asks.clone()).unwrap_or_default();
+            }
             match &ev {
                 RunEvent::ToolUse { .. } => tools += 1,
                 RunEvent::Text { text } if ev.is_result() => done_text = Some(text.clone()),
@@ -1663,7 +1754,6 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
                     let _ = core_runs::set_session(&st2.db, &rid, session_id);
                 }
                 RunEvent::Result { .. } => result = Some(ev.clone()),
-                RunEvent::McpServers { servers } => crate::mcp_servers::record_states(&st2, &run_agent, servers),
                 // A cap, or Gizai's end once the agent was done: whichever came first says how the run ended.
                 RunEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && capped.is_none() && !after_result => capped = Some(raw_type.clone()),
                 RunEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
@@ -1686,15 +1776,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             note_run(&st2, &rid, &crate::run_memory::ended_note(&st2, ended_together, None));
         }
         // The run's process group has ended, whatever way (finished, Stop, a limit): its throwaway files go, its MCP
-        // config (with its servers' secrets) first, and a Gemini run's own settings file (GA-322). GA-266: the MCP config
-        // went at the init line already, or when Claude Code ended without one (`process::spawn_exec`); this is the
-        // last check.
-        for p in run_config.iter().chain(&run_settings) {
+        // config (with its servers' secrets) first. GA-266: the MCP config went at the init line already, or when Claude
+        // Code ended without one (`process::spawn_exec`); this is the last check.
+        if let Some(p) = &run_config {
             let _ = std::fs::remove_file(p);
-        }
-        // The tools Claude Code's init line named: the agent's "seen in the last run" (agent form → Tools → Built-in tools).
-        if kind == Kind::ClaudeCode {
-            crate::mcp_servers::record_seen_tools(&st2, &run_agent, &seen_cli, &seen_log);
         }
         // GA-182: its preview's whole tree ends, then its screenshots go onto the card, before its .gizai-tmp is emptied.
         // A run Gizai's quitting stopped collects nothing (as `finish_run` tells such a run).
@@ -1732,27 +1817,26 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
             None => Some(stderr_tail(&rid, &st2)),
         };
         crate::limits::after_run(&st2, &rid, kind, failed_text.as_deref()).await;
-        let ran = Ran { result, capped, exit, tools, moved_from, queued, refused, after_result, done_text };
+        let ran = Ran { result, capped, exit, tools, moved_from, queued, refused, after_result, done_text, unanswered, agent_name: agent_name.clone() };
         finish_run(&st2, &rid, &tid, &dir, ran, &cli_name).await
     });
     Ok((run_id, done))
 }
 
-/// The Web switches a run of `agent` on a CLI of `kind` gets, and a note for each it can't take (agent form → Tools → Web).
-pub(crate) fn web_for_run(agent: &team::Member, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
-    let t = &agent.cli_tools;
+/// The Web switches a run of the agent `name` on a CLI of `kind` gets, as saved (`t`, its CLI tools: HT-21 reads them apart
+/// from its settings), and a note for each it can't take.
+pub(crate) fn web_for_run(name: &str, t: &gizai_core::cli_tools::CliTools, kind: Kind, cli_name: &str) -> (agent_cli::WebTools, Vec<String>) {
     let (search, fetch, domains) = gizai_agents::tool_catalog::web_support(kind);
     let mut notes = vec![];
-    // Gemini searches the web by its own policy whatever the switch says (the form shows that): no note for it.
     let search_on = t.web_search && search.is_none();
-    if t.web_search && kind != Kind::Gemini && let Some(why) = search {
-        notes.push(format!("{} runs on {cli_name}, so this run goes without web search: {why}", agent.name));
+    if t.web_search && let Some(why) = search {
+        notes.push(format!("{} runs on {cli_name}, so this run goes without web search: {why}", name));
     }
     // A domain list a CLI can't keep to leaves fetching out, rather than letting it fetch any page.
     let why_not_fetch = fetch.or(if t.fetch_domains.is_empty() { None } else { domains });
     let fetch_on = t.web_fetch && why_not_fetch.is_none();
     if t.web_fetch && let Some(why) = why_not_fetch {
-        notes.push(format!("{} runs on {cli_name}, so this run goes without fetching pages: {why}", agent.name));
+        notes.push(format!("{} runs on {cli_name}, so this run goes without fetching pages: {why}", name));
     }
     let web = agent_cli::WebTools { search: search_on, fetch: fetch_on, fetch_domains: if fetch_on { t.fetch_domains.clone() } else { vec![] } };
     (web, notes)
@@ -1846,17 +1930,39 @@ struct Ran {
     refused: Vec<Refusal>,
     after_result: bool,
     done_text: Option<String>,
+    /// HT-19: the questions whether a tool may run that still waited for your answer when the run hit its time limit.
+    unanswered: Vec<Ask>,
+    /// HT-19: the agent's name, for the summary that asks them.
+    agent_name: String,
 }
 
-/// Claude Code's own words for a missing or expired login.
+/// HT-19: a run that hit its time limit while its questions waited for your answer ends with needs_decision and them,
+/// so its card goes on hold with the question, as any agent's question does. `minutes`: the time limit.
+fn unanswered_outcome(agent: &str, asks: &[Ask], minutes: u64) -> Outcome {
+    let what: Vec<String> = asks.iter().map(|a| match a.command() {
+        Some(c) => format!("to run `{c}`"),
+        None => format!("to use {}", a.what()),
+    }).collect();
+    let summary = format!("{agent} asked {}, and nobody answered within the run's time limit of {minutes} minutes. Allow it in your \
+                           CLI's settings, or answer it in the chat when it asks again, and continue the card.", what.join(" and "));
+    Outcome {
+        outcome: "needs_decision".into(),
+        summary,
+        issues: asks.iter().map(|a| format!("May {agent} {}?", match a.command() { Some(c) => format!("run `{c}`"), None => format!("use {}", a.what()) })).collect(),
+    }
+}
+
+/// Claude Code's own words for a missing or expired login. HT-101: and the line of a CLI on ACP's wire that says you aren't
+/// signed in (`wires::acp::Habits::sign_in_line`).
 fn login_problem(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["/login", "not logged in", "invalid api key", "oauth token has expired", "authentication_error", "please log in"].iter().any(|m| e.contains(m))
+    ["/login", "not logged in", "invalid api key", "oauth token has expired", "authentication_error", "please log in", "not signed in:"]
+        .iter().any(|m| e.contains(m))
 }
 
 /// `dir`: the run's worktree. `cli`: the CLI's name, for the reason a run failed.
 async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran: Ran, cli: &str) -> RunSummary {
-    let Ran { result, capped, exit, tools, moved_from, queued, refused, after_result, done_text } = ran;
+    let Ran { result, capped, exit, tools, moved_from, queued, refused, after_result, done_text, unanswered, agent_name } = ran;
     let exit = exit.as_str();
     let stopped = st.runs.stopped.lock().unwrap().remove(run_id);
     let (cost, input, output, text, ok) = match (&result, done_text) {
@@ -1867,7 +1973,7 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         _ => (0, 0, 0, String::new(), false),
     };
     let parsed = outcome::parse(&text);
-    // Memory (GA-19): what the agent wants kept for its next runs, saved below once the run has ended.
+    // Memory (GA-19): what the agent wants kept for its next runs. HT-89: shown on the run below, no longer saved in Memory.
     let learned = outcome::learned(&text);
     // Docs: the card's changelog line, from the agent that built it
     let changelog = outcome::changelog(&text);
@@ -1883,6 +1989,11 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     let quit = is_closing(st) && (stopped || !finished);
     let cancelled = stopped || quit;
     let status = if cancelled { "cancelled" } else if capped.is_some() { "timed_out" } else if finished { "succeeded" } else { "failed" };
+    // HT-19: it hit its time limit while a question waited for your answer: it ends with needs_decision and the question,
+    // so the card goes on hold with it, as after any agent's question (a verdict of its own it wrote before is overruled).
+    let asked = status == "timed_out" && !unanswered.is_empty();
+    let verdict = if asked { Some(unanswered_outcome(&agent_name, &unanswered, get_settings(st).max_run_minutes)) } else { verdict };
+    let run_for_me = if asked { vec![] } else { run_for_me };
     let error = match status {
         "cancelled" => Some(if quit { STOPPED_BY_QUIT } else { "stopped" }.to_string()),
         "timed_out" => capped.clone(),
@@ -1925,11 +2036,13 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         eprintln!("hersir: saving what run {run_id} was refused failed: {e}");
     }
     let _ = core_runs::finish(&st.db, run_id, status, verdict.as_ref(), cost, input, output, error.as_deref());
-    if verdict.is_some() && !learned.is_empty() {
-        let card = gizai_core::tasks::get(&st.db, task_id).map(|t| t.identifier).unwrap_or_default();
-        for text in crate::memory::save_learned(st, run_id, &agent, &card, &learned) {
-            note_run(st, run_id, &text);
-        }
+    // HT-11: what of its input came from the prompt cache (part of it), as its result line says
+    if let Some(RunEvent::Result { input_tokens, cache_read_tokens, .. }) = &result && *cache_read_tokens > 0 {
+        let _ = core_runs::set_cache_reads(&st.db, run_id, crate::chat::cache_share(input, *cache_read_tokens, *input_tokens));
+    }
+    // HT-89: a `learned` list shows on the run (its log, in the Runs tab) and changes no note: Memory is the Chief's.
+    if verdict.is_some() && let Some(text) = learned_note(&learned) {
+        note_run(st, run_id, &text);
     }
     if status == "succeeded" && verdict.as_ref().is_some_and(|v| v.outcome == "ready_for_testing")
         && let Some((kind, line)) = &changelog
@@ -1939,8 +2052,13 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     }
     let mut moved = false;
     let mut nudge = None;
-    // Only a run that finished has a verdict for the gates, and only then do its commands to run count.
-    let (gated, asks) = if status == "succeeded" { (verdict.as_ref(), run_for_me.as_slice()) } else { (None, &[][..]) };
+    // Only a run that finished has a verdict for the gates (HT-19: or one that timed out on your answer), and only then do its
+    // commands to run count.
+    let (gated, asks) = if status == "succeeded" || asked { (verdict.as_ref(), run_for_me.as_slice()) } else { (None, &[][..]) };
+    // HT-111: what a batch does after this run: a builder's done answer on one of its cards, or QA's fail on its QA card; only
+    // after a run whose verdict the gates applied (pushed, started, not stopped)
+    let batch_step: Option<(String, String, Vec<String>)> = (unpushed.is_none() && !unstarted && !cancelled).then_some(()).and(gated)
+        .filter(|v| matches!(v.outcome.as_str(), "ready_for_testing" | "qa_fail")).map(|v| (v.outcome.clone(), v.summary.clone(), v.issues.clone()));
     if let Some(reason) = &unpushed {
         // The push failed, or the run changed its git folder (GA-322): the card stays where it is, on hold with the
         // reason, whatever the run's answer (its summary is still posted), so it shows in the Inbox. Nothing retries: the
@@ -1988,6 +2106,14 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         }
     }
     st.runs.live.lock().unwrap().remove(run_id);
+    // HT-111: QA's fail on a batch's QA card sends the cards it names back to their builders before the agents take their next
+    // cards, so the QA card, which builds on them, doesn't start again meanwhile
+    let batch_role = batch_step.as_ref().and_then(|_| gizai_core::batches::of_task(&st.db, task_id).ok().flatten()).map(|(_, r)| r);
+    if let (Some((outcome, summary, issues)), Some(gizai_core::batches::Role::Qa)) = (&batch_step, batch_role)
+        && outcome == "qa_fail"
+    {
+        crate::batches::after_qa_fail(st, &agent, run_id, task_id, issues, summary);
+    }
     (st.notify)(Note::RowsChanged("tasks"));
     (st.notify)(Note::RowsChanged("comments"));
     (st.notify)(Note::RunsChanged);
@@ -2006,7 +2132,12 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     // In Review, now that the run has ended: after QA's pass Hersir opens the card's pull request itself, or gives the
     // branch's open one QA's new summary (GA-368), so agents need no GitHub login; the run's end waits for it. After any
     // other run a pull request the agent opened shows on the card at once, not at the next PR check.
-    if moved && tasks::get(&st.db, task_id).is_ok_and(|t| t.state_category == "review") {
+    if let (Some((outcome, _, _)), Some(role)) = (&batch_step, batch_role) {
+        // HT-111: a batch's card goes into the batch's feature branch, without QA (QA's fail on its QA card was handled above)
+        if outcome == "ready_for_testing" && role == gizai_core::batches::Role::Card {
+            crate::batches::after_builder(st, task_id).await;
+        }
+    } else if moved && tasks::get(&st.db, task_id).is_ok_and(|t| t.state_category == "review") {
         match &qa_passed {
             Some(summary) => {
                 crate::pulls::open_after_qa(st, task_id, summary).await;
@@ -2051,7 +2182,8 @@ async fn push_after_run(st: &AppState, run_id: &str, dir: &Path) -> Option<After
     let run = core_runs::get(&st.db, run_id).ok()?;
     let branch = run.branch.filter(|b| !b.trim().is_empty())?;
     let task = tasks::get(&st.db, run.task_id.as_deref()?).ok()?;
-    let project = projects::get(&st.db, task.project_id.as_deref()?).ok()?;
+    // HT-111: a batch's card started from the batch's feature branch, which the remote has
+    let project = crate::batches::project_for(st, &task.id, &projects::get(&st.db, task.project_id.as_deref()?).ok()?);
     let repo = PathBuf::from(project.repo_path.clone().filter(|p| !p.trim().is_empty())?);
     let link = gizai_core::repo_url::normalize(project.repo_url.as_deref()?).ok().flatten()?;
     let (st2, dir) = (st.clone(), dir.to_path_buf());
@@ -2140,6 +2272,24 @@ fn after_result_note(cli: &str) -> String {
              Something the run started was probably still running in the background, such as a server.")
 }
 
+/// HT-89: the note on a run whose result line has a `learned` list (`outcome::learned`): the lines as the agent wrote them, under
+/// a line that says they aren't kept, as Memory is the Chief's. A line that looks like a secret (`memory::secret_in`) isn't shown.
+/// None without lines.
+pub fn learned_note(lines: &[String]) -> Option<String> {
+    if lines.is_empty() {
+        return None;
+    }
+    let listed: Vec<String> = lines.iter().map(|l| match gizai_core::memory::secret_in(l) {
+        Some(_) => "- (a line that looks like a secret, not shown)".to_string(),
+        None => format!("- {l}"),
+    }).collect();
+    Some(format!("{LEARNED_NOT_KEPT}\n{}", listed.join("\n")))
+}
+
+/// HT-89: the first line of `learned_note`.
+pub const LEARNED_NOT_KEPT: &str = "What this run learned isn't kept: Memory is the Chief's. What the next agent here needs goes in the \
+repository's AGENTS.md.";
+
 /// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
 fn note_run(st: &AppState, run_id: &str, text: &str) {
     if let Ok(run) = core_runs::get(&st.db, run_id) {
@@ -2152,6 +2302,49 @@ fn note_run(st: &AppState, run_id: &str, text: &str) {
     }
     push_event(st, run_id, RunEvent::Note { text: text.to_string() });
 }
+
+/// HT-19: the questions of the live runs that wait for your answer, the oldest first (`waiting::entries`).
+pub fn open_asks(st: &AppState) -> Vec<OpenAsk> {
+    let live = st.runs.live.lock().unwrap();
+    let mut out: Vec<OpenAsk> = live.iter().flat_map(|(run_id, l)| l.asks.iter().map(move |a| OpenAsk {
+        run_id: run_id.clone(), task_id: l.task_id.clone(), agent_name: l.agent_name.clone(), ask: a.clone(),
+    })).collect();
+    out.sort_by(|a, b| a.ask.since.cmp(&b.ask.since).then_with(|| a.run_id.cmp(&b.run_id)));
+    out
+}
+
+/// HT-19: your answer to the question `request_id` of the live run `run_id` (under Waiting for you): `allow` lets its tool
+/// run this once; `always` lets it run and gives Claude Code the question's own suggestions, so it asks no more for what
+/// they cover (none: as `allow`); `deny` makes the tool's call fail, and the agent goes on without it. The question
+/// leaves the list, and the Run panel notes the answer. An error when the run has ended, or the question was answered.
+pub fn answer(st: &AppState, run_id: &str, request_id: &str, answer: &str) -> Result<(), String> {
+    let (ask, answers) = {
+        let live = st.runs.live.lock().unwrap();
+        let Some(l) = live.get(run_id) else { return Err("This run has ended, so it no longer waits for an answer".into()) };
+        let Some(ask) = l.asks.iter().find(|a| a.request_id == request_id).cloned() else {
+            return Err("This question was answered already".into());
+        };
+        (ask, l.answers.clone())
+    };
+    let (reply, said) = match answer {
+        "allow" => (process::Answer::Allow { updated_permissions: vec![] }, "You allowed"),
+        "always" => (process::Answer::Allow { updated_permissions: ask.suggestions.clone() }, "You always allowed"),
+        "deny" => (process::Answer::Deny { message: DENIED.into() }, "You denied"),
+        other => return Err(format!("{other} isn't an answer: allow, always or deny")),
+    };
+    let sent = answers.answer(request_id, reply).map_err(|e| e.to_string());
+    // Answered, or it can't be any more (its turn is over): either way it waits no longer.
+    if let Some(l) = st.runs.live.lock().unwrap().get_mut(run_id) {
+        l.asks.retain(|a| a.request_id != request_id);
+    }
+    (st.notify)(Note::RowsChanged("runs"));
+    sent?;
+    push_event(st, run_id, RunEvent::Note { text: format!("{said}: {}", ask.what()) });
+    Ok(())
+}
+
+/// HT-19: what the agent reads when you deny its question.
+pub const DENIED: &str = "The user denied this in Hersir's chat. Go on without it.";
 
 /// The live run's next event: numbered, kept for the Run panel (its last `BUFFER`) and queued for the window (`stream`),
 /// all under the live runs' lock, so the window gets them in `seq` order. Nothing when the run isn't live.

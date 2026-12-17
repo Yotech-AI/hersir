@@ -1,18 +1,22 @@
 pub mod ask_lead;
+pub mod asks;
 pub mod backups;
+// HT-111: feature batches
+pub mod batches;
 pub mod bitbucket;
 pub mod board;
+// HT-73: a quiet main chat shows what moved on the boards, at a beat of the Chief's heartbeat.
+pub mod board_summary;
 pub mod changes;
 pub mod chat;
-pub mod chief_terminal;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
-// Hersir's client API on its socket, beside MCP: the terminal app uses the Hersir that runs here (GA-404, contract C1).
-pub mod client;
+pub mod cli_tools;
 pub mod clis;
 // Hersir Cloud: signing in, the keys, Cloud Backup and Restore from Hersir Cloud (GA-359).
 pub mod cloud;
 pub mod code;
+pub mod coordinator;
 pub mod devdocs;
 pub mod docs_server;
 mod commands;
@@ -22,11 +26,11 @@ pub mod git;
 pub mod github;
 pub mod glass;
 pub mod hand;
+pub mod heartbeat;
 pub mod limits;
 // Hersir's own log: one file per start in <data>/logs (GA-281).
 pub mod logs;
 pub mod mcp;
-pub mod mcp_servers;
 pub mod memory;
 pub mod navigation;
 pub mod notifications;
@@ -47,17 +51,16 @@ pub mod run_cpu;
 pub mod run_memory;
 pub mod runs;
 pub mod screenshots;
+pub mod servers_gone;
 pub mod shell_path;
+pub mod status_bar;
 pub mod stream;
 pub mod terminal;
-// `hersir` in a terminal opens the terminal app, hersir-tui, and `hersir --window` the window (GA-417).
-pub mod terminal_app;
-// The terminal key, which the terminal app sends to use Hersir's client API (GA-404).
-pub mod terminal_client;
 pub mod tools;
 mod tour;
 mod unsaved;
 pub mod update;
+pub mod waiting;
 pub mod webview_storage;
 pub mod worktrees;
 
@@ -66,7 +69,7 @@ use gizai_core::db::Db;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -103,11 +106,9 @@ pub struct AppState {
     pub updates: Arc<update::Updates>,
     /// Held while this Gizai runs: one Gizai per data folder (see `lock_data_dir`).
     pub _lock: Arc<std::fs::File>,
-    /// Where MCP servers' secrets live: the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a debug build
-    /// only) in tests.
+    /// Where Hersir's secrets live (Hersir Cloud's): the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a
+    /// debug build only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// MCP servers' sign-ins in that keychain, refreshed one at a time per server.
-    pub tokens: Arc<gizai_agents::oauth::TokenStore>,
     /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
     /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
     /// own wraps it in `remote::events::tap` to keep them.
@@ -134,14 +135,6 @@ pub struct AppState {
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
-    /// GA-404: where the terminal key is (`terminal_client`): the OS keychain under the service `Hersir`
-    /// (`gizai_mcp::paths::TERMINAL_KEY_SERVICE`), or the file standing in for the keychain (HERSIR_FAKE_KEYCHAIN, a
-    /// debug build only), the same one as `keychain`. Tests keep it in memory (`test_state`).
-    pub terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain>,
-    /// GA-404: the client API's connections on Hersir's socket, and what runs their calls (see `client`).
-    pub clients: Arc<client::Clients>,
-    /// GA-407: the Chief in a terminal while it runs (see `chief_terminal`).
-    pub chief: Arc<chief_terminal::ChiefTerminal>,
 }
 
 #[derive(Serialize)]
@@ -194,23 +187,13 @@ fn exit_app(app: AppHandle, code: i32) {
     app.exit(code);
 }
 
-/// GA-404: `exit_app` from the terminal app (`remote::dispatch`'s `LOCAL`) quits as the tray's Quit Hersir completely
-/// does: the terminal doesn't know the window's unsaved text, so the page saves it first or asks (`unsaved`), then
-/// agents at work stop, and with On quit on Hersir backs up. Any runtime: a test's mock one too.
-fn exit_app_from_terminal<Rt: Runtime>(app: AppHandle<Rt>, code: i32) {
-    if let Some(st) = app.try_state::<AppState>() {
-        st.backups.quit_completely();
-    }
-    app.exit(code);
-}
-
 /// Hersir's identifier (tauri.conf.json's): the macOS app bundle's id, on Windows the AppUserModelID its Start menu
 /// shortcut and notifications carry, and on Linux the start of the single-instance name (`instance_id`). It was
 /// ai.gizai.app before 0.17.0 (GA-248; see `webview_storage`).
 pub const APP_ID: &str = "dev.hersir.app";
 
 // The data folder (HERSIR_DATA_DIR, else GIZAI_DATA_DIR, else the usual one), the usual one and its two names, and the
-// key that names a data folder: in gizai-mcp since GA-404, so `hersir-tui` finds them without linking Hersir.
+// key that names a data folder: in gizai-mcp (`paths`), as the socket's name has that key in it.
 pub use gizai_mcp::{data_dir, data_dir_key, data_dir_names, default_data_dir};
 
 /// The D-Bus name that keeps Gizai to one window per data folder, so a test Gizai with its own data can run
@@ -284,7 +267,7 @@ fn card_folders(db: &Db, dir: &std::path::Path) {
 }
 
 /// Housekeeping (README → Your data): the chat tools' dead tokens, and the run and chat logs in `dir` older than 30 days,
-/// go; then old screenshots, as Settings → Agents and runs → Screenshots says, and the blobs no row uses any more
+/// go; then old screenshots, as Settings → Runs → Screenshots says, and the blobs no row uses any more
 /// (GA-182); and files from other devices after 24 hours (GA-374, also every hour: `remote::sweep_now_and_then`). When
 /// Gizai starts (`open_state`) and once a day while it runs.
 pub fn housekeeping(db: &Db, dir: &std::path::Path) {
@@ -356,6 +339,41 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(n) => eprintln!("hersir: named {n} lead agents Chief (they had the old default name)"),
         Err(e) => eprintln!("hersir: naming the lead agent Chief failed: {e}"),
     }
+    // HT-81, once: a Chief or Coordinator whose saved instructions are its role's template from before word for word gets the
+    // new one, which asks with ask_you and closes what no longer matters with close_ask.
+    match gizai_core::seed::asks_in_instructions(&db, &seed.you_id) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: gave {n} agents the new instructions about asks (they had the old template word for word)"),
+        Err(e) => eprintln!("hersir: giving the Chief and the Coordinators the new instructions about asks failed: {e}"),
+    }
+    // HT-89, once: agents and Coordinators work without Memory. Saved instructions with the roles' old Memory paragraph, the
+    // Coordinator's old line about notes or the DevOps role's deploy note word for word get the new texts; the agents whose
+    // instructions still talk about Memory are listed in an open thread in Chief/Notes. When it fails nothing changes, and the next
+    // start tries again.
+    let you = gizai_core::users::list(&db).ok().and_then(|l| l.into_iter().find(|p| p.id == seed.you_id)).map(|p| p.name)
+        .unwrap_or_else(display_name);
+    match gizai_core::seed::agents_md_in_instructions(&db, &seed.you_id, &you, &tools::ymd(gizai_core::ids::now_ms())) {
+        Ok(Some(d)) if d.changed + d.listed.len() > 0 => {
+            eprintln!("hersir: gave {} agents the new instructions without Memory; {} still talk about Memory (listed in Chief/Notes)",
+                      d.changed, d.listed.len());
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: giving the agents the new instructions without Memory failed: {e}"),
+    }
+    // HT-3, once: Hersir has no terminal app any more, so the key it signed in with goes (its rows in `api_tokens`), before
+    // the socket listens (`mcp::start`).
+    match gizai_core::tokens::delete_terminal_keys(&db) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: deleted the terminal app's key, which nothing uses any more (tokens: {n})"),
+        Err(e) => eprintln!("hersir: deleting the terminal app's key failed: {e}"),
+    }
+    // HT-4, once: Hersir has no Chief in a terminal any more, so its settings go (`chat::TERMINAL_SETTINGS`). Its chats stay,
+    // as earlier chats to read.
+    match gizai_core::chat::delete_terminal_settings(&db) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: deleted the settings of the Chief in a terminal, which nothing uses any more (settings: {n})"),
+        Err(e) => eprintln!("hersir: deleting the settings of the Chief in a terminal failed: {e}"),
+    }
     // Memory (GA-258), once: the Chief's notes move from Team Lead/ to Chief/ and the links to them follow, after a backup
     // of the database (backups/gizai-before-chief-folder-<time>.db). When it fails, nothing moves: the next start tries again.
     match gizai_core::memory::lead_folder_to_chief(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-folder").map(|_| ())) {
@@ -366,19 +384,41 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
         Ok(_) => {}
         Err(e) => eprintln!("hersir: moving the Chief's notes from Team Lead/ to Chief/ failed, so they stay where they are: {e}"),
     }
-    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent.
+    // HT-90, once: Memory is the Chief's. Every note outside Chief/, and Chief/Imported/, moves to Chief/Archive/ and the links to
+    // them follow, after a backup of the database (backups/hersir-before-chief-memory-<time>.db). When it fails, nothing moves:
+    // the next start tries again.
+    match gizai_core::memory::chief_only(&db, &seed.you_id, || backup_data_dir(&dir, "before-chief-memory").map(|_| ())) {
+        Ok(Some(m)) if m.moved + m.relinked > 0 => {
+            eprintln!("hersir: moved {} notes to Chief/Archive/ ({} with a new name, as the archive had their name already); rewrote the \
+                       links in {} notes and docs", m.moved, m.renamed.len(), m.relinked);
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: moving the notes that aren't the Chief's to Chief/Archive/ failed, so they stay where they are: {e}"),
+    }
+    // HT-90, once: a Chief whose saved instructions have its old line about Memory word for word gets the new one.
+    match gizai_core::seed::chief_memory_in_instructions(&db, &seed.you_id) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: gave {n} Chiefs the new line about Memory (they had the old one word for word)"),
+        Err(e) => eprintln!("hersir: giving the Chief the new line about Memory failed: {e}"),
+    }
+    // Memory (GA-96): a group of agents sharing one folder whose owner was removed goes on with its next agent. HT-90: only the
+    // agents' setting changes; agents have no folders any more, so no note moves. (GA-172's move of the agents' learned lines
+    // into notes per project no longer runs at start: their notes are in Chief/Archive/.)
     if let Err(e) = gizai_core::memory::ensure_groups(&db, &seed.you_id) {
         eprintln!("hersir: handing shared memory folders on failed: {e}");
     }
-    // Memory (GA-172): once, the learned lines in the agents' Notes move to their notes per project, Agents/<name>/<KEY>.
-    match gizai_core::memory::learned_to_projects(&db, &seed.you_id) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("hersir: moved {n} learned lines from the agents' Notes to their notes per project"),
-        Err(e) => eprintln!("hersir: moving the agents' learned lines to their notes per project failed: {e}"),
-    }
-    // Memory (GA-19): agents made before it get their own folder, Agents/<name>/, with a Notes note.
-    if let Err(e) = gizai_core::memory::ensure_agent_folders(&db) {
-        eprintln!("hersir: making the agents' memory folders failed: {e}");
+    // HT-44: every project that isn't archived has its own Coordinator (once on upgrade: a second start makes none).
+    coordinator::at_start(&db, &seed.you_id);
+    // HT-113, once: a team with no team rules gets the section "## Team rules…" of its Coordinators' instructions, else the
+    // notes in Standards/, else nothing. No agent's instructions change. When it fails, nothing changes: the next start tries again.
+    match gizai_core::team_rules::first_text(&db, &seed.you_id) {
+        Ok(Some(filled)) => {
+            for f in filled {
+                eprintln!("hersir: gave the team {} its first team rules ({} characters, from {})", f.team, f.chars, f.from);
+            }
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("hersir: putting in the first team rules failed: {e}"),
     }
     timed.part("the seed");
     // GA-211: first, whatever a previous Gizai (one that crashed, or was killed) left running in this data folder's slice
@@ -408,10 +448,16 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     let _ = gizai_core::runs::recover_interrupted(&db);
     // Questions that waited for the Chief (GA-70): its run on them is gone, so they go to you.
     if let Err(e) = gizai_core::questions::recover(&db) {
-        eprintln!("hersir: sending the questions that waited for the Chief to the Inbox failed: {e}");
+        eprintln!("hersir: sending the questions that waited for the Chief to you failed: {e}");
     }
     // Messages queued in a chat wait for Send now: the answer they waited for is gone.
     let _ = gizai_core::chat::hold_all_queues(&db);
+    // HT-7: what the Chief asked in a chat of its own, before it asked in the main chat, waits there now.
+    match gizai_core::chat::lead_chats_to_items(&db, &seed.you_id) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("hersir: moved {n} questions of the Chief's that waited in chats of their own to the main chat"),
+        Err(e) => eprintln!("hersir: moving the Chief's waiting questions to the main chat failed, so the rest wait in their own chats: {e}"),
+    }
     chat::remove_stray_configs(&dir);
     // Images pasted into a chat a day ago or more (GA-304): sending copied them into the file store, and a message not
     // sent then is gone with the Hersir that wrote it.
@@ -424,17 +470,11 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     timed.part("the housekeeping");
     let mcp_socket = mcp::socket_path(&dir);
     let keychain = gizai_agents::secrets::from_env();
-    // GA-404: the terminal key, under its own service (Hersir), or in the same file as every secret in a test run
-    let terminal_keychain: Arc<dyn gizai_agents::secrets::Keychain> = match gizai_agents::secrets::fake_file() {
-        Some(_) => keychain.clone(),
-        None => Arc::new(gizai_agents::secrets::OsKeychain::new(gizai_mcp::paths::TERMINAL_KEY_SERVICE)),
-    };
-    let tokens = Arc::new(gizai_agents::oauth::TokenStore::new(keychain.clone()));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
     // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
     let remote = Arc::new(remote::Remote::default());
     let notify = remote::events::tap(remote.clone(), notify);
-    let st = AppState { keychain, tokens, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
+    let st = AppState { keychain, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
                   run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
                   mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
                   changes: Arc::new(changes::PullDiffs::default()), editor: Arc::new(editor::Fetches::default()),
@@ -442,8 +482,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, terminal_keychain,
-                  clients: Arc::new(client::Clients::default()), chief: Arc::new(chief_terminal::ChiefTerminal::default()) };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -621,9 +660,6 @@ pub fn test_state(dir: &std::path::Path) -> AppState {
     // built with --release gets the one in memory, as `secrets::from_env` would give it the system's).
     if gizai_agents::secrets::fake_file().is_none() {
         st.keychain = Arc::new(gizai_agents::secrets::MemoryKeychain::default());
-        st.tokens = Arc::new(gizai_agents::oauth::TokenStore::new(st.keychain.clone()));
-        // GA-404: the terminal key too (`open_data` gave it the system's keychain, under the service Hersir)
-        st.terminal_keychain = st.keychain.clone();
     }
     // Never the real Hersir Cloud in tests (GA-359): an address on this computer where nothing answers, until a test points
     // it at the fake one (`cloud::Cloud::set_config`).
@@ -669,12 +705,20 @@ pub fn test_task(st: &AppState, repo: &str, label: &str) -> String {
 
 /// GA-404: `hersir --background` starts Hersir with its window hidden, as after closing it: its agents, board checks, chat,
 /// Remote, the tray and the socket run, and opening Hersir later shows its window. When Hersir runs already it changes
-/// nothing (`started_again`). The terminal app starts Hersir so when it isn't running.
+/// nothing (`started_again`).
 pub const BACKGROUND: &str = "--background";
+
+/// `hersir --window`: the window, as `hersir` without options opens it, in a terminal too.
+pub const WINDOW: &str = "--window";
 
 /// Whether a start's arguments ask for `--background`.
 pub fn background_start<S: AsRef<str>>(args: &[S]) -> bool {
     args.iter().any(|a| a.as_ref() == BACKGROUND)
+}
+
+/// Whether `hersir` was asked for both `--window` and `--background`, which don't go together: it says so and stops.
+pub fn window_and_background<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter().any(|a| a.as_ref() == WINDOW) && background_start(args)
 }
 
 /// Hersir was started again on the same data (the launcher, the hersir command): its window comes forward, also when it
@@ -788,18 +832,18 @@ pub fn run(background: bool) {
             // Desktop notifications go to the desktop (a test run only writes them to stderr).
             state.desktop = notifications::real(app.handle(), test_run);
             app.manage(state.clone());
+            // HT-20: once, the MCP servers Hersir kept go: their secrets leave the keychain, and the chat gets a note naming
+            // them. Off the main thread: the keychain may take a moment.
+            {
+                let st = state.clone();
+                tauri::async_runtime::spawn_blocking(move || servers_gone::at_start(&st));
+            }
             // Memory for agent runs (GA-202): from now on agent processes start in this Gizai's own slice on Linux, which
             // Settings → Runs limits; Gizai itself stays outside it.
             run_memory::start(&state);
             // GA-369: no queue start while this computer is busy; a headless test run doesn't wait for the test machine
             if !test_run {
                 state.run_memory.watch_cpu();
-            }
-            // Memory (GA-85): the notes agents kept in Claude Code's own memory come into Gizai's, each file once. Not in
-            // headless test and screenshot runs: they run in your own home folder, with your Claude Code accounts.
-            if !test_run {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || memory::import_claude(&st));
             }
             // Every minute Hersir's log says it is alive, with its runs at work and memory (GA-281).
             logs::watch(state.clone());
@@ -814,19 +858,6 @@ pub fn run(background: bool) {
             // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
             state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
-            // The terminal app (GA-404): its calls on the socket run the window's commands, Remote's allowlist and this
-            // computer's own (`dispatch::LOCAL`), as the terminal ("Terminal", scope full).
-            state.clients.set_handler(remote::dispatch::terminal_handler(remote::dispatch::terminal_runner(app.handle().clone())));
-            // Its key: made the first time Hersir starts, in the keychain (`terminal_client`). Not in a headless test run
-            // without the file that stands in for the keychain: that run would write in your own.
-            if !test_run || gizai_agents::secrets::fake_file().is_some() {
-                let st = state.clone();
-                tauri::async_runtime::spawn_blocking(move || match terminal_client::ensure(&st) {
-                    Ok(true) => eprintln!("hersir: made the terminal key, in the keychain"),
-                    Ok(false) => {}
-                    Err(e) => eprintln!("hersir: the terminal app can't connect: its key couldn't be made: {e}"),
-                });
-            }
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
             // The MCP server chat turns reach Gizai's tools through.
@@ -948,16 +979,19 @@ pub fn run(background: bool) {
                     }
                 });
             }
-            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and the
-            // Chief checks the board when its interval has passed; only new findings start it. The cards start on
-            // their own (GA-191): the board check doesn't wait for a card's fetch and install.
+            // Once a minute the agents take cards that had to wait (the run limit was full, Gizai just started), and Hersir
+            // looks at the boards (HT-64: every minute, in code); only new findings wake a project's Coordinator, once they
+            // have settled (HT-47, HT-64). The cards start on their own (GA-191): the board check doesn't wait for a card's
+            // fetch and install. HT-72: then the Chief's heartbeat, when it is due: a quick look across the boards for what is
+            // stuck, which gives the Chief a short turn only for what is new.
             tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
                     tick.tick().await;
                     let st = state.clone();
                     tauri::async_runtime::spawn(async move { runs::pull(&st).await; });
-                    let _ = board::tick(&state, gizai_core::ids::now_ms()).await;
+                    let _ = board::tick_all(&state, gizai_core::ids::now_ms()).await;
+                    let _ = heartbeat::tick(&state, gizai_core::ids::now_ms()).await;
                 }
             });
             Ok(())
@@ -967,44 +1001,43 @@ pub fn run(background: bool) {
             app_info, glass::glass_support, selftest_report, tour::tour_still, tour::tour_steps, exit_app, unsaved::set_unsaved_edits, unsaved::close_answer,
             #[cfg(target_os = "linux")] paste_guard::selftest_paste,
             logs::get_logs_info, logs::open_logs_folder, logs::dismiss_unexpected_end, logs::selftest_panic,
-            commands::list_mcp_servers, commands::save_mcp_server, commands::remove_mcp_server, commands::list_mcp_tools,
-            commands::scan_claude_code_mcp, commands::import_mcp_servers, commands::mcp_sign_in, commands::mcp_sign_out,
             commands::claude_desktop_status, commands::claude_desktop_connect, commands::claude_desktop_disconnect,
-            commands::agent_mcp, commands::save_agent_mcp, commands::agent_cli_tools, commands::save_agent_cli_tools, commands::ask_cli_tools,
-            commands::browser_entry, commands::save_browser_entry, commands::list_browser_tools,
+            commands::save_agent_cli_tools,
             commands::list_clients, commands::get_client, commands::save_client, commands::archive_client,
             commands::list_contacts, commands::save_contact, commands::remove_contact, commands::list_users, commands::add_user,
             commands::list_projects, commands::get_project, commands::save_project, commands::project_team_move,
-            commands::list_tasks, commands::get_task, commands::create_task, commands::update_task, commands::move_task,
+            commands::list_tasks, commands::get_task, commands::update_task, commands::move_task,
             commands::set_task_labels, commands::get_builds_on, commands::add_builds_on, commands::remove_builds_on,
+            batches::list_batches, batches::create_batch, batches::add_to_batch, batches::remove_from_batch,
             commands::task_activity, commands::list_comments, commands::add_comment,
             commands::list_archived_tasks, commands::archive_task, commands::restore_task,
             commands::move_tasks, commands::archive_tasks, commands::restore_tasks,
             commands::list_teams, commands::get_team, commands::check_repo,
             commands::list_docs, commands::get_doc, commands::create_doc, commands::save_doc, commands::rename_doc,
-            commands::doc_versions, commands::doc_version_body, commands::agent_notes, commands::memory_enabled, commands::set_memory_enabled,
-            commands::memory_notes, commands::memory_create, commands::memory_move, commands::memory_search, commands::memory_recent,
+            commands::doc_versions, commands::doc_version_body, commands::agent_notes, commands::memory_enabled, commands::set_memory_enabled, commands::team_rules, commands::set_team_rules,
+            commands::memory_notes, commands::memory_create, commands::memory_move, commands::memory_search, commands::memory_recent, commands::memory_size,
             commands::ask_lead_enabled, commands::set_ask_lead_enabled,
             commands::add_files, commands::list_files, commands::remove_file, commands::open_file,
             commands::add_team, commands::add_agent, commands::update_agent, commands::set_agent_status, commands::check_agent_folders,
+            commands::runs_on_defaults, commands::set_runs_on_defaults, commands::thread_runs_on, commands::set_chief_runs_on, commands::coordinators_runs_on, commands::set_coordinators_runs_on, commands::set_coordinator_runs_on, commands::set_project_runs_on, commands::resolve_runs_on,
             commands::rename_state, commands::add_state, commands::set_column, commands::add_column_agent, commands::remove_column_agent,
             commands::column_removal, commands::remove_state, commands::list_labels, commands::save_label, commands::remove_label,
-            commands::add_branch, commands::remove_branch, commands::role_template, commands::role_tools,
+            commands::add_branch, commands::remove_branch, commands::role_template,
             commands::check_team_export, commands::save_team_template, commands::team_templates, commands::preview_team_template,
             commands::import_team_template,
             commands::detect_claude, commands::get_settings, commands::save_settings, commands::start_run, commands::continue_run,
             commands::continue_after_run_for_me, commands::stop_run,
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
-            commands::usage_summary, commands::you_id, commands::project_time, commands::subscription_limits,
-            commands::list_chat_threads, commands::get_chat_thread, commands::pinned_chats, commands::pin_chat, commands::unpin_chat, commands::rename_chat,
-            commands::search_chat_threads, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::stop_chat, commands::chat_live, commands::chat_agent,
+            commands::usage_summary, commands::you_id, commands::user_shell, commands::project_time, commands::subscription_limits,
+            commands::list_chat_threads, commands::get_chat_thread, commands::main_chat,
+            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::chat_item, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,
             commands::check_files, commands::item_id, pasted::paste_clipboard_image,
             commands::set_chat_cli, commands::answer_chat_on, commands::chat_clis,
             commands::onboarding_pending, commands::finish_onboarding, commands::skip_onboarding,
             commands::scan_projects_folder, commands::projects_folder_guess,
             commands::pending_actions, commands::approve_pending_action, commands::approve_pending_actions, commands::discard_pending_action,
-            commands::open_pull_request, commands::check_pull_request, commands::detect_gh,
+            commands::open_pull_request, commands::check_pull_request, commands::pull_requests_for, commands::detect_gh,
             changes::card_changes, changes::card_file_diff, changes::run_changes,
             docs_server::docs_serve, devdocs::docs_index, devdocs::docs_source, devdocs::docs_commit,
             screenshots::list_screenshots, screenshots::screenshot_bytes,
@@ -1031,8 +1064,6 @@ pub fn run(background: bool) {
             editor::start_by_hand, editor::hand_card, editor::hand_commit, editor::hand_push, editor::hand_over,
             terminal::terminal_list, terminal::terminal_open, terminal::terminal_attach, terminal::terminal_input,
             terminal::terminal_resize, terminal::terminal_ack, terminal::terminal_rename, terminal::terminal_close,
-            terminal_client::terminal_client_status, terminal_client::terminal_client_new_key,
-            chief_terminal::chief_terminal_open, chief_terminal::chief_terminal_thread, chief_terminal::chief_terminal_list,
         ]))
         .build(context)
         .expect("error while building Hersir")

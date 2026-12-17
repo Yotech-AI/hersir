@@ -20,8 +20,8 @@ export type Hold = "needs_decision" | "blocked" | "stalled";
 /** A label, with its colour as the board shows it (null: none). */
 export type ViewLabel = { name: string; color: string | null };
 
-/** A card on the board. `running`: an agent works on it now. `needs_you`: it is in the Inbox (on hold, or waiting for you
- *  in Review or Deploy). `project`: the project's name. */
+/** A card on the board. `running`: an agent works on it now. `needs_you`: it waits for you (on hold, or waiting for your
+ *  review in Review). `project`: the project's name. */
 export type BoardCard = {
   identifier: string; title: string; project: string | null; assignee: string | null; labels: ViewLabel[]; priority: number;
   hold: Hold | null; running: boolean; needs_you: boolean;
@@ -53,7 +53,7 @@ export type CardData = {
 /** A message in a chat with the Chief, as chief_reply gives it: yours, the Chief's or Hersir's note. */
 export type ChiefMessage = { id: string; from: "you" | "Chief" | "Hersir"; time: string; text: string };
 
-/** A chat with the Chief, as chief_reply gives it; `thread` null before ask_chief made the chat From Claude Desktop.
+/** A chat with the Chief, as chief_reply gives it; `thread` null before the first message made the user's chat with the Chief.
  *  `draft`: what the Chief writes now, while it works. */
 export type ChiefData = {
   thread: string | null; status: "working" | "waiting for you" | "answered"; messages: ChiefMessage[]; draft: string | null;
@@ -62,7 +62,7 @@ export type ChiefData = {
 export type ViewData = { board: BoardData; card: CardData; chief: ChiefData };
 
 /** show's and view_read's structuredContent. `id`: the project's key, the card's identifier or the chat's thread id; null
- *  for every project, or before the chat From Claude Desktop is made. `seq`: view_read's only. */
+ *  for every project, or before the user's chat with the Chief is made. `seq`: view_read's only. */
 export type ViewResult<V extends ViewName = ViewName> = { view: V; id: string | null; seq?: number; data: ViewData[V] };
 
 /** board_changes' answer: `seq` the counter now (ask with it next), `cards` the identifiers of the cards that changed since,

@@ -106,14 +106,13 @@ fn in_progress_manual(st: &gizai_lib::AppState) {
 }
 
 #[tokio::test]
-async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_as_tmpdir_tmp_and_temp() {
+async fn claude_code_codex_and_other_clis_get_the_runs_short_temp_folder_as_tmpdir_tmp_and_temp() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let clis = [
         ("Claude Code (temp)", "claude_code", FAKE_CLAUDE, vec!["FAKE_TEMP=1"]),
         ("Codex", "codex", FAKE_CLI, vec!["FAKE_KIND=codex", "FAKE_TEMP=1"]),
-        ("Gemini", "gemini", FAKE_CLI, vec!["FAKE_KIND=gemini", "FAKE_TEMP=1"]),
         ("Plain", "other", FAKE_CLI, vec!["FAKE_KIND=other", "FAKE_TEMP=1"]),
     ];
     for (name, kind, command, env) in clis {
@@ -139,7 +138,6 @@ async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_
         let given = match kind {
             "claude_code" => argv.contains(&format!("--add-dir {d}")),
             "codex" => argv.contains(&format!(",\"{d}\"]")),
-            "gemini" => argv.contains(&format!("--include-directories={d}")),
             _ => !argv.contains(&d.to_string()),
         };
         assert!(given, "{name}: {argv}");
@@ -153,7 +151,7 @@ async fn claude_code_codex_gemini_and_other_clis_get_the_runs_short_temp_folder_
         assert!(!status(wt).contains("gizai-tmp"), "{name}: the worktree's git status doesn't show it: {}", status(wt));
         assert_eq!(std::fs::read_to_string(wt.join(".gitignore")).unwrap(), GITIGNORE, "{name}: .gitignore untouched");
     }
-    // four runs in four worktrees of one repository: one line in the shared info/exclude, .gitignore as it was
+    // three runs in three worktrees of one repository: one line in the shared info/exclude, .gitignore as it was
     assert_eq!(exclude_lines(&repo), 1, "{}", std::fs::read_to_string(repo.join(".git/info/exclude")).unwrap());
     assert_eq!(std::fs::read_to_string(repo.join(".gitignore")).unwrap(), GITIGNORE);
     // the main checkout ignores a .gizai-tmp of its own too
@@ -189,10 +187,14 @@ async fn every_task_prompt_new_and_continued_ends_with_how_this_run_works() {
         let at = p.find("## How this run works").unwrap_or_else(|| panic!("{which}: no section in {p}"));
         let section = &p[at..];
         assert!(!section[3..].contains("\n## "), "{which}: the section is the prompt's last: {section}");
-        for want in ["Nobody can approve anything during this run", "`git status`", "`git commit`", "`cargo`", "`./vendor/bin/*`",
-                     "`head`", "`tail`", "`wc`", "`sort`", "`uniq`", "`cut`", "`diff`", "`grep`", "`jq`", "`pwd`", "`which`", "`tree`",
-                     &format!("`{temp}`"), "never in `/tmp`", "Make files with the Write tool", "don't try other spellings"] {
+        // HT-19: on Claude Code your settings decide and it asks in the chat: no list of Hersir's (before HT-19 the default
+        // list, with the read-only helpers)
+        for want in [gizai_agents::prompt::CLAUDE_ASKS, &format!("`{temp}`"), "never in `/tmp`", "Make files with the Write tool",
+                     "don't try other spellings"] {
             assert!(section.contains(want), "{which}: {want} missing in {section}");
+        }
+        for not in ["Nobody can approve anything during this run", "`git status`", "`cargo`", "`jq`"] {
+            assert!(!section.contains(not), "{which}: {not} in {section}");
         }
         let lines = section.lines().filter(|l| l.starts_with("- ")).count();
         assert!((4..=12).contains(&lines), "{which}: at most about 12 lines: {lines} in {section}");
@@ -451,24 +453,13 @@ async fn refused_tool_calls_are_saved_on_the_run_shown_as_they_happen_and_return
 }
 
 #[test]
-fn new_agents_start_with_the_longer_list_and_the_two_lists_are_the_same() {
-    // src/lib/agents.ts's DEFAULT_TOOLS, the list the agent form starts a new agent with
+fn neither_the_agent_form_nor_the_run_manager_has_a_default_list_of_commands() {
+    // HT-21: Hersir has no tool rules of its own, so the list the agent form and the runs started from (DEFAULT_TOOLS in
+    // src/lib/agents.ts and crates/gizai-core/src/seed.rs) went
     let ts = include_str!("../../../src/lib/agents.ts");
-    let start = ts.find("export const DEFAULT_TOOLS = [").expect("DEFAULT_TOOLS in agents.ts");
-    let body = &ts[start..start + ts[start..].find("];").unwrap()];
-    let ui: Vec<&str> = body.split('"').skip(1).step_by(2).collect();
-    let rust: Vec<&str> = gizai_lib::runs::DEFAULT_TOOLS.to_vec();
-    assert_eq!(ui, rust, "the agent form and the run manager start from the same list");
-    for helper in ["head", "tail", "wc", "sort", "uniq", "cut", "diff", "grep", "jq", "pwd", "which", "tree"] {
-        let rule = format!("Bash({helper}:*)");
-        assert!(rust.contains(&rule.as_str()), "{rule} missing");
-    }
-    // GA-54: and sleep, so an agent can wait in the foreground between checks
-    assert!(rust.contains(&"Bash(sleep:*)"), "sleep missing: {rust:?}");
-    let mut unique = rust.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), rust.len(), "no rule twice");
+    assert!(!ts.contains("DEFAULT_TOOLS") && !ts.contains("Bash(git status:*)"), "agents.ts has no default list");
+    let seed = include_str!("../../../crates/gizai-core/src/seed.rs");
+    assert!(!seed.contains("pub const DEFAULT_TOOLS") && !seed.contains("pub fn role_tools"), "seed.rs has no default list");
 }
 
 // ---- QA (GA-48): an agent's own list, the other CLIs' prompts, an answered Continue, refusals before a Stop ----
@@ -486,9 +477,13 @@ fn asking_claude(dir: &Path) -> String {
     d.join("fake-claude.sh").to_string_lossy().into_owned()
 }
 
-/// The agent's own list (not Gizai's default one) with a command the default list doesn't have.
-fn own_list() -> AgentInput {
-    AgentInput { allowed_tools: vec!["Bash(make test:*)".into(), "Bash(git status:*)".into()], ..Default::default() }
+/// HT-21: an agent saved before HT-21 with a list of its own and a permission mode (the columns stay; nothing reads them).
+fn own_list(st: &gizai_lib::AppState, agent: &str) {
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET permission_mode='danger-full-access', allowed_tools_json=?2 WHERE actor_id=?1",
+            rusqlite::params![agent, r#"["Bash(make test:*)","Bash(git status:*)"]"#])?;
+        Ok(())
+    }).unwrap();
 }
 
 fn section(p: &str) -> &str {
@@ -502,7 +497,8 @@ async fn an_answered_continue_also_ends_with_how_this_run_works_with_the_agents_
     let repo = git_repo(tmp.path());
     let cli = add_cli(&st, "Claude Code (asks)", "claude_code", &asking_claude(tmp.path()), &["FAKE_TEMP=1"]);
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    put_agent_on(&st, &cli, own_list());
+    let agent = put_agent_on(&st, &cli, AgentInput::default());
+    own_list(&st, &agent);
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.outcome.as_deref(), Some("needs_decision"), "{:?}", s.error);
     gizai_core::comments::add(&st.db, &st.you_id, &task, "Use JSON, please", None).unwrap();
@@ -513,27 +509,29 @@ async fn an_answered_continue_also_ends_with_how_this_run_works_with_the_agents_
     let temp = temp_of(&st, &first).display().to_string();
     let p = prompt_of(&answered);
     assert!(p.contains("ended asking for a decision") && p.contains("Use JSON, please"), "the answered prompt: {p}");
+    // HT-19: on Claude Code your settings decide and it asks in the chat, so neither the agent's own list nor Hersir's
+    // default one is in it (before HT-19 it had the agent's own list)
     for (which, p) in [("new", prompt_of(&first)), ("answered", p.clone())] {
         let sec = section(&p);
-        for want in ["Nobody can approve anything", "`make test`", "`git status`", &format!("`{temp}`"), "don't try other spellings"] {
+        for want in [gizai_agents::prompt::CLAUDE_ASKS, &format!("`{temp}`"), "don't try other spellings"] {
             assert!(sec.contains(want), "{which}: {want} missing in {sec}");
         }
-        // the agent's own list, not Gizai's default one
-        for not in ["`cargo`", "`jq`", "`npm`"] {
-            assert!(!sec.contains(not), "{which}: {not} is not in the agent's list: {sec}");
+        for not in ["Nobody can approve anything", "`make test`", "`git status`", "`cargo`", "`jq`", "`npm`"] {
+            assert!(!sec.contains(not), "{which}: {not} in {sec}");
         }
     }
 }
 
 #[tokio::test]
-async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_what_holds_for_them() {
+async fn codex_and_other_prompts_end_with_how_this_run_works_with_only_what_holds_for_them() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
-    for (name, kind) in [("Codex", "codex"), ("Gemini", "gemini"), ("Plain", "other")] {
+    for (name, kind) in [("Codex", "codex"), ("Plain", "other")] {
         let cli = add_cli(&st, name, kind, FAKE_CLI, &[&format!("FAKE_KIND={kind}"), "FAKE_TEMP=1"]);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-        put_agent_on(&st, &cli, own_list());
+        let agent = put_agent_on(&st, &cli, AgentInput::default());
+        own_list(&st, &agent);
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
         let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
@@ -548,8 +546,8 @@ async fn codex_gemini_and_other_prompts_end_with_how_this_run_works_with_only_wh
         for not in ["`$(…)`", "backticks", "`<<EOF`", "Write tool", "write this path, not `$TMPDIR`"] {
             assert!(!sec.contains(not), "{name}: {not} in {sec}");
         }
-        // only Gemini is given the agent's commands; Codex's sandbox decides and another CLI gets none
-        assert_eq!(sec.contains("`make test`"), kind == "gemini", "{name}: {sec}");
+        // HT-21: no CLI is given the agent's commands as saved before HT-21
+        assert!(!sec.contains("`make test`") && !sec.contains("The commands you may run"), "{name}: {sec}");
     }
 }
 

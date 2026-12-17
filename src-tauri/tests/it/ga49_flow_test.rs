@@ -48,10 +48,13 @@ fn answering_fake(dir: &Path) -> String {
     let path = dir.join("answering-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
 fx='{FIXTURES}'
-case " $* " in *" --input-format stream-json "*)
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio); the
+# markers below read the same in that line
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r prompt ;;
+*" --input-format stream-json "*)
   IFS= read -r _r; cat "$fx/models-init.jsonl"; cat > /dev/null; exit 0 ;;
+*) prompt="$(cat)" ;;
 esac
-prompt="$(cat)"
 out=ready_for_testing
 case "$prompt" in
   *FAKE_ANSWER=qa_pass*) out=qa_pass ;;
@@ -495,8 +498,9 @@ async fn f7_add_routing_rule_is_gone() {
     let lead = a.lead();
     let e = a.tool(&lead, "add_routing_rule", json!({"label": "bug", "agent": "Backend Agent"})).await.unwrap_err();
     assert!(e.contains("unknown tool"), "{e}");
+    // no routing tool is back (add_routing_rule, routing_rules, route_card...); HT-113's set_team_rules is no routing rule
     let all: Vec<String> = tools::catalog().into_iter().map(|t| t.name).collect();
-    assert!(!all.iter().any(|n| n.contains("rout") || n.contains("rule")), "{all:?}");
+    assert!(!all.iter().any(|n| n.contains("rout")), "{all:?}");
     for n in ["get_workflow", "set_column", "add_column", "save_label"] {
         assert!(all.iter().any(|x| x == n), "{n} in {all:?}");
     }
@@ -525,13 +529,15 @@ async fn g2_a_tool_result_over_4000_characters_reaches_the_chat_as_valid_json_th
     write_script(&fake, &format!(r#"#!/usr/bin/env python3
 import json, sys
 argv = sys.argv[1:]
-if "--input-format" in argv:
+# HT-17: a chat answer asks through stdio: --input-format stream-json too, the prompt is stdin's first line, stdin stays open
+stdio = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not stdio:
     sys.stdin.readline()
     sys.stdout.write(open("{FIXTURES}/models-init.jsonl").read()); sys.stdout.flush(); sys.stdin.read(); sys.exit(0)
 def flag(n):
     return argv[argv.index(n) + 1] if n in argv and argv.index(n) + 1 < len(argv) else None
 sid = flag("--resume") or flag("--session-id") or "none"
-sys.stdin.read()
+sys.stdin.readline() if stdio else sys.stdin.read()
 def out(o): print(json.dumps(o), flush=True)
 out({{"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["mcp__hersir__list_tasks"], "mcp_servers": [{{"name": "hersir", "status": "connected"}}]}})
 out({{"type": "assistant", "message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "toolu_1", "name": "mcp__hersir__list_tasks", "input": {{}}}}]}}, "session_id": sid}})

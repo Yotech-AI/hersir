@@ -10,7 +10,8 @@
 
 /// This computer's app-wide settings, by key.
 pub const THIS_COMPUTER: &[&str] = &[
-    // its programs and paths
+    // its programs and paths. HT-20: mcp_servers, mcp_tools, mcp_last_run, cli_tools_seen and cli_tools_asked are gone
+    // (`servers_gone`), and stay here so one from an older snapshot is never shared.
     "claude_bin",
     "gh_bin",
     "clis",
@@ -22,6 +23,7 @@ pub const THIS_COMPUTER: &[&str] = &[
     "cli_tools_asked",
     "editor_roots",
     "github_push_over",
+    // HT-90: Claude Code's memory is no longer imported; an older snapshot may still have this.
     "claude_memory_imports",
     // its capacity and state
     "runs_memory_gb",
@@ -65,8 +67,6 @@ pub const THIS_COMPUTER: &[&str] = &[
     "remote_last_host",
     "remote_unpair_pending",
     "remote_web_check",
-    // the terminal app (GA-404): when this computer's terminal key, which is in its keychain, was last used
-    "terminal_key_used",
 ];
 
 /// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,

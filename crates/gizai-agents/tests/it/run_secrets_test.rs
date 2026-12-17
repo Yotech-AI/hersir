@@ -33,7 +33,7 @@ fn hersir() -> Vec<(OsString, OsString)> {
     vars(&[
         ("PATH", "/usr/bin"), ("HOME", "/home/u"), ("CLAUDE_CONFIG_DIR", "/home/u/.claude-2"), ("TOKENIZERS_PARALLELISM", "false"),
         ("OPENAI_API_KEY", "sk-openai"), ("GITHUB_TOKEN", "ghp_x"), ("AWS_SECRET_ACCESS_KEY", "aws-secret"), ("AWS_REGION", "eu-west-1"),
-        ("ANTHROPIC_API_KEY", "sk-ant"), ("CLAUDE_CODE_OAUTH_TOKEN", "oat"), ("CODEX_API_KEY", "cx"), ("GEMINI_API_KEY", "gm"),
+        ("ANTHROPIC_API_KEY", "sk-ant"), ("CLAUDE_CODE_OAUTH_TOKEN", "oat"), ("CODEX_API_KEY", "cx"),
         ("GOOGLE_API_KEY", "gg"), ("DB_PASSWORD", "pw"), ("my_client_secret", "s"), ("NPM_TOKEN", "npm"),
     ])
 }
@@ -53,7 +53,7 @@ fn a_secrets_name_is_one_of_the_cards_patterns_in_any_case() {
 #[test]
 fn a_claude_code_run_gets_none_of_the_three_keys_but_keeps_its_own_and_plain_variables() {
     let out = sorted(left_out(hersir(), Some(Kind::ClaudeCode), &[]));
-    assert_eq!(out, ["AWS_REGION", "AWS_SECRET_ACCESS_KEY", "CODEX_API_KEY", "DB_PASSWORD", "GEMINI_API_KEY", "GITHUB_TOKEN",
+    assert_eq!(out, ["AWS_REGION", "AWS_SECRET_ACCESS_KEY", "CODEX_API_KEY", "DB_PASSWORD", "GITHUB_TOKEN",
                      "GOOGLE_API_KEY", "NPM_TOKEN", "OPENAI_API_KEY", "my_client_secret"]);
     // each of Claude Code's own sign-in keys stays, whatever its name looks like
     for own in run_env::own(Kind::ClaudeCode) {
@@ -69,19 +69,15 @@ fn a_codex_run_still_has_the_key_codex_reads_and_none_of_the_others() {
     let out = sorted(left_out(hersir(), Some(Kind::Codex), &[]));
     assert!(!out.contains(&"OPENAI_API_KEY".to_string()), "{out:?}");
     assert!(!out.contains(&"CODEX_API_KEY".to_string()), "{out:?}");
-    for gone in ["GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GEMINI_API_KEY"] {
+    for gone in ["GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_API_KEY"] {
         assert!(out.contains(&gone.to_string()), "{gone}: {out:?}");
     }
 }
 
 #[test]
-fn a_gemini_run_keeps_geminis_keys_and_another_cli_or_none_keeps_no_secret() {
-    let gemini = sorted(left_out(hersir(), Some(Kind::Gemini), &[]));
-    assert!(!gemini.contains(&"GEMINI_API_KEY".to_string()) && !gemini.contains(&"GOOGLE_API_KEY".to_string()), "{gemini:?}");
-    assert!(gemini.contains(&"OPENAI_API_KEY".to_string()) && gemini.contains(&"ANTHROPIC_API_KEY".to_string()), "{gemini:?}");
+fn another_cli_or_none_keeps_no_secret() {
     let every_secret = ["ANTHROPIC_API_KEY", "AWS_REGION", "AWS_SECRET_ACCESS_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY",
-                        "DB_PASSWORD", "GEMINI_API_KEY", "GITHUB_TOKEN", "GOOGLE_API_KEY", "NPM_TOKEN", "OPENAI_API_KEY",
-                        "my_client_secret"];
+                        "DB_PASSWORD", "GITHUB_TOKEN", "GOOGLE_API_KEY", "NPM_TOKEN", "OPENAI_API_KEY", "my_client_secret"];
     assert_eq!(sorted(left_out(hersir(), Some(Kind::Other), &[])), every_secret);
     assert_eq!(sorted(left_out(hersir(), None, &[])), every_secret);
     assert!(run_env::own(Kind::Other).is_empty());
@@ -130,12 +126,13 @@ fn each_clis_start_says_which_cli_it_is_and_claude_code_carries_its_mcp_config()
     assert_eq!(exec.kind, Some(Kind::ClaudeCode));
     assert_eq!(exec.mcp_config.as_deref(), Some(config.as_path()));
     let run = TaskRun { prompt: "p".into(), session_id: "S".into(), mcp_config: Some(config.clone()), ..Default::default() };
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         let cli = CliSpec { kind, bin: "cli".into(), env: vec![], args: String::new() };
         assert_eq!(task_exec(&cli, &run).kind, Some(kind), "{kind:?}");
     }
+    // HT-19: a task run on Claude Code has the MCP servers of your own settings, so no run config of Hersir's
     let claude = CliSpec { kind: Kind::ClaudeCode, bin: "claude".into(), env: vec![], args: String::new() };
-    assert_eq!(task_exec(&claude, &run).mcp_config.as_deref(), Some(config.as_path()), "a task run's MCP config");
+    assert_eq!(task_exec(&claude, &run).mcp_config, None, "a task run has no MCP config of its own");
 }
 
 // ---- the MCP config: gone once the init line is in, and in any case at the end (Linux and macOS: fake-claude.sh) ----

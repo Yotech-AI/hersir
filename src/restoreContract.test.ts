@@ -180,9 +180,11 @@ describe("the time the result reads from a snapshot's name", () => {
 });
 
 describe("the sidebar", () => {
-  // GA-391: Company is gone from the foot; your name (YouMenu) is its last row, with the notices still above it
-  it("has the restore's notice where the update's goes: at the top of the foot, above your name", () => {
-    expect(sidebarTsx).toMatch(/<div className="side-foot">\s*<UpdateNotice \/>\s*<RestoreNotice \/>[^]*<YouMenu youId=\{youId\} \/>\s*<\/div>/);
+  // GA-391: Company is gone from the foot; HT-41: its last rows are Usage, Users and Settings (SideFootRows, in place of
+  // your name's menu), with the notices still above them
+  it("has the restore's notice where the update's goes: at the top of the foot, above Usage, Users and Settings", () => {
+    expect(sidebarTsx).toMatch(/<div className="side-foot">\s*<UpdateNotice \/>\s*<RestoreNotice \/>[^]*<SideFootRows route=\{route\} \/>\s*<\/div>/);
+    expect(sidebarTsx).not.toContain("<YouMenu");
     expect(sidebarTsx).not.toMatch(/<div className="nav-label">Company<\/div>/);
   });
 });
@@ -208,7 +210,7 @@ describe("the docs describe the restore as built", () => {
   });
   it("settings.md → Backups: Restore, with its steps; and no longer that it can't restore", () => {
     const part = section(settingsMd, "### Restore");
-    for (const words of ["Restore from another folder…", "Cancel changes nothing.", "Restart now", "Cancel restore", "until Dismiss", "Agents are paused: resume them in Settings → Agents and runs."]) expect(part, words).toContain(words);
+    for (const words of ["Restore from another folder…", "Cancel changes nothing.", "Restart now", "Cancel restore", "until Dismiss", "Agents are paused: resume them in Settings → Runs."]) expect(part, words).toContain(words);
     expect(settingsMd).not.toContain("it can't restore one yet");
     expect(settingsMd.lastIndexOf("\n## ", settingsMd.indexOf("### Restore"))).toBe(settingsMd.indexOf("\n## Backups"));
   });

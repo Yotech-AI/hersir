@@ -1,7 +1,9 @@
 // GA-293 QA: the islands build 4 of 9, the Tasks board and the Editor in islands, against design/islands/README.md (An
 // island, An island's header, The gap as a resize handle, The window in islands: Tasks as a board and Editor). The rules
 // are read from the stylesheets on disk (Vitest hands .css back empty), as islands.test.ts (GA-290) does; the cage's
-// self-test (scripts/ui-test.sh: the board's drag probe and the terminal panel probe) measures the same on screen.
+// self-test (scripts/ui-test.sh: the board's drag probe and the terminal panel probe) measures the same on screen. HT-38
+// (Figma hersir-slim) made the Editor one surface: its files, code and terminal panel sit on bg edge to edge, split by
+// 1px lines, and the line above the panel is its drag handle (design/islands/README.md: Now: one flat window).
 import { describe, expect, it } from "vitest";
 
 const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
@@ -51,46 +53,48 @@ describe("the tokens the card uses (design/islands: The tokens)", () => {
   });
 });
 
-describe("the Tasks board: its view toolbar is the island's header (frame 273:1172)", () => {
-  it("is 44px high (growing with the interface), padding 0 8, with no line under it and no fill of its own", () => {
-    const bar = decl("app.css", ".toolbar.island-toolbar");
-    expect(bar.get("height")).toBe("calc(44px + var(--ui-box, 0px))");
-    expect(bar.get("padding")).toBe("0 8px");
-    expect(bar.get("flex")).toBe("none");
-    // neither the toolbar's own rule nor the header's draws a line or a fill
-    for (const r of all.filter((x) => x.selector === ".toolbar" || x.selector === ".toolbar.island-toolbar")) {
+// HT-42 (Figma hersir-slim, frame 23 Board): the board's controls moved into its top bar, and GA-293's island toolbar
+// (44 high, padding 0 8) went with its rules. The board puts its lanes 12px in and 4px under the top bar on its own.
+describe("the Tasks board: no island toolbar since HT-42, its lanes 12px in and 4px under the top bar", () => {
+  it("has no .island-toolbar rule left, and the plain toolbar draws no line or fill", () => {
+    expect(all.filter((r) => r.selector.includes("island-toolbar")).map((r) => r.selector)).toEqual([]);
+    for (const r of all.filter((x) => x.selector === ".toolbar")) {
       expect([r.selector, borders(r.decl), r.decl.get("background"), r.decl.get("box-shadow")]).toEqual([r.selector, [], undefined, undefined]);
     }
-    expect(islandsMd).toContain("The board's header holds today's toolbar (New task, Search ID or title, Board or List, Filters, Sort,\n  Archived cards) at 44px");
   });
 
-  it("puts the columns 12px in and 4px under the header, and leaves other pages' toolbars as they are", () => {
-    expect(decl("app.css", ".island-toolbar ~ .board-wrap > .board").get("padding")).toBe("4px 12px 12px");
+  it("puts the columns 12px in and 4px under the top bar, 8 apart, and leaves other pages' toolbars as they are", () => {
+    const board = decl("components.css", ".board");
+    expect([board.get("padding"), board.get("gap")]).toEqual(["4px 12px 12px", "8px"]);
     // the plain .toolbar (other pages, cards 5 and 6) keeps its padding
     expect(decl("components.css", ".toolbar").get("padding")).toBe("12px 20px");
-    expect(decl("components.css", ".board").get("padding")).toBe("4px 20px 20px");
   });
 });
 
-describe("the Editor in islands (frames 274:1564 and 274:2270)", () => {
-  it("with a folder open the page's island gives way: three islands on the background, island-gap apart", () => {
-    const page = decl("components.css", ".page-island:has(> .ed-page > .ed)");
-    expect([page.get("background"), page.get("border-radius")]).toEqual(["none", "0"]);
-    expect(decl("components.css", ".ed").get("gap")).toBe("var(--island-gap)");
-    // the code column holds the code island and the terminal panel; it has no fill of its own, so the gap between them shows
-    // the background
+describe("the Editor: three panes on one surface, split by 1px lines (GA-293's islands, flat since HT-38)", () => {
+  it("with a folder open the page keeps its fill: the files, the code and the terminal panel edge to edge, no gap", () => {
+    // HT-41: the one :has rule left is the chat's top bar (it ends where the side panel starts), not the page (islands.test.ts)
+    expect(all.filter((r) => r.selector.startsWith(".page-island:has(") && !r.selector.endsWith("> .topbar.chat-topbar")).map((r) => r.selector)).toEqual([]);
+    const ed = decl("components.css", ".ed");
+    expect([ed.get("display"), ed.get("gap")]).toEqual(["flex", undefined]);
+    // the code column holds the code and the terminal panel, with nothing between them but the handle's line
     const main = decl("components.css", ".ed-main");
-    expect(main.has("background")).toBe(false);
+    expect([main.has("background"), main.has("gap")]).toEqual([false, false]);
     expect(decl("terminal.css", ".term-panel").has("background")).toBe(false);
   });
 
-  it("the files panel, the code and the terminal panel are each an island: island fill, island-radius, overflow hidden, no border", () => {
+  it("the files panel, the code and the terminal panel fill their room on bg: square, overflow hidden, no shadow", () => {
     for (const [file, sel] of [["components.css", ".ed-side"], ["components.css", ".ed-code-island"], ["terminal.css", ".term-panel-in"]] as const) {
       const d = decl(file, sel);
-      expect([sel, d.get("background"), d.get("border-radius"), d.get("overflow")]).toEqual([sel, "var(--island)", "var(--island-radius)", "hidden"]);
-      for (const r of all.filter((x) => x.selector === sel)) expect([sel, borders(r.decl), r.decl.get("box-shadow")]).toEqual([sel, [], undefined]);
+      expect([sel, d.get("background"), d.get("border-radius"), d.get("overflow")]).toEqual([sel, "var(--bg)", undefined, "hidden"]);
+      for (const r of all.filter((x) => x.selector === sel)) expect([sel, r.decl.get("box-shadow"), r.decl.get("border-radius")]).toEqual([sel, undefined, undefined]);
     }
-    // the files panel keeps its width (size-tree, 260): the notes make only the code and terminal gap a handle
+    // one 1px line between the files and the code: on the files panel's right, none on the code's left
+    expect(decl("components.css", ".ed-side").get("border-right")).toBe("1px solid var(--line)");
+    expect(borders(decl("components.css", ".ed-side"))).toEqual(["border-right"]);
+    expect(borders(decl("components.css", ".ed-code-island"))).toEqual([]);
+    expect(borders(decl("terminal.css", ".term-panel-in"))).toEqual([]);
+    // the files panel keeps its width (size-tree, 260)
     expect(decl("components.css", ".ed-side").get("width")).toBe("var(--size-tree)");
     expect(decl("components.css", ".ed-side").get("flex")).toBe("none");
   });
@@ -138,39 +142,31 @@ describe("the Editor in islands (frames 274:1564 and 274:2270)", () => {
   });
 });
 
-describe("the gap above the terminal panel is its resize handle (design/islands: The gap as a resize handle)", () => {
-  const sel = ".term-panel > .term-handle";
-  it("at rest: the whole 6px gap, see-through, with the row-resize pointer", () => {
-    const h = decl("terminal.css", sel);
-    expect([h.get("height"), h.get("background"), h.get("box-shadow"), h.get("border-radius")]).toEqual(["var(--size-handle)", "transparent", "none", "4px"]);
-    expect(decl("terminal.css", ".term-handle").get("cursor")).toBe("row-resize");
-    expect(decl("terminal.css", `${sel}::before`).get("height")).toBe("100%");
-    // the line: 2px across the gap's middle, the islands' full width, round ends; drawn only on hover, drag and focus
-    const line = decl("terminal.css", `${sel}::after`);
-    expect([line.get("left"), line.get("right"), line.get("top"), line.get("height"), line.get("border-radius"), line.has("background")])
-      .toEqual(["0", "0", "calc(50% - 1px)", "2px", "1px", false]);
+describe("the 1px line above the terminal panel is its resize handle (HT-38; design/islands: The gap as a resize handle)", () => {
+  it("the islands' 6px gap rules are gone: the panel's handle is the plain .term-handle", () => {
+    expect(all.filter((r) => /^\.term-panel > \.term-handle/.test(r.selector)).map((r) => r.selector)).toEqual([]);
+    expect(islandsMd).toContain("Since HT-38 there is no gap: the handle is the 1px `line` between the two panes, with a `size-handle` grab area");
   });
 
-  it("hover: the 2px accent line, and not the old 1px line's fill", () => {
-    expect(decl("terminal.css", `${sel}:hover::after`).get("background")).toBe("var(--accent)");
-    const hv = decl("terminal.css", `${sel}:hover`);
-    expect([hv.get("background"), hv.get("box-shadow")]).toEqual(["transparent", "none"]);
+  it("at rest: a 1px line in line, its size-handle (6px) grab area centred on it, with the row-resize pointer", () => {
+    const h = decl("terminal.css", ".term-handle");
+    expect([h.get("height"), h.get("background"), h.get("cursor"), h.get("flex")]).toEqual(["1px", "var(--line)", "row-resize", "none"]);
+    expect(h.has("border-radius")).toBe(false);
+    const grab = decl("terminal.css", ".term-handle::before");
+    expect([grab.get("top"), grab.get("height"), grab.get("left"), grab.get("right")]).toEqual(["calc((var(--size-handle) - 1px) / -2)", "var(--size-handle)", "0", "0"]);
   });
 
-  it("dragging: the line and accent-soft across the whole gap, and the pointer kept everywhere", () => {
-    expect(decl("terminal.css", `${sel}.is-drag::after`).get("background")).toBe("var(--accent)");
-    const d = decl("terminal.css", `${sel}.is-drag`);
-    expect([d.get("background"), d.get("box-shadow")]).toEqual(["var(--accent-soft)", "none"]);
-    // the drag rule comes after the hover rule, so a gap both hovered and dragged is accent-soft
-    const order = rules(css["terminal.css"] ?? "").map((r) => r.selector);
-    expect(order.lastIndexOf(`${sel}.is-drag`)).toBeGreaterThan(order.lastIndexOf(`${sel}:hover`));
+  it("hover and dragging: 2px of accent (the line and 1px of shadow above it), and the pointer kept everywhere while dragging", () => {
+    for (const sel of [".term-handle:hover", ".term-handle.is-drag"]) {
+      const d = decl("terminal.css", sel);
+      expect([sel, d.get("background"), d.get("box-shadow")]).toEqual([sel, "var(--accent)", "0 -1px 0 var(--accent)"]);
+    }
     expect(decl("terminal.css", ".ed-main.is-dragging").get("cursor")).toBe("row-resize");
   });
 
-  it("keyboard focus: the line in focus", () => {
-    expect(decl("terminal.css", `${sel}:focus-visible::after`).get("background")).toBe("var(--focus)");
-    const f = decl("terminal.css", `${sel}:focus-visible`);
-    expect([f.get("background"), f.get("box-shadow")]).toEqual(["transparent", "none"]);
+  it("keyboard focus: 2px of focus, no outline", () => {
+    const f = decl("terminal.css", ".term-handle:focus-visible");
+    expect([f.get("background"), f.get("box-shadow"), f.get("outline")]).toEqual(["var(--focus)", "0 -1px 0 var(--focus)", "none"]);
   });
 
   it("the Chat's handle (GA-278, on its panel's left edge) keeps its upright line", () => {

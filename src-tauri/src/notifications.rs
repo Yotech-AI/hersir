@@ -1,13 +1,18 @@
 //! Desktop notifications (Settings → Notifications): Gizai tells you when something needs you, also while its window
 //! is hidden. Four kinds, each with its own switch, all on by default:
-//! - a card goes on hold, and a card lands in Review or Deploy assigned to you: the cards in the Inbox
-//!   (`tasks::needs_you`);
-//! - the Chief starts a Question or Approval chat: the chats at the top of the Inbox (`chat::waiting_lead_chats`),
-//!   and a chat gets calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
+//! - a card goes on hold, and a card lands in Review assigned to you, to no one or to an agent (HT-83: another person's stays
+//!   theirs): the cards in the Inbox (`tasks::needs_you`). HT-93: a card in Deploy doesn't notify ("is merged and waits for
+//!   deploy" is gone): deploying is your own later step, on the board;
+//! - the Chief asks you something in the main chat, a question or an approval (HT-7, `chat::waiting_items`), and a chat gets
+//!   calls of the Chief's that wait for your approval (GA-102, `chat::chats_with_pending`);
 //! - an answer in a chat ends while Gizai's window is hidden or not focused (`answered`).
 //!
+//! HT-19: an agent's run that asks you before a tool runs (`run_asks`) notifies too, under the switch for cards on hold.
+//! HT-86: a card in Review on the hold a conflict of its pull request put on it (`Task::held_for_conflict`) doesn't notify as
+//! on hold: its project's Coordinator sends it back to QA.
+//!
 //! The Chief merging a card's pull request (`lead_merged`, GA-86) notifies too, under the switch for cards waiting
-//! for you.
+//! for your review.
 //!
 //! The Inbox is looked at again when tasks or chats change (`poke`; a burst of changes is one look, at most one every
 //! few seconds), and each item that is new since the last look notifies (`new_items`). At start, what is in the Inbox
@@ -18,7 +23,7 @@
 //! their own, so no test shows a notification.
 //!
 //! GA-399: the Chief's chats also go to the paired phones as sealed pushes (`remote::push`), from the same places: a new
-//! Question or Approval chat (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
+//! question or approval (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
 //! the window is out of sight, as on the desktop), and "The Chief waits for your OK" when an answer leaves calls waiting
 //! for your OK or cards on hold for your OK (`answered`, under no switch; each call or hold once, `waiting_for_ok`).
 use std::collections::{HashMap, HashSet};
@@ -47,21 +52,21 @@ const BODY_CHARS: usize = 160;
 pub enum Kind {
     /// An open card went on hold.
     Hold,
-    /// A card landed in Review or Deploy, assigned to you.
+    /// A card landed in Review and waits for your review (HT-83, HT-93).
     Waiting,
-    /// The Chief started a Question or Approval chat.
+    /// The Chief asks you something: a question or an approval.
     LeadAsks,
     /// An answer in a chat ended while Gizai's window was out of sight.
     LeadAnswered,
-    /// The Chief merged a card's pull request (GA-86). Under the Waiting switch: the card waits for deploy now.
+    /// The Chief merged a card's pull request (GA-86). Under the Waiting switch: the card no longer waits for your review.
     LeadMerged,
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
     HostBack,
 }
 
-/// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`
-/// or `#/chat/<id>`.
+/// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
+/// `#/chat/<id>` or, for what the Chief asks you (HT-7) and an agent run's question (HT-62), `#/chat?item=<id>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
@@ -147,9 +152,6 @@ impl Desktop {
 pub struct Watch {
     /// The keys of the items in the Inbox at the last look; None before the first look.
     seen: Mutex<Option<HashSet<String>>>,
-    /// Items a notification of their own already told (the Chief's merge, `lead_merged`): a look doesn't notify them
-    /// again.
-    told: Mutex<HashSet<String>>,
     poke: tokio::sync::Notify,
     /// GA-399: per chat, what waited for your OK when its last answer ended (`waiting_for_ok`'s keys): the phone is told
     /// only of what is new since.
@@ -170,17 +172,22 @@ pub fn new_items(seen: &HashSet<String>, now: Vec<Item>) -> (Vec<Item>, HashSet<
     (fresh, keys)
 }
 
+/// HT-7: what the key of something the Chief asked you starts with (`inbox`); its message's id follows.
+const ASKED: &str = "item:";
+
 /// What is in the Inbox now, as items: a card on hold (keyed by when its hold was set, so a new hold is a new item),
-/// a card waiting for you in Review or Deploy (keyed by the column's kind, so the merge that moves it to Deploy is new),
-/// a chat the Chief started that waits for you, and a chat with calls of the Chief's that wait for your approval
-/// (GA-102: keyed by the chat, so it notifies again only after its calls were all approved or discarded and new ones came).
+/// a card waiting for your review in Review (keyed by the column's kind; HT-93: a card in Deploy is no item),
+/// what the Chief asked you that waits for you (HT-7: keyed by its message), and a chat with calls of the Chief's that wait
+/// for your approval (GA-102: keyed by the chat, so it notifies again only after its calls were all approved or discarded and
+/// new ones came).
 /// A card in Review that is also on hold is both.
 pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     let mut items = vec![];
     for t in tasks::needs_you(db, you_id).map_err(|e| e.to_string())? {
         let route = format!("#/task/{}", t.id);
-        // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you.
-        if let Some(hold) = t.hold.as_ref().filter(|_| !t.with_lead) {
+        // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you. HT-86: nor
+        // does a card in Review on a conflict's hold: its project's Coordinator sends it back to QA.
+        if let Some(hold) = t.hold.as_ref().filter(|_| !t.with_lead && !t.held_for_conflict()) {
             let why = t.hold_reason.as_deref().map(str::trim).filter(|r| !r.is_empty())
                 .map(|r| short(r, REASON_CHARS)).unwrap_or_else(|| hold_name(hold).into());
             items.push(Item {
@@ -188,28 +195,25 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
                 notice: Notice { kind: Kind::Hold, title: format!("{} is on hold: {why}", t.identifier), body: t.title.clone(), route: route.clone() },
             });
         }
-        if t.assignee_id.as_deref() != Some(you_id) {
+        // HT-83: in Review assigned to you, to no one or to an agent; HT-93: while its pull request isn't merged or closed
+        if !tasks::waits_for_you(&t, you_id) {
             continue;
         }
-        let title = match t.state_category.as_str() {
-            "review" => format!("{} waits for your review", t.identifier),
-            "deploy" => format!("{} is merged and waits for deploy", t.identifier),
-            _ => continue,
-        };
+        let title = format!("{} waits for your review", t.identifier);
         items.push(Item {
             key: format!("waiting:{}:{}", t.id, t.state_category),
             notice: Notice { kind: Kind::Waiting, title, body: t.title, route },
         });
     }
-    for c in chat::waiting_lead_chats(db).map_err(|e| e.to_string())? {
-        let what = if c.kind.as_deref() == Some("approval") { "Approval for" } else { "Question about" };
-        let body = match c.tasks.is_empty() {
+    for i in chat::waiting_items(db).map_err(|e| e.to_string())? {
+        let what = if i.ask.kind == "approval" { "Approval for" } else { "Question about" };
+        let body = match i.ask.tasks.is_empty() {
             true => what.split(' ').next().unwrap_or_default().to_string(),
-            false => format!("{what} {}", c.tasks.join(", ")),
+            false => format!("{what} {}", i.ask.tasks.join(", ")),
         };
         items.push(Item {
-            key: format!("chat:{}", c.id),
-            notice: Notice { kind: Kind::LeadAsks, title: format!("The Chief asks: {}", c.title), body, route: format!("#/chat/{}", c.id) },
+            key: format!("{ASKED}{}", i.id),
+            notice: Notice { kind: Kind::LeadAsks, title: format!("The Chief asks: {}", i.ask.title), body, route: format!("#/chat?item={}", i.id) },
         });
     }
     // GA-102: a chat with calls of the Chief's that wait for your approval (after a tool from outside Gizai).
@@ -223,6 +227,27 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
         });
     }
     Ok(items)
+}
+
+/// HT-19: what the agents' runs ask you before a tool runs (`runs::open_asks`), each an item keyed by its run and question,
+/// under the switch for cards on hold (its run waits for you as a held card does): "SITE-44: Backend Agent asks to run a
+/// command", with the command. A click opens the chat at its block under Waiting for you (HT-62: `#/chat?item=<its id>`,
+/// which also shows it again when it was hidden for later).
+pub fn run_asks(st: &AppState) -> Vec<Item> {
+    crate::runs::open_asks(st).into_iter().map(|a| {
+        let card = tasks::get(&st.db, &a.task_id).map(|t| t.identifier).unwrap_or_default();
+        let title = a.ask.title(&a.agent_name);
+        let key = format!("permission:{}:{}", a.run_id, a.ask.request_id);
+        Item {
+            notice: Notice {
+                kind: Kind::Hold,
+                title: if card.is_empty() { title } else { format!("{card}: {title}") },
+                body: short(&a.ask.what(), BODY_CHARS),
+                route: format!("#/chat?item={key}"),
+            },
+            key,
+        }
+    }).collect()
 }
 
 /// A hold without a reason, in words (as on the card's Hold row).
@@ -258,13 +283,14 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     if crate::runs::is_closing(st) {
         return vec![];
     }
-    let now = match inbox(&st.db, &st.you_id) {
+    let mut now = match inbox(&st.db, &st.you_id) {
         Ok(items) => items,
         Err(e) => {
-            eprintln!("hersir: notifications couldn't read the Inbox: {e}");
+            eprintln!("hersir: notifications couldn't read what waits for you: {e}");
             return vec![];
         }
     };
+    now.extend(run_asks(st));
     let fresh = {
         let mut seen = st.inbox.seen.lock().unwrap();
         let (fresh, keys) = new_items(seen.as_ref().unwrap_or(&HashSet::new()), now);
@@ -274,17 +300,13 @@ pub fn look(st: &AppState) -> Vec<Notice> {
         }
         fresh
     };
-    let fresh: Vec<Item> = {
-        let mut told = st.inbox.told.lock().unwrap();
-        fresh.into_iter().filter(|i| !told.remove(&i.key)).collect()
-    };
     if fresh.is_empty() {
         return vec![];
     }
     let on = switches(&st.db);
-    // GA-399: a new Question or Approval chat of the Chief's goes to the paired phones too, under the same switch
+    // GA-399: a new question or approval of the Chief's goes to the paired phones too, under the same switch
     if on.lead_asks {
-        for i in fresh.iter().filter(|i| i.key.starts_with("chat:")) {
+        for i in fresh.iter().filter(|i| i.key.starts_with(ASKED)) {
             crate::remote::push::send(st, PushKind::LeadAsks, &i.notice.title, &i.notice.body, &i.notice.route);
         }
     }
@@ -324,14 +346,13 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         return None;
     }
     let thread = chat::get_thread(&st.db, thread_id).ok()?;
-    // GA-399: worked out only while a paired phone has pushes on
-    let mut messages = None;
+    // GA-399: worked out only while a paired phone has pushes on. HT-11: from the chat's calls that held a card, not the
+    // whole chat.
     if crate::remote::push::wanted(st) {
-        let all = chat::messages(&st.db, thread_id).unwrap_or_default();
-        if let Some(ok) = waiting_for_ok(st, &thread, &all) {
+        let held = chat::held_calls(&st.db, thread_id).unwrap_or_default();
+        if let Some(ok) = waiting_for_ok(st, &thread, &held) {
             crate::remote::push::send(st, PushKind::Approval, &ok.title, &ok.body, &ok.route);
         }
-        messages = Some(all);
     }
     if !switches(&st.db).lead_answered || !(st.desktop.away)() {
         return None;
@@ -340,9 +361,13 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief couldn't answer: {}", thread.title),
                  body: summary.error.as_deref().map(|e| short(e, BODY_CHARS)).unwrap_or_default(), route: format!("#/chat/{thread_id}") }
     } else {
-        let messages = messages.unwrap_or_else(|| chat::messages(&st.db, thread_id).unwrap_or_default());
+        // HT-11: from the chat's last messages, not the whole of it
+        let messages = chat::last_said(&st.db, thread_id, None, ANSWER_LOOK).unwrap_or_default();
+        // HT-7: not what it asked, in the answer or in a board check meanwhile: that notifies on its own (`look`). HT-73: nor a
+        // summary of the boards Hersir posted by itself.
         let answer = messages.into_iter().rev()
-            .find(|m| m.role == "agent" && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty()))
+            .find(|m| m.role == "agent" && m.item.is_none() && m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty())
+                  && !gizai_core::board_summary::is_summary(m.meta.as_ref()))
             .and_then(|m| m.body_md).map(|b| short(&b, BODY_CHARS)).unwrap_or_default();
         Notice { kind: Kind::LeadAnswered, title: format!("The Chief answered: {}", thread.title), body: answer, route: format!("#/chat/{thread_id}") }
     };
@@ -350,6 +375,10 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
     crate::remote::push::send(st, PushKind::LeadAnswered, &n.title, &n.body, &n.route);
     Some(n)
 }
+
+/// HT-11: how many of the chat's last messages (yours, the Chief's and notes) "The Chief answered" looks through for the
+/// answer's text.
+const ANSWER_LOOK: usize = 20;
 
 /// The tools whose result says when they put a card on the hold that waits for your OK (`on_hold`, GA-312's
 /// `task_done`).
@@ -419,10 +448,8 @@ fn held_cards(messages: &[chat::ChatMessage]) -> Vec<(String, Option<i64>)> {
 
 /// The Chief merged `task`'s pull request `number` (merge_pull_request, GA-86): "The Chief merged GA-12's pull
 /// request #34", with the card's title, when the Waiting switch is on, also while Gizai's window shows, so you see every
-/// merge. Called before the PR check moves the card to Deploy: the Inbox's own "GA-12 is merged and waits for deploy"
-/// then doesn't notify as well. Nothing while Gizai quits. Returns what it sent.
+/// merge. Nothing while Gizai quits. Returns what it sent.
 pub fn lead_merged(st: &AppState, task: &gizai_core::model::Task, number: u64) -> Option<Notice> {
-    st.inbox.told.lock().unwrap().insert(format!("waiting:{}:deploy", task.id));
     if crate::runs::is_closing(st) || !switches(&st.db).waiting {
         return None;
     }
@@ -555,8 +582,3 @@ fn body_text(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// How many items the Inbox had at the last look (0 before the first): the count beside this computer in Remote's list of
-/// hosts (GA-325).
-pub fn inbox_count(st: &AppState) -> usize {
-    st.inbox.seen.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0, |s| s.len())
-}

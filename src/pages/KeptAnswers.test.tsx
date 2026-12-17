@@ -162,7 +162,7 @@ const api = await import("../api");
 const YOU = "you";
 const state = (id: string, name: string, category: string, sortKey: string): WorkflowState => ({ id, name, category, sortKey });
 const member = (actorId: string, name: string, kind: string, roleKey: string, isLead = false): Member => ({
-  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, allowedTools: [], chatEnabled: isLead,
+  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, chatEnabled: isLead,
 });
 const TEAM: Team = {
   id: "team1", name: "Team", labels: [],
@@ -194,6 +194,8 @@ function answer() {
     list_projects: () => [{ id: "p1", number: "1", key: "GA", name: "Gizai", status: "active", defaultBranch: "main", openTasks: 3, doneTasks: 1,
       updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
       screenshots: { on: false, sizes: [], bothThemes: false, fullPage: false }, previewCommand: null, previewStartSecs: 120 }],
+    // HT-31: no Chief, so the Tasks page has no Chief's text box (its CodeMirror needs a DOM this stand-in hasn't)
+    chat_agent: () => null,
     list_users: () => [{ id: YOU, name: "You", kind: "human" }],
     hosts: () => [MAC, PC()],
     host_select: (args) => { h.host = (args as { hostId: string }).hostId; return null; },
@@ -232,7 +234,7 @@ async function release() {
 const shown = () => container.textContent;
 const column = (name: string) => container.all().find((n) => n.getAttribute("data-col") === name)?.textContent ?? "";
 const since = (from: number, cmd: string) => h.calls.slice(from).filter((c) => c.cmd === cmd).length;
-const Board = () => <TasksPage initialView="board" onNewTask={() => {}} />;
+const Board = () => <TasksPage initialView="board" />;
 
 // ---- a component that shows what useData gives, render by render ----
 type Seen = { renders: unknown[]; commits: unknown[]; error: string | null; data: unknown };

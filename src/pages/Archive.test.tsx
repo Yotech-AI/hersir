@@ -1,5 +1,5 @@
 // GA-43: Archive on a Done card's page, the read-only archived card with its badge and Restore, the bin icon on the Tasks
-// page (not the Inbox), the bin's list and search, and the activity lines. Rendered to HTML on the server: the data
+// page (HT-13: the Inbox, which had none, is gone), the bin's list and search, and the activity lines. Rendered to HTML on the server: the data
 // hooks are replaced so each page gets its data at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -130,7 +130,7 @@ describe("a card's page", () => {
 });
 
 describe("the bin icon", () => {
-  const tasksPage = (inboxFor?: string) => renderToStaticMarkup(<TasksPage inboxFor={inboxFor} onNewTask={() => {}} />);
+  const tasksPage = () => renderToStaticMarkup(<TasksPage />);
   // GA-293: in the island's header (the view toolbar) it is a 26px icon button, as the header's other actions
   const bin = '<button class="btn ghost sm icon-only" aria-label="Archived cards" title="Archived cards">';
 
@@ -144,9 +144,6 @@ describe("the bin icon", () => {
     expect(tasksPage()).toContain(bin);
   });
 
-  it("is not on the Inbox", () => {
-    expect(tasksPage("you")).not.toContain('aria-label="Archived cards"');
-  });
 });
 
 describe("the bin", () => {

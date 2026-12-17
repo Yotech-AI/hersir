@@ -29,7 +29,28 @@
 # FAKE_RESULT_THEN_TRICKLE: the whole fixture, then a line every 0.5 s for 3 s, then the wait.
 # FAKE_TEXT_TOOL_THEN_GO_ON doesn't wait: the init line, run-ok's text with the GIZAI_RESULT line, then a tool call; 3 s
 # later its tool result and run-ok's last two lines, and it exits 0 (the agent went on after its GIZAI_RESULT line).
+# HT-16: with --permission-prompt-tool stdio (a run that asks before a tool runs, `ClaudeArgs::permission_prompt`) it is
+# fake-claude-ask.cjs, with node: it asks for Write (or each "FAKE_ASK <tool>" line's tool) and reads the answers on
+# stdin. Its modes are listed at the top of that script.
 here="$(cd "$(dirname "$0")" && pwd)"
+# HT-19: a card's run goes on your CLI's own setup (`--setting-sources user,project,local`) and always asks through stdio,
+# so its prompt comes in as one stream-json user message. It asks (fake-claude-ask.cjs) only when its prompt has a
+# "FAKE_ASK <tool>" line; without one it runs as the modes above say, with the prompt read from that message, and stdin
+# stays open (Gizai closes it at the result line).
+own_setup=""
+case " $* " in *" --permission-prompt-tool stdio "*)
+  case " $* " in *" --setting-sources user,project,local "*)
+    IFS= read -r own_setup
+    case "$own_setup" in *'"text":"FAKE_ASK '*|*'\nFAKE_ASK '*)
+      FAKE_FIRST_LINE="$own_setup" exec node "$here/fake-claude-ask.cjs" "$@" ;;
+    esac ;;
+  *) exec node "$here/fake-claude-ask.cjs" "$@" ;;
+  esac ;;
+esac
+if [ -n "$own_setup" ]; then
+  prompt="$(printf '%s' "$own_setup" | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => {
+    const m = JSON.parse(s); process.stdout.write(m.message.content.filter((c) => c.type === "text").map((c) => c.text).join("\n")); });')" || exit 1
+else
 # Asked for the model list (stream-json input): answer the initialize request, then exit when stdin closes.
 case " $* " in *" --input-format stream-json "*)
   IFS= read -r _request
@@ -38,6 +59,7 @@ case " $* " in *" --input-format stream-json "*)
   exit 0 ;;
 esac
 prompt="$(cat)"   # the prompt comes in on stdin, like claude -p
+fi
 echo "prompt chars: ${#prompt}" >&2
 echo "argv: $*" >&2
 # Claude Code's own memory switch (GA-85): what Gizai gave it, or "unset".

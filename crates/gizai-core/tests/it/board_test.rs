@@ -218,7 +218,7 @@ fn a_card_in_a_column_without_agents_or_assigned_to_a_person_there_is_waiting_wi
 }
 
 #[test]
-fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_with_why_and_a_manual_column_is_no_finding() {
+fn a_card_whose_agent_is_paused_or_has_its_pull_paused_is_waiting_with_why_a_used_up_budget_no_longer_counts_and_a_manual_column_is_no_finding() {
     let b = board_();
     let t = b.card("To do");
     let now = ids::now_ms();
@@ -243,7 +243,8 @@ fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_wi
     columns::set_column(&b.db, &b.you, &b.state("To do"), ColumnInput { auto: Some(false), ..Default::default() }).unwrap();
     assert!(code(&b.cx_at(now + 3 * 60_000)).is_empty());
     columns::set_column(&b.db, &b.you, &b.state("To do"), ColumnInput { auto: Some(true), ..Default::default() }).unwrap();
-    // over its budget: it spent $0.05 of $0.01 this month
+    // HT-49: over its budget as saved (it spent $0.05 of $0.01 this month) no longer counts: no "budget" finding, and once
+    // its slot stays free the card is a free_slot finding as for any agent
     let mut i = b.agent_input(&b.be);
     i.wakeup = "on_assign".into();
     i.budget_usd_micros = Some(10_000);
@@ -251,7 +252,9 @@ fn a_card_whose_agent_is_paused_over_budget_or_has_its_pull_paused_is_waiting_wi
     let other = b.card("Backlog");
     let r = b.run(&b.be, &other);
     runs::finish(&b.db, &r, "succeeded", None, 50_000, 0, 0, None).unwrap();
-    assert_eq!(code(&b.cx_at(ids::now_ms())), w("budget"));
+    let ended = ids::now_ms();
+    assert!(code(&b.cx_at(ended)).is_empty(), "no budget finding");
+    assert_eq!(code(&b.cx_at(ended + 3 * 60_000)), w("free_slot"));
     // paused
     team::set_agent_status(&b.db, &b.you, &b.be, "paused").unwrap();
     let all = b.check();
@@ -576,7 +579,7 @@ pub fn back_to_7(c: &rusqlite::Connection) {
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";
@@ -602,14 +605,18 @@ const UNDO_0017: &str = "DROP TABLE pending_actions;";
 fn undo_0016(c: &rusqlite::Connection) -> String {
     let create: String = c.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_configs'", [], |r| r.get(0)).unwrap();
     let without = create.replacen(", shares_memory_with TEXT REFERENCES actors(id)", "", 1);
+    // HT-44's 0031 column, which UNDO_0031 drops first (with its index and trigger) and this is read before
+    let without = without.replacen(", coordinator_of TEXT REFERENCES projects(id)", "", 1);
+    // HT-22's 0032 column, which UNDO_0032 drops first and this is read before
+    let without = without.replacen(", runs_on_default INTEGER NOT NULL DEFAULT 0", "", 1);
     assert_ne!(without, create, "0016's column: {create}");
     let table = format!("CREATE TABLE agent_configs_v15 {}", &without[without.find('(').unwrap()..]);
     let list = |sql: &str| -> Vec<String> {
         let mut st = c.prepare(sql).unwrap();
         st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<String>>>().unwrap()
     };
-    let columns = list("SELECT name FROM pragma_table_info('agent_configs') WHERE name <> 'shares_memory_with' ORDER BY cid").join(", ");
-    let indexes: String = list("SELECT sql FROM sqlite_master WHERE tbl_name = 'agent_configs' AND type IN ('index', 'trigger') AND sql IS NOT NULL")
+    let columns = list("SELECT name FROM pragma_table_info('agent_configs') WHERE name NOT IN ('shares_memory_with', 'coordinator_of', 'runs_on_default') ORDER BY cid").join(", ");
+    let indexes: String = list("SELECT sql FROM sqlite_master WHERE tbl_name = 'agent_configs' AND type IN ('index', 'trigger') AND sql IS NOT NULL AND sql NOT LIKE '%coordinator_of%'")
         .into_iter().map(|s| format!("{s}; ")).collect();
     format!("{table}; INSERT INTO agent_configs_v15 ({columns}) SELECT {columns} FROM agent_configs;
         DROP TABLE agent_configs; ALTER TABLE agent_configs_v15 RENAME TO agent_configs; {indexes}")

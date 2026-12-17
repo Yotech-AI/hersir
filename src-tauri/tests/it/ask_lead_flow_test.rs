@@ -3,8 +3,8 @@
 //! commands); the Team Lead runs on a fake of its own that answers by a word in the card's description, which its prompt
 //! quotes: LEAD_ANSWER answers (and names a shared note), LEAD_AGAIN answers with FAKE_ASKS so the continued agent asks
 //! again, LEAD_ESCALATE asks you, LEAD_CRASH fails, LEAD_SILENT ends without a result line, LEAD_LOOP makes tool calls past
-//! the limit, LEAD_GATE waits for a file first. Answered: the comment is on the card, the answer is in memory and the
-//! agent carries on in its session with the answer as the Continue note. Escalated, failed, timed out, silent, a second
+//! the limit, LEAD_GATE waits for a file first. Answered: the comment is on the card and the agent carries on in its session
+//! with the answer as the Continue note; HT-89: nothing is kept in Memory, also not your answer to an escalated question. Escalated, failed, timed out, silent, a second
 //! question, the step off, a paused Team Lead, no MCP helper and a run_for_me result: the Inbox.
 // Linux and macOS only: these tests run shell scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
@@ -27,7 +27,14 @@ const QUESTION: &str = "CSV or JSON for the export?";
 /// answers by a word in the prompt.
 const LEAD_FAKE: &str = r##"#!/usr/bin/env bash
 here="$(cd "$(dirname "$0")" && pwd)"
-prompt="$(cat)"
+# HT-17: on your CLI's own setup the look asks through stdio: the prompt is stdin's first line, one stream-json user
+# message, and stdin stays open until the result line
+case " $* " in
+  *" --permission-prompt-tool stdio "*)
+    IFS= read -r line
+    prompt="$(printf '%s' "$line" | python3 -c 'import json, sys; m = json.load(sys.stdin); sys.stdout.write("\n".join(c["text"] for c in m["message"]["content"] if c.get("type") == "text"))')" ;;
+  *) prompt="$(cat)" ;;
+esac
 { printf 'argv>>'; printf '%s\n' "$@"; printf '<<argv\nprompt>>%s<<prompt\n' "$prompt"; } >> "$here/fake-lead.log"
 printf 'auto memory: %s\n' "${CLAUDE_CODE_DISABLE_AUTO_MEMORY-unset}" >> "$here/fake-lead.log"
 init='{"type":"system","subtype":"init","session_id":"L1","model":"claude-opus-5-5","tools":["Read","Glob","Grep"]}'
@@ -167,6 +174,10 @@ impl T {
         gizai_core::users::list(&self.st.db).unwrap().into_iter().find(|p| p.id == self.st.you_id).unwrap().name
     }
     /// What the Team Lead's fake was given, all calls.
+    /// HT-89: every note in Memory, with its version: an answer mustn't change it.
+    fn memory_notes(&self) -> Vec<(String, i64)> {
+        memory::list(&self.st.db, &memory::Who::Person(self.st.you_id.clone())).unwrap().into_iter().map(|n| (n.path, n.current_version)).collect()
+    }
     fn lead_log(&self) -> String {
         std::fs::read_to_string(self.lead_dir.join("fake-lead.log")).unwrap_or_default()
     }
@@ -192,10 +203,11 @@ async fn until(what: &str, f: impl Fn() -> bool) {
 // ---- answered ----
 
 #[tokio::test]
-async fn answered_the_comment_is_on_the_card_the_answer_in_memory_and_the_agent_carries_on_in_its_session() {
+async fn answered_the_comment_is_on_the_card_nothing_is_kept_in_memory_and_the_agent_carries_on_in_its_session() {
     let tmp = tempfile::tempdir().unwrap();
     let t = setup(tmp.path(), "Export the invoices. FAKE_ASKS LEAD_GATE LEAD_ANSWER");
     let asked = t.run().await;
+    let notes = t.memory_notes();
     assert_eq!(asked.outcome.as_deref(), Some("needs_decision"));
     // meanwhile: on hold, with the Team Lead, out of the Inbox and without a notification
     let card = t.card();
@@ -228,12 +240,14 @@ async fn answered_the_comment_is_on_the_card_the_answer_in_memory_and_the_agent_
     let card = t.card();
     assert_eq!(card.hold, None);
     assert!(matches!(card.state_category.as_str(), "testing" | "review"), "{}", card.state_name);
-    // kept in the shared note it named, linked to the card
-    let note = memory::find(&t.st.db, "Standards/Exports").unwrap().expect("the note");
-    assert!(note.body_md.contains("Invoice exports are CSV with semicolons (KADE-1)"), "{}", note.body_md);
+    // HT-89: the result line's memory object (a shared note and a line) is ignored: nothing is kept in Memory
+    assert!(memory::find(&t.st.db, "Standards/Exports").unwrap().is_none(), "not kept in the note it named");
+    assert!(memory::find(&t.st.db, "Decisions/Kade").unwrap().is_none(), "nor in Decisions/");
+    assert_eq!(t.memory_notes(), notes, "no note made or changed");
     // the asking run says who answered and what the Team Lead's look cost (on its budget)
     let l = core_runs::get(&t.st.db, &asked.id).unwrap().lead.unwrap();
-    assert_eq!((l.state.as_str(), l.note.as_deref(), l.run_id.as_deref(), l.cost_usd_micros), ("answered", Some("Standards/Exports"), Some(lr.id.as_str()), 30_000));
+    assert_eq!((l.state.as_str(), l.note.as_deref(), l.run_id.as_deref(), l.cost_usd_micros), ("answered", None, Some(lr.id.as_str()), 30_000));
+    assert!(!l.learned, "{l:?}");
     assert_eq!(l.answer.as_deref(), Some(answer));
     let lr = core_runs::get(&t.st.db, &lr.id).unwrap();
     assert_eq!((lr.status.as_str(), lr.cost_usd_micros, lr.agent_id.as_str()), ("succeeded", 30_000, t.lead.as_str()));
@@ -251,7 +265,13 @@ async fn the_team_leads_run_reads_the_question_and_has_the_always_escalate_rules
     assert!(log.contains(&format!("Backend Agent (backend) ended its run on KADE-1 \"Export invoices as CSV\"")), "{log}");
     assert!(log.contains(&format!("> {QUESTION}")) && log.contains("> 1. Which format should the export use?"), "{log}");
     assert!(log.contains("> Export the invoices. FAKE_ASKS LEAD_ESCALATE"), "the description: {log}");
-    assert!(log.contains("Look in memory first."), "{log}");
+    // HT-89: no Memory: it looks at the card, the project's docs and the code, and a lasting rule goes in the answer
+    assert!(log.contains("Look at the card first.") && !log.contains("Look in memory first."), "{log}");
+    assert!(!log.contains("## Memory") && !log.contains("memory_search") && !log.contains("memory_read"), "no Memory and no memory tools: {log}");
+    assert!(log.contains("Hersir saves it on the card as your comment and continues the agent's session with it; it keeps nothing in Memory. \
+A lasting rule goes in the answer too, said as one: the Coordinator adds it to the repository's AGENTS.md through a card, or to a decision \
+record on the project's Docs page."), "{log}");
+    assert!(log.contains("HERSIR_RESULT: {\"outcome\":\"answered\",\"answer\":\"<the answer for the agent>\"}\n") && !log.contains("\"memory\":{"), "{log}");
     // its rules: always leave money, scope, deadlines, client messages, security and deleting to you
     assert!(log.contains("Always leave it to") && log.contains("money, scope, deadlines, messages to clients, security, deleting anything, and anything you can't find"),
             "{log}");
@@ -259,9 +279,11 @@ async fn the_team_leads_run_reads_the_question_and_has_the_always_escalate_rules
     // read-only on code: Read, Glob and Grep, the gizai tools, no saved session
     let argv: Vec<&str> = log.split("argv>>").nth(1).unwrap().split("<<argv").next().unwrap().lines().collect();
     let after = |flag: &str| argv.iter().position(|a| *a == flag).map(|i| argv[i + 1]);
-    assert_eq!(after("--tools"), Some("Read,Glob,Grep"), "{argv:?}");
+    // HT-17: on your CLI's own setup: no --tools, no strict MCP config, and what it asks is denied at once (stdio)
+    assert_eq!(after("--tools"), None, "{argv:?}");
     assert!(argv.contains(&"--allowedTools=mcp__hersir") && !argv.contains(&"--allowedTools"), "GA-318: one argument: {argv:?}");
-    assert!(argv.contains(&"--no-session-persistence") && argv.contains(&"--strict-mcp-config"), "{argv:?}");
+    assert!(argv.contains(&"--no-session-persistence") && !argv.contains(&"--strict-mcp-config"), "{argv:?}");
+    assert_eq!(after("--permission-prompt-tool"), Some("stdio"), "{argv:?}");
     assert!(after("--mcp-config").is_some(), "{argv:?}");
 }
 
@@ -280,36 +302,61 @@ async fn the_team_leads_run_on_a_question_starts_claude_code_with_its_own_memory
 }
 
 #[tokio::test]
-async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_memory_and_cards() {
+async fn in_a_question_the_team_lead_gets_only_the_tools_that_read_cards_and_no_memory_tools() {
     let tmp = tempfile::tempdir().unwrap();
     let t = setup(tmp.path(), "FAKE_ASKS");
     let tools = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: Some("asked".into()),
-                                              client: None, answers: None };
+                                              client: None, answers: None, project: None };
     let listed: Vec<String> = tools.list().into_iter().map(|d| d.name).collect();
     let all: Vec<String> = gizai_lib::tools::catalog().into_iter().map(|d| d.name).collect();
-    for name in ["memory_search", "memory_read", "memory_list", "get_task", "read_doc", "list_docs", "check_board"] {
+    for name in ["get_task", "read_doc", "list_docs", "check_board"] {
         assert!(listed.iter().any(|n| n == name), "{name} in {listed:?}");
     }
-    for name in ["comment_on_task", "update_task", "move_task", "memory_write", "memory_append", "memory_move", "continue_agent_run",
-                 "start_agent_run", "start_chat", "create_task", "update_checkout"] {
+    // HT-89: Memory is the Chief's turns': a look at a question isn't offered its tools, also not the ones that read, and a call
+    // is refused with why
+    for name in gizai_lib::tools::MEMORY_TOOLS {
+        assert!(all.iter().any(|n| n == name), "{name} is a tool");
+        assert!(!listed.iter().any(|n| n == name), "{name} not in {listed:?}");
+        assert_eq!(tools.call(name, json!({"note": "Chief/Notes", "query": "x"})).await.unwrap_err(), gizai_lib::tools::MEMORY_IS_THE_CHIEFS, "{name}");
+    }
+    assert_eq!(gizai_lib::tools::MEMORY_IS_THE_CHIEFS,
+               "Memory is the Chief's: what the agents need goes in the repository's AGENTS.md, decisions in record_decision.");
+    for name in ["comment_on_task", "update_task", "move_task", "continue_agent_run",
+                 "start_agent_run", "ask_you", "create_task", "update_checkout"] {
         assert!(all.iter().any(|n| n == name), "{name} is a tool");
         assert!(!listed.iter().any(|n| n == name), "{name} not in {listed:?}");
         let e = tools.call(name, json!({})).await.unwrap_err();
         assert!(e.starts_with(&format!("{name} can't be used while you look at an agent's question")), "{e}");
     }
+    // HT-7: ask_you by its other name neither
+    let e = tools.call("start_chat", json!({})).await.unwrap_err();
+    assert!(e.starts_with("start_chat can't be used while you look at an agent's question"), "{e}");
     assert!(tools.list().iter().all(|d| d.read_only));
     let got = tools.call("get_task", json!({"task": "KADE-1"})).await.unwrap();
     assert_eq!(got["task"]["with_team_lead"], false);
-    // a chat or board check token isn't limited this way
-    let chat = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
-                                             answers: None };
-    assert_eq!(chat.list().len(), all.len());
+    // a chat or board check token isn't limited this way. HT-45: only the Chief's chat turn (a token that names its chat) is
+    // offered hand_to_coordinator; one for no chat gets every other tool. HT-46: the Chief's chat turn only its own tools
+    let chat = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: Some("main".into()), check: None, run: None, question: None,
+                                             client: None, answers: None, project: None };
+    let chiefs: Vec<String> = all.iter().filter(|n| gizai_lib::tools::CHIEF_TOOLS.contains(&n.as_str())).cloned().collect();
+    assert_eq!(chat.list().into_iter().map(|d| d.name).collect::<Vec<_>>(), chiefs);
+    assert_eq!(chiefs.len(), gizai_lib::tools::CHIEF_TOOLS.len());
+    let none = gizai_lib::tools::GizaiTools { st: t.st.clone(), actor: t.lead.clone(), thread: None, check: None, run: None, question: None, client: None,
+                                             answers: None, project: None };
+    let names: Vec<String> = none.list().into_iter().map(|d| d.name).collect();
+    // HT-89: a token for no chat isn't the Chief's turn: no memory tools either. HT-113: nor set_team_rules
+    assert_eq!(names, all.iter().filter(|n| *n != gizai_lib::tools::HAND_TO_COORDINATOR && *n != "set_team_rules"
+        && !gizai_lib::tools::MEMORY_TOOLS.contains(&n.as_str())).cloned().collect::<Vec<_>>());
+    // the Chief's chat turn keeps them
+    for name in gizai_lib::tools::MEMORY_TOOLS {
+        assert!(chiefs.iter().any(|n| n == name), "{name} in the Chief's turn");
+    }
 }
 
 // ---- escalated, and what goes to you ----
 
 #[tokio::test]
-async fn escalated_the_inbox_with_the_reason_the_options_and_the_advice_and_your_answer_is_kept_in_memory() {
+async fn escalated_the_inbox_with_the_reason_the_options_and_the_advice_and_your_answer_stays_on_the_card_not_in_memory() {
     let tmp = tempfile::tempdir().unwrap();
     let t = setup(tmp.path(), "FAKE_ASKS LEAD_ESCALATE");
     let asked = t.run().await;
@@ -330,15 +377,17 @@ async fn escalated_the_inbox_with_the_reason_the_options_and_the_advice_and_your
     // the Team Lead's comment is no answer: Continue still waits for yours
     let e = gizai_lib::runs::continue_answered(&t.st, &asked.id).await.unwrap_err();
     assert!(e.contains("nobody has answered"), "{e}");
-    // you answer and continue: the agent carries on, and the Team Lead keeps your answer in memory, linked to the card
+    // you answer and continue: the agent carries on. HT-89: your answer stays on the card; nothing is kept in Memory (GA-70 kept
+    // it in Decisions/<project>)
+    let notes = t.memory_notes();
     tokio::time::sleep(Duration::from_millis(5)).await;
     comments::add(&t.st.db, &t.st.you_id, &t.task, "CSV for every invoice.", None).unwrap();
     let (_, done) = gizai_lib::runs::continue_answered(&t.st, &asked.id).await.unwrap();
     assert_eq!(done.await.unwrap().outcome.as_deref(), Some("ready_for_testing"));
-    let body = memory::find(&t.st.db, "Decisions/Kade").unwrap().expect("Decisions/Kade").body_md;
-    assert!(body.contains(&format!("(KADE-1, answered by {}): {QUESTION} → CSV for every invoice.", t.you())), "{body}");
+    assert!(memory::find(&t.st.db, "Decisions/Kade").unwrap().is_none(), "not kept in Decisions/Kade");
+    assert_eq!(t.memory_notes(), notes, "no note made or changed");
     let l = core_runs::get(&t.st.db, &asked.id).unwrap().lead.unwrap();
-    assert!(l.learned && l.note.as_deref() == Some("Decisions/Kade"), "{l:?}");
+    assert!(!l.learned && l.note.is_none(), "{l:?}");
 }
 
 #[tokio::test]

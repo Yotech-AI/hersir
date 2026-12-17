@@ -64,7 +64,7 @@ markWebApp();
 applyAppearance(document.documentElement, getAppearance());
 // the browser's bars take the theme's canvas (data-theme, not the system's)
 document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
-  getComputedStyle(document.documentElement).getPropertyValue("--canvas-from").trim() || "#26282e");
+  getComputedStyle(document.documentElement).getPropertyValue("--canvas-from").trim() || "#0b0c0e");
 registerWorker();
 // a file dropped beside a drop zone doesn't open in the tab instead of the app
 window.addEventListener("dragover", (e) => e.preventDefault());

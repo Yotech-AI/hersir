@@ -1,8 +1,9 @@
 // GA-42: Settings → Appearance. Five font choices, each shown in its own font (data-font on the choice, which appearance.css
 // turns into that font's stacks); a picker per text size with the card's sizes; Theme and Density; and Reset to defaults.
 // GA-143's Background section (the mountains along the bottom) went with the islands (GA-290): the gradient took their place.
-// GA-292 puts the glass in its place: Background → Glass, the checkbox 'Show the desktop through the background', with the
-// hints of design/islands-settings/README.md in its three states (the system's side, lib/glass.ts's useGlass, is a fake here).
+// GA-292 puts the glass in its place: Background → Glass, the checkbox 'Show the desktop through the sidebar' (HT-38's words:
+// since the flat window the sidebar is the see-through part), with the hints of design/islands-settings/README.md in its
+// three states (the system's side, lib/glass.ts's useGlass, is a fake here).
 // A click changes the appearance at once (src/lib/appearance.ts, tested on its own); here it is checked that each control
 // changes the right value. Rendered to HTML on the server, and clicked on the element tree with React's hooks replaced.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,11 +96,13 @@ describe("Settings → Appearance", () => {
   });
   it("has a picker per text size with the card's sizes, today's size pressed", () => {
     const html = render();
-    expect(group(html, "Chat size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 15]));
+    // HT-39 changed the chat's default on purpose: 16 (Figma hersir-slim frame 01), was 15
+    expect(group(html, "Chat size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 16]));
     expect(group(html, "Interface size")).toEqual([12.5, 13.5, 14.5, 15.5, 16.5].map((n) => [String(n), n === 13.5]));
     expect(group(html, "Tasks and docs size")).toEqual([14, 15, 16, 17, 18, 20].map((n) => [String(n), n === 15]));
     expect(html).toContain('title="15 px, the default"');
     expect(html).toContain('title="13.5 px, the default"');
+    expect(html).toContain('title="16 px, the default"');
   });
   it("has Theme (Dark, Light) and Density (Comfortable, Compact)", () => {
     const html = render();
@@ -123,12 +126,15 @@ describe("Settings → Appearance", () => {
     expect(sections.filter((h) => h !== "Acceptance criteria")).toEqual(["Font", "Text size", "Theme and density", "Background"]);
     expect(html.match(/type="checkbox"/g)).toHaveLength(1);
     const background = html.slice(html.indexOf("<h3>Background</h3>"));
-    expect(background).toContain("<p>Behind the panels: a soft gradient, and glass where your system blurs windows.</p>");
+    expect(background).toContain("<p>Glass where your system blurs windows: the desktop shows through the sidebar.</p>");
     // GA-393: Glass is a row in the Settings window, no longer a wide field
-    expect(background).toMatch(/<div class="field"><label>Glass<\/label><label class="check glass-check"><input type="checkbox"\/>Show the desktop through the background<\/label><span class="hint">Blurred and tinted, on macOS, Windows 11 and Hyprland\. Off gives a plain background\.<\/span><\/div>/);
+    expect(background).toMatch(/<div class="field"><label>Glass<\/label><label class="check glass-check"><input type="checkbox"\/>Show the desktop through the sidebar<\/label><span class="hint">Blurred and tinted, on macOS, Windows 11 and Hyprland\. Off keeps the sidebar solid\.<\/span><\/div>/);
     const t = text(html);
     for (const gone of ["Mountains", "Show mountains along the bottom", "A landscape of wireframe mountains along the bottom of the window. It stays behind text and controls.",
-      "Under the sidebar and the page, in the theme's colours. Off gives the plain background back."]) expect(t).not.toContain(gone);
+      "Under the sidebar and the page, in the theme's colours. Off gives the plain background back.",
+      // the islands' words for the glass, before HT-38
+      "Behind the panels: a soft gradient, and glass where your system blurs windows.", "Show the desktop through the background",
+      "Off gives a plain background.", "so the background stays plain."]) expect(t).not.toContain(gone);
     expect(findAll(tree(), (p) => p.type === "checkbox")).toHaveLength(1);
   });
   it("the glass's checkbox in its three states (Figma 318:1588): what it does, no blur, reduced transparency", () => {
@@ -139,7 +145,7 @@ describe("Settings → Appearance", () => {
     for (const support of ["vibrancy", "mica", "compositor"] as const) {
       sys.glass = { support, reduced: false };
       setAppearance({ glass: true });
-      expect([support, box(glass()), hint(glass())]).toEqual([support, '<input type="checkbox" checked=""/>', "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background."]);
+      expect([support, box(glass()), hint(glass())]).toEqual([support, '<input type="checkbox" checked=""/>', "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid."]);
       setAppearance({ glass: false });
       expect([support, box(glass())]).toEqual([support, '<input type="checkbox"/>']);
     }
@@ -147,9 +153,9 @@ describe("Settings → Appearance", () => {
     sys.glass = { support: "none", reduced: false };
     setAppearance({ glass: true });
     expect(box(glass())).toBe('<input type="checkbox" disabled=""/>');
-    expect(hint(glass())).toBe("Your system doesn't blur windows behind Hersir, so the background stays plain.");
+    expect(hint(glass())).toBe("Your system doesn't blur windows behind Hersir, so the sidebar stays solid.");
     expect(read("src/styles/appearance.css")).toMatch(/\.glass-check:has\(input:disabled\) \{ color: var\(--text-3\);/);
-    // reduced transparency: it keeps its value, and says why the background is plain
+    // reduced transparency: it keeps its value, and says why the sidebar is plain
     sys.glass = { support: "vibrancy", reduced: true };
     expect(box(glass())).toBe('<input type="checkbox" checked=""/>');
     expect(hint(glass())).toBe("Plain while your system reduces transparency.");
@@ -164,12 +170,12 @@ describe("Settings → Appearance", () => {
       const html = render();
       const seen = [text(html), ...[...html.matchAll(/(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1])];
       expect([support, reduced, glass, seen.filter((s) => /island/i.test(s))]).toEqual([support, reduced, glass, []]);
-      expect(text(html)).toContain("Behind the panels: a soft gradient, and glass where your system blurs windows.");
+      expect(text(html)).toContain("Glass where your system blurs windows: the desktop shows through the sidebar.");
     }
   });
   it("Reset to defaults is off at the defaults and on as soon as anything differs", () => {
     expect(render()).toMatch(/<button class="link" disabled="" title="Everything is at its default">Reset to defaults<\/button>/);
-    for (const change of [{ chat: 16 }, { font: "hack" as const }, { theme: "light" as const }, { density: "compact" as const }, { ui: 12.5 }, { docs: 20 }, { glass: !DEFAULTS.glass }]) {
+    for (const change of [{ chat: 15 }, { chat: 17 }, { font: "hack" as const }, { theme: "light" as const }, { density: "compact" as const }, { ui: 12.5 }, { docs: 20 }, { glass: !DEFAULTS.glass }]) {
       resetAppearance();
       setAppearance(change);
       expect(render()).toContain('<button class="link">Reset to defaults</button>');

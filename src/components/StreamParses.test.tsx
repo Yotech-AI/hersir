@@ -9,6 +9,7 @@
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatCli, ChatMessage, LiveRun, Member, PendingAction, QueuedMessage, Run, SeqEvent, Task, Team } from "../types";
+import { CAN_NOTHING } from "../lib/clis";
 
 // ---- a stand-in DOM, as much of it as React DOM and the virtualizer use ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -299,7 +300,8 @@ const T0 = 1_760_000_000_000;
 const MIN = 60_000;
 const lead = { actorId: "lead", name: "Team Lead", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: false,
   allowedTools: [], chatEnabled: true } as Member;
-const CLIS: ChatCli[] = [{ id: "claude_code", name: "Claude Code", kind: "claude_code" }, { id: "cc2", name: "Claude Code 2", kind: "claude_code" }];
+const CLIS: ChatCli[] = [{ id: "claude_code", name: "Claude Code", kind: "claude_code", can: CAN_NOTHING },
+  { id: "cc2", name: "Claude Code 2", kind: "claude_code", can: CAN_NOTHING }];
 const message = (i: number, role: string, body: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   id: `m${i}`, threadId: "c1", role, authorId: role === "user" ? "you" : "lead", authorName: role === "user" ? "You" : "Team Lead", bodyMd: body,
   runId: role === "user" ? null : `r${Math.floor(i / 2)}`, toolName: null, tool: null, createdAt: T0 + i * 10 * MIN, ...more,
@@ -372,12 +374,22 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect([...h.parses.values()].every((n) => n === 1)).toBe(true);
   });
 
-  it("shows each new piece with its caret, says Thinking, Writing or Using a tool, and the final message replaces the draft", async () => {
+  // HT-39 changed the working line on purpose (Figma frame 01): Hersir's mark and quiet words, no pulse. HT-61 changed its
+  // words on purpose: what the Chief does and for how long, and once it had more than one step the whole answer's time
+  it("shows each new piece with its caret, says what the Chief does, and the final message replaces the draft", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
     const messages = conversation();
-    h.chat = { ...h.chat, messages, working: true };
+    const started = T0 - 75_000;
+    h.chat = { ...h.chat, messages, working: true, step: { startedAt: started, step: "thinking", stepSince: T0 - 12_000 } };
     await mount(<ChatThread threadId="c1" agent={lead} />);
     expect(draftOf()).toBeUndefined();
-    expect(workingLine()).toBe("Thinking…");
+    expect(workingLine()).toBe("Thinking · 12 s · 1 min 15 s in all");
+    const line = byClass(container, "chat-working")[0];
+    expect(line.getAttribute("role")).toBe("status");
+    expect(byClass(line, "chat-working-mark")).toHaveLength(1);
+    expect(byClass(line, "chat-working-mark")[0].getAttribute("aria-hidden")).toBe("true");
+    expect(byClass(line, "pulse"), "no pulse").toHaveLength(0);
     // Before the answer has a message of its own, it is written in a group of its own under your question.
     // GA-190: the last answer is the last one in the page, not the 100th (only those in sight are in the page).
     const lastAnswer = byClass(container, "chat-msg").filter((n) => cls(n).includes("agent")).at(-1)!;
@@ -392,10 +404,11 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
       expect(d.textContent).toBe(draft.trim());
       expect(byClass(d, "caret")).toHaveLength(1);
       expect(d.lastChild).toBe(byClass(d, "caret")[0]);
-      expect(workingLine()).toBe("Writing…");
+      await chat({ step: { startedAt: started, step: "writing", stepSince: T0 } });
+      expect(workingLine()).toBe("Writing · 0 s · 1 min 15 s in all");
     }
-    await chat({ tool: "mcp__gizai__create_task" });
-    expect(workingLine()).toBe("Using create task…");
+    await chat({ tool: "mcp__gizai__create_task", step: { startedAt: started, step: "tool", stepSince: T0, stepTool: "mcp__gizai__create_task" } });
+    expect(workingLine()).toBe("Running create task · 0 s · 1 min 15 s in all");
     expect(draftOf().textContent).toBe(draft.trim());
 
     const final = message(200, "agent", draft.trim(), { runId: "r100" });
@@ -407,6 +420,11 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect(shown).toHaveLength(1);
     expect(cls(shown[0])).not.toContain("draft");
     expect(groupOf(shown[0])).toBe(byClass(container, "chat-group").at(-1));
+    // HT-39: the written answer has its quiet row: Copy, then its time
+    const foot = byClass(groupOf(shown[0])!, "answer-foot");
+    expect(foot).toHaveLength(1);
+    expect(byClass(foot[0], "answer-copy")[0].getAttribute("aria-label")).toBe("Copy");
+    expect(byClass(foot[0], "answer-time")[0].textContent).toMatch(/^\d\d:\d\d$/);
   });
 
   it("keeps the answer's earlier block and its tool cards in the group being written; a card stays open while text streams", async () => {
@@ -490,6 +508,8 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
   it("offers Answer on another Claude Code under a usage-limit note that is the last word, once the CLIs are known", async () => {
     let answerClis: (c: ChatCli[]) => void = () => {};
     h.api.chatClis = () => new Promise((r) => { answerClis = r; });
+    // HT-106: the pills ask list_clis too, for whether you are signed in (lib/chatClis.ts)
+    h.api.listClis = () => Promise.resolve([]);
     const note = message(200, "system", "Claude Code hit its usage limit.", { runId: null, meta: { kind: "limit", cli: "claude_code", cliName: "Claude Code" } });
     const messages = [...conversation(), note];
     h.chat = { ...h.chat, messages };

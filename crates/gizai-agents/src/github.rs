@@ -31,6 +31,13 @@ pub struct PullRequest {
     /// the last rebased commit (GA-106 saves the card's range with it).
     #[serde(default)]
     pub merge_commit: Option<Commit>,
+    /// HT-86: MERGEABLE, CONFLICTING or UNKNOWN (GitHub is still working it out), as gh's list gives it (`FIELDS`); "" when
+    /// not said (Bitbucket).
+    #[serde(default)]
+    pub mergeable: String,
+    /// HT-86: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, DRAFT, HAS_HOOKS or UNKNOWN; "" when not said (Bitbucket).
+    #[serde(default)]
+    pub merge_state_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -49,6 +56,13 @@ impl PullRequest {
         }
     }
 
+    /// HT-86: whether it has conflicts with its base, as `PullDetails::conflicts` says it: true when `mergeable` is
+    /// CONFLICTING or `mergeStateStatus` is DIRTY, false when GitHub says MERGEABLE; None while GitHub is still working it
+    /// out (UNKNOWN), when it wasn't said (Bitbucket), or once it is merged or closed.
+    pub fn conflicts(&self) -> Option<bool> {
+        conflicts_of(self.state(), &self.mergeable, &self.merge_state_status)
+    }
+
     /// Whether commit `sha` is in it (its latest commit or an earlier one). A short hash counts when `sha` starts with
     /// it (7 characters or more): Bitbucket gives a pull request's latest commit that way.
     pub fn contains(&self, sha: &str) -> bool {
@@ -59,7 +73,9 @@ impl PullRequest {
 
 /// The fields Gizai asks gh for: no connections (like `commits`) in them, so a list of up to 100 pull requests costs
 /// one point of GitHub's API limit (5,000 an hour, shared with every gh on this computer).
-pub const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+/// HT-86: with `mergeable` and `mergeStateStatus` (plain fields, no connection), so the PR check sees a pull request that
+/// conflicts with its base in the same call (`PullRequest::conflicts`).
+pub const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 /// How many pull requests one look at a repository takes: its newest, in any state.
 pub const REPO_LIMIT: u32 = 100;
 const LIMIT: Duration = Duration::from_secs(60);
@@ -86,6 +102,60 @@ pub struct PullDetails {
     pub merge_state_status: String,
     /// Every check on its latest commit: GitHub Actions jobs and other check runs, and commit statuses.
     pub status_check_rollup: Vec<CheckItem>,
+    /// HT-29: its lines added and removed, and the files it changes (only `pull_summary` asks for them).
+    pub additions: u64,
+    pub deletions: u64,
+    pub changed_files: u64,
+}
+
+impl PullDetails {
+    /// How its checks stand together: Failed when one failed, else Running while one runs, else Passed; None without checks.
+    pub fn checks(&self) -> Option<CheckState> {
+        let all: Vec<CheckState> = self.status_check_rollup.iter().map(CheckItem::standing).collect();
+        if all.is_empty() {
+            None
+        } else if all.contains(&CheckState::Failed) {
+            Some(CheckState::Failed)
+        } else if all.contains(&CheckState::Running) {
+            Some(CheckState::Running)
+        } else {
+            Some(CheckState::Passed)
+        }
+    }
+
+    /// HT-110: whether every check on it has ended: none is still queued or running (`checks` says Failed as soon as one
+    /// failed, while others may still run). False without checks.
+    pub fn checks_ended(&self) -> bool {
+        !self.status_check_rollup.is_empty() && self.status_check_rollup.iter().all(|c| c.standing() != CheckState::Running)
+    }
+
+    /// HT-83: whether it has conflicts with its base: true when `mergeable` is CONFLICTING or `mergeStateStatus` is DIRTY,
+    /// false when GitHub says MERGEABLE; None while GitHub is still working it out (UNKNOWN), when gh didn't say, or once
+    /// it is merged or closed.
+    pub fn conflicts(&self) -> Option<bool> {
+        conflicts_of(self.state(), &self.mergeable, &self.merge_state_status)
+    }
+
+    /// Hersir's name for its state: open, draft, merged or closed.
+    pub fn state(&self) -> &'static str {
+        PullRequest { number: self.number, url: String::new(), state: self.state.clone(), is_draft: self.is_draft, head_ref_name: String::new(),
+                      head_ref_oid: String::new(), commits: vec![], merge_commit: None, mergeable: String::new(),
+                      merge_state_status: String::new() }.state()
+    }
+}
+
+/// Whether a pull request in `state` (Hersir's name for it) has conflicts with its base, from GitHub's `mergeable` and
+/// `mergeStateStatus` (`PullDetails::conflicts`, `PullRequest::conflicts`).
+fn conflicts_of(state: &str, mergeable: &str, merge_state_status: &str) -> Option<bool> {
+    if matches!(state, "merged" | "closed") {
+        None
+    } else if mergeable == "CONFLICTING" || merge_state_status == "DIRTY" {
+        Some(true)
+    } else if mergeable == "MERGEABLE" {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// One check on a pull request: a check run (status and conclusion) or a commit status (state).
@@ -128,6 +198,11 @@ impl CheckItem {
         }
     }
 
+    /// HT-110: a check run that ended cancelled, like a job no runner picked up (`standing` counts it as failed).
+    pub fn cancelled(&self) -> bool {
+        self.kind != "StatusContext" && self.status == "COMPLETED" && self.conclusion == "CANCELLED"
+    }
+
     pub fn standing(&self) -> CheckState {
         if self.kind == "StatusContext" || (self.status.is_empty() && !self.state.is_empty()) {
             return match self.state.as_str() {
@@ -167,6 +242,20 @@ pub fn pull_details(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<Pu
     serde_json::from_value(without_nulls(v)).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))
 }
 
+/// HT-29: the fields of `pull_summary`: what the chat's pull request rows show. HT-83: with `mergeable` and
+/// `mergeStateStatus`, for its conflicts (`PullDetails::conflicts`); still one gh call.
+pub const SUMMARY_FIELDS: &str =
+    "number,url,state,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,statusCheckRollup,mergeable,mergeStateStatus";
+
+/// HT-29: pull request `number` of `repo` ("owner/name") for the chat's rows: its state, branches, lines, files and checks,
+/// and (HT-83) whether it has conflicts with its base.
+pub fn pull_summary(gh: &Path, dir: &Path, repo: &str, number: u64) -> Result<PullDetails, String> {
+    let n = number.to_string();
+    let out = run_gh(gh, dir, &["pr", "view", &n, "--repo", repo, "--json", SUMMARY_FIELDS], None)?;
+    let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))?;
+    serde_json::from_value(without_nulls(v)).map_err(|e| format!("gh gave an answer Hersir can't read ({e})"))
+}
+
 /// Merges pull request `number` of `repo` with a merge commit (never squash or rebase), only while `head` is still its
 /// latest commit (GitHub refuses it otherwise). Never with admin rights or auto-merge, and no branch is deleted.
 /// Returns gh's own words.
@@ -174,6 +263,29 @@ pub fn merge_pull(gh: &Path, dir: &Path, repo: &str, number: u64, head: &str) ->
     let n = number.to_string();
     let out = run_gh(gh, dir, &["pr", "merge", &n, "--repo", repo, "--merge", "--match-head-commit", head], None)?;
     Ok(out.trim().to_string())
+}
+
+/// HT-64: what a failed `merge_pull` means for its card, from gh's words: GitHub refused the merge because of a conflict
+/// (`merge_conflict`), or for any other reason, like a rule of the branch or a commit pushed since (`blocked`). None when
+/// GitHub didn't look at the merge (gh missing or not logged in, no answer in time, no connection, an error on GitHub's
+/// side, the account's rate limit, gh failing without words), which is no refusal.
+pub fn merge_refusal(msg: &str) -> Option<&'static str> {
+    let m = msg.to_lowercase();
+    const NO_ANSWER: [&str; 22] = [
+        "github cli not found", "isn't logged in", "gh auth login", "gh gave no answer", "can't run gh", "error connecting to",
+        "could not resolve host", "no such host", "dial tcp", "connection refused", "connection reset", "i/o timeout", "timed out",
+        "tls handshake", "http 500", "http 502", "http 503", "http 504", "something went wrong", "network is unreachable",
+        // the account made too many calls (a shared account does): GitHub refused the call, not the merge
+        "rate limit", "http 429",
+    ];
+    // run_gh's words when gh failed and said nothing
+    if m.trim().is_empty() || m.trim() == "gh failed" || NO_ANSWER.iter().any(|w| m.contains(w)) {
+        return None;
+    }
+    if m.contains("conflict") || m.contains("cannot be cleanly created") {
+        return Some("merge_conflict");
+    }
+    Some("blocked")
 }
 
 /// The pull requests from `branch` in `repo` ("owner/name"), in any state, newest first. `dir` is where gh runs

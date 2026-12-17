@@ -21,7 +21,6 @@ const KEPT = [
   /%APPDATA%\\Gizai/, // gizai --help names the data folders as they are
   /OLD_FOLDER_NAME: &str = "Gizai backups";/, // the backups folder an older Hersir made, still found (GA-246)
   /"Stopped because Gizai quit\."/, // what runs an older version's quit stopped say: the board check reads it as a quit
-  /text\.starts_with\("Gizai pushed "\)/, // what runs from before GA-232 noted after their push: hersir-tui's run log reads it as good news, as the window's noteIsGood does (GA-409)
 ];
 
 const rustFiles = () => git("ls-files", "src-tauri/src", "crates").stdout.split("\n")
@@ -97,10 +96,11 @@ describe("the name in the backend's texts (GA-232)", () => {
     expect(read("crates/gizai-agents/src/update.rs")).toContain("Hersir asks GitHub for new releases with it.");
   });
 
-  it("the code names stay: .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read; GA-433's MCP server is hersir, with gizai still taken; GA-434's result line is HERSIR_RESULT, with GIZAI_RESULT still read", () => {
+  // HT-20: Hersir keeps no MCP servers, so no name is taken in a list of its own; gizai is still read as Hersir's own server
+  it("the code names stay: .gizai-tmp and the backup format; GA-249's are hersir with the gizai one still read; GA-433's MCP server is hersir, with gizai still read; GA-434's result line is HERSIR_RESULT, with GIZAI_RESULT still read", () => {
     expect(read("crates/gizai-agents/src/outcome.rs")).toContain('pub const RESULT_PREFIXES: [&str; 2] = ["HERSIR_RESULT:", "GIZAI_RESULT:"];');
-    expect(read("crates/gizai-core/src/mcp_servers.rs")).toContain('pub const TAKEN: [&str; 3] = ["hersir", "gizai", "chrome-devtools"];');
     expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain('pub const HERSIR: &str = "hersir";');
+    expect(read("crates/gizai-agents/src/mcp_run.rs")).toContain('pub const HERSIR_BEFORE: &str = "gizai";');
     expect(read("crates/gizai-agents/src/worktree.rs")).toContain('pub const TEMP_DIR: &str = ".gizai-tmp";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const MARKER: &str = "gizai-backups.json";');
     expect(read("crates/gizai-core/src/backups.rs")).toContain('pub const FOLDER_NAME: &str = "Hersir backups";');

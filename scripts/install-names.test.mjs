@@ -12,6 +12,9 @@
 // else a gizai folder of an install from before 0.17.0 that holds gizai.db, else the hersir folder. On macOS
 // HERSIR_DATA_DIR wins over GIZAI_DATA_DIR; on Linux the script reads neither, and the backup gets its folder under both
 // names. The stand-in build backs up the folder the real one would: HERSIR_DATA_DIR, else GIZAI_DATA_DIR.
+// HT-1: 0.23.0 and 0.24.0 installed a third program, hersir-tui, the terminal app, which Hersir no longer has: an install
+// over one removes it. The 0.24.0 install is made by git's v0.24.0 tag, when the checkout has it, and by hand else. What
+// install.ps1 does about it is read as text here; install.yml runs it on Windows.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +30,9 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, maxBuffer: 64 * 1000 * 1000 });
 const OLD = "v0.14.0";
 const hasOld = git("rev-parse", "-q", "--verify", `${OLD}^{commit}`).status === 0;
+// The last release with hersir-tui (HT-1).
+const TUI = "v0.24.0";
+const hasTui = git("rev-parse", "-q", "--verify", `${TUI}^{commit}`).status === 0;
 
 // A file of this checkout (ref null) or of a tag.
 function file(ref, path) {
@@ -48,13 +54,13 @@ const next = (what) => join(scratch, `${what}-${++n}`);
 
 // A source folder as the update gets it, from this checkout or from a tag, built: the program says it is `version` and
 // backs up the data as the real one does, from HERSIR_DATA_DIR, else GIZAI_DATA_DIR; with BACKUP_ENV set, it notes both
-// there. On macOS the app bundle too, named after productName as Tauri names it. A build of this checkout makes hersir,
-// hersir-mcp and hersir-tui (GA-417: install.sh installs it too); one of a tag from before 0.17.0, gizai and gizai-mcp.
+// there. On macOS the app bundle too, named after productName as Tauri names it. A build of this checkout makes hersir
+// and hersir-mcp; one of v0.24.0, hersir-tui too; one of a tag from before 0.17.0, gizai and gizai-mcp.
 function source(ref, version, os) {
   const dir = next("src");
   const icons = ref ? git("ls-tree", "-r", "--name-only", ref, "src-tauri/icons").stdout.toString() : git("ls-files", "src-tauri/icons").stdout.toString();
   for (const path of ["install.sh", "src-tauri/tauri.conf.json", ...icons.split("\n").filter(Boolean)]) write(join(dir, path), file(ref, path));
-  const name = ref ? "gizai" : "hersir";
+  const name = ref && ref !== TUI ? "gizai" : "hersir";
   const program = [
     "#!/bin/sh",
     'case "$1" in',
@@ -67,7 +73,7 @@ function source(ref, version, os) {
   ].join("\n");
   write(join(dir, `target/release/${name}`), program, 0o755);
   write(join(dir, `target/release/${name}-mcp`), "#!/bin/sh\nexit 0\n", 0o755);
-  if (!ref) write(join(dir, "target/release/hersir-tui"), `#!/bin/sh\n[ "$1" = --version ] && echo "hersir-tui ${version}"\nexit 0\n`, 0o755);
+  if (ref === TUI) write(join(dir, "target/release/hersir-tui"), tuiProgram, 0o755);
   if (os === "Darwin") {
     const app = JSON.parse(file(ref, "src-tauri/tauri.conf.json")).productName;
     const contents = join(dir, `target/release/bundle/macos/${app}.app/Contents`);
@@ -76,6 +82,8 @@ function source(ref, version, os) {
   }
   return dir;
 }
+
+const tuiProgram = '#!/bin/sh\n[ "$1" = --version ] && echo "hersir-tui 0.24.0"\nexit 0\n';
 
 // Stand-ins for the system: uname says `os` (and arm64); on macOS ditto copies, codesign and xcode-select say yes.
 function tools(os) {
@@ -126,10 +134,10 @@ describe.runIf(linux)("install.sh on Linux: the launcher shows Hersir", () => {
     expect(readlinkSync(join(home, ".local/bin/hersir"))).toBe(join(lib, "hersir-launch"));
     expect(says(home, "hersir")).toBe("hersir 0.17.0");
     for (const path of [".local/lib/gizai", ".local/bin/gizai", ".local/share/icons/hicolor/scalable/apps/gizai.svg"]) expect(there(join(home, path)), path).toBe(false);
-    expect(r.out).toContain("Start Hersir from your app launcher. In a terminal, hersir opens Hersir right there, and hersir --window opens its window.");
-    // GA-417: hersir-tui beside hersir, as the program itself
-    expect(lstatSync(join(lib, "hersir-tui")).isSymbolicLink()).toBe(false);
-    expect(spawnSync(join(lib, "hersir-tui"), ["--version"], { encoding: "utf8" }).stdout.trim()).toBe("hersir-tui 0.17.0");
+    expect(r.out).toContain("Start Hersir from your app launcher, or run: hersir\n");
+    // HT-1: two programs and the launcher, and no word of a terminal app
+    expect(readdirSync(lib).sort()).toEqual(["hersir", "hersir-launch", "hersir-mcp"]);
+    expect(r.out).not.toMatch(/hersir-tui|terminal/i);
     expect(r.out).not.toContain("before 0.17.0");
     // a new install's data folder is hersir's (GA-249)
     expect(r.out).toContain(`Your data: ${join(home, ".local/share/hersir")}`);
@@ -180,10 +188,10 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     const lib = join(home, ".local/lib/hersir");
     expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir"))).toBe(true);
     expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir-mcp"))).toBe(true);
-    expect(existsSync(join(lib, "Hersir.app/Contents/MacOS/hersir-tui"))).toBe(true);
+    expect(readdirSync(join(lib, "Hersir.app/Contents/MacOS")).sort()).toEqual(["hersir", "hersir-mcp"]);
     expect(readlinkSync(join(lib, "hersir"))).toBe("Hersir.app/Contents/MacOS/hersir");
     expect(readlinkSync(join(lib, "hersir-mcp"))).toBe("Hersir.app/Contents/MacOS/hersir-mcp");
-    expect(readlinkSync(join(lib, "hersir-tui"))).toBe("Hersir.app/Contents/MacOS/hersir-tui");
+    expect(there(join(lib, "hersir-tui"))).toBe(false);
     expect(readFileSync(join(lib, "hersir-launch"), "utf8")).toContain(`exec "${lib}/Hersir.app/Contents/MacOS/hersir" "$@"`);
     expect(readlinkSync(join(home, "Applications/Hersir.app"))).toBe(join(lib, "Hersir.app"));
     expect(there(join(lib, "Gizai.app"))).toBe(false);
@@ -192,8 +200,8 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     expect(there(join(home, ".local/bin/gizai"))).toBe(false);
     expect(readdirSync(lib).filter((f) => f.startsWith("."))).toEqual([]);
     expect(says(home, "hersir")).toBe("hersir 0.17.0");
-    expect(r.out).toContain("Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock.\n");
-    expect(r.out).toContain("In a terminal, hersir opens Hersir right there, and hersir --window opens its window.");
+    expect(r.out).toContain("Start Hersir from Applications in your home folder (Finder: Go > Home), and keep it in the Dock. Or run: hersir\n");
+    expect(r.out).not.toMatch(/hersir-tui|terminal/i);
     // a new install's data folder is Hersir's (GA-249)
     expect(r.out).toContain(`Your data: ${join(home, "Library/Application Support/Hersir")}`);
   });
@@ -214,7 +222,7 @@ describe.runIf(linux)("install.sh on macOS (with stand-ins): the app is Hersir.a
     expect(readdirSync(join(home, "Applications"))).toEqual(["Hersir.app"]);
     expect(readlinkSync(join(home, "Applications/Hersir.app"))).toBe(join(lib, "Hersir.app"));
     // updated where it is: Hersir's names beside the gizai ones, which are links to them now
-    expect(readdirSync(lib).sort()).toEqual(["Hersir.app", "gizai", "gizai-launch", "gizai-mcp", "hersir", "hersir-launch", "hersir-mcp", "hersir-tui"]);
+    expect(readdirSync(lib).sort()).toEqual(["Hersir.app", "gizai", "gizai-launch", "gizai-mcp", "hersir", "hersir-launch", "hersir-mcp"]);
     expect(readlinkSync(join(lib, "gizai"))).toBe("Hersir.app/Contents/MacOS/hersir");
     expect(readlinkSync(join(lib, "gizai-mcp"))).toBe("Hersir.app/Contents/MacOS/hersir-mcp");
     expect(readlinkSync(join(lib, "gizai-launch"))).toBe("hersir-launch");
@@ -567,5 +575,109 @@ describe.runIf(linux)("install.sh on Linux: 0.16.0's own update of its install, 
     expect(p.code, p.out).toBe(0);
     expect(p.out).toContain(`Deleted your data (${data})`);
     expect(there(data)).toBe(false);
+  });
+});
+
+// HT-1: what an install of 0.23.0 or 0.24.0 has of the terminal app, hersir-tui, goes with the next install, on Linux the
+// program beside hersir, on macOS the link in lib/hersir and the program in Hersir.app, which is replaced whole.
+describe.runIf(linux)("install.sh over an install with the terminal app, hersir-tui (HT-1)", () => {
+  const lib = (home, dir = "hersir") => join(home, ".local/lib", dir);
+  const hidden = (dir) => readdirSync(dir).filter((f) => f.startsWith("."));
+
+  it.runIf(hasTui).each(["Linux", "Darwin"])("an update over the installed 0.24.0 on %s leaves no hersir-tui, and hersir starts the new version", (os) => {
+    const home = newHome();
+    const old = install(source(TUI, "0.24.0", os), home, os, "--skip-build");
+    expect(old.code, old.out).toBe(0);
+    expect(spawnSync(join(lib(home), "hersir-tui"), ["--version"], { encoding: "utf8" }).stdout.trim(), "0.24.0 installs it").toBe("hersir-tui 0.24.0");
+
+    // as Hersir's own update leaves its source folder: the hersir-tui it unpacked for 0.24.0 is still in target/release
+    const src = source(null, "0.25.0", os);
+    write(join(src, "target/release/hersir-tui"), tuiProgram, 0o755);
+    const r = install(src, home, os, "--skip-build");
+    expect(r.code, r.out).toBe(0);
+    expect(readdirSync(lib(home)).sort()).toEqual([...(os === "Darwin" ? ["Hersir.app"] : []), "hersir", "hersir-launch", "hersir-mcp"]);
+    if (os === "Darwin") expect(readdirSync(join(lib(home), "Hersir.app/Contents/MacOS")).sort()).toEqual(["hersir", "hersir-mcp"]);
+    expect(says(home, "hersir")).toBe("hersir 0.25.0");
+    expect(readFileSync(join(lib(home), "hersir-launch"), "utf8")).not.toMatch(/hersir-tui|In a terminal/);
+    expect(r.out).not.toMatch(/hersir-tui|terminal app/);
+    // and once more, over an install without it
+    const again = install(src, home, os, "--skip-build");
+    expect(again.code, again.out).toBe(0);
+    expect(there(join(lib(home), "hersir-tui"))).toBe(false);
+  });
+
+  it.runIf(hasTui).each(["Linux", "Darwin"])("the uninstall removes an installed 0.24.0 on %s, hersir-tui included", (os) => {
+    const home = newHome();
+    expect(install(source(TUI, "0.24.0", os), home, os, "--skip-build").code).toBe(0);
+    const u = install(source(null, "0.25.0", os), home, os, "--uninstall");
+    expect(u.code, u.out).toBe(0);
+    for (const path of [".local/lib/hersir", ".local/bin/hersir"]) expect(there(join(home, path)), path).toBe(false);
+  });
+
+  // Without the tag too: what 0.24.0 left, made by hand, also in an install from before 0.17.0 (lib/gizai).
+  it.each([
+    ["the program, on Linux", "Linux", "hersir", (dir) => write(join(dir, "hersir-tui"), tuiProgram, 0o755)],
+    ["a link that leads nowhere, on Linux", "Linux", "hersir", (dir) => symlinkSync("gone/hersir-tui", join(dir, "hersir-tui"))],
+    ["the program, in an install from before 0.17.0 on Linux", "Linux", "gizai", (dir) => write(join(dir, "hersir-tui"), tuiProgram, 0o755)],
+    ["the link into Hersir.app, on macOS", "Darwin", "hersir", (dir) => {
+      write(join(dir, "Hersir.app/Contents/MacOS/hersir-tui"), tuiProgram, 0o755);
+      symlinkSync("Hersir.app/Contents/MacOS/hersir-tui", join(dir, "hersir-tui"));
+    }],
+  ])("removes %s", (_, os, dir, leave) => {
+    const home = newHome();
+    const src = source(null, "0.25.0", os);
+    if (dir === "gizai") write(join(lib(home, dir), "gizai"), "#!/bin/sh\necho gizai 0.16.0\n", 0o755);
+    expect(install(src, home, os, "--skip-build").code).toBe(0);
+    leave(lib(home, dir));
+    expect(isLink(join(lib(home, dir), "hersir-tui")) || existsSync(join(lib(home, dir), "hersir-tui"))).toBe(true);
+    const r = install(src, home, os, "--skip-build");
+    expect(r.code, r.out).toBe(0);
+    expect(there(join(lib(home, dir), "hersir-tui"))).toBe(false);
+    if (os === "Darwin") expect(there(join(lib(home, dir), "Hersir.app/Contents/MacOS/hersir-tui"))).toBe(false);
+    expect(hidden(lib(home, dir))).toEqual([]);
+    expect(says(home, "hersir")).toBe("hersir 0.25.0");
+    expect(r.out).not.toContain("could not remove");
+  });
+
+  it("one that can't be removed doesn't stop the install: a Note says where it is", () => {
+    const home = newHome();
+    const src = source(null, "0.25.0", "Linux");
+    // a folder by that name: rm -f refuses it
+    write(join(lib(home), "hersir-tui/notes.txt"), "mine\n");
+    const r = install(src, home, "Linux", "--skip-build");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`Note: could not remove ${join(lib(home), "hersir-tui")}, the terminal app Hersir no longer has. Remove it yourself.`);
+    expect(r.out).toContain("== Done: hersir 0.25.0");
+    expect(readFileSync(join(lib(home), "hersir-tui/notes.txt"), "utf8")).toBe("mine\n");
+  });
+});
+
+describe("install.ps1 and the terminal app, hersir-tui.exe (HT-1; install.yml runs it on Windows)", () => {
+  const ps1 = readFileSync(join(ROOT, "install.ps1"), "utf8");
+  const code = ps1.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+
+  it("builds and installs hersir.exe and hersir-mcp.exe alone, and puts nothing on your PATH", () => {
+    expect(code).toContain("$BuiltNames = @('hersir.exe', 'hersir-mcp.exe')\n");
+    expect(code).toContain("$Programs = [ordered]@{ 'hersir.exe' = 'hersir.exe'; 'hersir-mcp.exe' = 'hersir-mcp.exe' }\n");
+    expect(code).not.toMatch(/'-p', 'hersir-tui'|Add-UserPath/);
+    expect(code).not.toMatch(/^\s*Say ".*type hersir-tui/m);
+  });
+
+  it("an install with hersir-tui.exe takes its own folder off your PATH, then removes the program; without one, your PATH stays", () => {
+    const at = code.indexOf("$oldTui = Join-Path $Prefix 'hersir-tui.exe'\nif (Test-Path -LiteralPath $oldTui) {\n");
+    expect(at).toBeGreaterThan(code.indexOf("[System.IO.File]::Move($new[$p], (Join-Path $Prefix $p))"));
+    const block = code.slice(at, code.indexOf("\n}\n", at));
+    expect(block).toContain("Remove-UserPath @($Prefix)");
+    expect(block.indexOf("Remove-UserPath")).toBeLessThan(block.indexOf("[System.IO.File]::Move($oldTui, $aside)"));
+    // renamed aside under a name the next install cleans up, as one that runs can't be deleted
+    expect(block).toContain('$aside = Join-Path $Prefix ".hersir-tui.exe.old.$PID"');
+    expect(code).toContain("Get-ChildItem -LiteralPath $Prefix -Force -Filter '.*.old.*'");
+    // the one other place that changes your PATH is the uninstall
+    expect(code.match(/Remove-UserPath @?\(?\$/g)).toHaveLength(2);
+    expect(code.slice(code.indexOf("if ($Uninstall) {"), code.indexOf("if ($Uninstall) {") + 2500)).toContain("Remove-UserPath $dirs");
+  });
+
+  it("the uninstall still removes hersir-tui.exe", () => {
+    expect(code).toContain("$files = @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')");
   });
 });

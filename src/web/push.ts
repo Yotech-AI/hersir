@@ -131,7 +131,7 @@ export const fallbackTitle = (names: string[]) => `Hersir: something on ${orList
 
 /** What a tap may open: the chat, a chat, the Archive, a card or Settings; else the chat. */
 export function safeUrl(url: string | null | undefined): string {
-  return url && /^#\/(chat|chats|task|settings)(\/[A-Za-z0-9._:-]+)?$/.test(url) ? url : "#/chat";
+  return url && (/^#\/(chat|chats|task|settings)(\/[A-Za-z0-9._:-]+)?$/.test(url) || /^#\/chat\?item=[A-Za-z0-9._:-]+$/.test(url)) ? url : "#/chat";
 }
 
 /** The notification for a push: its computer's title and body (GA-321's frame N), or the fallback. A newer push for the

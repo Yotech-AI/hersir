@@ -1,4 +1,4 @@
-// Settings → MCP servers → Claude Desktop (GA-340, on GA-338's contract): the section's words, and which way Connect asks.
+// Settings → General → Claude Desktop (GA-340, on GA-338's contract): the section's words, and which way Connect asks.
 // GA-341: Claude gets the Chief's tools and rules, so the section, the key's warning and Disconnect's question say so.
 import type { ClaudeDesktopStatus } from "../types";
 

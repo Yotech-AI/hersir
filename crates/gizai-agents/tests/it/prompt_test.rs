@@ -84,9 +84,9 @@ fn lists_the_cards_it_builds_on_after_its_description_one_line_each() {
 use gizai_agents::cli::Kind;
 use gizai_agents::prompt::{answered_prompt, rules_section, with_rules, RunRules};
 
+// HT-21: RunRules has no allowed commands: Hersir has no tool rules of its own.
 fn rules(kind: Kind, mode: &str) -> RunRules {
-    RunRules { kind, mode: mode.into(), allowed_tools: vec!["Bash(git status:*)".into(), "Bash(npm test)".into(), "Bash(./vendor/bin/*)".into(),
-        "WebFetch(domain:docs.rs)".into()], folders: vec!["/home/u/notes".into()], temp_dir: Some("/w/KADE-1/.gizai-tmp".into()) }
+    RunRules { kind, mode: mode.into(), folders: vec!["/home/u/notes".into()], temp_dir: Some("/w/KADE-1/.gizai-tmp".into()), agents_md: None }
 }
 
 fn bullets(s: &str) -> usize {
@@ -110,43 +110,50 @@ fn every_task_prompt_new_continued_and_answered_ends_with_how_this_run_works() {
     }
 }
 
+// HT-19: a Claude Code run goes on your CLI's own setup and asks you in the chat for what your settings don't allow, so it
+// hears that (`CLAUDE_ASKS`) instead of "nobody can approve anything", Hersir's allowed list and the shell rules checked
+// against Hersir's list in acceptEdits. (Before HT-19 this test checked the list and those shell rules.)
 #[test]
-fn claude_code_in_accept_edits_hears_its_commands_the_checked_shell_rules_and_the_temp_path() {
+fn claude_code_in_accept_edits_hears_that_your_settings_decide_and_it_asks_in_the_chat_and_the_temp_path() {
     for mode in ["", "acceptEdits"] {
         let s = rules_section(&rules(Kind::ClaudeCode, mode));
-        for want in ["## How this run works", "Nobody can approve anything during this run: a command or tool that needs approval is refused.",
-                     "`git status`", "`npm test` (exact)", "`./vendor/bin/*`", "Also allowed: `WebFetch(domain:docs.rs)`",
-                     "this worktree and your folders (`/home/u/notes`)", "`/tmp`", "`$(…)`", "backticks", "`$TMPDIR`", "`<<EOF`",
-                     "Pipes, `2>&1`", "Make files with the Write tool.", "`/w/KADE-1/.gizai-tmp`", "write this path, not `$TMPDIR`",
-                     "never in `/tmp`", "never committed", "don't try other spellings of it", "under what you could not check"] {
+        for want in ["## How this run works", gizai_agents::prompt::CLAUDE_ASKS, "Make files with the Write tool.", "`/w/KADE-1/.gizai-tmp`",
+                     "write this path, not `$TMPDIR`", "never in `/tmp`", "never committed", "don't try other spellings of it",
+                     "under what you could not check"] {
             assert!(s.contains(want), "{mode:?}: {want} missing in {s}");
         }
-        // checked against Claude Code 2.1.289 and false there, so left out
-        assert!(!s.contains("One plain command per Bash call"), "{s}");
-        assert!(!s.contains("redirects (`>`, `>>`, `2> file`)") && !s.to_lowercase().contains("redirects are refused"), "{s}");
+        assert!(s.contains("Your CLI's own settings and this project's decide what you may run. Something they don't allow asks the user in \
+Hersir's chat, and the run waits for the answer: if it is no, go on without it."), "{s}");
+        // no Hersir rules: not "nobody can approve", not the agent's list, not the shell rules of Hersir's acceptEdits
+        for gone in ["Nobody can approve anything", "The commands you may run", "`npm test` (exact)", "WebFetch(domain:docs.rs)",
+                     "Commands and file tools reach only", "`$(…)`", "`<<EOF`", "Pipes, `2>&1`"] {
+            assert!(!s.contains(gone), "{mode:?}: {gone} in {s}");
+        }
         assert!(bullets(&s) <= 12, "at most about 12 lines: {s}");
     }
 }
 
 #[test]
 fn only_rules_that_hold_for_the_mode_and_the_cli_go_in() {
-    // bypassPermissions: no list and no shell rules (nothing is refused for them)
-    let s = rules_section(&rules(Kind::ClaudeCode, "bypassPermissions"));
-    assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`"), "{s}");
-    assert!(s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("Make files with the Write tool."), "{s}");
-    // a stricter mode: the list, but none of the shell rules checked in acceptEdits, and no Write tool to make files
+    // HT-19: Claude Code in any mode: your settings decide and it asks in the chat, never Hersir's list or shell rules
+    for mode in ["bypassPermissions", "auto", "default", "plan"] {
+        let s = rules_section(&rules(Kind::ClaudeCode, mode));
+        assert!(s.contains(gizai_agents::prompt::CLAUDE_ASKS) && s.contains("`/w/KADE-1/.gizai-tmp`"), "{mode}: {s}");
+        assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Nobody can approve anything"), "{mode}: {s}");
+        // only acceptEdits hears that `$TMPDIR` in a command is refused
+        assert!(!s.contains("not `$TMPDIR`"), "{mode}: {s}");
+    }
+    // bypassPermissions and auto write files without asking: the Write tool makes them
+    for mode in ["bypassPermissions", "auto"] {
+        assert!(rules_section(&rules(Kind::ClaudeCode, mode)).contains("Make files with the Write tool."), "{mode}");
+    }
+    // a stricter mode: no Write tool to make files (HT-21: no allowed commands of Hersir's own can give it)
     let s = rules_section(&rules(Kind::ClaudeCode, "default"));
-    assert!(s.contains("`git status`") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
-    let s = rules_section(&RunRules { allowed_tools: vec!["Write".into()], ..rules(Kind::ClaudeCode, "default") });
-    assert!(s.contains("No commands are allowed for you.") && s.contains("Make files with the Write tool."), "{s}");
+    assert!(!s.contains("Write tool"), "{s}");
     // Codex: no allowed list (its sandbox decides), no Claude Code shell rules
     let s = rules_section(&rules(Kind::Codex, ""));
     assert!(s.contains("Nobody can approve anything") && s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("don't try other spellings"), "{s}");
     assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
-    // Gemini: its commands (the Bash rules it is given), its own file tool
-    let s = rules_section(&rules(Kind::Gemini, ""));
-    assert!(s.contains("`git status`") && s.contains("write_file tool") && !s.contains("WebFetch") && !s.contains("`$(…)`"), "{s}");
-    assert!(!rules_section(&rules(Kind::Gemini, "yolo")).contains("The commands you may run"));
     // another CLI: no approvals, the temp folder
     let s = rules_section(&rules(Kind::Other, ""));
     assert!(s.contains("Nobody can approve anything during this run.") && s.contains("`/w/KADE-1/.gizai-tmp`") && !s.contains("commands"), "{s}");
@@ -164,16 +171,6 @@ const WAIT: &str = "To wait for something outside this run (a CI run, a release 
 const LIMIT: &str = "If it won't be done before the limit, don't wait for it: end with your HERSIR_RESULT line, and say in your summary what to \
 check and what is left.";
 
-fn with_tools(kind: Kind, mode: &str, tools: &[&str]) -> RunRules {
-    RunRules { allowed_tools: tools.iter().map(|t| t.to_string()).collect(), ..rules(kind, mode) }
-}
-
-/// Gizai's default list (`DEFAULT_TOOLS` in src-tauri/src/runs.rs), which has `sleep` since GA-54.
-fn default_list(kind: Kind, mode: &str) -> RunRules {
-    with_tools(kind, mode, &["Bash(git status:*)", "Bash(git commit:*)", "Bash(npm:*)", "Bash(cargo:*)", "Bash(ls:*)", "Bash(cat:*)",
-                             "Bash(head:*)", "Bash(grep:*)", "Bash(pwd:*)", "Bash(tree:*)", "Bash(sleep:*)"])
-}
-
 fn names_sleep(r: &RunRules) -> bool {
     let s = rules_section(r);
     let named = s.contains("`<check>; sleep 45`");
@@ -186,8 +183,8 @@ fn names_sleep(r: &RunRules) -> bool {
 #[test]
 fn every_task_prompt_new_continued_answered_and_nudged_has_the_waiting_rule_on_every_cli() {
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
-        for r in [rules(kind, ""), default_list(kind, "")] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
+        for r in [rules(kind, ""), rules(kind, "bypassPermissions")] {
             for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the DevOps Agent.")),
                                ("continued", continue_prompt("stopped at the limit of 200 tool calls per run", limits)),
                                ("answered", answered_prompt("Release 1.11.0, please.", limits)), ("nudged", nudge_prompt(limits))] {
@@ -205,24 +202,19 @@ fn every_task_prompt_new_continued_answered_and_nudged_has_the_waiting_rule_on_e
     }
 }
 
+// HT-21: Hersir has no allowed commands of its own, so the waiting rule names sleep only where the run may run every command:
+// Claude Code in bypassPermissions (your settings' mode) and Codex (its sandbox decides). (Before HT-21 an agent's list with
+// sleep named it too.)
 #[test]
 fn the_waiting_rule_names_sleep_only_when_the_agent_may_run_it() {
-    // Claude Code: its list allows sleep with any arguments, or every command; or its mode runs everything
-    for tools in [&["Bash(git status:*)", "Bash(sleep:*)"][..], &["Bash(sleep *)"], &["Bash(sleep*)"], &["Bash"], &["Bash(*)"], &[" Bash( sleep:* ) "]] {
-        assert!(names_sleep(&with_tools(Kind::ClaudeCode, "", tools)), "{tools:?}");
-    }
-    assert!(names_sleep(&default_list(Kind::ClaudeCode, "acceptEdits")));
     assert!(names_sleep(&rules(Kind::ClaudeCode, "bypassPermissions")), "every command runs");
-    for tools in [&["Bash(git status:*)", "Bash(npm test)"][..], &["Bash(sleeper:*)"], &["Bash(git:*)"], &["Write", "Edit"], &[]] {
-        assert!(!names_sleep(&with_tools(Kind::ClaudeCode, "", tools)), "{tools:?}");
+    for mode in ["", "acceptEdits", "auto", "default", "plan"] {
+        assert!(!names_sleep(&rules(Kind::ClaudeCode, mode)), "{mode}: your settings decide, Hersir doesn't know");
     }
     // Codex has no list (its sandbox decides): always
-    assert!(names_sleep(&rules(Kind::Codex, "")) && names_sleep(&with_tools(Kind::Codex, "", &[])));
-    // Gemini: its list (as run_shell_command rules) or yolo; a bare Bash is no Gemini rule
-    assert!(names_sleep(&default_list(Kind::Gemini, "")) && names_sleep(&rules(Kind::Gemini, "yolo")));
-    assert!(!names_sleep(&rules(Kind::Gemini, "")) && !names_sleep(&with_tools(Kind::Gemini, "", &["Bash"])));
+    assert!(names_sleep(&rules(Kind::Codex, "")));
     // another CLI: Gizai doesn't know what it may run
-    assert!(!names_sleep(&default_list(Kind::Other, "")) && !names_sleep(&rules(Kind::Other, "")));
+    assert!(!names_sleep(&rules(Kind::Other, "")));
     // without sleep the agent still hears to check again in the foreground
     let s = rules_section(&rules(Kind::ClaudeCode, ""));
     assert!(s.contains("check it again in the foreground until it is done, within this run's limits"), "{s}");
@@ -230,7 +222,7 @@ fn the_waiting_rule_names_sleep_only_when_the_agent_may_run_it() {
 
 #[test]
 fn claude_code_also_hears_what_was_checked_against_it_and_other_clis_do_not() {
-    let s = rules_section(&default_list(Kind::ClaudeCode, ""));
+    let s = rules_section(&rules(Kind::ClaudeCode, "bypassPermissions"));
     for want in ["a command still running in the background (run_in_background) is stopped", "Don't write a loop (`for`, `while`, `until`)",
                  "A command that starts with a sleep longer than 20 seconds is blocked.", "longer than 2 minutes", "at most 10 minutes",
                  "is moved to the background", "one check and then the sleep in one command"] {
@@ -240,8 +232,8 @@ fn claude_code_also_hears_what_was_checked_against_it_and_other_clis_do_not() {
     // without sleep: the loop and timeout lines, not the 20-second block
     let s = rules_section(&rules(Kind::ClaudeCode, ""));
     assert!(s.contains("Don't write a loop") && s.contains("2 minutes") && !s.contains("20 seconds"), "{s}");
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
-        let s = rules_section(&default_list(kind, "yolo"));
+    for kind in [Kind::Codex, Kind::Other] {
+        let s = rules_section(&rules(kind, "yolo"));
         assert!(s.contains("anything still running in the background is stopped"), "{kind:?}: {s}");
         for not in ["run_in_background", "Don't write a loop", "20 seconds", "2 minutes", "10 minutes"] {
             assert!(!s.contains(not), "{kind:?}: {not} is Claude Code's only: {s}");
@@ -272,9 +264,9 @@ fn every_task_prompt_on_every_cli_says_gizai_pushes_the_branch_after_the_run() {
         assert!(PUSHED_BY_GIZAI.contains(want), "{want} missing in {PUSHED_BY_GIZAI}");
     }
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for mode in ["", "acceptEdits", "auto", "default", "bypassPermissions", "yolo"] {
-            for r in [rules(kind, mode), default_list(kind, mode)] {
+            for r in [rules(kind, mode)] {
                 for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the Backend Agent.")),
                                    ("continued", continue_prompt("stopped at the limit of 200 tool calls per run", limits)),
                                    ("answered", answered_prompt("Use semicolons.", limits)), ("nudged", nudge_prompt(limits))] {
@@ -344,8 +336,10 @@ fn an_answered_continue_quotes_the_answer_then_the_note_and_a_note_alone_is_the_
 }
 
 // GA-236, word for word: the Inbox shows no folder, and Hersir empties these two folders when a run starts and when it ends.
+// HT-57: between them, the commands are written for bash, which the window wraps them in for a user whose shell is fish.
 const FOLDER_AND_OUTPUT: &str = "The user pastes each one into a terminal that can be in any folder, so one that uses a relative path or a \
-project's files starts with a `cd` to the full path of its folder. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when \
+project's files starts with a `cd` to the full path of its folder. Write each one for bash: Hersir wraps it in `bash -c` when the user's shell \
+is another one, such as fish. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when \
 it ends, so output you need to read afterwards goes to a file in your worktree outside `.gizai-tmp`, named by its full path and never committed.";
 
 #[test]
@@ -362,9 +356,9 @@ fn every_task_prompt_on_every_cli_says_how_to_ask_the_user_to_run_a_command() {
     let line = format!("GIZAI_RESULT: {{\"outcome\":\"needs_decision\",\"summary\":\"s\",\"issues\":[],{example}}}");
     assert_eq!(gizai_agents::outcome::parse(&line).unwrap().run_for_me, ["sudo pacman -S libayatana-appindicator"]);
     let limits = Some(RunLimits { minutes: 90, tool_calls: 200 });
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         for mode in ["", "acceptEdits", "auto", "default", "bypassPermissions", "yolo"] {
-            for r in [rules(kind, mode), default_list(kind, mode)] {
+            for r in [rules(kind, mode)] {
                 for (which, p) in [("new", build(&TaskContext { limits, ..ctx() }, "You are the Backend Agent.")),
                                    ("continued", continue_prompt_with("it ended without a result", Some(&note("Jeffrey", "Use the CSV writer")), limits)),
                                    ("answered", answered_prompt("Use semicolons.", limits)), ("nudged", nudge_prompt(limits))] {
@@ -384,11 +378,12 @@ fn every_task_prompt_on_every_cli_says_how_to_ask_the_user_to_run_a_command() {
     assert!(!RUN_FOR_ME.contains("commands") && !RUN_FOR_ME.contains("sleep"), "{RUN_FOR_ME}");
 }
 
-// GA-236: the Inbox doc says it too, under Run this for me, once and after "Older result lines still work".
+// GA-236: the Inbox doc says it too, under Run this for me, once and after "Older result lines still work". HT-13: that
+// section moved with the Inbox's page into the Chief's doc (What waits for you).
 #[test]
 fn the_inbox_doc_says_a_command_starts_with_its_folder_and_where_its_output_goes() {
-    let doc = include_str!("../../../../docs/features/inbox.md");
-    let section = &doc[doc.find("## Run this for me").unwrap()..doc.find("## Notifications").unwrap()];
+    let doc = include_str!("../../../../docs/features/chief.md");
+    let section = &doc[doc.find("### Run this for me").unwrap()..doc.find("### Notifications").unwrap()];
     let sentence = "An agent starts a command that needs a folder with a `cd` to its full path, and sends output it must read afterwards to a file in \
 its worktree outside `.gizai-tmp`, because Hersir empties that folder when a run starts and when it ends.";
     assert_eq!(section.matches(sentence).count(), 1, "{section}");
@@ -401,7 +396,7 @@ const SHORT_TEMP: &str = "/var/tmp/hersir-1000/KADE-1-1a2b3c4d";
 
 #[test]
 fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), ..rules(kind, "") });
         assert!(s.contains(&format!("Throwaway files go only in `{SHORT_TEMP}` (TMPDIR, TMP and TEMP point there")), "{kind:?}: {s}");
         assert!(s.contains("never in `/tmp` or anywhere else, and are never committed. Hersir empties that folder when the run ends."),
@@ -412,12 +407,44 @@ fn how_this_run_works_names_the_short_temp_folder_for_every_cli() {
         // only Claude Code in acceptEdits: a variable such as $TMPDIR is refused in its commands
         assert_eq!(s.contains("; in a command, write this path, not `$TMPDIR`)"), kind == Kind::ClaudeCode, "{kind:?}: {s}");
     }
-    let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree and your folders (`/home/u/notes`), and this run's temp folder: \
-reading or writing anywhere else (`/tmp`, `..`) is refused"), "{s}");
-    let s = rules_section(&RunRules { temp_dir: Some(SHORT_TEMP.into()), folders: vec![], ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree and this run's temp folder: reading or writing"), "{s}");
-    // without a temp folder: the worktree only, as before
-    let s = rules_section(&RunRules { temp_dir: None, folders: vec![], ..rules(Kind::ClaudeCode, "") });
-    assert!(s.contains("Commands and file tools reach only this worktree: reading or writing"), "{s}");
+    // HT-19: Claude Code no longer hears where Hersir's acceptEdits rules let its commands reach: your settings decide, and
+    // what they don't allow asks in the chat. (Before HT-19 these lines named the worktree, the folders and the temp folder.)
+    for (temp, folders) in [(Some(SHORT_TEMP), vec!["/home/u/notes".to_string()]), (Some(SHORT_TEMP), vec![]), (None, vec![])] {
+        let s = rules_section(&RunRules { temp_dir: temp.map(String::from), folders, ..rules(Kind::ClaudeCode, "") });
+        assert!(!s.contains("Commands and file tools reach only") && s.contains(gizai_agents::prompt::CLAUDE_ASKS), "{s}");
+    }
+}
+
+// HT-88: a card run whose worktree has an AGENTS.md hears it first in "How this run works", with its size, on every CLI; one
+// without hears nothing new.
+#[test]
+fn how_this_run_works_starts_with_the_agents_md_line_on_every_cli_when_the_worktree_has_one_and_says_nothing_without() {
+    let line = "This repository's AGENTS.md has its rules for every coding agent (7,412 of 10,000 characters of its own text). Read it \
+first if your CLI didn't load it. What the next agent here needs to know (a command, a convention, a gotcha) goes in it, in this pull \
+request, in its section and within its limit; never a secret.";
+    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
+        for mode in ["", "acceptEdits", "bypassPermissions", "default"] {
+            let without = rules_section(&rules(kind, mode));
+            assert!(!without.contains("AGENTS.md"), "{kind:?} {mode:?}: nothing new without one: {without}");
+            let with = rules_section(&RunRules { agents_md: Some(7_412), ..rules(kind, mode) });
+            assert!(with.starts_with(&format!("\n## How this run works\n\n- {line}\n- ")), "{kind:?} {mode:?}: the first bullet: {with}");
+            assert_eq!(with.matches("AGENTS.md").count(), 1, "{kind:?} {mode:?}: {with}");
+            // the rest is as it was without one
+            assert_eq!(with.replacen(&format!("- {line}\n"), "", 1), without, "{kind:?} {mode:?}");
+            assert_eq!(bullets(&with), bullets(&without) + 1);
+        }
+    }
+    // its size as counted, with a thousands separator; a short file and one over its limit too
+    for (own, says) in [(0, "(0 of 10,000"), (812, "(812 of 10,000"), (10_000, "(10,000 of 10,000"), (10_001, "(10,001 of 10,000")] {
+        let s = rules_section(&RunRules { agents_md: Some(own), ..rules(Kind::ClaudeCode, "") });
+        assert!(s.contains(&format!("{says} characters of its own text). Read it first")), "{own}: {s}");
+    }
+    // new, continued and answered prompts all end with it, once
+    let r = RunRules { agents_md: Some(7_412), ..rules(Kind::Codex, "") };
+    for p in [build(&ctx(), "You are the Backend Agent."), continue_prompt("stopped at the limit of 200 tool calls per run", None),
+              answered_prompt("Use semicolons.", None)] {
+        let full = with_rules(&p, &r);
+        assert_eq!(full.matches(line).count(), 1, "{full}");
+        assert!(full.find("## How this run works").unwrap() < full.find(line).unwrap(), "{full}");
+    }
 }

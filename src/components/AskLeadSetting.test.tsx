@@ -51,7 +51,9 @@ describe("Settings → Runs → Ask the Chief first (GA-70, GA-254)", () => {
   it("says what off means when it is off", () => {
     const html = render(false);
     expect(html).toContain('<input type="checkbox"/>Ask the Chief first');
-    expect(html).toContain("Off: an agent that needs a decision puts its card in your Inbox at once.");
+    // HT-13: the Inbox is gone; the question waits for you in the chat
+    expect(html).toContain("Off: an agent that needs a decision asks you in the chat at once.");
+    expect(html).not.toContain("Inbox");
   });
   it("shows on while it loads, but can't be switched yet", () => {
     expect(checkbox(null)).toMatchObject({ checked: true, disabled: true });

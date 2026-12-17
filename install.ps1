@@ -1,6 +1,5 @@
 # Hersir installer for Windows. Builds Hersir from source and installs it for you alone (no administrator rights):
-#   %LOCALAPPDATA%\Programs\Hersir\  hersir.exe, hersir-mcp.exe (the helper chat uses), hersir-tui.exe (Hersir in a
-#                                    terminal) and hersir-installed.txt; on your PATH, so a terminal finds hersir-tui
+#   %LOCALAPPDATA%\Programs\Hersir\  hersir.exe, hersir-mcp.exe (the helper chat uses) and hersir-installed.txt
 #   Start menu\Programs\Hersir.lnk    the shortcut that starts Hersir and lets Windows show its notifications
 # An install from before 0.17.0, %LOCALAPPDATA%\Programs\Gizai with gizai.exe, is updated where it is: it gets the
 # hersir names beside its gizai ones, which keep working.
@@ -94,7 +93,7 @@ function Invoke-Hersir([string]$Exe, [string[]]$Arguments) {
 }
 
 if ($Help) {
-  Get-Content -LiteralPath $PSCommandPath -TotalCount 23 | ForEach-Object { $_ -replace '^# ?', '' }
+  Get-Content -LiteralPath $PSCommandPath -TotalCount 22 | ForEach-Object { $_ -replace '^# ?', '' }
   exit 0
 }
 if ($BuildOnly -and $SkipBuild) {
@@ -152,8 +151,8 @@ $OldMarker = Join-Path $Prefix 'gizai-installed.txt'
 # What the build makes, and the names it goes in under (name = what the build made). An install from before 0.17.0 gets
 # gizai.exe and gizai-mcp.exe too, as copies (a link may need rights you don't have): the gizai command and 0.16.0's own
 # update start the new Hersir.
-$BuiltNames = @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe')
-$Programs = [ordered]@{ 'hersir.exe' = 'hersir.exe'; 'hersir-mcp.exe' = 'hersir-mcp.exe'; 'hersir-tui.exe' = 'hersir-tui.exe' }
+$BuiltNames = @('hersir.exe', 'hersir-mcp.exe')
+$Programs = [ordered]@{ 'hersir.exe' = 'hersir.exe'; 'hersir-mcp.exe' = 'hersir-mcp.exe' }
 if ($OldLayout) { $Programs['gizai.exe'] = 'hersir.exe'; $Programs['gizai-mcp.exe'] = 'hersir-mcp.exe' }
 
 # Removes the Start menu shortcut $Link when it starts the Hersir installed in one of $Dirs: hersir.exe, or gizai.exe
@@ -189,17 +188,8 @@ function Test-PathEntry([string]$Entry, [string[]]$Dirs) {
   return $false
 }
 
-# hersir-tui, Hersir in a terminal: the install's folder $Dir goes at the end of your own PATH, once. Whether it was
-# added now (a terminal that is open already doesn't see it; one opened from now on does).
-function Add-UserPath([string]$Dir) {
-  $path = Get-UserPath
-  foreach ($entry in ($path -split ';')) { if (Test-PathEntry $entry @($Dir)) { return $false } }
-  $rest = $path.TrimEnd(';')
-  Set-UserPath $(if ($rest) { "$rest;$Dir" } else { $Dir })
-  return $true
-}
-
-# The folders $Dirs leave your own PATH (an uninstall); the other entries stay as they are.
+# The folders $Dirs leave your own PATH, where 0.23.0 and 0.24.0 put the install's folder for hersir-tui, their terminal
+# app; the other entries stay as they are.
 function Remove-UserPath([string[]]$Dirs) {
   $path = Get-UserPath
   $kept = @($path -split ';' | Where-Object { -not (Test-PathEntry $_ $Dirs) })
@@ -211,7 +201,7 @@ function Remove-UserPath([string[]]$Dirs) {
 if ($Uninstall) {
   Step 'Removing Hersir'
   # Both layouts: Hersir's names, and the gizai ones of an install from before 0.17.0. Without a prefix given, in both
-  # usual folders.
+  # usual folders. hersir-tui.exe is the terminal app of 0.23.0 and 0.24.0.
   $dirs = if ($GivenPrefix) { @($Prefix) } else { @($NewPrefix, $OldPrefix) }
   $files = @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe', 'hersir-installed.txt', 'gizai.exe', 'gizai-mcp.exe', 'gizai-installed.txt')
   try {
@@ -231,7 +221,7 @@ if ($Uninstall) {
   # The Start menu shortcuts go only when they start this install's Hersir: Hersir.lnk, and Gizai.lnk from before GA-233.
   Remove-OwnShortcut $Shortcut $dirs
   Remove-OwnShortcut $OldShortcut $dirs
-  # The install's folder leaves your PATH (hersir-tui put it there).
+  # The install's folder leaves your PATH (0.23.0 and 0.24.0 put it there).
   try { Remove-UserPath $dirs } catch { Say "Note: could not take $($dirs -join ' and ') off your PATH ($($_.Exception.Message)). Remove it yourself." }
   foreach ($dir in $dirs) {
     if (-not (Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
@@ -358,9 +348,6 @@ if (-not $SkipBuild) {
     # without VCRUNTIME140.dll, which a fresh Windows doesn't have (hersir.exe gets the runtime from tauri-build). The
     # flag goes to the program alone: Rust picks the C runtime when it links, and none of its crates has C code.
     Invoke-Step 'cargo' @('rustc', '--release', '-p', 'gizai-mcp', '--bin', 'hersir-mcp', '--', '-C', 'target-feature=+crt-static')
-    # hersir-tui.exe, Hersir in a terminal, the same way: gizai-core, whose types it uses, brings SQLite's and zstd's C
-    # code, but hersir-tui never calls it, so none of it is linked in.
-    Invoke-Step 'cargo' @('rustc', '--release', '-p', 'hersir-tui', '--bin', 'hersir-tui', '--', '-C', 'target-feature=+crt-static')
   } finally {
     Pop-Location
     foreach ($name in @($before.Keys)) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
@@ -443,12 +430,19 @@ $version = if ($installed.Ok -and $installed.Text) { $installed.Text } else { 'h
 Set-Content -LiteralPath $Marker -Value $version -Encoding Ascii
 if ($OldLayout) { Set-Content -LiteralPath $OldMarker -Value $version -Encoding Ascii }
 
-# hersir-tui, Hersir in a terminal: the install's folder goes on your PATH (hersir.exe there opens the window).
-$pathNote = ''
-try {
-  if (Add-UserPath $Prefix) { $pathNote = " ($Prefix is on your PATH now: open a new terminal first)" }
-} catch {
-  $pathNote = " (could not put $Prefix on your PATH: $($_.Exception.Message); run $(Join-Path $Prefix 'hersir-tui.exe'))"
+# hersir-tui.exe, the terminal app that 0.23.0 and 0.24.0 installed and Hersir no longer has, goes, after this folder's
+# entry in your own PATH, which they put there for it. Without a hersir-tui.exe here, an entry for this folder is your
+# own, and stays. One that runs can't be deleted but can be renamed aside: the next install removes it.
+$oldTui = Join-Path $Prefix 'hersir-tui.exe'
+if (Test-Path -LiteralPath $oldTui) {
+  try { Remove-UserPath @($Prefix) } catch { Say "Note: could not take $Prefix off your PATH ($($_.Exception.Message)). Remove it yourself." }
+  $aside = Join-Path $Prefix ".hersir-tui.exe.old.$PID"
+  try {
+    [System.IO.File]::Move($oldTui, $aside)
+    Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue
+  } catch {
+    Say "Note: could not remove $oldTui, the terminal app Hersir no longer has ($($_.Exception.Message)). Remove it yourself."
+  }
 }
 
 # The Start menu shortcut carries Hersir's AppUserModelID, dev.hersir.app (ai.gizai.app before 0.17.0): Windows shows a
@@ -574,7 +568,6 @@ if (-not $fromOldClone -and (Test-Path -LiteralPath $OldSrcClone)) {
 
 Step "Done: $version"
 Say "Start Hersir from the Start menu, or run: & '$Exe'"
-Say "In a terminal, type hersir-tui for Hersir right there, and hersir-tui chief for the Chief$pathNote."
 if ($OldLayout) { Say "Your install from before 0.17.0 stays in $Prefix, and gizai.exe there still works." }
 Say "Your data: $Data"
 Say 'Update: Hersir offers new releases above Company in its sidebar (or run this installer again). Remove: run it with -Uninstall.'

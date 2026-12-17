@@ -1,7 +1,8 @@
-// GA-228 QA: on the board, a card that waits for cards it builds on (its waitsFor: those not merged yet) shows a "Waits for"
-// badge: "Waits for GA-1" for one, "Waits for 2 cards" for several, with a tooltip naming the cards and their titles from
-// the board. Once they are merged (waitsFor empty) the badge goes; a card in Done never shows it. Done is a collapsed rail
-// until it's opened, which a server render can't click, so here every rail starts open (as in BoardByHand.test).
+// GA-228 QA: on the board, a card that waits for cards it builds on (its waitsFor: those not merged yet) says so, with a
+// tooltip naming the cards and their titles from the board. Since HT-42 (Figma hersir-slim, frame 23) that is the start of
+// the card's quiet line, "after GA-1" or "after GA-1, GA-2", without the hourglass badge. Once they are merged (waitsFor
+// empty) it goes; a card in Done never shows it. Done is a collapsed rail until it's opened, which a server render can't
+// click, so here every rail starts open (as in BoardByHand.test).
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Task, WorkflowState } from "../types";
@@ -30,14 +31,14 @@ const card = (html: string, id: string) => {
   return html.slice(at, next < 0 ? undefined : next);
 };
 const text = (s: string) => s.replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/&#10;|&#xA;/gi, "\n");
-/** The card's "Waits for" badge: its tooltip and its words, or null. */
+/** The card's "after …" in its quiet line (HT-42; the "Waits for" badge before): its tooltip and its words, or null. */
 const badge = (html: string, id: string) => {
-  const m = /<span class="badge waits" title="([^"]*)">(.*?)<\/span>/s.exec(card(html, id));
-  return m ? { title: text(m[1]), words: text(m[2].replace(/<svg[\s\S]*?<\/svg>/, "")) , icon: m[2] } : null;
+  const m = /<span class="waits" title="([^"]*)">(.*?)<\/span>/s.exec(card(html, id));
+  return m ? { title: text(m[1]), words: text(m[2]), icon: m[2] } : null;
 };
 const render = (tasks: Task[]) => renderToStaticMarkup(<Board states={states} onMove={() => {}} onOpen={() => {}} working={new Map()} tasks={tasks} />);
 
-describe("the Waits for badge on the board (GA-228)", () => {
+describe("the cards a card waits for, on the board (GA-228, HT-42: 'after …')", () => {
   const html = render([
     task(1, { title: "Team templates (backend)", stateId: "s-prog", stateName: "In progress", stateCategory: "in_progress" }),
     task(2, { title: "Team templates (screens)" }),
@@ -48,30 +49,31 @@ describe("the Waits for badge on the board (GA-228)", () => {
     task(7, { title: "Builds on another project's card", waitsFor: ["KADE-9"] }),
   ]);
 
-  it("names the one card it waits for, with an hourglass, and a tooltip naming it with its title", () => {
+  it("names the one card it waits for, without an hourglass, and a tooltip naming it with its title", () => {
     const b = badge(html, "GA-3");
     expect(b).not.toBeNull();
-    expect(b!.words).toBe("Waits for GA-1");
-    expect(b!.icon).toMatch(/lucide-hourglass/);
+    expect(b!.words).toBe("after GA-1");
+    expect(b!.icon).not.toMatch(/lucide-hourglass|<svg/);
+    expect(card(html, "GA-3")).not.toContain("badge waits");
     expect(b!.title).toBe("Waits for GA-1 Team templates (backend) to be merged");
   });
 
-  it("counts several, and its tooltip names each on a line of its own, before the labels", () => {
+  it("names several, and its tooltip names each on a line of its own, before the labels", () => {
     const b = badge(html, "GA-4");
-    expect(b!.words).toBe("Waits for 2 cards");
+    expect(b!.words).toBe("after GA-1, GA-2");
     expect(b!.title).toBe("Waits for these cards to be merged:\nGA-1 Team templates (backend)\nGA-2 Team templates (screens)");
     const c = card(html, "GA-4");
-    expect(c.indexOf("Waits for 2 cards")).toBeLessThan(c.indexOf("bug"));
+    expect(c.indexOf("after GA-1, GA-2")).toBeLessThan(c.indexOf("bug"));
   });
 
   it("names a card the board doesn't show by its ID", () => {
-    expect(badge(html, "GA-7")).toEqual(expect.objectContaining({ words: "Waits for KADE-9", title: "Waits for KADE-9 to be merged" }));
+    expect(badge(html, "GA-7")).toEqual(expect.objectContaining({ words: "after KADE-9", title: "Waits for KADE-9 to be merged" }));
   });
 
-  it("shows no badge once the cards are merged, on a card without Builds on, nor on a card in Done", () => {
+  it("says nothing once the cards are merged, on a card without Builds on, nor on a card in Done", () => {
     expect(badge(html, "GA-5")).toBeNull();
-    expect(card(html, "GA-5")).not.toContain("Waits for");
-    expect(card(html, "GA-5")).not.toContain('class="meta"');
+    expect(card(html, "GA-5")).not.toContain("after ");
+    expect(card(html, "GA-5")).not.toContain('class="quiet"');
     expect(badge(html, "GA-1")).toBeNull();
     expect(badge(html, "GA-2")).toBeNull();
     expect(card(html, "GA-6")).toContain("Already done");
@@ -80,7 +82,7 @@ describe("the Waits for badge on the board (GA-228)", () => {
 
   it("goes when the same card renders again with its cards merged", () => {
     const before = render([task(1, { title: "Base" }), task(3, { title: "Next", waitsFor: ["GA-1"] })]);
-    expect(badge(before, "GA-3")!.words).toBe("Waits for GA-1");
+    expect(badge(before, "GA-3")!.words).toBe("after GA-1");
     const after = render([task(1, { title: "Base", stateId: "s-done", stateName: "Done", stateCategory: "done" }), task(3, { title: "Next", waitsFor: [] })]);
     expect(badge(after, "GA-3")).toBeNull();
     expect(card(after, "GA-3")).toContain("Next");

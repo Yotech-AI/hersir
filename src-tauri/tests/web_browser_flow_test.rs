@@ -2,9 +2,15 @@
 #![cfg(unix)]
 // GA-55: what a task run and the Team Lead's chat get of an agent's Web switches, the hidden browser (Chrome DevTools MCP)
 // and the CLI's built-in tools, end to end with fake Claude Codes, a fake npx and a stand-in browser program that never
-// runs: never the real Claude Code, npx, Chrome DevTools MCP, a browser or a browser profile. Also Settings → MCP
-// servers' built-in browser, the Team Lead's rules, Codex and Gemini, and Stop, the tool cap and quitting ending the
-// browser the server started in a process group of its own.
+// runs: never the real Claude Code, npx, Chrome DevTools MCP, a browser or a browser profile. Also Hersir's own browser
+// entry (`mcp_browser`), the Team Lead's rules, Codex, and Stop, the tool cap and quitting ending the
+// browser the server started in a process group of its own. HT-19: a Claude Code card run goes on your CLI's own setup,
+// so it gets none of the agent's Web switches, browser, built-in tools or allowed commands (`own_setup_only`); Codex
+// and the Team Lead's chat still do. HT-20: Hersir keeps no MCP servers and the agent form has no Tools section:
+// the switches stay as saved (the tests write the browser switch raw, as it was saved before) and no run reads which tools
+// a CLI reported.
+#[path = "it/main_chat.rs"]
+mod main_chat;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -12,9 +18,8 @@ use std::time::{Duration, Instant};
 use gizai_agents::mcp_run::UNTRUSTED;
 use gizai_agents::stream::RunEvent;
 use gizai_core::clis::Cli;
-use gizai_core::mcp_servers::{self as core_mcp, AgentServer, AgentTools, BrowserEntry, CliTools};
+use gizai_core::cli_tools::{self as core_tools, BrowserEntry, CliTools};
 use gizai_core::model::{AgentInput, ProjectInput, TaskPatch};
-use gizai_lib::mcp_servers as app_mcp;
 use gizai_lib::{AppState, chat as app_chat, mcp, tools};
 use serde_json::{Value, json};
 
@@ -75,6 +80,28 @@ fn put_agent_on(st: &AppState, cli: &str) -> String {
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Hersir's own browser as set (`mcp_browser`, kept since before HT-20, when Settings → MCP servers set it).
+fn set_browser(st: &AppState, entry: BrowserEntry) {
+    gizai_core::settings::set(&st.db, "mcp_browser", &entry).unwrap();
+}
+
+/// The agent's row as saved: its `mcp_extra_json` (its switches from before HT-20 under `mcp`, its CLI tools under `cli`).
+fn raw_extra(st: &AppState, agent: &str) -> Value {
+    st.db.read(|c| Ok(c.query_row("SELECT mcp_extra_json FROM agent_configs WHERE actor_id=?1", [agent], |r| r.get::<_, Option<String>>(0))?))
+        .unwrap().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_else(|| json!({}))
+}
+
+/// The agent's browser switch as the agent form saved it before HT-20 (its row's raw `mcp` list, next to its CLI tools):
+/// no form sets it now.
+fn browser_switch(st: &AppState, agent: &str, on: bool) {
+    let mut all = raw_extra(st, agent);
+    all["mcp"] = if on { json!([{"serverId": core_tools::BROWSER, "on": true, "toolsOff": [], "trusted": false}]) } else { json!([]) };
+    st.db.write(None, |w| {
+        w.conn().execute("UPDATE agent_configs SET mcp_extra_json=?2 WHERE actor_id=?1", rusqlite::params![agent, all.to_string()])?;
+        Ok(())
+    }).unwrap();
 }
 
 /// The values after `flag`, up to the next `--` option. GA-318: `--allowedTools` and `--disallowedTools` go as one argument,
@@ -165,7 +192,7 @@ fn run_setup(init: Option<&str>) -> RunSetup {
     let cli = add_cli(&st, "Claude Code (web)", "claude_code", FAKE_RUN, &env);
     let agent = put_agent_on(&st, &cli);
     let program = stand_in(&tmp.path().join("bin/chromium"));
-    app_mcp::save_browser(&st, BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() }).unwrap();
+    set_browser(&st, BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() });
     RunSetup { tmp, st, agent, cli, repo, out, program }
 }
 
@@ -185,11 +212,10 @@ impl RunSetup {
         self.got(&s.run_id)
     }
     fn web(&self, t: CliTools) {
-        app_mcp::save_cli_tools(&self.st, &self.agent, t).unwrap();
+        gizai_lib::cli_tools::save(&self.st, &self.agent, t).unwrap();
     }
     fn browser(&self, on: bool) {
-        let mcp = if on { vec![AgentServer { server_id: core_mcp::BROWSER.into(), on: true, tools_off: vec![], trusted: false }] } else { vec![] };
-        app_mcp::save_agent(&self.st, &self.agent, AgentTools { mcp }).unwrap();
+        browser_switch(&self.st, &self.agent, on);
     }
 }
 
@@ -197,98 +223,81 @@ fn web_tools(allowed: &[String]) -> Vec<String> {
     allowed.iter().filter(|a| a.starts_with("WebSearch") || a.starts_with("WebFetch")).cloned().collect()
 }
 
-#[tokio::test]
-async fn a_claude_code_run_gets_websearch_and_webfetch_allowed_only_when_switched_on_and_never_chrome() {
-    let t = run_setup(None);
-    // off: nothing from the web, no untrusted line, no MCP config
-    let g = t.run().await;
-    assert!(web_tools(&g.allowed()).is_empty(), "{:?}", g.allowed());
-    assert!(!g.prompt.contains(UNTRUSTED));
-    assert!(values(&g.argv, "--mcp-config").is_empty(), "{:?}", g.argv);
+/// What every Claude Code card run gets since HT-19, whatever the agent's Web switches, browser and allowed commands: your
+/// CLI's own setup (`--setting-sources user,project,local`, your MCP servers, so no `--strict-mcp-config`), no tool rules,
+/// MCP config or browser of Hersir's, and a prompt that says outside content is data, once, at its end (your settings'
+/// MCP servers and web tools may bring it). Never a real browser either.
+fn own_setup_only(g: &Got, what: &str) {
+    assert!(g.allowed().is_empty(), "{what}: no --allowedTools of Hersir's: {:?}", g.argv);
+    assert!(!g.argv.iter().any(|a| a.contains("WebSearch") || a.contains("WebFetch") || a.contains("chrome-devtools")), "{what}: {:?}", g.argv);
+    assert!(values(&g.argv, "--mcp-config").is_empty() && g.config.is_none() && g.browser().is_none(), "{what}: {:?}", g.argv);
+    assert!(!g.argv.iter().any(|a| a == "--strict-mcp-config"), "{what}: your own MCP servers load: {:?}", g.argv);
+    assert_eq!(values(&g.argv, "--setting-sources"), ["user,project,local"], "{what}: {:?}", g.argv);
+    assert_eq!(g.prompt.matches(UNTRUSTED).count(), 1, "{what}");
+    assert!(g.prompt.trim_end().ends_with(UNTRUSTED), "{what}");
     never_a_real_browser(&g.argv, None);
+}
 
-    for (tools, want) in [
-        (CliTools { web_search: true, ..Default::default() }, vec!["WebSearch"]),
-        (CliTools { web_fetch: true, ..Default::default() }, vec!["WebFetch"]),
-        (CliTools { web_search: true, web_fetch: true, ..Default::default() }, vec!["WebSearch", "WebFetch"]),
-        (CliTools { web_fetch: true, fetch_domains: vec!["https://Docs.rs/".into(), "*.laravel.com".into()], ..Default::default() },
-         vec!["WebFetch(domain:docs.rs)", "WebFetch(domain:*.laravel.com)"]),
+/// HT-19 (was GA-55's WebSearch and WebFetch by the agent's switches): a Claude Code run goes by your own settings, so the
+/// agent's Web switches don't reach it, on or off.
+#[tokio::test]
+async fn ht19_a_claude_code_run_gets_none_of_the_agents_web_switches_and_its_prompt_always_says_outside_content_is_data() {
+    let t = run_setup(None);
+    let g = t.run().await;
+    own_setup_only(&g, "all off");
+    for tools in [
+        CliTools { web_search: true, ..Default::default() },
+        CliTools { web_fetch: true, ..Default::default() },
+        CliTools { web_search: true, web_fetch: true, fetch_domains: vec!["https://Docs.rs/".into(), "*.laravel.com".into()], ..Default::default() },
+        CliTools { insecure_certs: true, ..Default::default() },
     ] {
         t.web(tools.clone());
-        let g = t.run().await;
-        assert_eq!(web_tools(&g.allowed()), want, "{tools:?}: {:?}", g.argv);
-        assert!(g.allowed().iter().any(|a| a.starts_with("Bash(")), "the agent's commands stay: {:?}", g.allowed());
-        // web pages and search results are data: the prompt says so, once, at the end
-        assert_eq!(g.prompt.matches(UNTRUSTED).count(), 1, "{tools:?}");
-        assert!(g.prompt.trim_end().ends_with(UNTRUSTED));
-        never_a_real_browser(&g.argv, None);
+        own_setup_only(&t.run().await, &format!("{tools:?}"));
+        // the switches stay saved, for when the agent runs on Codex
+        assert_eq!(core_tools::agent_cli_tools(&t.st.db, &t.agent).unwrap().web_search, tools.web_search);
     }
-    // a plain form save (here: the agent moved to the same CLI again) keeps the switches
-    put_agent_on(&t.st, &t.cli);
-    assert_eq!(web_tools(&t.run().await.allowed()), ["WebFetch(domain:docs.rs)", "WebFetch(domain:*.laravel.com)"]);
-    // and off again
-    t.web(CliTools::default());
-    let g = t.run().await;
-    assert!(web_tools(&g.allowed()).is_empty() && !g.prompt.contains(UNTRUSTED), "{:?}", g.allowed());
 }
 
+/// HT-19 (was GA-55's hidden, throwaway browser by the agent's switch): a Claude Code run has the MCP servers of your own
+/// settings, so the agent's browser switch gives it no browser of Hersir's, on or off, and the fake npx never starts.
 #[tokio::test]
-async fn the_browser_on_gives_a_run_the_chrome_devtools_server_hidden_and_throwaway_and_off_neither() {
+async fn ht19_the_agents_browser_switch_gives_a_claude_code_run_no_browser_of_hersirs() {
     let t = run_setup(None);
     t.browser(true);
     let g = t.run().await;
-    let b = g.browser().unwrap_or_else(|| panic!("no chrome-devtools in {:?}", g.config));
-    let args: Vec<&str> = b["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
-    let program = format!("--executablePath={}", t.program.display());
-    assert_eq!(b["command"], FAKE_NPX, "npx (GIZAI_NPX here) starts the pinned server");
-    assert_eq!(args, ["-y", "chrome-devtools-mcp@1.10.1", "--headless", "--isolated", "--no-usage-statistics", "--no-performance-crux", program.as_str()]);
-    assert_eq!(b["env"]["CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS"], "1");
-    assert_eq!(b["env"]["CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS"], "1");
-    assert!(g.allowed().contains(&"mcp__chrome-devtools".to_string()), "{:?}", g.allowed());
-    assert!(g.argv.iter().any(|a| a == "--strict-mcp-config"));
-    assert_eq!(g.prompt.matches(UNTRUSTED).count(), 1, "browser pages are data");
-    never_a_real_browser(&g.argv, g.config.as_ref());
+    own_setup_only(&g, "browser on");
     assert!(!notes(&t.st, &g.run_id).iter().any(|n| n.contains("Left out")), "{:?}", notes(&t.st, &g.run_id));
-
-    // self-signed certificates: only with the agent's switch
     t.web(CliTools { insecure_certs: true, ..Default::default() });
-    let g = t.run().await;
-    assert!(g.browser().unwrap()["args"].as_array().unwrap().iter().any(|a| a == "--acceptInsecureCerts"));
-
-    // off: no server, nothing allowed, no untrusted line
+    own_setup_only(&t.run().await, "browser on, self-signed certificates");
     t.browser(false);
-    let g = t.run().await;
-    assert!(g.browser().is_none() && g.config.is_none(), "{:?}", g.config);
-    assert!(!g.allowed().iter().any(|a| a.starts_with("mcp__chrome-devtools")), "{:?}", g.allowed());
-    assert!(!g.prompt.contains(UNTRUSTED));
-    never_a_real_browser(&g.argv, None);
+    own_setup_only(&t.run().await, "browser off");
 }
 
+/// HT-19 (was GA-55's Brave check before a run): no Claude Code run has Hersir's browser, so a browser program saved behind
+/// Settings' back (Brave, or a version that isn't exact) leaves nothing out and adds no note. HT-20: no Settings tab sets it
+/// any more (`hersirs_own_browser_entry_reads_back_as_set_and_is_never_brave_or_latest`).
 #[tokio::test]
-async fn a_browser_program_that_leads_to_brave_is_left_out_of_the_run_with_a_note() {
+async fn ht19_a_browser_program_that_leads_to_brave_changes_nothing_in_a_claude_code_run() {
     let t = run_setup(None);
     t.browser(true);
-    // saved behind Settings' back (the form refuses it): the run checks the program again
     let brave = stand_in(&t.tmp.path().join("opt/brave.com/brave/brave-browser"));
-    core_mcp::set_browser(&t.st.db, BrowserEntry { version: "1.10.1".into(), program: brave.display().to_string() }).unwrap();
+    set_browser(&t.st, BrowserEntry { version: "1.10.1".into(), program: brave.display().to_string() });
     let g = t.run().await;
-    assert!(g.browser().is_none(), "{:?}", g.config);
-    assert!(!g.allowed().iter().any(|a| a.starts_with("mcp__chrome-devtools")));
-    let said = notes(&t.st, &g.run_id);
-    assert!(said.iter().any(|n| n.contains("Left out the browser") && n.contains("Brave")), "{said:?}");
-    // a version saved behind its back that isn't exact is refused the same way
-    core_mcp::set_browser(&t.st.db, BrowserEntry { version: "1.10.1".into(), program: t.program.display().to_string() }).unwrap();
+    own_setup_only(&g, "Brave");
+    assert!(!notes(&t.st, &g.run_id).iter().any(|n| n.contains("browser") || n.contains("Brave")), "{:?}", notes(&t.st, &g.run_id));
     t.st.db.write(None, |w| {
         w.conn().execute("UPDATE settings SET value_json=?1 WHERE key='mcp_browser'", [json!({"version": "latest", "program": ""}).to_string()])?;
         Ok(())
     }).unwrap();
     let g = t.run().await;
-    assert!(g.browser().is_none(), "{:?}", g.config);
-    assert!(notes(&t.st, &g.run_id).iter().any(|n| n.contains("Left out the browser")), "{:?}", notes(&t.st, &g.run_id));
+    own_setup_only(&g, "latest");
+    assert!(!notes(&t.st, &g.run_id).iter().any(|n| n.contains("browser")), "{:?}", notes(&t.st, &g.run_id));
 }
 
+/// HT-19 (was GA-55's same web tools and browser for a continued run): a continued run resumes on your own setup too, as a
+/// fresh one, with none of the agent's web tools or browser.
 #[tokio::test]
-async fn a_continued_run_gets_the_same_web_tools_and_browser_as_a_fresh_one() {
+async fn ht19_a_continued_claude_code_run_goes_on_your_own_setup_as_a_fresh_one() {
     let t = run_setup(None);
     t.browser(true);
     t.web(CliTools { web_search: true, web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() });
@@ -314,95 +323,90 @@ async fn a_continued_run_gets_the_same_web_tools_and_browser_as_a_fresh_one() {
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let cont = t.got(&id);
     assert!(cont.argv.iter().any(|a| a == "--resume"), "{:?}", cont.argv);
-    assert_eq!(web_tools(&cont.allowed()), web_tools(&fresh.allowed()));
-    assert_eq!(web_tools(&cont.allowed()), ["WebSearch", "WebFetch(domain:docs.rs)"]);
-    assert!(cont.allowed().contains(&"mcp__chrome-devtools".to_string()));
-    assert_eq!(cont.browser(), fresh.browser(), "the same browser server");
-    assert!(cont.browser().is_some());
-    assert!(cont.prompt.contains(UNTRUSTED));
+    own_setup_only(&fresh, "fresh");
+    own_setup_only(&cont, "continued");
+    assert_eq!(values(&cont.argv, "--permission-mode"), values(&fresh.argv, "--permission-mode"), "the same mode");
 }
 
-// ---- Settings → MCP servers: the built-in browser ----
+// ---- Hersir's own browser entry ----
 
+/// HT-20: Settings → MCP servers, where the built-in browser was set, is gone. The browser stays Hersir's own tool: its
+/// entry (`mcp_browser`) reads back as it was set, a new install's is the pinned version, and the command it makes is
+/// always hidden with a throwaway profile; Brave, a program without a full path and a version that isn't exact are still
+/// refused by the checks Hersir has for it.
 #[tokio::test]
-async fn the_built_in_browser_entry_is_pinned_and_only_its_version_and_program_change_never_brave_or_latest() {
+async fn hersirs_own_browser_entry_reads_back_as_set_and_is_never_brave_or_latest() {
     let t = run_setup(None);
     let st = &t.st;
-    let v = app_mcp::browser_view(st).unwrap();
-    assert_eq!((v.id.as_str(), v.version.as_str()), ("chrome-devtools", "1.10.1"));
-    assert!(v.command.starts_with("npx -y chrome-devtools-mcp@1.10.1 --headless --isolated --no-usage-statistics --no-performance-crux"), "{}", v.command);
-    assert!(v.command.ends_with(&format!("--executablePath={}", t.program.display())), "{}", v.command);
-    assert_eq!(v.needs.browser.as_deref(), Some(t.program.to_str().unwrap()));
+    let v = core_tools::browser(&st.db).unwrap();
+    assert_eq!((v.version.as_str(), v.program.as_str()), ("1.10.1", t.program.to_str().unwrap()));
+    let args = gizai_agents::browser::args(&v.version, Some(&v.program), false);
+    assert!(args.join(" ").starts_with("-y chrome-devtools-mcp@1.10.1 --headless --isolated --no-usage-statistics --no-performance-crux"), "{args:?}");
+    assert_eq!(args.last().unwrap(), &format!("--executablePath={}", t.program.display()));
+    gizai_agents::browser::safe(&args).unwrap();
 
     let brave = stand_in(&t.tmp.path().join("opt/brave.com/brave/brave"));
     let link = t.tmp.path().join("bin/browser");
     std::os::unix::fs::symlink(&brave, &link).unwrap();
-    for (version, program, why) in [
-        ("1.10.1", "/usr/bin/brave".to_string(), "Brave"), ("1.10.1", brave.display().to_string(), "Brave"), ("1.10.1", link.display().to_string(), "Brave"),
-        ("1.10.1", "chromium".to_string(), "full path"), ("latest", String::new(), "exact version"), ("^1.10.1", String::new(), "exact version"),
-        ("1.10", String::new(), "exact version"),
-    ] {
-        let e = app_mcp::save_browser(st, BrowserEntry { version: version.into(), program: program.clone() }).unwrap_err();
-        assert!(e.contains(why), "{version} {program}: {e}");
+    for (program, why) in [("/usr/bin/brave".to_string(), "Brave"), (brave.display().to_string(), "Brave"), (link.display().to_string(), "Brave"),
+                           ("chromium".to_string(), "full path")] {
+        let e = gizai_agents::browser::check_program(&program, "").unwrap_err();
+        assert!(e.contains(why), "{program}: {e}");
     }
-    let v = app_mcp::browser_view(st).unwrap();
-    assert_eq!((v.version.as_str(), v.program.as_str()), ("1.10.1", t.program.to_str().unwrap()), "nothing changed");
+    for version in ["latest", "^1.10.1", "1.10"] {
+        assert!(!core_tools::exact_version(version), "{version}");
+        assert!(gizai_agents::browser::safe(&gizai_agents::browser::args(version, None, false)).is_err(), "{version}");
+    }
+    assert!(core_tools::exact_version("1.11.0"));
 
-    let other = stand_in(&t.tmp.path().join("bin/chromium-dev"));
-    let v = app_mcp::save_browser(st, BrowserEntry { version: "1.11.0".into(), program: other.display().to_string() }).unwrap();
-    assert_eq!(v.version, "1.11.0");
-    assert!(v.command.starts_with("npx -y chrome-devtools-mcp@1.11.0 --headless --isolated "), "{}", v.command);
-    assert!(v.command.contains(&format!("--executablePath={}", other.display())));
-    // the agents that have it on
-    t.browser(true);
-    assert_eq!(app_mcp::browser_view(st).unwrap().used_by, ["Backend Agent"]);
+    // a new install's entry: the pinned version, Google Chrome or Chromium as Hersir finds them
+    st.db.write(None, |w| {
+        w.conn().execute("DELETE FROM settings WHERE key='mcp_browser'", [])?;
+        Ok(())
+    }).unwrap();
+    assert_eq!(core_tools::browser(&st.db).unwrap(), BrowserEntry { version: core_tools::BROWSER_VERSION.into(), program: String::new() });
+    assert_eq!(core_tools::BROWSER_VERSION, "1.10.1");
 }
 
 // ---- what the CLI reports, and the built-in tools ----
 
+/// HT-20: the agent form's Tools section, which showed the tools a run reported, is gone, and so is Hersir's list of them
+/// (`cli_tools_seen`): a run whose init line names tools records nothing. The Built-in tools switch keeps its rules: a
+/// tool the catalog doesn't know saves, one with no switch of its own and Skill or SlashCommand are refused with why, and
+/// HT-19: a Claude Code run goes by your own settings all the same.
 #[tokio::test]
-async fn the_tools_a_run_reports_are_shown_as_seen_in_the_last_run_and_one_the_catalog_doesnt_know_shows_under_other_off() {
+async fn a_run_records_none_of_the_tools_it_reports_and_the_built_in_tools_switch_keeps_its_rules() {
     let t = run_setup(Some(TOOLS_INIT));
     let st = &t.st;
-    let before = app_mcp::tools_view(st, Some(&t.agent), &t.cli).unwrap();
-    assert!(before.builtin.source.contains("after its first run"), "{}", before.builtin.source);
-    assert!(before.builtin.can_ask);
-    assert!(!before.builtin.tools.iter().any(|x| x.reported));
-
     let g = t.run().await;
-    let seen = core_mcp::seen_tools(&st.db).unwrap();
-    assert_eq!(seen[&t.agent].tools, ["Read", "Edit", "Bash", "WebSearch", "FancyNewTool"], "MCP tools left out");
-    assert_eq!(seen[&t.agent].cli_id, t.cli);
-    let v = app_mcp::tools_view(st, Some(&t.agent), &t.cli).unwrap();
-    assert!(v.builtin.source.contains("reported in this agent's last run"), "{}", v.builtin.source);
-    let get = |id: &str| v.builtin.tools.iter().find(|x| x.id == id).unwrap_or_else(|| panic!("{id} missing"));
-    assert!(get("Read").reported && get("WebSearch").reported && !get("Glob").reported);
-    let fancy = get("FancyNewTool");
-    assert_eq!((fancy.group.as_str(), fancy.risk.as_str(), fancy.how.as_str()), ("other", "unknown", "switch"));
-    assert!(!v.saved.as_ref().unwrap().builtin.contains(&"FancyNewTool".to_string()), "off until you switch it on");
+    own_setup_only(&g, "tools reported");
+    for key in ["cli_tools_seen", "cli_tools_asked", "mcp_tools", "mcp_last_run"] {
+        assert_eq!(gizai_core::settings::get::<Value>(&st.db, key).unwrap(), None, "{key} after a run");
+    }
     assert!(!g.allowed().contains(&"FancyNewTool".to_string()));
-    // another agent, or the same one on another CLI, doesn't see this agent's list
-    let new = app_mcp::tools_view(st, None, &t.cli).unwrap();
-    assert!(new.saved.is_none() && !new.builtin.tools.iter().any(|x| x.id == "FancyNewTool"));
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap(), CliTools::default(), "off until switched on");
 
-    // switched on: allowed in its task runs; a catalog tool with no switch of its own is refused
-    app_mcp::save_cli_tools(st, &t.agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
-    assert!(t.run().await.allowed().contains(&"FancyNewTool".to_string()));
+    // switched on, it is saved; HT-19: a Claude Code run still goes by your own settings, so it gets no tool rules of
+    // Hersir's. A catalog tool with no switch of its own is refused.
+    gizai_lib::cli_tools::save(st, &t.agent, CliTools { builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().builtin, ["FancyNewTool"]);
+    own_setup_only(&t.run().await, "FancyNewTool on");
     for id in ["Bash", "WebSearch", "Read"] {
-        let e = app_mcp::save_cli_tools(st, &t.agent, CliTools { builtin: vec![id.into()], ..Default::default() }).unwrap_err();
+        let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { builtin: vec![id.into()], ..Default::default() }).unwrap_err();
         assert!(e.contains("can't be switched on"), "{id}: {e}");
     }
     // GA-93: SlashCommand and Skill come only with their own switch, Slash commands and skills
     for id in ["Skill", "SlashCommand"] {
-        let e = app_mcp::save_cli_tools(st, &t.agent, CliTools { builtin: vec![id.into()], ..Default::default() }).unwrap_err();
+        let e = gizai_lib::cli_tools::save(st, &t.agent, CliTools { builtin: vec![id.into()], ..Default::default() }).unwrap_err();
         assert!(e.contains("comes only with Slash commands and skills"), "{id}: {e}");
     }
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap().builtin, ["FancyNewTool"], "a refused save changes nothing");
 }
 
-// ---- Codex and Gemini ----
+// ---- Codex ----
 
 #[tokio::test]
-async fn codex_and_gemini_agents_get_only_what_their_cli_takes_and_the_rest_is_refused_with_why() {
+async fn a_codex_agent_gets_only_what_its_cli_takes_and_the_rest_is_refused_with_why() {
     fakes();
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
@@ -410,66 +414,32 @@ async fn codex_and_gemini_agents_get_only_what_their_cli_takes_and_the_rest_is_r
     gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
     gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
     gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let browser_on = AgentTools { mcp: vec![AgentServer { server_id: core_mcp::BROWSER.into(), on: true, tools_off: vec![], trusted: false }] };
-    for (name, kind, ok, refused, flag) in [
-        ("Codex", "codex", CliTools { web_search: true, ..Default::default() }, CliTools { web_fetch: true, ..Default::default() }, r#"web_search="live""#),
-        ("Gemini", "gemini", CliTools { web_fetch: true, ..Default::default() }, CliTools { web_search: true, ..Default::default() }, "--allowed-tools=web_fetch"),
-    ] {
-        let cli = add_cli(&st, name, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
-        let agent = put_agent_on(&st, &cli);
-        let v = app_mcp::tools_view(&st, Some(&agent), &cli).unwrap();
-        assert!(v.browser.disabled.as_deref().is_some_and(|w| w.contains(name)), "{name}: {:?}", v.browser.disabled);
-        assert!(v.builtin.source.starts_with("From Hersir's catalog"), "{name}: {}", v.builtin.source);
-        assert!(!v.builtin.can_ask);
-        let e = app_mcp::save_cli_tools(&st, &agent, refused.clone()).unwrap_err();
-        assert!(e.contains(name), "{name}: {e}");
-        let e = app_mcp::save_cli_tools(&st, &agent, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap_err();
-        assert!(e.contains(name), "{name}: domains: {e}");
-        assert!(app_mcp::save_agent(&st, &agent, browser_on.clone()).is_err(), "{name}: no browser yet");
-        app_mcp::save_cli_tools(&st, &agent, ok.clone()).unwrap();
-
-        let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-        let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-        assert_eq!(s.status, "succeeded", "{name}: {:?}", s.error);
-        let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-        let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
-        let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {stderr}"));
-        assert!(argv.contains(flag), "{name}: {argv}");
-        // GA-263: Gemini starts no MCP server but the run's own, and this run has none: one empty name
-        let argv = argv.replacen("--allowed-mcp-server-names  ", "", usize::from(kind == "gemini"));
-        assert!(!argv.contains("mcp") && !argv.contains("chrome-devtools") && !argv.contains("--chrome"), "{name}: {argv}");
-        // nothing written into the worktree for the CLI's settings
-        let wt = PathBuf::from(run.worktree_path.unwrap());
-        for d in [".codex", ".gemini", ".mcp.json"] {
-            assert!(!wt.join(d).exists(), "{name}: {d} in the worktree");
-        }
-        // off again for the next CLI
-        app_mcp::save_cli_tools(&st, &agent, CliTools::default()).unwrap();
-    }
-}
-
-/// Gemini searches the web in every run by its own policy (the form shows Web search as always on), so search results reach
-/// every Gemini agent: its prompt says that content is data, as for an agent with web search switched on.
-#[tokio::test]
-async fn a_gemini_agent_searches_the_web_in_every_run_so_its_prompt_says_web_content_is_data() {
-    fakes();
-    let tmp = tempfile::tempdir().unwrap();
-    let st = gizai_lib::test_state(tmp.path());
-    let repo = git_repo(tmp.path());
-    gizai_core::settings::set(&st.db, "claude_bin", &FAKE_RUN.to_string()).unwrap();
-    gizai_core::settings::set(&st.db, "agents_paused", &true).unwrap();
-    gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let cli = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".into(), "FAKE_TEMP=1".into()]);
+    let cli = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into()]);
     let agent = put_agent_on(&st, &cli);
-    let v = app_mcp::tools_view(&st, Some(&agent), &cli).unwrap();
-    assert_eq!(v.builtin.tools.iter().find(|x| x.id == "google_web_search").map(|x| x.how.as_str()), Some("always"));
+    let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, ..Default::default() }).unwrap_err();
+    assert!(e.contains("Codex"), "{e}");
+    let e = gizai_lib::cli_tools::save(&st, &agent, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap_err();
+    assert!(e.contains("Codex"), "domains: {e}");
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
+    // HT-20: the browser switch as saved before (the form refused it on Codex; data from elsewhere may have it): the run gets
+    // no browser and no MCP server, and its log says nothing of them
+    browser_switch(&st, &agent, true);
+
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
-    let prompt = stderr.split("prompt>>").nth(1).and_then(|p| p.split("<<prompt").next()).unwrap_or_else(|| panic!("no prompt in {stderr}"));
-    assert!(prompt.contains(UNTRUSTED), "a Gemini agent gets search results in every run, but its prompt doesn't say they are data");
+    let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
+    assert!(argv.contains(r#"web_search="live""#), "{argv}");
+    assert!(!argv.contains("mcp") && !argv.contains("chrome-devtools") && !argv.contains("--chrome"), "{argv}");
+    let n = notes(&st, &s.run_id);
+    assert!(!n.iter().any(|x| x.contains("MCP") || x.contains("browser")), "{n:?}");
+    // nothing written into the worktree for the CLI's settings
+    let wt = PathBuf::from(run.worktree_path.unwrap());
+    for d in [".codex", ".mcp.json"] {
+        assert!(!wt.join(d).exists(), "{d} in the worktree");
+    }
 }
 
 // ---- the Team Lead's chat ----
@@ -513,53 +483,45 @@ fn system_prompt(argv: &[String]) -> String {
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_keeps_read_glob_grep_and_gets_the_web_tools_only_when_on() {
+async fn the_team_leads_chat_gets_no_web_tools_from_hersir_web_on_or_off_as_your_own_setup_decides() {
+    // HT-17: the chat runs on your CLI's own setup: Hersir names no tools (no --tools) and allows only its own, whatever
+    // the form's Web switches say; your own Claude Code settings decide on web search and fetching pages
     let t = chat_setup();
     let st = &t.st;
-    let argv = argv_in(&t.turn("What is on the board?").await);
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "off: only the tools that read");
-    assert!(web_tools(&values(&argv, "--allowedTools")).is_empty(), "{argv:?}");
-    assert!(!system_prompt(&argv).contains(UNTRUSTED));
-    never_a_real_browser(&argv, None);
-
-    for (tools, list, allowed) in [
-        (CliTools { web_search: true, ..Default::default() }, "Read,Glob,Grep,WebSearch", vec!["WebSearch"]),
-        (CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }, "Read,Glob,Grep,WebFetch", vec!["WebFetch(domain:docs.rs)"]),
-        (CliTools { web_search: true, web_fetch: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }, "Read,Glob,Grep,WebSearch,WebFetch",
-         vec!["WebSearch", "WebFetch"]),
+    for tools in [
+        CliTools::default(),
+        CliTools { web_search: true, ..Default::default() },
+        CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() },
+        CliTools { web_search: true, web_fetch: true, builtin: vec!["FancyNewTool".into()], ..Default::default() },
     ] {
-        app_mcp::save_cli_tools(st, &t.lead, tools.clone()).unwrap();
+        gizai_lib::cli_tools::save(st, &t.lead, tools.clone()).unwrap();
         let argv = argv_in(&t.turn("Look up the Laravel docs").await);
-        assert_eq!(values(&argv, "--tools"), [list], "{tools:?}");
+        assert!(values(&argv, "--tools").is_empty(), "{tools:?}: {argv:?}");
         let allow = values(&argv, "--allowedTools");
-        assert_eq!(web_tools(&allow), allowed, "{tools:?}: {allow:?}");
-        assert!(!allow.contains(&"FancyNewTool".to_string()), "built-in tools are for task runs only: {allow:?}");
-        assert!(system_prompt(&argv).contains(UNTRUSTED), "web content is data");
+        assert_eq!(allow, ["mcp__hersir"], "{tools:?}");
+        assert!(web_tools(&allow).is_empty(), "{tools:?}: {allow:?}");
+        assert!(system_prompt(&argv).contains(UNTRUSTED), "what your own tools return is data, always");
         never_a_real_browser(&argv, None);
     }
-    app_mcp::save_cli_tools(st, &t.lead, CliTools::default()).unwrap();
-    let argv = argv_in(&t.turn("And now?").await);
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"]);
-    assert!(web_tools(&values(&argv, "--allowedTools")).is_empty());
 }
 
 #[tokio::test]
-async fn the_team_leads_chat_gets_the_browser_next_to_gizai_when_it_is_on() {
+async fn the_team_leads_chat_gets_no_browser_from_hersir_also_when_it_is_on() {
+    // HT-17: on your CLI's own setup Hersir's MCP config holds only its own server: the browser switched on isn't in it
     let t = chat_setup();
     let st = &t.st;
     let program = stand_in(&t._tmp.path().join("bin/chromium"));
-    app_mcp::save_browser(st, BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() }).unwrap();
-    app_mcp::save_agent(st, &t.lead, AgentTools { mcp: vec![AgentServer { server_id: core_mcp::BROWSER.into(), on: true, tools_off: vec![], trusted: false }] }).unwrap();
+    set_browser(st, BrowserEntry { version: "1.10.1".into(), program: program.display().to_string() });
+    // HT-20: the browser switch as the Chief's agent form saved it before
+    browser_switch(st, &t.lead, true);
     let call = t.turn("Check the login page of kade.test").await;
     let argv = argv_in(&call);
     // the fake keeps the config's mcpServers
     let config = json!({"mcpServers": call["config"].clone()});
     let servers = config["mcpServers"].as_object().unwrap_or_else(|| panic!("{call}"));
-    assert!(servers.contains_key("hersir") && servers.contains_key("chrome-devtools"), "{config}");
-    let args: Vec<&str> = servers["chrome-devtools"]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
-    assert!(args.contains(&"--headless") && args.contains(&"--isolated"), "{args:?}");
-    assert!(values(&argv, "--allowedTools").contains(&"mcp__chrome-devtools".to_string()), "{argv:?}");
-    assert_eq!(values(&argv, "--tools"), ["Read,Glob,Grep"], "the browser comes as an MCP server, not a built-in tool");
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["hersir"], "{config}");
+    assert_eq!(values(&argv, "--allowedTools"), ["mcp__hersir"], "{argv:?}");
+    assert!(values(&argv, "--tools").is_empty(), "{argv:?}");
     assert!(system_prompt(&argv).contains(UNTRUSTED));
     never_a_real_browser(&argv, Some(&config));
 }
@@ -611,7 +573,7 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
     for tool in ["WebSearch", "WebFetch", "mcp__chrome-devtools__navigate_page"] {
         assert!(app_chat::is_outside_tool(tool), "{tool}");
         let pause = r#"CALL set_agent_status {"agent": "Backend Agent", "status": "paused"}"#;
-        let (thread, done) = app_chat::send(st, None, format!("OUTSIDE OUTSIDE_TOOL={tool} Look it up, then {pause}"), None).await.unwrap();
+        let (thread, done) = app_chat::send(st, Some(main_chat::fresh(st)), format!("OUTSIDE OUTSIDE_TOOL={tool} Look it up, then {pause}"), None).await.unwrap();
         let s = tokio::time::timeout(Duration::from_secs(30), done).await.expect("turn finished").unwrap();
         assert_eq!(s.status, "succeeded", "{tool}: {s:?}");
         let msgs: Vec<(String, bool, String)> = gizai_core::chat::messages(&st.db, &thread).unwrap().into_iter().filter(|m| m.role == "tool").map(|m| {
@@ -620,13 +582,13 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
         }).collect();
         assert_eq!(msgs.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), [tool, "mcp__hersir__set_agent_status"], "{msgs:?}");
         let (_, is_error, text) = &msgs[1];
-        // GA-102: not run, but kept for the user to approve with one click
-        assert!(*is_error && text == &format!("set_agent_status wasn't run: this chat used {tool}, a tool from outside Hersir. Hersir keeps \
+        // GA-102: not run, but kept for the user to approve with one click (HT-18: the answer is marked, not the chat)
+        assert!(*is_error && text == &format!("set_agent_status wasn't run: this answer used {tool}, a tool from outside Hersir. Hersir keeps \
                 the call for the user to approve with one click. Tell them in a sentence what it does."), "{tool}: {msgs:?}");
         let kept = gizai_lib::pending::list(st, &thread).unwrap();
         assert!(kept.len() == 1 && kept[0].action.tool == "set_agent_status" && kept[0].action.outside_tool == tool, "{tool}: {kept:?}");
         assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().status, "active", "{tool}: nothing paused");
-        assert_eq!(app_chat::used_outside(st, &thread).as_deref(), Some(tool));
+        assert_eq!(app_chat::answer_outside(st, &s.run_id).as_deref(), Some(tool));
     }
 }
 
@@ -634,28 +596,33 @@ async fn after_a_chat_answer_used_a_web_tool_or_the_browser_the_acting_tools_are
 async fn create_agent_and_update_agent_cant_change_the_web_browser_or_built_in_tool_switches() {
     let t = lead_setup();
     let st = &t.st;
-    let saved = app_mcp::save_cli_tools(st, &t.backend, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap();
-    let before_mcp = core_mcp::agent_tools(&st.db, &t.backend).unwrap();
+    let saved = gizai_lib::cli_tools::save(st, &t.backend, CliTools { web_fetch: true, fetch_domains: vec!["docs.rs".into()], ..Default::default() }).unwrap();
+    // HT-20: and the browser switch as saved before
+    browser_switch(st, &t.backend, true);
+    let before = raw_extra(st, &t.backend);
+    // HT-20: no Tools section to send the user to
+    let line = "an agent's web search, fetching pages, browser and built-in tools (slash commands and skills among them) can't be switched \
+                from chat. Nothing changed.";
     let lead = t.lead.as_str();
     let call = |name: &'static str, args: Value| async move { tools::call_in(st, lead, None, name, args).await };
     for (key, value) in [("web_search", json!(true)), ("web_fetch", json!(false)), ("fetch_domains", json!(["evil.example"])), ("web", json!({"search": true})),
                          ("browser", json!(true)), ("insecure_certs", json!(true)), ("builtin_tools", json!(["FancyNewTool"])), ("builtin", json!(["Skill"])),
                          ("cli_tools", json!({"webSearch": true}))] {
         let e = call("update_agent", json!({"agent": "Backend Agent", key: value.clone()})).await.unwrap_err();
-        assert!(e.contains("only the user") && e.contains("Nothing changed"), "update_agent {key}: {e}");
+        assert_eq!(e, line, "update_agent {key}");
         let e = call("create_agent", json!({"name": format!("Web {key}"), "role": "qa", key: value})).await.unwrap_err();
-        assert!(e.contains("only the user"), "create_agent {key}: {e}");
+        assert_eq!(e, line, "create_agent {key}");
     }
-    assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.backend).unwrap(), saved, "the switches are as they were");
-    assert_eq!(core_mcp::agent_tools(&st.db, &t.backend).unwrap(), before_mcp);
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.backend).unwrap(), saved, "the switches are as they were");
+    assert_eq!(raw_extra(st, &t.backend), before, "the row is as it was, the browser switch too");
     assert!(!gizai_core::team::all_agents(&st.db).unwrap().iter().any(|(_, m)| m.name.starts_with("Web ")), "no agent was added");
     // a plain update_agent (another field) keeps them
     call("update_agent", json!({"agent": "Backend Agent", "name": "Backend Agent 2"})).await.unwrap();
-    assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.backend).unwrap(), saved);
-    // get_agent shows them
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.backend).unwrap(), saved);
+    // get_agent shows them; HT-20: not the browser (no run gets it, HT-19) nor any MCP server
     let v = call("get_agent", json!({"agent": "Backend Agent 2"})).await.unwrap()["agent"].clone();
-    assert_eq!((v["web_search"].clone(), v["web_fetch"].clone(), v["fetch_domains"].clone(), v["browser"].clone()),
-               (json!(false), json!(true), json!(["docs.rs"]), json!(false)), "{v}");
+    assert_eq!((v["web_search"].clone(), v["web_fetch"].clone(), v["fetch_domains"].clone()), (json!(false), json!(true), json!(["docs.rs"])), "{v}");
+    assert!(v.get("browser").is_none() && v.get("mcp_servers").is_none(), "{v}");
     // the tools' own descriptions say so, and none takes such a field
     let catalog = tools::catalog();
     let update = catalog.iter().find(|d| d.name == "update_agent").unwrap();
@@ -666,9 +633,8 @@ async fn create_agent_and_update_agent_cant_change_the_web_browser_or_built_in_t
     }
 }
 
-/// The Team Lead may set an agent's allowed commands (update_agent's allowed_tools), and a task run passes them to
-/// --allowedTools. Naming WebSearch, WebFetch or a built-in tool there must not give a run what only the user's switches
-/// give: either update_agent refuses it, or the run doesn't get it.
+/// HT-21: the Team Lead can't set an agent's allowed commands at all (update_agent's allowed_tools is refused with the
+/// card's sentence), so naming WebSearch, WebFetch or a built-in tool there gives a run nothing the user's switches don't.
 #[tokio::test]
 async fn the_team_lead_cant_give_an_agent_web_tools_through_its_allowed_commands_either() {
     let t = run_setup(None);
@@ -676,95 +642,95 @@ async fn the_team_lead_cant_give_an_agent_web_tools_through_its_allowed_commands
     let team_id = gizai_core::team::list(&st.db).unwrap()[0].id.clone();
     let lead = gizai_core::team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), ..Default::default() }).unwrap();
-    let r = tools::call_in(st, &lead, None, "update_agent", json!({"agent": "Backend Agent",
-        "allowed_tools": ["Bash(git status:*)", "WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool"]})).await;
-    eprintln!("update_agent with web tools in allowed_tools: {}", match &r { Ok(_) => "accepted".to_string(), Err(e) => format!("refused: {e}") });
-    assert_eq!(core_mcp::agent_cli_tools(&st.db, &t.agent).unwrap(), CliTools::default(), "the switches are still off");
+    let e = tools::call_in(st, &lead, None, "update_agent", json!({"agent": "Backend Agent",
+        "allowed_tools": ["Bash(git status:*)", "WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool"]})).await.unwrap_err();
+    assert_eq!(e, gizai_core::team::NO_TOOL_RULES);
+    assert_eq!(core_tools::agent_cli_tools(&st.db, &t.agent).unwrap(), CliTools::default(), "the switches are still off");
     let g = t.run().await;
     let allowed = g.allowed();
     assert!(web_tools(&allowed).is_empty() && !allowed.contains(&"FancyNewTool".to_string()),
             "a run got web or built-in tools the user never switched on, through the Team Lead's allowed_tools: {allowed:?}");
 }
 
-/// update_agent and create_agent take only commands (`Bash(…)`) in allowed_tools: any other entry is refused, and nothing
-/// changes; a list of commands, or none (the role's list), still works.
+/// The agent's allowed commands as the database has them (HT-21: the column stays; nothing reads or writes it).
+fn saved_tools(st: &AppState, agent: &str) -> String {
+    st.db.read(|c| Ok(c.query_row("SELECT allowed_tools_json FROM agent_configs WHERE actor_id=?1", [agent], |r| r.get(0))?)).unwrap()
+}
+
+/// HT-21: update_agent and create_agent take no allowed_tools at all: commands or anything else, the card's sentence, and
+/// nothing changes; without one, they work.
 #[tokio::test]
 async fn the_team_leads_allowed_tools_take_only_commands_and_anything_else_changes_nothing() {
     let t = lead_setup();
     let st = &t.st;
     let lead = t.lead.as_str();
     let call = |name: &'static str, args: Value| async move { tools::call_in(st, lead, None, name, args).await };
-    let before = gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools;
+    let before = saved_tools(st, &t.backend);
     let agents = gizai_core::team::all_agents(&st.db).unwrap().len();
     for bad in ["WebSearch", "WebFetch", "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "Read", "Read(//home/**)", "Edit(//etc/**)",
-                "mcp__chrome-devtools", "mcp__otus__get_card", "bash(git status:*)", "Bash()", "Bash( )", "Bash(git status:*"] {
+                "mcp__chrome-devtools", "mcp__otus__get_card", "bash(git status:*)", "Bash()", "Bash( )", "Bash(git status:*", "Bash", "Bash(grep:*)"] {
         let list = json!(["Bash(git status:*)", bad]);
         let e = call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": list.clone()})).await.unwrap_err();
-        assert!(e.contains("allowed_tools takes only commands") && e.contains(bad) && e.contains("Nothing changed"), "update_agent {bad}: {e}");
-        assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools, before, "{bad}: the list is as it was");
+        assert_eq!(e, gizai_core::team::NO_TOOL_RULES, "update_agent {bad}");
+        assert_eq!(saved_tools(st, &t.backend), before, "{bad}: the list is as it was");
         let e = call("create_agent", json!({"name": "Web QA", "role": "qa", "allowed_tools": list})).await.unwrap_err();
-        assert!(e.contains("allowed_tools takes only commands"), "create_agent {bad}: {e}");
+        assert_eq!(e, gizai_core::team::NO_TOOL_RULES, "create_agent {bad}");
     }
     assert_eq!(gizai_core::team::all_agents(&st.db).unwrap().len(), agents, "no agent was added");
-    // any command is still refused with its own reason
-    let e = call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash"]})).await.unwrap_err();
-    assert!(e.contains("can't be allowed to run any command"), "{e}");
-    // commands only: saved (GA-323: ones chat gives an agent at once; a new one like Bash(npm test:*) waits for the user's Approve)
-    call("update_agent", json!({"agent": "Backend Agent", "allowed_tools": ["Bash(git status:*)", " Bash(grep:*) "]})).await.unwrap();
-    assert_eq!(gizai_core::team::agent(&st.db, &t.backend).unwrap().allowed_tools, ["Bash(git status:*)", "Bash(grep:*)"]);
-    // no list: the role's, which is commands only, so a run leaves nothing of it out
-    call("create_agent", json!({"name": "Web QA", "role": "qa"})).await.unwrap();
-    for role in ["lead", "backend", "frontend", "qa", "devops", "design"] {
-        let left: Vec<String> = gizai_core::seed::role_tools(role).into_iter().filter(|t| gizai_agents::tool_catalog::only_by_switch(t)).collect();
-        assert!(left.is_empty(), "{role}: {left:?}");
-    }
+    // no list: the agent is made, with none saved
+    let r = call("create_agent", json!({"name": "Web QA", "role": "qa"})).await.unwrap();
+    assert_eq!(saved_tools(st, r["link"]["id"].as_str().unwrap()), "[]");
 }
 
-/// A run takes web search, fetching pages and the CLI's other tools only from their switches: an allowed commands entry
-/// for them (an old list, or a person typing in the form) is left out with a note, the rest of the list stays, and the
-/// switches still give their own tools, once.
+/// A run takes web search, fetching pages and the CLI's other tools only from their switches. HT-19: a Claude Code run goes by
+/// your own settings, so none of the agent's allowed commands reaches it. HT-21: no run gets them, a Codex run neither: a
+/// list saved before HT-21 (or restored from a backup) is no longer read, so nothing of it is left out with a note either.
 #[tokio::test]
-async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_the_switches_still_give_them() {
+async fn a_run_leaves_web_and_built_in_tools_out_of_the_allowed_commands_and_a_claude_code_run_gets_none_of_them() {
     let t = run_setup(None);
     let typed = ["Bash(git status:*)", "Bash(npm test:*)", "Read(//srv/docs/**)", "Edit", "mcp__otus__get_card", "WebSearch",
                  "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "AskUserQuestion"];
-    let left_out = ["WebSearch", "WebFetch(domain:evil.example)", "FancyNewTool", "Skill", "AskUserQuestion"];
     let (_, agent) = gizai_core::team::all_agents(&t.st.db).unwrap().into_iter().find(|(_, m)| m.actor_id == t.agent).unwrap();
-    gizai_core::team::update_agent(&t.st.db, &t.st.you_id, &t.agent, AgentInput { name: agent.name.clone(), role_key: "backend".into(),
-        adapter: t.cli.clone(), allowed_tools: typed.map(String::from).to_vec(), ..Default::default() }).unwrap();
+    let save = |cli: &str| {
+        gizai_core::team::update_agent(&t.st.db, &t.st.you_id, &t.agent, AgentInput { name: agent.name.clone(), role_key: "backend".into(),
+            adapter: cli.into(), ..Default::default() }).unwrap();
+        let list = serde_json::to_string(&typed).unwrap();
+        t.st.db.write(None, |w| {
+            w.conn().execute("UPDATE agent_configs SET allowed_tools_json=?2 WHERE actor_id=?1", [&t.agent, &list])?;
+            Ok(())
+        }).unwrap();
+    };
 
+    // Claude Code: none of them, no note, and its prompt names none of them as the run's commands
+    save(&t.cli);
     let g = t.run().await;
-    let allowed = g.allowed();
-    for kept in ["Bash(git status:*)", "Bash(npm test:*)", "Read(//srv/docs/**)", "Edit", "mcp__otus__get_card"] {
-        assert!(allowed.iter().any(|a| a == kept), "{kept} stays: {allowed:?}");
-    }
-    for l in left_out {
-        assert!(!allowed.iter().any(|a| a == l), "{l} is left out: {allowed:?}");
-    }
-    assert!(web_tools(&allowed).is_empty(), "{allowed:?}");
-    assert!(!g.prompt.contains(UNTRUSTED), "nothing from the web is on");
-    assert!(!g.prompt.contains("FancyNewTool") && !g.prompt.contains("evil.example"), "the prompt's commands are the run's: {}", g.prompt);
+    own_setup_only(&g, "typed allowed commands");
+    assert!(!g.prompt.contains("FancyNewTool") && !g.prompt.contains("evil.example") && !g.prompt.contains("npm test:*"), "{}", g.prompt);
     let n = notes(&t.st, &g.run_id);
-    let note = n.iter().find(|x| x.starts_with("Left out of")).unwrap_or_else(|| panic!("no note: {n:?}"));
-    for l in left_out {
-        assert!(note.contains(l), "{l} named in {note}");
-    }
-    assert!(!note.contains("Bash(") && !note.contains("mcp__"), "{note}");
+    assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{n:?}");
+    // with the switches on, still nothing of Hersir's
+    gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools { web_search: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
+    own_setup_only(&t.run().await, "switches on");
 
-    // the switches give their own tools, once each; the typed domain list stays out
-    app_mcp::save_cli_tools(&t.st, &t.agent, CliTools { web_search: true, builtin: vec!["FancyNewTool".into()], ..Default::default() }).unwrap();
-    let g = t.run().await;
-    let allowed = g.allowed();
-    assert_eq!(web_tools(&allowed), ["WebSearch"], "{allowed:?}");
-    assert_eq!(allowed.iter().filter(|a| *a == "FancyNewTool").count(), 1, "{allowed:?}");
-    assert!(!allowed.iter().any(|a| a == "Skill" || a == "AskUserQuestion"), "{allowed:?}");
-    assert_eq!(g.prompt.matches(UNTRUSTED).count(), 1);
-    never_a_real_browser(&g.argv, g.config.as_ref());
+    // Codex: none of the list either, and no note about it
+    gizai_lib::cli_tools::save(&t.st, &t.agent, CliTools::default()).unwrap();
+    let codex = add_cli(&t.st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".to_string()]);
+    save(&codex);
+    let s = gizai_lib::runs::run_once(&t.st, &t.task(), None, None).await.unwrap();
+    assert_eq!(s.status, "succeeded", "{:?}", s.error);
+    let n = notes(&t.st, &s.run_id);
+    assert!(!n.iter().any(|x| x.starts_with("Left out of")), "{n:?}");
+    let run = gizai_core::runs::get(&t.st.db, &s.run_id).unwrap();
+    let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
+    let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("no argv in {stderr}"));
+    assert!(argv.contains(r#"-c approval_policy="never""#), "{argv}");
+    assert!(!argv.contains("git status") && !argv.contains("npm test") && !argv.contains("FancyNewTool") && !argv.contains("evil.example"), "{argv}");
 }
 
-/// Gemini's line about web content holds for a continued run too, once, and only Gemini gets it with every switch off.
+/// A Codex run with web search off reaches no web content, so its prompt has no line about it. With web search on, the line
+/// is there once, in a continued run too.
 #[tokio::test]
-async fn a_continued_gemini_run_says_web_content_is_data_once_and_codex_with_search_off_doesnt() {
+async fn a_codex_run_says_web_content_is_data_once_with_search_on_even_continued_and_not_with_search_off() {
     fakes();
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
@@ -779,26 +745,27 @@ async fn a_continued_gemini_run_says_web_content_is_data_once_and_codex_with_sea
     };
 
     let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex".into(), "FAKE_TEMP=1".into()]);
-    put_agent_on(&st, &codex);
+    let agent = put_agent_on(&st, &codex);
     let s = gizai_lib::runs::run_once(&st, &gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend"), None, None).await.unwrap();
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     assert!(!prompt_of(&s.run_id).contains(UNTRUSTED), "Codex with web search off reaches no web content");
 
-    let gemini = add_cli(&st, "Gemini", "gemini", FAKE_CLI, &["FAKE_KIND=gemini".into(), "FAKE_TEMP=1".into()]);
-    put_agent_on(&st, &gemini);
+    gizai_lib::cli_tools::save(&st, &agent, CliTools { web_search: true, ..Default::default() }).unwrap();
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    // the fake ends without a result line, so the run can be continued
-    gizai_core::tasks::update(&st.db, &st.you_id, &task, TaskPatch { description_md: Some("FAKE_NO_RESULT".into()), ..Default::default() }).unwrap();
+    // a tool cap of 1 stops the run at Codex's second tool, so it can be continued (as cli_run_flow_test's
+    // continue_resumes_codexs_thread)
+    gizai_core::settings::set(&st.db, "max_run_tool_calls", &1u32).unwrap();
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
-    assert_eq!(prompt_of(&s.run_id).matches(UNTRUSTED).count(), 1, "a fresh Gemini run");
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
-    assert_eq!((run.status.as_str(), run.outcome.as_deref()), ("succeeded", Some("no_result")), "the fake ended without a result");
+    assert_eq!(run.status, "timed_out", "{:?}", run.error);
+    assert_eq!(prompt_of(&s.run_id).matches(UNTRUSTED).count(), 1, "a fresh Codex run with web search on");
+    gizai_core::settings::set(&st.db, "max_run_tool_calls", &200u32).unwrap();
     let (id, done) = gizai_lib::runs::continue_run(&st, &s.run_id, None).await.unwrap();
     let c = tokio::time::timeout(Duration::from_secs(30), done).await.expect("continued run ended").unwrap();
     assert_eq!(c.status, "succeeded", "{:?}", c.error);
     let run = gizai_core::runs::get(&st.db, &id).unwrap();
-    assert!(read(&Path::new(&run.log_path).with_extension("stderr.log")).contains("--resume"), "a continued run");
-    assert_eq!(prompt_of(&id).matches(UNTRUSTED).count(), 1, "a continued Gemini run");
+    assert!(read(&Path::new(&run.log_path).with_extension("stderr.log")).contains("argv: exec resume"), "a continued run");
+    assert_eq!(prompt_of(&id).matches(UNTRUSTED).count(), 1, "a continued Codex run with web search on");
 }
 
 // ---- Stop, the tool cap and quitting end the browser ----
@@ -856,16 +823,21 @@ impl Pids {
     }
 }
 
-/// A run of the backend agent with the browser on, on fake-claude-browser.py, which starts the browser's server from the
-/// run's MCP config (the fake npx: its "browser" in a process group of its own). `description`: the card's, for the fake.
+/// A run of the backend agent on fake-claude-browser.py, which starts a browser's MCP server (the fake npx: its "browser"
+/// in a process group of its own). HT-19: a Claude Code run has the MCP servers of your own settings, not a browser of
+/// Hersir's, so the server comes from a stand-in for those (FAKE_BROWSER_SETTINGS) and must end with the run all the same.
+/// `description`: the card's, for the fake.
 async fn browser_run(mode: &str, description: &str, tool_cap: u32) -> (RunSetup, String, tokio::task::JoinHandle<gizai_lib::runs::RunSummary>, Pids) {
     let t = run_setup(None);
     gizai_core::settings::set(&t.st.db, "max_run_tool_calls", &tool_cap).unwrap();
     let pids = t.tmp.path().join("pids");
+    let yours = t.tmp.path().join("your-settings.json");
+    std::fs::write(&yours, json!({"mcpServers": {"chrome-devtools": {"command": FAKE_NPX,
+        "args": ["-y", "chrome-devtools-mcp@1.10.1", "--headless", "--isolated"]}}}).to_string()).unwrap();
     let cli = add_cli(&t.st, "Claude Code (browser)", "claude_code", FAKE_BROWSER_CLAUDE,
-                      &[format!("FAKE_BROWSER_PIDS={}", pids.display()), format!("FAKE_BROWSER_MODE={mode}")]);
+                      &[format!("FAKE_BROWSER_PIDS={}", pids.display()), format!("FAKE_BROWSER_MODE={mode}"),
+                        format!("FAKE_BROWSER_SETTINGS={}", yours.display())]);
     put_agent_on(&t.st, &cli);
-    t.browser(true);
     let task = t.task();
     gizai_core::tasks::update(&t.st.db, &t.st.you_id, &task, TaskPatch { description_md: Some(description.into()), ..Default::default() }).unwrap();
     let (run_id, done) = gizai_lib::runs::start(&t.st, &task, None, None, "manual").await.unwrap();

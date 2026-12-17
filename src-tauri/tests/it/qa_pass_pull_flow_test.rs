@@ -87,10 +87,12 @@ fn qa_fake(dir: &Path) -> String {
     let path = dir.join("qa-claude.sh");
     write_script(&path, &format!(r#"#!/usr/bin/env bash
 fx='{FIXTURES}'
-case " $* " in *" --input-format stream-json "*)
+# HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio)
+case " $* " in *" --permission-prompt-tool stdio "*) IFS= read -r _prompt ;;
+*" --input-format stream-json "*)
   IFS= read -r _r; cat "$fx/models-init.jsonl"; cat > /dev/null; exit 0 ;;
+*) cat > /dev/null ;;
 esac
-cat > /dev/null
 summary="$(cat '{d}/summary')"
 sed -e "s/ready_for_testing/qa_pass/g" -e "s/Exporter added; 12 tests pass\./$summary/g" "$fx/run-ok.jsonl"
 exit 0
@@ -103,7 +105,7 @@ fn gh_calls(dir: &Path) -> Vec<String> {
 }
 
 /// The light fields Gizai asks gh for (GA-214).
-const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+const FIELDS: &str = "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
 
 struct Card { st: gizai_lib::AppState, task: String, bare: PathBuf, wt: PathBuf, branch: String, gh: PathBuf, qa: String, qa_fake: String, tmp: PathBuf }
 

@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { fold, forgetDrawn, MAX_RESULTS, matches, placeText, searchEntries, settingsEntries, words, type SearchEntry } from "./settingsSearch";
 import { WINDOW_GROUPS } from "./settingsWindow";
 
-const entry = (name: string, text?: string, place: string[] = ["Settings", "Agents and runs", "Runs"]): SearchEntry =>
-  ({ key: `field|${name}`, kind: "field", page: "settings", item: "agents", name, place, text });
+const entry = (name: string, text?: string, place: string[] = ["Settings", "Runs", "Runs"]): SearchEntry =>
+  ({ key: `field|${name}`, kind: "field", page: "settings", item: "runs", name, place, text });
 const names = (r: readonly SearchEntry[]) => r.map((e) => e.name);
 /** What the search finds before any page is drawn: the groups and their items, each as name and place. */
 const bare = (q: string) => searchEntries(q, settingsEntries(null, { page: "settings", item: "general" })).map((e) => [e.name, placeText(e)]);
@@ -93,7 +93,7 @@ describe("searchEntries", () => {
   });
 
   it("shows a place as its parts with › between them", () => {
-    expect(placeText({ place: ["Settings", "Agents and runs", "Runs"] })).toBe("Settings › Agents and runs › Runs");
+    expect(placeText({ place: ["Settings", "Runs", "Screenshots"] })).toBe("Settings › Runs › Screenshots");
     expect(placeText({ place: ["Usage"] })).toBe("Usage");
     expect(placeText({ place: [] })).toBe("");
   });
@@ -110,7 +110,11 @@ describe("before a page is drawn: the groups and their items", () => {
       expect(bare(g.label)).toContainEqual([g.label, ""]);
       for (const [, , label] of g.items) expect(bare(label)).toContainEqual([label, g.label]);
     }
-    expect(bare("agents")).toEqual([["Agents", "Usage"], ["Agents and runs", "Settings"]]);
+    // HT-32: Agents and runs is gone; its three tabs are found by their own names
+    expect(bare("agents")).toEqual([["Agents", "Usage"]]);
+    expect(bare("coding")).toEqual([["Coding CLIs", "Settings"]]);
+    expect(bare("defaults")).toEqual([["Defaults", "Settings"]]);
+    expect(bare("runs")).toEqual([["Runs", "Settings"]]);
     expect(bare("users")).toEqual([["Users", ""]]);
   });
 
@@ -125,7 +129,8 @@ describe("before a page is drawn: the groups and their items", () => {
     expect(new Set(all.map((e) => e.key)).size).toBe(all.length);
   });
 
-  it("doesn't find Team, which stays a page", () => {
-    expect(bare("team")).toEqual([]);
+  // HT-113: the Team page stays a page; "team" finds Settings › Team, the team rules' tab, and nothing else
+  it("finds Settings › Team (the team rules), not the Team page", () => {
+    expect(bare("team")).toEqual([["Team", "Settings"]]);
   });
 });

@@ -75,7 +75,7 @@ export function DocsPage({ id, docs = "" }: { id: string; docs?: string }) {
           <div className="docs-actions">
             {msg && <span className="faint" role="status">{msg}</span>}
             {served.error && <span className="faint" role="status">{served.error}</span>}
-            <button className="btn sm" onClick={buildDocs} disabled={asking} title="Asks the Chief, in a new chat, to bring this project's docs up to date">
+            <button className="btn sm" onClick={buildDocs} disabled={asking} title="Asks the Chief to bring this project's docs up to date">
               <MessagesSquare className="icon" />Build docs
             </button>
             {base && (

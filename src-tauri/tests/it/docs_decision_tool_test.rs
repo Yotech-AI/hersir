@@ -1,6 +1,6 @@
 //! Docs: the Chief's record_decision, a numbered decision record on a project's Docs page, after the project's own
-//! records in docs/decisions, one replacing an older one; refused for a project whose Docs page keeps no decisions,
-//! which points at Memory.
+//! records in docs/decisions, one replacing an older one. HT-89: a project whose Docs is off, or hides Decisions, keeps the
+//! record too (before, it was refused and sent to Memory), and its Docs page shows it once Docs and its Decisions are on.
 use std::path::Path;
 use std::process::Command;
 
@@ -49,9 +49,28 @@ async fn the_chief_records_decisions_numbered_after_the_projects_own() {
     let log: Vec<(&str, &str)> = index["decisions"].as_array().unwrap().iter().map(|d| (d["number"].as_str().unwrap(), d["status"].as_str().unwrap())).collect();
     assert_eq!(log, [("0009", "proposed"), ("0008", "superseded"), ("0007", "superseded")]);
 
-    // a project whose page keeps no decisions points at Memory; a decision needs its title and its text
-    let off = call(json!({"project": "SHOP", "title": "Use Stripe", "decision": "Stripe."})).await.unwrap_err();
-    assert!(off.contains("save the decision in Memory instead, in Decisions/ with project: SHOP"), "{off}");
+    // HT-89: a project with Docs off keeps the record all the same, and says where it shows once Docs is on; nothing goes to Memory
+    let off = call(json!({"project": "SHOP", "title": "Use Stripe", "decision": "Stripe."})).await.unwrap();
+    assert_eq!((off["decision"]["number"].as_i64(), off["decision"]["title"].as_str()), (Some(1), Some("Use Stripe")), "{off}");
+    assert_eq!(off["shows"], "Shop's Docs page, Decisions 0001, once Docs and its Decisions are on (Edit project → Docs); kept until then");
+    assert!(gizai_core::memory::find(&st.db, "Decisions/Shop").unwrap().is_none() && gizai_core::memory::find(&st.db, "Decisions/SHOP").unwrap().is_none());
+    // once Docs is on, Shop's Docs page shows it
+    let shop = projects::list(&st.db).unwrap().into_iter().find(|p| p.key == "SHOP").unwrap();
+    projects::update(&st.db, &st.you_id, &shop.id, ProjectInput { name: shop.name.clone(), key: shop.key.clone(), dev_docs: Some(true),
+        ..Default::default() }).unwrap();
+    let Reply::Ok(_, body) = route(&st, &format!("/p/{}/index.json", shop.id)) else { panic!("Shop's index") };
+    let index: Value = serde_json::from_slice(&body).unwrap();
+    let log: Vec<(&str, &str)> = index["decisions"].as_array().unwrap().iter().map(|d| (d["number"].as_str().unwrap(), d["status"].as_str().unwrap())).collect();
+    assert_eq!(log, [("0001", "accepted")], "{index}");
+    // a project with Docs on that hides Decisions: the same
+    projects::create(&st.db, &st.you_id, ProjectInput { name: "Lab".into(), key: "LAB".into(), dev_docs: Some(true),
+        docs_off: Some(vec!["decisions".into()]), ..Default::default() }).unwrap();
+    let hidden = call(json!({"project": "LAB", "title": "Use Redis", "decision": "Redis for the queue."})).await.unwrap();
+    assert_eq!(hidden["decision"]["number"].as_i64(), Some(1), "{hidden}");
+    assert_eq!(hidden["shows"], "Lab's Docs page, Decisions 0001, once Docs and its Decisions are on (Edit project → Docs); kept until then");
+    // and KADE's, with Docs and Decisions on, says only where it is, as before
+    assert_eq!(first["shows"], "Kade's Docs page, Decisions 0008");
+    // a decision needs its title and its text
     assert!(call(json!({"project": "KADE", "title": "No decision"})).await.is_err());
     assert!(call(json!({"project": "KADE", "title": "Rejected", "decision": "No.", "status": "rejected"})).await.is_err());
 }

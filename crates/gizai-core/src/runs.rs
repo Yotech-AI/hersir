@@ -15,10 +15,14 @@ const COLS: &str = "r.id, r.agent_actor_id, a.name, r.task_id, r.role_key, r.tri
                     COALESCE((SELECT f.refused_json FROM run_refusals f WHERE f.run_id = r.id), '[]'), r.nudged,
                     json_extract(r.outcome_json, '$.run_for_me'), r.memory_json, json_extract(r.outcome_json, '$.lead'),
                     (SELECT l.cost_usd_micros FROM runs l WHERE l.id = json_extract(r.outcome_json, '$.lead.run')),
-                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END";
+                    CASE WHEN r.trigger = 'approval' THEN json_extract(r.outcome_json, '$.task') END, COALESCE(r.cache_read_tokens,0), r.model,
+                    (SELECT x.name FROM agent_configs g JOIN actors x ON x.id = g.actor_id
+                      WHERE g.actor_id = json_extract(r.outcome_json, '$.lead.lead') AND g.coordinator_of IS NOT NULL)";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
     let nudged = r.get::<_, i64>(25)? != 0;
+    // HT-56: the Coordinator that took its question, by name (None: the Chief did, or nobody)
+    let coordinator: Option<String> = r.get(33)?;
     Ok(Run {
         id: r.get(0)?, agent_id: r.get(1)?, agent_name: r.get(2)?, task_id: r.get(3)?, role_key: r.get(4)?, trigger: reported_trigger(r.get(5)?, nudged),
         status: r.get(6)?, outcome: r.get(7)?, summary_md: r.get(8)?, created_at: r.get(9)?, started_at: r.get(10)?,
@@ -29,8 +33,10 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         nudged,
         run_for_me: commands_of(r.get(26)?),
         memory: r.get::<_, Option<String>>(27)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
-        lead: crate::questions::lead_of(r.get(28)?, r.get(29)?),
+        lead: crate::questions::lead_of(r.get(28)?, r.get(29)?).map(|l| crate::questions::LeadAnswer { coordinator, ..l }),
         question_task_id: r.get(30)?,
+        cache_read_tokens: r.get(31)?,
+        model: r.get(32)?,
     })
 }
 
@@ -102,6 +108,12 @@ fn create_run(db: &Db, agent_id: &str, task_id: &str, role_key: &str, trigger: &
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [agent_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))?;
+        // HT-22: the CLI and model the run starts on (`runs_on::resolve`: the card's pick, the agent's own, the project's, the
+        // agents' default)
+        let (adapter, model) = match crate::runs_on::resolve_in(c, task_id, Some(agent_id)) {
+            Ok(line) => (line.cli, line.model),
+            Err(_) => (adapter, model),
+        };
         let id = ids::new_id();
         c.execute(
             "INSERT INTO runs(id, created_at, updated_at, created_by, updated_by, org_id, agent_actor_id, task_id, trigger, role_key, adapter, model,
@@ -121,13 +133,13 @@ fn create_run(db: &Db, agent_id: &str, task_id: &str, role_key: &str, trigger: &
     })
 }
 
-/// Records a queued chat turn of the Chief: no task, the thread instead. It runs on the agent's own CLI.
+/// Records a queued chat turn of the Chief: no task, the thread instead. It runs on the agent's line (`runs_on::agent_line`).
 pub fn create_chat(db: &Db, agent_id: &str, thread_id: &str, session_id: &str, cwd: &str, log_path: &str) -> Result<String> {
     create_chat_on(db, agent_id, thread_id, None, session_id, cwd, log_path)
 }
 
 /// `create_chat` for a turn on `cli` (the chat's Runs on, a coding CLI's id), recorded as the run's adapter; None: the
-/// agent's own CLI.
+/// agent's line's CLI.
 pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str>, session_id: &str, cwd: &str, log_path: &str) -> Result<String> {
     db.write(Some(agent_id), |w| {
         let c = w.conn();
@@ -135,6 +147,11 @@ pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str
         let (adapter, model): (String, Option<String>) = c.query_row(
             "SELECT adapter, model FROM agent_configs WHERE actor_id=?1", [agent_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?.ok_or_else(|| Error::NotFound(format!("agent {agent_id}")))?;
+        // HT-22: the agent's line (the chief line or the coordinators line on Default)
+        let (adapter, model) = match crate::runs_on::agent_id_line_in(c, agent_id)? {
+            Some(line) => (line.cli, line.model),
+            None => (adapter, model),
+        };
         let adapter = cli.map(str::to_string).unwrap_or(adapter);
         let id = ids::new_id();
         c.execute(
@@ -149,6 +166,15 @@ pub fn create_chat_on(db: &Db, agent_id: &str, thread_id: &str, cli: Option<&str
 }
 
 /// Records the end of a chat turn: like `finish`, but a chat turn has no task outcome.
+/// HT-11: how many of the run's input tokens its CLI read from the prompt cache (part of `input_tokens`), once it has ended:
+/// its details say what share that is.
+pub fn set_cache_reads(db: &Db, run_id: &str, tokens: i64) -> Result<()> {
+    db.write(None, |w| {
+        w.conn().execute("UPDATE runs SET cache_read_tokens=?2 WHERE id=?1", rusqlite::params![run_id, tokens.max(0)])?;
+        Ok(())
+    })
+}
+
 pub fn finish_chat(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64, error: Option<&str>) -> Result<()> {
     if !["succeeded", "failed", "cancelled", "timed_out"].contains(&status) {
         return Err(Error::Invalid(format!("a run can't finish as {status}")));
@@ -163,23 +189,6 @@ pub fn finish_chat(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, in
             return Err(Error::NotFound(format!("chat run {run_id}")));
         }
         w.update("runs", run_id, serde_json::json!({"status": status, "cost_usd_micros": cost_usd_micros}))
-    })
-}
-
-/// GA-408: what the chat run `run_id` used so far, set again as it grows: the Chief's CLI in a terminal counts its usage as a
-/// chat run of its own (finished as it is made, so nothing is left running when Hersir stops), whose cost and tokens follow
-/// what the CLI reports, and whose end is the last report's time.
-pub fn set_chat_usage(db: &Db, run_id: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64) -> Result<()> {
-    db.write(None, |w| {
-        let now = ids::now_ms();
-        let n = w.conn().execute(
-            "UPDATE runs SET cost_usd_micros=?2, input_tokens=?3, output_tokens=?4, ended_at=?5, updated_at=?5, version=version+1
-             WHERE id=?1 AND trigger='chat'",
-            rusqlite::params![run_id, cost_usd_micros, input_tokens, output_tokens, now])?;
-        if n == 0 {
-            return Err(Error::NotFound(format!("chat run {run_id}")));
-        }
-        w.update("runs", run_id, serde_json::json!({"cost_usd_micros": cost_usd_micros}))
     })
 }
 
@@ -280,6 +289,12 @@ pub(crate) fn release_claim(w: &Writer, run_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// HT-47: the chat thread the run `run_id` is in: a chat answer's, or a Coordinator's board check's or look at a question's, in
+/// its own thread. None for any other run, and for a run that isn't there.
+pub fn thread_of(db: &Db, run_id: &str) -> Result<Option<String>> {
+    db.read(|c| Ok(c.query_row("SELECT chat_thread_id FROM runs WHERE id=?1", [run_id], |r| r.get::<_, Option<String>>(0)).optional()?.flatten()))
+}
+
 pub fn get(db: &Db, run_id: &str) -> Result<Run> {
     db.read(|c| {
         c.query_row(&format!("SELECT {COLS} FROM runs r JOIN actors a ON a.id = r.agent_actor_id WHERE r.id=?1"), [run_id], row)
@@ -362,6 +377,14 @@ pub fn agent_spend_since(db: &Db, agent_id: &str, since_ms: i64) -> Result<i64> 
     db.read(|c| Ok(c.query_row(
         "SELECT COALESCE(SUM(cost_usd_micros), 0) FROM runs WHERE agent_actor_id=?1 AND created_at >= ?2",
         rusqlite::params![agent_id, since_ms], |r| r.get(0))?))
+}
+
+/// HT-29: the task's latest QA verdict, `qa_pass` or `qa_fail`, from its runs that weren't removed; None before QA's first.
+pub fn last_qa_verdict(db: &Db, task_id: &str) -> Result<Option<String>> {
+    db.read(|c| Ok(c.query_row(
+        "SELECT outcome FROM runs WHERE task_id=?1 AND deleted_at IS NULL AND outcome IN ('qa_pass','qa_fail')
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+        [task_id], |r| r.get(0)).optional()?))
 }
 
 /// The numbered issues of the task's latest QA verdict, if that verdict was a fail (for the builder's next prompt).

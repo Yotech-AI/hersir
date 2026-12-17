@@ -72,6 +72,14 @@ describe("the screens show what the lean lists leave out (GA-191)", () => {
     expect(instructions).not.toContain("The role&#x27;s standard instructions.");
   });
 
+  // HT-14: no New task drawer, so the agent page's Assign task (which opened it with the agent) is gone; Run stays
+  it("the agent page has no Assign task, and keeps Run", () => {
+    const html = renderToStaticMarkup(<AgentPage id="a-backend" />);
+    const actions = html.slice(html.indexOf('<div class="actions">'));
+    expect(actions).toMatch(/>Run<\/button>/);
+    expect(html).not.toMatch(/Assign task|New task/);
+  });
+
   it("the agent form loads the agent with get_agent, whose instructions fill the form; get_team's member would leave it empty", () => {
     expect(agentForm).toMatch(/getAgent\(agentId!?\)\.then\(\(m\) => \{[^}]*draftFrom\(m\)/);
     expect(draftFrom(agent).instructions).toBe(INSTRUCTIONS);

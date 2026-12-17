@@ -6,6 +6,7 @@ import { KIND_NAME, type ItemKind } from "../lib/itemLinks";
 import { cardPlace, keptPreview, loadPreview, type ItemPreview } from "../lib/itemPreview";
 import { roleLabel } from "../lib/agents";
 import { holdName } from "../lib/holds";
+import { withText } from "../lib/runs";
 import { CLICK_TO_OPEN, CLICK_TO_OPEN_BESIDE, useBesideChat } from "../lib/besideChat";
 import { Avatar } from "./Avatar";
 import { StatusIcon } from "./StatusIcon";
@@ -158,7 +159,7 @@ function CardBody({ kind, text, item, foot }: { kind: ItemKind; text: string; it
             : <None>Not assigned</None>}</Row>
           <Row label="Status">
             <Val mark={<StatusIcon category={task.stateCategory} title={task.stateName} />}>{task.stateName}</Val>
-            {task.hold && <span className="chip-card-hold">On hold: {task.withLead ? "With the Chief" : holdName(task.hold)}</span>}
+            {task.hold && <span className="chip-card-hold">On hold: {task.withLead ? withText(task.withCoordinator) : holdName(task.hold)}</span>}
           </Row>
         </Rows>
         {end}

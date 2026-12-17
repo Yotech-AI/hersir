@@ -17,6 +17,8 @@ use gizai_lib::runs::{self, Settings};
 use gizai_lib::{AppState, board, chat as app_chat, mcp};
 use serde_json::json;
 
+use crate::main_chat;
+
 const RUN_FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
 const MIN: i64 = 60_000;
 
@@ -29,7 +31,14 @@ for a in "$@"; do
   case "$prev" in --session-id|--resume) sid="$a" ;; esac
   prev="$a"
 done
-prompt="$(cat)"
+# HT-17: on your CLI's own setup a chat answer asks through stdio: the prompt is stdin's first line, one stream-json user
+# message, and stdin stays open until the result line
+case " $* " in
+  *" --permission-prompt-tool stdio "*)
+    IFS= read -r line
+    prompt="$(printf '%s' "$line" | python3 -c 'import json, sys; m = json.load(sys.stdin); sys.stdout.write("\n".join(c["text"] for c in m["message"]["content"] if c.get("type") == "text"))')" ;;
+  *) prompt="$(cat)" ;;
+esac
 trap 'exit 130' INT TERM
 printf '{"type":"system","subtype":"init","session_id":"%s","model":"fake-model","tools":["Read"]}\n' "$sid"
 case "$prompt" in *FAKE_GATE*)
@@ -136,8 +145,10 @@ impl T {
     fn notes(&self, thread: &str) -> Vec<String> {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "system").map(|m| m.body_md.unwrap_or_default()).collect()
     }
+    /// HT-47: KADE's board checks, its Coordinator's (made by the first check, when it had none).
     fn checks(&self) -> Vec<Run> {
-        core_runs::list_for_agent(&self.st.db, &self.lead, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
+        let Some(coordinator) = gizai_core::coordinator::of(&self.st.db, &self.project).unwrap() else { return vec![] };
+        core_runs::list_for_agent(&self.st.db, &coordinator.actor_id, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
     }
 }
 
@@ -232,7 +243,7 @@ async fn a_chat_answer_stops_at_the_tool_calls_in_settings_and_the_chat_says_so_
 
     // 20 tool calls and 30 minutes: 20 calls are fine, the 21st stops the answer
     t.chat_limits(30, 20);
-    let (thread, s) = t.answer(None, "FAKE_CALLS=20 set up the cards").await;
+    let (thread, s) = t.answer(Some(main_chat::fresh(&t.st)), "FAKE_CALLS=20 set up the cards").await;
     assert_eq!(s.status, "succeeded", "{s:?}");
     assert!(t.notes(&thread).is_empty(), "{:?}", t.notes(&thread));
     let (again, s) = t.answer(Some(thread.clone()), "FAKE_CALLS=21 and the next ones").await;
@@ -330,6 +341,8 @@ async fn a_board_check_stops_at_the_chat_answer_limits_in_settings() {
     assert_eq!(s.error.as_deref(), Some(tool_limit(15, 20).as_str()));
     let run = t.checks().remove(0);
     assert_eq!((run.status.as_str(), run.error.as_deref()), ("timed_out", Some(tool_limit(15, 20).as_str())));
+    // HT-47: KADE's Coordinator's check, not the Chief's
+    assert!(core_runs::list_for_agent(&t.st.db, &t.lead, 100).unwrap().iter().all(|r| r.trigger != "board_check"));
 }
 
 // ---- Task runs ----

@@ -50,7 +50,7 @@ INSERT INTO runs (id, created_at, updated_at, org_id, agent_actor_id, chat_threa
   ('r2', 20, 20, 'org', 'lead', 'plans', 'chat', 'claude_code', 'succeeded', 'S2', '/data/runs/r2.jsonl', 12000),
   ('r3', 30, 30, 'org', 'lead', 'plans', 'chat', 'acct-2',      'succeeded', 'S2', '/data/runs/r3.jsonl', 20000),
   ('r9', 59, 59, 'org', 'lead', NULL,    'board_check', 'claude_code', 'succeeded', 'S9', '/data/runs/r9.jsonl', 3000),
-  ('rx', 70, 70, 'org', 'lead', NULL,    'manual', 'gemini', 'failed', 'S2', '/data/runs/rx.jsonl', 0);
+  ('rx', 70, 70, 'org', 'lead', NULL,    'manual', 'codex',  'failed', 'S2', '/data/runs/rx.jsonl', 0);
 
 INSERT INTO chat_messages (id, created_at, thread_id, role, author_actor_id, body_md, run_id, tool_name, tool_json) VALUES
   ('m1', 10, 'plans', 'user',   'you',  'What is on this week?', NULL, NULL, NULL),
@@ -107,14 +107,14 @@ fn a_v020_database_with_chats_upgrades_to_schema_12_in_one_step() {
     let db = Db::open(&f.path).unwrap();
     let (v, broken) = db.read(|c| Ok((version(c), broken_keys(c)))).unwrap();
     assert_eq!((v, broken), (db::SCHEMA_VERSION, 0), "the current schema, foreign keys intact");
-    assert_eq!(db::SCHEMA_VERSION, 27, "v0.3.0 ships schema 12, GA-59 adds 0013, GA-19 0014 (memory_test checks it), GA-86 0015 \
+    assert_eq!(db::SCHEMA_VERSION, 33, "v0.3.0 ships schema 12, GA-59 adds 0013, GA-19 0014 (memory_test checks it), GA-86 0015 \
         (lead_merges_core_test checks it), GA-96 0016 (memory_groups_test checks it), GA-102 0017 (pending_test checks it), \
         GA-180 0018 (indexes_test checks it), GA-182 0019 (screenshots_test checks it), GA-212 0020 (test_runs_at_once_test \
-        checks it), GA-228 0021 (builds_on_test checks it), GA-261 0022 (outside_marks_migration_test checks it) and GA-351 0023 (chat_desktop_meta_test checks it), Docs 0024 (dev_docs_test checks it) and 0025 (docs_records_test checks it), GA-325 0026 (remote_tables_test checks it); a new migration needs its own release check");
+        checks it), GA-228 0021 (builds_on_test checks it), GA-261 0022 (outside_marks_migration_test checks it) and GA-351 0023 (chat_desktop_meta_test checks it), Docs 0024 (dev_docs_test checks it) and 0025 (docs_records_test checks it), GA-325 0026 (remote_tables_test checks it), GA-434 0027 (ga434_names_test checks it), HT-7 0028 (waiting_items_test checks it), HT-11 0029 (ht11_chat_cards_migration_test checks it) and HT-27 0030 (ht27_search_test checks it); a new migration needs its own release check");
 
     let names = backup_names(&f.backups);
     assert_eq!(names.len(), 1, "{names:?}");
-    assert!(names[0].starts_with("hersir-before-v27-") && names[0].ends_with(".db"), "{names:?}");
+    assert!(names[0].starts_with("hersir-before-v33-") && names[0].ends_with(".db"), "{names:?}");
     let old = Connection::open(f.backups.join(&names[0])).unwrap();
     let (old_v, old_threads, old_messages): (i64, i64, i64) = (version(&old),
         old.query_row("SELECT count(*) FROM chat_threads", [], |r| r.get(0)).unwrap(),

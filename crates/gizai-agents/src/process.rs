@@ -1,4 +1,4 @@
-//! Runs an agent's CLI (`claude`, `codex`, `gemini`, …) as a child in its own process group (a Job Object on Windows,
+//! Runs an agent's CLI (`claude`, `codex`, …) as a child in its own process group (a Job Object on Windows,
 //! see `os::Tree`), streams its events, enforces the caps, ends it when it doesn't exit once the agent is done (GA-221)
 //! and stops it.
 //! Gizai's own markers come among the CLI's events (`StreamEvent::other`): `cap_exceeded:tools` and `cap_exceeded:time`
@@ -7,11 +7,19 @@
 //! `leftover:<pid> <name>` for each process ended that the run left in its scope, and last `exit:<code>`.
 //! Signals only ever go to that process group (never pid 0 or 1), so nothing else on the machine is touched; in the
 //! slice of the agent runs (Linux), also to what the run left running in its own scope (GA-211).
+//! HT-16: a run that asks (`Exec::answers`) keeps its stdin open until its result line, for the answers to its
+//! questions (`Answers::answer`). HT-63: and for your messages written into its answer (`Answers::say`), a little longer when
+//! one of them hasn't been taken in by then (`ECHO_WAIT`).
+//! HT-100: what a run reads and writes is its CLI's wire (`wire::Wire`): `spawn_exec` writes the wire's `open` lines, after each
+//! line of output what the wire's `Out` says, and on Stop its `stop` lines before the signals; `Answers` asks it for the line
+//! of an answer and of a message. Claude Code's stream is `wires::claude::ClaudeWire` (`ClaudeLines`).
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -23,6 +31,8 @@ use crate::cli;
 use crate::os::{self, End, Tree};
 use crate::run_memory::{Leftover, OomKill, OomWatch, Scope, Slice};
 use crate::stream::RunEvent;
+use crate::wire::{Out, Wire};
+use crate::wires::claude::ClaudeWire;
 
 /// A program to start for one run or chat turn.
 #[derive(Debug, Clone, Default)]
@@ -33,8 +43,8 @@ pub struct Exec {
     /// Coding CLIs, and what Hersir sets for the run. GA-266: of Gizai's own environment the program doesn't get the
     /// variables with a secret's name, except its CLI's own (`run_env::left_out`, by `kind`) and those set here.
     pub env: Vec<(String, String)>,
-    /// Written to stdin, which is then closed. Linux caps one argument at 128 KiB, so prompts go here when the CLI
-    /// reads them there.
+    /// Written to stdin, which is then closed (HT-16: with `answers`, once the CLI's result line is in). Linux caps one
+    /// argument at 128 KiB, so prompts go here when the CLI reads them there.
     pub stdin: String,
     /// Linux: the slice of Gizai's agent runs (GA-202) to start it in, in a scope of its own (`Slice::command`), so the
     /// memory limit for agent runs covers it and what it starts. None: outside it, as before.
@@ -46,6 +56,181 @@ pub struct Exec {
     /// Code reads it as it starts, so it is deleted once the CLI's init line is in (`StreamEvent::is_init`), and in any
     /// case when the run ends or doesn't start.
     pub mcp_config: Option<PathBuf>,
+    /// HT-15: an account that is the command you type (`claude2`): `spawn_exec` starts that command with `args` through
+    /// your shell (`typed::Typed::wrap`), and `bin` is left unused. None: `bin` itself, as before.
+    pub typed: Option<crate::typed::Typed>,
+    /// HT-16: the CLI asks before a tool may run (Claude Code's `--permission-prompt-tool stdio`, `ClaudeArgs::permission_prompt`)
+    /// and reads the answers on stdin: after `stdin` it stays open for them (`RunHandle::answers`) until the CLI's result
+    /// line, and then closes, so the CLI ends (or when its output ends first). False: stdin closes once `stdin` is written.
+    pub answers: bool,
+}
+
+/// HT-16: the reply to a question whether a tool may run (`RunEvent::PermissionAsk`, `ChatEvent::PermissionAsk`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// The tool runs, with the input it asked for. `updated_permissions`: for Always allow, the question's own
+    /// `suggestions` as the CLI gave them, so it asks no more for what they cover; empty for a plain Allow.
+    Allow { updated_permissions: Vec<Value> },
+    /// The tool doesn't run: its call fails with `message`, which the model reads.
+    Deny { message: String },
+}
+
+/// HT-16: the line that answers a Claude Code question (`wires::claude::answer_line`).
+pub use crate::wires::claude::answer_line;
+
+/// What goes to a run's stdin after its prompt (HT-16).
+enum ToStdin {
+    Line(String),
+    Close,
+}
+
+/// HT-16: answers a run's questions whether a tool may run, on its stdin. Every clone answers the same run; a run that
+/// doesn't ask (`Exec::answers` off) takes no answer. HT-63: it also writes your messages into the run's answer (`say`).
+/// HT-100: the lines come from the run's wire (`Wire::answer`, `Wire::say`).
+#[derive(Clone, Default)]
+pub struct Answers {
+    /// To the task that writes the run's stdin; None when the run doesn't ask (and its wire writes nothing).
+    tx: Option<mpsc::UnboundedSender<ToStdin>>,
+    /// The ids of the questions that wait for their answer.
+    open: Arc<std::sync::Mutex<HashSet<String>>>,
+    /// HT-63: the user lines written during the answer, and whether stdin is closed.
+    said: Arc<std::sync::Mutex<Said>>,
+    /// HT-100: the run's wire, which writes the lines; None for a run that takes none.
+    wire: Option<Arc<dyn Writes>>,
+}
+
+/// HT-100: the part of a run's wire `Answers` asks for its lines, whatever events the run reads. The reader feeds the same
+/// wire the CLI's lines, under the same lock (`Shared`), and never holds it while it takes another.
+trait Writes: Send + Sync {
+    fn answer(&self, request_id: &str, answer: Answer) -> Option<String>;
+    fn say(&self, uuid: &str, text: &str) -> Option<String>;
+}
+
+/// A run's wire, shared by its reader, its waiter (Stop) and its `Answers`.
+struct Shared<W, E>(Arc<std::sync::Mutex<W>>, std::marker::PhantomData<fn() -> E>);
+
+impl<W, E> Shared<W, E> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, W> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl<E: 'static, W: Wire<E>> Writes for Shared<W, E> {
+    fn answer(&self, request_id: &str, answer: Answer) -> Option<String> {
+        self.lock().answer(request_id, answer)
+    }
+
+    fn say(&self, uuid: &str, text: &str) -> Option<String> {
+        self.lock().say(uuid, text)
+    }
+}
+
+/// HT-63: how long stdin stays open after a result line while a user line written during the answer (`Answers::say`) waits for
+/// its echo: Claude Code may take it in a turn of its own right after that result. Without the echo by then, stdin closes and
+/// the line counts as not taken in (`Answers::taken`).
+pub const ECHO_WAIT: Duration = Duration::from_secs(3);
+
+/// HT-63: the user lines a run was given during its answer (`Answers::say`).
+#[derive(Default)]
+struct Said {
+    /// stdin is closed, or closes: no line goes in any more.
+    closed: bool,
+    /// The lines written that the CLI hasn't echoed yet: their uuid and text.
+    waiting: Vec<(String, String)>,
+    /// The uuids of the lines the CLI echoed, so took in.
+    taken: Vec<String>,
+}
+
+impl Answers {
+    /// Replies to the run's question `request_id` (a `PermissionAsk` the run's events gave): `Allow` lets its tool run,
+    /// `Deny` makes the tool's call fail with the message. Each question takes one answer. An error when the run
+    /// doesn't ask, when no question of that id waits (answered already, unknown, or the run's turn is over) or when the
+    /// run has ended.
+    pub fn answer(&self, request_id: &str, answer: Answer) -> Result<(), AgentError> {
+        let Some(tx) = &self.tx else { return Err(AgentError::Answer("this run doesn't ask before a tool runs".into())) };
+        let not_waiting = || AgentError::Answer(format!("no question {request_id} waits for an answer in this run"));
+        if !self.open.lock().is_ok_and(|mut o| o.remove(request_id)) {
+            return Err(not_waiting());
+        }
+        // HT-100: the run's wire writes the line (Claude Code: `wires::claude::answer_line`)
+        let line = self.wire.as_ref().and_then(|w| w.answer(request_id, answer)).ok_or_else(not_waiting)?;
+        tx.send(ToStdin::Line(line)).map_err(|_| AgentError::Answer("the run has ended".into()))
+    }
+
+    /// The ids of the questions that wait for their answer.
+    pub fn waiting(&self) -> Vec<String> {
+        self.open.lock().map(|o| o.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    /// A question the run's events give: it waits for its answer from now on.
+    fn asked(&self, request_id: &str) {
+        if self.tx.is_some() && let Ok(mut o) = self.open.lock() {
+            o.insert(request_id.to_string());
+        }
+    }
+
+    /// HT-100: lines the run's wire writes on its own (`Out::write`, `Wire::stop`), when stdin is open; else they go nowhere.
+    fn write(&self, lines: Vec<String>) {
+        if let Some(tx) = &self.tx {
+            for line in lines {
+                let _ = tx.send(ToStdin::Line(line));
+            }
+        }
+    }
+
+    /// The CLI's result line came, or its output ended: no question waits any more, and stdin closes. HT-63: no user line
+    /// goes in after this (`say`).
+    fn close(&self) {
+        if let Some(tx) = &self.tx {
+            if let Ok(mut o) = self.open.lock() {
+                o.clear();
+            }
+            // under the lines' lock, so no line `say` writes can come after the close
+            let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+            said.closed = true;
+            let _ = tx.send(ToStdin::Close);
+        }
+    }
+
+    /// HT-63: writes your message `text` on the run's stdin while its answer is under way, as a user line with `uuid` (the
+    /// message's id), which Claude Code takes in at its next step and echoes (`ClaudeArgs::replay_user_messages`, `taken`). An
+    /// error when the run reads no stdin (it doesn't ask), or its stdin is closed: its answer is done, or it has ended.
+    pub fn say(&self, uuid: &str, text: &str) -> Result<(), AgentError> {
+        let Some(tx) = &self.tx else { return Err(AgentError::Answer("this run takes no messages while it answers".into())) };
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.closed {
+            return Err(AgentError::Answer("the answer is done: it takes no more messages".into()));
+        }
+        // HT-100: the run's wire writes the line (Claude Code: `claude::user_line`); one that takes none leaves it in the queue
+        let Some(line) = self.wire.as_ref().and_then(|w| w.say(uuid, text)) else {
+            return Err(AgentError::Answer("this run takes no messages while it answers".into()));
+        };
+        tx.send(ToStdin::Line(line)).map_err(|_| AgentError::Answer("the run has ended".into()))?;
+        said.waiting.push((uuid.to_string(), text.to_string()));
+        Ok(())
+    }
+
+    /// HT-63: the uuids of the lines written with `say` that the CLI echoed, so took in, in the order it did.
+    pub fn taken(&self) -> Vec<String> {
+        self.said.lock().map(|s| s.taken.clone()).unwrap_or_default()
+    }
+
+    /// HT-63: the CLI echoed a user line (`StreamEvent::replayed`): the line written with that uuid, else (an echo without it, or
+    /// with a uuid of the CLI's own) the first with that text, is taken in. The prompt's own echo matches none.
+    fn echoed(&self, uuid: Option<&str>, text: &str) {
+        let Ok(mut s) = self.said.lock() else { return };
+        let at = uuid.and_then(|u| s.waiting.iter().position(|(id, _)| id == u))
+            .or_else(|| s.waiting.iter().position(|(_, t)| t == text));
+        if let Some(i) = at {
+            let (id, _) = s.waiting.remove(i);
+            s.taken.push(id);
+        }
+    }
+
+    /// HT-63: whether a line written with `say` waits for its echo.
+    fn lines_waiting(&self) -> bool {
+        self.said.lock().is_ok_and(|s| !s.waiting.is_empty())
+    }
 }
 
 /// GA-266: a file the CLI reads only as it starts (its MCP config), deleted by `delete`, else when this is dropped.
@@ -175,6 +360,16 @@ pub trait StreamEvent: Clone + Send + 'static {
     /// `OOM_KILL`; `oom_kill:<n> per_run` at the run's own limit, Memory per run), and `leftover:<pid> <name>` for each
     /// process Gizai ended that the run left running in its scope (`LEFTOVER`).
     fn other(raw: String) -> Self;
+    /// HT-16: the CLI's own result line (`Result`; not a text with a HERSIR_RESULT line): a run that asks has its stdin
+    /// closed after it (`Exec::answers`).
+    fn is_result_line(&self) -> bool;
+    /// HT-16: a question whether a tool may run (`PermissionAsk`): its request id and the input the tool asked for.
+    fn permission_ask(&self) -> Option<(&str, &Value)>;
+    /// HT-63: the CLI's echo of a user line it took in from stdin (`ChatEvent::Replayed`): the line's uuid, if it gave one,
+    /// and its text. None for every other event, and for runs that read no such echo.
+    fn replayed(&self) -> Option<(Option<&str>, &str)> {
+        None
+    }
 }
 
 impl StreamEvent for RunEvent {
@@ -185,9 +380,22 @@ impl StreamEvent for RunEvent {
     }
     fn is_init(&self) -> bool { matches!(self, RunEvent::Init { .. }) }
     fn other(raw: String) -> Self { RunEvent::Other { raw_type: raw } }
+    fn is_result_line(&self) -> bool { matches!(self, RunEvent::Result { .. }) }
+    fn permission_ask(&self) -> Option<(&str, &Value)> {
+        match self {
+            RunEvent::PermissionAsk { request_id, input, .. } => Some((request_id, input)),
+            _ => None,
+        }
+    }
 }
 
 impl StreamEvent for ChatEvent {
+    fn replayed(&self) -> Option<(Option<&str>, &str)> {
+        match self {
+            ChatEvent::Replayed { uuid, text } => Some((uuid.as_deref(), text)),
+            _ => None,
+        }
+    }
     fn parse(line: &str) -> Vec<Self> { crate::chat_stream::parse_line(line) }
     fn is_tool_call(&self) -> bool { matches!(self, ChatEvent::ToolUse { .. }) }
     fn is_result(&self) -> bool {
@@ -195,6 +403,13 @@ impl StreamEvent for ChatEvent {
     }
     fn is_init(&self) -> bool { matches!(self, ChatEvent::Init { .. }) }
     fn other(raw: String) -> Self { ChatEvent::Other { raw_type: raw } }
+    fn is_result_line(&self) -> bool { matches!(self, ChatEvent::Result { .. }) }
+    fn permission_ask(&self) -> Option<(&str, &Value)> {
+        match self {
+            ChatEvent::PermissionAsk { request_id, input, .. } => Some((request_id, input)),
+            _ => None,
+        }
+    }
 }
 
 /// GA-221: whether the agent is done after `evs`, when it was `done` before them: a result says it is, a tool call after
@@ -249,31 +464,25 @@ async fn end_group(tree: &Tree, child: &mut tokio::process::Child, why: &str) ->
     }
 }
 
-/// Reads a run's output line by line; `finish` gives the events still due when the output ends.
-pub trait LineParser<E>: Send + 'static {
-    fn line(&mut self, line: &str) -> Vec<E>;
-    fn finish(&mut self) -> Vec<E> {
-        vec![]
-    }
-}
-
-/// Claude Code's stream-json, one line at a time (task runs and chat turns).
-pub struct ClaudeLines;
-
-impl<E: StreamEvent> LineParser<E> for ClaudeLines {
-    fn line(&mut self, line: &str) -> Vec<E> { E::parse(line) }
-}
-
-impl LineParser<RunEvent> for cli::Parser {
-    fn line(&mut self, line: &str) -> Vec<RunEvent> { cli::Parser::line(self, line) }
-    fn finish(&mut self) -> Vec<RunEvent> { cli::Parser::finish(self) }
-}
+/// Claude Code's stream-json, one line at a time (task runs and chat turns). HT-100: its wire (`wires::claude::ClaudeWire`),
+/// a fresh one each time it is named, as the plain value it was before.
+#[allow(non_upper_case_globals)]
+pub const ClaudeLines: ClaudeWire = ClaudeWire::new();
 
 pub struct RunHandle<E = RunEvent> {
     pub pid: u32,
     /// Closed after the final `other("exit:<code>")` event.
     pub events: mpsc::Receiver<E>,
     pub stop: StopHandle,
+    /// HT-16: answers the run's questions whether a tool may run (`PermissionAsk` events), when it asks (`Exec::answers`).
+    pub answers: Answers,
+}
+
+impl<E> RunHandle<E> {
+    /// HT-16: replies to the run's question `request_id` (`Answers::answer`).
+    pub fn answer(&self, request_id: &str, answer: Answer) -> Result<(), AgentError> {
+        self.answers.answer(request_id, answer)
+    }
 }
 
 /// For a run a previous Gizai left behind: ends (SIGTERM) the process group led by `pid`, but only when `pid` still
@@ -351,17 +560,24 @@ fn group_leader_cwd(pid: u32) -> Option<PathBuf> {
 
 /// Claude Code. Must be called inside a Tokio runtime.
 pub fn spawn<E: StreamEvent>(args: &ClaudeArgs, cwd: &Path, log_path: &Path, caps: Caps) -> Result<RunHandle<E>, AgentError> {
-    spawn_exec(&args.exec(), cwd, log_path, caps, ClaudeLines)
+    spawn_exec(&args.exec(), cwd, log_path, caps, ClaudeWire::new())
 }
 
-/// Any CLI, its output read by `parser`. Must be called inside a Tokio runtime. With `exec.slice` it starts in a scope
-/// of its own in that slice (with the slice's limit per run, if it has one), the events get an `OOM_KILL` marker each
+/// Any CLI, talked to through its `wire` (HT-100): after `exec.stdin` its `open` lines go in, after each line of its output
+/// what the wire's `Out` says (lines to write, stdin to close), and on Stop (or a cap) its `stop` lines before the signals.
+/// stdin stays open after that when the run asks (`Exec::answers`) or the wire wrote `open` lines (it talks), until the
+/// CLI's result line or an `Out` that closes it; else it closes once `exec.stdin` is in. Must be called inside a Tokio
+/// runtime. With `exec.slice` it starts in a scope of its own in that slice (with the slice's limit per run, if it has
+/// one), the events get an `OOM_KILL` marker each
 /// time Linux ends a process in it at a limit, and at its end what it left in its scope ends too, each process with a
 /// `LEFTOVER` marker. GA-266: it gets Gizai's environment without the variables with a secret's name, but for its
 /// CLI's own and those `exec.env` sets (`run_env::left_out`); its MCP config (`exec.mcp_config`) is deleted once its
 /// init line is in, and in any case when it has ended, or now when it can't be started.
-pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut parser: P)
+pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut wire: W)
     -> Result<RunHandle<E>, AgentError> {
+    // HT-15: an account that is the command you type starts through your shell
+    let wrapped = exec.typed.as_ref().map(|t| t.wrap(exec.clone()));
+    let exec = wrapped.as_ref().unwrap_or(exec);
     let config = Arc::new(std::sync::Mutex::new(ReadAtStart(exec.mcp_config.clone())));
     let stderr = std::fs::File::create(log_path.with_extension("stderr.log"))?;
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(log_path)?;
@@ -386,11 +602,33 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
     let (mut child, tree) = os::spawn_agents_tree_tokio(&mut cmd).map_err(|e| AgentError::Spawn(format!("{}: {e}", exec.bin.display())))?;
     let pid = child.id().ok_or_else(|| AgentError::Spawn("the process exited at once".into()))?;
     let stdout = child.stdout.take().expect("stdout is piped");
-    // The prompt goes in on stdin, then stdin closes so the CLI starts.
+    // The prompt goes in on stdin, then stdin closes so the CLI starts. HT-16: a run that asks keeps it open for the
+    // answers to its questions until its result line (the reader closes it then), so its CLI ends after that. HT-100: the
+    // wire's first lines follow the prompt, and a wire that has such lines talks, so stdin stays open for it too.
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let prompt = exec.stdin.clone().into_bytes();
+    let first = wire.open();
+    let wire = Arc::new(std::sync::Mutex::new(wire));
+    let (answers, mut to_stdin) = if exec.answers || !first.is_empty() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let writes: Arc<dyn Writes> = Arc::new(Shared::<W, E>(wire.clone(), std::marker::PhantomData));
+        (Answers { tx: Some(tx), open: Arc::default(), said: Arc::default(), wire: Some(writes) }, Some(rx))
+    } else {
+        (Answers::default(), None)
+    };
     tokio::spawn(async move {
         let _ = stdin.write_all(&prompt).await;
+        for line in &first {
+            let _ = stdin.write_all(line.as_bytes()).await;
+        }
+        if let Some(rx) = &mut to_stdin {
+            let _ = stdin.flush().await;
+            while let Some(ToStdin::Line(line)) = rx.recv().await {
+                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        }
         let _ = stdin.shutdown().await;
     });
 
@@ -416,6 +654,8 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         let stop = stop.clone();
         let why = why.clone();
         let config = config.clone();
+        let answers = answers.clone();
+        let wire = wire.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             let mut calls = 0u32;
@@ -423,10 +663,41 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
             let mut done = false;
             while let Ok(Some(line)) = lines.next_line().await {
                 let _ = writeln!(log, "{line}");
-                let evs = parser.line(&line);
+                // HT-100: the wire's lock only while it reads the line, never with another lock taken
+                let Out { events: evs, write, close } = wire.lock().unwrap_or_else(|e| e.into_inner()).line(&line);
                 // GA-266: the CLI has read its MCP config by its init line, so it goes before the run hears of that line.
                 if evs.iter().any(E::is_init) && let Ok(mut c) = config.lock() {
                     c.delete();
+                }
+                // HT-16: a question waits for its answer before the run hears of it; after the result line stdin closes.
+                for (id, _) in evs.iter().filter_map(E::permission_ask) {
+                    answers.asked(id);
+                }
+                // HT-63: a user line written during the answer that the CLI echoed is taken in
+                for (uuid, text) in evs.iter().filter_map(E::replayed) {
+                    answers.echoed(uuid, text);
+                }
+                // HT-100: what the wire writes after this line (the next request of its conversation, say), before stdin may
+                // close below
+                answers.write(write);
+                if close {
+                    answers.close();
+                }
+                if evs.iter().any(E::is_result_line) {
+                    if answers.lines_waiting() {
+                        // HT-63: Claude Code may take a line written late in a turn of its own after this result: stdin stays
+                        // open for it, so that turn's questions can be answered too, and closes at the next result line, or
+                        // after `ECHO_WAIT` when that line still waits.
+                        let answers = answers.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(ECHO_WAIT).await;
+                            if answers.lines_waiting() {
+                                answers.close();
+                            }
+                        });
+                    } else {
+                        answers.close();
+                    }
                 }
                 calls += evs.iter().filter(|e| E::is_tool_call(e)).count() as u32;
                 let was = done;
@@ -445,8 +716,10 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
                     stop.notify_one();
                 }
             }
+            // HT-16: no answer can come in any more.
+            answers.close();
             // What is still due when the output ends is no line from the CLI: it only says whether the agent is done.
-            let evs = parser.finish();
+            let evs = wire.lock().unwrap_or_else(|e| e.into_inner()).finish();
             let was = done;
             done = done_after(done, &evs);
             for e in evs {
@@ -482,10 +755,16 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         let tree = tree.clone();
         let scope = scope.clone();
         let why = why.clone();
+        let answers = answers.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
                 s = child.wait() => s,
-                _ = stop.notified() => end_group(&tree, &mut child, why.get().copied().unwrap_or(WHY_STOPPED)).await,
+                _ = stop.notified() => {
+                    // HT-100: the wire's own way to stop the turn goes first (none for Claude Code), then the signals as before
+                    let last = wire.lock().unwrap_or_else(|e| e.into_inner()).stop();
+                    answers.write(last);
+                    end_group(&tree, &mut child, why.get().copied().unwrap_or(WHY_STOPPED)).await
+                }
                 _ = quiet_after_result(quiet_rx, caps.after_result) => {
                     // The agent is done: the time cap doesn't stop this run as well.
                     timer.abort();
@@ -497,6 +776,8 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
             if let Ok(mut c) = config.lock() {
                 c.delete();
             }
+            // HT-16: and no answer can reach it any more, also when its reader is cut off below.
+            answers.close();
             // The last look at the run's scope, while what the run left in it may still be there.
             let watched = watch.map(|w| tokio::task::spawn_blocking(move || w.finish()));
             timer.abort();
@@ -543,5 +824,5 @@ pub fn spawn_exec<E: StreamEvent, P: LineParser<E>>(exec: &Exec, cwd: &Path, log
         });
     }
 
-    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why } })
+    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why }, answers })
 }

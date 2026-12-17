@@ -1,9 +1,9 @@
 // The screenshots sign (GA-185, GA-181's Shot/Sign): on a board card in Review whose newest round has screenshots, after
-// its pull request sign, "6"; in its Inbox row "6 screenshots". A click opens the card's Screenshots tab.
+// its pull request sign, "6". A click opens the card's Screenshots tab.
 import { useEffect, useState } from "react";
 import { Images } from "lucide-react";
 import { listScreenshots, onRunsChanged } from "../../api";
-import { go, href } from "../../router";
+import { go } from "../../router";
 import { roundCount, shotCount } from "../../lib/screenshots";
 import type { Task } from "../../types";
 
@@ -19,13 +19,6 @@ export function BoardShotSign({ taskId, count }: { taskId: string; count: number
     </button>
   );
 }
-
-/** In an Inbox row, whose link opens the Screenshots tab itself (`shotsHref`). */
-export function RowShotSign({ count }: { count: number }) {
-  return <span className="shot-sign" title={title(count)}><Images className="icon" aria-hidden />{shotCount(count)}</span>;
-}
-
-export const shotsHref = (taskId: string) => href({ page: "task", id: taskId, view: "screenshots" });
 
 /** The newest round's count of each card in a Review column that has screenshots (task id → count), again when a run
  *  ends. Cards elsewhere get none, to keep the board quiet. */

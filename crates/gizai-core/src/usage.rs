@@ -4,9 +4,9 @@
 //!
 //! - The cost is the CLI's own estimate at API prices (Claude Code's `total_cost_usd`), not a bill: on a subscription it is
 //!   not what gets paid.
-//! - Input tokens include cache reads and writes: the stream parsers add them up, so `cache_read_tokens` and
-//!   `cache_write_tokens` stay empty.
-//! - A run with tokens but no cost has an unknown cost, not $0: Codex, Gemini and Other CLIs report no cost (their runs
+//! - Input tokens include cache reads and writes: the stream parsers add them up. HT-11: `cache_read_tokens` says what part
+//!   of them came from the prompt cache (a run's details show the share); `cache_write_tokens` stays empty.
+//! - A run with tokens but no cost has an unknown cost, not $0: Codex and Other CLIs report no cost (their runs
 //!   save 0), while Claude Code always reports one, and tokens always cost something.
 //! - Days and months are UTC, like the agents' monthly budgets (`runs::month_start_ms`).
 use std::collections::{HashMap, HashSet};
@@ -522,4 +522,39 @@ pub fn time_tracking(db: &Db, project_id: &str, max_run_ms: i64, now: i64) -> Re
 /// The highest cost first, then the most tokens.
 fn most_first(a: &UsageTotals, b: &UsageTotals) -> std::cmp::Ordering {
     b.cost_usd_micros.cmp(&a.cost_usd_micros).then_with(|| (b.input_tokens + b.output_tokens).cmp(&(a.input_tokens + a.output_tokens)))
+}
+
+/// HT-26: what the agents and the Chief did in a stretch of time, for the foot of the Projects tab beside the chat ("Today
+/// 1 h 42 min · 1.2M tokens").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkTotals {
+    /// The runs created in the stretch, the Chief's chat turns included.
+    pub runs: i64,
+    /// Their time: each started run's span from its start to its end, or to `now` while it runs. An interrupted run counts
+    /// at most `max_run_ms`, as on a project's Time tracking tab.
+    pub time_ms: i64,
+    /// Their tokens, as the Usage page counts them (input with cache reads and writes); a running run's come when it ends.
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+}
+
+/// HT-26: `WorkTotals` of the runs created from `since` up to (not including) `until`, Unix ms, at `now`. A stretch that
+/// ends before it starts is `Error::Invalid`.
+pub fn work_between(db: &Db, since: i64, until: i64, max_run_ms: i64, now: i64) -> Result<WorkTotals> {
+    if until <= since {
+        return Err(Error::Invalid("the period ends before it starts".into()));
+    }
+    db.read(|c| {
+        let span = "MAX(COALESCE(r.ended_at, ?4) - r.started_at, 0)";
+        let sql = format!(
+            "SELECT count(*),
+                    COALESCE(SUM(CASE WHEN r.started_at IS NULL THEN 0
+                                      WHEN r.ended_at IS NOT NULL AND r.error = ?5 THEN MIN({span}, ?3) ELSE {span} END), 0),
+                    COALESCE(SUM(r.input_tokens), 0), COALESCE(SUM(r.output_tokens), 0)
+             FROM runs r WHERE r.created_at >= ?1 AND r.created_at < ?2");
+        Ok(c.query_row(&sql, params![since, until, max_run_ms.max(0), now, INTERRUPTED], |r| Ok(WorkTotals {
+            runs: r.get(0)?, time_ms: r.get(1)?, input_tokens: r.get(2)?, output_tokens: r.get(3)?,
+        }))?)
+    })
 }

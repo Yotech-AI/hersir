@@ -1,38 +1,22 @@
-// The closed sidebar's toolbar (GA-291; design/islands/README.md → A sidebar that closes, Figma Islands/Sidebar toolbar
-// 269:259): at the top left, on the background, in the row of the page's top bar. Show sidebar, New task, Search and the
-// Inbox with its count, each doing what the sidebar's own button does; each names itself and its key in its tooltip (the
-// button's title, as on every Gizai button), the Inbox its count. Tab reaches them in this order, before the crumbs.
-import { Inbox, PanelLeftOpen, Search, SquarePen } from "lucide-react";
+// The closed sidebar's toolbar (GA-291; HT-24, Figma hersir-slim frame 01): at the top left of every page, on the background,
+// in the row of the page's top bar. One menu button, Show sidebar, with the panel-left icon; it names itself and its key in
+// its tooltip (the button's title, as on every Hersir button). HT-13: no count on it; what waits for you is in the chat.
+import { PanelLeft } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import { listChatThreads, listTasks } from "../api";
-import { href } from "../router";
-import { inboxCount } from "../lib/inbox";
 import { modKey } from "../lib/keys";
-import { inboxTip, sidebarKeyName } from "../lib/sidebar";
-import { useData } from "../lib/useData";
-import { useWorkspace } from "../lib/hosts";
-import { HostSign } from "./HostOffline";
+import { menuTip } from "../lib/sidebar";
+import { HostChip } from "./HostChip";
 
 type Props = {
-  youId: string;
   onShow: () => void;
-  onNewTask: () => void;
-  onSearch: () => void;
   /** Its width in px, so the page's top bar starts after it (app.css: --side-tools). */
   onWidth?: (px: number) => void;
 };
 
-export function SidebarToolbar({ youId, onShow, onNewTask, onSearch, onWidth }: Props) {
-  // the same reads as the sidebar's Inbox row (shared while both ask), so the count is the sidebar's
-  const tasks = useData(() => listTasks());
-  const threads = useData(() => listChatThreads().catch(() => []));
-  const inbox = inboxCount(tasks.data ?? [], threads.data ?? [], youId);
-  const tip = inboxTip(inbox);
-  const mod = modKey();
-  // GA-328: on another computer's workspace its name stays in sight with the sidebar closed too
-  const ws = useWorkspace();
+export function SidebarToolbar({ onShow, onWidth }: Props) {
+  const tip = menuTip(modKey());
   const ref = useRef<HTMLDivElement>(null);
-  // measured before it is drawn, and again when it grows or shrinks (the count, the font arriving)
+  // measured before it is drawn, and again when it grows or shrinks (the host chip, the font arriving)
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !onWidth) return;
@@ -45,20 +29,12 @@ export function SidebarToolbar({ youId, onShow, onNewTask, onSearch, onWidth }: 
   }, [onWidth]);
   return (
     <div ref={ref} className="side-tools" role="group" aria-label="Sidebar actions">
-      <button type="button" className="tool" data-side-toggle aria-label="Show sidebar" aria-expanded="false" title={`Show sidebar (${sidebarKeyName(mod)})`} onClick={onShow}>
-        <PanelLeftOpen className="icon" />
+      <button type="button" className="tool" data-side-toggle aria-label={tip.label} aria-expanded="false"
+        title={tip.title} onClick={onShow}>
+        <PanelLeft className="icon" />
       </button>
-      <button type="button" className="tool" aria-label="New task" title="New task (N)" onClick={onNewTask}>
-        <SquarePen className="icon" />
-      </button>
-      <button type="button" className="tool" aria-label="Search" title={`Search (${mod} K)`} onClick={onSearch}>
-        <Search className="icon" />
-      </button>
-      <a className="tool" href={href({ page: "inbox" })} aria-label={tip.label} title={tip.title}>
-        <Inbox className="icon" />
-        {inbox > 0 && <span className="count" aria-hidden="true">{inbox}</span>}
-      </a>
-      {ws.remote && ws.shown && <HostSign host={ws.shown} compact />}
+      {/* GA-328, HT-43: on another computer's workspace "On PC" stays in sight with the sidebar closed too */}
+      <HostChip />
     </div>
   );
 }

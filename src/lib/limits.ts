@@ -2,6 +2,7 @@
 // them (gizai-core limits.rs). A number is only shown with the time it was read, and not once its window has reset since.
 // Times are local: a reset is a moment on your clock, not a UTC day.
 import type { CliLimits, LimitReading, SubscriptionLimit } from "../types";
+import { noLimits } from "./clis";
 
 /** From this share used, a limit shows as near its end (Claude Code warns at about the same point). */
 export const NEAR_PERCENT = 80;
@@ -102,9 +103,9 @@ export function sourceNote(c: CliLimits): string {
   return cantRead(c);
 }
 
-/** A block whose limits Gizai can't read (Gemini, Other). */
+/** A block whose limits Gizai can't read (Other). HT-106: in 7.5's words, the line Settings → Coding CLIs has for it too. */
 export function cantRead(c: CliLimits): string {
-  return c.kind === "gemini" ? "Hersir can't read Gemini's limits yet." : `Hersir can't read the limits of ${c.name} yet: it reads Claude Code's and Codex's.`;
+  return noLimits(c.name);
 }
 
 /** Whether any limit of a block has a reading. */
@@ -112,10 +113,3 @@ export function anyRead(c: CliLimits): boolean {
   return c.limits.some((l) => l.reading != null);
 }
 
-/** Which chats run on a CLI: "The Team Lead's chat runs here." (its Runs on), "2 chats picked it under Runs on." (their own), both;
- *  "" for none. */
-export function chatsLine(c: CliLimits): string {
-  const picked = c.chats > 0 ? `${c.chats === 1 ? "1 chat" : `${c.chats} chats`} picked it under Runs on.` : "";
-  if (c.leadChat) return picked ? `The Chief's chat runs here, and ${picked}` : "The Chief's chat runs here.";
-  return picked;
-}

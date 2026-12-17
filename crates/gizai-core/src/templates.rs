@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::clis::{self, Cli};
 use crate::db::{Db, Writer};
-use crate::mcp_servers::{self, AgentServer, CliTools, McpServer};
+use crate::cli_tools::{self, CliTools};
 use crate::model::AgentInput;
 use crate::team::{self, Branch};
 use crate::{Error, Result, columns, ids, memory, seed, sortkey, util};
@@ -47,9 +47,10 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub const NEWER: &str = "This template needs a newer version of the app.";
 /// The built-in Software team's key.
 pub const SOFTWARE: &str = "software";
-/// The permission modes that skip every check, which a template never gives: Claude Code's, Codex's and Gemini's. An
-/// agent gets its CLI's first mode instead.
-pub const NEVER_TAKEN: [&str; 3] = ["bypassPermissions", "danger-full-access", "yolo"];
+/// HT-21: the note an import gets once when its file gives agents a permission mode or allowed commands (an older Hersir's
+/// export), which are left out.
+pub const TOOL_RULES_LEFT_OUT: &str = "Hersir has no tool rules of its own: the template's permission modes and allowed commands are \
+                                       left out. Set them in your CLI.";
 
 // ---- the file ----
 
@@ -119,18 +120,21 @@ pub struct FileAgent {
     pub role: String,
     #[serde(default)]
     pub title: Option<String>,
-    /// Its CLI's kind: claude_code, codex, gemini or other.
+    /// Its CLI's kind: claude_code, codex or other. HT-99: an older file's `gemini` reads as other (`clis::kind_as_read`).
     #[serde(default = "claude_code_kind")]
     pub cli: String,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
-    #[serde(default)]
+    /// HT-21: Hersir has no tool rules of its own: an export writes no permission mode, and importing leaves out the one
+    /// an older Hersir's file has (`plan` notes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
     #[serde(default)]
     pub instructions_md: Option<String>,
-    #[serde(default)]
+    /// HT-21: as `permission_mode`, for the allowed commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_tools: Vec<String>,
     #[serde(default = "one")]
     pub cards_at_once: i64,
@@ -164,7 +168,8 @@ pub struct FileAgent {
     /// Take screenshots of what it built; left out: its role's default.
     #[serde(default)]
     pub screenshots: Option<bool>,
-    /// The MCP servers switched on for it, by their names in Settings → MCP, never their settings.
+    /// The MCP servers switched on for it, by their names, never their settings: HT-20: Hersir keeps none, so an export
+    /// writes none, and an import lists them in the plan (`PlanAgent::missing_servers`) and switches none on.
     #[serde(default)]
     pub mcp_servers: Vec<FileServer>,
 }
@@ -265,10 +270,7 @@ pub struct PlanAgent {
     pub cli_name: String,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub permission_mode: String,
-    /// Its allowed commands beyond its role's defaults (`seed::role_tools`).
-    pub extra_tools: Vec<String>,
-    /// MCP servers the template switches on for it that Settings → MCP doesn't have: they stay off.
+    /// MCP servers the template switches on for it: HT-20: Hersir keeps none, so they stay off (add them to your CLI).
     pub missing_servers: Vec<String>,
     /// Active; false: paused (an agent from a file).
     pub active: bool,
@@ -290,7 +292,8 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
         let mut st = c.prepare("SELECT actor_id FROM team_members WHERE team_id=?1 AND deleted_at IS NULL ORDER BY created_at")?;
         st.query_map([team_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let mut agents: Vec<&team::Member> = t.members.iter().filter(|m| m.kind == "agent" && m.status != "archived").collect();
+    // HT-44: not the projects' Coordinators: Hersir makes one for each project of the team that imports it
+    let mut agents: Vec<&team::Member> = t.members.iter().filter(|m| m.kind == "agent" && m.status != "archived" && m.coordinator_of.is_none()).collect();
     agents.sort_by_key(|m| joined.iter().position(|j| *j == m.actor_id).unwrap_or(usize::MAX));
     // The file links agents by name: a name another agent has already gets a number.
     let mut names: Vec<String> = vec![];
@@ -306,29 +309,28 @@ fn export_in(c: &Connection, team_id: &str) -> Result<TemplateFile> {
     }
     let name_of = |id: &str| agents.iter().position(|m| m.actor_id == id).map(|i| names[i].clone());
     let clis = clis::list_in(c)?;
-    let servers = mcp_servers::list_in(c)?;
-    let file_agents = agents.iter().zip(&names).map(|(m, name)| {
+    let mut file_agents = vec![];
+    for (m, name) in agents.iter().zip(&names) {
         let adapter = m.adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE);
         let cli = clis.iter().find(|x| x.id == adapter).map(|x| x.kind.clone()).unwrap_or_else(claude_code_kind);
-        // GA-318: a server or a built-in tool whose name doesn't start with a letter (saved before that was checked) is left
-        // out, as runs leave it out and importing refuses it.
-        let mcp = m.tools.servers_on().filter(|s| s.server_id != mcp_servers::BROWSER)
-            .filter_map(|s| servers.iter().find(|x| x.id == s.server_id).map(|x| FileServer { name: x.name.clone(), tools_off: s.tools_off.clone() }))
-            .filter(|s| team::starts_with_letter(&s.name))
-            .collect();
-        FileAgent {
+        // HT-21: its CLI tools as saved, read apart (an agent's settings no longer have them)
+        let tools = cli_tools::agent_saved_in(c, &m.actor_id, &m.role_key)?;
+        file_agents.push(FileAgent {
             name: name.clone(), role: m.role_key.clone(), title: m.title.clone(), cli, model: m.model.clone(), effort: m.effort.clone(),
-            permission_mode: Some(m.permission_mode.clone().unwrap_or_default()), instructions_md: m.instructions_md.clone(),
-            // GA-262: as its runs get them: an entry saved before each had to be one rule is left out, as importing refuses it.
-            allowed_tools: m.allowed_tools.iter().filter(|t| team::one_rule(t)).cloned().collect(), cards_at_once: m.max_runs, monthly_budget_usd: m.budget_usd_micros.map(|b| b as f64 / 1e6),
+            // HT-21: Hersir has no tool rules of its own: no permission mode and no allowed commands
+            permission_mode: None, instructions_md: m.instructions_md.clone(),
+            allowed_tools: vec![], cards_at_once: m.max_runs, monthly_budget_usd: m.budget_usd_micros.map(|b| b as f64 / 1e6),
             chat: m.chat_enabled, board_check_minutes: m.board_check_minutes, use_memory: m.use_memory,
             shares_memory_with: m.shares_memory_with.as_deref().filter(|o| *o != m.actor_id).and_then(name_of),
-            web_search: m.cli_tools.web_search, web_fetch: m.cli_tools.web_fetch, fetch_domains: m.cli_tools.fetch_domains.clone(),
-            builtin_tools: m.cli_tools.builtin.iter().filter(|t| mcp_servers::valid_builtin_name(t)).cloned().collect(),
-            slash_commands: m.cli_tools.slash_commands, browser: m.tools.browser_on(),
-            insecure_certs: m.cli_tools.insecure_certs, screenshots: Some(m.cli_tools.screenshots), mcp_servers: mcp,
-        }
-    }).collect();
+            web_search: tools.web_search, web_fetch: tools.web_fetch, fetch_domains: tools.fetch_domains.clone(),
+            // GA-318: a built-in tool whose name doesn't start with a letter (saved before that was checked) is left out, as
+            // runs leave it out and importing refuses it.
+            builtin_tools: tools.builtin.iter().filter(|t| cli_tools::valid_builtin_name(t)).cloned().collect(),
+            // HT-20: Hersir keeps no MCP servers, and no run gets its browser (HT-19): a template names neither.
+            slash_commands: tools.slash_commands, browser: false,
+            insecure_certs: tools.insecure_certs, screenshots: Some(tools.screenshots), mcp_servers: vec![],
+        });
+    }
     let file_columns = t.states.iter().map(|s| FileColumn {
         name: s.name.clone(), kind: s.category.clone(), auto: s.auto,
         next: s.next_state_id.as_deref().and_then(|n| t.states.iter().find(|x| x.id == n)).map(|x| x.name.clone()),
@@ -662,7 +664,7 @@ pub fn builtins() -> Vec<Builtin> {
 
 /// The built-in template with this key, as a file. The Software team is a new install's first team, made from the seed
 /// now: its columns (`seed::DEFAULT_COLUMNS`, each linked to the next but Backlog and Done), labels (`DEFAULT_LABELS`)
-/// and agents (`DEFAULT_AGENTS`, with their role's instructions and allowed commands, on Claude Code with acceptEdits),
+/// and agents (`DEFAULT_AGENTS`, with their role's instructions, on Claude Code; HT-21: no tool rules),
 /// each agent on the columns a new agent of its role lands on (`columns::role_columns`).
 pub fn builtin(key: &str) -> Option<TemplateFile> {
     if key != SOFTWARE {
@@ -680,10 +682,10 @@ pub fn builtin(key: &str) -> Option<TemplateFile> {
         }
         FileAgent {
             name: name.to_string(), role: role.to_string(), title: None, cli: claude_code_kind(), model: None, effort: None,
-            permission_mode: Some("acceptEdits".into()), instructions_md: Some(seed::role_template(role)), allowed_tools: seed::role_tools(role),
+            permission_mode: None, instructions_md: Some(seed::role_template(role)), allowed_tools: vec![],
             cards_at_once: 1, monthly_budget_usd: None, chat: *role == "lead", board_check_minutes: None, use_memory: true,
             shares_memory_with: None, web_search: false, web_fetch: false, fetch_domains: vec![], builtin_tools: vec![], slash_commands: false,
-            browser: false, insecure_certs: false, screenshots: Some(mcp_servers::screenshots_default(role)), mcp_servers: vec![],
+            browser: false, insecure_certs: false, screenshots: Some(cli_tools::screenshots_default(role)), mcp_servers: vec![],
         }
     }).collect();
     let columns = cols.iter().enumerate().map(|(i, (name, category, auto))| FileColumn {
@@ -774,24 +776,11 @@ fn agents_of(c: &FileColumn) -> impl Iterator<Item = &str> {
     c.agents.iter().map(|a| a.trim()).filter(|a| !a.is_empty())
 }
 
-/// 120345 → "120,345".
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out
-}
-
 /// Refuses a template a team can't be made from, saying why: no columns, more than 50 agents or 30 columns,
 /// instructions over 100,000 characters, an unknown kind, two columns or agents with one name (ignoring case), a next
 /// column or a column's agent that isn't in it, agents or Auto on a backlog, review, done or cancelled column, an Auto
-/// column without a next one, an allowed command that isn't one rule (GA-262, `team::one_rule`), and a built-in tool or
-/// MCP server whose name doesn't start with a letter (GA-318, `team::starts_with_letter`).
+/// column without a next one, and a built-in tool or MCP server whose name doesn't start with a letter (GA-318,
+/// `team::starts_with_letter`). HT-21: allowed commands are left out on import, so they aren't checked.
 fn check(f: &TemplateFile) -> Result<()> {
     let no = |why: String| Err(Error::Invalid(why));
     if f.name.trim().is_empty() {
@@ -809,8 +798,8 @@ fn check(f: &TemplateFile) -> Result<()> {
     for a in &f.agents {
         let n = a.instructions_md.as_deref().map_or(0, |t| t.chars().count());
         if n > MAX_INSTRUCTIONS {
-            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), thousands(n),
-                              thousands(MAX_INSTRUCTIONS)));
+            return no(format!("{}'s instructions are {} characters: an agent's instructions are at most {}.", a.name.trim(), crate::util::thousands(n),
+                              crate::util::thousands(MAX_INSTRUCTIONS)));
         }
     }
     for (i, c) in f.columns.iter().enumerate() {
@@ -836,9 +825,6 @@ fn check(f: &TemplateFile) -> Result<()> {
         let role = team::role_key(&a.role);
         if role.is_empty() || role.len() > 32 {
             return no(format!("{} has no role: give it one of at most 32 characters, like backend or qa.", a.name.trim()));
-        }
-        if let Some(t) = a.allowed_tools.iter().map(|t| t.trim()).find(|t| !t.is_empty() && !team::one_rule(t)) {
-            return no(format!("{}'s allowed commands: {}", a.name.trim(), team::not_one_rule(t)));
         }
         // GA-318: a name that starts with "-" could reach Claude Code as one of its own options
         if let Some(t) = a.builtin_tools.iter().map(|t| t.trim()).find(|t| !t.is_empty() && !team::starts_with_letter(t)) {
@@ -886,7 +872,6 @@ struct Here {
     agents: HashSet<String>,
     /// Settings → Coding CLIs, the built-in Claude Code first.
     clis: Vec<Cli>,
-    servers: Vec<McpServer>,
     /// The name of the agent with Chat, when one has it.
     chat: Option<String>,
     /// The labels' names, in small letters.
@@ -902,7 +887,6 @@ fn here_in(c: &Connection) -> Result<Here> {
         teams: names("SELECT name FROM teams WHERE deleted_at IS NULL")?,
         agents: names("SELECT name FROM actors WHERE kind='agent' AND deleted_at IS NULL")?.iter().map(|n| folder_key(n)).collect(),
         clis: clis::list_in(c)?,
-        servers: mcp_servers::list_in(c)?,
         chat: team::chat_agent_in(c)?.map(|m| m.name),
         labels: names("SELECT name FROM labels WHERE deleted_at IS NULL")?.iter().map(|n| n.trim().to_lowercase()).collect(),
     })
@@ -951,7 +935,7 @@ struct MadeColumn {
 struct MadeAgent {
     cli: Cli,
     input: AgentInput,
-    /// Its `mcp_extra_json`: its MCP servers, its CLI's own tools and its Take screenshots; None: nothing on, its role's
+    /// Its `mcp_extra_json`: its CLI's own tools and its Take screenshots; None: nothing on, its role's
     /// screenshots.
     extra: Option<String>,
     /// The agent whose memory folder it shares.
@@ -994,35 +978,11 @@ fn kind_name(kind: &str) -> &str {
     match kind {
         "claude_code" => "Claude Code",
         "codex" => "Codex",
-        "gemini" => "Gemini",
+        "opencode" => "OpenCode",
+        "antigravity" => "Antigravity",
+        "muse" => "Muse Code",
         "other" => "Other",
         k => k,
-    }
-}
-
-/// The agent's permission mode on `cli`: the template's when the CLI offers it, else the CLI's first mode, noted. The
-/// modes that skip every check (`NEVER_TAKEN`) are never taken.
-fn pick_mode(wanted: &str, cli: &Cli, name: &str, notes: &mut Notes) -> String {
-    let modes = clis::permission_modes(&cli.kind);
-    let Some(first) = modes.first() else {
-        if !wanted.is_empty() {
-            notes.push(format!("{} takes no permission mode: {name} runs with its own settings.", cli.name));
-        }
-        return String::new();
-    };
-    if wanted.is_empty() {
-        return first.to_string();
-    }
-    if NEVER_TAKEN.iter().any(|m| m.eq_ignore_ascii_case(wanted)) {
-        notes.push(format!("{wanted} is never taken from a template: {name} runs with {first}."));
-        return first.to_string();
-    }
-    match modes.iter().find(|m| m.eq_ignore_ascii_case(wanted)) {
-        Some(m) => m.to_string(),
-        None => {
-            notes.push(format!("{} doesn't offer the permission mode {wanted}: {name} runs with {first}.", cli.name));
-            first.to_string()
-        }
     }
 }
 
@@ -1056,7 +1016,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         let role = team::role_key(&a.role);
         let kind = match a.cli.trim().to_lowercase() {
             k if k.is_empty() => claude_code_kind(),
-            k => k,
+            k => clis::kind_as_read(&k),
         };
         // The first CLI of its kind, else the built-in Claude Code with acceptEdits and no model or effort.
         let (cli, fallback) = match here.clis.iter().find(|c| c.kind == kind) {
@@ -1066,51 +1026,25 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
                 (clis::claude_code(), true)
             }
         };
-        let permission_mode = if fallback {
-            "acceptEdits".to_string()
-        } else {
-            pick_mode(a.permission_mode.as_deref().unwrap_or_default().trim(), &cli, name, &mut notes)
-        };
         let model = if fallback { None } else { util::clean(&a.model) };
         let effort = if fallback {
             None
         } else {
             util::clean(&a.effort).map(|e| e.to_lowercase()).filter(|e| clis::efforts(&cli.kind).contains(&e.as_str()))
         };
-        let tools = tidy(&a.allowed_tools);
-        let defaults = seed::role_tools(&role);
-        let extra_tools: Vec<String> = tools.iter().filter(|t| !defaults.contains(t)).cloned().collect();
+        // HT-21: Hersir has no tool rules of its own: an older Hersir's permission mode and allowed commands are left out,
+        // with one note for the whole file (`Notes` keeps each note once)
+        if a.permission_mode.as_deref().is_some_and(|m| !m.trim().is_empty()) || a.allowed_tools.iter().any(|t| !t.trim().is_empty()) {
+            notes.push(TOOL_RULES_LEFT_OUT.into());
+        }
 
-        // MCP servers by name (the built-in browser by its switch), only on Claude Code.
-        let mut servers: Vec<AgentServer> = vec![];
+        // HT-20: Hersir keeps no MCP servers: the ones the file names for it (an older Hersir's export) are listed, to add
+        // to your CLI; none is switched on. The browser's switch (`browser`) is read and left: no run gets it (HT-19).
         let mut missing: Vec<String> = vec![];
-        for s in &a.mcp_servers {
-            let n = s.name.trim();
-            if n.is_empty() {
-                continue;
+        for n in a.mcp_servers.iter().map(|s| s.name.trim()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(cli_tools::BROWSER)) {
+            if !missing.iter().any(|m| m.eq_ignore_ascii_case(n)) {
+                missing.push(n.to_string());
             }
-            let id = if n.eq_ignore_ascii_case(mcp_servers::BROWSER) {
-                Some(mcp_servers::BROWSER.to_string())
-            } else {
-                here.servers.iter().find(|x| x.name.eq_ignore_ascii_case(n)).map(|x| x.id.clone())
-            };
-            match id {
-                Some(id) if !servers.iter().any(|o| o.server_id == id) => {
-                    let mut off = tidy(&s.tools_off);
-                    off.sort();
-                    servers.push(AgentServer { server_id: id, on: true, tools_off: off, trusted: false });
-                }
-                Some(_) => {}
-                None if !missing.iter().any(|m| m.eq_ignore_ascii_case(n)) => missing.push(n.to_string()),
-                None => {}
-            }
-        }
-        if a.browser && !servers.iter().any(|o| o.server_id == mcp_servers::BROWSER) {
-            servers.push(AgentServer { server_id: mcp_servers::BROWSER.into(), on: true, tools_off: vec![], trusted: false });
-        }
-        if !servers.is_empty() && mcp_servers::mcp_not_on(&cli.kind).is_some() {
-            notes.push(format!("MCP servers and the browser work on Claude Code for now: {name} runs on {}, so they stay off.", cli.name));
-            servers.clear();
         }
 
         // Chat: at most one agent has it, on Claude Code, and the Chief you have keeps it.
@@ -1155,7 +1089,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         // Its CLI's own tools. A domain to fetch from that can't be used is left out; with none left, it fetches no pages.
         let mut domains: Vec<String> = vec![];
         for raw in a.fetch_domains.iter().filter(|d| !d.trim().is_empty()) {
-            match mcp_servers::clean_domain(raw) {
+            match cli_tools::clean_domain(raw) {
                 Some(d) if !domains.contains(&d) => domains.push(d),
                 Some(_) => {}
                 None => notes.push(format!("{} isn't a domain: {name} doesn't fetch from it.", raw.trim())),
@@ -1168,7 +1102,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         }
         let mut builtin_tools = vec![];
         for t in tidy(&a.builtin_tools) {
-            if mcp_servers::valid_builtin_name(&t) {
+            if cli_tools::valid_builtin_name(&t) {
                 builtin_tools.push(t);
             } else {
                 notes.push(format!("{t} isn't the name of a CLI's own tool: {name} comes without it."));
@@ -1179,26 +1113,23 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
             web_search: a.web_search, web_fetch, fetch_domains: domains, insecure_certs: a.insecure_certs, builtin: builtin_tools,
             slash_commands: a.slash_commands, web_trusted: false, outside_auto: false,
         };
-        let screenshots = a.screenshots.unwrap_or_else(|| mcp_servers::screenshots_default(&role));
+        let screenshots = a.screenshots.unwrap_or_else(|| cli_tools::screenshots_default(&role));
         let mut extra = serde_json::Map::new();
-        if !servers.is_empty() {
-            extra.insert("mcp".into(), serde_json::to_value(&servers)?);
-        }
         if cli_tools != CliTools::default() {
             extra.insert("cli".into(), serde_json::to_value(&cli_tools)?);
         }
-        if screenshots != mcp_servers::screenshots_default(&role) {
+        if screenshots != cli_tools::screenshots_default(&role) {
             extra.insert("screenshots".into(), Value::Bool(screenshots));
         }
 
         planned.push(PlanAgent {
             name: name.clone(), file_name: a.name.trim().to_string(), role: role.clone(), cli_name: cli.name.clone(), model: model.clone(),
-            effort: effort.clone(), permission_mode: permission_mode.clone(), extra_tools, missing_servers: missing, active: builtin,
+            effort: effort.clone(), missing_servers: missing, active: builtin,
         });
         agents.push(MadeAgent {
             input: AgentInput {
                 name: name.clone(), role_key: role, title: util::clean(&a.title), adapter: cli.id.clone(), model, instructions_md: a.instructions_md.clone(),
-                permission_mode, allowed_tools: tools, budget_usd_micros: budget, chat_enabled: chat.then_some(true), effort, max_runs: Some(max_runs),
+                budget_usd_micros: budget, chat_enabled: chat.then_some(true), effort, max_runs: Some(max_runs),
                 board_check_minutes: board_check, use_memory: Some(a.use_memory), ..Default::default()
             },
             cli,
@@ -1207,17 +1138,18 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
         });
     }
 
-    // Memory folders: an agent shares the folder of the agent it names, as long as both are in the template and neither is
-    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent with a folder of its own.
+    // Shares memory with (GA-96): an agent shares with the agent it names, as long as both are in the template and neither is
+    // the Chief (which keeps its notes in Chief/); a chain ends at its first agent that shares with none. HT-90: Memory is the
+    // Chief's, so agents keep no notes and this only sets the column; the notes name no memory folder.
     let lead: Vec<bool> = agents.iter().map(|a| a.input.role_key == "lead" || a.input.chat_enabled == Some(true)).collect();
     let mut shares: Vec<Option<usize>> = vec![None; f.agents.len()];
     for (i, a) in f.agents.iter().enumerate() {
         let Some(target) = a.shares_memory_with.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
         match agent_index(target) {
-            None => notes.push(format!("{target} isn't in this team template: {} gets its own memory folder.", names[i])),
+            None => notes.push(format!("{target} isn't in this team template: {} shares memory with no agent.", names[i])),
             Some(j) if j == i => {}
-            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares no memory folder.", names[i])),
-            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} gets its own memory folder.",
+            Some(_) if lead[i] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: it shares memory with no agent.", names[i])),
+            Some(j) if lead[j] => notes.push(format!("{} is the Chief, which keeps its notes in Chief/: {} shares memory with no agent.",
                                                      names[j], names[i])),
             Some(j) => shares[i] = Some(j),
         }
@@ -1228,7 +1160,7 @@ fn plan(f: &TemplateFile, builtin: bool, name: Option<&str>, here: &Here) -> Res
             match shares[j] {
                 None => break,
                 Some(k) if seen.contains(&k) => {
-                    notes.push(format!("{}'s Shares memory with goes round in a circle: it gets its own memory folder.", names[i]));
+                    notes.push(format!("{}'s Shares memory with goes round in a circle: it shares memory with no agent.", names[i]));
                     shares[i] = None;
                 }
                 Some(k) => {
@@ -1369,7 +1301,7 @@ fn make_in(w: &Writer, actor: &str, m: &Made) -> Result<String> {
     // The agents, then the folders they share (each one's owner is there by then).
     let mut agent_ids: Vec<String> = vec![];
     for (a, p) in m.agents.iter().zip(&m.plan.agents) {
-        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref(), a.shares.is_none())?);
+        agent_ids.push(team::add_template_agent_in(w, actor, &team_id, a.cli.clone(), &a.input, !p.active, a.extra.as_deref())?);
     }
     for (a, id) in m.agents.iter().zip(&agent_ids) {
         if let Some(owner) = a.shares {

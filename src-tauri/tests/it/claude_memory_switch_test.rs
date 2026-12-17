@@ -2,7 +2,7 @@
 #![cfg(unix)]
 //! GA-85 QA: every Claude Code that Gizai starts (a task run, a chat answer, a board check) gets
 //! CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, Claude Code's own switch for its memory folder, also on a second account whose
-//! environment lines say otherwise; Codex and Gemini don't. The fakes write what they got (fake-claude.sh and
+//! environment lines say otherwise; Codex and Other don't. The fakes write what they got (fake-claude.sh and
 //! fake-cli.sh on stderr as `auto memory: …`, fake-claude-chat.py as `auto_memory` in fake-calls.jsonl), never the real
 //! CLIs.
 use std::path::PathBuf;
@@ -72,7 +72,8 @@ async fn a_task_run_starts_claude_code_with_its_own_memory_off_also_on_another_a
     assert_eq!(s.status, "succeeded", "{s:?}");
     let err = stderr_of(&st, &s.run_id);
     assert!(err.contains("auto memory: 1\n"), "{err}");
-    assert!(err.contains(r#"--settings {"disableAllHooks":true}"#), "the hooks stay off too: {err}");
+    // HT-19: a card's run goes on your CLI's own setup, so your hooks run in it (before HT-19 they were off)
+    assert!(!err.contains("disableAllHooks"), "your hooks are on: {err}");
 
     // a second account that says CLAUDE_CODE_DISABLE_AUTO_MEMORY=0 in its own lines: Gizai's switch comes after them
     let cc2 = second_claude(&st, FAKE_CLAUDE);
@@ -87,7 +88,7 @@ async fn a_task_run_starts_claude_code_with_its_own_memory_off_also_on_another_a
 }
 
 #[tokio::test]
-async fn codex_and_gemini_runs_get_no_such_switch() {
+async fn codex_and_other_runs_get_no_such_switch() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
@@ -95,7 +96,7 @@ async fn codex_and_gemini_runs_get_no_such_switch() {
         gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
         team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap()
     };
-    for kind in ["codex", "gemini"] {
+    for kind in ["codex", "other"] {
         let cli = add_cli(&st, kind, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
         put_on(&st, &agent.actor_id, &cli);
         let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
@@ -187,9 +188,12 @@ async fn a_chat_answer_and_a_board_check_start_claude_code_with_its_own_memory_o
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
     assert!(argv.contains(&"--no-session-persistence".to_string()), "a board check's flags: {argv:?}");
 
-    // the Team Lead on a second account whose lines say CLAUDE_CODE_DISABLE_AUTO_MEMORY=0: both still off
+    // the Team Lead on a second account whose lines say CLAUDE_CODE_DISABLE_AUTO_MEMORY=0: both still off. HT-47: the check is
+    // KADE's Coordinator's (the first check made it), so it goes on that account too
     let cc2 = second_claude(&t.st, CHAT_FAKE);
     put_on(&t.st, &t.lead, &cc2);
+    let coordinator = gizai_core::coordinator::of(&t.st.db, &t.project).unwrap().expect("KADE's Coordinator");
+    put_on(&t.st, &coordinator.actor_id, &cc2);
     t.turn("And now?").await;
     let call = t.calls().last().unwrap().clone();
     assert_eq!(call["account"], t.st.data_dir.join("acct-2").display().to_string(), "on the second account: {call}");

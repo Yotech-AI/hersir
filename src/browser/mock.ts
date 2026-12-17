@@ -141,21 +141,12 @@ const WRITES: Record<string, (args: Row) => unknown> = {
     return id ?? "new-project";
   },
   save_agent_cli_tools: ({ agentId, tools }) => {
-    const view = stored("agent_cli_tools", String(agentId));
-    const saved = { ...((view?.saved as Row | undefined) ?? {}), ...(tools as Row) };
-    if (view) view.saved = saved;
-    for (const a of agents(agentId)) a.cliTools = { ...((a.cliTools as Row | undefined) ?? {}), ...(tools as Row) };
+    let saved: Row = { ...(tools as Row) };
+    for (const a of agents(agentId)) { a.cliTools = { ...((a.cliTools as Row | undefined) ?? {}), ...(tools as Row) }; saved = a.cliTools as Row; }
     changed("actors");
     return saved;
   },
-  // the browser's switch and the MCP servers' are the agent's own (its form's Tools)
-  save_agent_mcp: ({ agentId, tools }) => {
-    for (const a of agents(agentId)) a.tools = structuredClone(tools);
-    changed("team");
-    const view = fixture("agent_mcp", { agentId });
-    return view.found ? structuredClone(view.value) : empty("agent_mcp", view.why);
-  },
-  // Settings → MCP servers → Claude Desktop (GA-340, on GA-338's contract): Connect makes a made-up key, new each time, and
+  // Settings → General → Claude Desktop (GA-340, on GA-338's contract): Connect makes a made-up key, new each time, and
   // with addToConfig "adds" the entry (only the status changes: a browser writes no file); Disconnect ends the key, and the
   // settings keep the entry, as the real ones do.
   claude_desktop_connect: ({ addToConfig }) => {
@@ -173,14 +164,6 @@ const WRITES: Record<string, (args: Row) => unknown> = {
     const st = claudeDesktop();
     if (!st) return empty("claude_desktop_disconnect", "claude_desktop_disconnect");
     Object.assign(st, { connected: false, connectedAt: null });
-    return structuredClone(st);
-  },
-  // Settings → MCP servers → Terminal app (GA-417): Make a new key gives a made-up fingerprint, made now and not used yet.
-  terminal_client_new_key: () => {
-    const st = commands.terminal_client_status as Row | undefined;
-    if (!st) return empty("terminal_client_new_key", "terminal_client_new_key");
-    const bytes = crypto.getRandomValues(new Uint8Array(8));
-    Object.assign(st, { fingerprint: [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""), madeAt: Date.now(), lastUsedAt: null });
     return structuredClone(st);
   },
   open_file: ({ id }) => { console.info(`Hersir in a browser: Open would show file ${id} in the system's image viewer.`); return null; },

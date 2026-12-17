@@ -222,3 +222,20 @@ fn a_rate_limit_event_without_an_info_object_stays_other() {
     let evs: Vec<RunEvent> = include_str!("../fixtures/run-weird.jsonl").lines().flat_map(parse_line).collect();
     assert!(!evs.iter().any(|e| matches!(e, RunEvent::Limits { .. })), "the old placeholder ('info', not 'rate_limit_info') isn't a reading");
 }
+
+// HT-11: a run's result keeps what of its input came from the prompt cache; a run log saved before reads as 0.
+#[test]
+fn a_runs_result_keeps_its_cache_reads_and_an_older_log_reads_as_none() {
+    let line = serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 3,
+        "usage": {"input_tokens": 200, "cache_creation_input_tokens": 800, "cache_read_input_tokens": 9000, "output_tokens": 70}}).to_string();
+    let evs = parse_line(&line);
+    assert!(matches!(&evs[..], [RunEvent::Result { input_tokens: 10_000, output_tokens: 70, cache_read_tokens: 9000, .. }]), "{evs:?}");
+    let evs: Vec<RunEvent> = include_str!("../fixtures/run-ok.jsonl").lines().flat_map(parse_line).collect();
+    assert!(matches!(evs.last(), Some(RunEvent::Result { cache_read_tokens: 0, .. })), "no cache reads named: 0");
+    let saved = r#"{"kind":"result","is_error":false,"subtype":"success","text":"ok","cost_usd":0.1,"input_tokens":5,"output_tokens":1,"num_turns":1}"#;
+    let old: RunEvent = serde_json::from_str(saved).unwrap();
+    assert!(matches!(old, RunEvent::Result { input_tokens: 5, cache_read_tokens: 0, .. }), "{old:?}");
+    let again = serde_json::to_value(RunEvent::Result { is_error: false, subtype: "success".into(), text: String::new(), cost_usd: None,
+                                                        input_tokens: 10, output_tokens: 1, num_turns: 1, cache_read_tokens: 7 }).unwrap();
+    assert_eq!(again["cache_read_tokens"], 7, "the run log keeps it");
+}

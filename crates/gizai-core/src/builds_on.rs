@@ -16,14 +16,22 @@ use crate::{Error, Result, ids, tasks};
 pub const MAX: usize = 20;
 
 /// The cards `t` waits for, as a JSON array of their identifiers: those it builds on whose column isn't of kind deploy
-/// or done (`Task::waits_for`, from the cards' select).
+/// or done (`Task::waits_for`, from the cards' select). HT-111: a card of `t`'s own batch that is merged into the batch's
+/// feature branch counts as merged (`batches::merged_in_batch`).
 pub(crate) const WAITS_FOR_JSON: &str = "(SELECT json_group_array(bt.identifier) FROM task_builds_on bo
       JOIN tasks bt ON bt.id = bo.builds_on_id JOIN workflow_states bs ON bs.id = bt.state_id
-      WHERE bo.task_id = t.id AND bs.category NOT IN ('deploy','done'))";
+      WHERE bo.task_id = t.id AND bs.category NOT IN ('deploy','done')
+        AND NOT EXISTS (SELECT 1 FROM batch_cards bm WHERE bm.task_id = bt.id AND bm.merged_at IS NOT NULL
+          AND bm.batch_id = coalesce((SELECT bc.batch_id FROM batch_cards bc WHERE bc.task_id = t.id),
+                                     (SELECT b.id FROM batches b WHERE b.qa_task_id = t.id))))";
 
-/// SQL: the card `t` waits for a card it builds on that isn't merged yet (the queue's WHERE, `workflow::waiting_for`).
+/// SQL: the card `t` waits for a card it builds on that isn't merged yet (the queue's WHERE, `workflow::waiting_for`). HT-111:
+/// as `WAITS_FOR_JSON`, a card of its own batch merged into the feature branch is merged.
 pub(crate) const WAITS: &str = "EXISTS (SELECT 1 FROM task_builds_on bo JOIN tasks bt ON bt.id = bo.builds_on_id
-      JOIN workflow_states bs ON bs.id = bt.state_id WHERE bo.task_id = t.id AND bs.category NOT IN ('deploy','done'))";
+      JOIN workflow_states bs ON bs.id = bt.state_id WHERE bo.task_id = t.id AND bs.category NOT IN ('deploy','done')
+        AND NOT EXISTS (SELECT 1 FROM batch_cards bm WHERE bm.task_id = bt.id AND bm.merged_at IS NOT NULL
+          AND bm.batch_id = coalesce((SELECT bc.batch_id FROM batch_cards bc WHERE bc.task_id = t.id),
+                                     (SELECT b.id FROM batches b WHERE b.qa_task_id = t.id))))";
 
 /// A card one builds on, or one that builds on it (Needed by), as the card page, the board check, the run prompt and the
 /// Chief's tools show it.
@@ -76,14 +84,17 @@ pub(crate) fn waits_for_in(c: &Connection, task_id: &str) -> Result<Vec<Linked>>
 fn linked(c: &Connection, task_id: &str, needed_by: bool) -> Result<Vec<Linked>> {
     let (me, other) = if needed_by { ("builds_on_id", "task_id") } else { ("task_id", "builds_on_id") };
     let mut st = c.prepare_cached(&format!(
-        "SELECT d.id, d.identifier, d.title, d.project_id, s.name, s.category, d.hold, d.deleted_at IS NOT NULL
+        "SELECT d.id, d.identifier, d.title, d.project_id, s.name, s.category, d.hold, d.deleted_at IS NOT NULL, {in_batch}
          FROM task_builds_on b JOIN tasks d ON d.id = b.{other} JOIN workflow_states s ON s.id = d.state_id
-         WHERE b.{me} = ?1"))?;
+         JOIN tasks t ON t.id = ?1
+         WHERE b.{me} = ?1", in_batch = crate::batches::merged_in_batch("t", "d")))?;
     let mut list: Vec<Linked> = st.query_map([task_id], |r| {
         let category: String = r.get(5)?;
+        // HT-111: a card of this card's batch that is merged into the batch's feature branch is merged for it
+        let in_batch = r.get::<_, i64>(8)? != 0;
         Ok(Linked {
             id: r.get(0)?, identifier: r.get(1)?, title: r.get(2)?, project_id: r.get(3)?, column: r.get(4)?,
-            merged: merged(&category), category, hold: r.get(6)?, archived: r.get::<_, i64>(7)? != 0,
+            merged: merged(&category) || in_batch, category, hold: r.get(6)?, archived: r.get::<_, i64>(7)? != 0,
         })
     })?.collect::<rusqlite::Result<_>>()?;
     list.sort_by_key(|l| number_key(&l.identifier));

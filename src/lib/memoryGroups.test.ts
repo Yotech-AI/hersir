@@ -1,14 +1,14 @@
-// GA-96 QA: agents that share one memory folder, the UI's pure parts. The agent form's Shares memory with (the choices,
-// what a pick stores, what is saved and loaded) in src/lib/agents.ts, and where an agent's memory is for the sidebar and
-// the Memory page (memoryHome, sharersOf, and the scope and count they give) in src/lib/memory.ts.
+// GA-96 QA: agents that share one memory folder, the UI's pure parts. The agent form's Shares memory with in
+// src/lib/agents.ts (HT-49: gone from the form; sharing saved before stays as saved), and where an agent's memory is for
+// the sidebar and the Memory page (memoryHome, sharersOf, and the scope and count they give) in src/lib/memory.ts.
 import { describe, expect, it } from "vitest";
-import { draftFrom, inputFrom, isLeadDraft, shareChoices, shareTarget } from "./agents";
+import { draftFrom, inputFrom, isLeadDraft } from "./agents";
 import { inScope, memoryHome, memoryScope, noteCount, sharersOf } from "./memory";
 import type { Member, MemoryNote } from "../types";
 
 const agent = (actorId: string, name: string, more: Partial<Member> = {}): Member => ({
   actorId, name, kind: "agent", roleKey: "backend", handle: name.toLowerCase().replace(/ /g, "-"), status: "active", isLead: false,
-  allowedTools: [], chatEnabled: false, ...more,
+  chatEnabled: false, ...more,
 });
 const lead = agent("lead", "Team Lead", { roleKey: "lead", isLead: true, chatEnabled: true });
 const be = agent("be", "Backend Agent");
@@ -19,56 +19,29 @@ const leadNoChat = agent("lead2", "Second Lead", { roleKey: "lead", isLead: true
 const gone = agent("old", "Old Agent", { status: "archived" });
 const team = [lead, be, be2, fe, chat, leadNoChat, gone];
 
-describe("Shares memory with: the choices", () => {
-  it("are every other agent by name, never the Team Lead (the lead role or Chat), itself or an archived one", () => {
-    expect(shareChoices("fe", team).map((c) => c.agent.name)).toEqual(["Backend Agent", "Backend Agent 2"]);
-    expect(shareChoices("be", team).map((c) => c.agent.name)).toEqual(["Backend Agent 2", "Frontend Agent"]);
-    // a new agent has no id yet: every agent but the Team Lead
-    expect(shareChoices(undefined, team).map((c) => c.agent.name)).toEqual(["Backend Agent", "Backend Agent 2", "Frontend Agent"]);
-  });
-  it("name, for an agent that shares, the agent whose folder it shares", () => {
-    const c = shareChoices("fe", team);
-    expect(c.map((x) => [x.agent.actorId, x.owner?.name ?? null])).toEqual([["be", null], ["be2", "Backend Agent"]]);
-    // an agent that names itself has its own folder
-    expect(shareChoices("fe", [agent("x", "X", { sharesMemoryWith: "x" })])[0]!.owner).toBeNull();
-  });
-});
-
-describe("Shares memory with: what a pick stores", () => {
-  it("is the agent picked, or its own folder for none", () => {
-    expect(shareTarget("be", "fe", team)).toBe("be");
-    expect(shareTarget("", "fe", team)).toBe("");
-  });
-  it("is the group's owner for an agent that shares: no chains", () => {
-    expect(shareTarget("be2", "fe", team)).toBe("be");
-    expect(shareTarget("be2", undefined, team)).toBe("be");
-  });
-  it("is its own folder when the owner of the group picked is the agent itself", () => {
-    expect(shareTarget("be2", "be", team)).toBe("");
-  });
-});
-
+// HT-49: the agent form no longer offers Shares memory with (its choices and what a pick stored went with it). The draft
+// has no shared folder, and a save sends none (null: unchanged), so an agent that shared memory before still shares it, and
+// a new agent gets its own folder.
 describe("Shares memory with: saved and loaded", () => {
-  it("is its own folder for a new agent and one saved before it existed", () => {
-    expect(draftFrom(null).memoryWith).toBe("");
-    expect(inputFrom(draftFrom(null)).sharesMemoryWith).toBe("");
-    expect(draftFrom(be).memoryWith).toBe("");
-    expect(draftFrom({ ...be, sharesMemoryWith: null }).memoryWith).toBe("");
+  it("is not in the draft, and a save sends none, for a new agent and one saved before it existed", () => {
+    for (const d of [draftFrom(null), draftFrom(be), draftFrom({ ...be, sharesMemoryWith: null })]) {
+      expect(d).not.toHaveProperty("memoryWith");
+      expect(inputFrom(d).sharesMemoryWith).toBeNull();
+    }
   });
-  it("loads the owner's id back into the form and saves it as it is, also when another field changes", () => {
+  it("leaves an agent that shares a folder as saved, also when another field changes", () => {
     const d = draftFrom(be2);
-    expect(d.memoryWith).toBe("be");
-    expect(inputFrom(d).sharesMemoryWith).toBe("be");
-    expect(inputFrom({ ...d, model: "sonnet" }).sharesMemoryWith).toBe("be");
-    expect(inputFrom({ ...d, memoryWith: "" }).sharesMemoryWith).toBe(""); // back to its own folder
+    expect(d).not.toHaveProperty("memoryWith");
+    expect(inputFrom(d).sharesMemoryWith).toBeNull();
+    expect(inputFrom({ ...d, model: "sonnet" }).sharesMemoryWith).toBeNull();
   });
-  it("is never sent for the Team Lead: the lead role or Chat on keeps its own notes", () => {
+  it("is never sent for the Team Lead either: the lead role or Chat on keeps its own notes", () => {
     const d = { ...draftFrom(be2) };
     expect(isLeadDraft(d)).toBe(false);
     expect(isLeadDraft({ ...d, role: "lead" })).toBe(true);
     expect(isLeadDraft({ ...d, chat: true })).toBe(true);
-    expect(inputFrom({ ...d, role: "lead" }).sharesMemoryWith).toBe("");
-    expect(inputFrom({ ...d, chat: true }).sharesMemoryWith).toBe("");
+    expect(inputFrom({ ...d, role: "lead" }).sharesMemoryWith).toBeNull();
+    expect(inputFrom({ ...d, chat: true }).sharesMemoryWith).toBeNull();
   });
 });
 

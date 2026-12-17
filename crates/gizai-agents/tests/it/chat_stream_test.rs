@@ -148,3 +148,43 @@ fn the_fable_limit_is_a_usage_limit_in_both_wordings() {
     // Reaching a spend limit is no usage limit, in the new wording either.
     assert_eq!(usage_limit("You've reached your monthly spend limit. Raise it at claude.ai/settings/usage"), None);
 }
+
+// HT-11: the result keeps its cache reads apart, and the model's context window when Claude Code names it.
+#[test]
+fn the_result_keeps_its_cache_reads_and_the_models_context_window() {
+    match events().last().unwrap() {
+        ChatEvent::Result { input_tokens, cache_read_tokens, context_window, .. } => {
+            assert_eq!((*input_tokens, *cache_read_tokens, *context_window), (1000, 900, None), "the fixture's result names no modelUsage");
+        }
+        other => panic!("{other:?}"),
+    }
+    let line = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok", "num_turns": 1,
+        "usage": {"input_tokens": 10, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 400, "output_tokens": 5},
+        "modelUsage": {"claude-haiku": {"contextWindow": 200000}, "claude-opus[1m]": {"contextWindow": 1000000}, "x": {"contextWindow": 0}}}).to_string();
+    match &parse_line(&line)[..] {
+        [ChatEvent::Result { input_tokens, output_tokens, cache_read_tokens, context_window, .. }] => {
+            assert_eq!((*input_tokens, *output_tokens, *cache_read_tokens, *context_window), (500, 5, 400, Some(1_000_000)),
+                       "input counts cache reads and writes; the window is the largest the line names");
+        }
+        other => panic!("{other:?}"),
+    }
+    let no_window = json!({"type": "result", "subtype": "success", "result": "ok", "usage": {"input_tokens": 3}, "modelUsage": {"m": {}}}).to_string();
+    assert!(matches!(&parse_line(&no_window)[..], [ChatEvent::Result { cache_read_tokens: 0, context_window: None, .. }]));
+}
+
+// HT-11: an answer's message from the model says how full the session's context is: its input, cache reads and writes, and output.
+#[test]
+fn an_assistant_message_with_usage_says_how_full_the_context_is() {
+    let line = json!({"type": "assistant", "session_id": "C1", "message": {"role": "assistant", "model": "claude-haiku",
+        "content": [{"type": "text", "text": "Hi"}],
+        "usage": {"input_tokens": 3, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 120000, "output_tokens": 40}}}).to_string();
+    assert_eq!(parse_line(&line), vec![ChatEvent::Text { text: "Hi".into() }, ChatEvent::Context { tokens: 121_043 }]);
+    let without = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi"}]}}).to_string();
+    assert_eq!(parse_line(&without), vec![ChatEvent::Text { text: "Hi".into() }], "no usage, no context event");
+    let zero = json!({"type": "assistant", "message": {"content": [], "usage": {"input_tokens": 0, "output_tokens": 0}}}).to_string();
+    assert_eq!(parse_line(&zero), vec![], "an empty usage says nothing");
+    let synthetic = json!({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Not logged in"}],
+        "usage": {"input_tokens": 5, "output_tokens": 5}}}).to_string();
+    assert!(matches!(&parse_line(&synthetic)[..], [ChatEvent::Other { raw_type }] if raw_type == "synthetic"));
+    assert!(events().iter().all(|e| !matches!(e, ChatEvent::Context { .. })), "the fixture's messages carry no usage");
+}

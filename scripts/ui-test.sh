@@ -6,17 +6,20 @@
 #     project without closing the edit box; @zzqq stays a mention; the saved links show as chips and one opens its project.
 #  3. doc page: saves with Ctrl+S, then forces a conflict and keeps our text.
 #  4. team page (GA-53): Design first and one empty spot per branch; the Development spot opens the agent form with its
-#     role and no wake-up; picking a role fills in its instructions and allowed commands until the list is edited (GA-63),
+#     role and no wake-up; picking a role fills in its instructions (GA-63), and the form has no permission mode or
+#     allowed commands, nor does the saved agent (HT-21),
 #     and the agent lands on To do and In progress; its card dragged from the chart onto Testing (and
 #     not onto Review), "+ Agent" and ×; Manual and Auto; the next column
 #     and the backend's refusals (a link to itself, Auto without a next column); Review; Add column; dragging a column by
 #     its grip; the bins of the last Backlog and Done; the removal confirm and removing a column; a new label, a name in use
-#     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties and the New task drawer.
+#     and removing a label; a new branch with its empty spot, removed again; "New label…" in Properties.
 #  5. agent run: Run on a task with the fake Claude Code, watch it live, Stop, Run again → card in Testing.
-#  6. chat: set up the Team Lead from the Chat page, send a message; the fake Claude Code calls Gizai's tools
-#     through the real gizai-mcp shim and socket, and the answer links the task it created. Then Runs on under the
-#     text box: it lists the Claude Code accounts (Codex disabled, with why) and picking Claude Code 2 saves it; while a
-#     slow answer is written, Enter queues a message, which shows as queued and goes by itself when the answer is done.
+#  6. chat: set up the Chief from the Chat page (HT-49: its form has only the basics), send a message; the fake Claude Code
+#     calls Hersir's create_task through the real hersir-mcp shim and socket, which the Chief may no longer call (HT-46: a
+#     project's Coordinator makes cards): the tool card shows it refused and no card is made. Then HT-65's pill under
+#     the text box: its popover lists the CLIs (Codex disabled, with why), the models with a search and Show more, and Reasoning;
+#     Medium on Claude Code 2 saves the Chief's line there; while a slow answer is written, Enter queues a message, which
+#     shows as queued and goes by itself when the answer is done, on Claude Code 2.
 #     GA-41: + opens upward with Add files and Link an item, which opens the @ picker above the text box; Enter links a
 #     task without sending and the sent message shows it as a chip; Tauri's drag-and-drop events (sent through its event
 #     system: a real OS drop can't be made headless) show the drop state and add a file (a folder is refused), which is
@@ -24,29 +27,28 @@
 #     reopening the chat the chip and the file are still there; the chip opens the task in a Card tab beside the chat
 #     (GA-297), and Ctrl+click (Cmd+click on macOS) opens its page.
 #  7. usage (GA-33): Usage in the sidebar's Company section above Team. GA-62: it opens on the Subscription tab, a block
-#     per coding CLI entry (Claude Code, Claude Code 2, Codex, Gemini) with prep_usage's limits and the agents on each.
+#     per coding CLI entry (Claude Code, Claude Code 2, Codex, OpenCode) with prep_usage's limits (HT-98: a Claude Code
+#     account's weekly and Fable limits, no session limit, and no agents or chats under a block; HT-67: the sidebar's
+#     foot has Memory after Usage).
 #     Then the Total, Agents and Projects tabs and the period
 #     switch against prep_usage's runs (an unknown cost, a chat turn, a run 20 days ago), and the tabs agree; then the
 #     Projects list's AI usage column, sorted by its header.
 #  8. settings (GA-60): Settings opens and scrolls to Settings → Bitbucket (its email field), under Settings → GitHub
 #     (GA-42: on the GitHub and Bitbucket tab).
 #  9. project form (GA-60): the New project drawer opens with its Repository field (a GitHub or Bitbucket link).
-# 10. chat archive (GA-46): against prep_chats' 36 chats, Recent shows the 30 newest with Archive under them, in sight when
-#     Recent is scrolled; Archive opens #/chats (Recent still there, Chat / Archive, the search focused, all 36 chats); a word
-#     from the oldest chat's Team Lead message finds only that chat, marked; "0%" matches literally; no match says so; the
-#     hit opens the chat, its title in the crumbs.
-# 10b. chat pins (GA-257), against prep_chats' 36 chats, in two starts on the same data: (a) nothing pinned; each chat on
-#     the left has its pin ("Pin to the top", label and tooltip) beside its link, hidden until the row is pointed at or
-#     focused; a click pins Chat 3, the focused pin of "Which database?" pressed pins it (the focus goes along), the top
-#     bar's pin pins Chat 5, the Archive's pins Chat 34 and Chat 35 (older than the 30 newest) and unpins Chat 34, and in a
-#     search Chat 35 is unpinned and pinned again (the search stays); Unpin on the left puts Chat 3 back in Recent at its
-#     place. Each time at once, without opening the chat: Pinned above Recent, the newest pin first, not again in Recent,
-#     Unpin on each, and the backend agrees. (b) A restart: the pins are still there; Chat 35 opened from Pinned and
-#     unpinned in its top bar leaves Pinned and isn't in Recent.
+# 10. the one chat and its earlier chats (HT-9, GA-46), against prep_chats' 36 chats: #/chat shows Chat 1, the one you wrote
+#     in last, with the day above its messages, the Chief's question "Which database?" in it and the text box, and no list of
+#     chats and no New chat; the link Earlier chats above its first message opens #/chats (Chat / Earlier chats, the search
+#     focused, the 35 others); a word from the oldest chat's Chief message finds only that chat, marked; "0%" matches
+#     literally; no match says so; the hit opens the chat to read ("An earlier chat. Read only.", no text box), and Back to
+#     the chat goes back; #/inbox opens the chat (HT-13). HT-82: the question is its block in the chat (its title, "Question ·
+#     The Chief asks", its text, Type your own answer and ×); Waiting for you leaves it out as the block under the chat's
+#     last answer (only Ready for review) and the pill still counts 2; Type your own answer opens the chat at it, the text box
+#     saying the next message answers it and the message in view, and so does its address opened from another page.
 # 11. appearance (GA-42), against prep_chats' data: #/settings/appearance opens Settings on the Appearance tab with Font, the
 #     three text sizes, Theme, Density and Reset to defaults (off); at the defaults nothing is on <html> and the sizes are the
 #     design system's; each font choice shows in its own font and every font loads from the app. Clicks pick the largest sizes:
-#     they show at once and are kept; reading text grows fully (task list, task page, its editor, the New task drawer, a doc,
+#     they show at once and are kept; reading text grows fully (task list, task page, its editor, the New project drawer, a doc,
 #     a chat and its composer), titles half, IDs, pills, dates, avatars, group labels, badges, hints and icons at most 1px;
 #     rows grow, the chat column, sidebar and board columns get wider, and in the 1280 px window nothing is cut off or scrolls
 #     sideways, in dark and in light. Compact; each font everywhere at once. GA-143: the mountains along the bottom are on at
@@ -55,42 +57,55 @@
 #     see-through), in light too; "Show mountains along the bottom" turns them off and on at once, and leaves them off for the
 #     second start, where they are still off and Reset to defaults turns them on. Then a second start: Geist, light, compact and
 #     the sizes are still there, and Reset to defaults brings everything back (so later starts begin at the defaults).
-#     GA-294 (islandsPagesState), at the defaults in dark and at the largest sizes in light: the Inbox's, the task list's,
+#     GA-294 (islandsPagesState), at the defaults in dark and at the largest sizes in light: the task list's,
 #     Projects' and Clients' toolbars are their island's header (at its top, 44px + --ui-box, no fill or line); a card's
-#     page is the card island (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in
-#     `selected`) and Properties' island (320 wide, 6px to its right, its 40px header); the New task drawer floats 6px in
+#     page is the card (its 40px header with Card, Changes and Screenshots as 28px tabs, the selected one in `selected`)
+#     and Properties (320 wide, right after it with one 1px line on its left, its 40px header; HT-38: bg, square corners,
+#     no gap; N there opens nothing, HT-14); the New project drawer floats 6px in
 #     from the window's top, right and bottom edges, 1024 wide, 10px corners, float with a line-2 border all round, over a
 #     scrim covering the window, nothing under it moving; the palette and the Filters popover are float with a line-2 border.
-#     GA-291, first, at the defaults: Close sidebar sits at the top right of New task's row (28px, its tooltip with Ctrl+\,
-#     aria-expanded, aria-controls #sidebar); a click closes the sidebar and the focus moves to Show sidebar. Closed, on every
-#     page but #/terminal and again at 900 x 600: the toolbar 6px from the window's top left in the top bar's 44px row (Show
-#     sidebar, New task, Search and the Inbox with the sidebar's count, the notes' tooltips and icons, 28px buttons 2px
-#     apart), the top bar from its right edge with the crumbs 12px after it and nothing under it or cut off, the page's
-#     island the window's width. Search, New task and the Inbox do what the sidebar's do; Ctrl+\ opens and closes it, from a
-#     text field too, not with Shift or Alt; in xterm.js with the app's key filter it is the shell's \x1c and the sidebar
-#     stays; Show sidebar opens it and the focus moves to Close sidebar.
-# 12. memory (GA-68), against prep_memory's notes: the sidebar's Memory lists the Team Lead first with every note (8) and the
-#     Backend Agent with its own folder's (2: its Notes and, since GA-172, Agents/Backend Agent/KADE, its note for project
-#     KADE with the line it learned in a run on KADE-1). Decisions/Use SQLite reads with its wikilinks (one to a heading,
-#     by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a card chip; the panel has its outgoing links,
-#     outline, properties and tags. Resting on a link previews the note (or offers to make it), which closes when the
-#     mouse leaves the link and stays while it moves into the preview; clicking it opens Deploy
-#     steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with path:,
-#     marked; a tag filters the tree; Ctrl+K finds a note. The missing link makes the note from a template, and then finds
-#     it; in its editor [[ lists notes and [[Note# their headings, and Ctrl+click on a link opens its note; KADE-1 opens
-#     the card; the agent's page shows only its folder (its search too, not Backend Agent 2's), and Recently changed says
-#     who wrote what; the Team Lead's page searches every note (path:"Chief" its own), the shared page none of theirs.
-#     Then on the demo data (no agents, no notes): Shared notes and Set up the Team Lead in the sidebar, the page says
-#     what memory is, the tree has only the shared folders, and Set up the Team Lead opens the agent form.
-# 13. memory graph (GA-69), against prep_graph's 500 notes, in four starts on the same data: (a) #/memory/graph loads and
+#     GA-291, first, at the defaults (HT-24: a self-test start opens the sidebar, kept as hersir.sidebar.open): the
+#     sidebar's head is the mark and "Hersir" with Close sidebar at its top right (28px, its tooltip with Ctrl+\,
+#     aria-expanded, aria-controls #sidebar), the Chat row right after it, no New task, Search or Inbox row; a click closes the
+#     sidebar and the focus moves to the menu button. Closed, on every page but #/terminal and again at 900 x 600: the
+#     toolbar 12px from the window's left edge in the top bar's 52px row (HT-38) is one menu button (Show sidebar, panel-left, 28px)
+#     with no count on it (HT-13), the top bar from its right edge with the crumbs 12px after it
+#     and nothing under it or cut off, the page the window's width, edge to edge. Ctrl+K opens Search with it
+#     closed and N opens nothing (HT-14); Ctrl+\ opens and closes it, from a text field too, not with Shift or Alt; in xterm.js with the app's key
+#     filter it is the shell's \x1c and the sidebar stays; Show sidebar opens it and the focus moves to Close sidebar.
+# 12. memory (GA-68), against prep_memory's notes, in Chief/ with two older ones in Chief/Archive/ (HT-90: Memory is the
+#     Chief's): HT-67: the sidebar has no Memory section; its foot reads Usage, Memory, Users, Settings, Memory marked.
+#     HT-91: Memory's row there shows the characters the Chief's notes use (as memory_size answers, the limit in its
+#     tooltip), and a bar above the tree says "<n> of 10,000 characters", filled that far in the accent colour. The top bar
+#     has no Folder and the tree one top folder, Chief, with the archive in it. Chief/Use SQLite reads with its wikilinks
+#     (one to a heading, by an alias), a dashed one to a note that doesn't exist, an embedded note and KADE-1 as a card chip;
+#     the panel has its outgoing links, outline, properties and tags. Resting on a link previews the note (or offers to
+#     make it), which closes when the mouse leaves the link and stays while it moves into the preview; clicking it opens
+#     Deploy steps, with a linked and an unlinked mention, which Link makes a link. Search by tag: and by words with path:,
+#     marked; a tag filters the tree; Ctrl+K finds a note. In the tree a rename, and a drag into Chief/Archive and out of it
+#     again; an archived note has no Rename, the archive no New note. The missing link makes the note (New note has only
+#     Title and Folder, no Type or template; its Folder only Chief, its hint how full Memory is), a note of type note, and
+#     then finds it; in its editor [[ lists notes and [[Note# their headings, and Ctrl+click on a link opens its note;
+#     KADE-1 opens the card. Recently changed lists every note and that the Chief wrote its Notes in a run on KADE-1; the
+#     foot's count and the bar have grown with the new note. Search finds archived notes (path:"Chief/Archive" only those)
+#     and an archived note reads with its link; it opens read only though Edit was chosen last (Edit off, no Save, "Read
+#     only · version N", its title and properties not to change, both New note buttons off), and back in Chief/ they are on.
+#     The old addresses #/memory/agent/<id> and #/memory/shared, and their note and graph forms, open #/memory's notes.
+#     Then on the demo data (no Chief, no notes), on the old route memory/shared: no Folder, the foot's Memory says 0 and
+#     the bar "0 of 10,000 characters", the page says what Memory is (the Chief's, at most 10,000 characters), the tree
+#     has only Chief, New note has no Type and its Folder only Chief with 0 of 10,000 characters, and from the board the
+#     foot's Memory opens #/memory in the window, no Settings window.
+# 13. memory graph (GA-69), against prep_graph's 500 notes (HT-90: the Chief's in Chief/, the rest in Chief/Archive/), in
+#     four starts on the same data: (a) #/memory/graph loads and
 #     settles quickly, a dot's size follows its links, missing notes are dim dots; pointing at a dot lights it and its lines
 #     in the accent and dims the rest, a click opens the note, Notes | Graph and Back, dragging a dot (the layout follows),
 #     the wheel zooms around the pointer, labels fade in, panning, the zoom buttons and keys, the arrow keys' connections
-#     list, and no teal or magenta pixel in dark or light; (b) the settings panel's Filters, Groups, Display and Forces,
-#     kept when the page opens again, Animate and Restore; (c) the local graph (depth, incoming, outgoing, its connections,
-#     following the open note), an agent's page and the shared page show only their notes and what those name, and reduced
-#     motion gives a still layout; (d) a click on a dim dot offers New note with its name, on a card, agent or tag dot opens
-#     the card, the agent or the tree filtered by the tag.
+#     list, and no teal or magenta pixel in dark or light; (b) the settings panel's Filters, Groups (one, Chief), Display and
+#     Forces, kept when the page opens again, Animate and Restore; (c) the local graph (depth, incoming, outgoing, its
+#     connections, following the open note), an agent's old graph address opens #/memory's notes, no graph (HT-91), and on
+#     #/memory/graph every note shows and the Filters keep its old folder in Chief/Archive/ with what its notes name, and
+#     reduced motion gives a still layout; (d) a click on a dim dot offers New note with its name (in Chief when the note
+#     linking it is archived), on a card, agent or tag dot opens the card, the agent or the tree filtered by the tag.
 # 14. changes (GA-112), against prep_changes' repository and cards, in two starts: (a) a card in its worktree: Changes +/−
 #     in the tab, the list (9 files, 2 not committed, "Since main"), a click in the list puts its file at the top; the
 #     1,500-line src/big.ts shows git's 40 one-line changes and the list's +40 −40, removed lines their old numbers, folds
@@ -149,10 +164,9 @@
 #     with what was left out, the preview that didn't start and the runs that took none, each with why; Not taken this
 #     time; one run's set at …/screenshots/<run>. The larger view: Fit | 100% (and 1), Previous and Next (and ← →), Compare
 #     (C) side by side and with the slider, Unchanged and New, Open; Esc closes it and the focus goes back to the picture.
-#     Leaving the tab frees every blob: URL; the board's sign (only on GFW-2 in Review: 6) and the Inbox row's
-#     "6 screenshots" open the tab.
+#     Leaving the tab frees every blob: URL; the board's sign (only on GFW-2 in Review: 6) opens the tab.
 # 21. paste guard (GA-222, Linux), in a cage of its own, whose clipboard and primary selection start empty: in the agent
-#     form's folder field (Team → Add agent → Add folder) WebKit pastes the way Ctrl+V does ("Paste") and middle-click does
+#     form's Name field (Team → Add agent; HT-49 took its folder field, where the crash was) WebKit pastes the way Ctrl+V does ("Paste") and middle-click does
 #     ("PasteGlobalSelection"); Gizai still answers after each; with nothing copied the guard's count (selftest_paste) rises
 #     and the field is unchanged, but text selected in it is replaced by nothing (WebKit's own paste of an empty clipboard,
 #     as before 2.54.1); with "GA-222 text" on the clipboard the same paste puts exactly that in the field.
@@ -160,32 +174,33 @@
 #     bar's Export template before New team; New team with Empty as before (focus, subtitle, seven columns, no agents, opened);
 #     Export without warnings goes straight to the save dialog with "<team name>.hersir-team.json", writes the file and says
 #     "Saved …"; Software team's check (seven columns, five agents, no extra commands), renamed, made and opened; a template
-#     file (JSON only) and its check against preview_team_template: columns, agents, CLIs, modes, the extra commands under
-#     their heading in the error banner's colours, missing servers, labels, every note and the paused line above the agents,
+#     file (JSON only) and its check against preview_team_template: columns, agents, CLIs, no modes or extra commands (HT-21:
+#     a template's are left out, with a note), missing servers, labels, every note and the paused line above the agents,
 #     made with its agents paused; Export with warnings lists each, Cancel and Escape save nothing, Export anyway saves; a
 #     bad file shows the refusal and Create team stays off; the Software team exported and made again from its file has the
 #     same columns and agents, names aside.
 # 23. chat side island (GA-296; GA-278's terminal panel before it), against prep_chats' Chief and chats, with /bin/sh in a
 #     scratch home folder with ~/Herd/chat-site and ~/Herd/chat-other, in two starts on the same WebKit storage: (a) in chat
-#     A the chat list and the conversation are islands 6px apart (no line above the text box); one Open (panel-right, a
-#     chevron, a menu) right before New chat, no Open terminal; its New terminal opens the picker titled "Open terminal in"
-#     under it while the chat has no terminal; a pick starts a terminal in the side island right of the conversation at 45%
-#     of the room right of the chat list, with the focus, its folder in mono (pwd prints it) and its sidebar row, and the tool
-#     strip 28px wide at the window's right edge, 6px in: the Terminal icon, 1, selected (a pill in the island's fill), its
+#     A, the one you write in, the conversation is flat on bg (HT-38) over the page's width (no list of chats, no line above the text
+#     box); one Open (panel-right, a chevron, a menu) ends the top bar, no New chat and no Open terminal; its New terminal
+#     opens the picker titled "Open terminal in" under it while the chat has no terminal; a pick starts a terminal in the
+#     side island right of the conversation at 45% of the page's room, with the focus, its folder in mono (pwd prints it) and
+#     its sidebar row, and the tool strip 41px wide (a 1px line on its left, 6px either side of its button) at the window's
+#     right edge, the conversation, the panel and the strip edge to edge: the Terminal icon, 1, selected (a pill in selected), its
 #     tooltip "Terminal, 1 open (Ctrl+`)"; New terminal in… adds a tab, the island's + (a menu) and Ctrl+Shift+` start one
 #     in the shown terminal's folder; × on sleep asks first, a middle click closes a waiting one, Ctrl+PgUp, Ctrl+PgDn, ← →
 #     and F2; Hide keeps sleep 600 running and the strip stays (none selected), a click on the icon shows the island, on the
 #     selected icon hides it, Ctrl+` (also from inside the terminal) and Alt+1 do the same, Alt+1 inside the terminal
 #     reaches the shell, Alt+2, Alt+3 and Alt+4 do nothing yet; the icon's right-click menu (and the context menu key):
-#     Terminal · 2 open, Hide or Show, Close all; the handle in the gap between 360px of island and 400px of conversation, a
-#     double click and ← →; chat B, New chat and the Archive show none of A's tabs, B its own; back in A (also from another
-#     page) its tabs and width, sleep still running; Own page closes the tab here; the app drawn 1100, 1000 and 900px wide
-#     hides the chat list while the island shows, the strip stays; the largest text size and light; Close all asks while
-#     sleep runs (Cancel keeps them), then closes them all: no island, no strip. (b) After a restart the island opens at the
-#     width kept (55%).
+#     Terminal · 2 open, Hide or Show, Close all; the handle, the 1px line left of the panel, between 360px of panel and 400px of conversation, a
+#     double click and ← →; chat B (an earlier one) and Earlier chats show none of A's tabs, B its own; back in A (also from
+#     another page, at its own address and after a message sent there) its tabs and width, sleep still running; Own page closes
+#     the tab here; the app drawn 1100, 1000 and 900px wide keeps the island and the strip; the largest text size and light;
+#     Close all asks while sleep runs (Cancel keeps them), then closes them all: no island, no strip. (b) After a restart the
+#     island opens at the width kept (55%).
 #     GA-302: with the island as without it the messages and the text box stay centred in the conversation, as wide as
 #     before or filling a narrower one (opened, hidden, dragged to its limits, 1100 and 1000px wide, 900 × 600 as with
-#     GA-296's rule and the text box in full, the largest text size, after Close all), and the Archive with a terminal of its
+#     GA-296's rule and the text box in full, the largest text size, after Close all), and Earlier chats with a terminal of its
 #     own: its search and list centred, also with the island narrowed.
 # 24. Open in terminal (GA-279), against prep_chats' Chief and prep_chat_terminal's chat, with /bin/sh in a scratch home
 #     folder with ~/Herd/doq-studio (and resources/embed-test in it), ~/Herd/shop, ~/Herd/kade-portal and ~/Herd/invoice-api:
@@ -218,6 +233,56 @@
 #     "GA-304 text" copied the paste puts it in place of the selection and adds no chip; the Chief paused, a paste adds
 #     nothing. The cage has no data-control protocol, so only the page could put an image on its clipboard: the report says
 #     whether it could (imageOnClipboard), and when it can, the paste adds one chip that says Pasted from the clipboard.
+# 27. the Coordinators on screen (HT-48), against prep_coordinators' Chief, KADE's Coordinator's thread and a main chat with its
+#     answer: the answer's head (KADE's colour dot, "KADE Coordinator", no tool rows; none over the Chief's answer); Kade portal's
+#     line in the side panel's Projects tab ("Coordinator idle", Open); a message to the Chief, who hands a request on to KADE:
+#     "Coordinator working on: <the request>" in the Projects tab while it works, and no "KADE Coordinator is working…" in the
+#     main chat (HT-55); its answer comes in by itself and the line is idle again, without a reload; a click on the head opens
+#     the tab "KADE Coordinator" with its thread's messages and tool rows; a message there that hangs shows Stop and the line
+#     under its answer with what it does and for how long there (HT-61: "Writing · 2 s"), and Stop ends its turn; a message
+#     there gets its answer in the tab and nothing new in the main chat. HT-80: a click on Kade portal on the Projects page
+#     opens its page (#/project/<id>) on the Coordinator tab, the first of Coordinator, Overview and Time tracking, with the
+#     same conversation; a message there gets its answer there; only the conversation scrolls, its text box at the page's
+#     foot, at most 760 wide; Overview is #/project/<id>/overview, Time tracking #/project/<id>/time, and Back and Forward go
+#     between the three tabs.
+# 28. Hide for later (HT-62), against prep_chats' data: the question "Which database?" and GFW-2 to review wait; HT-82: the
+#     question is its block in the chat, so the block to hide is Ready for review under Waiting for you. In two
+#     starts on the same WebKit storage: (a) Hide for later in its block's head takes the block away from the end of the
+#     chat, the pill still says "2 waiting for you" and has "Show 1 hidden", and hersir.waiting.hidden keeps it; (b) after a
+#     restart the block is still hidden, with the same pill; Show 1 hidden brings it back in view, marked current, the
+#     button goes, and hersir.waiting.hidden is empty again.
+# 29. the summary of the boards (HT-73), against prep_board_summary's main chat, quiet for 40 minutes, and the summary a beat
+#     posted there: the Chief's line "What moved on the boards since HH:MM." and a block per project, Kade portal (7 rows)
+#     before Groene Fiets webshop (3); each head with the colour dot, the name and the counts ("2 running · 1 waits for you ·
+#     1 on hold · 3 finished"); numbered rows with the id, the title, the agent's badge on a running card only and a chip (the
+#     column, "Waits for you" in --needs, "On hold"); the first 6, then Show all 7 and Show fewer; the time and Open on the
+#     board in each foot. In dark and in light the block's colours follow the theme, and a still of the screen in each goes to
+#     .devdata/uitest-shots (board-summary-dark.png, board-summary-light.png). A row opens its card beside the chat, and Open
+#     on the board the Board tab.
+# 30. the Chief chat's text box keeps its draft (HT-85), against prep_chats' data, in two starts on the same WebKit storage:
+#     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
+#     restart the text is back; emptying the box takes its draft away.
+# 31. the cards to review (HT-84), against prep_review_block's SHOP-1 (#88) and SHOP-2 (#91) in Review, their pull requests
+#     from its fake gh (SHOP-2 has conflicts with its base): one block at the end of the main chat, "Ready for review" with
+#     "2 cards", a row per card (the title, #number with GitHub's icon, the identifier, "branch → base", QA passed, the lines
+#     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
+#     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to
+#     .devdata/uitest-shots (review-block-dark.png, review-block-light.png).
+# 32. a batch on the board (HT-112), against prep_batch's Shop board: the batch Checkout of SHOP-1 (merged into the feature
+#     branch), SHOP-2 and SHOP-3, all in Review with SHOP-4 and SHOP-5 (in no batch) in the board's order SHOP-5, SHOP-3, SHOP-4,
+#     SHOP-1, SHOP-2. Review shows SHOP-5, the group of SHOP-1, SHOP-2 and SHOP-3 under "Checkout" and "1 of 3 merged into the
+#     feature branch" (its dot In progress's), then SHOP-4; the three name the batch first in their quiet line, the other two
+#     don't. A still in dark and in light (batch-dark.png, batch-light.png). Then the check of SHOP-2's pull request (its fake
+#     gh says merged) makes it "2 of 3 merged into the feature branch" on the page as it is, and SHOP-3's makes the QA card
+#     "Batch: Checkout" in Testing, under the batch's name without the mark, and "With QA" in both lanes (a still,
+#     batch-qa-dark.png). No Inbox, New task or New chat on the page.
+# 33. the chat on an Other that speaks ACP (HT-106), against prep_acp_chat's data: the Chief's line is my-agent, the fake ACP
+#     CLI (crates/gizai-agents/tests/fake-acp.cjs, run by node), beside aider, an Other that reads plain text. The Chief's pill
+#     shows M; a message is answered there ("Sure, on it.", Hersir's get_overview with no question, "Here is the overview.").
+#     The pill's popover has Claude Code and my-agent as choices (my-agent with a text box for the model), aider greyed with
+#     "reads plain text only: …", which it says in place of its models when picked; Esc closes it. Settings → Coding CLIs shows
+#     both forms with their letters and my-agent's can't lines; Settings → Defaults offers the Chief and the Coordinators my-agent,
+#     not aider. No Gemini, Inbox, New task or New chat.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -262,17 +327,12 @@ fresh
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=archive scripts/smoke-cage.sh || fail=1
 fresh
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
-DATA=$PWD/.devdata/uitest ROUTE=chat MODE=pins-a scripts/smoke-cage.sh || fail=1
-# the same data: a restart
-DATA=$PWD/.devdata/uitest ROUTE=chat MODE=pins-b scripts/smoke-cage.sh || fail=1
-fresh
-(source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
 DATA=$PWD/.devdata/uitest ROUTE=settings/appearance MODE=appearance-set TIMEOUT=80 scripts/smoke-cage.sh || fail=1
 # the same WebKit storage (.devdata/xdg): a restart
 DATA=$PWD/.devdata/uitest ROUTE=settings/appearance MODE=appearance-kept scripts/smoke-cage.sh || fail=1
 fresh
 MEM=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_memory -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
-DATA=$PWD/.devdata/uitest ROUTE="memory/${MEM% *}" MODE="memory:${MEM#* }" scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE="memory/${MEM% *}" MODE="memory:${MEM#* }" TIMEOUT=60 scripts/smoke-cage.sh || fail=1
 fresh
 DATA=$PWD/.devdata/uitest ROUTE=memory/shared MODE=memory-empty scripts/smoke-cage.sh || fail=1
 fresh
@@ -282,7 +342,7 @@ DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-b $GRAPH" script
 DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-c $GRAPH" scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=memory/graph MODE="memory:graph-d $GRAPH" scripts/smoke-cage.sh || fail=1
 fresh
-rm -rf .devdata/uitest-changes .devdata/uitest-changes.wt && mkdir -p .devdata/uitest-changes
+rm -rf .devdata/uitest-changes && mkdir -p .devdata/uitest-changes
 CHG=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_changes -- .devdata/uitest "$PWD/.devdata/uitest-changes")
 DATA=$PWD/.devdata/uitest ROUTE="task/${CHG%% *}/changes" MODE="changes-a:$CHG" scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE="task/${CHG%% *}" MODE="changes-b:$CHG" scripts/smoke-cage.sh || fail=1
@@ -398,4 +458,42 @@ fresh
 rm -rf .devdata/uitest-home && mkdir -p .devdata/uitest-home
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-a GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 DATA=$PWD/.devdata/uitest ROUTE=terminal MODE=terminal:chat-cards-b GZ_SHELL=/bin/sh GZ_HOME=$PWD/.devdata/uitest-home TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-48: the Coordinators on screen, with prep_coordinators' Chief and KADE's Coordinator (the fake chat Claude answers both);
+# HT-60: then in both conversations a scroll up while a long answer streams (FAKE_CHAT_SLOW, FAKE_CHAT_STREAM) holds
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_coordinators -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude-chat.py")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=coordinators TIMEOUT=180 scripts/smoke-cage.sh || fail=1
+fresh
+# HT-62: Hide for later, with the Chief of prep_chats and its question; b is a restart on the same WebKit storage
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_chats -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-a scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=waiting-hide-b scripts/smoke-cage.sh || fail=1
+# HT-85: the Chief chat's text box keeps its draft, on the same data; b is a restart on the same WebKit storage
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=draft-a scripts/smoke-cage.sh || fail=1
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=draft-b scripts/smoke-cage.sh || fail=1
+fresh
+# HT-73: the summary of the boards in the quiet main chat, with prep_board_summary's Chief and summary; stills in dark and light
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_board_summary -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
+rm -rf .devdata/uitest-shots && mkdir -p .devdata/uitest-shots
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=board-summary GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/board-summary-dark.png ] || { echo "UI FAIL: no still of the summary of the boards in dark"; fail=1; }
+[ -s .devdata/uitest-shots/board-summary-light.png ] || { echo "UI FAIL: no still of the summary of the boards in light"; fail=1; }
+fresh
+# HT-84: the cards to review as one block, with prep_review_block's two cards in Review and its fake gh; stills in dark and light
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_review_block -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" > /dev/null)
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=review-block GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/review-block-dark.png ] || { echo "UI FAIL: no still of the cards to review in dark"; fail=1; }
+[ -s .devdata/uitest-shots/review-block-light.png ] || { echo "UI FAIL: no still of the cards to review in light"; fail=1; }
+fresh
+# HT-112: a batch on the board, with prep_batch's Shop (its batch Checkout and its fake gh); stills in dark and light
+SHOP=$(source scripts/env.sh && cargo run -q -p gizai-core --example prep_batch -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh")
+DATA=$PWD/.devdata/uitest ROUTE="board/project/$SHOP" MODE=batch GZ_SHOTS=$PWD/.devdata/uitest-shots TIMEOUT=60 scripts/smoke-cage.sh || fail=1
+[ -s .devdata/uitest-shots/batch-dark.png ] || { echo "UI FAIL: no still of the batch on the board in dark"; fail=1; }
+[ -s .devdata/uitest-shots/batch-light.png ] || { echo "UI FAIL: no still of the batch on the board in light"; fail=1; }
+[ -s .devdata/uitest-shots/batch-qa-dark.png ] || { echo "UI FAIL: no still of the batch with QA"; fail=1; }
+fresh
+# HT-106: the Chief on an Other that speaks ACP (the fake, run by node), beside an Other that reads plain text (prep_acp_chat)
+NODE=$(node -e 'process.stdout.write(process.execPath)')
+(source scripts/env.sh && cargo run -q -p gizai-core --example prep_acp_chat -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" "$NODE" "$PWD/crates/gizai-agents/tests/fake-acp.cjs")
+DATA=$PWD/.devdata/uitest ROUTE=chat MODE=acp-chat TIMEOUT=120 scripts/smoke-cage.sh || fail=1
 exit $fail

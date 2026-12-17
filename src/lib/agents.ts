@@ -1,4 +1,4 @@
-import type { AgentFolder, AgentInput, AgentServer, CliTools, Member, Wakeup } from "../types";
+import type { AgentInput, CliTools, Member, Wakeup } from "../types";
 import { cliToolsFrom } from "./cliTools";
 
 export function wakeupLabel(wakeup: Wakeup | string | null | undefined, minutes: number | null | undefined): string {
@@ -18,26 +18,6 @@ export function microsToDollars(m: number | null | undefined): string {
   return m == null ? "" : (m / 1_000_000).toFixed(2);
 }
 
-/** One allowed tool per line, e.g. Bash(npm test:*). */
-export function parseTools(text: string): string[] {
-  return text.split("\n").map((t) => t.trim()).filter(Boolean);
-}
-
-/** GA-262: an allowed command is one rule: a tool name (letters, digits, `_` and `-`, starting with a letter), optionally
- * followed by one `( … )` with no `(`, `)` or `,` inside, and nothing after it (`one_rule` in crates/gizai-core/src/team.rs,
- * which refuses the rest on save). Claude Code would read `Bash(ls:*) Bash(*)` as two rules, the second any command; and
- * GA-318, a name that starts with `-` could pass for one of its own options. */
-export function oneRule(entry: string): boolean {
-  return /^[A-Za-z][A-Za-z0-9_-]*(\([^(),]*\))?$/.test(entry.trim());
-}
-
-/** Why an allowed command that isn't one rule is refused on save and left out of runs (`not_one_rule` in team.rs). */
-export function notOneRule(entry: string): string {
-  const t = entry.trim();
-  if (!/^[A-Za-z]/.test(t)) return `${t} isn't a rule: a rule starts with a tool's name, which starts with a letter, like Bash(npm test:*).`;
-  return `${t} isn't one rule: write each command as its own entry, like Bash(npm test:*).`;
-}
-
 type RuleLike = { kind: string; matchLabelId?: string | null; matchStateId?: string | null; targetRole?: string | null };
 type TeamLike = { labels: { id: string; name: string }[]; states: { id: string; name: string }[] };
 
@@ -55,90 +35,53 @@ export function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? (role ? role[0].toUpperCase() + role.slice(1) : role);
 }
 
-/** Gizai's default list, the one the run manager uses for an agent without its own (`DEFAULT_TOOLS` in
- * crates/gizai-core/src/seed.rs): commit their work, run the usual package managers and test runners, read files, the
- * read-only helpers agents use in pipes, and `sleep` to wait in the foreground between checks. The agent form starts a
- * new agent with it until its role's list (`roleTools`) has loaded. Edit per agent. */
-export const DEFAULT_TOOLS = ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git merge:*)", "Bash(npm:*)",
-  "Bash(npx:*)", "Bash(composer:*)", "Bash(php:*)", "Bash(./vendor/bin/*)", "Bash(cargo:*)", "Bash(pytest:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rg:*)",
-  "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)", "Bash(diff:*)", "Bash(grep:*)", "Bash(jq:*)",
-  "Bash(pwd:*)", "Bash(which:*)", "Bash(tree:*)", "Bash(sleep:*)"];
-
 /** How the agent form opens for a new agent from elsewhere (the Chat page's Team Lead, an empty place on the org chart). */
 export type AgentPreset = { name?: string; role?: string; chat?: boolean };
 
-/** No wake-up or heartbeat: the columns an agent is on decide when it works (GA-49). The Team Lead's board check stays. */
+/** No wake-up or heartbeat: the columns an agent is on decide when it works (GA-49).
+ *  HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own, your CLI's settings have them.
+ *  HT-49: no Chat, Use memory, Shares memory with, Folders, monthly budget or board check in the form any more: the Chief is
+ *  fixed, memory follows Settings → Runs, and the Chief's heartbeat is set there too. What is saved of those stays. */
 export type AgentDraft = { name: string; role: string; model: string; instructions: string;
-  permissionMode: string; tools: string; budget: string; chat: boolean; effort: string; maxRuns: string;
-  /** The Team Lead's board check (with Chat on), every `boardMinutes` minutes. */
-  boardCheck: boolean; boardMinutes: string;
+  /** The monthly budget as saved, sent back unchanged: it no longer counts (HT-49). */
+  budget: string;
+  /** Has Chat (the Chief), as saved or as its preset makes it; the form doesn't change it. */
+  chat: boolean; effort: string; maxRuns: string;
   /** The id of the coding CLI it runs on. */
   cli: string;
-  /** Folders besides its worktree, as typed (rows with an empty path are dropped on save). */
-  folders: AgentFolder[];
-  /** Its MCP servers switched on or off, with the tools switched off of each (Tools; saved apart from the rest). */
-  mcp: AgentServer[];
-  /** Its CLI's own tools: web search, fetching pages, built-in tools (Tools; saved apart from the rest). */
+  /** Its CLI's own tools as saved (saved apart from the rest). HT-20: the form has no Tools section; it changes only the
+   *  Chief's Auto for tools from outside Hersir (GA-418). */
   cliTools: CliTools;
-  /** Use memory: its runs get a Memory section and its learned lines are kept. */
-  memory: boolean;
-  /** Shares memory with (GA-96): the id of the agent whose memory folder it shares, "" for its own folder. */
-  memoryWith: string };
+  /** HT-22: Runs on, Model and Effort on "Default" (Settings → Defaults), which new agents start with; `cli`, `model` and
+   *  `effort` are then its own line, kept for later. */
+  runsOnDefault: boolean };
 
 export function draftFrom(m?: Member | null, preset?: AgentPreset): AgentDraft {
   return {
     name: m?.name ?? preset?.name ?? "", role: m?.roleKey ?? preset?.role ?? "frontend", model: m?.model ?? "",
-    instructions: m?.instructionsMd ?? "", permissionMode: m?.permissionMode ?? "acceptEdits",
-    tools: (m ? m.allowedTools : DEFAULT_TOOLS).join("\n"), budget: microsToDollars(m?.budgetUsdMicros), chat: m ? !!m.chatEnabled : !!preset?.chat,
+    instructions: m?.instructionsMd ?? "",
+    budget: microsToDollars(m?.budgetUsdMicros), chat: m ? !!m.chatEnabled : !!preset?.chat,
     effort: m?.effort ?? "", maxRuns: String(m?.maxRuns ?? 1), cli: m?.adapter || "claude_code",
-    boardCheck: !!m?.boardCheckMinutes, boardMinutes: String(m?.boardCheckMinutes ?? 15),
-    folders: (m?.folders ?? []).map((f) => ({ path: f.path, access: f.access })),
-    // GA-271: a server's Allow (the browser's too) comes back with the form, so Ask again is a change to save.
-    mcp: (m?.tools?.mcp ?? []).map((s) => ({ serverId: s.serverId, on: s.on, toolsOff: [...s.toolsOff], ...(s.trusted ? { trusted: true } : {}) })),
     cliTools: cliToolsFrom(m?.cliTools),
-    memory: m?.useMemory !== false,
-    memoryWith: m?.sharesMemoryWith ?? "",
+    runsOnDefault: m ? !!m.runsOnDefault : true,
   };
-}
-
-/** The folders to save: trimmed, without empty rows. */
-export function foldersFrom(list: AgentFolder[]): AgentFolder[] {
-  return list.map((f) => ({ path: f.path.trim(), access: f.access })).filter((f) => f.path);
 }
 
 export function inputFrom(d: AgentDraft): AgentInput {
   return {
     name: d.name, roleKey: d.role, model: d.model.trim() || null, instructionsMd: d.instructions.trim() ? d.instructions : null,
-    // No wake-up and no heartbeat: an old setting goes on save (it changed nothing since GA-49).
-    permissionMode: d.permissionMode, allowedTools: parseTools(d.tools),
-    budgetUsdMicros: dollarsToMicros(d.budget), adapter: d.cli || "claude_code", chatEnabled: d.chat, effort: d.effort || null,
+    // No wake-up and no heartbeat: an old setting goes on save (it changed nothing since GA-49). HT-21: no permission mode
+    // and no allowed commands either.
+    budgetUsdMicros: dollarsToMicros(d.budget), adapter: d.cli || "claude_code", effort: d.effort || null,
+    // HT-49: Chat stays as it is (a new Chief gets it from its preset)
+    chatEnabled: d.chat || null,
     maxRuns: /^\d+$/.test(d.maxRuns.trim()) ? Number(d.maxRuns) : null,
-    // The board check belongs to the agent with Chat on: off with Chat.
-    boardCheckMinutes: d.chat && d.boardCheck ? Number(d.boardMinutes) || 0 : 0,
-    folders: foldersFrom(d.folders),
-    useMemory: d.memory,
-    // The Team Lead (the lead role or Chat) keeps its own notes: it shares no folder.
-    sharesMemoryWith: isLeadDraft(d) ? "" : d.memoryWith,
+    // HT-49: the board check, the folders, Use memory and the memory folder it shares stay as saved; a new agent gets none,
+    // memory as Settings → Runs has it, and its own memory folder
+    boardCheckMinutes: null, folders: null, useMemory: null, sharesMemoryWith: null,
+    runsOnDefault: d.runsOnDefault,
   };
 }
 
 /** The draft is the Team Lead's: the lead role, or Chat on. */
 export const isLeadDraft = (d: Pick<AgentDraft, "role" | "chat">) => d.role === "lead" || d.chat;
-
-type Sharing = Pick<Member, "actorId" | "name" | "isLead" | "chatEnabled" | "status" | "sharesMemoryWith">;
-
-/** Shares memory with (GA-96): the agents agent `selfId` may share a folder with, by name: every other agent but the Team
- *  Lead (the lead role or Chat), each with the agent whose folder it shares itself (`owner`, null when it has its own). */
-export function shareChoices<M extends Sharing>(selfId: string | null | undefined, agents: readonly M[]): { agent: M; owner: M | null }[] {
-  return agents.filter((a) => a.actorId !== selfId && !a.isLead && !a.chatEnabled && a.status !== "archived")
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((a) => ({ agent: a, owner: a.sharesMemoryWith && a.sharesMemoryWith !== a.actorId ? agents.find((o) => o.actorId === a.sharesMemoryWith) ?? null : null }));
-}
-
-/** What picking agent `id` under Shares memory with stores: that agent, or when it shares a folder itself that folder's
- *  owner (no chains); "" (its own folder) when that owner is agent `selfId` itself. */
-export function shareTarget(id: string, selfId: string | null | undefined, agents: readonly Pick<Member, "actorId" | "sharesMemoryWith">[]): string {
-  if (!id) return "";
-  const owner = agents.find((a) => a.actorId === id)?.sharesMemoryWith || id;
-  return owner === selfId ? "" : owner;
-}

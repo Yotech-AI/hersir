@@ -23,12 +23,12 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 
 beforeEach(() => { current = null; });
 
-describe("the notice above your name (Company until GA-391)", () => {
-  it("shows Update to <version> above your name when a newer release is out", () => {
+describe("the notice above the foot's rows (Company until GA-391, your name until HT-41)", () => {
+  it("shows Update to <version> above Usage, Users and Settings when a newer release is out", () => {
     current = status({ latest: release, available: release });
-    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
     const notice = html.indexOf("Update to 0.1.6");
-    const you = html.indexOf("class=\"nav-item you-btn\"");
+    const you = html.indexOf("class=\"side-foot-rows\"");
     expect(notice).toBeGreaterThan(-1);
     expect(you).toBeGreaterThan(notice);
     expect(html).not.toContain(">Company<");
@@ -36,7 +36,7 @@ describe("the notice above your name (Company until GA-391)", () => {
   it("isn't there when this is the latest version", () => {
     current = status({ latest: { ...release, version: "0.1.5", tag: "v0.1.5" } });
     expect(renderToStaticMarkup(<UpdateNotice />)).toBe("");
-    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+    const html = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
     expect(html).not.toContain("update-notice");
   });
   it("is a button that starts the update, saying what it does", () => {
@@ -184,7 +184,7 @@ describe("GA-200: the notice of a Hersir from a package manager", () => {
   ];
   const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
 
-  it("says Hersir <version> is out above your name, as a link to Settings with cannotInstall as its tooltip", () => {
+  it("says Hersir <version> is out above the foot's rows, as a link to Settings with cannotInstall as its tooltip", () => {
     for (const p of PACKAGES) {
       current = status({ latest: release, available: release, installTo: null, ...p });
       const html = renderToStaticMarkup(<UpdateNotice />);
@@ -193,9 +193,9 @@ describe("GA-200: the notice of a Hersir from a package manager", () => {
       expect(text(html).trim()).toBe("Hersir 0.1.6 is out");
       expect(html).not.toContain("<button");
       expect(html).not.toContain("Update to 0.1.6");
-      const side = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />);
+      const side = renderToStaticMarkup(<Sidebar route={{ page: "board" } as never} youId="u1" />);
       expect(side.indexOf("Hersir 0.1.6 is out")).toBeGreaterThan(-1);
-      expect(side.indexOf("class=\"nav-item you-btn\"")).toBeGreaterThan(side.indexOf("Hersir 0.1.6 is out"));
+      expect(side.indexOf("class=\"side-foot-rows\"")).toBeGreaterThan(side.indexOf("Hersir 0.1.6 is out"));
     }
   });
   it("isn't there when nothing newer is out, or the newer release isn't signed yet", () => {

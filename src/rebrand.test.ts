@@ -8,7 +8,6 @@
 // Files are read from disk; node:fs comes in through a computed specifier, as in band.test.ts.
 import { describe, expect, it } from "vitest";
 import { GONE_KEYS, KEYS } from "./lib/appearance";
-import { nameProblem, TAKEN_NAMES } from "./lib/mcp";
 import { itemLink } from "./lib/itemLinks";
 import { templateFileName } from "./components/TeamTemplate";
 
@@ -86,7 +85,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/lib/editor.ts": ['"gizai.editor.opened"', '"gizai.editor.openedAt"', '"gizai.editor.tabs"', '"gizai-editor-opened"'],
       "src/lib/behind.ts": ['"gizai-editor-main"'],
       "src/lib/terminalPanel.ts": ['"gizai.editor.panel"', '"gizai.editor.terminal"'],
-      "src/lib/sidebar.ts": ['"gizai.sidebar.folded"'],
+      // HT-24: the old closed key stays named, to delete it at start
+      "src/lib/sidebar.ts": ['"gizai.sidebar.folded"', '"gizai.sidebar.closed"'],
       "src/lib/team.ts": ['"gizai-team"', '"gizai-team-changed"'],
       "src/pages/MemoryPage.tsx": ['"gizai.memory.open"', '"gizai.memory.folders"', '"gizai.memory.panel"', '"gizai.memory.graph"', '"gizai.memory.local"'],
       "src/components/memory/NotePane.tsx": ['"gizai.memory.mode"', '"gizai.memory.closed"'],
@@ -103,7 +103,13 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // GA-400: the push key's HKDF info, byte for byte as push.rs has it; the service worker's shell cache, its message to an
     // open PWA and its notifications' tags; and two more keys of the PWA's own (S5's Not now in this tab, the computers to
     // tell that notifications are off), all new with the PWA.
+    // HT-24: the open sidebar's key is new (the sidebar starts closed) and is called hersir.sidebar.open by its card.
+    // HT-62: the key of the blocks hidden for later under Waiting for you is new, and is called hersir.waiting.hidden by its card.
+    // HT-85: the key of the chat text boxes' drafts is new, and is called hersir.chat.drafts by its card.
     const session: Record<string, string[]> = {
+      "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
+      "src/lib/waiting.ts": ['"hersir.waiting.hidden"'],
+      "src/lib/drafts.ts": ['"hersir.chat.drafts"'],
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
       "src/web/pairing.ts": ['"hersir-pair-1"'],
@@ -112,21 +118,15 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/web/push.ts": ['"hersir-push-1"'],
       "src/web/sw.ts": ['"hersir-shell-"', '"hersir-open"'],
       "src/web/notify.ts": ['"hersir-test"'],
-      // GA-423: where a terminal shows (TerminalSession.attachedTo), contract CT's value word for word: no storage key
-      "src/types.ts": ['"hersir-tui"'],
-      "src/lib/terminals.ts": ['("hersir-tui")'],
-      // GA-417: a comment naming Windows' window program, `hersir.exe`: no storage key
-      "src/lib/terminalApp.ts": ["`hersir.exe`"],
     };
     const own = (f: string) => (session[f] ?? []).reduce((text, name) => text.split(name).join(""),
       read(f).replace('export const HOST_PARAM = "hersir.host";', ""));
     expect(files.filter((f) => /["'`]hersir[.-]/i.test(own(f)))).toEqual([]);
   });
 
-  it("the MCP server names hersir (GA-433) and gizai are Hersir's own; the @ picker writes hersir: links (GA-434); Export offers <team>.hersir-team.json (GA-249)", () => {
-    expect(TAKEN_NAMES).toEqual(["hersir", "gizai", "chrome-devtools"]);
-    expect(nameProblem("hersir", [])).toBe("hersir is Hersir's own: give the server another name");
-    expect(nameProblem("gizai", [])).toBe("gizai is Hersir's own: give the server another name");
+  // HT-20: no MCP server is added in Hersir any more, so no name is refused there (the server's name hersir, GA-433, is
+  // checked in src/lib/ga433HersirServer.test.ts).
+  it("the @ picker writes hersir: links (GA-434); Export offers <team>.hersir-team.json (GA-249)", () => {
     expect(itemLink({ kind: "task", key: "GA-12", text: "GA-12 - Fix the login" } as Parameters<typeof itemLink>[0])).toBe("[GA-12 - Fix the login](hersir:task/GA-12)");
     expect(templateFileName("Software team")).toBe("Software team.hersir-team.json");
   });

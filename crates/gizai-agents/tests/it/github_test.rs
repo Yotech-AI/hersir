@@ -87,7 +87,7 @@ fn the_pull_requests_of_a_branch_are_asked_in_every_state_without_prompts() {
     assert_eq!(github::pulls_for_branch(&gh, tmp.path(), "acme/shop", "gizai/sh-1-x").unwrap(), vec![], "no answer: no pull requests");
     // GA-214: the light fields, no commits (a connection, which costs about 20 times as much of GitHub's API limit)
     assert_eq!(read(tmp.path().join("gh-args")).trim(),
-               "pr list --repo acme/shop --head gizai/sh-1-x --state all --limit 20 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit");
+               "pr list --repo acme/shop --head gizai/sh-1-x --state all --limit 20 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus");
     assert_eq!(read(tmp.path().join("gh-env")).trim(), "prompt=1");
     std::fs::write(tmp.path().join("list.json"),
         r#"[{"number":9,"url":"https://github.com/acme/shop/pull/9","state":"MERGED","isDraft":false,"headRefName":"gizai/sh-1-x","headRefOid":"abc"}]"#).unwrap();
@@ -101,12 +101,33 @@ fn the_pull_requests_of_a_branch_are_asked_in_every_state_without_prompts() {
 
 #[test]
 fn the_fields_gizai_asks_for_are_light() {
-    // GA-214: no connection (commits, reviews, labels, ...) in the list's fields, and the branch each one comes from
-    assert_eq!(github::FIELDS, "number,url,state,isDraft,headRefName,headRefOid,mergeCommit");
+    // GA-214: no connection (commits, reviews, labels, ...) in the list's fields, and the branch each one comes from.
+    // HT-86: with mergeable and mergeStateStatus, plain fields, so the PR check sees a conflict in the same call.
+    assert_eq!(github::FIELDS, "number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus");
     for heavy in ["commits", "reviews", "labels", "assignees", "files", "comments", "statusCheckRollup"] {
         assert!(!github::FIELDS.split(',').any(|f| f == heavy), "{heavy} in {}", github::FIELDS);
     }
     assert_eq!(github::REPO_LIMIT, 100);
+}
+
+#[test]
+fn ht86_a_listed_pull_request_says_whether_it_conflicts_from_mergeable_and_merge_state_status() {
+    let prs: Vec<PullRequest> = serde_json::from_str(r#"[
+        {"number":1,"url":"u1","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"},
+        {"number":2,"url":"u2","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"UNKNOWN","mergeStateStatus":"DIRTY"},
+        {"number":3,"url":"u3","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"CONFLICTING","mergeStateStatus":"UNKNOWN"},
+        {"number":4,"url":"u4","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"},
+        {"number":5,"url":"u5","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"},
+        {"number":6,"url":"u6","state":"OPEN","isDraft":true,"headRefName":"b","headRefOid":"a","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"},
+        {"number":7,"url":"u7","state":"MERGED","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"},
+        {"number":8,"url":"u8","state":"CLOSED","isDraft":false,"headRefName":"b","headRefOid":"a","mergeable":"CONFLICTING"},
+        {"number":9,"url":"u9","state":"OPEN","isDraft":false,"headRefName":"b","headRefOid":"a"}
+    ]"#).unwrap();
+    let got: Vec<(u64, Option<bool>)> = prs.iter().map(|p| (p.number, p.conflicts())).collect();
+    assert_eq!(got, [(1, Some(true)), (2, Some(true)), (3, Some(true)), (4, Some(false)), (5, None), (6, Some(true)), (7, None), (8, None), (9, None)],
+               "CONFLICTING or DIRTY conflicts, MERGEABLE doesn't, UNKNOWN or not said is not known, merged or closed never");
+    assert_eq!((prs[0].mergeable.as_str(), prs[0].merge_state_status.as_str()), ("CONFLICTING", "DIRTY"));
+    assert_eq!((prs[8].mergeable.as_str(), prs[8].merge_state_status.as_str()), ("", ""), "an older answer without them still reads");
 }
 
 #[test]
@@ -124,7 +145,7 @@ fn a_repositorys_newest_pull_requests_come_in_one_light_call_for_every_branch() 
     assert_eq!(seen, [(12, "gizai/sh-2-y", "draft"), (11, "gizai/sh-1-x", "merged"), (10, "gizai/sh-1-x", "closed")], "newest first, as gh gives them");
     assert_eq!(prs[1].merge_commit.as_ref().map(|c| c.oid.as_str()), Some("mmm"));
     let calls: Vec<String> = read(tmp.path().join("gh-args")).lines().map(String::from).collect();
-    let once = "pr list --repo acme/shop --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit";
+    let once = "pr list --repo acme/shop --state all --limit 100 --json number,url,state,isDraft,headRefName,headRefOid,mergeCommit,mergeable,mergeStateStatus";
     assert_eq!(calls, [once, once], "the 100 newest in any state, without --head and without commits");
     assert!(read(tmp.path().join("gh-env")).lines().all(|l| l == "prompt=1"), "never prompts");
     std::fs::write(tmp.path().join("list.json"), "not json").unwrap();

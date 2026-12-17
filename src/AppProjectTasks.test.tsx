@@ -1,7 +1,7 @@
-// GA-372 QA: App and a project's tasks. App hands the address's project (#/tasks/project/<id>, #/board/project/<id>,
-// #/inbox/project/<id>) to the Tasks page, which stays the same page (keyed by page) as the project changes. New task
-// (the page's button, a column's +, the N key, the sidebar, its toolbar and Search) opens the drawer with that project on a
-// project's tasks, and without one elsewhere (the drawer then picks its own, NewTaskDrawerProject.test.tsx). Nothing in the
+// GA-372 QA: App and a project's tasks. App hands the address's project (#/tasks/project/<id>, #/board/project/<id>;
+// HT-13: #/inbox/project/<id> opens the chat now) to the Tasks page, which stays the same page (keyed by page) as the project changes.
+// HT-14: no New task any more: the Tasks page and Search get no way to ask for it, and N opens no drawer anywhere (the
+// Chief makes cards; Ask the Chief for a card is TasksSearchKeep.test.tsx's and AskChief.test.tsx's). Nothing in the
 // app writes the old kept project (gizai-task-project) any more. A small hook runtime stands in for React (App runs as a
 // function, its effects by their deps), as in AppSidebarKey.test.tsx; the sidebar, the toolbar, the pages and the api are
 // fakes. Files are read from disk; node:fs comes in through a computed specifier, as in rebrand.test.ts.
@@ -64,6 +64,8 @@ vi.mock("./components/SidebarToolbar", () => ({ SidebarToolbar: function Sidebar
 vi.mock("./components/CommandPalette", () => ({ CommandPalette: function CommandPalette() { return null; } }));
 vi.mock("./components/CloseGuard", () => ({ CloseGuard: function CloseGuard() { return null; } }));
 vi.mock("./pages/TasksPage", () => ({ TasksPage: function TasksPage() { return null; } }));
+// HT-35: the chat is in the start (App imports it, not lazily); the real one brings CodeMirror, which needs a real DOM
+vi.mock("./pages/ChatPage", () => ({ ChatPage: function ChatPage() { return null; } }));
 
 const doc = {
   activeElement: null,
@@ -119,24 +121,30 @@ function all(): ReactElement<Props>[] {
   };
   return walk(tree);
 }
-const named = (name: string) => all().filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
+type Lazy = { $$typeof: symbol; _payload: { _status: number; _result: unknown }; _init: (p: unknown) => unknown };
+const isLazy = (t: unknown) => !!t && typeof t === "object" && (t as Lazy).$$typeof === Symbol.for("react.lazy");
+/** A component's name; a lazy page's once its code is there (React's lazy status 1, its module in _result). */
+const nameOf = (t: unknown): string => {
+  if (typeof t === "function") return (t as { name: string }).name;
+  const p = isLazy(t) ? (t as Lazy)._payload : null;
+  return p?._status === 1 ? (p._result as { default: { name: string } }).default.name : "";
+};
+const named = (name: string) => all().filter((e) => nameOf(e.type) === name);
 const request = () => named("DrawerHost")[0]!.props.request;
+/** The Tasks page: lazy since HT-35, like every page but the chat. */
 const page = () => named("TasksPage")[0]!;
-/** N on the window, its target the page's body (no text field), App drawn again after. */
-function pressN() {
-  const e = { key: "n", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: { closest: () => null }, preventDefault: () => {} };
+/** N on the window, its target the page's body (no text field), App drawn again after; whether App took the key. */
+function pressN(key = "n") {
+  let taken = false;
+  const e = { key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: { closest: () => null }, preventDefault: () => { taken = true; } };
   h.listeners.get("keydown")!(e);
   render();
+  return taken;
 }
-/** Closes the drawer, as the drawer's Close does. */
-const close = () => { (named("DrawerHost")[0]!.props.setRequest as (r: null) => void)(null); render(); };
-/** Each way to New task: [its name, what opens it]. */
-const openers: [string, () => void][] = [
-  ["the Tasks page's New task", () => { (page().props.onNewTask as (s?: string) => void)(); render(); }],
-  ["the N key", pressN],
-  ["the sidebar's New task", () => { (named("Sidebar")[0]!.props.onNewTask as () => void)(); render(); }],
-  ["Search's New task", () => { (named("CommandPalette")[0]!.props.onNewTask as () => void)(); render(); }],
-];
+
+// HT-35: the board (TasksPage) is lazy now: its code is there before the tests, so page() finds it
+start("#/tasks");
+await (async (t: Lazy) => { try { t._init(t._payload); } catch (thrown) { await thrown; } })(all().find((e) => isLazy(e.type))!.type as unknown as Lazy);
 
 beforeEach(() => { store.clear(); doc.dialog = false; });
 
@@ -149,13 +157,16 @@ describe("App hands the address's project to the Tasks page (GA-372)", () => {
     expect(page().props.project).toBeUndefined();
     expect(page().key).toBe("tasks");
   });
-  it("on the board and in the Inbox as well, each its own page", () => {
+  it("on the board as well, its own page", () => {
     start("#/board/project/p2");
     expect([page().key, page().props.project, page().props.initialView]).toEqual(["board", "p2", "board"]);
-    start("#/inbox/project/p2");
-    expect([page().key, page().props.project, page().props.inboxFor !== undefined]).toEqual(["inbox", "p2", true]);
-    start("#/inbox");
-    expect(page().props.project).toBeUndefined();
+  });
+  it("#/inbox and #/inbox/project/<id> open the chat, not the Tasks page (HT-13)", () => {
+    for (const at of ["#/inbox", "#/inbox/project/p2"]) {
+      start(at);
+      expect(named("TasksPage"), at).toHaveLength(0);
+      expect(named("ChatPage"), at).toHaveLength(1);
+    }
   });
   it("from a project's tasks to the sidebar's Tasks and Back again: the same page (its key), first without the project, then with it", () => {
     start("#/tasks/project/p1");
@@ -166,56 +177,30 @@ describe("App hands the address's project to the Tasks page (GA-372)", () => {
   });
 });
 
-describe("New task on a project's tasks picks that project (GA-372)", () => {
-  it.each(openers)("%s on #/tasks/project/<id> opens the drawer with the project", (_name, open) => {
-    start("#/tasks/project/p1");
+describe("no New task: N, the Tasks page and Search open no drawer (HT-14)", () => {
+  const AT = ["#/tasks/project/p1", "#/tasks", "#/board/project/p2", "#/board", "#/project/p1", "#/projects", "#/chat", "#/task/KADE-1"];
+  it.each(AT)("N on %s opens nothing, and App leaves the key alone", (at) => {
+    start(at);
     expect(request()).toBeNull();
-    open();
-    expect(request()).toEqual({ kind: "task", stateId: undefined, projectId: "p1" });
+    expect(pressN()).toBe(false);
+    expect(request()).toBeNull();
+    expect(pressN("N")).toBe(false);
+    expect(request()).toBeNull();
   });
 
-  it.each(openers)("%s on #/tasks opens the drawer without a project, for the drawer to pick", (_name, open) => {
-    start("#/tasks");
-    open();
-    expect(request()).toEqual({ kind: "task", stateId: undefined });
-    expect(request()).not.toHaveProperty("projectId");
+  it("the Tasks page and Search get no New task to call, on a project's tasks or on every project's", () => {
+    for (const at of ["#/tasks/project/p1", "#/board/project/p2", "#/tasks"]) {
+      start(at);
+      expect(page().props, at).not.toHaveProperty("onNewTask");
+      expect(named("CommandPalette")[0]!.props, at).not.toHaveProperty("onNewTask");
+    }
   });
 
-  it("a column's + on a project's board opens the drawer with the column and the project", () => {
-    start("#/board/project/p2");
-    (page().props.onNewTask as (s?: string) => void)("s-todo");
-    render();
-    expect(request()).toEqual({ kind: "task", stateId: "s-todo", projectId: "p2" });
-  });
-
-  it("follows the address: after the sidebar's Tasks it no longer picks the project, and on another project's tasks that one", () => {
-    start("#/tasks/project/p1");
-    pressN();
-    expect(request()).toMatchObject({ projectId: "p1" });
-    close();
-    goTo("#/tasks");
-    pressN();
-    expect(request()).not.toHaveProperty("projectId");
-    close();
-    goTo("#/tasks/project/p2");
-    pressN();
-    expect(request()).toMatchObject({ projectId: "p2" });
-    close();
-    // in the Inbox of one project, that project; on a project's own page the drawer isn't given one by App
-    goTo("#/inbox/project/p1");
-    pressN();
-    expect(request()).toMatchObject({ projectId: "p1" });
-    close();
-    goTo("#/project/p1");
-    pressN();
-    expect(request()).not.toHaveProperty("projectId");
-  });
-
-  it("an old project kept by an older Hersir is never what New task picks", () => {
+  it("an old project kept by an older Hersir changes nothing: N still opens nothing", () => {
     store.set("gizai-task-project", "p9");
     start("#/tasks");
     pressN();
-    expect(request()).toEqual({ kind: "task", stateId: undefined });
+    expect(request()).toBeNull();
   });
 });
 
@@ -224,12 +209,13 @@ describe("nothing writes the old kept project any more (GA-372)", () => {
   // every source file of the app, without the tests
   const files = (fs.readdirSync(new URL("./", import.meta.url), { recursive: true }) as string[])
     .map((f) => f.replace(/\\/g, "/")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
-  it("only the Tasks page names gizai-task-project, to clear it; the drawer keeps its own pick under gizai-new-task-project", () => {
+  it("only the Tasks page names gizai-task-project, to clear it; nothing names the New task drawer's gizai-new-task-project (HT-14)", () => {
     expect(files.length).toBeGreaterThan(150);
     expect(files.filter((f) => read(f).includes("gizai-task-project"))).toEqual(["pages/TasksPage.tsx"]);
     const tasks = read("pages/TasksPage.tsx");
     // the only use of the key there is the clearing: no setItem with it
     expect(tasks).not.toMatch(/setItem\(\s*(OLD_PROJECT_KEY|"gizai-task-project")/);
-    expect(read("components/NewTaskDrawer.tsx")).toContain('"gizai-new-task-project"');
+    expect(files.filter((f) => read(f).includes("gizai-new-task-project"))).toEqual([]);
+    expect(files).not.toContain("components/NewTaskDrawer.tsx");
   });
 });

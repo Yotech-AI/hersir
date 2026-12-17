@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EFFORTS, effortChoices, findModel, modelHint } from "./models";
+import { EFFORTS, effortChoices, effortsFor, findModel, listsModels, modelHint } from "./models";
+import { EFFORTS_BY_KIND } from "./clis";
 import type { ModelOption } from "../types";
 
 const all = ["low", "medium", "high", "xhigh", "max"];
@@ -38,5 +39,38 @@ describe("modelHint", () => {
   it("describes the chosen model, or says a saved name won't work", () => {
     expect(modelHint("sonnet", M)).toBe("Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok");
     expect(modelHint("opus 5.5", M)).toContain("Claude Code doesn't offer");
+  });
+});
+
+// HT-102 QA: Codex's models and efforts come from its app server (model/list), each model with its own levels
+describe("effortsFor and listsModels (HT-102)", () => {
+  const CX: ModelOption[] = [
+    { value: "gpt-5.5", resolvedModel: "gpt-5.5", displayName: "GPT-5.5", description: "Default", supportsEffort: true, effortLevels: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+    { value: "gpt-5.5-mini", resolvedModel: "gpt-5.5-mini", displayName: "GPT-5.5 mini", description: "Small", supportsEffort: true, effortLevels: ["low", "medium", "high"] },
+  ];
+
+  it("lists the models of Claude Code and Codex only", () => {
+    expect(listsModels("claude_code")).toBe(true);
+    expect(listsModels("codex")).toBe(true);
+    for (const k of ["other", "acp", "opencode", "grok"] as const) expect(listsModels(k), k).toBe(false);
+  });
+
+  it("on Codex offers the picked model's own levels, its default model's for none or an unknown name", () => {
+    expect(effortsFor("codex", "gpt-5.5-mini", CX)).toEqual(["low", "medium", "high"]);
+    expect(effortsFor("codex", "gpt-5.5", CX)).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(effortsFor("codex", null, CX)).toEqual(CX[0].effortLevels);
+    expect(effortsFor("codex", "no-such-model", CX)).toEqual(CX[0].effortLevels);
+  });
+
+  it("on Codex offers the levels its models take until the list is in, or when it couldn't be asked; never minimal", () => {
+    expect(effortsFor("codex", "gpt-5.5", null)).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(effortsFor("codex", "gpt-5.5", [])).toEqual(EFFORTS_BY_KIND.codex);
+    expect(EFFORTS_BY_KIND.codex).not.toContain("minimal");
+  });
+
+  it("on Claude Code is effortChoices, and on another kind its fixed list", () => {
+    expect(effortsFor("claude_code", "haiku", M)).toEqual([]);
+    expect(effortsFor("claude_code", "opus", null)).toEqual(EFFORTS);
+    expect(effortsFor("other", "x", CX)).toEqual([]);
   });
 });

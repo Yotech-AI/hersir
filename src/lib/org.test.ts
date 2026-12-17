@@ -3,7 +3,7 @@ import { buildOrg } from "./org";
 import type { Member } from "../types";
 
 const m = (name: string, roleKey: string, extra: Partial<Member> = {}): Member => ({
-  actorId: name, name, kind: "agent", roleKey, handle: name, status: "active", isLead: roleKey === "lead", allowedTools: [], chatEnabled: false, ...extra,
+  actorId: name, name, kind: "agent", roleKey, handle: name, status: "active", isLead: roleKey === "lead", chatEnabled: false, ...extra,
 });
 const shape = (o: ReturnType<typeof buildOrg>) => ({
   leads: o.leads.map((n) => (n.kind === "agent" ? n.member.name : `+${n.role}`)),

@@ -38,7 +38,7 @@ describe("the helpers", () => {
   it("section() stops at the next heading of its level, and rustConst() joins a continued line", () => {
     expect(section("# A\n\n## B\ntext\n### C\nmore\n## D\nlast\n", "B")).toBe("text\n### C\nmore\n");
     expect(rustConst("crates/gizai-mcp/src/desktop.rs", "REFUSED")).toBe(
-      "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → MCP servers → Claude Desktop → Connect, then quit and reopen Claude Desktop.");
+      "Hersir disconnected Claude Desktop. To connect it again: in Hersir, Settings → General → Claude Desktop → Connect, then quit and reopen Claude Desktop.");
   });
 });
 
@@ -50,9 +50,11 @@ describe("docs/features/claude-desktop.md covers each point of the card", () => 
       "The board, a card and the Chief's thread in the chat", "The key"]) expect(section(doc, title), title).not.toBeNull();
   });
 
-  it("connecting in Settings → MCP servers → Claude Desktop, and Disconnect", () => {
+  // HT-20: Claude Desktop moved to Settings → General with the MCP servers tab gone
+  it("connecting in Settings → General → Claude Desktop, and Disconnect", () => {
     const connect = section(doc, "Connect");
-    expect(connect).toContain("Settings → MCP servers → **Claude Desktop**");
+    expect(connect).toContain("Settings → General → **Claude Desktop**");
+    expect(doc).not.toContain("Settings → MCP servers");
     expect(connect).toContain("press **Connect**");
     expect(section(connect, "Connect again and Disconnect", 3)).toMatch(/\*\*Disconnect\*\* asks first/);
   });
@@ -62,13 +64,16 @@ describe("docs/features/claude-desktop.md covers each point of the card", () => 
     for (const part of ["**The Chief's tools.**", "**The Chief's rules.**", "`get_chief_brief`", "`start_chat`", "`update_checkout`", "as you"]) expect(like).toContain(part);
   });
 
-  it("what stays yours in Hersir: approving kept calls, holds that wait for your OK, and new commands for an agent", () => {
+  // HT-21: Hersir has no tool rules of its own, so "New commands for an agent" and the one on looser permission modes
+  // became "What an agent may run"
+  it("what stays yours in Hersir: approving kept calls, holds that wait for your OK, and what an agent may run", () => {
     const yours = section(doc, "What stays yours, in Hersir");
-    for (const part of ["**Approving kept calls.**", "**Holds that wait for your OK.**", "**New commands for an agent.**"]) expect(yours).toContain(part);
+    for (const part of ["**Approving kept calls.**", "**Holds that wait for your OK.**", "**What an agent may run.**"]) expect(yours).toContain(part);
+    for (const gone of ["**New commands for an agent.**", "and looser permission modes.**"]) expect(yours).not.toContain(gone);
   });
 
   it("asking the Chief (GA-342), and the views", () => {
-    expect(section(doc, "Ask the Chief")).toContain("the chat **From Claude Desktop**");
+    expect(section(doc, "Ask the Chief")).toContain("in your one chat with the Chief ([The chat](chief.md#the-chat))");
     const views = section(doc, "The board, a card and the Chief's thread in the chat");
     for (const part of ["**The board.**", "**A card.**", "**The Chief's thread.**", "**Full screen.**"]) expect(views).toContain(part);
   });
@@ -92,7 +97,8 @@ describe("docs/install.md has a Claude Desktop section that links to the feature
 
   it("with the Settings path, Connect, Open Hersir first, Disconnect and the key, and a link to features/claude-desktop.md", () => {
     const s = section(install, "Claude Desktop");
-    expect(s).toContain("Settings → MCP servers → **Claude Desktop**");
+    expect(s).toContain("Settings → General → **Claude Desktop**");
+    expect(install).not.toContain("Settings → MCP servers");
     expect(s).toContain(`leave **${CD_ADD}** on and press **Connect**`);
     expect(s).toContain('"Open Hersir first"');
     expect(s).toContain("**Disconnect**");
@@ -108,7 +114,7 @@ describe("docs/install.md has a Claude Desktop section that links to the feature
 });
 
 describe("the doc names the Settings path, buttons and messages as the app shows them", () => {
-  it("Settings → MCP servers → Claude Desktop: its words, Connect's answers, Copy and the paste text", () => {
+  it("Settings → General → Claude Desktop: its words, Connect's answers, Copy and the paste text", () => {
     const connect = section(doc, "Connect");
     expect(connect).toContain(`Leave **${CD_ADD}** on`);
     expect(connect).toContain(`Hersir says "${addedText("`<the file>`")}" When the file was there already, it adds "${backupText("`<the copy>`")}" Then: "${CD_REOPEN}"`);
@@ -148,16 +154,25 @@ describe("the doc names the Settings path, buttons and messages as the app shows
     expect(read(tools)).toContain('format!("You are working as Hersir\'s Chief for {you}, from Claude Desktop. ');
     const yours = section(doc, "What stays yours, in Hersir");
     expect(yours).toContain(`it gets "${rustConst(tools, "ONLY_THE_USER")}"`);
-    expect(yours).toContain("(Permissions → Allowed commands)");
-    expect(read(tools)).toContain("in the agent form (Permissions → Allowed commands)");
+    // HT-21: a tool rule is refused with the sentence create_agent and update_agent give, and the agent form has no
+    // Allowed commands any more
+    const team = "crates/gizai-core/src/team.rs";
+    expect(rustConst(team, "NO_TOOL_RULES")).toBe("Hersir has no tool rules of its own. Set them in your CLI.");
+    expect(yours).toContain(`it gets "${rustConst(team, "NO_TOOL_RULES")}", and nothing changes`);
+    expect(yours).toContain("Putting an agent on Codex saves at once, as in Hersir's chat.");
+    expect(yours).not.toContain("Allowed commands");
+    expect(read(tools)).not.toContain("Permissions → Allowed commands");
   });
 
-  it("asking the Chief: the thread's name and the cut", () => {
+  it("asking the Chief: the one chat, the line over the message and the cut", () => {
     const ask = section(doc, "Ask the Chief");
     const desktop = "src-tauri/src/tools/desktop.rs";
     expect(read(desktop)).toContain("pub const MAX_TEXT: usize = 8000;");
     expect(ask).toContain(`**Long texts** over 8,000 characters are cut, with "${rustConst(desktop, "CUT")}"`);
-    expect(read(desktop)).toContain("the chat From Claude Desktop");
+    // HT-8: the tool says there is one chat to write in, and Hersir's chat shows the line over the message
+    expect(read(desktop)).toContain("ask_chief writes only in the user's one chat");
+    expect(ask).toContain('A small "From Claude Desktop" line over it says where it came from.');
+    expect(read("src/lib/chat.ts")).toContain('export const FROM_CLAUDE_DESKTOP = "From Claude Desktop";');
   });
 
   it("the views: their buttons, words and limits", () => {

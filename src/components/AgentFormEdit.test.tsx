@@ -183,8 +183,8 @@ const errors = () => thrown.map((e) => (e instanceof Error ? e.message : String(
 
 const BACKEND_2: Member = {
   actorId: "a1", name: "Backend Agent 2", kind: "agent", roleKey: "backend", handle: "backend-agent-2", status: "idle", isLead: false,
-  allowedTools: ["Bash(npm test:*)"], chatEnabled: false, instructionsMd: "You build the backend.", adapter: "claude_code",
-  model: null, permissionMode: "acceptEdits", effort: null, maxRuns: 1, folders: [], useMemory: true, sharesMemoryWith: null,
+  chatEnabled: false, instructionsMd: "You build the backend.", adapter: "claude_code",
+  model: null, effort: null, maxRuns: 1, folders: [], useMemory: true, sharesMemoryWith: null,
 };
 const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
 const pc: Host = { id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
@@ -244,6 +244,27 @@ describe("an existing agent's Settings (GA-387)", () => {
     expect(calls("addAgent")).toEqual([]);
   });
 
+  // HT-21: Hersir has no tool rules of its own. The form asks for the name, role, Runs on, model, effort, cards at once and
+  // instructions, and nothing about tools, also for an agent saved with a permission mode and allowed commands before.
+  it("asks nothing about tools and saves none, also for an agent saved with them before HT-21", async () => {
+    hosts.putHosts([{ ...mac, projects: [{ id: "p", key: "P", name: "P", color: null, repoUrl: null }] }, pc]);
+    await mount(drawer());
+    await answer({ ...BACKEND_2, permissionMode: "bypassPermissions", allowedTools: ["Bash(npm test:*)", "Bash(*)"] } as unknown as Member);
+    expect(errors()).toEqual([]);
+    for (const id of ["a-name", "a-role", "a-cli", "a-model", "a-effort", "a-runs"]) expect(byId(id), id).toBeDefined();
+    expect(byClass("md-editor").map(text)).toContain("You build the backend.");
+    for (const id of ["a-perm", "a-tools"]) expect(byId(id), id).toBeUndefined();
+    for (const gone of ["Permission mode", "Allowed commands", "acceptEdits", "bypassPermissions", "Bash("]) expect(shown(), gone).not.toContain(gone);
+    expect(byClass("tool-sugg")).toEqual([]);
+    expect(calls("roleTools")).toEqual([]);
+    act(() => { fire(button("Save changes"), "click"); });
+    await settle();
+    const sent = calls("updateAgent");
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1]).toMatchObject({ name: "Backend Agent 2", roleKey: "backend" });
+    for (const k of ["permissionMode", "allowedTools"]) expect(sent[0][1], k).not.toHaveProperty(k);
+  });
+
   it("on PC's workspace the same agent's form is read-only: Change this on PC, the fieldset disabled, Save changes disabled", async () => {
     hosts.putHosts([mac, pc]);
     await hosts.select("pc");
@@ -284,5 +305,64 @@ describe("an existing agent's Settings (GA-387)", () => {
     expect(calls("getAgent")).toEqual([]);
     expect(byTag("H2").map(text)).toEqual(["Add agent"]);
     expect(button("Add agent")).toBeDefined();
+  });
+});
+
+// HT-49 QA: the agent form keeps only the basics. A board agent's form has Name, Role, Runs on, Model, Effort, Cards at once and
+// Instructions; the Chief's and a Coordinator's Runs on, Model, Effort and Instructions (the Chief's also its one switch for
+// tools from outside Hersir). Chat, the board check, Use memory, Shares memory with, Folders and Monthly budget are gone, and a
+// save leaves what was saved of them as it is.
+describe("the agent form keeps only the basics (HT-49)", () => {
+  const labels = () => byTag("LABEL").map(text).filter(Boolean);
+  const GONE = ["Chat", "Board check", "Check the board every", "Use memory", "Shares memory with", "Folders", "Add folder", "Monthly budget",
+    "Permissions", "Memory"];
+  const saved = { ...BACKEND_2, budgetUsdMicros: 5_000_000, boardCheckMinutes: null, useMemory: false, sharesMemoryWith: "a0",
+    folders: [{ path: "/srv/shared", access: "read" }] } as unknown as Member;
+  async function open(m: Member) {
+    hosts.putHosts([{ ...mac, projects: [{ id: "p", key: "P", name: "P", color: null, repoUrl: null }] }, pc]);
+    await mount(drawer());
+    await answer(m);
+    expect(errors()).toEqual([]);
+  }
+  async function save() {
+    act(() => { fire(button("Save changes"), "click"); });
+    await settle();
+    const sent = calls("updateAgent");
+    expect(sent).toHaveLength(1);
+    return sent[0][1] as Record<string, unknown>;
+  }
+
+  it("a board agent's form has Name, Role, Runs on, Model, Effort, Cards at once and Instructions, and nothing else", async () => {
+    await open(saved);
+    expect(byTag("H3").map(text)).toEqual(["Agent", "Work", "Instructions"]);
+    for (const id of ["a-name", "a-role", "a-cli", "a-model", "a-effort", "a-runs"]) expect(byId(id), id).toBeDefined();
+    expect(labels()).toEqual(["Name", "Role", "Runs on", "Model", "Effort", "Cards at once", "Instructions"]);
+    for (const gone of GONE) expect(labels(), gone).not.toContain(gone);
+    expect(shown()).not.toContain("Tools from outside Hersir");
+    // a save leaves the budget as saved, and Chat, the board check, the folders, Use memory and the shared folder unchanged
+    const sent = await save();
+    expect(sent).toMatchObject({ name: "Backend Agent 2", roleKey: "backend", budgetUsdMicros: 5_000_000, chatEnabled: null,
+      boardCheckMinutes: null, folders: null, useMemory: null, sharesMemoryWith: null });
+  });
+
+  it("a Coordinator's form has Runs on, Model, Effort and Instructions", async () => {
+    await open({ ...saved, name: "KADE Coordinator", roleKey: "coordinator", coordinatorOf: "p" } as unknown as Member);
+    expect(byTag("H3").map(text)).toEqual(["Agent", "Instructions"]);
+    expect(labels()).toEqual(["Runs on", "Model", "Effort", "Instructions"]);
+    for (const id of ["a-name", "a-role", "a-runs"]) expect(byId(id), id).toBeUndefined();
+    const sent = await save();
+    expect(sent).toMatchObject({ name: "KADE Coordinator", roleKey: "coordinator", chatEnabled: null, boardCheckMinutes: null, folders: null,
+      useMemory: null, sharesMemoryWith: null });
+  });
+
+  it("the Chief's form has Runs on, Model, Effort and Instructions, with its switch for tools from outside Hersir; a save keeps Chat and its heartbeat", async () => {
+    await open({ ...saved, name: "Chief", roleKey: "lead", isLead: true, chatEnabled: true, boardCheckMinutes: 5, sharesMemoryWith: null } as unknown as Member);
+    expect(byTag("H3").map(text)).toEqual(["Agent", "Instructions"]);
+    expect(labels()).toEqual(["Runs on", "Model", "Effort", "Tools from outside Hersir", "Ask for my OK", "Auto", "Instructions"]);
+    for (const id of ["a-name", "a-role", "a-runs"]) expect(byId(id), id).toBeUndefined();
+    for (const gone of GONE) expect(labels(), gone).not.toContain(gone);
+    const sent = await save();
+    expect(sent).toMatchObject({ name: "Chief", roleKey: "lead", chatEnabled: true, boardCheckMinutes: null, folders: null, useMemory: null,
+      sharesMemoryWith: null });
   });
 });

@@ -7,7 +7,7 @@
 // only when the installed Gizai is the latest release. That the lines really install Gizai only CI shows. Not on
 // Windows; the package step only on Linux, where it runs. The Windows step's Invoke-Line runs where PowerShell 7 is.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -282,15 +282,76 @@ describe("install.yml: the ready-made builds, packed as Release builds packs the
 
   it("packs exactly the files --skip-build installs, and signs only with a throwaway key made in the job", () => {
     const text = read(".github/workflows/install.yml");
-    // GA-417: with hersir-tui, as Release builds packs it
-    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/hersir-tui target/release/bundle/macos/Hersir.app");
-    expect(text).toContain('-czf "$out" target/release/hersir target/release/hersir-mcp target/release/hersir-tui\n');
-    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe', 'hersir-tui.exe'))");
+    expect(text).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
+    expect(text).toContain('-czf "$out" target/release/hersir target/release/hersir-mcp\n');
+    expect(text).toContain("foreach ($p in @('hersir.exe', 'hersir-mcp.exe'))");
     expect(text).toContain("ssh-keygen -q -t ed25519 -N '' -C 'Install test release key' -f \"$keys/test\"");
     expect(text).toContain('rm -rf "$keys"');
     // nothing reads a secret, and the release keys never come into it
     expect(text).not.toMatch(/secrets\./);
     expect(text).not.toContain(read("release-signers").split("\n")[0].split(" ")[3]);
+  });
+});
+
+// HT-1: 0.23.0 and 0.24.0 installed a third program, hersir-tui, the terminal app, which Hersir no longer has. Install's
+// step over an install with a stand-in for it, run here as CI runs it, with this repository's install.sh and a stand-in
+// build: it must pass with install.sh as it is, and fail when install.sh leaves hersir-tui.
+describe("install.yml: an update removes hersir-tui, the terminal app of 0.23.0 and 0.24.0 (HT-1)", () => {
+  const UNIX = "An update removes hersir-tui (install.sh --skip-build)";
+  const WINDOWS = "An update removes hersir-tui (install.ps1 -SkipBuild)";
+
+  function update(change = (installSh) => installSh) {
+    const dir = mkdtempSync(join(scratch, "tui-"));
+    const src = join(dir, "share/hersir-src");
+    cpSync(join(ROOT, "src-tauri/icons"), join(src, "src-tauri/icons"), { recursive: true });
+    cpSync(join(ROOT, "src-tauri/tauri.conf.json"), join(src, "src-tauri/tauri.conf.json"));
+    tool(join(src, "target/release"), "hersir", '#!/bin/sh\n[ "$1" = --version ] && echo "hersir 1.2.3"\nexit 0\n');
+    tool(join(src, "target/release"), "hersir-mcp", "#!/bin/sh\nexit 0\n");
+    const env = { RUNNER_OS: "Linux", VERSION: "1.2.3", HOME: join(dir, "home"), HERSIR_PREFIX: join(dir, "prefix"),
+      XDG_DATA_HOME: join(dir, "share"), HERSIR_DATA_DIR: join(dir, "share/hersir"), GIZAI_DATA_DIR: join(dir, "share/hersir") };
+    mkdirSync(env.HOME);
+    // the install the step before it made, then the installer under test
+    cpSync(join(ROOT, "install.sh"), join(src, "install.sh"));
+    const first = spawnSync("bash", ["./install.sh", "--skip-build"], { cwd: src, env: { ...process.env, ...env }, encoding: "utf8" });
+    if (first.status !== 0) throw new Error(`the first install failed: ${first.stdout}${first.stderr}`);
+    writeFileSync(join(src, "install.sh"), change(read("install.sh")));
+    return { ...runStep(stepRun(".github/workflows/install.yml", UNIX, "install"), dir, env), lib: join(dir, "prefix/lib/hersir") };
+  }
+
+  it.runIf(linux)("passes with install.sh, and leaves no hersir-tui", () => {
+    const r = update();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("hersir-tui 0.24.0\n");
+    expect(existsSync(join(r.lib, "hersir-tui"))).toBe(false);
+    expect(existsSync(join(r.lib, "hersir"))).toBe(true);
+  });
+
+  it.runIf(linux)("fails when the update leaves hersir-tui", () => {
+    const r = update((sh) => {
+      expect(sh).toMatch(/^remove_old_tui$/m);
+      return sh.replace(/^remove_old_tui$/m, "true");
+    });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`The update left ${join(r.lib, "hersir-tui")}.`);
+  });
+
+  it("runs on each system after the build from source and before the update over it, on Windows with the install's folder on your own PATH", () => {
+    const names = jobSteps(".github/workflows/install.yml", "install").map((s) => s.name);
+    for (const [step, update_] of [[UNIX, "Update over it (install.sh --build-only, then --skip-build)"], [WINDOWS, "Update over it (install.ps1 -BuildOnly, then -SkipBuild)"]]) {
+      expect(names).toContain(step);
+      expect(names.indexOf(step)).toBeLessThan(names.indexOf(update_));
+    }
+    const win = stepRun(".github/workflows/install.yml", WINDOWS, "install");
+    // the folder goes on your own PATH first, as 0.24.0 left it; the update must give the PATH back as it was, word for word
+    expect(win.indexOf('$key.SetValue(\'Path\', "$own;$env:HERSIR_PREFIX"')).toBeGreaterThan(-1);
+    expect(win.indexOf("$key.SetValue(")).toBeLessThan(win.indexOf("install.ps1 -SkipBuild\n"));
+    expect(win.indexOf("if ($path -cne $own)")).toBeGreaterThan(win.indexOf("install.ps1 -SkipBuild\n"));
+    expect(win).toContain("-Filter '*hersir-tui*'");
+    expect(stepRun(".github/workflows/install.yml", "Uninstall with the one line (get.ps1 -Uninstall)", "install")).toContain("is still on your own PATH after the uninstall");
+  });
+
+  it("no other workflow names hersir-tui", () => {
+    for (const path of ["ci.yml", "one-line.yml", "release-builds.yml"]) expect(read(`.github/workflows/${path}`), path).not.toMatch(/hersir-tui/);
   });
 });
 

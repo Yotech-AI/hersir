@@ -462,7 +462,7 @@ mod socket {
             chat_enabled: Some(true), ..Default::default() }).unwrap();
         let project = projects::create(&st.db, &st.you_id, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), ..Default::default() }).unwrap();
         tasks::create(&st.db, &st.you_id, TaskInput { project_id: project, title: "Export invoices as CSV".into(), ..Default::default() }).unwrap();
-        memory::write(&st.db, &Who::Person(st.you_id.clone()), "Decisions/Exports", "Exports are CSV, for the accountant.", None, None).unwrap();
+        memory::write(&st.db, &Who::Person(st.you_id.clone()), "Chief/Exports", "Exports are CSV, for the accountant.", None, None).unwrap();
         let server = gizai_lib::mcp::start(st).unwrap();
         S { t, lead, _server: server }
     }
@@ -474,7 +474,7 @@ mod socket {
             ("move_task", json!({"task": "KADE-1", "column": "Done"})),
             ("comment_on_task", json!({"task": "KADE-1", "body_md": "A comment from Claude Desktop"})),
             ("start_agent_run", json!({"task": "KADE-1", "agent": "Team Lead"})),
-            ("memory_write", json!({"path": "Decisions/From Claude Desktop", "body_md": "Written from Claude Desktop."})),
+            ("memory_write", json!({"path": "Chief/From Claude Desktop", "body_md": "Written from Claude Desktop."})),
             ("merge_pull_request", json!({"task": "KADE-1"})),
         ]
     }
@@ -504,7 +504,7 @@ mod socket {
         let listed = c.call(4, "list_tasks", json!({"project": "KADE"})).await;
         assert_eq!(listed["isError"], false, "{listed}");
         assert!(text(&listed).contains("Export invoices as CSV") && text(&listed).contains("KADE-1"), "{listed}");
-        let note = c.call(5, "memory_read", json!({"note": "Decisions/Exports"})).await;
+        let note = c.call(5, "memory_read", json!({"note": "Chief/Exports"})).await;
         assert_eq!(note["isError"], false, "{note}");
         let n: Value = serde_json::from_str(&text(&note)).unwrap();
         assert_eq!(n["note"]["body_md"], "Exports are CSV, for the accountant.");
@@ -528,9 +528,10 @@ mod socket {
         let mut c = Conn::open(&s.t.st, &token).await;
         c.initialize().await;
         // GA-338's refusal is gone, and GA-338's fail-closed guard doesn't hold it: each tool that writes runs its own checks
-        // (here: its arguments are missing), but start_chat and update_checkout, which say why (claude_desktop_chief_test.rs)
+        // (here: its arguments are missing), but ask_you and update_checkout, which say why (claude_desktop_chief_test.rs), and
+        // HT-81's close_ask, which goes where ask_you goes
         let mut id = 10;
-        for d in tools::catalog().into_iter().filter(|d| !d.read_only && d.name != "start_chat" && d.name != "update_checkout") {
+        for d in tools::catalog().into_iter().filter(|d| !d.read_only && d.name != "ask_you" && d.name != "update_checkout" && d.name != "close_ask") {
             id += 1;
             let r = c.call(id, &d.name, json!({})).await;
             let t = text(&r);

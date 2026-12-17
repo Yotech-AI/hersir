@@ -2,15 +2,25 @@
 // with table "tasks" (src-tauri/src/commands.rs). Before GA-190 every data hook on screen read again after it: the board
 // with the sidebar made 9 backend calls, the Inbox 10. Now a hook reads again only when the notice names a table it shows
 // (lib/tables.ts), and two hooks that ask the same read at the same time share one call (lib/share.ts): at most 2 each.
+// HT-13: the Inbox, and the sidebar's Inbox count with its read of the chats (list_chat_threads), are gone: one call now.
+// HT-42: the board's top bar has the status bar (components/chat/StatusBar.tsx), as the chat's has; it reads status_bar
+// again after a write to the cards, runs, projects or chats (lib/tables.ts), one call each time.
+// HT-52: the sidebar's Agents shows what each Coordinator does (it works, or it waits for you), so it reads coordinators
+// again after a write to the chats or the projects (lib/tables.ts), one call each time; a card's write doesn't read it.
+// HT-67: the sidebar has no Memory section any more, so it reads no memory notes: a doc's write reads nothing on the board.
+// HT-91: the foot's Memory row says how many characters the Chief's notes use (memory_size), so a write to the docs, the
+// runs or the chat messages (where the Chief's notes change, lib/tables.ts) reads that once; a card's write doesn't.
+// HT-112: the board shows each batch's cards under its state ("2 of 3 merged into the feature branch"), which follows the
+// cards' merges, so a card's write reads list_batches once too.
 //
-// The real Sidebar and the real TasksPage (the board, and the Inbox through its inboxFor) render here with React itself
+// The real Sidebar and the real TasksPage (the board) render here with React itself
 // (react-dom/client) into a small stand-in DOM, as in components/StreamParses.test.tsx: there is no DOM library in the
 // project. Only Tauri is faked: `invoke` of @tauri-apps/api/core records each backend call and answers it, `listen` of
 // @tauri-apps/api/event keeps the listeners so the test sends `rows-changed` as the backend does. src/api.ts, lib/share.ts
 // and lib/useData.ts are the real ones. A frame (requestAnimationFrame) runs when the test says so.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Member, Task, Team, WorkflowState } from "../types";
+import type { Batch, BatchCard, Member, Task, Team, WorkflowState } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM uses (from components/StreamParses.test.tsx) ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -152,7 +162,7 @@ const { TasksPage } = await import("./TasksPage");
 const YOU = "you";
 const state = (id: string, name: string, category: string, sortKey: string): WorkflowState => ({ id, name, category, sortKey });
 const member = (actorId: string, name: string, kind: string, roleKey: string, isLead = false): Member => ({
-  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, allowedTools: [], chatEnabled: isLead,
+  actorId, name, kind, roleKey, handle: name.toLowerCase(), status: "active", isLead, chatEnabled: isLead,
 });
 const TEAM: Team = {
   id: "team1", name: "Team", labels: [],
@@ -166,19 +176,28 @@ const task = (n: number, stateId: string, over: Partial<Task> = {}): Task => ({
   screenshots: null, ...over,
 });
 let tasks: Task[] = [];
+// HT-112: the batches the board shows (none unless a test sets them)
+let batches: Batch[] = [];
 function answer() {
   h.answers = {
     app_info: () => ({ version: "0", data_dir: "/tmp", selftest: false, you_id: YOU }),
     get_team: () => TEAM,
     list_teams: () => [{ id: TEAM.id, name: TEAM.name }],
     list_tasks: () => tasks.map((t) => ({ ...t })),
+    list_batches: () => batches.map((b) => ({ ...b, cards: b.cards.map((c) => ({ ...c })) })),
     list_projects: () => [{ id: "p1", number: "1", key: "GA", name: "Gizai", status: "active", defaultBranch: "main", openTasks: 3, doneTasks: 1,
       updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
       screenshots: { on: false, sizes: [], bothThemes: false, fullPage: false }, previewCommand: null, previewStartSecs: 120 }],
+    // HT-31: no Chief, so the Tasks page has no Chief's text box (its CodeMirror needs a DOM this stand-in hasn't)
+    chat_agent: () => null,
     list_users: () => [{ id: YOU, name: "You", kind: "human" }],
     memory_notes: () => [],
+    // HT-91: the foot's Memory row
+    memory_size: () => ({ chars: 3114, limit: 10000 }),
     list_chat_threads: () => [],
     live_runs: () => [],
+    // HT-42: the board's top bar has the status bar: no project busy
+    status_bar: () => [],
     chat_live: () => [],
     update_status: () => null,
     editor_folders: () => [],
@@ -220,14 +239,8 @@ async function callsAfterWrite(table: string): Promise<string[]> {
 
 const Board = () => (
   <>
-    <Sidebar route={{ page: "tasks" }} youId={YOU} onSearch={() => {}} onNewTask={() => {}} />
-    <TasksPage initialView="board" onNewTask={() => {}} />
-  </>
-);
-const Inbox = () => (
-  <>
-    <Sidebar route={{ page: "inbox" }} youId={YOU} onSearch={() => {}} onNewTask={() => {}} />
-    <TasksPage onNewTask={() => {}} inboxFor={YOU} />
+    <Sidebar route={{ page: "tasks" }} youId={YOU} />
+    <TasksPage initialView="board" />
   </>
 );
 const shown = () => container.textContent;
@@ -239,6 +252,7 @@ beforeEach(() => {
   doc.hidden = false;
   tasks = [task(1, "todo"), task(2, "doing", { assigneeId: YOU, assigneeName: "You", assigneeKind: "human" }), task(3, "done"),
     task(4, "todo", { hold: "decision", holdReason: "Which colour?" })];
+  batches = [];
   answer();
   frames = new Map();
 });
@@ -251,26 +265,15 @@ afterEach(async () => {
 });
 
 describe("one write to the cards (rows-changed \"tasks\", as move_task and update_task send) with the sidebar beside", () => {
-  it("on the board: 2 backend calls (was 9), list_tasks once and the sidebar's list_chat_threads, and the board shows the change", async () => {
+  it("on the board: 2 backend calls (was 9; 2 before HT-13, 1 before HT-42), list_tasks once, shared by the sidebar and the page, and the top bar's status_bar, and the board shows the change", async () => {
     await mount(<Board />);
     expect(shown()).toContain("Card 1");
     // the backend moved and renamed card 1, then sent its notice
     tasks = tasks.map((t) => (t.id === "t1" ? { ...t, title: "Card 1 renamed", stateId: "doing", stateName: "In Progress", stateCategory: "started" } : t));
     const cmds = await callsAfterWrite("tasks");
-    expect(cmds.length).toBeLessThanOrEqual(2);
-    expect(sorted(cmds)).toEqual(["list_chat_threads", "list_tasks"]);
+    // HT-112: and the batches, whose state follows each card's merge
+    expect(sorted(cmds)).toEqual(["list_batches", "list_tasks", "status_bar"]);
     expect(shown()).toContain("Card 1 renamed");
-  });
-
-  it("on the Inbox: 2 backend calls (was 10), list_tasks and list_chat_threads once each, shared by the sidebar and the page", async () => {
-    await mount(<Inbox />);
-    expect(shown()).toContain("Card 4");
-    // card 4 decided: off hold, so it leaves the Inbox
-    tasks = tasks.map((t) => (t.id === "t4" ? { ...t, hold: null, holdReason: null } : t));
-    const cmds = await callsAfterWrite("tasks");
-    expect(cmds.length).toBeLessThanOrEqual(2);
-    expect(sorted(cmds)).toEqual(["list_chat_threads", "list_tasks"]);
-    expect(shown()).not.toContain("Card 4");
   });
 
   it("two writes' notices before the next frame: still one call per read", async () => {
@@ -280,28 +283,61 @@ describe("one write to the cards (rows-changed \"tasks\", as move_task and updat
     await act(async () => { rowsChanged("tasks"); rowsChanged("tasks"); });
     await act(async () => { runFrame(); });
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_chat_threads", "list_tasks"]);
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_batches", "list_tasks", "status_bar"]);
+  });
+
+  // HT-112 QA: a batch's cards merge into its feature branch through card writes ("tasks"), so its state on the board
+  // follows them without a reload of the page
+  it("a batch's state on the board follows a card's merge into the feature branch (HT-112)", async () => {
+    const bc = (t: Task, pos: number, merged: boolean): BatchCard => ({ id: t.id, identifier: t.identifier, title: t.title, column: t.stateName,
+      category: t.stateCategory, pos, merged });
+    tasks = tasks.map((t) => (["t1", "t2", "t4"].includes(t.id) ? { ...t, batchId: "b1" } : t));
+    const [t1, t2, , t4] = tasks;
+    batches = [{ id: "b1", projectId: "p1", name: "team-templates", branch: "hersir/batch-team-templates", createdAt: 1,
+      cards: [bc(t1!, 1, false), bc(t2!, 2, true), bc(t4!, 3, false)] }];
+    await mount(<Board />);
+    expect(shown()).toContain("team-templates");
+    expect(shown()).toContain("1 of 3 merged into the feature branch");
+    batches = [{ ...batches[0]!, cards: [bc(t1!, 1, true), bc(t2!, 2, true), bc(t4!, 3, false)] }];
+    const cmds = await callsAfterWrite("tasks");
+    expect(cmds.filter((c) => c === "list_batches")).toHaveLength(1);
+    expect(shown()).toContain("2 of 3 merged into the feature branch");
+    expect(shown()).not.toContain("1 of 3 merged");
   });
 });
 
 describe("writes the board doesn't show", () => {
-  it("a contact's write: no backend call on the board or the Inbox", async () => {
+  it("a contact's write: no backend call on the board", async () => {
     await mount(<Board />);
     expect(await callsAfterWrite("contacts")).toEqual([]);
-    await act(async () => { root?.unmount(); });
-    root = null;
-    await mount(<Inbox />);
-    expect(await callsAfterWrite("contacts")).toEqual([]);
+  });
+  // HT-13: a chat's write no longer reads anything for the sidebar: its Inbox count is gone. HT-42: the top bar's status
+  // bar reads again, as what the Chief asks shows on its chips. HT-52: the sidebar's Agents reads the Coordinators again
+  // (a turn that starts or ends, what one asked that is answered)
+  it("a chat's write: the top bar's status bar and the sidebar's Coordinators on the board", async () => {
+    await mount(<Board />);
+    expect(sorted(await callsAfterWrite("chat_threads"))).toEqual(["coordinators", "status_bar"]);
   });
 
-  it("a doc's write: only the sidebar's memory notes", async () => {
+  // HT-67: the sidebar reads no memory notes any more. HT-91: only the foot's Memory count, once
+  it("a doc's write: only memory_size on the board, for the foot's Memory count (HT-91)", async () => {
     await mount(<Board />);
-    expect(await callsAfterWrite("docs")).toEqual(["memory_notes"]);
+    expect(shown()).toContain("3,114");
+    expect(await callsAfterWrite("docs")).toEqual(["memory_size"]);
+    expect(h.calls.map((c) => c.cmd)).not.toContain("memory_notes");
+  });
+  it("a chat message's or a run's write reads the foot's Memory count once, as the Chief's notes can change with them (HT-91)", async () => {
+    await mount(<Board />);
+    for (const table of ["chat_messages", "runs"]) {
+      const cmds = await callsAfterWrite(table);
+      expect(cmds.filter((c) => c === "memory_size"), table).toHaveLength(1);
+    }
+    for (const table of ["tasks", "projects", "chat_threads", "contacts"]) expect(await callsAfterWrite(table), table).not.toContain("memory_size");
   });
 
-  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them", async () => {
+  it("a project's write: list_projects and list_tasks (a card shows its project) once each, the sidebar and the page sharing them, the status bar and the sidebar's Coordinators (HT-52)", async () => {
     await mount(<Board />);
-    expect(sorted(await callsAfterWrite("projects"))).toEqual(["list_projects", "list_tasks"]);
+    expect(sorted(await callsAfterWrite("projects"))).toEqual(["coordinators", "list_projects", "list_tasks", "status_bar"]);
   });
 });
 
@@ -321,6 +357,7 @@ describe("a window out of sight", () => {
     // at once: the reads started in the visibilitychange itself, before any frame
     expect(cmds).toContain("list_tasks");
     await settle();
-    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_chat_threads", "list_tasks", "memory_notes"]);
+    // HT-67: no memory_notes, the sidebar reads none any more. HT-91: the run's write reads the foot's Memory count
+    expect(sorted(h.calls.slice(from).map((c) => c.cmd))).toEqual(["list_batches", "list_tasks", "memory_size", "status_bar"]);
   });
 });

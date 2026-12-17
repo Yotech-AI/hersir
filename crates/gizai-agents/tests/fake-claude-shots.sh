@@ -21,6 +21,13 @@
 # fake-claude-mcp-run.sh's FAKE_MCP_HANG does), so a test can Stop it; at most 120 s, so a test that fails before
 # its Stop leaves nothing behind for long.
 here="$(cd "$(dirname "$0")" && pwd)"
+# HT-19: a card's run asks through stdio (`--permission-prompt-tool stdio`), so its prompt comes in as one stream-json user
+# message and stdin stays open (Gizai closes it at the result line): the prompt is that message's text.
+case " $* " in *" --permission-prompt-tool stdio "*)
+  IFS= read -r first
+  prompt="$(printf '%s' "$first" | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => {
+    const m = JSON.parse(s); process.stdout.write(m.message.content.filter((c) => c.type === "text").map((c) => c.text).join("\n")); });')" || exit 1 ;;
+*)
 # Asked for the model list (stream-json input): answer the initialize request, then exit when stdin closes.
 case " $* " in *" --input-format stream-json "*)
   IFS= read -r _request
@@ -28,7 +35,8 @@ case " $* " in *" --input-format stream-json "*)
   cat > /dev/null
   exit 0 ;;
 esac
-prompt="$(cat)"   # the prompt comes in on stdin, like claude -p
+prompt="$(cat)" ;;  # the prompt comes in on stdin, like claude -p
+esac
 base="${FAKE_MCP_OUT:?FAKE_MCP_OUT must name a folder}"
 out="$base/$(basename "$PWD")"
 mkdir -p "$out"

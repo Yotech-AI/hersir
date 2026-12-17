@@ -1,4 +1,4 @@
-# Hersir in islands (1 of 4): the look, the window and a sidebar that closes (GA-284)
+# Hersir's window: one flat window (HT-38), after the islands (GA-284)
 
 The design is in Figma, in the file **Giz-AI**, on the page **Hersir Islands 1: look and window** (node `268:2`):
 https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=268-2
@@ -7,16 +7,69 @@ These are the notes for the builders. Nothing in the app changes in this card. G
 rest is built after cards 2 to 4 (GA-285, GA-286 and GA-288), which draw the rest of the app on this look. What a page
 holds and does stays as it is: only how it is laid out and drawn changes.
 
+## Now: one flat window (Figma's round, HT-38)
+
+Since HT-38 the window follows Figma's **hersir-slim** (file key `uStrIKa2bSfsop3c9hX3dG`, page "chat"; frames 01
+`15:162`, 20 `41:2` and 21 `42:12`), not the islands below. GA-290 to GA-300 built the islands: rounded panels with
+6px gaps on a gradient background. HT-38 takes them away; the rest of these notes is the islands' round, kept for its
+history and for what still holds (the colours as HT-37 left them, the glass, what floats, the headers and tabs, the
+scrollbars, the hover card). Where they differ, this section holds.
+
+- **The window** is one flat surface in `bg` (`#141518` in dark since HT-68, `#fcfcfd` in light): no gradient, no glow
+  (`canvas-from`, `canvas-to` and `canvas-glow` are no longer painted). There is **no island gap and no island radius**
+  in the window's frame: the sidebar, each page and the side panel fill their room edge to edge, from the window's
+  edges in. `island-gap` and `island-radius` stay as tokens for a drawer, which still floats 6px in from the edges with
+  round corners.
+- **The sidebar** is `size-side` (248) wide, the window's full height, in `side`, with a **1px `line` on its right**
+  and square corners.
+- **The top bar** is `size-topbar`, **52** high (was 44), on every page, on `bg` like the page under it, with no line
+  under it. Its buttons stay without fill until hovered (`canvas-hover`); its faint text stays `text-2`. Closed, the
+  sidebar's toolbar sits in the top bar's row, 12px from the window's left edge.
+- **Panes side by side** are one surface, split by **one 1px `line`**: the chat and the side panel (the line on the
+  panel's left, which is its drag handle: a `size-handle` grab area centred on it, 2px of `accent` on hover and while
+  dragging, `focus` with the keyboard), and the tool strip after it (a line on its left); a card and its Properties
+  (the line on Properties' left); a doc and its History; Memory's panes (Notes, the note, About this note, the local
+  graph); the Editor's files (a line on their right), code and terminal panel (the panel's drag handle is the line above
+  it); the Terminal page's panes. The Settings window floats and keeps its own line between its sidebar and its content.
+- **The glass** (Settings → Appearance) stays a choice. With it on, **the sidebar is the see-through part**: the body
+  paints the glass's tint (`glass-from`, `glass-to`, `glass-glow`, 92% in dark and 94% in light) and the sidebar has no
+  fill of its own over it; the main column, the pages and the first start's onboarding keep their solid `bg`. On the
+  glass the sidebar's faint text and icons are `text-2`, as on the background (see Contrast). With it off everything is
+  solid: the sidebar `side`, the rest `bg`.
+- **Light** is the same layout in its own colours: `bg` `#fcfcfd`, the sidebar `side` `#f3f4f7`, the lines `line`
+  `#e5e7eb`.
+- **The first start's onboarding** is flat too: its top row and its step on `bg`, with no gap and no round corners.
+- The phone (`design/hersir-phone.md`) keeps its own layout: this card doesn't change it.
+- **What the rounds below name and the app no longer has** (HT-33): the Inbox and its count, on the sidebar and on the
+  closed sidebar's toolbar (HT-13: what waits for you is at the end of the chat, under Waiting for you); New task, its N
+  key and its button in the board's header (HT-14: the Chief's Coordinators make the cards, and the board's header has
+  Ask the Chief for a card); and the Chief's chip on the background. Read them as the islands' history.
+
+```css
+/* HT-38: one flat window. Without the glass everything is solid. */
+.app { background: var(--bg); }
+.side { border-right: 1px solid var(--line); background: var(--side); }
+.main { background: var(--bg); }
+/* With the glass, the sidebar is the see-through part; the pages stay solid. */
+html.glass, html.glass .app, html.glass .side { background: transparent; }
+html.glass .side { --text-3: var(--text-2); } /* faint text keeps AA on the glass */
+html.glass body {
+  background:
+    radial-gradient(ellipse 60% 75% at 0 0, var(--glass-glow) 45%, transparent),
+    linear-gradient(180deg, var(--glass-from), var(--glass-to));
+}
+```
+
 ## Round 3 (Jefsev's review of 16 Nov)
 
 1. **The islands are `#181a1c`** in dark, through the variable `island`, which now has its own value (`#ffffff` in light).
    `bg` follows it (`bg` = `island`), so code, terminals and everything drawn on bg sit on the island.
 2. **The background is lighter** than round 2's in dark: `canvas-from` `#26282e`, `canvas-to` `#222b31`, `canvas-glow`
    `#2b3946`: a step of 1.18 from the islands, as round 2's step was from bg.
-3. **The background is glass**: the gradient, partly transparent (92% in dark, 86% in light), over the desktop, which the
-   system blurs. One shared component, `Islands/Window background`, holds a wallpaper (a stand-in for the desktop) and the
-   glass; every frame uses it. The look frames show the glass over a dark and a light wallpaper in both themes. See
-   [The glass](#the-glass).
+3. **The background is glass**: the gradient, partly transparent (92% in dark, 86% in light; 94% in light since HT-37),
+   over the desktop, which the system blurs. One shared component, `Islands/Window background`, holds a wallpaper (a
+   stand-in for the desktop) and the glass; every frame uses it. The look frames show the glass over a dark and a light
+   wallpaper in both themes. See [The glass](#the-glass).
 4. **Light** has the same glass; the islands stay white, the background a soft grey a step below them.
 5. **What sits on an island steps up from `#181a1c`**: raised, hover, selected, float and the lines are lifted, inputs move
    from bg to raised, and text-3 is lifted so it keeps AA on the island, on raised and on float. See
@@ -138,36 +191,39 @@ Round 1 (still true): the old pink and amber are gone (`status/needs` `#f2a53a` 
 ## The tokens
 
 For `design/tokens.json` and `src/styles/tokens.css` when this is built. The colours are in **GizAi colour**, the sizes in
-**GizAi size**. Every token the islands add or change:
+**GizAi size**. Every token the islands add or change. Since HT-68 the dark column holds the darker dark mode (see Contrast → Since HT-68); light is as it was. Since HT-37 the colours are Figma's (hersir-slim, file key
+`uStrIKa2bSfsop3c9hX3dG`): `island`, `raised`, `hover`, `line`, `line-2` and `side` took its values, `text-3` kept its
+own (Figma's is under 4.5:1), and the rest of this table kept round 3's. HT-37 also added `sunk` (`#202226` / `#f3f4f6`)
+and `bubble` (`#2a2c32` / `#eef0f4`, your message in the chat), which are not islands' tokens.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `island` | `#181a1c` | `#ffffff` | Every island's fill. No border, no shadow. |
+| `island` | `#141518` | `#fcfcfd` | Every island's fill. No border, no shadow. |
 | `bg` | `var(--island)` (was `#0f1013`) | `var(--island)` | What was bg sits on the island: code (`code.ts`), terminals (`term-bg`, `term-cursor-text`), the main column, what is cut out of a glyph or an avatar. |
-| `canvas-from` | `#26282e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
-| `canvas-to` | `#222b31` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
-| `canvas-glow` | `#2b3946` | `#dce9f4` | The glow from the top left, fading to transparent: Hersir's cool blue, low in chroma. |
-| `glass-from` | `rgba(38, 40, 46, 0.92)` | `rgba(235, 237, 241, 0.86)` | `canvas-from` as glass. |
-| `glass-to` | `rgba(34, 43, 49, 0.92)` | `rgba(226, 236, 241, 0.86)` | `canvas-to` as glass. |
-| `glass-glow` | `rgba(43, 57, 70, 0.92)` | `rgba(220, 233, 244, 0.86)` | `canvas-glow` as glass. |
+| `canvas-from` | `#0b0c0e` | `#ebedf1` | The gradient at the window's top: the glass's tint, and with no glass the background itself. |
+| `canvas-to` | `#0a0e11` | `#e2ecf1` | The gradient at the window's bottom edge (the light of the mountains, hue 237°). |
+| `canvas-glow` | `#111820` | `#dce9f4` | The glow from the top left, fading to transparent: Hersir's cool blue, low in chroma. |
+| `glass-from` | `rgba(11, 12, 14, 0.92)` | `rgba(235, 237, 241, 0.94)` | `canvas-from` as glass. |
+| `glass-to` | `rgba(10, 14, 17, 0.92)` | `rgba(226, 236, 241, 0.94)` | `canvas-to` as glass. |
+| `glass-glow` | `rgba(17, 24, 32, 0.92)` | `rgba(220, 233, 244, 0.94)` | `canvas-glow` as glass. |
 | `canvas-hover` | `rgba(255, 255, 255, 0.07)` | `rgba(20, 22, 27, 0.07)` | Hover fill of a button on the background (the closed sidebar's toolbar, the top bars' buttons). |
-| `float` | `#22242a` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
+| `float` | `#1c1e22` | `#ffffff` | What floats over the islands: menus, popovers, the palette, tooltips, drawers, toasts, the chip's hover card. Takes `overlay`'s place. |
 | `raised` | `#1f2125` | `#ffffff` | Cards, panels, the text box; and now inputs (`.input`, `.select`, `.textarea`), `.seg`, `.kbd`, `.md-editor`, `.ed-goto`, `.agent-chip`. |
-| `hover` | `#292b30` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. |
-| `selected` | `#2e3138` | `#e6e9f0` | A selected row or tab. |
-| `line` | `#31343b` | `#e3e5ea` | Lines inside an island; a card's border. |
-| `line-2` | `#3f434a` | `#d0d3da` | The border of inputs, buttons and what floats. |
-| `side` | `#141519` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
+| `hover` | `rgba(232, 233, 236, 0.075)` | `#f0f2f5` | Hover fill on an island, and of a row on `float`. In dark see-through (`#242528` on the island). |
+| `selected` | `#292c32` | `#e6e9f0` | A selected row or tab. |
+| `line` | `#282a2f` | `#e5e7eb` | Lines inside an island; a card's border. |
+| `line-2` | `#3c3f46` | `#d2d6dd` | The border of inputs, buttons and what floats. |
+| `side` | `#0f1012` | `#f3f4f7` | A recess inside an island: the board's rails, code blocks. No longer a column. |
 | `text-3` | `#8a8e98` | `#636772` | Faint text. |
-| `diff-fold` | `#202228` | `#f1f3f8` | A diff's folded lines. |
+| `diff-fold` | `#1a1c21` | `#f1f3f8` | A diff's folded lines. |
 | `term-selection` | `#374260` | `#dae1f9` | A terminal's selection. |
-| `scroll-thumb` | `#414348` | `#caced3` | A scrollbar's thumb at rest. |
+| `scroll-thumb` | `#3c3e43` | `#caced3` | A scrollbar's thumb at rest. |
 | `scroll-thumb-hover` | `#696c72` | `#9b9fa5` | The thumb under the pointer and while dragged. |
-| `island-radius` | `10px` (= `radius-l`) | | An island's corners. |
-| `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. |
+| `island-radius` | `10px` (= `radius-l`) | | An island's corners. Since HT-38 only a drawer's: the window has no islands. |
+| `island-gap` | `6px` (= `size-handle`) | | Between islands, and between an island and the window's edge. Since HT-38 only a drawer's room from the window's edges. |
 | `size-island-head` | `40px` | | An island's header. |
 | `size-island-tab` | `28px` | | A tab in an island's header. |
-| `size-topbar` | `44px` (was `52px`) | | The top bar, on the background with no border. |
+| `size-topbar` | `52px` (44 in the islands, 52 since HT-38) | | The top bar, on the background like the page, with no line under it. |
 | `size-tool` | `28px` | | A button of the closed sidebar's toolbar, and Close sidebar. |
 | `size-scroll` | `6px` | | A scrollbar's thumb. |
 
@@ -177,20 +233,33 @@ colour, not text-3).
 
 ### Contrast (WCAG 2)
 
+**Since HT-68 (a darker dark mode).** Dark went between an all-black theme and GitHub's and JetBrains' dark: the deepest surface is `canvas-from` `#0b0c0e` (the web app and the glass), then `side` `#0f1012` (the sidebar, the board's rails, code blocks), the island `#141518`, `sunk` `#191a1e`, `float` `#1c1e22`, `raised` `#1f2125` (cards, the text box), `bubble` `#24262b` and `selected` `#292c32`. On the island: text 15.04, text-2 7.83, text-3 5.57, accent 7.98, live 9.78, needs 8.29, success 9.26, warning 12.11, danger 7.57. text-3 on side 5.80, sunk 5.30, float 5.09, raised 4.92, bubble 4.62, a hovered row 4.68; text-2 on selected 6.00 (text-3 stays off selected). `accent`, `live`, `needs`, `success`, `warning` and `danger` are 5.7:1 or more on each of these, `focus` 7.65 or more, and `st-cancelled` went from `#6c707a` to `#71757f` so the cancelled glyph keeps 3:1 on a selected row (3.03). `line` and `line-2` keep about the steps from the island they had (1.27 and 1.73, were 1.31 and 1.74): they are hairlines, and inputs keep their `raised` fill. Light is unchanged. The figures below are from before HT-68.
+
+**Since HT-37 (Figma's colours).** On the island `#1a1b1e` (dark): text 14.19, text-2 7.39, text-3 5.25, accent 7.52,
+live 9.23, needs 7.82, danger 7.14. text-3 on raised 4.62, on float 4.73, on sunk 4.86, on side 5.57; on a hovered or
+selected row 4.38 / 3.97, a hint as before. Steps up from the island: sunk 1.08, float 1.11, raised 1.14, hover 1.20,
+bubble 1.23, selected 1.32, line 1.31, line-2 1.74; the background 1.17, the glow 1.46. In dark `raised` is now a hair
+lighter than `float` (1.03), which kept its value. Light, on the island `#fcfcfd`: text 16.26, text-2 6.07, text-3
+5.52, accent 6.69, live 4.88, needs 5.41, danger 5.77, success 5.09. The syntax and diff colours keep 4.5:1 on bg and
+raised in both themes, unchanged. The figures below for the island and its steps are round 3's; those for the glass, the
+islands' edge and the opaque fallback are HT-37's, with the light glass at 94%.
+
 - **On the island `#181a1c`** (dark): text 14.94, text-2 7.34, **text-3 5.32**, accent 6.27, live 9.35, needs 8.49,
   danger 6.07. On raised: text-3 4.92. On float: text-3 4.73, text-2 6.53, live 8.31. On side: text-3 5.56. On a hovered
   or selected row text-3 is 4.32 / 3.97 (today 4.04 on selected): a row's faint text there is a hint, as today.
   Light is unchanged: on white text-3 5.65.
 - **Steps up from the island** (dark): raised 1.08, float 1.13, hover 1.23, selected 1.34, line 1.40, line-2 1.76; hover
   on float 1.10. The background (opaque) 1.18, the glow 1.48.
-- **The glass, the worst case.** Dark glass over white (the lightest a wallpaper gets): text-2 4.86 at the top, 4.73 at
-  the bottom, 4.97 in the glow; text 9.88; the focus ring 5.14; text-3 3.04 (2.96 at the bottom), so on the background faint text
-  and icons are text-2. Light glass over black: text-2 5.09, 4.97, 6.40 in the glow; text 11.25; the focus ring 3.58; text-3 3.51 (3.43 at
-  the bottom), so text-2 there too. The Chief's chip ('working' in live) and the Inbox count (needs on needs-soft) sit on `island`: 9.35
-  and 6.80 in dark, 5.01 and 5.00 in light, over any wallpaper. Without that, light's live would be 3.11.
-- **The islands keep their edge on any wallpaper**: dark glass over black 1.14 from the islands (over white 1.51); light
-  glass over white 1.14 from the white islands.
-- **The opaque fallback**: dark text-2 6.20 (4.97 in the glow); light text-2 6.99 (6.64 in the glow).
+- **The glass, the worst case.** Dark glass over white (the lightest a wallpaper gets): text-2 4.94 at the top, 4.82 at
+  the bottom, 5.06 in the glow; text 9.48; the focus ring 6.29; text-3 3.51 (3.43 at the bottom), so on the background
+  faint text and icons are text-2. Light glass over black: text-2 4.65, 4.55, 5.01 in the glow; text 12.47; the focus
+  ring 6.01; text-3 4.23 (4.13 at the bottom), so text-2 there too. At round 3's 86% light text-2 `#5b616d` would be
+  3.86 and 3.78, so HT-37 raised the light glass to 94%, the least whole step that keeps 4.5 (93% gives 4.45 at the
+  bottom). The Chief's chip ('working' in live) and the Inbox count (needs on needs-soft) sit on `island`: 9.23 and 5.80
+  in dark, 4.88 and 4.85 in light, over any wallpaper. Without that, light's live would be 3.74.
+- **The islands keep their edge on any wallpaper**: dark glass over black 1.12 from the islands (over white 1.50); light
+  glass over white 1.13 from the islands.
+- **The opaque fallback**: dark text-2 6.32 (5.07 in the glow); light text-2 5.31 (5.04 in the glow).
 
 ## The look
 
@@ -199,14 +268,17 @@ colour, not text-3).
 The window is glass, like Apple's frosted glass: the background is the gradient, partly transparent, over the desktop,
 which the system blurs and Hersir tints. The islands stay solid.
 
-- **Opacity**: the tint is **92% in dark** and **86% in light** (`glass-from`, `glass-to`, `glass-glow`). That is the
-  least that keeps the top bars and the closed sidebar's toolbar at AA in the worst case (dark glass over a white
-  wallpaper, light glass over a black one; [Contrast](#contrast-wcag-2)). So the desktop shows as a soft wash of its
+- **Opacity**: the tint is **92% in dark** and **94% in light** (`glass-from`, `glass-to`, `glass-glow`; light was 86%
+  until HT-37's lighter text-2 needed more). That is the least that keeps the top bars and the closed sidebar's toolbar
+  at AA in the worst case (dark glass over a white wallpaper, light glass over a black one;
+  [Contrast](#contrast-wcag-2)). So the desktop shows as a soft wash of its
   colours: clearest where a wallpaper is far from the theme (a light wallpaper behind dark Hersir).
 - **Blur**: Figma draws it with a background blur of **40** (`island/glass-blur`) in both themes. In the app the blur is
   the system's own (below); Hersir sets no blur in CSS: `backdrop-filter` can't reach the desktop behind a window.
 - In Figma, `Islands/Window background` holds the wallpaper and the glass; the wallpapers are stand-ins for the desktop
   (abstract blurred shapes, `wallpaper/*`).
+
+The islands' round, before HT-38 (see [Now: one flat window](#now-one-flat-window-figmas-round-ht-38) for today's):
 
 ```css
 /* The window is transparent; the system blurs what is behind it. */
@@ -229,7 +301,7 @@ html.glass .app {
   the window is made), with `"macOSPrivateApi": true` under `app` for macOS. The page's own background is transparent
   while the glass is on (`html.glass`), and the gradient above paints the tint.
 - **macOS: vibrancy.** `Window::set_effects` (Tauri 2's window effects) with the material `underWindowBackground`, state
-  `followsWindowActiveState`. The tint at 92% / 86% goes over it.
+  `followsWindowActiveState`. The tint at 92% / 94% goes over it.
 - **Windows 11: Mica** (`Effect::Mica`, dark or light with the theme). Mica shows the desktop's wallpaper, blurred, which
   is the look drawn; it costs little and is Microsoft's choice for a long-lived window. **Acrylic** (`Effect::Acrylic`)
   also shows the windows behind, but costs more and lags while a window is dragged on some machines: not the default. On
@@ -254,11 +326,11 @@ html.glass .app {
 
 It takes the place of the mountains' checkbox (the mountains go, round 1), in the same section:
 
-- Section **Background**, its text: **Behind the islands: a soft gradient, and glass where your system blurs windows.**
-- Field **Glass**, a checkbox: **Show the desktop through the background**
-- Its hint: **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.**
+- Section **Background**, its text: **Glass where your system blurs windows: the desktop shows through the sidebar.**
+- Field **Glass**, a checkbox: **Show the desktop through the sidebar**
+- Its hint: **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.**
 - When the system gives no blur, the checkbox is off and disabled, with the hint: **Your system doesn't blur windows
-  behind Hersir, so the background stays plain.**
+  behind Hersir, so the sidebar stays solid.**
 - While reduce transparency is on, the checkbox keeps its value, with the hint: **Plain while your system reduces
   transparency.**
 - **Default: on** where the system blurs (macOS, Windows 11, Hyprland); there is nothing to turn on elsewhere. Kept on
@@ -292,7 +364,7 @@ The top bars, the closed sidebar's toolbar and the gaps sit on the background, w
 
 ### An island
 
-- Fill `island` (`#181a1c` in dark, white in light), radius `island-radius` (10), `island-gap` (6) to the next island and
+- Fill `island` (`#1a1b1e` in dark, `#fcfcfd` in light since HT-37), radius `island-radius` (10), `island-gap` (6) to the next island and
   to the window's edge. `overflow: hidden`, so content keeps to the round corners.
 - **No border and no shadow.** The step in fill from the background alone sets an island apart.
 - Inside an island, what sits on it steps up from it: cards and panels (`raised`), inputs (now `raised`, with their
@@ -316,8 +388,8 @@ The top bars, the closed sidebar's toolbar and the gaps sit on the background, w
   - Close: an `x` (12px) in an 18px box, radius 4, `text-3` (`text-2` on a selected or hovered tab), hover fill `hover`.
     It shows on the selected tab, the hovered one and one not saved; the others keep no room for it.
 - The Chat's and the Editor's terminal tabs, the Editor's open files and the Tasks board's view toolbar are island
-  headers. The board's header holds today's toolbar (New task, Search ID or title, Board or List, Filters, Sort,
-  Archived cards) at 44px, its controls 28–30px high, the search box and Board or List on `raised`.
+  headers. The board's header holds today's toolbar (Ask the Chief for a card, Search ID or title, Board or List,
+  Filters, Sort, Archived cards) at 44px, its controls 28–30px high, the search box and Board or List on `raised`.
 
 ### Focus
 
@@ -332,6 +404,9 @@ What has the focus shows it, as today:
 That is enough to tell where the keys go when the chat and a terminal sit side by side (the look frame shows both).
 
 ### The gap as a resize handle
+
+Since HT-38 there is no gap: the handle is the 1px `line` between the two panes, with a `size-handle` grab area
+centred on it; hover and dragging show 2px of `accent`, the keyboard 2px of `focus`. The islands' handle was:
 
 Between two islands that resize (the Chat's terminal panel and the conversation; the Editor's code and its terminal
 panel) the 6px gap is the handle (`size-handle` = `island-gap`; `role="separator"` as now).
@@ -372,11 +447,13 @@ over the islands and the background:
 
 ## The window in islands
 
+The islands' layout, before HT-38. Today the window is flat: see [Now: one flat window](#now-one-flat-window-figmas-round-ht-38).
+
 - **The window:** `island-gap` (6) padding all round, islands 6 apart, on the glass. Hersir has the system's title bar:
   the frames draw only what is inside it.
 - **The sidebar island** (`size-side`, 248) runs the window's full height on the left. Inside it is today's sidebar:
   side-main (padding `6px 10px 14px`, scrolling) and side-foot (Company, its 1px `line` top border).
-- **The top bar sits on the background** (all pages): `size-topbar` 44 high, no fill, no border, padding
+- **The top bar sits on the background** (all pages): `size-topbar` 44 high (52 since HT-38), no fill, no border, padding
   `0 4px 0 12px`, over the islands of the main column (right of the sidebar island). Crumbs on the left, the page's
   actions on the right, as today, drawn as in [On the background](#on-the-background). It belongs to all of a page's
   islands (the Chat has three), so it isn't one island's header; and with the sidebar closed the toolbar shares its row.
@@ -396,8 +473,13 @@ over the islands and the background:
 
 ## A sidebar that closes
 
+HT-24 (Figma hersir-slim, frames 01 and 20) changed what GA-291 drew: the sidebar starts closed, its head is the mark and
+"Hersir" with Close sidebar, it has no row of its own for search (Ctrl K stays), and closed the toolbar is one menu
+button. HT-13 took the Inbox away, with its row and the count on the menu button, and HT-14 took New task and its N key.
+The notes below say it as it is now.
+
 - **Close sidebar**: an `Islands/Tool button` with `panel-left-close`, at the top right of the sidebar island, on the
-  row of New task (New task gets the rest of the row, 4px before the button). Tooltip: **Close sidebar (Ctrl+\\)**.
+  head's row: the mark (16px, `text-2`) and **Hersir** (`text`, 650) get the rest of the row, 4px before the button. Tooltip: **Close sidebar (Ctrl+\\)**.
   `aria-label="Close sidebar"`, `aria-expanded="true"`, `aria-controls` the sidebar. In the sidebar island its hover
   fill is `hover`, as the sidebar's rows.
 - **The key: Ctrl+\\** (Cmd+\\ on macOS), as in Notion. No page uses it yet: Ctrl+B is the Tasks page's (Board or List)
@@ -405,22 +487,19 @@ over the islands and the background:
   are Ctrl+B, I, E, K, S and Enter. Read it by `e.code === "Backslash"` (or `e.key === "\\"`), with Ctrl (Cmd on macOS)
   and no Shift or Alt, in App.tsx's window key handler, with `preventDefault`. It toggles: closes an open sidebar,
   shows a closed one. In a terminal the key stays the shell's (Ctrl+\\ is its quit signal), as Ctrl+B is there.
-- **Closed:** the sidebar island goes and the main column takes its width (6px from the window's left edge). At the top
-  left, on the background, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 6px from the window's edge,
-  centred in the 44px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
-  Its buttons are the sidebar's quick actions, each `size-tool` (28 × 28), radius 6, icon 16 in `text-2`:
-  1. **Show sidebar**, `panel-left-open`. Tooltip **Show sidebar (Ctrl+\\)**. `aria-expanded="false"`.
-  2. **New task**, `square-pen`. Tooltip **New task (N)**.
-  3. **Search**, `search`. Tooltip **Search (Ctrl K)** (Cmd K on macOS, as the sidebar's own kbd).
-  4. **Inbox**, `inbox`, with its count: the sidebar's pill (`App/t-count`, `needs` on `needs-soft` over `island`, at
-     least 18 wide, padding `0 5px`, 4px after the icon), the button wider by the pill. With nothing waiting the pill
-     goes. Tooltip **Inbox (3 need you)**, or **Inbox** with none. It goes to the Inbox, as the sidebar's row does.
+- **Closed:** the sidebar goes and the main column takes its width, from the window's left edge (HT-38). At the top
+  left, in the top bar's row, **the toolbar** (`Islands/Sidebar toolbar`): 12px from the window's edge,
+  centred in the 52px row, buttons 2px apart, then 12px to the crumbs (the top bar's left padding goes while it shows).
+  One button, the menu button **Show sidebar**, `size-tool` (28 × 28), radius 6, `panel-left` 16 in `text-2`. Tooltip
+  **Show sidebar (Ctrl+\\)**, `aria-expanded="false"`. It carries no count (HT-13): what waits for you is at the end of
+  the chat. On another computer's workspace the chip **On PC** sits beside it (HT-43).
 - **States** (`276:2120`, light `288:2972`): hover: fill **`canvas-hover`** (they sit on the background), icon `text`;
   keyboard focus: the 2px `focus` ring outside; pressed: as hover. The tooltip is each button's `title` (the system's
   tooltip, as on every Hersir button); the frames draw it so it can be read: `Islands/Tooltip`, `float`, `line-2` border,
   radius 4, `shadow-pop`, the name in `text` and the key in `text-3` (`t-caption`), 6px under the button.
 - **Kept on this computer**, as the sidebar's folded sections are (`gizai.sidebar.folded`): `localStorage`
-  `gizai.sidebar.closed` = `"1"` while closed; nothing kept means open.
+  `hersir.sidebar.open` = `"1"` while open; nothing kept means closed (HT-24). The old `gizai.sidebar.closed` is
+  deleted at start, so a profile from before starts closed too.
 - **Under 900 × 600** nothing extra: the window doesn't go smaller (`tauri.conf.json`). At 900 × 600 the sidebar open
   leaves the main column 634px: the chat list 220 and the conversation 408 (frames `272:896`, `272:1287`); with the
   terminal panel open there the chat list hides, as today (`no-list`).
@@ -485,21 +564,18 @@ Every kind but Not found ends with **Click to open**.
 New in this design:
 
 - Close sidebar (the button's label for screen readers) and its tooltip: **Close sidebar (Ctrl+\\)**
-- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**
-- New task's tooltip: **New task (N)**
-- Search's tooltip: **Search (Ctrl K)** — Cmd K on macOS
-- Inbox's tooltip: **Inbox (3 need you)** — the number is the count; **Inbox** when it is 0. Its label for screen
-  readers: **Inbox, 3 need you**, or **Inbox**.
+- Show sidebar and its tooltip: **Show sidebar (Ctrl+\\)**, with no count (HT-13). The toolbar has no other button
+  (HT-24): search is Ctrl K, and what waits for you is in the chat.
 - The toolbar's group label for screen readers: **Sidebar actions**
 - The hover card's row labels: **Project**, **Agent**, **Status**, **Client**, **Role**, **Email**
 - The hover card's words: **Not assigned**, **On hold:** (then the hold's name), **Active**, **Paused**,
   **Working on GA-12** (the card's id), **None**, **Not found**, **Click to open**
 - The statuses, as the app names them today: Planned, Active, Paused, Done, Archived (a project); Lead, Active,
   Inactive (a client); the column names (a card); the hold names of `HOLD_NAMES` in `Properties.tsx`.
-- Settings → Appearance → Background (proposed, round 3): the section's text **Behind the islands: a soft gradient, and
-  glass where your system blurs windows.**; the field **Glass**; the checkbox **Show the desktop through the background**;
-  its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.**; with no blur from
-  the system **Your system doesn't blur windows behind Hersir, so the background stays plain.**; with reduce
+- Settings → Appearance → Background (round 3, in the words of HT-38): the section's text **Glass where your system
+  blurs windows: the desktop shows through the sidebar.**; the field **Glass**; the checkbox **Show the desktop through
+  the sidebar**; its hint **Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.**; with no blur from
+  the system **Your system doesn't blur windows behind Hersir, so the sidebar stays solid.**; with reduce
   transparency on **Plain while your system reduces transparency.**
 
 Gone: the chip's browser tooltip **Open task** (and Open project, Open client, …); Settings → Appearance → Background's

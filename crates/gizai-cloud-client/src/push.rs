@@ -47,7 +47,7 @@ pub const MAX_BODY: usize = 2048;
 
 /// What a push says: its kind (`"leadAsks"`, `"leadAnswered"` or `"approval"`; research 5.8 also names `"hold"` and
 /// `"waiting"`, which Hersir doesn't send), the notification's title and the text under it, what a tap opens
-/// (`#/chat/<id>`) and the host's id. Serialised in this order.
+/// (`#/chat/<id>`, or `#/chat?item=<id>` for what the Chief asks, HT-7) and the host's id. Serialised in this order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Push {
     pub kind: String,

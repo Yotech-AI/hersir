@@ -285,8 +285,10 @@ async fn hand_over_refuses_uncommitted_changes_then_pushes_qa_takes_it_and_a_qa_
          {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{result}\",\"total_cost_usd\":0.01,\"num_turns\":1,\"session_id\":\"Q1\",\
          \"usage\":{{\"input_tokens\":10,\"output_tokens\":10}}}}\n")).unwrap();
     let qa = c.tmp.join("qa-claude");
-    write_script(&qa, &format!("#!/bin/bash\ncase \" $* \" in *\" --input-format stream-json \"*) exec bash '{FAKE}' \"$@\" ;; esac\n\
-                                cat > /dev/null\ncat '{}'\n", stream.display()));
+    // HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio)
+    write_script(&qa, &format!("#!/bin/bash\ncase \" $* \" in *\" --permission-prompt-tool stdio \"*) IFS= read -r _ ;;\n\
+                                *\" --input-format stream-json \"*) exec bash '{FAKE}' \"$@\" ;;\n*) cat > /dev/null ;; esac\n\
+                                cat '{}'\n", stream.display()));
     settings::set(&c.st.db, "claude_bin", &qa.to_string_lossy().to_string()).unwrap();
 
     hand::start(&c.st, &c.task).await.unwrap();

@@ -11,7 +11,7 @@ import type { CommitPatches as DocsCommitPatches, Index as DocsIndex, SourceFile
 
 // GA-328: while the window shows another computer that can't be reached (lib/hosts.ts), its commands are refused at once
 // with that computer's sentence ("PC is offline."), never sent or queued. The window's own commands and the hosts' still
-// run on this computer, and so does this computer's own Hersir Cloud that the rail and the offline page use: Add a
+// run on this computer, and so does this computer's own Hersir Cloud that Computers and the offline page use: Add a
 // computer lists the account's computers (cloud_computers), and Renew opens the account page (cloud_open_account).
 // GA-325's forwarding (forward.rs) must keep the same commands on this computer, never send them to the host.
 let hostRefusal: string | null = null;
@@ -24,8 +24,11 @@ const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
 /** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's
- *  workspace it is that computer's own person, so its Inbox and the views for you are yours there. */
+ *  workspace it is that computer's own person, so what waits for you and the views for you are yours there. */
 export const youId = () => invoke<string>("you_id");
+/** HT-57: the file name of your shell (`os::user_shell`), like "fish", "bash" or "zsh"; "" when it is unknown. The commands
+ *  Hersir asks you to run are wrapped in `bash -c` when it isn't bash, zsh or sh (`lib/shell`). */
+export const userShell = (): Promise<string> => invoke<string>("user_shell");
 export const selftestReport = (json: unknown) => invoke<void>("selftest_report", { json: JSON.stringify(json) });
 export const exitApp = (code = 0) => invoke<void>("exit_app", { code });
 // GA-148, the product tour (scripts/tour-capture.sh): a still of the screen, and the steps with what they clicked
@@ -99,7 +102,6 @@ export const projectTeamMove = (id: string, teamId: string) => invoke<T.TeamMove
 
 export const listTasks = (filter: T.TaskFilter = {}) => invoke<T.Task[]>("list_tasks", { filter });
 export const getTask = (id: string) => invoke<T.Task>("get_task", { id });
-export const createTask = (input: T.TaskInput) => invoke<string>("create_task", { input });
 export const updateTask = (id: string, patch: T.TaskPatch) => invoke<void>("update_task", { id, patch });
 export const moveTask = (id: string, stateId: string, sortKey: string) => invoke<void>("move_task", { id, stateId, sortKey });
 export const setTaskLabels = (id: string, labelIds: string[]) => invoke<void>("set_task_labels", { id, labelIds });
@@ -108,6 +110,13 @@ export const setTaskLabels = (id: string, labelIds: string[]) => invoke<void>("s
 export const getBuildsOn = (id: string) => invoke<T.BuildsOn>("get_builds_on", { id });
 export const addBuildsOn = (id: string, on: string) => invoke<void>("add_builds_on", { id, on });
 export const removeBuildsOn = (id: string, on: string) => invoke<void>("remove_builds_on", { id, on });
+/** HT-111: a project's batches (or every project's), the newest first. Make one of 2 to 20 cards (identifiers or ids, in
+ *  order): Hersir pushes its feature branch to GitHub first. Add a card at a batch's end, or take one out. A refusal says why. */
+export const listBatches = (projectId: string | null = null) => invoke<T.Batch[]>("list_batches", { projectId });
+export const createBatch = (projectId: string, name: string, cardIds: string[]) =>
+  invoke<T.Batch>("create_batch", { projectId, name, cardIds });
+export const addToBatch = (batchId: string, cardId: string) => invoke<T.Batch>("add_to_batch", { batchId, cardId });
+export const removeFromBatch = (cardId: string) => invoke<void>("remove_from_batch", { cardId });
 /** The archived cards (the bin) of one project, or of all: the most recently archived first. */
 export const listArchivedTasks = (projectId: string | null = null) => invoke<T.Task[]>("list_archived_tasks", { projectId });
 /** Archives a card in Done; fails with a plain message for another column or while an agent works on it. */
@@ -137,11 +146,12 @@ export const saveDoc = (id: string, bodyMd: string, baseVersion: number) => invo
 export const renameDoc = (id: string, title: string) => invoke<void>("rename_doc", { id, title });
 export const docVersions = (id: string) => invoke<T.DocVersion[]>("doc_versions", { id });
 export const docVersionBody = (id: string, version: number) => invoke<string>("doc_version_body", { id, version });
-/** An agent's own notes in Memory (the Chief's Chief/Notes is made the first time); null when it has none. */
+/** The Chief's own notes in Memory, Chief/Notes (made the first time); null for an agent that isn't the Chief (HT-90). */
 export const agentNotes = (agentId: string) => invoke<T.MemoryNote | null>("agent_notes", { agentId });
 /** The Memory page (GA-68), as you: every note by path, with their text when `text`. */
 export const memoryNotes = (text = false) => invoke<T.MemoryNote[]>("memory_notes", { text });
-/** A new note at `path` (folder and title); refused when the path is taken or the folder isn't a memory folder. */
+/** A new note at `path` (folder and title); refused when the path is taken, the folder isn't `Chief/` or a folder in it
+ *  (HT-90), it is in `Chief/Archive/`, or Memory would pass 10,000 characters. */
 export const memoryCreate = (path: string, bodyMd: string) => invoke<T.MemorySaved>("memory_create", { path, bodyMd });
 /** Moves or renames a note: `to` is a whole path, or a folder ending in / that keeps its title. Links to it follow. */
 export const memoryMove = (id: string, to: string) => invoke<T.MemoryNote>("memory_move", { id, to });
@@ -149,9 +159,15 @@ export const memoryMove = (id: string, to: string) => invoke<T.MemoryNote>("memo
 export const memorySearch = (query: string, limit?: number) => invoke<T.MemoryHit[]>("memory_search", { query, limit: limit ?? null });
 /** Notes by their last saved version, newest first, with who wrote it. */
 export const memoryRecent = (limit?: number) => invoke<T.MemoryChange[]>("memory_recent", { limit: limit ?? null });
+/** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, of its limit. */
+export const memorySize = (): Promise<T.MemorySize> => invoke<T.MemorySize>("memory_size");
 /** Memory for every agent (Settings → Runs). */
 export const memoryEnabled = () => invoke<boolean>("memory_enabled");
 export const setMemoryEnabled = (on: boolean) => invoke<void>("set_memory_enabled", { on });
+/** HT-113: every team's rules (Settings → Team), in the order the teams were made. */
+export const teamRules = () => invoke<T.TeamRules[]>("team_rules");
+/** HT-113: saves a team's rules; over 3,000 characters it is refused with the reason. Only on the host itself. */
+export const setTeamRules = (teamId: string, text: string) => invoke<T.TeamRules>("set_team_rules", { teamId, text });
 /** Agents ask the Team Lead before you (Settings → Runs, GA-70). */
 export const askLeadEnabled = () => invoke<boolean>("ask_lead_enabled");
 export const setAskLeadEnabled = (on: boolean) => invoke<void>("set_ask_lead_enabled", { on });
@@ -208,36 +224,36 @@ export const getAgent = (id: string) => invoke<T.Member>("get_agent", { id });
 /** The models this user's Claude Code offers (kept for half an hour; refresh asks Claude Code again). `cli`: another Claude Code
  * CLI (a second account); other kinds of CLI have no list. */
 export const claudeModels = (refresh = false, cli: string | null = null) => invoke<T.ModelOption[]>("claude_models", { refresh, cli });
-// Settings → MCP servers and the agent form's Tools. Values of environment and header lines go in once and stay in the keychain.
-export const listMcpServers = () => invoke<T.McpServerView[]>("list_mcp_servers");
-export const saveMcpServer = (input: T.McpServerInput) => invoke<T.McpServerView>("save_mcp_server", { input });
-export const removeMcpServer = (id: string) => invoke<void>("remove_mcp_server", { id });
-/** Starts or calls the server, lists its tools and stops it (up to 2 minutes: an npx server downloads its package once). */
-export const listMcpTools = (id: string) => invoke<T.McpServerView>("list_mcp_tools", { id });
-/** The MCP servers in each Claude Code's config file; reads only, starts nothing. */
-export const scanClaudeCodeMcp = () => invoke<T.McpScan>("scan_claude_code_mcp");
-export const importMcpServers = (picks: T.McpPick[]) => invoke<T.McpServerView[]>("import_mcp_servers", { picks });
-/** Opens the sign-in page in your default browser and waits (up to 10 minutes) until you come back. */
-export const mcpSignIn = (id: string) => invoke<T.McpServerView>("mcp_sign_in", { id });
-export const mcpSignOut = (id: string) => invoke<T.McpServerView>("mcp_sign_out", { id });
-export const agentMcp = (agentId: string) => invoke<T.AgentMcpView>("agent_mcp", { agentId });
-export const saveAgentMcp = (agentId: string, tools: T.AgentTools) => invoke<T.AgentMcpView>("save_agent_mcp", { agentId, tools });
-export const agentCliTools = (agentId: string | null, cliId: string) => invoke<T.ToolsView>("agent_cli_tools", { agentId, cliId });
+/** An agent's CLI tools as saved (HT-20: the agent form changes only the Chief's Auto for tools from outside Hersir). */
 export const saveAgentCliTools = (agentId: string, tools: T.CliToolsSave) => invoke<T.CliTools>("save_agent_cli_tools", { agentId, tools });
-/** Ask Claude Code again: its tools, from a start without a login (nothing spent, nothing written in ~/.claude). */
-export const askCliTools = (cliId: string) => invoke<string[]>("ask_cli_tools", { cliId });
-export const browserEntry = () => invoke<T.BrowserView>("browser_entry");
-export const saveBrowserEntry = (entry: T.BrowserEntry) => invoke<T.BrowserView>("save_browser_entry", { entry });
-export const listBrowserTools = () => invoke<T.BrowserView>("list_browser_tools");
-/** Settings → MCP servers → Claude Desktop (GA-338): its status; Connect makes a new key (the old one ends) and, with
+/** Settings → General → Claude Desktop (GA-338): its status; Connect makes a new key (the old one ends) and, with
  *  addToConfig, adds the entry to Claude Desktop's settings; Disconnect ends the key. */
 export const claudeDesktopStatus = () => invoke<T.ClaudeDesktopStatus>("claude_desktop_status");
 export const claudeDesktopConnect = (addToConfig: boolean) => invoke<T.ClaudeDesktopConnection>("claude_desktop_connect", { addToConfig });
 export const claudeDesktopDisconnect = () => invoke<T.ClaudeDesktopStatus>("claude_desktop_disconnect");
-/** Settings → MCP servers → Terminal app (GA-417): the terminal key's fingerprint and times; Make a new key replaces it (the
- *  old one is refused at once, and the terminal clients that used it reconnect with the new one). Never the key itself. */
-export const terminalClientStatus = () => invoke<T.TerminalClientStatus>("terminal_client_status");
-export const terminalClientNewKey = () => invoke<T.TerminalClientStatus>("terminal_client_new_key");
+
+/** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
+export const runsOnDefaults = () => invoke<T.RunsOnDefaults>("runs_on_defaults");
+export const setRunsOnDefaults = (d: T.RunsOnDefaults) => invoke<T.RunsOnDefaults>("set_runs_on_defaults", { defaults: d });
+/** HT-22: a project's own line, or null: Default again (the agents' line). */
+export const setProjectRunsOn = (projectId: string, r: T.RunsOn | null) => invoke<T.RunsOn | null>("set_project_runs_on", { projectId, runsOn: r });
+/** HT-22: what the next run on the card runs on, and where that comes from. */
+export const resolveRunsOn = (cardId: string) => invoke<T.ResolvedRunsOn>("resolve_runs_on", { cardId });
+/** HT-65: what the next answer in that chat runs on: its own Runs on, else its agent's own line, else its default line. */
+export const threadRunsOn = (threadId: string): Promise<T.RunsOn> => invoke<T.RunsOn>("thread_runs_on", { threadId });
+/** HT-65: the pill under the chat's text box: the chief line becomes `r`, the Chief goes on Default, the main chat's own
+ *  Runs on is cleared. Refused, changing nothing, for a CLI that can't run the chat or an effort it doesn't take. */
+export const setChiefRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_chief_runs_on", { runsOn: r });
+/** HT-59: what every Coordinator's next turn runs on, or null when they differ; `counts` says how many run on each line. */
+export const coordinatorsRunsOn = (): Promise<{ line: T.RunsOn | null; counts: { line: T.RunsOn; n: number }[] }> =>
+  invoke<T.CoordinatorsRunsOn>("coordinators_runs_on");
+/** HT-59: the Coordinators' pill: the coordinators line becomes `r`, every Coordinator goes on Default, each Coordinator
+ *  conversation's own Runs on is cleared. Refused, changing nothing, as `setChiefRunsOn` is. */
+export const setCoordinatorsRunsOn = (r: T.RunsOn): Promise<void> => invoke<void>("set_coordinators_runs_on", { runsOn: r });
+/** HT-71: a Coordinator's own pill, under its text box: that Coordinator's own line, or null for Default (the coordinators
+ *  line), with its conversation's own Runs on cleared. Refused, changing nothing, as `setChiefRunsOn` is. */
+export const setCoordinatorRunsOn = (projectId: string, r: T.RunsOn | null): Promise<void> =>
+  invoke<void>("set_coordinator_runs_on", { projectId, runsOn: r });
 
 /** Settings → Coding CLIs. */
 export const listClis = () => invoke<T.CliStatus[]>("list_clis");
@@ -255,8 +271,6 @@ export const projectTime = (id: string, since?: number, until?: number) => invok
 /** The Usage page's Subscription tab: per coding CLI, the newest reading of each of its limits and the agents on it. */
 export const subscriptionLimits = () => invoke<T.CliLimits[]>("subscription_limits");
 export const roleTemplate = (role: string) => invoke<string>("role_template", { role });
-/** The allowed commands an agent with this role starts with. */
-export const roleTools = (role: string) => invoke<string[]>("role_tools", { role });
 
 export const detectClaude = () => invoke<string | null>("detect_claude");
 export const getSettings = () => invoke<T.Settings>("get_settings");
@@ -312,6 +326,9 @@ export const screenshotBytes = (fileId: string) => invoke<ArrayBuffer>("screensh
 export const openPullRequest = (taskId: string) => invoke<T.PullInfo>("open_pull_request", { taskId });
 /** Asks GitHub or Bitbucket about the card's pull request now; a merge moves the card to Done. */
 export const checkPullRequest = (taskId: string) => invoke<T.PullInfo | null>("check_pull_request", { taskId });
+/** HT-29: the pull requests of the cards a Chief answer links (identifiers or ids, in order), for the rows under it: only
+ *  cards that have one. GitHub is asked about the first five (kept five minutes); a merge the PR check saw shows as merged. */
+export const pullRequestsFor = (cardIds: string[]) => invoke<T.PullRow[]>("pull_requests_for", { cardIds });
 export const detectGh = () => invoke<string | null>("detect_gh");
 /** Settings → GitHub: whether gh is found, the account it is logged in as, and how pushes go (gh asks GitHub). */
 export const githubStatus = () => invoke<T.GithubStatus>("github_status");
@@ -533,34 +550,78 @@ export const onRowsChanged = (cb: (table: string) => void): Promise<UnlistenFn> 
   listen<{ table: string }>("rows-changed", (e) => cb(e.payload.table));
 
 // ---- chat with the Team Lead ----
-/** The chats, newest activity first: the `limit` newest (Chat → Recent), or all of them. */
+/** The chats, newest activity first: the `limit` newest, or all of them. */
 export const listChatThreads = (limit?: number) => invoke<T.ChatThread[]>("list_chat_threads", { limit: limit ?? null });
-/** One chat, also one older than those in Recent (opened from the Archive). */
+/** One chat, such as an earlier one opened from Earlier chats. */
 export const getChatThread = (threadId: string) => invoke<T.ChatThread>("get_chat_thread", { threadId });
-/** Chat → Pinned (GA-257): the pinned chats, the most recently pinned first, also those older than the ones in Recent. */
-export const pinnedChats = () => invoke<T.ChatThread[]>("pinned_chats");
-/** Pin to the top: the chat shows under Pinned, at the top, until it is unpinned. */
-export const pinChat = (threadId: string) => invoke<void>("pin_chat", { threadId });
-/** Unpin: the chat leaves Pinned, and is in Recent again when it is one of the 30 newest. */
-export const unpinChat = (threadId: string) => invoke<void>("unpin_chat", { threadId });
-/** Rename on a chat on the left (GA-309): `title`, on one line and trimmed, is its name; at most 80 characters, not empty.
- *  It keeps its place in Recent. */
-export const renameChat = (threadId: string, title: string) => invoke<T.ChatThread>("rename_chat", { threadId, title });
-/** Chat → Archive: the chats whose title or messages (yours and the Team Lead's) hold `query`, newest first; all for "". */
+/** HT-6: the one chat you write in: the same one each time, also after a restart, and made when you wrote in no chat yet.
+ *  Every other chat is an earlier chat, there to read. */
+export const mainChat = () => invoke<T.ChatThread>("main_chat");
+/** Earlier chats (#/chats): the chats whose title or messages (yours and the Chief's) hold `query`, newest first; all for "". */
 export const searchChatThreads = (query: string) => invoke<T.ChatHit[]>("search_chat_threads", { query });
 export const chatMessages = (threadId: string) => invoke<T.ChatMessage[]>("chat_messages", { threadId });
 /** GA-420: a page of a chat's messages, so a long chat opens at once (also on another computer's workspace): the newest
  *  `limit` (100 when not given, at most 500), the `limit` written just `before` a message, or those `after` one, oldest
  *  first; fewer when they are over 768 KiB of JSON together (at least one), and `hasEarlier` (`hasLater` with `after`)
  *  says there are more. Without `before` it also has the cards the Chief's messages link and the calls that put cards on
- *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has. */
-export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string } = {}) =>
-  invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null });
-/** Sends a message (a new thread when threadId is null) and starts the answer; resolves with the thread id. */
-/** Sends a message (queued while the Team Lead answers in the chat); a new chat runs on `cli` when one was picked. `files`:
- *  paths of files added to the message, which go with it (the text may be empty then); one that can't be read fails the send. */
-export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = []) =>
-  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files });
+ *  hold anywhere in the chat. Not in lib/tables' READS: useChat asks for it itself and keeps what it has.
+ *  HT-27: `around` (a message's id, such as a search hit) opens the chat at that message: it with the `limit` before it and
+ *  the `limit` after it (50 when not given, at most 250), `hasEarlier` and `hasLater`, and the chat's cards and holds. Not
+ *  with `before` or `after`. */
+export const chatMessagesPage = (threadId: string, at: { limit?: number; before?: string; after?: string; around?: string } = {}) =>
+  invoke<T.ChatPage>("chat_messages_page", { threadId, limit: at.limit ?? null, before: at.before ?? null, after: at.after ?? null,
+    ...(at.around ? { around: at.around } : {}) });
+/** HT-27: search over every message (yours and the Chief's, in the main chat and in earlier chats, also those not loaded),
+ *  cards, pull requests and files: hits in groups, each with a snippet and the ranges that match, and each group's count.
+ *  Every word of `query` must be there, each as the start of a word (`webh` finds "webhook"); words joined by a sign go
+ *  together (`API-41`), and so does a "phrase in quotes"; case and accents don't count. `projectId` narrows it to a project:
+ *  its cards, their pull requests and files, and the messages that link it or one of its cards. `limit`: hits per group (20
+ *  when not given, at most 200). */
+export const search = (query: string, scope: T.SearchScope = "all", projectId?: string | null, limit?: number) =>
+  invoke<T.SearchResults>("search", { query, scope, projectId: projectId ?? null, limit: limit ?? null });
+/** Sends a message in the chat with the Chief (`mainChat`) and starts the answer (queued while the Chief answers there);
+ *  resolves with the thread id. `threadId` names that chat or is null; with null it runs on `cli` from now on when one was
+ *  picked. An earlier chat is refused: "This is an earlier chat. Write in the chat with the Chief." `files`: paths of files
+ *  added to the message, which go with it (the text may be empty then); one that can't be read fails the send.
+ *  `answersItem` (HT-7): the id of what the Chief asked there (`waitingItems`) that this message answers. The Chief is told
+ *  which item and cards it answers, and the item no longer waits; one with an answer is refused: "You answered this already."
+ *  `picks` (HT-23): the text box's pills changed for projects named with @: the cards the answer makes for such a project
+ *  (also those its Coordinator makes from the Chief's hand-over in that turn) run on that line, and no later ones. A pick
+ *  its CLI or effort can't take is refused before anything is stored. */
+export const sendChat = (threadId: string | null, text: string, cli?: string | null, files: string[] = [], answersItem?: string, picks: T.RunsOnPick[] = []) =>
+  invoke<string>("send_chat", { threadId, text, cli: cli ?? null, files, ...(answersItem ? { answersItem } : {}), ...(picks.length ? { picks } : {}) });
+/** HT-7: what the Chief asked you in the main chat that still waits for you, the newest first. */
+export const waitingItems = () => invoke<T.ChatItem[]>("waiting_items");
+/** HT-81: one ask, waiting or not, by its id (the message's: ask_you's `item.id`, also in the result of a Coordinator's ask_you
+ *  block under its answer in the main chat), with `answer`, `closed` and `recommended`. */
+export const chatItem = (id: string) => invoke<T.ChatItem>("chat_item", { id });
+/** HT-12: everything that waits for you, the oldest first: what the Chief asks, the calls that wait for Approve, and the cards
+ *  on hold or to review (HT-93: not those in Deploy). The blocks under Waiting for you at the end of the main chat. */
+export const waiting = () => invoke<T.Waiting[]>("waiting");
+/** HT-12: you dealt with a card's block under Waiting for you: a note line in the main chat says so ("You merged API-41"). */
+export const waitingDone = (cardId: string, done: "merged" | "sent_back" | "continued" | "cleared") => invoke<void>("waiting_done", { cardId, done });
+/** HT-19: your answer to an agent run's question under Waiting for you (its id is `permission:<run id>:<request id>`):
+ *  allow lets its tool run once, always lets it run and asks no more for what Claude Code suggested, deny makes the agent go
+ *  on without it. Fails when the run has ended or the question was answered. */
+export const answerPermission = (runId: string, requestId: string, answer: T.PermissionAnswer) =>
+  invoke<void>("answer_permission", { runId, requestId, answer });
+/** HT-25: the chat's status bar: one chip per project, in the bar's order (asks, hold, working and testing, review, idle). */
+export const statusBar = () => invoke<T.ProjectStatus[]>("status_bar");
+/** HT-48: what each project's Coordinator does now, in the projects' order. */
+export const coordinators = () => invoke<T.CoordinatorState[]>("coordinators");
+/** HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
+ *  stays in its own thread. Returns that thread's id; refused for an archived project or a Coordinator that can't answer now.
+ *  HT-71: `files` (paths, as `sendChat` takes them, checked by `checkFiles`) go to the Coordinator with the message.
+ *  HT-23: `picks`, as `sendChat` takes them. */
+export const messageCoordinator = (projectId: string, text: string, files?: string[], picks: T.RunsOnPick[] = []): Promise<string> =>
+  invoke<string>("message_coordinator", { projectId, text, files: files ?? [], ...(picks.length ? { picks } : {}) });
+/** HT-26: Merge on a card in Review beside the chat: merges its pull request by the Chief's merge rules but its Chief may
+ *  merge switch; refused with the reason (failing checks, conflicts, QA not on its latest commit). */
+export const mergeCard = (cardId: string) => invoke<Record<string, unknown>>("merge_card", { cardId });
+/** HT-26: the time and tokens of the runs created from `since` up to (not including) `until`, Unix ms. */
+export const workBetween = (since: number, until: number) => invoke<T.WorkTotals>("work_between", { since, until });
+/** HT-7: × on what the Chief asked: it no longer waits for you, and stays in the chat to read. */
+export const dismissItem = (id: string) => invoke<void>("dismiss_item", { id });
 /** Which picked or dropped paths can be added to a chat message, and a plain sentence for each that can't (a folder, over 1 GB). */
 export const checkFiles = (paths: string[]) => invoke<T.FileCheck>("check_files", { paths });
 /** The clipboard's image (GA-304), read by Hersir itself and saved as a PNG under `<data dir>/pasted/`: its path, or null
@@ -579,7 +640,7 @@ export const setChatCli = (threadId: string, cli: string | null) => invoke<T.Cha
 export const answerChatOn = (threadId: string, cli: string, noteId: string) => invoke<void>("answer_chat_on", { threadId, cli, noteId });
 export const chatClis = () => invoke<T.ChatCli[]>("chat_clis");
 export const stopChat = (threadId: string) => invoke<void>("stop_chat", { threadId });
-/** × on a Team Lead chat in the Inbox: it no longer waits for you. */
+/** A Team Lead chat no longer waits for you. */
 export const dismissChat = (threadId: string) => invoke<void>("dismiss_chat", { threadId });
 /** GA-102: the Team Lead's calls that wait for your approval in a chat (after a tool from outside Gizai), each with its preview. */
 export const pendingActions = (threadId: string) => invoke<T.PendingAction[]>("pending_actions", { threadId });

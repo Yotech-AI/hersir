@@ -9,6 +9,19 @@ GA-67 (`docs/research/hersir-cloud-personal.md`, sections 3.11 to 3.14 and 5.8, 
 (`design/hersir-cloud.md`, on GA-317's branch until it is merged): its hosts, their states and texts, the offline page and
 the band. It uses the islands (GA-284 to GA-288) and `design/tokens.json`: no new colour.
 
+## Now (HT-33)
+
+The web app shows only the Chief's chat (GA-398, HT-10), on a phone as on a computer's browser: the one chat you write in,
+full screen on a phone, with the computer chip at the left of its top bar; earlier chats to read, from **Earlier chats**,
+a link above its first message; and what waits for you at its end, under **Waiting for you**. Every other place, like a
+card's link in the chat, says to open it on a computer (P14). So of the places below the chat (P10, with Earlier chats
+where P9's list was), the offline page and the band (P12, P13) and P14 are built, and S1 to S8, the web app's own screens.
+What the frames name that left Hersir reads as history:
+
+- **The Inbox** (P11, and the bottom bar's Inbox with its count) is **Waiting for you** at the end of the chat (HT-13).
+- **New chat** in the chat's top bar, and the list of threads (P9), are gone: there is one chat (HT-9, HT-10).
+- **New task** is gone: the Chief hands a request to the project's Coordinator, which makes the cards (HT-14).
+
 ## The frames
 
 Every place is drawn four times: 375 × 812 and 430 × 932, dark and light. Open a frame with
@@ -310,8 +323,8 @@ Sample data (names, cards, times, commands, emails) is not text to build. **PC**
 
 **The PWA's own screens**
 
-- Sign in: **Sign in to Hersir Cloud**, **See and work on your computers' projects from this phone: their boards, cards,
-  chats and Inbox. Your computers do the work.**, **Email address**, **Password**, **Sign in**, **No account yet? Create one
+- Sign in: **Sign in to Hersir Cloud**, **See and work on your computers' projects from this phone: their boards, cards
+  and chats. Your computers do the work.**, **Email address**, **Password**, **Sign in**, **No account yet? Create one
   at cloud.hersir.dev, with Personal: Cloud Backup and Hersir on your other devices.**; wrong password: **That email and
   password don't match. Check both, or reset your password at cloud.hersir.dev.**
 - The code: **Your authenticator's code**, **Type the 6-digit code your authenticator app shows for** *email***.**, **Code

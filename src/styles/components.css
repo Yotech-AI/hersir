@@ -129,13 +129,16 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 @media (prefers-reduced-motion: reduce) { .ask-scrim { animation: none; } }
 
 /* ---------- sidebar ---------- */
-/* an island (design/islands): island fill, island-radius, no border; app.css places it island-gap from the window's edges */
-.side { display: flex; flex-direction: column; width: var(--size-side); height: 100%; border-radius: var(--island-radius); background: var(--island); overflow: hidden; }
-.side-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 6px 10px 14px; overflow-y: auto; }
-.side-foot { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 0 10px 12px; border-top: 1px solid var(--line); }
+/* the window's left column (HT-38, Figma hersir-slim): size-side wide, the full height, side with a 1px line on its right,
+   square corners; with the glass on it is the see-through part (app.css) */
+.side { display: flex; flex-direction: column; width: var(--size-side); height: 100%; border-right: 1px solid var(--line); background: var(--side); overflow: hidden; }
+.side-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; padding: 0 8px 14px; overflow-y: auto; }
+.side-foot { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 0 8px 10px; border-top: 1px solid var(--line); }
 /* what can come first in the foot keeps clear of its line: the test-data tag or your name 8px under it; "MacBook is
    connected" draws its own line, so the foot's is enough */
-.side-foot > .data-tag:first-child, .side-foot > .you-wrap:first-child { margin-top: 8px; }
+.side-foot > .data-tag:first-child, .side-foot > .you-wrap:first-child, .side-foot > .side-foot-rows:first-child { margin-top: 8px; }
+/* HT-41 (Figma frame 20): the foot's rows, Usage, Users and Settings, as the sidebar's rows */
+.side-foot-rows { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; }
 .side-foot > .host-connected:first-child { border-top: 0; }
 /* Your name at the very bottom (GA-391, YouMenu), as in Claude Desktop: your avatar, your name, the chevron at the right.
    Its menu opens just above it, as wide as it, with your name and email faint at its top. */
@@ -149,32 +152,39 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .you-menu .you-who .ellipsis + .ellipsis { font-size: var(--fs-xs); }
 .you-menu .opt > .icon { flex: none; width: 16px; height: 16px; color: var(--text-3); }
 .you-menu .opt:hover > .icon, .you-menu .opt:focus-visible > .icon { color: var(--text); }
-/* New task's row (GA-291): New task takes the row but Close sidebar, 4px before it */
-.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
-.side-top > .nav-item { flex: 1; width: auto; min-width: 0; }
+/* The sidebar's head (HT-24, Figma hersir-slim frame 20): the mark and "Hersir", as tall as a row, then Close sidebar at
+   the right, 4px after it. The mark in text-2 (gold is only "needs you"), the name in text. */
+/* HT-41: the head is 52 high; "Hersir" 14 semibold; Close sidebar 32 square, radius 8. */
+.side-top { display: flex; flex-shrink: 0; align-items: center; gap: 4px; height: calc(52px + var(--ui-box, 0px)); }
+.side-name { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px; color: var(--text); font-size: calc(var(--fs) + .5px); font-weight: 600; }
+.side-top > .tool[data-side-toggle] { width: 32px; min-width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.side-mark { display: flex; flex: none; color: var(--text-2); }
+.side-mark svg { display: block; width: 16px; height: 16px; }
 /* A tool button (Figma Islands/Tool button): size-tool square, radius 6, a 16px icon in text-2, no fill until hovered. On
    the background (the closed sidebar's toolbar) its hover is canvas-hover, in the sidebar island hover; the icon turns
-   text; pressed is as hover, keyboard focus the 2px focus ring outside. A count (the Inbox) widens it, 4px after the icon. */
+   text; pressed is as hover, keyboard focus the 2px focus ring outside. */
 .tool { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: var(--size-tool); height: var(--size-tool); padding: 0 6px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; text-decoration: none; cursor: pointer; }
 .tool:hover, .tool:active { background: var(--canvas-hover); color: var(--text); }
 .side .tool:hover, .side .tool:active { background: var(--hover); }
-/* the Inbox count on the background: needs on needs-soft over island, so it keeps AA on the glass (design/islands) */
-.tool .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: linear-gradient(var(--needs-soft), var(--needs-soft)), var(--island); color: var(--needs); font-size: 11px; font-weight: 600; line-height: 1; }
 .data-tag { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 1px dashed var(--line-2); border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-sm); }
 .side-org { display: flex; align-items: center; gap: 10px; height: calc(40px + var(--ui-box, 0px)); padding: 0 8px; margin-bottom: 6px; border-radius: var(--radius); font-weight: 650; cursor: pointer; }
 .side-org:hover { background: var(--hover); }
 .org-tile { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; flex: none; }
-.nav-item { display: flex; flex-shrink: 0; align-items: center; gap: 10px; height: calc(32px + var(--ui-box, 0px)); padding: 0 8px; border-radius: var(--radius); color: var(--text-2); font-size: var(--fs); font-weight: 500; text-decoration: none; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; font-family: inherit; }
+/* HT-41 (Figma frame 20): a row is 30 high, a 16px icon in text-2, then the name, 13.5, in text; the shown page's row in
+   hover, radius 6 */
+.nav-item { display: flex; flex-shrink: 0; align-items: center; gap: 9px; height: calc(30px + var(--ui-box, 0px)); padding: 0 8px; border-radius: var(--radius); color: var(--text); font-size: var(--fs); font-weight: 400; text-decoration: none; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; font-family: inherit; }
 .nav-item:hover { background: var(--hover); color: var(--text); }
-.nav-item.on, .nav-item[aria-current="page"] { background: var(--selected); color: var(--text); }
-.nav-item .icon { color: var(--text-3); }
-.nav-item.on .icon, .nav-item:hover .icon { color: var(--text); }
+.nav-item.on, .nav-item[aria-current="page"] { background: var(--hover); color: var(--text); }
+.nav-item > .icon { flex: none; width: 16px; height: 16px; }
+.nav-item .icon { color: var(--text-2); }
+.nav-item.on > .icon, .nav-item:hover > .icon { color: var(--text); }
+.nav-item > span:not(.meta):not(.dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item .meta { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .nav-item .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--selected); color: var(--text-2); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
-.nav-item .count.alert { background: var(--needs-soft); color: var(--needs); }
-.nav-item .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; margin-top: 14px; }
-.nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+/* a project's dot, 8 across, centred in the icon's 16px */
+.nav-item .dot { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; flex: none; }
+.nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; margin-top: 12px; }
+.nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 /* the + and the caret: no padding, or the browser's own button padding pushes the icon 3px right of its hover background's centre (GA-158) */
 .nav-label button { margin-left: auto; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-s); background: none; color: var(--text-3); cursor: pointer; }
 .nav-label button:hover { background: var(--hover); color: var(--text); }
@@ -182,7 +192,15 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .nav-label .fold { display: flex; align-items: center; flex: 1; min-width: 0; align-self: stretch; cursor: pointer; user-select: none; }
 .nav-label .fold:hover { color: var(--text-2); }
 .nav-label .live-tag { margin: 0 6px 0 auto; text-transform: none; letter-spacing: normal; }
-.nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nav-list { display: flex; flex-direction: column; gap: 0; }
+/* HT-41: "working" beside Chat and on an agent's row, "3 working" beside Agents: accent, 12 */
+/* HT-91: a count at a row's right end, like the characters Memory uses */
+.side-count { color: var(--text-3); font-size: calc(var(--fs-sm) - .5px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.side-working { color: var(--accent); font-size: calc(var(--fs-sm) - .5px); font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+/* HT-52: an agent's row under Agents while something of it waits for you: --needs (the status bar's "asks"), the size of "working" */
+.side-waits { color: var(--needs); font-size: calc(var(--fs-sm) - .5px); font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
+.nav-label .side-working { margin: 0 6px 0 auto; }
+.nav-label .side-working ~ .fold-tag, .nav-label .side-working ~ .live-tag { margin-left: 0; }
 .nav-list[hidden] { display: none; }
 .live-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--live); font-size: 11.5px; font-weight: 600; }
 
@@ -196,10 +214,9 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 :root[data-away] .pulse::after, :root[data-away] .caret, :root[data-away] .icon.spin { animation-play-state: paused; }
 
 /* ---------- top bar and view toolbar ---------- */
-/* The top bar sits on the background (design/islands), over the page's island, with no fill and no border. On the
-   background faint text is text-2 (text-3 falls under 3:1 there), and buttons have no fill until hovered (canvas-hover,
-   translucent): a secondary button keeps its line-2 border, a ghost stays ghost. A chip with coloured text (the Chief's)
-   sits on island. */
+/* The top bar (HT-38): size-topbar (52) high on every page, on bg like the page under it, with no fill of its own and no
+   line under it. Faint text is text-2, and buttons have no fill until hovered (canvas-hover, translucent): a secondary
+   button keeps its line-2 border, a ghost stays ghost. A chip with coloured text (the Chief's) sits on island (= bg). */
 .topbar { display: flex; align-items: center; gap: 12px; height: var(--size-topbar); padding: 0 4px 0 12px; }
 .topbar .btn:not(.primary):not(.danger) { background-color: transparent; }
 .topbar .btn:not(.primary):not(.danger):hover, .topbar select.chip:hover { background-color: var(--canvas-hover); color: var(--text); }
@@ -277,7 +294,6 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .group-head[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 .group-head .name { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .group-head .n { color: var(--text-3); font-size: var(--fs-sm); }
-.group-head .add { margin-left: auto; }
 .task-row { display: grid; grid-template-columns: 20px auto minmax(0, 1fr) auto 150px 64px 96px; align-items: center; gap: 12px; min-height: var(--size-row); padding: 0 10px; border-radius: var(--radius); color: var(--text); text-decoration: none; cursor: pointer; }
 .task-row:hover { background: var(--hover); }
 .task-row.focus { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
@@ -288,35 +304,82 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .task-row + .task-row { border-top: 1px solid transparent; }
 
 /* ---------- board ---------- */
-.board { display: flex; gap: 12px; padding: 4px 20px 20px; overflow-x: auto; align-items: flex-start; }
-.col { width: var(--size-board-col); flex: none; display: flex; flex-direction: column; gap: 8px; }
-.col-head { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px; }
-.col-head .name { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+/* HT-42 (Figma hersir-slim, frame 23 Board): the columns are lanes of strip (side), size-board-col (192) wide, radius 10,
+   padding 8, 8 apart and 12 from the window's edges, as high as the room under the top bar; their cards scroll inside.
+   A head 28 high in sentence case: the kind's dot (8), the name (13, semibold, text), the count (text-3) and Auto as a small
+   tag. A card: raised, a 1px line, radius 8, padding 10, 6 apart; its top line has the id (mono 11.5, text-3) and the
+   agent's two letters on the right (10, text-2, radius 4); the title (13.5, text); and one quiet line (12, text-3) with
+   what applies.
+   HT-75: the open columns share the board's width, each at least size-board-col (192, more at a larger Interface size) and
+   with no maximum, so the last one ends at the board's right padding; when they don't fit at that minimum, the board scrolls
+   sideways. A folded column stays 40 wide, and the compact board keeps its own fixed columns. */
+.board { display: flex; gap: 8px; padding: 4px 12px 12px; overflow-x: auto; align-items: stretch; }
+.col { width: var(--size-board-col); flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 8px; border-radius: 10px; background: var(--side); }
+.col-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px; flex: none; }
+.col-head .name { min-width: 0; overflow: hidden; color: var(--text); font-size: calc(13px + var(--ui-grow, 0px)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .col-head .n { color: var(--text-3); font-size: var(--fs-sm); }
+.col-head .auto-tag { flex: none; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--text-3); font-size: 11px; line-height: 15px; }
 .col-head .add { margin-left: auto; }
-.col-note { font-size: var(--fs-xs); color: var(--text-3); padding: 0 4px; margin-top: -6px; }
-.col.rail { width: 44px; }
-.col.rail .col-head { writing-mode: vertical-rl; height: auto; min-height: 150px; padding: 10px 0; justify-content: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--side); }
-.card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); cursor: grab; }
+/* the kind's dot: a ring for Backlog and To do (text-3) and Deploy (needs), filled for the rest */
+.col-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.col-dot.ring { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.col-dot.work { background: var(--accent); }
+.col-dot.testing { background: var(--c-violet); }
+.col-dot.review { background: var(--success); }
+.col-dot.deploy { background: none; box-shadow: inset 0 0 0 1.5px var(--needs); }
+.col-dot.done { background: var(--text-3); }
+/* a folded column (Backlog, Done, Cancelled): a narrow lane, its head read sideways */
+.col.rail { width: 40px; padding: 8px 0; align-items: center; }
+.board > .col:not(.rail) { flex: 1 1 0; width: auto; min-width: var(--size-board-col); }
+.col.rail .col-head { writing-mode: vertical-rl; height: auto; min-height: 150px; padding: 4px 0; justify-content: flex-start; }
+.card { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); cursor: grab; }
 .card:hover { border-color: var(--line-2); }
-.card .top { display: flex; align-items: center; gap: 6px; }
-.card .top .id { margin-right: auto; }
-.card .title { font-size: var(--fs); font-weight: 500; line-height: 1.35; }
-.card .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.card .meta .avatar { margin-left: auto; }
-.card .working { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: var(--radius); background: var(--live-soft); color: var(--live); font-size: var(--fs-sm); font-weight: 500; }
+.card .top { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.card .top .id { margin-right: auto; color: var(--text-3); font-family: var(--font-mono); font-size: 11.5px; line-height: 16px; }
+/* HT-74: the dot right after a card's id (board) and in the List view's id cell: --live while an agent works on it, --needs
+   while it is on hold. 7 wide, still. On a card it takes the id's auto margin, so the rest of the top line stays right. */
+.work-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.work-dot.live { background: var(--live); }
+.work-dot.hold { background: var(--needs); }
+.card .top .id.dotted { margin-right: 0; }
+.card .top .work-dot { margin-right: auto; }
+/* a top line too full for its card (a dot, On hold, the priority and the agent's letters in a 192 column) puts what doesn't
+   fit on a second line on the right, instead of past the card's edge; the first line's auto margin keeps its own layout */
+.card .top { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+.task-row .id { display: inline-flex; align-items: center; gap: 6px; }
+.card .top .agent-badge { flex: none; padding: 1px 4px; border-radius: 4px; color: var(--text-2); font-size: 10px; font-weight: 700; line-height: 14px; }
+.card .title { color: var(--text); font-size: var(--fs); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.card .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--text-3); font-size: calc(12px + var(--ui-grow-meta, 0px)); line-height: 18px; }
+.card .quiet > * { min-width: 0; }
+.card .quiet .label-chip { padding: 0 5px; border-radius: 4px; background: var(--hover); color: var(--text-2); }
+.card .quiet .label-chip.must { background: var(--needs-soft); color: var(--needs); }
+.card .quiet .run { display: inline-flex; align-items: center; gap: 6px; }
+.card .quiet .cli { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--text-2); font-size: 9.5px; font-weight: 700; line-height: 1; }
+.card .quiet .passed { color: var(--success); }
+/* HT-112: a batch's cards in a lane, together: a 2px rule in line-2 on their left (no box), and over them the batch's name
+   (12.5, semibold, text-2) and its state (12, text-3) after the dot of its stage. On a card, the batch's name in text-2 is
+   first in the quiet line (under the title on a compact card). */
+.batch-group { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--line-2); }
+.batch-head { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 2px 2px 0; }
+.batch-head .batch-name { overflow: hidden; color: var(--text-2); font-size: calc(12.5px + var(--ui-grow-meta, 0px)); font-weight: 600; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.batch-head .batch-state { display: flex; align-items: flex-start; gap: 6px; color: var(--text-3); font-size: calc(12px + var(--ui-grow-meta, 0px)); line-height: 17px; }
+/* the dot stays on the first line when the state wraps in a narrow lane */
+.batch-head .batch-state .col-dot { width: 7px; height: 7px; margin-top: 5px; }
+.card .quiet .batch { overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.card.compact .batch { overflow: hidden; color: var(--text-3); font-size: 11.5px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.board.compact .batch-group { gap: 6px; padding-left: 6px; }
 .card.dragging { opacity: .6; border-color: var(--accent); box-shadow: var(--shadow-drag); }
 /* GA-306: a ticked card (Deploy, Done): the accent border, and accent-soft over the card's own background */
 .card.picked, .card.picked:hover { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--raised); }
 /* The compact board (GA-298: the Chat's Board tab; design/islands-chat → Board): columns 180 wide, 8 apart, on side (radius 8,
    padding 6) with the glyph, name and count; compact cards (radius 8, padding 8 10 9): the id in mono text-3, the assignee
    on the right, the title in 3 lines at most, On hold. The chat's cards: a 1.5px accent border and the chat icon. */
-.board.compact { gap: 8px; padding: 0 8px 6px; align-items: stretch; }
-.board.compact .col { width: 180px; gap: 6px; min-height: 0; padding: 6px; border-radius: 8px; background: var(--side); }
+.board.compact { gap: 8px; padding: 0 8px 6px; }
+.board.compact .col { flex: none; width: 180px; min-width: 0; gap: 6px; min-height: 0; padding: 6px; border-radius: 8px; background: var(--side); }
 .board.compact .col-head { gap: 6px; height: 24px; padding: 0 2px; }
 .board.compact .col-head .name { min-width: 0; overflow: hidden; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
 .board.compact .col-body { flex: 1; gap: 6px; min-height: 40px; max-height: none; padding: 0 0 2px; }
-.board.compact .col.rail { width: 36px; padding: 0; background: none; }
+.board.compact .col.rail { width: 36px; padding: 6px 0; }
 .board.compact .col.rail .col-head { min-height: 120px; }
 .card.compact { gap: 4px; padding: 8px 10px 9px; border-radius: 8px; }
 .card.compact .top { gap: 6px; min-height: 20px; }
@@ -373,6 +436,7 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .run-for-me li { display: flex; align-items: center; gap: 8px; }
 .run-for-me li code { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised);
   font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-for-me .rfm-wrapped { margin: -2px 0 8px; color: var(--text-3); font-size: var(--fs-sm); }
 .run-for-me .rfm-foot { display: flex; align-items: center; gap: 10px; }
 .run-for-me .rfm-foot .grow { flex: 1; color: var(--text-3); font-size: var(--fs-sm); }
 .run-foot { display: flex; gap: 16px; flex-wrap: wrap; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -508,32 +572,117 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .toast > .btn { flex: none; }
 
 /* ---------- chat (ChatMessage, ToolCard, ChatSetup) ---------- */
-.chat-col { max-width: calc(760px * var(--chat-scale, 1)); margin: 0 auto; padding: 24px; }
-.chat-group { margin-bottom: 22px; }
+/* the conversation's column and the text box's: 760 wide, and the padding beside it */
+.chat-col { max-width: calc(760px * var(--chat-scale, 1) + 48px); margin: 0 auto; padding: 24px; }
+.chat-group { margin-bottom: 18px; }
 /* a group in the chat's list (GA-190): it holds its margins, so its measured height is all the room it takes */
 .chat-row { display: flow-root; }
+/* HT-28: the messages a search hit opened the chat at, marked while the address names them; the soft accent reaches past
+   their edges with a shadow, so nothing in the row moves or changes its measured height */
+.chat-row.marked > .chat-group { border-radius: var(--radius-l); background: var(--accent-soft); box-shadow: 0 0 0 10px var(--accent-soft); }
 /* GA-420: Show earlier messages, above a long chat's first message shown */
-.chat-earlier { display: flex; justify-content: center; margin: 0 0 22px; }
+.chat-earlier { display: flex; justify-content: center; margin: 0 0 18px; }
+/* HT-9: the day, on a line above its first message (ChatThread's DAY_LINE is its height and the room under it) */
+.chat-day { display: flex; align-items: center; gap: 14px; height: 18px; margin-bottom: 18px; font-size: var(--fs-sm); line-height: 18px; color: var(--text-3); white-space: nowrap; }
+.chat-day::before, .chat-day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+/* HT-9: Earlier chats, a quiet link above the main chat's first message */
+.chat-older { display: flex; justify-content: center; margin: 0 0 18px; font-size: var(--fs-sm); line-height: 18px; }
+.chat-older a { border-radius: var(--radius-s); color: var(--text-3); text-decoration: none; }
+.chat-older a:hover { color: var(--text); text-decoration: underline; }
+/* HT-9: an earlier chat says above its messages that it can only be read, with the way back to the chat */
+.chat-read-only { flex: none; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); line-height: 20px; color: var(--text-2); }
+.chat-read-only .chat-col { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 10px; padding-bottom: 10px; }
+.chat-read-only a { color: var(--accent); text-decoration: none; }
+.chat-read-only a:hover { text-decoration: underline; }
+.chat-read-only .btn { margin-left: auto; }
+.chat-older a:focus-visible, .chat-read-only a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
+/* an earlier chat's messages take the keys, as it has no text box: the line above them shows it, not a ring around them all */
+.chat-scroll[tabindex]:focus-visible { outline: none; }
+.chat-read-only:has(+ .chat-scroll:focus-visible) { border-bottom-color: var(--focus); }
 .chat-group.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* Your message spans the column, so its bubble's 85% is of the column, not of the bubble itself (which wrapped its
    last words); the bubble is as wide as its text. */
 .chat-group.user > .chat-msg { align-self: stretch; }
-.chat-msg.user .bubble { width: fit-content; max-width: min(calc(560px * var(--chat-scale, 1)), 85%); margin-left: auto; padding: 9px 13px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); font-size: var(--fs-chat, var(--fs)); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.chat-meta { font-size: var(--fs-xs); color: var(--text-3); }
+/* HT-39 (Figma frame 01): your message is a bubble on --bubble with no line, radius 16, padding 10 16, at most 532 wide;
+   its text 16 on 25 at the default size (the line height grows with Appearance's size). A project you named is in
+   --accent-hover, as text, not as a chip. */
+.chat-msg.user .bubble { width: fit-content; max-width: min(calc(532px * var(--chat-scale, 1)), 100%); margin-left: auto; padding: 10px 16px; border: 0; border-radius: 16px; background: var(--bubble); color: var(--text); font-size: var(--fs-chat, var(--fs)); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5625; }
+.chat-msg.user .bubble .item-chip.kind-project { padding: 0; border-radius: 0; background: none; color: var(--accent-hover); font-size: inherit; font-weight: 500; }
+.chat-msg.user .bubble .item-chip.kind-project:hover { background: none; text-decoration: underline; }
 /* GA-351: "From Claude Desktop", small over a message of yours that came from Claude Desktop (sent or queued). */
 .chat-msg.user .msg-from { margin-bottom: 3px; text-align: right; font-size: var(--fs-xs); color: var(--text-3); }
-.chat-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: var(--fs-sm); color: var(--text-2); }
-.chat-head b { color: var(--text); font-weight: 600; }
-.chat-body { display: flex; flex-direction: column; gap: 8px; padding-left: 30px; }
-.chat-msg.agent .prose { line-height: 1.6; }
+/* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx): a 3px accent line on its left,
+   the accent's soft background and an icon. Its head (title; "Question · The Chief asks"; the cards; ×), its text with the
+   room an answer's text has, and its ready answers as numbered rows the block's full width, at least 40 high, then "Type
+   your own answer". Once it no longer waits, one quiet line ("You answered: …") that opens it again to read. */
+.ask-block { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 14px 14px; border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-l) var(--radius-l) 0; background: var(--accent-soft); color: var(--text); scroll-margin: 24px; }
+.ask-block.current { box-shadow: inset 0 0 0 1px var(--accent); }
+.ask-block.read { border-left-color: var(--line-2); background: var(--sunk); }
+.ask-head { display: flex; align-items: flex-start; gap: 10px; }
+.ask-head > .btn { flex: none; }
+.ask-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--accent); }
+.ask-icon .icon { width: 18px; height: 18px; }
+.ask-what { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.ask-title { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ask-who { color: var(--text-2); font-size: var(--fs-sm); }
+.ask-what > .wf-links { margin-top: 6px; }
+/* the text keeps an answer's room: no rule here takes the margins of its paragraphs, lists and labels away */
+.ask-text .prose { max-width: none; color: var(--text); line-height: 1.625; }
+.ask-text .prose > :first-child { margin-top: 0; }
+.ask-text .prose > :last-child { margin-bottom: 0; }
+.ask-rows { display: flex; flex-direction: column; gap: 6px; }
+.ask-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px 8px 8px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-l); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ask-row:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--bg); border-color: var(--accent); }
+.ask-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ask-row:disabled { cursor: default; color: var(--text-2); }
+.ask-row.sending { color: var(--text); }
+.ask-n { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--selected); color: var(--text-2);
+  font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ask-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.ask-pick { flex: none; color: var(--text-2); font-weight: 500; }
+.ask-own { border-style: dashed; color: var(--text-2); }
+.ask-own .ask-n { background: none; }
+.ask-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
+  text-align: left; cursor: pointer; }
+.ask-fold:hover { color: var(--text); }
+.ask-fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
+.ask-fold-line { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ask-block.folded { padding: 4px 12px; border-left-color: var(--line-2); background: none; }
+.ask-block .wf-error { margin: 0; }
+/* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
+   default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
+.chat-body { display: flex; flex-direction: column; gap: 8px; }
+.chat-msg.agent .prose { max-width: none; color: var(--text); line-height: 1.625; }
+.answer-foot { display: flex; align-items: center; gap: 4px; height: 28px; }
+.answer-copy { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer; }
+.answer-copy .icon { width: 15px; height: 15px; }
+.answer-copy:hover { background: var(--hover); color: var(--text); }
+.answer-copy:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.answer-time { font-size: 12px; line-height: 17px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .chat-msg.agent .prose > :first-child { margin-top: 0; }
 .chat-msg.agent .prose > :last-child { margin-bottom: 0; }
 .chat-msg.draft { display: flex; align-items: flex-end; gap: 2px; }
 .caret { display: inline-block; width: 7px; height: calc(15px + var(--chat-grow, 0px)); margin-bottom: 3px; background: var(--live); border-radius: 1px; animation: gz-blink 1s steps(2, start) infinite; flex: none; }
 @keyframes gz-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
-.chat-working { display: flex; align-items: center; gap: 8px; color: var(--live); font-size: var(--fs-sm); font-weight: 500; }
-.chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 22px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
+/* HT-39: while the Chief answers, under the last message: Hersir's mark (14, --accent), then the line's words in --text-3, 13.
+   No pulse and no live colour. HT-61: the words say what it does and for how long ("Thinking · 12 s"); a Coordinator's
+   conversation has the same line. */
+.chat-working { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; line-height: 19px; }
+.chat-working-mark { display: flex; flex: none; color: var(--accent); }
+.chat-working-mark svg { display: block; width: 14px; height: 14px; }
+/* HT-61: the whole answer's time after the step's, in the line's quieter tone */
+.chat-working-total { opacity: 0.7; }
+/* HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator", quiet, a
+   button that opens its conversation beside the chat */
+.coord-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; margin: 0 0 -2px -6px; padding: 2px 6px; border: 0;
+  border-radius: var(--radius-s); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.coord-head:hover { background: var(--hover); color: var(--text); }
+.coord-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.coord-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their
    icons in line with its text, on a row that wraps; a long folder ends in … (its tooltip has it whole). Until the folders
@@ -565,29 +714,237 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .tool-card .tc-h { font-size: var(--fs-xs); color: var(--text-3); }
 .tool-card pre { margin: 4px 0 8px; max-height: 240px; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* The composer: one box with the text on top and, under it, a row with + on the left, the tips, Runs on and Send (or
-   Stop) on the right. A click in the box around the text puts the cursor in the text. */
-.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); cursor: text; }
+/* HT-29: create_task calls that follow each other in one answer. Up to three: one line, as a tool card, its ids opening the
+   cards beside the chat. More: one block (Figma frame 24): a head with the count and, quieter, where the cards are now; a
+   row per card with its order, id, title on one line, the agent's badge while it runs, what it builds on and its column;
+   a foot with Show all, how many run at once and Open on the board. */
+.made-line .made-sep { color: var(--text-3); }
+.made-line .made-ids { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* HT-23: the pick the cards were made with ("Opus 5.5 · High, this card only"): it never gives way to the title */
+.made-line .made-pick { flex: none; color: var(--text-2); white-space: nowrap; }
+.made-line .made-id { padding: 0; border: 0; background: none; color: var(--text); font-family: var(--font-mono); font-size: 12px; font-weight: 500; cursor: pointer; }
+.made-line .made-id:hover { color: var(--accent); text-decoration: underline; }
+.made-block { border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); font-size: var(--fs-sm); overflow: hidden; }
+.made-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.made-head .icon { color: var(--text-3); flex: none; }
+.made-head b { font-weight: 600; white-space: nowrap; }
+.made-counts { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }
+.made-rows { margin: 0; padding: 0; list-style: none; }
+.made-rows li + li { border-top: 1px solid var(--line); }
+.made-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.made-row:hover { background: var(--hover); }
+.made-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.made-n { width: 18px; flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.made-row .id { flex: none; }
+.made-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-row .avatar { flex: none; }
+.made-after { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }
+.made-row .badge { flex: none; }
+.made-foot { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 8px 0 6px; border-top: 1px solid var(--line); }
+.made-foot .made-all { color: var(--accent); }
+.made-at-once { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.made-foot > .btn:last-child { margin-left: auto; }
+.made-foot .made-at-once + .btn:last-child { margin-left: 0; }
+
+/* HT-73: what moved on the boards while the chat was quiet: a cards made block per project, its head with the project's
+   colour dot, name and counts, its foot with the summary's time ("14:35 then" once it is older) and Open on the board. */
+.summary-blocks { display: flex; flex-direction: column; gap: 8px; }
+.summary-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+.summary-more { margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
+
+/* HT-29: the pull requests of the cards an answer links: one box, a row per pull request (the sheet "Pull request card ·
+   states"). The row opens the card beside the chat; its number opens the pull request.
+   HT-40 (Figma frame 01): the chat's blocks (these, the cards made, a project's progress, Waiting for you) are quiet cards:
+   --raised, a 1px --line-2, radius 14, rows split by a 1px --line. A pull request row: the icon in a 32 square, the title
+   and its number, under it the branch in mono, QA's verdict, the lines and files, then the state's chip and an arrow. */
+.pr-rows ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); overflow: hidden; }
+.pr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 14px; font-size: var(--fs-sm); cursor: pointer; }
+.pr-row + .pr-row { border-top: 1px solid var(--line); }
+.pr-row:hover { background: var(--hover); }
+.pr-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--success-soft); color: var(--success); }
+.pr-row.draft .pr-icon { background: var(--selected); color: var(--text-3); }
+.pr-row.merged .pr-icon { background: var(--accent-soft); color: var(--accent); }
+.pr-row.closed .pr-icon { background: var(--danger-soft); color: var(--danger); }
+.pr-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pr-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pr-title { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs); font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pr-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
+.pr-num { flex: none; color: var(--text-3); font-size: var(--fs); text-decoration: none; }
+.pr-num:hover { color: var(--accent); text-decoration: underline; }
+.pr-sub { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-3); font-size: 12px; }
+.pr-sub > .id { flex: none; }
+.pr-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+/* the facts after the branch, each after a quiet dot (8px from it: the 6px gap in each, and 2px) */
+.pr-standing, .pr-sub > .diffstat { flex: none; }
+.pr-standing::before, .pr-sub > .diffstat::before { content: "·"; margin-right: 2px; color: var(--text-3); font-family: var(--font-sans); }
+.pr-standing { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
+.pr-standing.failed { color: var(--danger); }
+.pr-sub > .diffstat .add { color: var(--success); }
+.pr-sub > .diffstat .del { color: var(--danger); }
+.pr-files { flex: none; color: var(--text-3); white-space: nowrap; }
+.pr-end { display: flex; align-items: center; gap: 12px; flex: none; margin-left: auto; }
+.pr-end .badge { height: 22px; padding: 0 9px; font-size: 12px; font-weight: 500; }
+.pr-row.open .pr-end .badge { background: var(--success-soft); color: var(--success); }
+.pr-go { color: var(--text-3); }
+.pr-more { margin-top: 4px; }
+
+/* HT-30: a project's progress under a Chief answer (Figma frame 27): a head with the project, its state and time, and what
+   the runs run on; a strip with a part per column in the board's own column hues (.st-*), its legend; a row per running
+   card; a foot with today's numbers and Open on the board. The rows and the foot sit under a line. */
+.progress-block { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised); font-size: var(--fs-sm); }
+.pg-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pg-project-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+.pg-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pg-state { flex: none; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pg-runs-on { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pg-cli { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--line-2); border-radius: var(--radius-s); color: var(--text-2); font-size: 10px; font-weight: 700; }
+.pg-model { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.pg-columns { display: flex; flex-direction: column; gap: 8px; }
+.pg-strip { display: flex; gap: 3px; height: 6px; }
+.pg-part { flex: 1 1 0; min-width: 4px; border-radius: var(--radius-pill); background: currentColor; }
+.pg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); }
+.pg-legend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pg-legend b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pg-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pg-empty { margin: 0; color: var(--text-3); }
+.pg-rows { margin: 0; padding: 6px 0 0; list-style: none; border-top: 1px solid var(--line); }
+.pg-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; box-sizing: content-box; }
+.pg-row:hover { background: var(--hover); }
+.pg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pg-row .avatar, .pg-row .id { flex: none; }
+.pg-no-agent { width: 20px; flex: none; }
+.pg-title { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-step { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.pg-time { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-more { padding: 6px 0 2px; color: var(--text-3); font-size: var(--fs-xs); }
+.pg-foot { display: flex; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pg-foot-text { flex: 1 1 auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); }
+.pg-foot .btn { flex: none; }
+
+/* HT-12: Waiting for you at the end of the main chat (Figma frames 25 and 12): a block per entry of waiting(), a line around
+   it as the progress block has; its head, its card, its text and a row of buttons on the right. The block up and down are at
+   has the accent's line. Above the text box the pill: the count, where you are, up and down. */
+.waiting-for-you { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 18px; }
+.wf-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.waiting-block { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--raised);
+  font-size: var(--fs-sm); scroll-margin: 24px; }
+.waiting-block.current { border-color: var(--accent); }
+.wf-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.wf-head > b { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.wf-head .btn { flex: none; }
+.waiting-block p { margin: 0; }
+.wf-text { color: var(--text); overflow-wrap: anywhere; }
+.wf-text .md > :first-child { margin-top: 0; }
+.wf-text .md > :last-child { margin-bottom: 0; }
+.wf-line { color: var(--text-3); }
+.wf-pull { font-variant-numeric: tabular-nums; }
+.wf-quiet { color: var(--text-3); font-size: var(--fs-xs); }
+.wf-commands { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wf-commands li { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.wf-commands code, .wf-command { flex: 1 1 auto; min-width: 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf-command { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.wf-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wf-buttons .grow { flex: 1 1 auto; }
+/* HT-70: under the text one row: the links on the left (each card as a chip, its open pull request as a link), the actions
+   on the right, the main one last. When the row is too narrow the actions wrap under the links, still on the right. */
+.wf-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.wf-foot > .wf-links { flex: 1 1 240px; }
+.wf-foot > .wf-buttons { margin-left: auto; justify-content: flex-end; }
+.wf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.wf-links li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.wf-links .item-chip { display: inline-block; min-width: 0; max-width: 36ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: middle; }
+.wf-pull-link { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--text-2); text-decoration: none; white-space: nowrap; }
+.wf-pull-link:hover, .wf-pull-link:focus-visible { color: var(--accent-hover); text-decoration: underline; }
+.chat-msg.agent > .wf-links { margin-top: 8px; }
+/* HT-84: the cards to review as one block: "Ready for review" and, quieter, "3 cards"; a row per card in the look of HT-29's
+   pull request row (the icon, the title and #number, under it the facts), its buttons on the right. The rows sit under a
+   line inside the block, with no box of their own; Send back's comment and a refusal take the row's whole width. */
+.wf-head-count { margin-left: 8px; color: var(--text-3); font-weight: 400; }
+.wf-review-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.wf-review-row { padding: 10px 0; cursor: default; }
+.wf-review-row:hover { background: none; }
+.wf-review-row:last-child { padding-bottom: 0; }
+.pr-row.none .pr-icon { background: var(--selected); color: var(--text-3); }
+.wf-review-row .pr-num { display: inline-flex; align-items: center; gap: 4px; }
+.wf-review-row .pr-end { gap: 6px; }
+.wf-merge { display: inline-flex; }
+.pr-none, .pr-shots { flex: none; white-space: nowrap; }
+.pr-none::before, .pr-shots::before { content: "·"; margin-right: 8px; color: var(--text-3); }
+.wf-row-back, .wf-row-error { flex: 1 1 100%; }
+.note-pull { color: inherit; }
+.note-pull:hover, .note-pull:focus-visible { color: var(--accent-hover); }
+.wf-back { display: flex; flex-direction: column; gap: 6px; }
+.wf-back textarea { resize: vertical; }
+.wf-error { color: var(--danger); }
+.waiting-pill { display: flex; align-items: center; gap: 6px; align-self: flex-start; width: fit-content; height: 30px; margin-bottom: 8px; padding: 0 4px 0 12px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: var(--raised); font-size: var(--fs-sm); }
+.waiting-pill .wf-count { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.waiting-pill .wf-count:hover { text-decoration: underline; }
+.waiting-pill .wf-step { color: var(--text-3); }
+.waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
+/* HT-62: Show 2 hidden, quiet, after up and down */
+.waiting-pill .wf-show { color: var(--text-2); }
+
+/* The composer (HT-40, Figma frame 01): one box, 54 high for one line. In it one row: + (36 square, no line), the text, and
+   Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that row. A click in the box
+   around the text puts the cursor in the text. The chat's box (the Chief's, a Coordinator's and, HT-78, the board's) is
+   taller, with the text above the row (.composer-tall, HT-53, below). */
+.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }
 .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer-box.disabled { cursor: default; }
-.composer-box.disabled > .files, .composer-box.disabled > .composer-editor, .composer-box.disabled .composer-hint { opacity: .6; }
-/* The text box: a Markdown editor without a toolbar, two lines high when empty, up to 200px as it grows, then it scrolls */
+.composer-box.disabled > .files, .composer-box.disabled .composer-editor { opacity: .6; }
+.composer-input { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+/* The text box: a Markdown editor without a toolbar, one line high when empty, up to 200px as it grows, then it scrolls. In
+   the row it is as high as + and Send for one line, so the text sits in the middle; as it grows they stay at its foot. */
 .md-editor.composer-editor { min-width: 0; border: 0; border-radius: 0; background: transparent; }
 .md-editor.composer-editor:focus-within { box-shadow: none; }
+.composer-input > .composer-editor { flex: 1; padding: 6px 0; }
 .composer-editor .md-surface { min-height: 0; padding: 0; }
 .composer-editor .cm-editor { max-height: 200px; font-size: var(--fs-chat, var(--fs)); }
 .composer-editor .cm-scroller { overflow-y: auto; }
-.composer-editor .cm-content { min-height: 3em; line-height: 1.5; }
-/* The row under the text: its buttons and Runs on 28px high */
-.composer-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.composer-foot .btn.sm { height: 28px; }
-.composer-foot .btn.sm.icon-only { width: 28px; }
-.composer-foot .btn.composer-plus { border-color: var(--line-2); }
-.composer-foot .btn.composer-plus.on { background: var(--hover); color: var(--text); }
+.composer-editor .cm-content { min-height: 1.5em; line-height: 1.5; }
+.composer-input .btn.composer-plus { flex: none; width: 36px; height: 36px; border-radius: 11px; color: var(--text-2); }
+.composer-input .btn.composer-plus .icon { width: 19px; height: 19px; }
+.composer-input .btn.composer-plus.on { background: var(--hover); color: var(--text); }
+.composer-input .btn.composer-send { flex: none; width: 36px; height: 36px; border-radius: 50%; color: var(--on-accent); }
+.composer-input .btn.composer-send .icon { width: 18px; height: 18px; }
+.composer-input .stop-btn { flex: none; height: 36px; padding: 0 14px; border-radius: var(--radius-pill); }
 .composer-box .stop-btn { border-color: var(--live); color: var(--live); background: transparent; }
+/* HT-53: the chat's own box, taller while empty like Claude's. Files added at the top, then the text across the box with two
+   lines of room when empty (2 x 1.5em, so it follows the chat text size: the box is 112 high at 16px), the placeholder on
+   the first line at the top left; at the box's foot a row with + on the left and Send (Stop and Queue) on the right. The
+   text grows line by line once it needs more room, to 200px, then it scrolls; the row stays at the foot. The padding is
+   the text's own (CodeMirror's), so a press there puts the cursor in it too. HT-71 and HT-78: a Coordinator's box and
+   the board's are this one too. */
+.composer-box.composer-tall { gap: 4px; }
+.composer-tall > .composer-editor { flex: none; }
+.composer-tall .composer-editor .cm-content { min-height: calc(3em + 6px); padding: 6px 6px 0; }
+/* The text wraps, so it never scrolls sideways. In WebKit (the app on Linux) a sideways scrollbar in the editor's first
+   layout left it 10px taller than its text until something else moved: the empty box opened taller at one open than at
+   another, the text higher than the middle of + and Send (Jefsev's odd space, HT-53). */
+.composer-tall .composer-editor .cm-scroller { overflow-x: hidden; }
+/* HT-58: the chat's text box (the Chief's and a Coordinator's) shows no scroll bar. It still scrolls once the text passes
+   its height, with the wheel, the touchpad and the arrow keys, and CodeMirror keeps the cursor in view. Other editors (a
+   card's description, comments) keep theirs. HT-78: the board's box is .composer-tall too. scrollbar-width for Firefox and newer WebKit, the
+   ::-webkit-scrollbar rule for WebKitGTK and macOS's WebKit. */
+.composer-tall .composer-editor .cm-scroller, .coord-composer .composer-editor .cm-scroller { scrollbar-width: none; }
+.composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
+.composer-tall > .composer-actions { align-items: center; }
+.composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
+/* The quiet row under the box, 28px high and 6px under the box: the @ hint on the left and (HT-97) the pills on the right,
+   the projects' (HT-23), the Coordinators' (HT-59) and the box's own (HT-65). The pills' popovers open from this row. */
+.composer-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
+.composer-pills { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; }
+.composer-picks { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
 /* Files dropped on the Chat page go to the message */
 .chat-main { position: relative; }
+/* HT-60: Jump to the latest: round, over the conversation's bottom edge, centred above the text box (the pill "N waiting for
+   you" sits at the box's left, under it). The Chief chat's text box column is its place, in app.css. */
+.coord-composer { position: relative; }
+.btn.jump-latest { position: absolute; bottom: 100%; left: 50%; z-index: 5; width: 36px; height: 36px; margin-bottom: 4px; transform: translateX(-50%);
+  border-radius: 50%; background: var(--float); color: var(--text-2); box-shadow: var(--shadow-pop); }
+.btn.jump-latest:hover { color: var(--text); }
 .chat-drop { position: absolute; inset: 8px; z-index: 20; display: grid; place-items: center; border: 1.5px dashed var(--accent); border-radius: var(--radius-l); background: var(--accent-soft); color: var(--accent); font-weight: 600; pointer-events: none; }
 /* Small file chips: above the chat's text box, and under a message you sent */
 .files.compact { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
@@ -637,20 +994,68 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .item-picker .opt .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-picker .opt .faint { flex: 0 1 auto; max-width: 45%; }
 .item-picker .pop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off */
-.composer-hint { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: var(--fs-xs); color: var(--text-3); }
-.composer-hint > span { display: inline-flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; }
-/* Runs on: the picked CLI's name and a chevron, a box only on hover. As wide as that name (the hidden copy in
-   .runs-on-size, with the select's padding and border), at most 240px. */
-.runs-on { display: inline-flex; align-items: center; gap: 2px; flex: none; min-width: 0; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
-.runs-on-pick { position: relative; display: block; min-width: 0; max-width: 240px; }
-.runs-on-size { display: block; height: 28px; padding: 0 27px 0 9px; overflow: hidden; font-size: var(--fs-sm); font-weight: 500; visibility: hidden; }
-.runs-on .select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 26px 0 8px; border-color: transparent; background-color: transparent;
-  background-position: right 6px center; color: var(--text-2); font-size: var(--fs-sm); font-weight: 500; }
-.runs-on .select:hover { border-color: transparent; background-color: var(--hover); color: var(--text); }
-.runs-on .select:focus { border-color: var(--accent); box-shadow: none; }
-.runs-on .select:disabled { background-color: transparent; color: var(--text-3); opacity: 1; }
-.chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 22px; }
+/* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off.
+   HT-97: the hint gives way to the pills first. It only takes the room they leave (flex 1, from 0), cut with an ellipsis;
+   with less than 80px left it wraps after the empty first item (::before) onto that second line, so it hides whole. */
+.composer-hint { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
+.composer-hint::before { content: ""; flex: none; width: 0; height: 20px; }
+.composer-hint > span { display: block; flex: 1 1 80px; min-width: 0; height: 20px; overflow: hidden; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.composer-hint .kbd { vertical-align: top; margin-top: 1px; line-height: 16px; }
+/* HT-65: the pill with the CLI's letter, the model and effort, a caret; a box only on hover or while open. HT-97: under
+   the box, as small as the @ hint: 12px words in the hint's colour, a smaller letter and caret, 24px high; on hover or
+   while open the hover box and the text colour. Its words give way before the name before it (a project's, or
+   "Coordinators"); the button cuts off what still doesn't fit, so pills never overlap. */
+.runs-on-pill { position: static; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.composer-pills .btn.runs-on-pill-btn { gap: 4px; min-width: 0; height: 24px; padding: 0 6px; overflow: hidden; border-radius: var(--radius-pill); color: var(--text-3); font-size: 12px; font-weight: 400; }
+.composer-pills .btn.runs-on-pill-btn:hover, .composer-pills .btn.runs-on-pill-btn.on { background: var(--hover); color: var(--text); }
+.runs-on-pill-btn .runs-on-pill-text { flex: 0 1000 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
+.composer-pills .runs-on-pill-btn > .icon { width: 12px; height: 12px; }
+.runs-on-pill-btn > .sb-cli { flex: none; }
+.composer-pills .runs-on-pill-btn > .sb-cli { width: 14px; height: 14px; font-size: 9px; color: inherit; }
+/* HT-23: a project's pill picked for this request only: the line in the accent colour, then "this request" */
+.runs-on-pill.changed .runs-on-pill-text { color: var(--accent); }
+.runs-on-pill-once { flex: none; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: 11px; white-space: nowrap; }
+/* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first, then these (HT-97) */
+.runs-on-pill-btn > .runs-on-pill-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Its popover opens upward over the chat: the CLIs on a rail on the left, the models in the middle, Reasoning on the
+   right. HT-97: every pill's opens from the row under the box, on its right edge and at most as wide as the row, so
+   neither the window's right edge nor the narrow side panel cuts it off. */
+.pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
+  padding: 0; overflow: hidden; cursor: default; }
+.composer-foot .pop.runs-on-pop { right: 0; width: min(540px, 100%); }
+/* HT-71: a Coordinator's pill: "Default · <the coordinators line>" above the rail, the models and Reasoning */
+.rop-default { grid-column: 1 / -1; padding: 6px; border-bottom: 1px solid var(--line); }
+.rop-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-right: 1px solid var(--line); }
+.rop-cli { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.rop-cli .sb-cli { width: 20px; height: 20px; font-size: 11px; }
+.rop-cli:hover:not(:disabled), .rop-cli.on { background: var(--hover); }
+.rop-cli.on .sb-cli { border-color: var(--accent); color: var(--text); }
+.rop-cli:disabled { opacity: .45; cursor: default; }
+/* HT-106: a CLI that isn't a choice: greyed, and picked in the rail it says why in place of its models */
+.rop-cli.off .sb-cli { opacity: .45; }
+.rop-cli.off.on .sb-cli { opacity: .7; border-color: var(--line-2); }
+.rop-models { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+.rop-search { position: relative; flex: none; padding: 8px; border-bottom: 1px solid var(--line); }
+.rop-search > .icon { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.rop-search .input { height: calc(30px + var(--ui-box, 0px)); padding-left: 30px; border-color: transparent; background: transparent; }
+.rop-search .input:focus { border-color: transparent; box-shadow: none; outline: none; }
+.rop-list { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; padding: 6px; }
+.rop-opt { display: flex; align-items: center; gap: 8px; width: 100%; min-height: calc(30px + var(--ui-box, 0px)); padding: 0 8px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--text); font: inherit; font-size: var(--fs); text-align: left; cursor: pointer; }
+.rop-opt:hover, .rop-opt:focus-visible { background: var(--hover); outline: none; }
+.rop-opt .rop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rop-opt > .icon.check { flex: none; color: var(--accent); }
+.rop-opt.rop-more { color: var(--text-2); font-size: 13px; }
+.rop-head { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px 6px; border-bottom: 1px solid var(--line); }
+.rop-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.rop-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
+.rop-note { padding: 6px 8px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.45; }
+.rop-note.rop-why { color: var(--text-2); }
+/* HT-106: the model's text box, for a CLI that lists no models */
+.rop-search.rop-typed .input, .rop-search.rop-typed .input:focus { padding-left: 10px; border-color: var(--line-2); }
+.rop-error { grid-column: 1 / -1; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; }
+.chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .chat-msg.user.queued .bubble { border-style: dashed; color: var(--text-2); }
 .chat-msg.user.queued .bubble.editing { width: min(calc(560px * var(--chat-scale, 1)), 85%); padding: 6px; }
 .chat-msg.user.queued .bubble.editing textarea { width: 100%; resize: vertical; font-size: var(--fs-chat, var(--fs)); }
@@ -658,10 +1063,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-queue .q-meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-3); }
 .chat-queue .q-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat-note.has-actions { margin-bottom: 8px; }
-.chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 22px; }
+.chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
 /* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them (gold: they need you) */
 .pending-actions { display: flex; flex-direction: column; gap: 8px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 10px; border: 1px solid var(--needs); border-radius: var(--radius-l); background: var(--needs-soft); font-size: var(--fs-sm); }
-.chat-col > .pending-actions { margin: 0 0 22px 30px; }
+.chat-col > .pending-actions { margin: 0 0 18px; }
 .pending-actions .pa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pending-actions .pa-head .badge { flex: none; }
 .pending-actions .pa-why { flex: 1; min-width: 200px; color: var(--text-2); }
@@ -697,6 +1102,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-banner { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--raised); font-size: var(--fs-sm); color: var(--text-2); }
 .chat-banner .btn { margin-left: auto; }
 .chat-banner.bad { border-color: var(--danger-soft); color: var(--danger); }
+/* HT-7: what your next message answers: the label, what it is with its cards, ×, and its ready answers under them */
+.chat-banner.answering { flex-wrap: wrap; }
+.chat-banner.answering .answering-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.chat-banner.answering .answering-what b { min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.chat-banner.answering .answering-ready { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px; }
+.chat-banner.answering .answering-ready .btn { margin-left: 0; max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: left; }
 
 .chat-start { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 10vh; }
 .chat-start h2 { margin: 6px 0 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.01em; }
@@ -709,8 +1120,52 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .setup-card p { margin: 0; line-height: 1.55; }
 .setup-card .small { font-size: var(--fs-sm); }
 .setup-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-l); background: var(--accent-soft); color: var(--accent); }
-.lead-chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--island); color: var(--text); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; }
-.lead-chip:hover { background: var(--hover); }
+/* HT-39 (Figma frame 01): the main chat's top bar holds only the menu button (the sidebar's, while it is closed), then at
+   the right search, the status bar with the side-panel button at its end, "Chief paused" while it is, and the gear. An
+   earlier chat and Earlier chats keep their crumbs, the way back to the chat. */
+.topbar.chat-topbar { padding-right: 12px; }
+.topbar .actions.chat-actions { gap: 6px; }
+.chat-actions > .chat-search, .chat-actions > .chat-gear { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.chat-actions > .chat-search .icon, .chat-actions > .chat-gear .icon { width: 17px; height: 17px; }
+.chat-paused { flex: none; padding: 0 4px; font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+/* the side-panel button: the status bar's last 36px, after a hair line */
+.sb-panel { display: inline-grid; place-items: center; flex: none; width: 36px; margin-left: auto; padding: 0; border: 0; border-left: 1px solid var(--line); background: none; color: var(--text-2); cursor: pointer; }
+.status-bar > .sb-panel:first-child { border-left: 0; }
+.sb-panel .icon { width: 16px; height: 16px; }
+.sb-panel:hover, .sb-panel[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.sb-panel:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* HT-25: the chat's status bar, one chip per project with a hair line between them. The room it has is the top bar's free
+   width; chips that don't fit fold (components/chat/StatusBar.tsx). The dots: --live for a builder at work, the board's
+   testing and review colours, --needs for a project that asks you (its chip on --needs-soft, first), --danger for a card
+   on hold. */
+.topbar .actions.chat-actions { flex: 1; min-width: 0; justify-content: flex-end; }
+.sb-room { position: relative; flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.status-bar { display: inline-flex; align-items: stretch; flex: none; height: 30px; max-width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--island); }
+.sb-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0 10px; border-left: 1px solid var(--line); color: var(--text); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.status-bar > .sb-chip:first-child { border-left: 0; }
+.sb-chip.asks { background: var(--needs-soft); }
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
+.sb-chip.working .sb-dot { background: var(--live); }
+.sb-chip.testing .sb-dot { background: var(--st-testing); }
+.sb-chip.asks .sb-dot { background: var(--needs); }
+.sb-chip.hold .sb-dot { background: var(--danger); }
+.sb-chip.review .sb-dot { background: var(--st-review); }
+.sb-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.sb-cli { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line-2); border-radius: var(--radius-s); color: var(--text-2); font-size: 10px; font-weight: 700; }
+.sb-quiet { color: var(--text-2); font-weight: 400; }
+.sb-chip.asks .sb-quiet { color: var(--needs); font-weight: 500; }
+.sb-fold { color: var(--text-2); font-weight: 400; }
+button.sb-add { border: 0; background: none; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+/* HT-26: beside a chat with a side panel the chips are buttons that open its Projects tab */
+button.sb-chip { border-top: 0; border-right: 0; border-bottom: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.status-bar > button.sb-chip:first-child { border-left: 0; }
+button.sb-chip:hover { background: var(--hover); }
+button.sb-chip.asks:hover { background: var(--needs-soft); filter: brightness(1.1); }
+button.sb-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+button.sb-add:hover { background: var(--hover); }
+button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sb-measure { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; width: max-content; }
+.sb-measure > div { display: flex; }
 
 /* ---------- org chart (OrgChart) ---------- */
 .org-scroll { overflow-x: auto; padding: 8px 0 4px; }
@@ -823,15 +1278,13 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ed-picker-foot a { color: var(--text-2); }
 
 /* ---------- the Editor page: top bar, the tree beside the code (its tabs, at most two bars, the code, the status bar) ---------- */
-/* In islands (GA-293, design/islands: Editor, frames 274:1564 and 274:2270): with a folder open the page's island gives way
-   to the Editor's own, on the background, island-gap apart: the files panel (size-tree), and on its right the code island
-   over the terminal panel's island (terminal.css). Each is an island: its fill, island-radius, no border; the gaps split
-   them. With no folder open (or one that can't be read) the page stays one island. */
-.page-island:has(> .ed-page > .ed) { background: none; border-radius: 0; }
+/* GA-293 drew it as islands; since HT-38 it is one surface on bg: the files panel (size-tree) with a 1px line on its
+   right, and on its right the code over the terminal panel (terminal.css), the panel's drag handle the 1px line between
+   them. */
 .ed-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.ed { display: flex; gap: var(--island-gap); flex: 1; min-height: 0; }
+.ed { display: flex; flex: 1; min-height: 0; }
 .ed-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.ed-code-island { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+.ed-code-island { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; background: var(--bg); }
 /* the code island's header: the open files as island tabs (Show the file tree first while it is folded) */
 .ed-code-island > .ed-tabs { flex: none; height: var(--size-island-head); padding: 0 6px; background: none; box-shadow: none; }
 .ed-code-island > .ed-tabs > .btn { margin: 0; }
@@ -876,10 +1329,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ed-card-state { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
 
 /* ---------- the left panel: Files or Search, Go to file, then the tree (size-tree wide; Ctrl+B folds it) ---------- */
-/* In islands (GA-293): an island of its own; its header (size-island-head, padding 0 6px) is Files or Search with Fold the
+/* A pane of its own (GA-293; flat since HT-38, a 1px line on its right); its header (size-island-head, padding 0 6px) is Files or Search with Fold the
    file tree; then Go to file and the tree. Go to file stays a box on raised, as the notes' token table says (the frame
    draws it as a plain row), 6px in, as the header's controls are. */
-.ed-side { display: flex; flex-direction: column; flex: none; width: var(--size-tree); min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+.ed-side { display: flex; flex-direction: column; flex: none; width: var(--size-tree); min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: var(--bg); }
 .ed-side[hidden] { display: none; }
 .ed-side-top { display: flex; flex: none; align-items: center; gap: var(--space-1); height: var(--size-island-head); padding: 0 6px; }
 .ed-side-top .seg { flex: 1; }
@@ -1021,9 +1474,6 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ed-commit li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ed-commit li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- a person's card on the board: "By hand" before the person's avatar ---------- */
-.card .meta .by-hand { margin-left: auto; }
-.card .meta .by-hand + .avatar { margin-left: 0; }
 
 /* ---------- Builds on (GA-228): the board's "Waits for" badge, and the card's linked cards in its properties ---------- */
 .badge.waits .icon { color: var(--text-3); }

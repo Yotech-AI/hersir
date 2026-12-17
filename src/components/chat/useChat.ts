@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chatLive, chatMessagesPage, chatQueue, onChatChanged, onChatEvent, onRowsChanged, pendingActions } from "../../api";
 import { whenShown } from "../../lib/windowFocus";
 import { applyDraft, withSnapshot, type DraftChange, type LiveDraft } from "../../lib/chat";
+import { fromStatus, withStep, type LiveStep } from "../../lib/chatSteps";
 import { changesAfter, keepChat, keptChat, mergeAfter, openKept, pageOf, ROUNDS, same, upsert, withEarlier, withNewest, type ChatPages } from "../../lib/chatPages";
 import { useWorkspace } from "../../lib/hosts";
 import type { ChatPage, ChatStatus, PendingAction, QueuedMessage } from "../../types";
@@ -54,6 +55,8 @@ export function useChat(threadId: string | null) {
   }
   const [live, setLive] = useState<LiveDraft>(EMPTY);
   const [tool, setTool] = useState<string | null>(null);
+  // HT-61: what the answer does now and since when, for the working line (null: not known yet, or no answer)
+  const [step, setStep] = useState<LiveStep | null>(null);
   const [working, setWorking] = useState(false);
   const [queue, setQueue] = useState<QueuedMessage[]>([]);
   // GA-102: the calls of the Team Lead's in this chat that wait for your approval, with what each would do.
@@ -138,14 +141,15 @@ export function useChat(threadId: string | null) {
     });
   }, [update]);
 
-  /** Show earlier messages: the page written just before the first message the chat holds goes above it. */
+  /** Show earlier messages: the page written just before the first message the chat holds goes above it. `limit`: how many
+   *  (100 when not given, at most 500), more when the chat looks for a message further up (HT-28, a search hit). */
   const asked = useRef<string | null>(null);
-  const showEarlier = useCallback(() => {
+  const showEarlier = useCallback((limit?: number) => {
     const v = latest.current, id = v.id, at = v.workspace, first = v.messages[0];
     if (!id || !v.loaded || !v.hasEarlier || !first || asked.current === id) return;
     asked.current = id;
     setEarlier(id);
-    chatMessagesPage(id, { before: first.id }).then((answer) => {
+    chatMessagesPage(id, limit ? { before: first.id, limit } : { before: first.id }).then((answer) => {
       const page = pageOf(answer);
       // the chat opened anew meanwhile (its newest page in place of what it held): this page may not fit above it
       update(id, at, (now) => (now.messages[0]?.id === first.id ? { ...now, messages: withEarlier(now.messages, page), hasEarlier: page.hasEarlier } : now));
@@ -158,7 +162,7 @@ export function useChat(threadId: string | null) {
 
   const reload = useCallback(() => {
     const id = current.current;
-    if (!id) { setWorking(false); setLive(EMPTY); setTool(null); setQueue([]); setPending([]); return; }
+    if (!id) { setWorking(false); setLive(EMPTY); setTool(null); setStep(null); setQueue([]); setPending([]); return; }
     reloadPending();
     refresh(id);
     chatQueue(id).then((q) => { if (current.current === id) setQueue(q); }).catch(() => {});
@@ -167,6 +171,7 @@ export function useChat(threadId: string | null) {
       const mine = l.find((x) => x.threadId === id);
       setWorking(!!mine);
       setTool(mine?.tool ?? null);
+      setStep((cur) => fromStatus(cur, mine));
       setLive((d) => {
         if (!mine) return { text: "", seq: d.seq };
         // Words that arrived while this was asked for are in `heard`, not in the snapshot: keep them.
@@ -178,7 +183,7 @@ export function useChat(threadId: string | null) {
 
   // A chat opened: the last one opened of those that keep their messages (the others' of another workspace go), and what
   // changed in it since asked.
-  useEffect(() => { heard.current = []; setLive(EMPTY); openKept(workspace, threadId); reload(); }, [threadId, workspace, reload]);
+  useEffect(() => { heard.current = []; setLive(EMPTY); setStep(null); openKept(workspace, threadId); reload(); }, [threadId, workspace, reload]);
 
   useEffect(() => {
     let alive = true;
@@ -192,11 +197,14 @@ export function useChat(threadId: string | null) {
         setLive((d) => applyDraft(d, c));
       }
       else if (e.kind === "tool") setTool(e.name);
+      else if (e.kind === "step") setStep((cur) => withStep(cur, e));
       else if (e.kind === "message") {
         setView((v) => (v.id === e.threadId ? { ...v, messages: upsert(v.messages, e.message) } : v));
         if (e.message.role === "tool" && e.message.tool && "result" in e.message.tool) setTool(null);
         if (e.message.role === "user") setWorking(true);
       }
+      // HT-63: back in the queue, which the reload after it shows
+      else if (e.kind === "removed") setView((v) => (v.id === e.threadId ? { ...v, messages: v.messages.filter((m) => m.id !== e.id) } : v));
     }).then((f) => (alive ? uns.push(f) : f())).catch(() => {});
     // while the window is hidden, these reloads wait until it shows again (GA-190)
     const again = whenShown(reload), pendingAgain = whenShown(reloadPending);
@@ -208,6 +216,8 @@ export function useChat(threadId: string | null) {
 
   return {
     messages: shown.messages, draft: live.text, tool, working, queue, pending, error, setWorking, reload,
+    // HT-61: what the answer does now, for the working line
+    step,
     // GA-420: the chat has messages before the first one shown; Show earlier messages; while they are on their way
     hasEarlier: shown.hasEarlier, showEarlier, loadingEarlier: earlier !== null && earlier === threadId,
     // GA-420: from the last answer, for the whole chat (null until it came): the cards the Chief's messages link, and the

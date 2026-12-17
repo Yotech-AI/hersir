@@ -184,7 +184,7 @@ const caret = () => findAll(editorSection().props.children as ReactNode, (f) => 
 async function ends(e: EditorUpdated) { for (const l of [...listeners]) l(e); await settle(); }
 
 async function show() {
-  root = () => <Sidebar route={{ page: "tasks" }} youId="u1" onSearch={() => {}} onNewTask={() => {}} />;
+  root = () => <Sidebar route={{ page: "tasks" }} youId="u1" />;
   render();
   await settle();
 }
@@ -368,7 +368,8 @@ describe("the sidebar's Editor rows: a card's title on one line (GA-151)", () =>
   });
 
   it("the CSS: a row keeps its one-line height; the identifier and how it stands never wrap or shrink; the title gives way", () => {
-    expect(rule(componentsCss, ".nav-item")).toEqual(expect.arrayContaining(["height: calc(32px + var(--ui-box, 0px))", "align-items: center"]));
+    // HT-41 (Figma frame 20): a row is 30 high
+    expect(rule(componentsCss, ".nav-item")).toEqual(expect.arrayContaining(["height: calc(30px + var(--ui-box, 0px))", "align-items: center"]));
     expect(rule(componentsCss, ".nav-item .card-id")).toEqual(expect.arrayContaining(["flex: none", "white-space: nowrap"]));
     expect(rule(componentsCss, ".nav-item .card-id ~ .meta")).toEqual(["flex: none"]);
     expect(rule(componentsCss, ".nav-item .meta")).toContain("margin-left: auto");

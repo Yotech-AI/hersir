@@ -136,14 +136,17 @@ async fn a_run_without_its_result_is_continued_once_in_its_session_then_the_card
     let p = prompt_of(nudged);
     for want in ["Your run ended without your HERSIR_RESULT line, and nothing wakes you up later.", "If you were waiting for something",
                  "check it in the foreground now", "End with your HERSIR_RESULT line.", "## Limits of this run", "## How this run works",
-                 "Ending your message ends the run", "`<check>; sleep 45`", "`sleep`"] {
+                 "Ending your message ends the run"] {
         assert!(p.contains(want), "{want} missing in the nudge's prompt: {p}");
     }
+    // HT-19: a Claude Code run goes by your own settings, not Hersir's default list, so the waiting rule doesn't name
+    // `sleep` in acceptEdits (before HT-19 it did: sleep was in that list)
+    assert!(!p.contains("`<check>; sleep 45`"), "{p}");
     assert!(p.find("## Limits of this run").unwrap() < p.find("## How this run works").unwrap(), "{p}");
     assert!(!p.contains("Release Otus v1.11.0."), "the short nudge prompt, not the task: {p}");
-    // the first run's prompt has the rule too, and sleep is in Gizai's default list
+    // the first run's prompt has the rule too
     let p1 = prompt_of(first);
-    assert!(p1.contains("Release Otus v1.11.0.") && p1.contains("Ending your message ends the run") && p1.contains("`sleep`"), "{p1}");
+    assert!(p1.contains("Release Otus v1.11.0.") && p1.contains("Ending your message ends the run"), "{p1}");
 
     // the second run in a row without a result: held stalled with the reason, in the Inbox
     let t = gizai_core::tasks::get(&st.db, &task).unwrap();
@@ -267,7 +270,7 @@ fn waits(extra: AgentInput) -> Waits {
 }
 
 #[tokio::test]
-async fn no_nudge_when_the_agent_is_paused_agents_are_paused_or_its_budget_is_used() {
+async fn no_nudge_when_the_agent_is_paused_or_agents_are_paused_and_a_used_up_budget_no_longer_stops_it() {
     // the agent is paused while its run is live
     let w = waits(AgentInput::default());
     let task = w.task.clone();
@@ -287,14 +290,15 @@ async fn no_nudge_when_the_agent_is_paused_agents_are_paused_or_its_budget_is_us
     let run = assert_no_nudge(&w.st, &task, "agents paused").await;
     assert_left_as_it_was(&w.st, &task, &run, "agents paused");
 
-    // the run used the rest of the agent's monthly budget ($0.12 of $0.10)
+    // HT-49: the run used the rest of the agent's monthly budget as saved ($0.12 of $0.10): that no longer counts, so the
+    // nudge goes as for any agent
     let w = waits(AgentInput { budget_usd_micros: Some(100_000), ..Default::default() });
     touch(&w.gate);
     let task = w.task.clone();
     gizai_lib::runs::run_once(&w.st, &task, None, None).await.unwrap();
-    let run = assert_no_nudge(&w.st, &task, "over budget").await;
-    assert_eq!(run.cost_usd_micros, 120_000);
-    assert_left_as_it_was(&w.st, &task, &run, "over budget");
+    let runs = wait_for_runs(&w.st, &task, 2).await;
+    assert_eq!(runs[0].cost_usd_micros, 120_000);
+    assert_eq!(runs.iter().map(|r| r.trigger.as_str()).collect::<Vec<_>>(), ["manual", "result_nudge"], "a budget it used up: the nudge still goes");
 }
 
 #[tokio::test]

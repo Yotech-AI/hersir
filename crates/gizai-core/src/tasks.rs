@@ -14,7 +14,9 @@ const COLS: &str = "t.id, t.identifier, t.project_id, p.name, p.color, t.title, 
     CASE WHEN t.hold IS NOT NULL THEN (SELECT json_extract(r.outcome_json, '$.run_for_me') FROM runs r
       WHERE r.task_id = t.id AND r.deleted_at IS NULL ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END,
     {with_lead},
-    EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'), t.screenshots, {waits_for}, t.hold_kind
+    EXISTS (SELECT 1 FROM actors pa WHERE pa.id = t.pinned_actor_id AND pa.kind = 'person'), t.screenshots, {waits_for}, t.hold_kind,
+    {with_coordinator},
+    coalesce((SELECT bc.batch_id FROM batch_cards bc WHERE bc.task_id = t.id), (SELECT b.id FROM batches b WHERE b.qa_task_id = t.id))
   FROM tasks t JOIN workflow_states s ON s.id = t.state_id
   LEFT JOIN projects p ON p.id = t.project_id
   LEFT JOIN actors a ON a.id = t.assignee_actor_id";
@@ -25,12 +27,21 @@ const WITH_LEAD: &str = "CASE WHEN t.hold = 'needs_decision' THEN (SELECT json_e
       WHERE r.task_id = t.id AND r.deleted_at IS NULL AND json_extract(r.outcome_json, '$.lead') IS NOT NULL
       ORDER BY r.created_at DESC, r.id DESC LIMIT 1) END";
 
+/// HT-56: while the card's question is with its project's Coordinator (`WITH_LEAD`), that Coordinator's name ("HT Coordinator");
+/// NULL while it is with the Chief, or with nobody.
+const WITH_COORDINATOR: &str = "CASE WHEN t.hold = 'needs_decision' THEN (SELECT x.name FROM agent_configs g JOIN actors x ON x.id = g.actor_id
+      WHERE g.coordinator_of IS NOT NULL AND g.actor_id = (SELECT CASE WHEN json_extract(r.outcome_json, '$.lead.state') IN ('asking','answering')
+        THEN json_extract(r.outcome_json, '$.lead.lead') END FROM runs r
+        WHERE r.task_id = t.id AND r.deleted_at IS NULL AND json_extract(r.outcome_json, '$.lead') IS NOT NULL
+        ORDER BY r.created_at DESC, r.id DESC LIMIT 1)) END";
+
 /// The cards' columns: with the description only when `full`, and the acceptance criteria only with `acceptance`
 /// (otherwise "" and NULL).
 fn select(full: bool, acceptance: bool) -> String {
     format!("SELECT {}", COLS.replace("{desc}", if full { "t.description_md" } else { "''" })
         .replace("{acceptance}", if acceptance { "t.acceptance_md" } else { "NULL" })
         .replace("{with_lead}", WITH_LEAD)
+        .replace("{with_coordinator}", WITH_COORDINATOR)
         .replace("{waits_for}", crate::builds_on::WAITS_FOR_JSON))
 }
 
@@ -52,9 +63,11 @@ fn row(r: &Row) -> rusqlite::Result<Task> {
         pr_url: r.get(23)?, pr_state: r.get(24)?, testing: r.get::<_, i64>(25)? != 0, archived_at: r.get(26)?, archived_by: r.get(27)?,
         run_for_me: crate::runs::commands_of(r.get(29)?),
         with_lead: r.get::<_, Option<i64>>(30)?.unwrap_or(0) != 0,
+        with_coordinator: r.get(35)?,
         by_hand: r.get::<_, i64>(31)? != 0,
         screenshots: r.get::<_, Option<i64>>(32)?.map(|on| on != 0),
         waits_for: waits_for(r.get(33)?),
+        batch_id: r.get(36)?,
     })
 }
 
@@ -125,19 +138,41 @@ pub fn archived(db: &Db, project_id: Option<&str>) -> Result<Vec<Task>> {
     })
 }
 
-/// The Inbox: open cards on hold (an agent or a gate needs a person), except a card whose question is with the Chief
-/// (GA-70: it answers or asks you first), and cards waiting for `you` in Review or Deploy (merged, not deployed yet).
-/// Same rule as the UI's `needsYou`.
+/// HT-83: whether a card in Review waits for `you`: it is assigned to you, to no one or to an agent (the Chief or a
+/// Coordinator that made it reviews it, `workflow::reviewer`). A card in Review assigned to another person stays theirs.
+const REVIEW_IS_YOURS: &str = "(t.assignee_actor_id IS NULL OR t.assignee_actor_id = ?1
+      OR EXISTS (SELECT 1 FROM actors ra WHERE ra.id = t.assignee_actor_id AND ra.kind = 'agent'))";
+
+/// HT-93: whether a card in Review still has its pull request to review: it has none, or the PR check last saw it open
+/// (or draft). One merged or closed on GitHub or Bitbucket (`tasks.pr_state`, saved by the PR check) has nothing left to
+/// review, even while the card is still in Review.
+const PR_TO_REVIEW: &str = "COALESCE(t.pr_state, '') NOT IN ('merged','closed')";
+
+/// What waits for you (the Inbox): open cards on hold (an agent or a gate needs a person), except a card whose question
+/// is with the Chief (GA-70: it answers or asks you first); HT-83: cards in Review assigned to `you`, to no one or to an
+/// agent (another person's stay theirs). HT-93: a card in Review only while its pull request is open (or it has none), and
+/// no card for being in Deploy: deploying is your own later step, on the board.
+/// `waits_for_you` says the same of one card in Review.
 /// The database picks them (GA-191): the other open cards aren't read.
 pub fn needs_you(db: &Db, you_id: &str) -> Result<Vec<Task>> {
     db.read(|c| {
         let mut st = c.prepare(&format!(
             "{} WHERE t.deleted_at IS NULL AND t.state_category NOT IN ('done','cancelled')
-               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0) OR (s.category IN ('review','deploy') AND t.assignee_actor_id = ?1))
+               AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0)
+                    OR (s.category = 'review' AND {REVIEW_IS_YOURS} AND {PR_TO_REVIEW}))
              ORDER BY s.sort_key, t.sort_key", select(false, true)))?;
         let tasks: Vec<Task> = st.query_map([you_id], row)?.collect::<rusqlite::Result<_>>()?;
         with_labels(c, tasks)
     })
+}
+
+/// HT-83: whether `t`, in Review, waits there for `you` (as `needs_you` picks it): when it is assigned to you, to no one or
+/// to an agent, and (HT-93) its pull request isn't merged or closed (`PR_TO_REVIEW`). A card in another column doesn't,
+/// Deploy included (HT-93).
+pub fn waits_for_you(t: &Task, you_id: &str) -> bool {
+    t.state_category == "review"
+        && !matches!(t.pr_state.as_deref(), Some("merged" | "closed"))
+        && (t.assignee_id.is_none() || t.assignee_id.as_deref() == Some(you_id) || t.assignee_kind.as_deref() == Some("agent"))
 }
 
 pub fn get(db: &Db, id: &str) -> Result<Task> {
@@ -382,8 +417,22 @@ pub fn create_held(db: &Db, actor: &str, input: TaskInput, hold: Option<(&str, &
 /// takes it before it waits for them. Refused as `builds_on::set_in` says (more than 20 cards, a card of another
 /// organisation), and then no card is made. `hold` may name its kind (GA-261).
 pub fn create_with(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>, builds_on: &[String]) -> Result<String> {
+    create_picked(db, actor, input, hold, builds_on, None)
+}
+
+/// HT-23: `create_with`, and the card gets the pick `runs_on` (`runs_on::set_card`) in the same write, so no run starts on it
+/// without it: a card made from a request on another model. A pick its CLI or effort can't take refuses the card.
+pub fn create_picked(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>, builds_on: &[String],
+                     runs_on: Option<crate::runs_on::RunsOn>) -> Result<String> {
     let title = check_title(&input.title)?;
-    db.write(Some(actor), |w| {
+    db.write(Some(actor), |w| create_in(w, actor, &title, &input, hold, builds_on, runs_on))
+}
+
+/// `create_picked` in an open write (HT-111: the batch's QA card is made in the same write as its branch and its batch's
+/// link to it, so no run starts on it before), with `title` checked (`check_title`).
+pub(crate) fn create_in(w: &Writer, actor: &str, title: &str, input: &TaskInput, hold: Option<NewHold>, builds_on: &[String],
+                        runs_on: Option<crate::runs_on::RunsOn>) -> Result<String> {
+    {
         let c = w.conn();
         let (key, client, team) = team_of_project(c, &input.project_id)?;
         let state_id = match &input.state_id {
@@ -424,8 +473,11 @@ pub fn create_with(db: &Db, actor: &str, input: TaskInput, hold: Option<NewHold>
         if let Some(h) = hold {
             crate::workflow::set_hold_as(w, &id, h.hold, h.reason, h.kind)?;
         }
+        if let Some(line) = runs_on {
+            crate::runs_on::stamp_in(w, &id, &identifier, line)?;
+        }
         Ok(id)
-    })
+    }
 }
 
 pub fn update(db: &Db, actor: &str, id: &str, patch: TaskPatch) -> Result<()> {
@@ -549,6 +601,59 @@ fn update_in(w: &Writer, actor: &str, id: &str, patch: &TaskPatch) -> Result<()>
         }
         w.update("tasks", id, serde_json::to_value(patch)?)
     }
+}
+
+/// HT-64: the holds a refused merge puts on a card: `merge_conflict` for a conflict, `blocked` for any other refusal.
+pub const MERGE_REFUSED_HOLDS: [&str; 2] = ["merge_conflict", "blocked"];
+
+/// HT-64: GitHub or Bitbucket refused to merge the card's pull request. The card goes on hold `hold` (`MERGE_REFUSED_HOLDS`)
+/// with the forge's words as its reason, of the kind `model::HOLD_MERGE_REFUSED`, so the board check counts it also in Review.
+/// A card already on hold keeps its hold. The change is Hersir's (no actor), so it makes the card's finding new for its
+/// project's Coordinator, also when the Coordinator's own merge was refused. Returns whether it put the card on hold.
+pub fn hold_refused_merge(db: &Db, id: &str, hold: &str, reason: &str) -> Result<bool> {
+    if !MERGE_REFUSED_HOLDS.contains(&hold) {
+        return Err(Error::Invalid(format!("a refused merge puts a card on hold merge_conflict or blocked, not {hold}")));
+    }
+    hold_for_merge(db, id, hold, reason, false)
+}
+
+/// HT-86: the PR check saw the card's open pull request conflict with its base: the card goes on hold `merge_conflict` with
+/// `reason`, as after a refused merge (`hold_refused_merge`: of the kind `model::HOLD_MERGE_REFUSED`, as Hersir, so its project's
+/// Coordinator gets it as a finding), but only while it is in a Review column: in the same write, as it may have moved since
+/// the PR check read it. A card already on hold keeps its hold. Returns whether it put the card on hold.
+pub fn hold_conflicting_pull(db: &Db, id: &str, reason: &str) -> Result<bool> {
+    hold_for_merge(db, id, "merge_conflict", reason, true)
+}
+
+/// `hold_refused_merge` and `hold_conflicting_pull`: with `in_review`, only a card in a Review column goes on hold.
+fn hold_for_merge(db: &Db, id: &str, hold: &str, reason: &str, in_review: bool) -> Result<bool> {
+    db.write(None, |w| {
+        let c = w.conn();
+        let (free, category): (bool, String) = c.query_row("SELECT hold IS NULL, state_category FROM tasks WHERE id=?1 AND deleted_at IS NULL",
+                                                           [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?.ok_or_else(|| Error::NotFound(format!("task {id}")))?;
+        if !free || (in_review && category != "review") {
+            return Ok(false);
+        }
+        crate::workflow::set_hold_as(w, id, hold, reason, Some(crate::model::HOLD_MERGE_REFUSED))?;
+        Ok(true)
+    })
+}
+
+/// HT-86: GitHub says the card's pull request can merge again: the hold a conflict put on the card comes off (`merge_conflict`
+/// of the kind `model::HOLD_MERGE_REFUSED`, from the PR check or a refused merge), in any column, as Hersir. Every other hold
+/// stays. Returns whether it took a hold off.
+pub fn release_conflict(db: &Db, id: &str) -> Result<bool> {
+    db.write(None, |w| {
+        let n = w.conn().execute(
+            "UPDATE tasks SET hold=NULL, hold_reason=NULL, hold_at=NULL, hold_kind=NULL, updated_at=?3, version=version+1
+             WHERE id=?1 AND deleted_at IS NULL AND hold='merge_conflict' AND hold_kind=?2",
+            rusqlite::params![id, crate::model::HOLD_MERGE_REFUSED, ids::now_ms()])?;
+        if n > 0 {
+            w.update("tasks", id, serde_json::json!({"hold": null, "released": "can merge"}))?;
+        }
+        Ok(n > 0)
+    })
 }
 
 /// A move by hand on the board. A person dragging a card on hold into To do or In progress answers the hold: it comes off

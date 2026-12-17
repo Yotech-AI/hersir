@@ -46,7 +46,8 @@ const ACTIVITY: &str = "SELECT ch.hlc, a.name, ch.table_name, ch.op, ch.diff_jso
              WHERE ch.row_id = ?1 OR ch.row_id IN (SELECT id FROM comments WHERE task_id = ?1) ORDER BY ch.seq";
 
 /// chat::messages: MSG_SELECT, then the chat's own.
-const MSG_SELECT: &str = "SELECT m.id, m.thread_id, m.role, m.author_actor_id, a.name, m.body_md, m.run_id, m.tool_name, m.tool_json, m.created_at, m.meta_json
+const MSG_SELECT: &str = "SELECT m.id, m.thread_id, m.role, m.author_actor_id, a.name, m.body_md, m.run_id, m.tool_name, m.tool_json, m.created_at, m.meta_json,
+    m.kind, m.task_ids_json, m.answers_json, m.answered_at, m.dismissed_at
     FROM chat_messages m LEFT JOIN actors a ON a.id = m.author_actor_id";
 const MESSAGES: &str = "{MSG_SELECT} WHERE m.thread_id=?1 AND m.deleted_at IS NULL ORDER BY m.rowid";
 
@@ -160,8 +161,10 @@ fn the_board_checks_reads_search_their_indexes() {
     // the busy runs per agent, a card's last change, a person's answer after a hold, what the last check saw
     let busy = "SELECT agent_actor_id, count(*), max(COALESCE(started_at, created_at)) FROM runs
                                 WHERE task_id IS NOT NULL AND status IN ('queued','running','waiting_approval') GROUP BY agent_actor_id";
-    // GA-191: a card's last change is the newest of three lookups, each through its index
-    let not_lead = "(?2 IS NULL OR ch.actor_id IS NULL OR ch.actor_id <> ?2)";
+    // GA-191: a card's last change is the newest of three lookups, each through its index. HT-47: not by the lead, nor by
+    // any project's Coordinator
+    let not_lead = "(ch.actor_id IS NULL OR ((?2 IS NULL OR ch.actor_id <> ?2)
+        AND ch.actor_id NOT IN (SELECT actor_id FROM agent_configs WHERE coordinator_of IS NOT NULL)))";
     let stamp_own = "SELECT ch.seq, ch.hlc FROM changes ch WHERE ch.row_id = ?1 AND {NOT_LEAD} ORDER BY ch.seq DESC LIMIT 1";
     let stamp_comments = "SELECT ch.seq, ch.hlc FROM comments m JOIN changes ch ON ch.row_id = m.id WHERE m.task_id = ?1 AND {NOT_LEAD}
                  ORDER BY ch.seq DESC LIMIT 1";
@@ -204,6 +207,12 @@ fn the_board_checks_reads_search_their_indexes() {
         assert!(searches(&p, alias, index), "{name}: {p:?}");
         assert!(scans(&p, tables).is_empty(), "{name}: {p:?}");
     }
+    // HT-47: the Coordinators a card's last change leaves out are found through agent_configs_coordinator, in each lookup
+    for (name, sql) in [("a card's own last change", stamp_own), ("its comments' last change", stamp_comments), ("its runs' last change", stamp_runs)] {
+        let p = plan(&db, &sql.replace("{NOT_LEAD}", not_lead));
+        assert!(searches(&p, "agent_configs", "agent_configs_coordinator"), "{name}: {p:?}");
+        assert!(scans(&p, &["agent_configs"]).is_empty(), "{name}: {p:?}");
+    }
 }
 
 #[test]
@@ -242,7 +251,8 @@ fn the_project_lists_counts_and_runs_this_month_search_tasks_project() {
     p.updated_at, NULLIF(r.remote_url, ''), p.worktree_copy_json, p.worktree_install, p.worktree_setup,
     (SELECT COALESCE(SUM(u.cost_usd_micros), 0) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1),
     (SELECT count(*) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1 AND {unknown}),
-    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off
+    p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off,
+    p.runs_on_json
   FROM projects p
   LEFT JOIN clients c ON c.id = p.client_id
   LEFT JOIN repos r ON r.project_id = p.id AND r.deleted_at IS NULL";
@@ -273,7 +283,7 @@ fn check_indexes(c: &Connection) {
 
 #[test]
 fn a_new_database_has_the_eight_indexes() {
-    assert_eq!(db::SCHEMA_VERSION, 27);
+    assert_eq!(db::SCHEMA_VERSION, 33);
     Db::open_in_memory().unwrap().read(|c| {
         check_indexes(c);
         Ok(())
@@ -292,7 +302,7 @@ fn v17_db(path: &Path) -> Connection {
         include_str!("../../migrations/0014_memory.sql"), include_str!("../../migrations/0015_lead_merges.sql"),
         include_str!("../../migrations/0016_memory_groups.sql"), include_str!("../../migrations/0017_pending_actions.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 10, "ten schema steps back (0018, and GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 16, "sixteen schema steps back (0018, and GA-182's 0019, GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -300,10 +310,12 @@ fn v17_db(path: &Path) -> Connection {
     c
 }
 
-/// GA-182's 0019 columns and GA-212's 0020 column (and GA-261's 0022 columns, GA-351's 0023 column): NULL in every row an upgrade keeps.
-const COLUMNS_0019_0020: [(&str, &str); 12] = [("files", "caption"), ("files", "width"), ("files", "height"), ("runs", "screenshots_note"),
+/// GA-182's 0019 columns and GA-212's 0020 column (and GA-261's 0022 columns, GA-351's 0023 column, HT-44's 0031 columns, HT-22's 0032 projects' and cards' lines): NULL in every row an upgrade keeps.
+const COLUMNS_0019_0020: [(&str, &str); 16] = [("files", "caption"), ("files", "width"), ("files", "height"), ("runs", "screenshots_note"),
     ("tasks", "screenshots"), ("projects", "screenshots_json"), ("projects", "preview_command"), ("projects", "preview_start_secs"),
-    ("projects", "test_runs_at_once"), ("tasks", "hold_kind"), ("chat_threads", "outside_tool"), ("chat_queue", "meta_json")];
+    ("projects", "test_runs_at_once"), ("tasks", "hold_kind"), ("chat_threads", "outside_tool"), ("chat_queue", "meta_json"),
+    ("agent_configs", "coordinator_of"), ("chat_threads", "coordinator_of"),
+    ("projects", "runs_on_json"), ("tasks", "runs_on_json")];
 
 /// Undoes GA-351's 0023: no details on queued chat messages.
 const UNDO_0023: &str = "ALTER TABLE chat_queue DROP COLUMN meta_json;";
@@ -311,7 +323,7 @@ const UNDO_0023: &str = "ALTER TABLE chat_queue DROP COLUMN meta_json;";
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "DROP TABLE batch_cards; DROP TABLE batches; DELETE FROM settings WHERE key = 'runs_on_defaults'; ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";
@@ -328,6 +340,13 @@ const UNDO_0019: &str = "DROP INDEX files_run; ALTER TABLE files DROP COLUMN cap
     ALTER TABLE projects DROP COLUMN screenshots_json; ALTER TABLE projects DROP COLUMN preview_command;
     ALTER TABLE projects DROP COLUMN preview_start_secs;";
 
+/// HT-7's 0028 columns on chat_messages: no message an upgrade keeps asks anything (`rows_without_0019_0020` checks it).
+const COLUMNS_0028: [&str; 5] = ["kind", "task_ids_json", "answered_at", "dismissed_at", "answers_json"];
+
+/// HT-11's 0029 columns on chat_threads: a chat with a session gets the end of its last run as session_at, the rest stays
+/// empty (`rows_without_0019_0020` checks it).
+const COLUMNS_0029: [&str; 5] = ["session_at", "session_context", "session_window", "told_day", "told_memory"];
+
 /// As all_rows, without 0019's and 0020's columns, each checked NULL in every row first: an upgraded database's rows, to
 /// compare with those of the schema before it.
 fn rows_without_0019_0020(c: &Connection) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -341,14 +360,37 @@ fn rows_without_0019_0020(c: &Connection) -> std::collections::BTreeMap<String, 
     // 0023 adds projects.dev_docs: Docs is off (0) for every kept project
         let docs_on: i64 = c.query_row("SELECT count(*) FROM projects WHERE dev_docs <> 0", [], |r| r.get(0)).unwrap();
         assert_eq!(docs_on, 0, "Docs is off for every kept project");
-    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('task_builds_on', 'docs_changes', 'docs_decisions', 'docs_baselines', 'remote_devices', 'remote_log', 'remote_hosts')").unwrap()
+    // HT-7's 0028: no kept message is an item
+    let items: i64 = c.query_row("SELECT count(*) FROM chat_messages WHERE kind IS NOT NULL OR task_ids_json <> '[]' OR answered_at IS NOT NULL
+                                  OR dismissed_at IS NOT NULL OR answers_json <> '[]'", [], |r| r.get(0)).unwrap();
+    assert_eq!(items, 0, "no kept message asks you anything");
+    // HT-11's 0029: a chat with a session has the end of its last run as session_at, nothing else is set, and every row of
+    // chat_cards names a kept message of its chat
+    let wrong: i64 = c.query_row("SELECT count(*) FROM chat_threads t WHERE session_context IS NOT NULL OR session_window IS NOT NULL
+                                  OR told_day IS NOT NULL OR told_memory IS NOT NULL
+                                  OR session_at IS NOT (CASE WHEN t.session_id IS NULL THEN NULL
+                                      ELSE (SELECT max(COALESCE(r.ended_at, r.created_at)) FROM runs r WHERE r.chat_thread_id = t.id) END)", [], |r| r.get(0)).unwrap();
+    assert_eq!(wrong, 0, "session_at is the end of a chat's last run when it has a session, the rest empty");
+    let loose: i64 = c.query_row("SELECT count(*) FROM chat_cards k WHERE NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = k.message_id
+                                  AND m.thread_id = k.thread_id AND m.deleted_at IS NULL)", [], |r| r.get(0)).unwrap();
+    assert_eq!(loose, 0, "every card a chat names is in a kept message of it");
+    // HT-111's 0033 adds batches and batch_cards, empty after an upgrade
+    let batched: i64 = c.query_row("SELECT (SELECT count(*) FROM batches) + (SELECT count(*) FROM batch_cards)", [], |r| r.get(0)).unwrap();
+    assert_eq!(batched, 0, "no batch after an upgrade");
+    let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('batches', 'batch_cards', 'task_builds_on', 'docs_changes', 'docs_decisions', 'docs_baselines', 'remote_devices', 'remote_log', 'remote_hosts', 'chat_cards') AND name NOT LIKE 'chat_search%' AND name NOT LIKE 'task_search%'").unwrap()
         .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     tables.into_iter().map(|t| {
         let cols: Vec<String> = c.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid").unwrap()
             .query_map([&t], |r| r.get(0)).unwrap().map(Result::unwrap)
-            .filter(|n: &String| !COLUMNS_0019_0020.contains(&(t.as_str(), n.as_str())) && !(t == "projects" && (n == "dev_docs" || n == "docs_off"))).collect();
+            .filter(|n: &String| !COLUMNS_0019_0020.contains(&(t.as_str(), n.as_str())) && !(t == "projects" && (n == "dev_docs" || n == "docs_off"))
+                && !(t == "chat_messages" && COLUMNS_0028.contains(&n.as_str()))
+                && !(t == "chat_threads" && COLUMNS_0029.contains(&n.as_str()))
+                // HT-22's 0032: its upgrade puts on Default the agents whose own line is their default (ht22_runs_on_test)
+                && !(t == "agent_configs" && n == "runs_on_default")).collect();
         let list = cols.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
-        let mut s = c.prepare(&format!("SELECT {list} FROM \"{t}\"")).unwrap();
+        // HT-22's 0032 fills the setting runs_on_defaults from what the agents ran on (ht22_runs_on_test)
+        let only_kept = if t == "settings" { " WHERE key <> 'runs_on_defaults'" } else { "" };
+        let mut s = c.prepare(&format!("SELECT {list} FROM \"{t}\"{only_kept}")).unwrap();
         let n = s.column_count();
         let mut rows: Vec<String> = s.query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
             .collect::<Vec<_>>().join(" | "))).unwrap().map(Result::unwrap).collect();
@@ -455,7 +497,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     let (v, broken, ok): (i64, i64, String) = db.read(|c| Ok((version(c),
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?,
         c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, broken, ok.as_str()), (27, 0, "ok"), "schema 27, foreign keys and the file (indexes too) intact");
+    assert_eq!((v, broken, ok.as_str()), (33, 0, "ok"), "schema 33, foreign keys and the file (indexes too) intact");
     let with_0019_0020 = v17_db(&other.path().join("with-0019-0020.db"));
     with_0019_0020.execute_batch(include_str!("../../migrations/0019_screenshots.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0020_test_runs_at_once.sql")).unwrap();
@@ -465,11 +507,17 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     with_0019_0020.execute_batch(include_str!("../../migrations/0024_dev_docs.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0025_docs_records.sql")).unwrap();
     with_0019_0020.execute_batch(include_str!("../../migrations/0026_remote.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0028_waiting_items.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0029_one_long_chat.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0030_search.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0031_coordinators.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0032_runs_on.sql")).unwrap();
+    with_0019_0020.execute_batch(include_str!("../../migrations/0033_batches.sql")).unwrap();
     db.read(|c| {
         check_indexes(c);
         let mut rest = schema(c);
         rest.retain(|(_, name, _)| !INDEXES.iter().any(|(n, ..)| name.as_str() == *n));
-        assert_eq!(rest, schema(&with_0019_0020), "the eight indexes and nothing else are new, besides 0019's columns and index, 0020's column, 0021's table, 0022's columns, 0023's column, and 0024's and 0025's columns and tables, and GA-325's 0026 tables and index");
+        assert_eq!(rest, schema(&with_0019_0020), "the eight indexes and nothing else are new, besides 0019's columns and index, 0020's column, 0021's table, 0022's columns, 0023's column, and 0024's and 0025's columns and tables, and GA-325's 0026 tables and index, and HT-7's 0028 columns and index, and HT-11's 0029 table, index, triggers and columns, and HT-27's 0030 search indexes and triggers");
         let after = rows_without_0019_0020(c);
         assert_eq!(before.keys().collect::<Vec<_>>(), after.keys().collect::<Vec<_>>(), "no table lost or added");
         for (t, rows) in &before {
@@ -479,7 +527,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     }).unwrap();
     // the backup made before the upgrade is that schema 17 database, with the same rows
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v33-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!(version(&old), 17, "the backup is the schema 17 database");
     assert!(!schema(&old).iter().any(|(_, name, _)| INDEXES.iter().any(|(n, ..)| name.as_str() == *n)), "with none of 0018's indexes");
@@ -494,7 +542,7 @@ fn a_v17_database_full_of_work_gets_the_indexes_after_a_backup_every_row_kept_an
     };
     let db = Db::open(&path).unwrap();
     let (schema_2, rows_2, v) = db.read(|c| Ok((schema(c), all_rows(c), version(c)))).unwrap();
-    assert_eq!((schema_2, v), (schema_1, 27), "the same schema");
+    assert_eq!((schema_2, v), (schema_1, 33), "the same schema");
     assert!(rows_2 == rows_1, "the same rows");
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 
@@ -520,7 +568,7 @@ fn a_database_with_a_comments_task_index_of_its_own_still_opens_and_keeps_it() {
         c.query_row("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'comments_task'", [], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('chat_messages_thread', 'runs_chat', 'tasks_claimed',
                      'runs_active', 'runs_agent_created', 'runs_created', 'tasks_project')", [], |r| r.get(0))?))).unwrap();
-    assert_eq!((v, sql.as_str(), others), (27, "CREATE INDEX comments_task ON comments(task_id)", 7), "its own comments_task kept, the seven others added");
+    assert_eq!((v, sql.as_str(), others), (33, "CREATE INDEX comments_task ON comments(task_id)", 7), "its own comments_task kept, the seven others added");
     let p = plan(&db, COMMENTS_LIST);
     assert!(searches(&p, "m", "comments_task") && no_scan(&p), "a card's comments still go through it: {p:?}");
 }

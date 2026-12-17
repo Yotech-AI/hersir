@@ -55,7 +55,7 @@ fn card(t: &gizai_core::model::Task) -> String {
 /// The pending call `tool` with `args`, as the Chief `actor` in the chat `thread` would make it.
 pub(crate) fn preview(st: &crate::AppState, actor: &str, thread: &str, tool: &str, args: &Value) -> Preview {
     let a = Args(args.as_object().cloned().unwrap_or_default());
-    let cx = Cx { st, actor, thread: Some(thread), check: None, from: None, approved: false, desktop: Desktop::No, hooked: false };
+    let cx = Cx { st, actor, thread: Some(thread), check: None, from: None, approved: false, desktop: Desktop::No };
     let p = match tool {
         "memory_write" => memory_write(&cx, &a),
         "memory_append" => memory_append(&cx, &a),
@@ -76,6 +76,11 @@ pub(crate) fn preview(st: &crate::AppState, actor: &str, thread: &str, tool: &st
         "update_task" => update_task(&cx, &a),
         "update_project" => update_project(&cx, &a),
         "create_project" => create_project(&cx, &a),
+        super::SET_TEAM_RULES => set_team_rules(&cx, &a),
+        // HT-111: a Coordinator's feature batches
+        "create_batch" => create_batch(&cx, &a),
+        "add_to_batch" => add_to_batch(&cx, &a),
+        "remove_from_batch" => remove_from_batch(&cx, &a),
         _ => Ok(Preview { line: format!("Call {tool}"), fields: plain_fields(&a.0), ..Default::default() }),
     };
     // A call whose own arguments are wrong still shows what it was called with, and why it fails.
@@ -117,7 +122,7 @@ pub(crate) fn note_key(st: &crate::AppState, actor: &str, thread: &str, tool: &s
         _ => return None,
     };
     let r = args.get(key)?.as_str()?.trim();
-    let cx = Cx { st, actor, thread: Some(thread), check: None, from: None, approved: false, desktop: Desktop::No, hooked: false };
+    let cx = Cx { st, actor, thread: Some(thread), check: None, from: None, approved: false, desktop: Desktop::No };
     let found =if tool == "memory_write" { note_at(&cx, r) } else { note(&cx, r) };
     Some(match found {
         Some(n) => n.id,
@@ -126,6 +131,16 @@ pub(crate) fn note_key(st: &crate::AppState, actor: &str, thread: &str, tool: &s
             path_now(p.strip_suffix(".md").unwrap_or(p)).to_lowercase()
         }
     })
+}
+
+/// HT-113: set_team_rules: the team, and its new text against what it is now, line by line.
+fn set_team_rules(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let team = resolve::team_arg(cx, a)?;
+    let text = gizai_core::team_rules::tidy(&a.text("text").ok_or("missing \"text\"")?);
+    let current = gizai_core::team_rules::get(cx.db(), &team.id).map_err(err)?.text;
+    let warning = gizai_core::team_rules::too_long(&text).map(|why| format!("{why} Approving fails and nothing is saved."));
+    let line = if text.is_empty() { format!("Empty the team rules of {}", team.name) } else { format!("Change the team rules of {}", team.name) };
+    Ok(Preview { line, fields: vec![field("Team", team.name.clone())], diff: Some(line_diff(&current, &text)), text: Some(text), warning })
 }
 
 fn memory_write(cx: &Cx, a: &Args) -> Result<Preview, String> {
@@ -231,10 +246,11 @@ fn continue_run(cx: &Cx, a: &Args) -> Result<Preview, String> {
 }
 
 /// The agent settings create_agent and update_agent take, by argument, with their labels (instructions come as text).
-const AGENT_SETTINGS: [(&str, &str); 11] = [
+/// HT-21: no permission mode and no allowed commands: those calls refuse them (`write::guard_agent_powers`).
+/// HT-49: no monthly budget and no shared memory folder: those calls refuse them (`write::no_gone_fields`).
+const AGENT_SETTINGS: [(&str, &str); 8] = [
     ("name", "Name"), ("role", "Role"), ("title", "Job title"), ("runs_on", "Runs on"), ("model", "Model"), ("effort", "Effort"),
-    ("permission_mode", "Permission mode"), ("cards_at_once", "Cards at once"), ("monthly_budget_usd", "Monthly budget"),
-    ("board_check_minutes", "Board check every"), ("shares_memory_with", "Shares memory with"),
+    ("cards_at_once", "Cards at once"), ("board_check_minutes", "Heartbeat every"),
 ];
 
 /// The agent settings a call gives, as (argument, label, value), the way the agent form says them.
@@ -243,46 +259,13 @@ fn agent_fields(cx: &Cx, a: &Args) -> Vec<(&'static str, &'static str, String)> 
     for (key, label) in AGENT_SETTINGS {
         let Some(v) = a.text(key) else { continue };
         let v = match key {
-            "monthly_budget_usd" if !v.is_empty() => format!("${v}"),
             "board_check_minutes" if !v.is_empty() => if v == "0" { "off".into() } else { format!("{v} minutes") },
             // A coding CLI by its name, as Settings lists it.
             "runs_on" => gizai_core::clis::list(cx.db()).ok().and_then(|all| all.into_iter().find(|c| c.id == v || c.name.eq_ignore_ascii_case(&v)))
                 .map(|c| c.name).unwrap_or(v),
-            "shares_memory_with" if v.is_empty() || ["none", "own", "own folder", "its own folder"].contains(&v.to_lowercase().as_str()) =>
-                "none (its own folder)".into(),
             _ => v,
         };
         out.push((key, label, v));
-    }
-    if let Some(list) = a.list("allowed_tools") {
-        out.push(("allowed_tools", "Allowed commands", if list.is_empty() { "Hersir's default list".into() } else { list.join(", ") }));
-    }
-    out
-}
-
-/// What a call of create_agent (`new_agent`) or update_agent gives an agent that chat gives only with your OK
-/// (`write::NeedsOk`), as fields: they make the call wait without a tool from outside Gizai. GA-352: a CLI that doesn't keep
-/// the agent to its allowed commands, and a permission mode that isn't stricter than its own (for a new agent, its CLI's
-/// usual one), each from and to; GA-323: the new commands.
-fn needs_your_ok(needs: &super::write::NeedsOk, new_agent: bool) -> Vec<Field> {
-    let mut out = vec![];
-    if let Some(c) = &needs.cli {
-        let on = match c.from.as_deref().filter(|_| !new_agent) {
-            Some(from) => format!("{from} → {}", c.to),
-            None => c.to.clone(),
-        };
-        out.push(field("Needs your OK", format!("Runs on: {on}, which doesn't keep the agent to its allowed commands")));
-    }
-    if let Some(m) = &needs.mode {
-        let mode = match m.from.as_deref() {
-            Some(from) if new_agent => format!("{from} (the usual one) → {}", m.to),
-            Some(from) => format!("{from} → {}", m.to),
-            None => m.to.clone(),
-        };
-        out.push(field("Needs your OK", format!("Permission mode: {mode}")));
-    }
-    if !needs.commands.is_empty() {
-        out.push(field("Needs your OK", listed(&needs.commands, needs.commands.len())));
     }
     out
 }
@@ -292,33 +275,25 @@ fn create_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let role = a.req("role")?;
     // GA-225: the team it joins, which must be named when there is more than one.
     let t = resolve::team_arg(cx, a)?;
-    let cli = super::write::runs_on(cx, a)?;
+    super::write::runs_on(cx, a)?;
     let mut fields: Vec<Field> = team_field(cx, &t).into_iter().collect();
     fields.extend(agent_fields(cx, a).into_iter().map(|(_, label, v)| field(label, if v.is_empty() { "—".into() } else { v })));
-    fields.extend(needs_your_ok(&super::write::create_agent_needs_ok(cx, a, cli.as_ref()), true));
     Ok(Preview { line: format!("Add the agent {name} ({role})"), fields, text: a.opt("instructions_md"), ..Default::default() })
 }
 
 /// The agent's setting `key` now, as the call would give it.
 fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
-    let name_of = |id: &str| gizai_core::team::agent(cx.db(), id).map(|x| x.name).unwrap_or_else(|_| id.to_string());
     match key {
         "name" => m.name.clone(),
         "role" => m.role_key.clone(),
         "title" => or_none(m.title.clone()),
+        // HT-22: on Default its Runs on, Model and Effort say so
+        "runs_on" | "model" | "effort" if m.runs_on_default => "Default".into(),
         "runs_on" => crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.name).unwrap_or_else(|_| or_none(m.adapter.clone())),
         "model" => or_none(m.model.clone()),
         "effort" => or_none(m.effort.clone()),
-        // GA-352: the one it runs with (none saved: its CLI's usual one)
-        "permission_mode" => {
-            let kind = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
-            or_none(Some(super::write::mode_as_run(&kind, m.permission_mode.as_deref())))
-        }
         "cards_at_once" => m.max_runs.to_string(),
-        "monthly_budget_usd" => m.budget_usd_micros.map(|b| format!("${}", b as f64 / 1e6)).unwrap_or_else(|| "—".into()),
         "board_check_minutes" => m.board_check_minutes.filter(|n| *n > 0).map(|n| format!("{n} minutes")).unwrap_or_else(|| "off".into()),
-        "shares_memory_with" => m.shares_memory_with.as_deref().map(name_of).unwrap_or_else(|| "none (its own folder)".into()),
-        "allowed_tools" => if m.allowed_tools.is_empty() { "Hersir's default list".into() } else { m.allowed_tools.join(", ") },
         _ => String::new(),
     }
 }
@@ -326,23 +301,20 @@ fn agent_now(cx: &Cx, m: &gizai_core::team::Member, key: &str) -> String {
 fn update_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let m = resolve::agent(cx, &a.req("agent")?)?;
     let to = super::write::runs_on(cx, a)?;
-    // GA-352: each change, also the ones a move to another kind of CLI makes by itself: its model, effort and permission
-    // mode don't carry over unless given (`write::update_agent`), and the mode shows as it would run with it.
-    let after = super::write::update_agent_runs(cx, &m, a, to.as_ref());
-    let kind_now = crate::clis::of_agent(cx.st, m.adapter.as_deref()).map(|c| c.kind).unwrap_or_default();
+    // GA-352: each change, also the ones a move to another kind of CLI makes by itself: its model and effort don't carry
+    // over unless given (`write::update_agent`).
+    // HT-22: an agent on Default is on its default line's CLI
+    let line = gizai_core::runs_on::agent_line(cx.db(), &m, None).ok().map(|l| l.cli);
+    let kind_now = crate::clis::of_agent(cx.st, line.as_deref().or(m.adapter.as_deref())).map(|c| c.kind).unwrap_or_default();
     let mut given = agent_fields(cx, a);
-    if after.as_ref().is_some_and(|(cli, _)| cli.kind != kind_now) {
+    if to.as_ref().is_some_and(|cli| cli.kind != kind_now) {
         for (key, label) in [("model", "Model"), ("effort", "Effort")] {
             if !given.iter().any(|(k, _, _)| *k == key) {
                 given.push((key, label, String::new()));
             }
         }
     }
-    if let Some((_, mode)) = &after {
-        given.retain(|(k, _, _)| *k != "permission_mode");
-        given.push(("permission_mode", "Permission mode", mode.clone()));
-    }
-    // in the agent form's order, its allowed commands last
+    // in the agent form's order
     given.sort_by_key(|(k, _, _)| AGENT_SETTINGS.iter().position(|(s, _)| s == k).unwrap_or(AGENT_SETTINGS.len()));
     let mut fields = vec![];
     for (key, label, v) in given {
@@ -356,7 +328,6 @@ fn update_agent(cx: &Cx, a: &Args) -> Result<Preview, String> {
     let current = m.instructions_md.clone().unwrap_or_default();
     let instructions = new_instructions.filter(|i| i.trim() != current.trim());
     let warning = (fields.is_empty() && instructions.is_none()).then(|| format!("Nothing of {}'s settings would change.", m.name));
-    fields.extend(needs_your_ok(&super::write::update_agent_needs_ok(cx, &m, a, to.as_ref()), false));
     if instructions.is_some() {
         fields.push(field("Instructions", "new text, below"));
     }
@@ -583,8 +554,9 @@ fn record_decision(cx: &Cx, a: &Args) -> Result<Preview, String> {
     if let Some(n) = a.int("supersedes")? {
         fields.push(field("Replaces", format!("{n:04}")));
     }
+    // HT-89: a project whose Docs is off, or hides Decisions, keeps the record too: the page shows it once they are on
     let warning = (!p.dev_docs || p.docs_off.iter().any(|s| s == "decisions"))
-        .then(|| format!("{}'s Docs page doesn't keep decisions, so approving fails.", p.name));
+        .then(|| format!("{}'s Docs page shows decisions only once Docs and its Decisions are on (Edit project → Docs).", p.name));
     Ok(Preview { line: format!("Record the decision {title} for {}", p.key), fields, text: Some(a.req("decision")?), warning, ..Default::default() })
 }
 
@@ -745,6 +717,98 @@ fn create_project(cx: &Cx, a: &Args) -> Result<Preview, String> {
     Ok(Preview { line: format!("Add the project {name} ({key})"), fields, text: goal, warning, ..Default::default() })
 }
 
+/// HT-111: a batch's refusal ("… Nothing changed.") as a preview's warning: "…, so approving fails."
+fn fails(why: &str) -> String {
+    let why = why.trim().trim_end_matches("Nothing changed.").trim_end().trim_end_matches('.');
+    format!("{why}, so approving fails.")
+}
+
+/// HT-111: a new batch: its project, name, feature branch, the branch it is made from and its cards in order. A card that
+/// isn't there, and a batch `batches::plan` refuses as things are now (a refused card, too few cards, no GitHub link), say
+/// why. Hersir pushes the feature branch only once it is approved.
+fn create_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let p = resolve::project(cx, &a.req("project")?)?;
+    let name = a.req("name")?.trim().to_string();
+    let branch = gizai_core::batches::branch_for(&name).unwrap_or_else(|| "none: the name needs a letter or a digit".into());
+    let mut warning = None;
+    let (mut ids, mut shown) = (vec![], vec![]);
+    for r in a.list("cards").unwrap_or_default() {
+        // as create_batch finds them: by identifier or id, never by title
+        match resolve::task_ids(cx, std::slice::from_ref(&r)).ok().and_then(|i| gizai_core::tasks::get(cx.db(), &i[0]).ok()) {
+            Some(t) => {
+                ids.push(t.id.clone());
+                shown.push(card(&t));
+            }
+            None => {
+                warning.get_or_insert_with(|| format!("There is no card {}, so approving fails.", r.trim().to_uppercase()));
+                shown.push(r);
+            }
+        }
+    }
+    if warning.is_none() {
+        warning = gizai_core::batches::plan(cx.db(), &p.id, &name, &ids).err().map(|e| fails(&err(e)));
+    }
+    let fields = vec![field("Project", format!("{} ({})", p.name, p.key)), field("Name", name.clone()), field("Feature branch", branch),
+        field("Made from", p.default_branch.clone()), field("Cards, in order", listed(&shown, gizai_core::batches::MAX_CARDS))];
+    Ok(Preview { line: format!("Make the batch {name} for {}", p.key), fields, warning, ..Default::default() })
+}
+
+/// HT-111: a card put at the end of a batch: the card, the batch and its feature branch, its place and the card it then builds
+/// on. A batch that isn't there, one merged into main or full, and a card `batches::refusal` refuses, say why.
+fn add_to_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    let t = resolve::task(cx, &a.req("task")?)?;
+    let r = a.req("batch")?;
+    let mut fields = vec![field("Card", card(&t))];
+    let Ok(b) = gizai_core::batches::find(cx.db(), t.project_id.as_deref(), &r) else {
+        fields.push(field("Batch", r.clone()));
+        return Ok(Preview { line: format!("Add {} to the batch {r}", t.identifier), fields,
+                            warning: Some(format!("{}'s project has no batch {r}, so approving fails.", t.identifier)), ..Default::default() });
+    };
+    let n = b.cards.len() + 1;
+    fields.extend([field("Batch", b.name.clone()), field("Feature branch", b.branch.clone()), field("Place", format!("card {n} of {n}"))]);
+    if let Some(last) = b.cards.last() {
+        fields.push(field("Builds on", last.identifier.clone()));
+    }
+    let warning = if b.merged_at.is_some() {
+        Some(format!("The batch {} is merged into main already, so approving fails.", b.name))
+    } else if let Some(why) = gizai_core::batches::refusal(cx.db(), &b.project_id, &t.id).map_err(err)? {
+        Some(fails(&why))
+    } else if b.cards.len() >= gizai_core::batches::MAX_CARDS {
+        Some(format!("The batch {} has {} cards, the most a batch has, so approving fails.", b.name, gizai_core::batches::MAX_CARDS))
+    } else {
+        None
+    };
+    Ok(Preview { line: format!("Add {} to the batch {}", t.identifier, b.name), fields, warning, ..Default::default() })
+}
+
+/// HT-111: a card taken out of its batch: the card, its batch and feature branch, and the card after it, which then builds on
+/// the card before it. A card in no batch, one merged into the feature branch already and a batch merged into main say why.
+fn remove_from_batch(cx: &Cx, a: &Args) -> Result<Preview, String> {
+    use gizai_core::batches::Role;
+    let t = resolve::task(cx, &a.req("task")?)?;
+    let mut fields = vec![field("Card", card(&t)), field("Column", t.state_name.clone())];
+    let Some((b, Role::Card)) = gizai_core::batches::of_task(cx.db(), &t.id).map_err(err)? else {
+        fields.push(field("Batch", "none"));
+        return Ok(Preview { line: format!("Take {} out of its batch", t.identifier), fields,
+                            warning: Some(format!("{} is in no batch, so approving fails.", t.identifier)), ..Default::default() });
+    };
+    fields.extend([field("Batch", b.name.clone()), field("Feature branch", b.branch.clone())]);
+    let i = b.cards.iter().position(|c| c.id == t.id);
+    if let Some(next) = i.and_then(|i| b.cards.get(i + 1)) {
+        let before = i.and_then(|i| i.checked_sub(1)).map(|j| b.cards[j].identifier.clone()).unwrap_or_else(|| "none".into());
+        fields.push(change(&format!("{} builds on", next.identifier), t.identifier.clone(), before));
+    }
+    fields.push(field("Afterwards", format!("{} goes through QA and its own pull request into main, as usual", t.identifier)));
+    let warning = if b.merged_at.is_some() {
+        Some(format!("The batch {} is merged into main already, so approving fails.", b.name))
+    } else if i.is_some_and(|i| b.cards[i].merged) {
+        Some(format!("{} is merged into {} already: its code is in the batch, so approving fails.", t.identifier, b.branch))
+    } else {
+        None
+    };
+    Ok(Preview { line: format!("Take {} out of the batch {}", t.identifier, b.name), fields, warning, ..Default::default() })
+}
+
 /// What an approved call did, from its result: a short sentence, like "Saved as version 4."
 pub(crate) fn done(tool: &str, result: &Value) -> String {
     let s = |p: &str| result.pointer(p).and_then(Value::as_str).map(str::to_string);
@@ -790,6 +854,23 @@ pub(crate) fn done(tool: &str, result: &Value) -> String {
             (Some(num), Some(card)) => format!("Merged pull request #{num}. The card {}{card}.", if card.starts_with("moved") { "" } else { "is " }),
             (Some(num), None) => format!("Merged pull request #{num}."),
             _ => "Merged.".into(),
+        },
+        // HT-111: from the batch as the tool answers it (`batch::shown`)
+        "create_batch" => match (s("/made/batch"), s("/made/branch"), s("/made/cards/0/task")) {
+            (Some(name), Some(branch), Some(first)) => format!("The batch {name} is on {branch}, and {first} starts from it."),
+            _ => "The batch is made.".into(),
+        },
+        "add_to_batch" => {
+            let cards = result.pointer("/batch/cards").and_then(Value::as_array);
+            let added = cards.and_then(|c| c.last()).and_then(|c| c.get("task")).and_then(Value::as_str);
+            match (added, cards.map(Vec::len), s("/batch/batch")) {
+                (Some(id), Some(n), Some(name)) => format!("{id} is card {n} of the batch {name}."),
+                _ => "The card is in the batch.".into(),
+            }
+        }
+        "remove_from_batch" => match (s("/removed"), s("/batch/batch")) {
+            (Some(id), Some(name)) => format!("{id} is out of the batch {name}: it goes through QA and its own pull request into main."),
+            _ => "The card is out of its batch.".into(),
         },
         _ => "Done.".into(),
     }

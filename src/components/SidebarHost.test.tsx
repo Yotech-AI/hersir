@@ -1,6 +1,7 @@
 // GA-328 QA: the sidebar on another computer's workspace and on a host (GA-317's sheets B and C: B5, C1 and A2). On PC's
-// workspace the sidebar's top always says which computer the window works on ("On PC · connected"), also in the closed
-// sidebar's toolbar; its Terminal and Editor are links to pages that say they work on PC itself. A host that can't be used
+// workspace the sidebar's head always says which computer the window works on (HT-43: the chip "On PC" beside Close
+// sidebar, its state in its tooltip; before it a line under the head, "On PC · connected"), also in the closed sidebar's
+// toolbar; its Terminal and Editor are links to pages that say they work on PC itself. A host that can't be used
 // shows only its projects from its directory, grayed with the offline icon, never its data. On this computer, while devices
 // use it, the sidebar's foot says which ("MacBook is connected") with Disconnect. As in SidebarClose.test.tsx the sidebar
 // and the toolbar are rendered to HTML on the server with their data handed in, and a click is tried on the element tree.
@@ -33,6 +34,10 @@ vi.mock("../api", async (orig) => {
   // each list the sidebar loads names itself, so the replaced useData hands back its fixture at once
   const as = (key: string) => () => { state.calls.push(key); const p = { key, catch: () => p }; return p; };
   return { ...(await orig<object>()), listProjects: as("projects"), listTasks: as("tasks"), getTeam: as("team"), memoryNotes: as("notes"), listChatThreads: as("threads"),
+    // HT-52: the Coordinators' states, which Agents reads (lib/coordinators' useCoordinators); none here
+    coordinators: as("coordinators"),
+    // HT-91: how full Memory is, at the foot's Memory row; not known here
+    memorySize: as("size"),
     remoteDisconnectAll: () => { state.calls.push("remoteDisconnectAll"); return Promise.resolve(); } };
 });
 vi.mock("../lib/useData", () => ({
@@ -55,7 +60,7 @@ const { SidebarToolbar } = await import("./SidebarToolbar");
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 
-const you: Member = { actorId: "u1", name: "Jeffrey", kind: "user", roleKey: "owner", handle: "jeffrey", status: "active", isLead: false, allowedTools: [], chatEnabled: false };
+const you: Member = { actorId: "u1", name: "Jeffrey", kind: "user", roleKey: "owner", handle: "jeffrey", status: "active", isLead: false, chatEnabled: false };
 const project: Project = {
   id: "kade", name: "Kade portal", color: "var(--c-yellow)", status: "active", number: "1", key: "KADE", defaultBranch: "main", openTasks: 0, doneTasks: 0,
   updatedAt: 1, aiCostUsdMicros: 0, aiUnknownCostRuns: 0, worktreeCopy: [], worktreeInstall: false,
@@ -69,9 +74,9 @@ const on = (list: Host[], selected: string) => { state.ws = { hosts: list, selec
 const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, lastSeenAt: 1, pairedAt: 1, push: false });
 const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, pairing: null, ...over });
 
-const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onSearch: vi.fn(), onNewTask: vi.fn(), onClose: vi.fn(), ...more });
+const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
-const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar youId="u1" onShow={vi.fn()} onSearch={vi.fn()} onNewTask={vi.fn()} onWidth={vi.fn()} />); };
+const toolHtml = () => { slot = 0; return renderToStaticMarkup(<SidebarToolbar onShow={vi.fn()} onWidth={vi.fn()} />); };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -101,25 +106,57 @@ beforeEach(() => {
 });
 
 describe("the sidebar on PC's workspace (GA-328)", () => {
-  it("says at its top, before New task, which computer the window works on: On PC · connected", () => {
+  // HT-24: the sidebar's head (the mark, "Hersir" and Close sidebar) is its first row; New task and Search have no row
+  it("HT-43: says in its head, in the chip On PC beside Close sidebar, which computer the window works on; no line under the head", () => {
     on([mac, pc()], "pc");
     const s = sideHtml();
-    const sign = /<div class="host-sign" data-state="connected" role="status" title="([^"]*)" aria-label="([^"]*)">/.exec(s);
-    expect(sign?.slice(1)).toEqual(["On PC · connected", "On PC · connected"]);
-    expect(s.indexOf('class="host-sign"')).toBeLessThan(s.indexOf("New task"));
-    expect(text(s.slice(s.indexOf('class="host-sign"'), s.indexOf('class="side-top"')))).toContain("On PC · connected");
+    const chip = /<button type="button" class="host-chip" data-state="connected" title="([^"]*)">([\s\S]*?)<\/button>/.exec(s);
+    expect(chip?.[1]).toBe("On PC · connected");
+    expect(text(chip?.[2] ?? "")).toBe("On PC");
+    // no state icon while PC is connected
+    expect(chip?.[2]).not.toContain("<svg");
+    // in the head: after "Hersir", before Close sidebar, and the head ends there
+    // HT-13: no Inbox row; the Work section comes right after the head
+    const head = s.slice(s.indexOf('<div class="side-top">'), s.indexOf('<div class="nav-section">'));
+    expect(head.indexOf("</span>Hersir</span>")).toBeLessThan(head.indexOf('class="host-chip"'));
+    expect(head.indexOf('class="host-chip"')).toBeLessThan(head.indexOf('aria-label="Close sidebar"'));
+    expect(head.endsWith("</button></div>")).toBe(true);
+    // the sign under the head (GA-328) is gone
+    expect(s).not.toContain("host-sign");
+    expect(text(s)).not.toContain("On PC · connected");
+    expect(text(s)).not.toContain("New task");
   });
 
-  it("each state of PC says so there", () => {
-    for (const [over, words] of [
-      [{ state: "connecting" }, "On PC · connecting…"],
-      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12"],
-      [{ state: "remote_off" }, "On PC · remote use is off"],
-      [{ state: "removed" }, "On PC · removed this device"],
-    ] as [Partial<Host>, string][]) {
+  it("each state of PC: the chip's tooltip says it, with the state's icon while PC isn't connected", () => {
+    for (const [over, words, icon] of [
+      [{ state: "connecting" }, "On PC · connecting…", "lucide-loader-circle"],
+      [{ state: "offline", offlineSince: at(9, 12) }, "On PC · offline since 09:12", "lucide-monitor-off"],
+      [{ state: "remote_off" }, "On PC · remote use is off", "lucide-unplug"],
+      [{ state: "old_version" }, "On PC · update Hersir on PC", "lucide-circle-arrow-up"],
+      [{ state: "removed" }, "On PC · removed this device", "lucide-link2-off"],
+    ] as [Partial<Host>, string, string][]) {
       on([mac, pc(over)], "pc");
-      expect(sideHtml(), words).toContain(`aria-label="${words}"`);
+      const s = sideHtml();
+      const at0 = s.indexOf(`<button type="button" class="host-chip" data-state="${over.state}" title="${words}">`);
+      expect(at0, words).toBeGreaterThan(-1);
+      const chip = s.slice(at0, s.indexOf("</button>", at0));
+      expect(chip, words).toContain(icon);
+      expect(text(chip), words).toBe("On PC");
     }
+  });
+
+  it("the chip's click opens Settings → Hersir Cloud, at Computers (#/settings/cloud)", () => {
+    on([mac, pc()], "pc");
+    const chip = tree(<Sidebar {...sideProps()} />).find((e) => e.props.className === "host-chip");
+    expect(chip).toBeDefined();
+    const g = globalThis as { window?: unknown };
+    const had = g.window;
+    const w = { location: { hash: "#/tasks" } };
+    g.window = w;
+    try {
+      (chip!.props.onClick as () => void)();
+      expect(w.location.hash).toBe("#/settings/cloud");
+    } finally { g.window = had; }
   });
 
   it("its Terminal and Editor are links to their pages (which say they work on PC itself), without this computer's folders", () => {
@@ -130,13 +167,21 @@ describe("the sidebar on PC's workspace (GA-328)", () => {
     expect(s).not.toContain("Open a folder");
   });
 
-  it("the closed sidebar's toolbar keeps PC in sight; on this computer there is no sign", () => {
+  it("the closed sidebar's toolbar keeps PC in sight: the chip On PC beside the menu button; on this computer there is no chip", () => {
     on([mac, pc()], "pc");
     const t = toolHtml();
-    expect(t).toMatch(/<div class="host-sign compact" data-state="connected" role="status" title="On PC · connected" aria-label="On PC · connected">/);
+    expect(t).toMatch(/<button type="button" class="host-chip" data-state="connected" title="On PC · connected"><span>On PC<\/span><\/button><\/div>$/);
+    expect(t.indexOf("data-side-toggle")).toBeLessThan(t.indexOf('class="host-chip"'));
+    expect(t).not.toContain("host-sign");
     on([{ ...mac, projects: [{ id: "kade", key: "KADE", name: "Kade portal", color: null, repoUrl: null }] }, pc()], "this");
-    expect(toolHtml()).not.toContain("host-sign");
-    expect(sideHtml()).not.toContain("host-sign");
+    expect(toolHtml()).not.toContain("host-chip");
+    expect(sideHtml()).not.toContain("host-chip");
+  });
+
+  it("a Hersir without Remote (no hosts): no chip, open or closed", () => {
+    state.ws = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+    expect(toolHtml()).not.toContain("host-chip");
+    expect(sideHtml()).not.toContain("host-chip");
   });
 });
 
@@ -145,7 +190,11 @@ describe("a host that is off keeps its projects, grayed with the offline icon (A
     on([mac, pc({ state: "offline", offlineSince: at(9, 12) })], "pc");
     const s = sideHtml(sideProps({ route: { page: "project", id: "p-ga" } as Route }));
     expect(s).toContain('class="side host-cut"');
-    expect(s).toContain('aria-label="On PC · offline since 09:12"');
+    // HT-24, HT-43: the same head as the sidebar (the mark, "Hersir", the chip On PC with the offline icon, Close sidebar), then
+    // the Work section (HT-13: no Inbox row); no New task or Search row
+    expect(s).toMatch(/^<aside class="side host-cut" id="sidebar" aria-label="Navigation"><div class="side-main"><div class="side-top"><span class="side-name">[\s\S]*?<\/span>Hersir<\/span><button type="button" class="host-chip" data-state="offline" title="On PC · offline since 09:12"><svg[^>]*lucide-monitor-off[\s\S]*?<span>On PC<\/span><\/button><button type="button" class="tool" data-side-toggle="true" aria-label="Close sidebar"[^>]*>[\s\S]*?<\/button><\/div><div class="nav-section"><div class="nav-label">Work<\/div>/);
+    expect(text(s)).not.toMatch(/New task|Search|Inbox/);
+    expect(s).not.toContain("#/inbox");
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];
     expect(rows.map((m) => [m[2], m[3], text(m[4]), !!m[1]])).toEqual([
       ["#/project/p-euqr", "EU QR: on PC", "EU QR", false],
@@ -171,16 +220,17 @@ describe("on this computer while devices use it: the sidebar's foot (B5)", () =>
     expect(m?.[2]).toContain("lucide-unplug");
   });
 
-  // GA-391: your name is the foot's last row now (no Company section); the test-data tag and the connected line stay above it
-  it("sits above your name at the very bottom, under the test-data tag", () => {
+  // GA-391: no Company section; HT-41: Usage, Users and Settings are the foot's last rows (your name's menu is gone); the
+  // test-data tag and the connected line stay above them
+  it("sits above Usage, Users and Settings at the very bottom, under the test-data tag", () => {
     state.remote = status([device("MacBook", true)]);
     const s = sideHtml(sideProps({ dataLabel: "qa", dataDir: "/tmp/qa" }));
     const foot = s.slice(s.indexOf('<div class="side-foot">'));
     const at = (needle: string) => foot.indexOf(needle);
     expect(at('class="data-tag"')).toBeGreaterThan(-1);
     expect(at('class="host-connected"')).toBeGreaterThan(at('class="data-tag"'));
-    expect(at('class="you-wrap"')).toBeGreaterThan(at('class="host-connected"'));
-    expect(foot).toMatch(/<div class="you-wrap"><button [^>]*class="nav-item you-btn"[\s\S]*<\/button><\/div><\/div><\/aside>$/);
+    expect(at('class="side-foot-rows"')).toBeGreaterThan(at('class="host-connected"'));
+    expect(foot).toMatch(/<div class="side-foot-rows"><a class="nav-item" href="#\/usage">[\s\S]*<span>Settings<\/span><\/a><\/div><\/div><\/aside>$/);
     expect(s).not.toContain("Company");
   });
 

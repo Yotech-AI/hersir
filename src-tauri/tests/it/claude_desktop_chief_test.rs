@@ -3,9 +3,9 @@
 //! GA-341 QA: Claude Desktop works like the Chief. Over the socket, with the token Connect makes
 //! (`claude_desktop::connect`, the scope `{"client":"claude-desktop"}`, actor: you), as the hersir-mcp shim talks:
 //! - tools/list is get_chief_brief (GA-342: then ask_chief and chief_reply), then every tool of the Chief's chat turns
-//!   (`tools::catalog`) but start_chat and update_checkout (GA-345: board_changes is the view's now); a chat's, a board check's and a
-//!   question's tokens don't get get_chief_brief.
-//! - start_chat and update_checkout answer isError with the card's texts and change nothing.
+//!   (`tools::catalog`) but ask_you and update_checkout (GA-345: board_changes is the view's now; HT-45: nor hand_to_coordinator);
+//!   a chat's, a board check's and a question's tokens don't get get_chief_brief.
+//! - ask_you (also by its other name, start_chat) and update_checkout answer isError with the card's texts and change nothing.
 //! - The tools that change the board run at once, as you: no pending action, and the activity and comments are yours.
 //! - The Chief's rules hold: GA-101's hold (ONLY_THE_USER, and move_task keeps it), GA-323's new commands (not run, no
 //!   chat to keep them in), attach_file (only the Chief's copies of the code) and merge_pull_request's rules; nothing
@@ -28,8 +28,11 @@ const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/
 const WAIT: Duration = Duration::from_secs(10);
 
 // The card's texts, word for word.
+const ASK_YOU: &str = "ask_you isn't available in Claude Desktop: ask the user here, in this chat.";
 const START_CHAT: &str = "start_chat isn't available in Claude Desktop: ask the user here, in this chat.";
 const UPDATE_CHECKOUT: &str = "update_checkout isn't available in Claude Desktop: it works only in Hersir's chat, where its result comes as a message.";
+/// HT-81: close_ask goes where ask_you goes, so not to Claude Desktop either.
+const CLOSE_ASK: &str = "close_ask isn't available in Claude Desktop: it asks nothing in Hersir's chat.";
 const BRIEF_DESCRIPTION: &str = "What Hersir's Chief works by: its instructions. Read it before you change the board, and follow it as the Chief does.";
 const ONLY_THE_USER: &str = "Only the user takes this hold off, on the card: it waits for their OK after a tool from outside Hersir.";
 
@@ -240,18 +243,22 @@ impl S {
 // ---- tools/list ----
 
 #[tokio::test]
-async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_chat_turns_but_start_chat_and_update_checkout() {
+async fn the_desktop_token_lists_get_chief_brief_then_every_tool_of_the_chiefs_chat_turns_but_ask_you_and_update_checkout() {
     let s = served();
     let mut c = s.conn().await;
     let listed = c.list().await;
     let catalog = tools::catalog();
     // GA-342: ask_chief and chief_reply come after get_chief_brief (claude_desktop_ask_chief_test.rs checks them)
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
-    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "start_chat" && n != "update_checkout"));
+    // HT-45: nor hand_to_coordinator, which only the Chief's chat turns get (a Coordinator's answer comes into the main chat)
+    want.extend(catalog.iter().map(|d| d.name.clone()).filter(|n| n != "ask_you" && n != "update_checkout" && n != tools::HAND_TO_COORDINATOR
+        // HT-81: nor close_ask, which goes where ask_you goes
+        && n != "close_ask"));
     // GA-345: board_changes (GA-344) is no longer here: it is the view's, offered only with MCP Apps
     // (claude_desktop_board_view_test.rs)
     assert_eq!(names(&listed), want, "get_chief_brief first, then ask_chief and chief_reply, then the Chief's tools in their order");
-    assert_eq!(listed.len(), catalog.len() + 1);
+    // HT-81: three of its own, and four of the catalog's left out (close_ask too)
+    assert_eq!(listed.len(), catalog.len() - 1);
     // get_chief_brief: read-only, the card's description, no arguments
     let brief = &listed[0];
     assert_eq!(brief["annotations"]["readOnlyHint"], true, "{brief}");
@@ -275,8 +282,17 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
     let s = served();
     let thread = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "What's on the board?").unwrap();
     let catalog: Vec<String> = tools::catalog().into_iter().map(|d| d.name).collect();
-    let reads: Vec<String> = tools::catalog().into_iter().filter(|d| d.read_only).map(|d| d.name).collect();
-    for (scope, want) in [(json!({"chat": thread}), &catalog), (json!({"check": "R1"}), &catalog), (json!({"question": "R1"}), &reads)] {
+    // HT-89: a board check and a look at a question aren't offered the memory tools: Memory is the Chief's turns'
+    let memory = |n: &String| tools::MEMORY_TOOLS.contains(&n.as_str());
+    let reads: Vec<String> = tools::catalog().into_iter().filter(|d| d.read_only).map(|d| d.name).filter(|n| !memory(n)).collect();
+    // HT-45: a board check isn't the Chief's chat turn, so it isn't offered hand_to_coordinator; the chat's token is
+    // HT-113: nor set_team_rules, which is the Chief's own turns'
+    let check: Vec<String> = catalog.iter().filter(|n| *n != tools::HAND_TO_COORDINATOR && *n != "set_team_rules" && !memory(n)).cloned().collect();
+    assert!(catalog.contains(&tools::HAND_TO_COORDINATOR.to_string()) && check.len() + 2 + tools::MEMORY_TOOLS.len() == catalog.len());
+    // HT-46: the Chief's chat turn is offered only its own tools, in the catalog's order
+    let chiefs: Vec<String> = catalog.iter().filter(|n| tools::CHIEF_TOOLS.contains(&n.as_str())).cloned().collect();
+    assert_eq!(chiefs.len(), tools::CHIEF_TOOLS.len());
+    for (scope, want) in [(json!({"chat": thread}), &chiefs), (json!({"check": "R1"}), &check), (json!({"question": "R1"}), &reads)] {
         let token = tokens::mint(&s.st.db, &s.lead, scope.clone(), 60_000).unwrap();
         let mut c = Conn::open(&s.st, &token).await;
         let listed = names(&c.list().await);
@@ -288,23 +304,28 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_are_offered_what_they_wer
         assert!(!e.contains("You are working as Hersir's Chief") && !e.contains("Keep cards small"), "{scope}: {e}");
         assert_eq!(dump(&s.st), before, "{scope}");
     }
-    // the Chief's chat turns still have start_chat and update_checkout
-    assert!(catalog.contains(&"start_chat".to_string()) && catalog.contains(&"update_checkout".to_string()));
+    // the Chief's chat turns still have ask_you and update_checkout; ask_you's other name isn't listed beside it (HT-7)
+    assert!(chiefs.contains(&"ask_you".to_string()) && chiefs.contains(&"update_checkout".to_string()));
+    assert!(!catalog.contains(&"start_chat".to_string()));
 }
 
-// ---- start_chat and update_checkout ----
+// ---- ask_you, start_chat and update_checkout ----
 
 #[tokio::test]
-async fn start_chat_and_update_checkout_answer_is_error_with_the_cards_texts_and_change_nothing() {
+async fn ask_you_start_chat_and_update_checkout_answer_is_error_with_the_cards_texts_and_change_nothing() {
     let s = served();
     let mut c = s.conn().await;
     c.ok("get_overview", json!({})).await;
     let before = dump(&s.st);
     for args in [json!({"message": "Shall I start KADE-1?", "title": "KADE-1", "tasks": ["KADE-1"]}), json!({})] {
+        assert_eq!(c.refused("ask_you", args.clone()).await, ASK_YOU, "{args}");
         assert_eq!(c.refused("start_chat", args.clone()).await, START_CHAT, "{args}");
     }
     for args in [json!({"project": "KADE"}), json!({})] {
         assert_eq!(c.refused("update_checkout", args.clone()).await, UPDATE_CHECKOUT, "{args}");
+    }
+    for args in [json!({"item": "m1", "reason": "No longer matters"}), json!({})] {
+        assert_eq!(c.refused("close_ask", args.clone()).await, CLOSE_ASK, "{args}");
     }
     assert_eq!(dump(&s.st), before, "no chat, no message, no activity line");
     assert_eq!(count(&s.st, "SELECT count(*) FROM chat_threads"), 0);
@@ -341,8 +362,8 @@ async fn create_update_move_comment_memory_write_and_archive_run_at_once_as_you_
         "SELECT author_actor_id FROM comments WHERE body_md='A comment from Claude Desktop'", [], |r| r.get(0))?)).unwrap();
     assert_eq!(author, you, "the comment is yours");
 
-    c.ok("memory_write", json!({"path": "Decisions/From Claude Desktop", "body_md": "Written from Claude Desktop."})).await;
-    let note = c.ok("memory_read", json!({"note": "Decisions/From Claude Desktop"})).await;
+    c.ok("memory_write", json!({"path": "Chief/From Claude Desktop", "body_md": "Written from Claude Desktop."})).await;
+    let note = c.ok("memory_read", json!({"note": "Chief/From Claude Desktop"})).await;
     assert_eq!(note["note"]["body_md"], "Written from Claude Desktop.", "{note}");
 
     let archived = c.ok("archive_tasks", json!({"tasks": ["KADE-2"]})).await;
@@ -435,62 +456,45 @@ async fn move_task_from_claude_desktop_keeps_the_hold_that_waits_for_your_ok_and
     assert_eq!(s.card("KADE-1").hold, None);
 }
 
-// ---- GA-323: a new command for an agent ----
+// ---- HT-21: no tool rules of Hersir's own (GA-323's new commands and GA-352's CLI and mode rules went) ----
 
 #[tokio::test]
-async fn update_agent_or_create_agent_with_a_command_the_agent_doesnt_have_changes_nothing_and_says_to_add_it_in_the_agent_form() {
+async fn update_agent_or_create_agent_with_a_tool_rule_from_claude_desktop_is_refused_with_the_sentence_and_changes_nothing() {
     let s = served();
     let mut c = s.conn().await;
-    let had = team::agent(&s.st.db, &s.backend).unwrap().allowed_tools;
-    assert!(!had.iter().any(|t| t == "Bash(terraform plan:*)"), "{had:?}");
     let before = dump(&s.st);
-    let mut given = had.clone();
-    given.push("Bash(terraform plan:*)".into());
-    let e = c.refused("update_agent", json!({"agent": "Backend Agent", "allowed_tools": given, "title": "Builds the API"})).await;
-    assert!(e.starts_with("update_agent wasn't run:") && e.contains("terraform plan") && e.contains("new for Backend Agent"), "{e}");
-    assert!(e.contains("there is no chat to keep it in") && e.contains("nothing changed"), "{e}");
-    assert!(e.contains("in the agent form (Permissions → Allowed commands)"), "{e}");
-    let now = team::agent(&s.st.db, &s.backend).unwrap();
-    assert_eq!(now.allowed_tools, had, "the agent is unchanged");
-    assert_ne!(now.title.as_deref(), Some("Builds the API"), "the whole call isn't run");
-    let e = c.refused("create_agent", json!({"name": "Ops Agent", "role": "backend", "allowed_tools": ["Bash(terraform plan:*)"]})).await;
-    assert!(e.starts_with("create_agent wasn't run:") && e.contains("in the agent form (Permissions → Allowed commands)"), "{e}");
+    for (key, value) in [("allowed_tools", json!(["Bash(terraform plan:*)"])), ("allowedTools", json!(["Bash(ls:*)"])),
+                         ("permission_mode", json!("plan")), ("permissionMode", json!("auto")), ("allowed_tools", json!([]))] {
+        let mut args = json!({"agent": "Backend Agent", "title": "Builds the API"});
+        args[key] = value.clone();
+        let e = c.refused("update_agent", args).await;
+        assert_eq!(e, team::NO_TOOL_RULES, "update_agent {key} {value}");
+        let mut args = json!({"name": "Ops Agent", "role": "backend"});
+        args[key] = value.clone();
+        let e = c.refused("create_agent", args).await;
+        assert_eq!(e, "Hersir has no tool rules of its own. Set them in your CLI.", "create_agent {key} {value}");
+    }
     assert_eq!(dump(&s.st), before, "no agent changed or made, nothing kept");
     assert_eq!(s.pending(), 0);
-    // a command of Hersir's default list that runs no other command is given at once, as from the Chief's chat
-    let mut given = had.clone();
-    given.push("Bash(sleep:*)".into());
-    if !had.iter().any(|t| t == "Bash(sleep:*)") {
-        c.ok("update_agent", json!({"agent": "Backend Agent", "allowed_tools": given})).await;
-        assert!(team::agent(&s.st.db, &s.backend).unwrap().allowed_tools.iter().any(|t| t == "Bash(sleep:*)"));
-    }
+    // without one, the same call saves at once
+    c.ok("update_agent", json!({"agent": "Backend Agent", "title": "Builds the API"})).await;
+    assert_eq!(team::agent(&s.st.db, &s.backend).unwrap().title.as_deref(), Some("Builds the API"));
+    assert_eq!(s.pending(), 0);
 }
 
-// ---- GA-352: another CLI or a looser permission mode for an agent ----
-
 #[tokio::test]
-async fn moving_an_agent_to_codex_or_a_looser_mode_from_claude_desktop_changes_nothing_and_says_to_do_it_in_the_agent_form() {
+async fn moving_an_agent_to_codex_from_claude_desktop_saves_at_once() {
     let s = served();
     let mut c = s.conn().await;
-    let clis = gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: "/usr/bin/codex".into(), ..Default::default() };
-    gizai_core::clis::save(&s.st.db, vec![clis]).unwrap();
-    let before = dump(&s.st);
-    let e = c.refused("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "title": "Builds the API"})).await;
-    assert!(e.starts_with("update_agent wasn't run: it moves Backend Agent from Claude Code to Codex, which doesn't keep an agent to its \
-                           allowed commands."), "{e}");
-    assert!(e.contains("there is no chat to keep it in") && e.ends_with("the change themselves in the agent form (Agent → Runs on)."), "{e}");
-    for mode in ["dontAsk", "auto"] {
-        let e = c.refused("update_agent", json!({"agent": "Backend Agent", "permission_mode": mode})).await;
-        assert!(e.starts_with(&format!("update_agent wasn't run: it changes Backend Agent's permission mode from acceptEdits to {mode}.")), "{e}");
-        assert!(e.ends_with("in the agent form (Permissions → Permission mode)."), "{e}");
-    }
-    let e = c.refused("create_agent", json!({"name": "Ops Agent", "role": "backend", "runs_on": "Codex"})).await;
-    assert!(e.starts_with("create_agent wasn't run: it puts Ops Agent on Codex,") && e.ends_with("(Agent → Runs on)."), "{e}");
-    assert_eq!(dump(&s.st), before, "no agent changed or made, nothing kept");
-    assert_eq!(s.pending(), 0);
-    // a stricter mode is saved at once, as from the Chief's chat
-    c.ok("update_agent", json!({"agent": "Backend Agent", "permission_mode": "plan"})).await;
-    assert_eq!(team::agent(&s.st.db, &s.backend).unwrap().permission_mode.as_deref(), Some("plan"));
+    let codex = gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: "/usr/bin/codex".into(), ..Default::default() };
+    let codex = gizai_core::clis::save(&s.st.db, vec![codex]).unwrap().into_iter().find(|c| c.name == "Codex").unwrap().id;
+    c.ok("update_agent", json!({"agent": "Backend Agent", "runs_on": "Codex", "title": "Builds the API"})).await;
+    let m = team::agent(&s.st.db, &s.backend).unwrap();
+    assert_eq!((m.adapter.as_deref(), m.title.as_deref()), (Some(codex.as_str()), Some("Builds the API")));
+    c.ok("create_agent", json!({"name": "Ops Agent", "role": "backend", "runs_on": "Codex"})).await;
+    let ops = team::all_agents(&s.st.db).unwrap().into_iter().map(|(_, m)| m).find(|m| m.name == "Ops Agent").expect("Ops Agent made");
+    assert_eq!(ops.adapter.as_deref(), Some(codex.as_str()));
+    assert_eq!(s.pending(), 0, "nothing waits for an Approve");
 }
 
 // ---- attach_file: only the Chief's copies of the code ----

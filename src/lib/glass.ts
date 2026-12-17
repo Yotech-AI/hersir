@@ -1,6 +1,6 @@
 // The glass behind the islands (GA-292; design/islands/README.md → The glass, and design/islands-settings/README.md →
 // Appearance: the glass switch). The window is see-through (src-tauri/tauri.conf.json: transparent). With the glass on,
-// the page paints the gradient at 92% in dark and 86% in light (glass-from, glass-to, glass-glow) and the system blurs the
+// the page paints the gradient at 92% in dark and 94% in light (glass-from, glass-to, glass-glow) and the system blurs the
 // desktop behind it: vibrancy on macOS, Mica on Windows 11, and on Hyprland the compositor's own blur (when it is on).
 // The islands and what floats stay solid. Otherwise the background is GA-290's opaque gradient and the window's effects
 // are cleared.
@@ -47,9 +47,9 @@ export function effectsFor(on: boolean, support: GlassSupport, theme: Theme): Ef
 /** Settings → Appearance → Background → Glass: its hint, by the system's side: no blur (Windows 10, Linux other than
  *  Hyprland), reduced transparency, or what it does (design/islands-settings/README.md, word for word). */
 export function glassHint(g: Glass): string {
-  if (g.support === "none") return "Your system doesn't blur windows behind Hersir, so the background stays plain.";
+  if (g.support === "none") return "Your system doesn't blur windows behind Hersir, so the sidebar stays solid.";
   if (g.reduced) return "Plain while your system reduces transparency.";
-  return "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off gives a plain background.";
+  return "Blurred and tinted, on macOS, Windows 11 and Hyprland. Off keeps the sidebar solid.";
 }
 
 const REDUCED = "(prefers-reduced-transparency: reduce)";

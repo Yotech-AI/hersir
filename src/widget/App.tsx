@@ -289,7 +289,7 @@ export function App() {
     }
   }, [write]);
 
-  /** The Chief: a message with ask_chief, to the thread on show (none: the chat From Claude Desktop). */
+  /** The Chief: a message with ask_chief, to the thread on show (none: the user's chat with the Chief). */
   const ask = useCallback(async (message: string): Promise<string | null> => {
     const b = bridge.current;
     if (!b) return "The chat isn't connected.";

@@ -166,8 +166,10 @@ fn questions(h: &Hersir) -> usize {
     n
 }
 
-/// Add on PC: MacBook's pair ends well, and both computers keep each other, both ways for two desktops.
+/// Add on PC: MacBook's pair ends well, and both computers keep each other, both ways for two desktops. Add is pressed once
+/// PC asks, as in the window: `remote::status` shows the device a moment before the `remote-changed` that asks (HT-94).
 fn add_completes(f: &FakeCloud, pc: &Hersir, mac: &Hersir, id: &str, joining: JoinHandle<Result<Vec<Host>, String>>) {
+    until("PC asks whether to add MacBook", 10, || (questions(pc) >= 1).then_some(()));
     remote::pairing::answer(&pc.st, id, true, "full").unwrap();
     let hosts = joining.join().unwrap().expect("MacBook paired");
     assert!(hosts.iter().any(|h| h.id == pc.id && h.name == "PC"), "MacBook lists PC: {hosts:?}");

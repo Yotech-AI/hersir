@@ -7,13 +7,13 @@
 //! which Linux throttles for a minute or more before it ends it; with all four side by side here, two of them ran past
 //! their runs' 120 s cap.
 
+mod agents_md_test;
 mod behind_test;
 mod bitbucket_prompt_test;
 mod changelog_result_test;
 mod changes_test;
 mod chat_stream_test;
 mod checkout_test;
-mod chief_terminal_args_test;
 mod claude_desktop_test;
 mod cli_test;
 mod connection_test;
@@ -23,6 +23,18 @@ mod editor_test;
 mod fake_stream_test;
 mod ga433_hersir_server_test;
 mod ga434_names_test;
+mod ht100_wire_test;
+mod ht101_acp_wire_test;
+mod ht102_codex_wire_test;
+mod ht103_opencode_test;
+mod ht104_grok_test;
+mod ht105_muse_test;
+mod ht107_antigravity_test;
+mod ht16_permission_prompt_test;
+mod ht61_steps_test;
+mod ht63_user_lines_test;
+mod ht19_own_setup_test;
+mod ht64_merge_refusal_test;
 mod git_folder_test;
 mod folders_cli_test;
 mod folders_cli_windows_test;
@@ -30,8 +42,6 @@ mod github_test;
 mod keychain_test;
 mod libreoffice_test;
 mod mcp_cleanup_test;
-mod mcp_client_test;
-mod mcp_import_test;
 mod mcp_oauth_test;
 mod mcp_run_test;
 mod memory_result_test;
@@ -57,8 +67,10 @@ mod run_temp_test;
 mod screenshots_collect_test;
 mod signal_log_test;
 mod terminal_test;
+mod typed_test;
 mod update_test;
 mod web_check_test;
+mod ht111_batch_test;
 mod worktree_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.

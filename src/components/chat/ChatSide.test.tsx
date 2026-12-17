@@ -1,11 +1,11 @@
 // GA-296 QA (was GA-278's ChatTerminal.test.tsx, the terminal panel and its rail): the Chat page in islands with the side
-// island and the tool strip, rendered to HTML on the server as ChatPage.test.tsx does (the data hooks answer at once): one
-// Open button with a menu right before New chat; nothing open: no island and no strip; with terminals opened in the chat
-// (openChatTerminal, terminalOpen faked) the side island right of the conversation with its tabs (the running program,
+// island and the tool strip, rendered to HTML on the server as ChatPage.test.tsx does (the data hooks answer at once):
+// HT-39: the top bar has search, the status bar with the side-panel button and the gear; nothing open: no island and no
+// strip; with terminals opened in the chat (openChatTerminal, terminalOpen faked) the side island right of the conversation with its tabs (the running program,
 // ended), + with its menu, Own page and Hide with the notes' tooltips, the folder in mono, the left edge as a vertical
 // separator at 45%, the terminal in the chat's place, and the strip after it: Terminal with its count, selected, its
-// tooltip; hidden, the strip alone, nothing selected; another chat, New chat and the Archive show their own (none). The
-// layout's CSS (the islands, the columns with the strip, the limits, the list hiding) is read from the style sheets. The
+// tooltip; hidden, the strip alone, nothing selected; another chat and Earlier chats show their own (none). The
+// layout's CSS (the islands, the columns with the strip, the limits) is read from the style sheets. The
 // interaction itself (clicks, menus, drag, keys, focus, a real shell) is the headless UI test's.
 // useChatSideLayout tells chatSide which chat shows in a layout effect, which a server render doesn't run: page() does it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,11 +67,12 @@ const chat = (n: number): ChatThread => ({ id: `c${n}`, agentId: "lead", title: 
 const HERD = "/home/you/Herd";
 const session = (id: string, name: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
   id, name, folder: `${HERD}/doq-studio`, folderPath: "~/Herd/doq-studio", taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, attachedTo: null, ...more,
+  cols: 80, rows: 24, openedAt: 1, ...more,
 });
-/** The Chat page of chat `id` (New chat without, the Archive with `archive`), as the page tells chatSide it shows. */
+/** The Chat page of chat `id` (c1, the chat you write in, without; Earlier chats with `archive`), as the page tells chatSide
+ *  it shows. */
 const page = (id?: string, archive = false) => {
-  S.showChat(S.chatSideKey(id, archive));
+  S.showChat(S.chatSideKey(id ?? (archive ? undefined : "c1"), archive));
   return renderToStaticMarkup(<ChatPage id={id} archive={archive} youId="you" />);
 };
 const chatDiv = (html: string) => /<div class="(chat[^"]*)"/.exec(html)?.[1];
@@ -83,33 +84,46 @@ const open = (s: TerminalSession) => { f.next.push(s); return C.openChatTerminal
 beforeEach(() => {
   answers.chatAgent = () => atOnce(lead);
   answers.listChatThreads = () => [chat(1), chat(2)];
-  answers.listChatPins = () => atOnce([]);
+  // what mainChat().then(…).catch(…) hands useData at once
+  answers.mainChat = () => ({ then: (g: (c: ChatThread) => unknown) => ({ catch: () => g(chat(1)) }) });
 });
 
 // The chats' tabs are kept in the module while Hersir runs, so these tests follow each other: none, then two in chat 1, hidden, …
+// HT-39 changed this on purpose (Figma frame 01): no Open, no Chief's chip and no Chief's settings in the top bar. Search, the
+// status bar with the side-panel button at its end, and the gear (Settings), in that order, and nothing else.
 describe("the Chat page's top bar", () => {
-  it("has one Open button with a menu right before New chat: panel-right, Open, chevron-down, and its tooltip", () => {
+  const bar = (html: string) => html.slice(html.indexOf('class="topbar'), html.indexOf('<div class="chat'));
+  it("holds search, the status bar with the side-panel button at its end, and the gear: no Open, no crumb, no Chief's chip", () => {
     const html = page();
-    const bar = between(html, 'class="topbar"', "</div></div>");
-    expect(bar).not.toContain("Open terminal");
-    const button = /<button type="button" class="btn sm chat-open"([^>]*)>([^]*?)<\/button>/.exec(bar);
-    expect(button, "the Open button").not.toBeNull();
-    expect(button![1]).toBe(' aria-haspopup="menu" aria-expanded="false" title="Open a terminal, a file or the board beside the chat"');
-    const inside = button![2]!;
-    expect(inside.indexOf("lucide-panel-right"), "the panel-right icon first").toBeGreaterThan(0);
-    expect(inside.indexOf(">Open<")).toBeGreaterThan(inside.indexOf("lucide-panel-right"));
-    expect(inside.indexOf("lucide-chevron-down"), "the chevron after the word").toBeGreaterThan(inside.indexOf(">Open<"));
-    // nothing between it and New chat
-    const after = bar.slice(bar.indexOf(button![0]) + button![0].length);
-    expect(after).toMatch(/^<button class="btn sm">(<svg[^]*?<\/svg>)?New chat<\/button>/);
-    expect([...bar.matchAll(/>Open</g)], "one Open").toHaveLength(1);
+    const b = bar(html);
+    expect(b).not.toContain("chat-open");
+    expect(b).not.toMatch(/>Open</);
+    expect(b).not.toContain("lead-chip");
+    expect(b).not.toContain('class="crumbs"');
+    expect(b).not.toContain("Chief settings");
+    // the buttons in the bar, in order: their labels
+    expect([...b.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Search", "Side panel", "Settings"]);
+    // the side-panel button is the status bar's last child: the panel-right icon, titled Side panel
+    const sb = /<div class="status-bar" aria-label="Projects">([^]*)<\/div><\/div><button [^>]*chat-gear/.exec(b);
+    expect(sb, "the status bar, then the gear").not.toBeNull();
+    expect(sb![1]).toMatch(/<button type="button" class="sb-panel" aria-label="Side panel" title="Side panel" aria-pressed="false"><svg[^>]*lucide-panel-right[^>]*>[^]*<\/svg><\/button>$/);
+    // the gear: last in the bar, a settings icon
+    expect(b).toMatch(/<button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings"><svg[^>]*lucide-settings[^>]*>[^]*<\/svg><\/button><\/div><\/div>$/);
+    expect(b, "the Chief is active: no 'Chief paused'").not.toContain("Chief paused");
   });
 
-  it("has no Open while the Chief isn't set up (as New chat)", () => {
+  it("says 'Chief paused' before the gear while the Chief is paused", () => {
+    answers.chatAgent = () => atOnce({ ...lead, status: "paused" });
+    const b = bar(page());
+    expect(b).toMatch(/<span class="chat-paused">Chief paused<\/span><button [^>]*chat-gear/);
+  });
+
+  it("has no side-panel button while the Chief isn't set up, but search, the status bar and the gear", () => {
     answers.chatAgent = () => atOnce(null);
-    const html = page();
-    expect(html).not.toContain("chat-open");
-    expect(html).not.toContain("New chat</button>");
+    const b = bar(page());
+    expect(b).not.toContain("sb-panel");
+    expect(b).not.toContain("chat-open");
+    expect([...b.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Search", "Settings"]);
   });
 });
 
@@ -135,6 +149,9 @@ describe("the side island, with terminals opened in the chat", () => {
     expect(main).toBeGreaterThan(0);
     expect(island, "after the conversation").toBeGreaterThan(main);
     expect(bar, "the strip after the island").toBeGreaterThan(island);
+    // HT-38: the one line between the conversation and the panel is the panel's own first child, its drag handle (upright,
+    // 1px); the panel's body comes right after it, with no line of its own
+    expect(html).toMatch(/<div class="chat-side">\s*<div class="term-handle" role="separator" aria-orientation="vertical"[^>]*><\/div>\s*<div class="chat-side-in">/);
   });
 
   it("has the chat's terminals as tabs in the order they opened, with what runs in each or ended, the shown one selected", () => {
@@ -154,17 +171,20 @@ describe("the side island, with terminals opened in the chat", () => {
     f.list = f.list.map((s) => (s.id === "t1" ? { ...s, ended: null } : s));
   });
 
-  it("has +, Own page and Hide with the notes' tooltips", () => {
+  // HT-41 (Figma frames 02, 21, 22): Hide has the panel-right icon (same title and key), and the gear (Settings) follows it
+  it("has +, Own page, Hide and the gear with the notes' tooltips", () => {
     const acts = between(page("c1"), '<span class="acts">', "</span></div>");
     expect(acts).toMatch(/aria-label="Open beside the chat" title="Open beside the chat" aria-haspopup="menu" aria-expanded="false"><svg[^>]*lucide-plus/);
     expect(acts).toContain('aria-label="Own page" title="Open doq-studio 2 on its own page"');
     expect(acts).toMatch(/aria-label="Own page"[^>]*><svg[^>]*lucide-maximize-2/);
     expect(acts).toContain('aria-label="Hide" title="Hide (Ctrl+`): terminals keep running"');
-    expect(acts).toMatch(/aria-label="Hide"[^>]*><svg[^>]*lucide-chevron-right/);
+    expect(acts).toMatch(/aria-label="Hide"[^>]*><svg[^>]*lucide-panel-right /);
+    expect(acts).toMatch(/<button type="button" class="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings"><svg[^>]*lucide-settings/);
     expect(acts).not.toContain("disabled");
-    // the order: +, Own page, Hide
+    // the order: +, Own page, Hide, the gear
     expect(acts.indexOf("Open beside the chat")).toBeLessThan(acts.indexOf("Own page"));
     expect(acts.indexOf("Own page")).toBeLessThan(acts.indexOf('aria-label="Hide"'));
+    expect(acts.indexOf('aria-label="Hide"')).toBeLessThan(acts.indexOf('aria-label="Settings"'));
   });
 
   it("shows the shown terminal's folder in mono, and the terminal in the chat's place", () => {
@@ -244,14 +264,15 @@ describe("the tool strip", () => {
 });
 
 describe("tabs belong to each chat", () => {
-  it("another chat, New chat and the Archive show neither chat 1's island nor its strip", () => {
-    for (const [id, archive] of [["c2", false], [undefined, false], [undefined, true]] as const) {
+  it("an earlier chat and Earlier chats show neither chat 1's island nor its strip; #/chat is chat 1, with both", () => {
+    for (const [id, archive] of [["c2", false], [undefined, true]] as const) {
       const html = page(id, archive);
       expect([id, archive, chatDiv(html)]).toEqual([id, archive, "chat"]);
       expect(html).not.toContain("data-term=");
       expect(html).not.toContain("chat-strip");
     }
     expect(f.list.map((s) => s.id), "chat 1's terminals still run").toEqual(["t1", "t2"]);
+    expect(chatDiv(page())).toBe("chat has-side has-strip");
   });
 
   it("chat 2 gets its own terminal, and chat 1 still has its own two, the one it showed still shown", async () => {
@@ -289,23 +310,34 @@ function rule(css: string, selector: string): string {
 }
 
 describe("the layout's CSS", () => {
-  it("draws the chat list, the conversation and the side island as islands on the background, 6px apart, with no lines", () => {
-    expect(rule(appCss, ".page-island:has(> .chat)")).toMatch(/background: none;\s*border-radius: 0;/);
-    expect(rule(appCss, ".chat")).toContain("column-gap: var(--island-gap);");
-    for (const [css, sel] of [[appCss, ".chat-threads"], [appCss, ".chat-main"], [terminalCss, ".chat-side-in"]] as const) {
+  // HT-38 (Figma hersir-slim): one surface, no gap; the one 1px line between them is the side panel's drag handle
+  it("draws the conversation and the side panel on one surface on bg, edge to edge, one 1px line (the handle) between them", () => {
+    expect(rule(appCss, ".page-island:has(> .chat)"), "the page no longer gives way").toBe("");
+    expect(rule(appCss, ".chat")).not.toMatch(/gap/);
+    for (const [css, sel] of [[appCss, ".chat-main"], [terminalCss, ".chat-side-in"]] as const) {
       const r = rule(css, sel);
-      expect(r, sel).toContain("border-radius: var(--island-radius);");
-      expect(r, sel).toContain("background: var(--island);");
+      expect(r, sel).not.toContain("border-radius");
+      expect(r, sel).toContain("background: var(--bg);");
       expect(r, `${sel}: no border`).not.toMatch(/border(-left|-right|-top|-bottom)?:/);
     }
+    // the line: the handle (1px, in line) is the side panel's first child, upright on its left edge; the islands' 6px
+    // gap rules for it are gone
+    expect(rule(terminalCss, ".term-handle")).toMatch(/height: 1px;\s*background: var\(--line\);/);
+    expect(rule(terminalCss, '.term-handle[aria-orientation="vertical"]')).toContain("width: 1px;");
+    expect(terminalCss.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\.chat-side > \.term-handle/);
+    // hover and dragging: 2px of accent (the line and 1px of shadow beside it); the keyboard: 2px of focus
+    expect(rule(terminalCss, ".term-handle:hover, .term-handle.is-drag")).toContain("background: var(--accent);");
+    expect(rule(terminalCss, '.term-handle[aria-orientation="vertical"]:hover, .term-handle[aria-orientation="vertical"].is-drag')).toContain("box-shadow: -1px 0 0 var(--accent);");
+    expect(rule(terminalCss, '.term-handle[aria-orientation="vertical"]:focus-visible')).toContain("box-shadow: -1px 0 0 var(--focus);");
     expect(rule(appCss, ".chat-composer"), "no line above the composer").not.toContain("border");
     expect(rule(terminalCss, ".island-head"), "no line under the island's header").not.toContain("border");
   });
 
-  // GA-302: GA-296 started the conversation, the text box and the Archive at the left of their column while the island
-  // showed (.chat.has-side .chat-col { margin-left: 0; }); they stay centred in it now, with the island as without it
-  it("centres the conversation, the text box and the Archive in their column, with the side island as without it", () => {
-    expect(rule(componentsCss, ".chat-col")).toMatch(/max-width: calc\(760px \* var\(--chat-scale, 1\)\);\s*margin: 0 auto;\s*padding: 24px;/);
+  // GA-302: GA-296 started the conversation, the text box and Earlier chats at the left of their column while the island
+  // showed (.chat.has-side .chat-col { margin-left: 0; }); they stay centred in it now, with the island as without it.
+  // HT-9: the conversation is 760 wide, and its column has the padding beside that
+  it("centres the conversation, 760 wide, the text box and Earlier chats in their column, with the side panel as without it", () => {
+    expect(rule(componentsCss, ".chat-col")).toMatch(/max-width: calc\(760px \* var\(--chat-scale, 1\) \+ 48px\);\s*margin: 0 auto;\s*padding: 24px;/);
     expect(rule(appCss, ".chat.has-side .chat-col"), "GA-296's rule is gone").toBe("");
     // no other rule of any style sheet moves a .chat-col sideways (the island, the strip, the narrow window, the text box,
     // the Archive's head): besides .chat-col's own, the rules for it set only its padding
@@ -321,52 +353,46 @@ describe("the layout's CSS", () => {
         expect(body, `${name}: ${selectors}`).not.toMatch(/(^|;|\s)(margin(-left|-right|-inline(-start|-end)?)?|left|right|inset|translate|transform|justify-self|align-self|float)\s*:/);
       }
     }
-    // GA-398: the phone's (the web app under 600px, which has no side island) set its padding and let it fill the island
+    // GA-398: the phone's (the web app under 600px, which has no side island) set its padding and let it fill the island;
+    // HT-10: the line over an earlier chat on the phone, without padding above and under its 44px Back to the chat
     expect(others.sort()).toEqual(["app.css: .archive-head .chat-col", "app.css: .chat-composer .chat-col",
-      "app.css: .web-app.phone .chat-col", "app.css: .web-app.phone .chat-composer .chat-col"]);
+      "app.css: .web-app.phone .chat-col", "app.css: .web-app.phone .chat-composer .chat-col",
+      "app.css: .web-app.phone .chat-read-only .chat-col", "components.css: .chat-read-only .chat-col"]);
     // the comment above the side island's rules says so too
-    expect(appCss).toContain("The conversation, the text box and the Archive stay centred in their column,\n   with the side island as without it (GA-302).");
+    expect(appCss).toContain("The conversation, the\n   text box and Earlier chats stay centred in their column, with the side panel as without it (GA-302).");
     expect(appCss).not.toContain("start at the left of their column");
   });
 
-  it("puts the strip in a last column, size-tool wide, while the chat has anything open", () => {
+  it("is one column with nothing open: no room kept for a list of chats (HT-9)", () => {
+    expect(rule(appCss, ".chat")).toContain("grid-template-columns: minmax(0, 1fr);");
+    expect(appCss).not.toMatch(/--chat-list|chat-threads|no-list/);
+  });
+
+  it("puts the strip in a last column, size-tool wide with 6px either side and its 1px line, while the chat has anything open", () => {
     const has = rule(appCss, ".chat.has-strip");
-    expect(has).toContain("--chat-strip: var(--size-tool);");
-    expect(has).toContain("grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-strip);");
+    expect(has).toContain("--chat-strip: calc(var(--size-tool) + 13px);");
+    expect(rule(terminalCss, ".chat-strip")).toMatch(/padding: 6px 6px 0;\s*border-left: 1px solid var\(--line\);/);
+    expect(has).toContain("grid-template-columns: minmax(0, 1fr) var(--chat-strip);");
   });
 
-  it("gives the island its share of the room right of the chat list, at least 360px, leaving the conversation 400px", () => {
+  it("gives the side panel its share of the room of the conversation and itself, at least 360px, leaving the conversation 400px", () => {
     const has = rule(appCss, ".chat.has-side");
-    expect(has).toContain("--chat-room: calc(100% - var(--chat-list) - 3 * var(--island-gap) - var(--chat-strip));");
+    expect(has).toContain("--chat-room: calc(100% - var(--chat-strip));");
     expect(has).toContain("--chat-side-w: clamp(360px, calc(var(--chat-room) * var(--chat-side-share, .45)), calc(var(--chat-room) - 400px));");
-    expect(has).toContain("grid-template-columns: var(--chat-list) minmax(0, 1fr) var(--chat-side-w) var(--chat-strip);");
+    expect(has).toContain("grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip);");
   });
 
-  it("hides the chat list when it has no room, and the strip stays as the last column", () => {
-    expect(rule(appCss, ".chat.no-list > .chat-threads").trim()).toBe("display: none;");
-    expect(rule(appCss, ".chat.has-strip.no-list")).toContain("grid-template-columns: minmax(0, 1fr) var(--chat-strip);");
-    const side = rule(appCss, ".chat.has-side.no-list");
-    expect(side).toContain("grid-template-columns: minmax(0, 1fr) var(--chat-side-w) var(--chat-strip);");
-    // the room is then the whole chat less two gaps and the strip: --chat-list makes up for the third gap
-    expect(side).toContain("--chat-list: calc(-1 * var(--island-gap));");
-  });
-
-  it("draws the chat list as wide as chatListWidth says: 260px, 220px up to 1100px, 6px more per pixel of text size", () => {
-    expect(rule(appCss, ".chat")).toContain("--chat-list: calc(260px + 6 * var(--ui-grow, 0px));");
-    expect(appCss).toMatch(/@media \(max-width: 1100px\) \{ \.chat \{ --chat-list: calc\(220px \+ 6 \* var\(--ui-grow, 0px\)\); \} \}/);
-  });
-
-  it("draws a strip button 28 × 42, radius 6, no fill and text-2; the selected one a pill in the island's colour; focus outside", () => {
+  it("draws a strip button 28 × 42, radius 6, no fill and text-2; hover in hover, the selected one a pill in selected (HT-38); focus outside", () => {
     const btn = rule(terminalCss, ".strip-btn");
     expect(btn).toContain("width: var(--size-tool);");
     expect(btn).toContain("height: 42px;");
     expect(btn).toContain("border-radius: var(--radius);");
     expect(btn).toContain("background: none;");
     expect(btn).toContain("color: var(--text-2);");
-    expect(rule(terminalCss, ".strip-btn:hover")).toMatch(/background: var\(--canvas-hover\);\s*color: var\(--text\);/);
-    expect(rule(terminalCss, '.strip-btn[aria-pressed="true"]')).toMatch(/background: var\(--island\);\s*color: var\(--text\);/);
+    expect(rule(terminalCss, ".strip-btn:hover")).toMatch(/background: var\(--hover\);\s*color: var\(--text\);/);
+    expect(rule(terminalCss, '.strip-btn[aria-pressed="true"]')).toMatch(/background: var\(--selected\);\s*color: var\(--text\);/);
     expect(rule(terminalCss, ".strip-btn:focus-visible")).toMatch(/outline: 2px solid var\(--focus\);\s*outline-offset: 2px;/);
-    expect(rule(terminalCss, ".chat-strip"), "on the background: no fill").not.toContain("background");
+    expect(rule(terminalCss, ".chat-strip"), "on the page's bg: no fill of its own").not.toContain("background");
     expect(rule(terminalCss, ".chat-strip")).toContain("gap: 4px;");
   });
 

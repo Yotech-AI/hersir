@@ -230,7 +230,7 @@ const GIT_KINDS = /^(folders|git|main|fetch|versions|list|read)\b/;
 const gitSince = (n: number) => calls.slice(n).filter((c) => GIT_KINDS.test(c));
 const n = () => calls.length;
 
-const sidebar = () => <Sidebar key="side" route={{ page: "editor", id: KADE } as never} youId="u1" onSearch={() => {}} onNewTask={() => {}} />;
+const sidebar = () => <Sidebar key="side" route={{ page: "editor", id: KADE } as never} youId="u1" />;
 const editor = () => <EditorPage key={KADE} id={KADE} youId="u1" />;
 /** Both mounted at once, as when Gizai opens on #/editor/<kade-portal>. */
 async function both() { root = () => [sidebar(), editor()]; render(); await settle(); }

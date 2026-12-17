@@ -1,7 +1,7 @@
 // Usage (GA-33), in the Settings window since GA-389: what the agents use, tokens and API cost, in total with a bar per day, per agent and per project.
 // Those three tabs share the period switch; gizai-core sums the runs and chat turns (usage.rs), so the tabs add up to the
 // same total. The Subscription tab (GA-62), first, shows each coding CLI's subscription limits as its runs and chat turns
-// last reported them (limits.rs), with the agents on it. The tabs are the window's items under Usage, #/usage/<tab>.
+// last reported them (limits.rs). The tabs are the window's items under Usage, #/usage/<tab>.
 import { useState, type ReactNode } from "react";
 import { FolderKanban, MessagesSquare } from "lucide-react";
 import { subscriptionLimits, usageSummary } from "../api";
@@ -10,7 +10,7 @@ import { useData } from "../lib/useData";
 import { useClock } from "../lib/windowFocus";
 import { KIND_LABEL } from "../lib/clis";
 import {
-  LIMITS_NOTE, anyRead, asOfLabel, cantRead, chatsLine, fullWhen, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel,
+  LIMITS_NOTE, anyRead, asOfLabel, cantRead, fullWhen, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel,
   windowLabel,
 } from "../lib/limits";
 import {
@@ -185,9 +185,8 @@ function LimitRow({ c, l, now }: { c: CliLimits; l: SubscriptionLimit; now: numb
   );
 }
 
-/** One coding CLI (Settings → Coding CLIs): its limits, or why Gizai can't read them, and what runs on it. */
+/** One coding CLI (Settings → Coding CLIs): its limits and where their numbers come from, or why Gizai can't read them. */
 function LimitsBlock({ c, now }: { c: CliLimits; now: number }) {
-  const chats = chatsLine(c);
   const kind = KIND_LABEL[c.kind] ?? c.kind;
   return (
     <section className="panel limits-block" aria-label={c.name}>
@@ -205,20 +204,6 @@ function LimitsBlock({ c, now }: { c: CliLimits; now: number }) {
           <p className="limits-note faint">{anyRead(c) ? sourceNote(c) : `No run on ${c.name} has reported its limits yet. ${sourceNote(c)}`}</p>
         </>
       ) : <p className="limits-note muted">{cantRead(c)}</p>}
-      <div className="limits-agents">
-        {c.agents.length === 0 ? <span className="faint">No agent runs on {c.name}.</span> : <>
-          <span className="faint">Agents on it:</span>
-          {c.agents.map((a) => {
-            const Role = roleIcon(a.roleKey);
-            return (
-              <a key={a.agentId} className="limits-agent" href={href({ page: "agent", id: a.agentId })}>
-                <Role className="icon" />{a.name}{a.status === "paused" && <span className="faint"> (paused)</span>}
-              </a>
-            );
-          })}
-        </>}
-      </div>
-      {chats && <p className="limits-note faint">{chats}</p>}
     </section>
   );
 }
@@ -267,7 +252,7 @@ export function UsagePage({ tab: asked }: { tab?: string } = {}) {
           </div>
         )}
         <p className="usage-foot faint">{limits ? LIMITS_NOTE
-          : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex, Gemini and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
+          : `${COST_NOTE} Input tokens include cache reads and writes. A run without a cost (Codex and other CLIs report none) counts its tokens, and its cost shows as unknown.`}</p>
       </div>
     </WindowPane>
   );

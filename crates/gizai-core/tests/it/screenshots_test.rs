@@ -1,13 +1,13 @@
 //! GA-182 QA: the core of Screenshots. Migration 0019 on a database the previous version left; a run's screenshots on
 //! its card (`files::insert_evidence`), kept out of the card's Attachments; the card's sets for its Screenshots tab
 //! (`screenshots::sets`) and one screenshot's bytes (`shot`, `bytes`); the clearing of old sets (`prune`,
-//! `housekeeping::clear_screenshots`) and of blobs no row uses (`sweep_blobs`); Settings → Agents and runs →
+//! `housekeeping::clear_screenshots`) and of blobs no row uses (`sweep_blobs`); Settings → Runs →
 //! Screenshots, the project's and the card's switches, and the agent's Take screenshots switch.
 use std::path::Path;
 
 use gizai_core::db::{self, Db};
 use gizai_core::housekeeping::{self, Cleared};
-use gizai_core::mcp_servers::{self as m, AgentServer, AgentTools, CliTools};
+use gizai_core::cli_tools::{self as m, CliTools};
 use gizai_core::model::*;
 use gizai_core::screenshots::{self as shots, Limits, ProjectScreenshots, Pruned, ShotSize};
 use gizai_core::{files, ids, projects, seed, tasks, team};
@@ -156,7 +156,7 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
     v18_db(&path);
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?, 27, "0019 ran (and GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?, 33, "0019 ran (and GA-212's 0020, GA-228's 0021, GA-261's 0022 and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it)");
         for (table, col, ty) in [("files", "caption", "TEXT"), ("files", "width", "INTEGER"), ("files", "height", "INTEGER"),
                                  ("runs", "screenshots_note", "TEXT"), ("tasks", "screenshots", "INTEGER"),
                                  ("projects", "screenshots_json", "TEXT"), ("projects", "preview_command", "TEXT"),
@@ -179,7 +179,7 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
     // and opening it again changes nothing
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 27);
+    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 33);
 }
 
 /// `SCHEMA_VERSION` (db.rs) names the schema the migrations give: `changes.schema_version` records it for every write, and
@@ -188,8 +188,8 @@ fn a_schema_18_database_opens_with_0019s_columns_and_index_and_keeps_its_rows() 
 fn schema_version_names_the_schema_the_migrations_give() {
     let db = Db::open_in_memory().unwrap();
     let v = db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap();
-    assert_eq!(v, 27, "0001..0027");
-    assert_eq!(db::SCHEMA_VERSION, v, "db::SCHEMA_VERSION is raised to 27 with migration 0027 (GA-434's HERSIR_RESULT)");
+    assert_eq!(v, 33, "0001..0033");
+    assert_eq!(db::SCHEMA_VERSION, v, "db::SCHEMA_VERSION is raised to 33 with migration 0033 (HT-111's batches)");
 }
 
 /// `Db::open` copies a database to backups/ before upgrading it (when its version is below `SCHEMA_VERSION`): a v0.12.0
@@ -204,7 +204,7 @@ fn a_schema_18_database_is_backed_up_before_0019_changes_it() {
         d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
     }).unwrap_or_default();
     assert_eq!(snaps.len(), 1, "one backup of the schema 18 database, taken before 0019 (and GA-212's 0020 and GA-228's 0021) upgraded it: {snaps:?}");
-    assert!(snaps[0].starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps[0].starts_with("hersir-before-v33-"), "{snaps:?}");
 }
 
 // ---- 2. insert_evidence ----
@@ -717,14 +717,11 @@ fn an_agent_takes_screenshots_by_its_roles_default_until_its_own_switch_is_saved
     let backend = team::add_agent(&b.db, &b.you, &b.team, AgentInput { name: "Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), None, "never set");
     let cli = m::set_cli_tools(&b.db, &b.you, &b.agent, CliTools { web_search: true, builtin: vec!["Bash".into()], ..Default::default() }).unwrap();
-    let tools = m::set_agent_tools(&b.db, &b.you, &b.agent, AgentTools { mcp: vec![AgentServer { server_id: m::BROWSER.into(), on: true,
-        tools_off: vec![], trusted: false }] }).unwrap();
 
     m::set_agent_screenshots(&b.db, &b.you, &b.agent, false).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), Some(false));
     assert!(!m::takes_screenshots(m::agent_screenshots(&b.db, &b.agent).unwrap(), "frontend"));
     assert_eq!(m::agent_cli_tools(&b.db, &b.agent).unwrap(), cli, "its CLI tools stay");
-    assert_eq!(m::agent_tools(&b.db, &b.agent).unwrap(), tools, "its browser stays on");
     m::set_agent_screenshots(&b.db, &b.you, &b.agent, true).unwrap();
     assert_eq!(m::agent_screenshots(&b.db, &b.agent).unwrap(), Some(true));
     // and saving the other tools afterwards keeps the switch
@@ -737,30 +734,33 @@ fn an_agent_takes_screenshots_by_its_roles_default_until_its_own_switch_is_saved
     assert!(m::set_agent_screenshots(&b.db, &b.you, "no-such-agent", true).is_err());
 }
 
+/// HT-21: an agent's settings (`team::Member`) no longer carry its CLI tools: `agent_saved` reads them, with its Take
+/// screenshots switch next to them, as get_agent gives them to the agent form.
 #[test]
-fn an_agents_member_carries_its_take_screenshots_switch_next_to_its_cli_tools() {
+fn an_agents_saved_cli_tools_carry_its_take_screenshots_switch_next_to_them() {
     let b = board();
     let backend = team::add_agent(&b.db, &b.you, &b.team, AgentInput { name: "Backend".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
     let qa = team::add_agent(&b.db, &b.you, &b.team, AgentInput { name: "QA".into(), role_key: "qa".into(), ..Default::default() }).unwrap();
-    let switch = |id: &str| team::agent(&b.db, id).unwrap().cli_tools.screenshots;
+    let saved = |id: &str| m::agent_saved(&b.db, id, &team::agent(&b.db, id).unwrap().role_key).unwrap();
+    let switch = |id: &str| saved(id).screenshots;
     // never set: its role's default
     assert_eq!((switch(&b.agent), switch(&qa), switch(&backend)), (true, true, false));
     // its CLI tools saved, its switch never: still the role's default, the tools as saved
     let cli = m::set_cli_tools(&b.db, &b.you, &b.agent, CliTools { web_search: true, builtin: vec!["Bash".into()], ..Default::default() }).unwrap();
-    let member = team::agent(&b.db, &b.agent).unwrap();
-    assert!(member.cli_tools.screenshots && member.cli_tools == cli, "{:?}", member.cli_tools);
-    assert!(member.cli_tools.web_on(), "its CLI tools read through it");
+    let tools = saved(&b.agent);
+    assert!(tools.screenshots && tools == cli, "{tools:?}");
+    assert!(tools.web_on(), "its CLI tools read through it");
     // its own switch wins over the role's, both ways
     m::set_agent_screenshots(&b.db, &b.you, &b.agent, false).unwrap();
     m::set_agent_screenshots(&b.db, &b.you, &backend, true).unwrap();
-    assert_eq!((switch(&b.agent), switch(&backend)), (false, true));
-    assert_eq!(team::agent(&b.db, &b.agent).unwrap().cli_tools.tools, cli, "the CLI tools stay");
-    // the team's members carry it too (the team page, the agent form)
+    assert_eq!((switch(&b.agent), switch(&backend), switch(&qa)), (false, true, true));
+    assert_eq!(saved(&b.agent).tools, cli, "the CLI tools stay");
+    // the team's members no longer carry them
     let members = team::get(&b.db, &b.team).unwrap().members;
-    let of = |id: &str| members.iter().find(|m| m.actor_id == id).unwrap().cli_tools.screenshots;
-    assert_eq!((of(&b.agent), of(&qa), of(&backend)), (false, true, true));
+    let json = serde_json::to_value(members.iter().find(|m| m.actor_id == b.agent).unwrap()).unwrap();
+    assert!(json.get("cliTools").is_none() && json.get("permissionMode").is_none() && json.get("allowedTools").is_none(), "{json}");
     // as the UI gets it (T.CliTools): the CLI's switches with screenshots next to them, in one object
-    let json = serde_json::to_value(&team::agent(&b.db, &b.agent).unwrap().cli_tools).unwrap();
+    let json = serde_json::to_value(saved(&b.agent)).unwrap();
     assert_eq!(json["webSearch"], serde_json::json!(true));
     assert_eq!(json["builtin"], serde_json::json!(["Bash"]));
     assert_eq!(json["screenshots"], serde_json::json!(false));

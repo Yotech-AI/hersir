@@ -1,6 +1,6 @@
 # Onboarding on first start (GA-168)
 
-> **Replaced.** The first start now begins with your projects and has five steps (Welcome, Projects, Team, Access,
+> **Replaced.** The first start now begins with your projects and has four steps (Welcome, Projects, Team,
 > Start): `src/pages/OnboardingPage.tsx`, with its rules in `src/lib/onboarding.ts` and what it does in
 > [docs/install.md](../../docs/install.md#first-start). It was built in code, without a Figma frame. What follows is the
 > design of the four steps it replaced, kept for its Figma links; no test checks the app against it any more.
@@ -91,8 +91,8 @@ eyebrow ("Step 2 of 4").
 ### 2 · Coding CLIs
 
 - "Found on this computer" with **Look again** on the right (ghost, small, `refresh-cw`), then a panel with a row per CLI
-  found: the tick, its name, its program in t-code on the right. Claude Code, Codex, Gemini, OpenCode, Cursor Agent and
-  Crush are the ones Hersir knows (`KNOWN` in `src-tauri/src/clis.rs`, plus the built-in Claude Code).
+  found: the tick, its name, its program in t-code on the right. Claude Code, Codex, OpenCode, Cursor Agent and Crush
+  are the ones Hersir knows (`KNOWN` in `src-tauri/src/clis.rs`, plus the built-in Claude Code).
 - Claude Code's tick is on and can't change ("· Built in"): Settings → Coding CLIs always has it. The others found start
   ticked; Next adds the ticked ones to Settings → Coding CLIs.
 - Under the list, the known CLIs not found, in one line.
@@ -102,7 +102,7 @@ eyebrow ("Step 2 of 4").
 - **Without Claude Code** (frame *Step 2 · No Claude Code*): a warning above the list with GA-164's sentence, "How to
   install Claude Code" (opens https://docs.claude.com/en/docs/claude-code in the browser, the page `docs/install.md`
   links) and **Look again**, which looks again and, once Claude Code is there, shows the normal step. The list's own Look
-  again and the info line go (the warning says both). Next stays on: the agents can work on Codex or Gemini, and the
+  again and the info line go (the warning says both). Next stays on: the agents can work on Codex or another CLI, and the
   chat waits for Claude Code. Proposal for GA-164: then step 3 is skipped (there is nothing to import) and step 4's
   button reads "Open the board".
 - With no CLI found at all, the panel is the `.empty` box: "No coding CLIs found on this computer." under the warning
@@ -272,8 +272,8 @@ Hersir already has, unchanged. **Example**: a value that depends on the computer
 | List head | Found on this computer | New |
 | List head, button | Look again | GA-164 (its words for the no-Claude-Code state, used here too) |
 | Row | Claude Code · Built in | App (the name); New ("Built in") |
-| Rows | Codex · Gemini · OpenCode (also Cursor Agent, Crush) | App (`KNOWN` in `src-tauri/src/clis.rs`) |
-| Rows, right | /home/jefsev/.local/bin/claude, /home/jefsev/.npm-global/bin/codex, /home/jefsev/.npm-global/bin/gemini, /home/jefsev/.opencode/bin/opencode | Example (the program found) |
+| Rows | Codex · OpenCode (also Cursor Agent, Crush) | App (`KNOWN` in `src-tauri/src/clis.rs`) |
+| Rows, right | /home/jefsev/.local/bin/claude, /home/jefsev/.npm-global/bin/codex, /home/jefsev/.opencode/bin/opencode | Example (the program found) |
 | Under the list | Not found: Cursor Agent and Crush. You can add a CLI later in Settings → Coding CLIs. | New (the names are the ones not found, joined with commas and "and") |
 | Field label | Your agents build and test with | New (GA-164: "pick the one the agents build and test with") |
 | Select | Claude Code | Example (the first ticked CLI) |

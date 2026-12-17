@@ -109,7 +109,7 @@ describe("the Usage page", () => {
     ]);
     expect(rows(html, "tfoot")[0].slice(0, 5)).toEqual(["Total", "3 runs · 1 chat turn", "23K", "4K", "$0.60 + unknown"]);
     expect(html).toContain('href="#/agent/a-lead"');
-    expect(html).toContain("1 run reported no cost (Codex, Gemini and other CLIs don&#x27;t): its tokens count, its cost is unknown.");
+    expect(html).toContain("1 run reported no cost (Codex and other CLIs don&#x27;t): its tokens count, its cost is unknown.");
   });
 
   it("lists the projects and the chat turns on their own line, Chat (no project)", () => {
@@ -142,38 +142,32 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
   const at = (day: number, h: number, m = 0) => new Date(2026, 9, day, h, m).getTime();
   const NOW = at(9, 15);
   afterEach(() => vi.restoreAllMocks());
-  const agent = (agentId: string, name: string, roleKey: string, o: { status?: string; isLead?: boolean } = {}) =>
-    ({ agentId, name, roleKey, status: o.status ?? "active", isLead: o.isLead ?? false });
+  // HT-98: what limits.rs sends: a Claude Code account's weekly and Fable limits (no session limit), then others it read
+  // (an Opus limit here); no agents on it and no chats.
   const limits: CliLimits[] = [
-    { cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude", leadChat: false, chats: 0,
+    { cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude",
       limits: [
-        { key: "five_hour", name: "Session limit", windowMinutes: 300,
-          reading: { key: "five_hour", usedPercent: 42, status: "allowed", resetsAt: at(9, 17), windowMinutes: 300, observedAt: at(9, 14, 2), runId: "r-1" } },
         { key: "seven_day", name: "Weekly limit", windowMinutes: 10_080,
           reading: { key: "seven_day", usedPercent: 85, resetsAt: at(13, 9), windowMinutes: 10_080, observedAt: at(9, 14, 2), runId: "r-1" } },
         { key: "seven_day_overage_included", name: "Fable limit", windowMinutes: 10_080, reading: null },
-      ],
-      agents: [agent("a-be", "Backend Agent", "backend")] },
-    { cliId: "cli-2", name: "Claude Code 2", kind: "claude_code", readable: true, accountDir: "~/.claude-2", leadChat: true, chats: 2,
+      ] },
+    { cliId: "cli-2", name: "Claude Code 2", kind: "claude_code", readable: true, accountDir: "~/.claude-2",
       limits: [
-        { key: "five_hour", name: "Session limit", windowMinutes: 300,
-          reading: { key: "five_hour", usedPercent: null, status: "rejected", resetsText: "3pm (Europe/Amsterdam)", observedAt: at(8, 14, 2), runId: "r-2" } },
         { key: "seven_day", name: "Weekly limit", windowMinutes: 10_080,
           reading: { key: "seven_day", usedPercent: 30, resetsAt: at(9, 12), observedAt: at(8, 9), runId: "r-2" } },
         { key: "seven_day_overage_included", name: "Fable limit", windowMinutes: 10_080,
           reading: { key: "seven_day_overage_included", usedPercent: 0.4, resetsAt: at(14, 9), observedAt: at(9, 14, 30), runId: "r-3" } },
-      ],
-      agents: [agent("a-lead", "Team Lead", "lead", { isLead: true }), agent("a-fe", "Frontend Agent", "frontend", { status: "paused" })] },
-    { cliId: "cli-3", name: "Codex", kind: "codex", readable: true, accountDir: "~/.codex-work", leadChat: false, chats: 0,
+        { key: "seven_day_opus", name: "Opus limit", windowMinutes: 10_080,
+          reading: { key: "seven_day_opus", usedPercent: null, status: "rejected", resetsText: "3pm (Europe/Amsterdam)", observedAt: at(8, 14, 2), runId: "r-2" } },
+      ] },
+    { cliId: "cli-3", name: "Codex", kind: "codex", readable: true, accountDir: "~/.codex-work",
       limits: [
         { key: "primary", name: "5-hour limit", windowMinutes: 300,
           reading: { key: "primary", usedPercent: 100, resetsAt: at(9, 18, 30), windowMinutes: 300, observedAt: at(9, 14, 1), runId: "r-4" } },
         { key: "secondary", name: "Weekly limit", windowMinutes: 10_080, reading: null },
-      ],
-      agents: [] },
-    { cliId: "cli-4", name: "Gemini", kind: "gemini", readable: false, accountDir: null, leadChat: false, chats: 0, limits: [],
-      agents: [agent("a-gem", "Gemini Agent", "design")] },
-    { cliId: "cli-5", name: "Aider", kind: "other", readable: false, accountDir: null, leadChat: false, chats: 0, limits: [], agents: [] },
+      ] },
+    { cliId: "cli-4", name: "OpenCode", kind: "other", readable: false, accountDir: null, limits: [] },
+    { cliId: "cli-5", name: "Aider", kind: "other", readable: false, accountDir: null, limits: [] },
   ];
   const show = (data: CliLimits[] = limits) => {
     vi.spyOn(Date, "now").mockReturnValue(NOW);
@@ -205,7 +199,7 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
   it("has one block per coding CLI entry, in Settings' order, the two Claude Code accounts apart", () => {
     const html = show();
     const names = [...html.matchAll(/<section class="panel limits-block" aria-label="([^"]+)">/g)].map((m) => m[1]);
-    expect(names).toEqual(["Claude Code", "Claude Code 2", "Codex", "Gemini", "Aider"]);
+    expect(names).toEqual(["Claude Code", "Claude Code 2", "Codex", "OpenCode", "Aider"]);
     expect(block(html, "Claude Code")).toContain("~/.claude<");
     expect(block(html, "Claude Code 2")).toContain("~/.claude-2<");
     // The kind shows only when the name doesn't say it already.
@@ -213,43 +207,43 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     expect(strip(block(html, "Claude Code 2"))).toMatch(/^\|Claude Code 2\|Claude Code\|~\/\.claude-2\|/);
   });
 
-  it("shows a Claude Code account's session, weekly and Fable limits: used, resets, as of when; amber from 80%; one not reported says so", () => {
+  it("shows a Claude Code account's weekly and Fable limits, no session limit: used, resets, as of when; amber from 80%; one not reported says so", () => {
     const cc = block(show(), "Claude Code");
     expect(cc).toContain('aria-label="Claude Code limits"');
     expect(strip(cc.slice(cc.indexOf("<thead>"), cc.indexOf("</thead>")))).toBe("|Limit|Used|Resets|Updated|");
     expect(rows(cc, "tbody")).toEqual([
-      ["Session limit", "42%", "17:00", "as of 14:02"],
       ["Weekly limit", "85%", "Tue 13 Oct, 09:00", "as of 14:02"],
       ["Fable limit", "Not reported yet", "", ""],
     ]);
-    expect(cc.match(/<tr class="limit-(\w+)">/g)).toEqual(['<tr class="limit-ok">', '<tr class="limit-near">', '<tr class="limit-unread">']);
-    expect(cc).toContain('style="width:42%"');
+    expect(cc.match(/<tr class="limit-(\w+)">/g)).toEqual(['<tr class="limit-near">', '<tr class="limit-unread">']);
+    expect(cc).toContain('style="width:85%"');
     expect(cc).toContain("Claude Code reports the Fable limit only for an account that has one");
     expect(cc).toMatch(/title="Friday,? 9 October 2026 at 14:02"/);
     expect(cc).toContain("Claude Code reports these limits in the runs and chat turns on Claude Code when they change, on a Claude subscription only.");
+    expect(cc).not.toContain("Session limit");
   });
 
-  it("shows the second account's own numbers: a limit reached in words, a window that reset since, and under 1%", () => {
+  it("shows the second account's own numbers: a window that reset since, under 1%, and a limit reached in words", () => {
     const cc2 = block(show(), "Claude Code 2");
     expect(rows(cc2, "tbody")).toEqual([
-      ["Session limit", "Limit reached", "3pm (Europe/Amsterdam)", "as of yesterday 14:02"],
       ["Weekly limit", "Reset at 12:00 · no newer number", "", "as of yesterday 09:00"],
       ["Fable limit", "<1%", "Wed 14 Oct, 09:00", "as of 14:30"],
+      ["Opus limit", "Limit reached", "3pm (Europe/Amsterdam)", "as of yesterday 14:02"],
     ].map((r) => r.map((c) => c.replace("<", "&lt;"))));
-    expect(cc2.match(/<tr class="limit-(\w+)">/g)).toEqual(['<tr class="limit-reached">', '<tr class="limit-reset">', '<tr class="limit-ok">']);
+    expect(cc2.match(/<tr class="limit-(\w+)">/g)).toEqual(['<tr class="limit-reset">', '<tr class="limit-ok">', '<tr class="limit-reached">']);
     // The reset number isn't shown as if it still held.
     expect(cc2).not.toContain("30%");
   });
 
-  it("lists the agents on each account, the Team Lead first, paused ones marked, and which chats run there", () => {
+  it("lists no agents and no chats under an account: each block ends with its limits and the note (HT-98)", () => {
     const html = show();
-    const cc = block(html, "Claude Code"), cc2 = block(html, "Claude Code 2");
-    expect(strip(cc.slice(cc.indexOf('class="limits-agents"')))).toContain("|Agents on it:|Backend Agent|");
-    expect(cc).toContain('href="#/agent/a-be"');
-    expect(cc).not.toContain("Team Lead");
-    expect(strip(cc2.slice(cc2.indexOf('class="limits-agents"')))).toContain("|Agents on it:|Team Lead|Frontend Agent| (paused)|");
-    expect(cc2).toContain("The Chief&#x27;s chat runs here, and 2 chats picked it under Runs on.");
-    expect(block(html, "Codex")).toContain("No agent runs on Codex.");
+    for (const name of ["Claude Code", "Claude Code 2", "Codex", "OpenCode", "Aider"]) {
+      const b = block(html, name);
+      expect(b, name).not.toContain("limits-agent");
+      expect(b, name).not.toMatch(/Agents on it|No agent runs on|chat runs here|picked it under Runs on|Session limit/);
+      // the block's last element is its note
+      expect(b.slice(b.lastIndexOf("<p ")), name).toMatch(/^<p class="limits-note (faint|muted)">[^<]*<\/p>$/);
+    }
   });
 
   it("shows a Codex account's plan windows the same way, red when reached, and says where it reads them", () => {
@@ -263,16 +257,15 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     expect(codex).toContain("Codex writes these limits in its session log (~/.codex-work/sessions). Hersir reads the log of each run on Codex when the run ends.");
   });
 
-  it("says Hersir can't read Gemini's and an Other CLI's limits yet, with no table and no number", () => {
+  it("says an Other CLI doesn't report your plan's limits to Hersir (HT-106), with no table and no number", () => {
     const html = show();
-    const gemini = block(html, "Gemini"), other = block(html, "Aider");
-    expect(gemini).toContain("Hersir can&#x27;t read Gemini&#x27;s limits yet.");
-    expect(other).toContain("Hersir can&#x27;t read the limits of Aider yet: it reads Claude Code&#x27;s and Codex&#x27;s.");
-    for (const b of [gemini, other]) {
+    const openCode = block(html, "OpenCode"), other = block(html, "Aider");
+    expect(openCode).toContain("OpenCode doesn&#x27;t report your plan&#x27;s limits to Hersir.");
+    expect(other).toContain("Aider doesn&#x27;t report your plan&#x27;s limits to Hersir.");
+    for (const b of [openCode, other]) {
       expect(b).not.toContain("<table");
       expect(b).not.toContain("%");
     }
-    expect(gemini).toContain("Gemini Agent");
   });
 
   it("says no run has reported an account's limits yet when none has, and shows no number", () => {
@@ -280,7 +273,7 @@ describe("the Usage page's Subscription tab (GA-62)", () => {
     if (!cc1) throw new Error("no Claude Code block");
     const fresh: CliLimits = { ...cc1, limits: cc1.limits.map((l) => ({ ...l, reading: null })) };
     const cc = block(show([fresh]), "Claude Code");
-    expect(rows(cc, "tbody").map((r) => r.slice(1).join("|"))).toEqual(["Not reported yet||", "Not reported yet||", "Not reported yet||"]);
+    expect(rows(cc, "tbody").map((r) => r.slice(1).join("|"))).toEqual(["Not reported yet||", "Not reported yet||"]);
     expect(cc).toContain("No run on Claude Code has reported its limits yet.");
     expect(cc).not.toContain("%");
   });

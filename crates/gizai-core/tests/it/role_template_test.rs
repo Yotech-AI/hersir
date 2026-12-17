@@ -1,4 +1,4 @@
-use gizai_core::seed::{role_template, role_tools};
+use gizai_core::seed::role_template;
 
 const RESULT_LINE: &str = r#"HERSIR_RESULT: {"outcome":"<outcome>","summary":"<one paragraph for the task comment>","issues":[]}"#;
 
@@ -48,21 +48,37 @@ fn qa_runs_the_tests_and_hersir_opens_the_pull_request_after_its_pass() {
 
 #[test]
 fn the_lead_keeps_its_template() {
+    // HT-46: the lean Chief's text, word for word as the card has it
     let lead = role_template("lead");
-    assert!(lead.starts_with("You are the Chief in Hersir's Software team."));
-    assert!(lead.contains("Chat page"));
-    assert!(lead.contains("Don't write code yourself"));
+    assert!(lead.starts_with("You are the Chief in Hersir. You talk with the user on Hersir's Chat page and keep them up to date; each project's \
+                              Coordinator does the work.\n"), "{lead}");
+    assert!(lead.contains("\n- Answer quickly and plainly. Look things up with Hersir's reading tools, and show how far a project is with \
+                           show_progress. Don't research, read code or use other MCP servers yourself: that is the Coordinators' work.\n"), "{lead}");
+    assert!(lead.contains("\n- Hand every request about a project's work (cards, runs, code, research, pull requests) to that project's \
+                           Coordinator with hand_to_coordinator, with everything the user said and the files they added. A request for several \
+                           projects goes to each of their Coordinators. Its answer comes into the chat by itself: say in a sentence what you \
+                           handed on, and don't wait for it.\n"), "{lead}");
+    assert!(lead.contains("\n- Set up what belongs to no single project yourself: clients, projects, agents, columns, labels and people.\n"), "{lead}");
+    // HT-81: one ask per decision, with ready answers and the recommendation marked, and close_ask
+    assert!(lead.contains("\n- When you need a decision, ask the user with ask_you: one ask per decision, with a few ready answers and your \
+                           recommendation marked (recommended), not as a question in your text. When an ask of yours no longer matters, close \
+                           it with close_ask and say why. Releases and deploys stay the user's.\n"), "{lead}");
+    assert!(lead.contains("\nWhen you are started on a task instead of in chat, plan it from the card and the project's goal. Allowed outcomes: \
+                           needs_decision.\n"), "{lead}");
     assert!(!lead.contains("routing"), "labels don't route any more (GA-49): {lead}");
     assert_eq!(lead.trim_end().lines().last().unwrap(), RESULT_LINE);
 }
 
 #[test]
-fn the_leads_memory_line_says_to_propose_a_note_from_outside_gizai_and_save_it_once_confirmed() {
-    // GA-84: memory's writes are refused after a tool from outside Gizai, so the template says what to do instead.
+fn the_leads_memory_line_keeps_preferences_and_setup_in_chief_within_the_limit_and_hands_a_projects_decision_to_its_coordinator() {
+    // HT-46: the card's line, word for word. GA-84's ending about a note from outside Hersir went with it: the lean Chief uses
+    // no other MCP server and doesn't research (the Coordinators do). HT-90: Memory is the Chief's, within 10,000 characters, and
+    // a project's decision goes in record_decision, by that project's Coordinator (the Chief's chat has no record_decision).
     let lead = role_template("lead");
     let line = lead.lines().find(|l| l.starts_with("- Keep Hersir's Memory:")).unwrap_or_else(|| panic!("{lead}"));
-    assert!(line.ends_with("After you read something from outside Hersir (another MCP server, the web, the browser), propose the note and save it \
-                            once the user has confirmed."), "{line}");
+    assert_eq!(line, "- Keep Hersir's Memory: the user's preferences and how Hersir is set up, in Chief/ within its 10,000 characters \
+                      (memory_append to Chief/Notes); move what no longer matters to Chief/Archive/. A project's decision goes in \
+                      record_decision, not in Decisions/: hand it to that project's Coordinator.");
 }
 
 #[test]
@@ -80,36 +96,59 @@ fn devops_releases_and_deploys_by_the_projects_own_flow_without_our_projects() {
 }
 
 #[test]
-fn devops_keeps_a_projects_deploy_note_in_gizais_memory_not_in_claude_codes() {
-    // GA-85: the same content and format, in Deployments/<KEY>, reported as learned lines for the Team Lead to fold in.
+fn devops_keeps_a_projects_deploy_doc_in_its_repository_not_in_memory() {
+    // GA-85 kept the deploy note in Memory, Deployments/<KEY>, reported as learned lines. HT-89: Memory is the Chief's, so the
+    // DevOps Agent reads and updates the repository's deploy doc (docs/DEPLOY.md or its release doc, linked from AGENTS.md) in
+    // the card's pull request; the format stays.
     let o = role_template("devops");
-    let section = &o[o.find("## Memory: how each project is deployed").expect("its section")..o.find("## Outcomes").unwrap()];
-    for want in ["Each project has one deploy note in Hersir's Memory, Deployments/<KEY> (Deployments/KADE for project KADE)",
-                 "`type: deployment`, `project: <KEY>` and `applies_to: devops`", "comes into your run in the Memory section",
-                 "At the start of a run, read this project's deploy note there.", "the repo's own docs and workflows win",
-                 "Report what changed as `learned` lines on your result line", "The Chief folds them into the deploy note.",
-                 "No deploy note yet: also put the whole note, in the format above, in your summary",
+    let section = &o[o.find("## The deploy doc: how each project is deployed").expect("its section")..o.find("## Outcomes").unwrap()];
+    for want in ["Each project's repository says how it is deployed in its deploy doc: `docs/DEPLOY.md`, or its release doc (like \
+                  `docs/RELEASING.md`), linked from AGENTS.md. You read it, and you keep it right.",
+                 "At the start of a run, read this project's deploy doc.", "The repo's own workflows and scripts win",
+                 "write or correct it in a commit of its own on the card's branch, so it goes in with the card's pull request, and link it \
+                  from AGENTS.md", "A repository without a release doc gets `docs/DEPLOY.md`.",
                  // the format stays
                  "Deploy mode: manual (the team deploys it by hand) or agent", "Gotchas: what is easy to get wrong",
                  "Last checked: date, commit, and the files you read", "Never deploy a manual project"] {
         assert!(section.contains(want), "{want} missing in {section}");
     }
-    for gone in ["MEMORY.md", "memory directory", "deploy-<KEY>", "your memory", "If you cannot save memory"] {
+    for gone in ["MEMORY.md", "memory directory", "deploy-<KEY>", "your memory", "If you cannot save memory", "Deployments/", "deploy note",
+                 "learned", "Hersir's Memory", "## Memory", "The Chief folds"] {
         assert!(!o.contains(gone), "{gone}: {o}");
     }
-    assert!(o.contains("Find out how a project is deployed, for its deploy note in Hersir's Memory"), "{o}");
-    assert!(o.contains("'Memory:' with what you reported for the deploy note"), "{o}");
-    assert!(o.contains("Never put secret values in a learned line or a summary"), "{o}");
+    assert!(o.contains("Find out how a project is deployed, for its deploy doc in the repository (see The deploy doc: how each project is deployed)."), "{o}");
+    assert!(o.contains("Commit only release files (version numbers, lock files), the deploy doc and the merge commits that fix a pull request."), "{o}");
+    assert!(o.contains("'Deploy doc:' with what you changed in it (or that it was still right)."), "{o}");
+    assert!(o.contains("Never put secret values in the deploy doc or a summary"), "{o}");
 }
 
 #[test]
-fn the_lead_folds_a_devops_agents_learned_lines_into_the_projects_deploy_note() {
-    // GA-85 round 3: the DevOps role reports a deploy's changes as learned lines; the Team Lead folds them into the note.
-    let lead = role_template("lead");
-    let line = lead.lines().find(|l| l.starts_with("- Fold a DevOps agent's learned lines")).unwrap_or_else(|| panic!("{lead}"));
-    for want in ["about a deploy", "Deployments/<KEY>", "project: <KEY>", "applies_to: devops", "from its summary when there is none yet"] {
-        assert!(line.contains(want), "{want}: {line}");
+fn every_working_role_has_the_agents_md_paragraph_and_no_memory_paragraph_or_learned_list() {
+    // HT-89: the roles' `## Memory` paragraph became an `## AGENTS.md` paragraph with the run line's rule (HT-88), word for word,
+    // without a `learned` list.
+    let paragraph = "## AGENTS.md\nWhen the repository has an AGENTS.md, 'How this run works' names it: it has the rules for every coding \
+agent, so read it first if your CLI didn't load it. What the next agent here needs to know (a command, a convention, a gotcha) goes in it, \
+in this card's pull request, in its section and within its limit of 10,000 characters; never a secret. A decision and its reasons go in \
+your summary, not in AGENTS.md: the Coordinator records them.\n";
+    assert_eq!(gizai_core::seed::AGENTS_MD_PARAGRAPH, paragraph);
+    for role in ["backend", "frontend", "qa", "devops", "design", "data"] {
+        let t = role_template(role);
+        assert_eq!(t.matches(paragraph).count(), 1, "{role}: {t}");
+        assert!(t.find(paragraph).unwrap() < t.find("When you finish, end your final message").unwrap(), "{role}: before the result line: {t}");
+        assert!(!t.contains("## Memory") && !t.contains("learned") && !t.contains("Hersir's Memory"), "{role}: {t}");
     }
+    // the Chief's and the Coordinator's have no such paragraph: the Chief keeps its Memory, and the Coordinator records decisions
+    for role in ["lead", "coordinator"] {
+        assert!(!role_template(role).contains("## AGENTS.md\n"), "{role}");
+    }
+}
+
+#[test]
+fn the_leads_template_no_longer_has_ga85s_line_on_a_devops_agents_learned_lines() {
+    // GA-85 round 3 had the Team Lead fold a DevOps agent's learned lines into the project's deploy note. HT-46: the lean
+    // Chief's text is the card's, word for word, and has no such line (a project's own notes are its Coordinator's).
+    let lead = role_template("lead");
+    assert!(!lead.contains("Fold a DevOps agent's learned lines") && !lead.contains("Deployments/<KEY>"), "{lead}");
     assert!(!lead.contains("MEMORY.md"), "{lead}");
 }
 
@@ -146,9 +185,10 @@ fn every_template_asks_for_the_result_line() {
 }
 
 #[test]
-fn no_default_text_or_command_list_names_our_company_or_its_repositories() {
+fn no_default_text_names_our_company_or_its_repositories() {
+    // HT-21: no role has a command list any more (Hersir has no tool rules of its own): only its text
     for role in ["lead", "backend", "frontend", "design", "qa", "devops", "docs"] {
-        let all = format!("{}\n{}", role_template(role), role_tools(role).join("\n")).to_lowercase();
+        let all = role_template(role).to_lowercase();
         for ours in ["yotech", "otus", "oranje", "jeffrey", "gizai.git", "github.com/"] {
             assert!(!all.contains(ours), "{role} mentions {ours}");
         }
@@ -156,7 +196,7 @@ fn no_default_text_or_command_list_names_our_company_or_its_repositories() {
 }
 
 #[test]
-fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run_and_keeps_git_push() {
+fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run() {
     // GA-56: Gizai pushes the card's branch's commits when a run ends, so a refused push is no reason for needs_decision.
     for role in ["backend", "frontend", "design", "docs"] {
         let t = role_template(role);
@@ -177,10 +217,7 @@ fn every_working_role_hears_that_gizai_pushes_its_branch_after_the_run_and_keeps
     assert!(devops.contains("The one exception is a refused push of the card's own branch: Hersir pushes that branch's commits when your run ends"), "{devops}");
     assert!(devops.contains("Hersir pushes nothing else: not a pull request's branch, not a tag."), "{devops}");
     assert!(devops.contains("if only that push is refused, go on, since Hersir pushes it after the run"), "{devops}");
-    // they all keep git push in their allowed commands
-    for role in ["backend", "frontend", "design", "docs", "qa", "devops"] {
-        assert!(role_tools(role).iter().any(|t| t == "Bash(git push:*)"), "{role}: {:?}", role_tools(role));
-    }
+    // HT-21: no role has allowed commands of Hersir's own any more (git push among them): your CLI's settings decide
 }
 
 #[test]
@@ -212,7 +249,9 @@ fn every_template_says_hersir_never_gizai_and_asks_for_the_hersir_result_line() 
     // GA-232: the product is Hersir. GA-434: the result line is HERSIR_RESULT too (a GIZAI_RESULT line still counts).
     for role in ["lead", "backend", "frontend", "design", "qa", "devops", "docs", "mobile-app"] {
         let t = role_template(role);
-        assert!(t.starts_with("You are the ") && t.lines().next().unwrap().contains(" in Hersir's Software team."), "{role}: {t}");
+        // HT-46: the Chief's first line says "the Chief in Hersir.", the card's text word for word
+        let team = if role == "lead" { " in Hersir. " } else { " in Hersir's Software team." };
+        assert!(t.starts_with("You are the ") && t.lines().next().unwrap().contains(team), "{role}: {t}");
         for old in ["Gizai", "GizAi", "GizAI"] {
             assert!(!t.contains(old), "{role} says {old}: {t}");
         }
@@ -235,8 +274,7 @@ fn an_agents_saved_instructions_stay_as_they_are_and_only_a_new_agent_gets_the_h
         let t = team::get(&db, &s.team_id).unwrap();
         let be = t.members.iter().find(|m| m.name == "Backend Agent").unwrap().clone();
         let input = AgentInput { name: be.name.clone(), role_key: be.role_key.clone(), wakeup: be.wakeup.clone().unwrap_or_default(),
-                                 adapter: be.adapter.clone().unwrap_or_default(), permission_mode: be.permission_mode.clone().unwrap_or_default(),
-                                 instructions_md: Some(old.clone()), allowed_tools: be.allowed_tools.clone(), ..Default::default() };
+                                 adapter: be.adapter.clone().unwrap_or_default(), instructions_md: Some(old.clone()), ..Default::default() };
         team::update_agent(&db, &s.you_id, &be.actor_id, input).unwrap();
         (s.you_id, s.team_id, be.actor_id)
     };

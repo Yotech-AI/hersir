@@ -69,6 +69,20 @@ impl T {
         std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
+    /// HT-46: the task's files, once it has `n` (a Coordinator's turn attaches them; at most 30 s).
+    async fn until_files(&self, n: usize) -> Vec<FileRow> {
+        for _ in 0..1200 {
+            let on = files::list(&self.st.db, "task", &self.task).unwrap();
+            if on.len() >= n {
+                return on;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let project = tasks::get(&self.st.db, &self.task).unwrap().project_id.unwrap();
+        let said: Vec<(String, Option<String>, Option<Value>)> = gizai_core::coordinator::thread_id(&self.st.db, &project).unwrap()
+            .map(|th| chat::messages(&self.st.db, &th).unwrap().into_iter().map(|m| (m.role, m.body_md, m.tool)).collect()).unwrap_or_default();
+        panic!("the task never got {n} files: {:?}; its Coordinator's thread: {said:?}", files::list(&self.st.db, "task", &self.task).unwrap())
+    }
     fn last_answer(&self, thread: &str) -> String {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role == "agent").last().and_then(|m| m.body_md).unwrap_or_default()
     }
@@ -100,12 +114,14 @@ async fn a_new_chat_carries_the_files_and_the_team_lead_reads_its_copies_in_its_
     let call = &t.calls()[0];
     assert_eq!(Path::new(call["cwd"].as_str().unwrap()).canonicalize().unwrap(), lead_dir.canonicalize().unwrap());
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
-    assert!(argv.contains(&"--restricted".to_string()), "{argv:?}");
+    // HT-17: on your CLI's own setup, not restricted
+    assert!(!argv.contains(&"--restricted".to_string()) && argv.contains(&"--permission-prompt-tool".to_string()), "{argv:?}");
 
     // the prompt names each file and where to read it; not the path it was added from
     let prompt = call["prompt"].as_str().unwrap();
-    assert!(prompt.contains("FAKE_READ_FILES What do these say?\n\n(Files added to this message, copied into your folder so you can read them; attach_file takes these paths:)"),
-            "{prompt}");
+    // HT-46: the Chief hands them on in hand_to_coordinator's files; attach_file is the Coordinator's now
+    assert!(prompt.contains("FAKE_READ_FILES What do these say?\n\n(Files added to this message, copied into your folder so you can read them; \
+                             hand_to_coordinator's files take these paths:)"), "{prompt}");
     assert!(prompt.contains(&format!("\n- spec.md: {}", copies[0].display())), "{prompt}");
     assert!(prompt.contains(&format!("\n- notes 1.txt: {}", copies[1].display())), "{prompt}");
     assert!(!prompt.contains(&spec), "{prompt}");
@@ -113,18 +129,19 @@ async fn a_new_chat_carries_the_files_and_the_team_lead_reads_its_copies_in_its_
     assert_eq!(t.last_answer(&thread), "Read: the spec | some notes");
     // the system prompt says what hersir: links and added files are
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
-    assert!(sys.contains("[GA-12 - Fix the login](hersir:task/GA-12)") && sys.contains("attach_file takes those paths"), "{sys}");
+    assert!(sys.contains("[GA-12 - Fix the login](hersir:task/GA-12)") && sys.contains("Pass those paths in hand_to_coordinator's files"), "{sys}");
+    assert!(!sys.contains("attach_file takes those paths"), "HT-46: {sys}");
     // GA-434: hersir: for a project, a client and the rest too, and never a gizai: link
     assert!(sys.contains("(hersir:project/GA)") && sys.contains("(hersir:client/<id>)") && sys.contains("the same for agent, person and doc"), "{sys}");
     assert!(!sys.contains("gizai:"), "{sys}");
 }
 
 #[tokio::test]
-async fn a_message_of_files_only_starts_a_chat_named_after_them_and_an_existing_chat_takes_files_too() {
+async fn a_message_of_files_only_is_sent_and_the_next_message_in_the_chat_takes_files_too() {
     let t = setup().await;
     let (thread, s) = t.send(None, "  ", vec![t.file("a.txt", "A"), t.file("b.txt", "B")]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, "a.txt, b.txt");
+    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, chat::WITH_THE_CHIEF, "HT-6: the chat isn't named after its first message");
     let prompt = t.calls()[0]["prompt"].as_str().unwrap().to_string();
     assert!(prompt.contains("(Files added to this message") && prompt.contains("\n- a.txt: ") && prompt.contains("\n- b.txt: "), "{prompt}");
 
@@ -157,7 +174,8 @@ async fn a_folder_or_a_missing_file_stops_the_send_and_says_which() {
 }
 
 #[tokio::test]
-async fn a_message_queued_during_an_answer_keeps_its_files_and_the_next_turn_names_them() {
+async fn a_message_sent_during_an_answer_keeps_its_files_and_the_next_turn_names_them_when_the_answer_didnt_read_it() {
+    // HT-63: it goes into the answer under way at once, with its files; this fake doesn't read it, so it goes as the next answer
     let t = setup().await;
     let (thread, done) = app_chat::send_with_files(&t.st, None, "FAKE_CHAT_WAIT first".into(), None, vec![], None).await.unwrap();
     let waiting = t.st.data_dir.join("chat/fake-waiting");
@@ -168,9 +186,11 @@ async fn a_message_queued_during_an_answer_keeps_its_files_and_the_next_turn_nam
     assert!(waiting.exists(), "the fake never started waiting");
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "FAKE_READ_FILES meanwhile".into(), None, vec![t.file("late.txt", "late")], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
-    let q = chat::queue(&t.st.db, &thread).unwrap();
-    assert_eq!((q[0].body_md.as_str(), names(&q[0].files)), ("FAKE_READ_FILES meanwhile", vec!["late.txt"]));
+    assert_eq!(h.await.unwrap().status, "sent");
+    let shown = chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").collect::<Vec<_>>();
+    assert_eq!(shown.len(), 2, "it shows in the chat at once");
+    assert_eq!((shown[1].body_md.as_deref(), names(&shown[1].files)), (Some("FAKE_READ_FILES meanwhile"), vec!["late.txt"]));
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
 
     std::fs::write(t.st.data_dir.join("chat/fake-go"), "").unwrap();
     let s = tokio::time::timeout(std::time::Duration::from_secs(30), done).await.expect("both answers done").unwrap();
@@ -194,9 +214,10 @@ async fn attach_this_to_a_task_works_for_an_added_file_but_only_in_its_own_chat(
     let tool = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.role == "tool").expect("a tool call");
     assert_eq!(tool.tool_name.as_deref(), Some("mcp__hersir__attach_file"));
     let call = tool.tool.unwrap();
-    assert_eq!(call["isError"], false, "{call}");
-    let on_task = files::list(&t.st.db, "task", &t.task).unwrap();
-    assert_eq!(names(&on_task), ["contract.pdf"]);
+    // HT-46: from the Chief's chat turn attach_file is the Coordinator's now: refused, and nothing is attached
+    assert_eq!(call["isError"], true, "{call}");
+    assert_eq!(call["result"], "attach_file is the Coordinator's now: hand the request to the project's Coordinator with hand_to_coordinator.");
+    assert!(files::list(&t.st.db, "task", &t.task).unwrap().is_empty());
 
     // the Team Lead's copy isn't named in another chat, nor in a task run: there it is refused
     let copy = app_chat::lead_file_path(&t.st, &chat::messages(&t.st.db, &thread).unwrap()[0].files[0]).display().to_string();
@@ -204,9 +225,9 @@ async fn attach_this_to_a_task_works_for_an_added_file_but_only_in_its_own_chat(
     let e = tools::call_in(&t.st, &t.lead, Some(&other), "attach_file", json!({"path": copy, "task": ident})).await.unwrap_err();
     assert!(e.contains("one you added to a message here"), "{e}");
     assert!(tools::call_in(&t.st, &t.lead, None, "attach_file", json!({"path": copy, "task": ident})).await.is_err());
-    // and in its own chat it works again
+    // and in its own chat, called by Hersir rather than from an answer, it works
     tools::call_in(&t.st, &t.lead, Some(&thread), "attach_file", json!({"path": copy, "task": ident})).await.unwrap();
-    assert_eq!(files::list(&t.st.db, "task", &t.task).unwrap().len(), 2);
+    assert_eq!(names(&files::list(&t.st.db, "task", &t.task).unwrap()), ["contract.pdf"]);
 }
 
 #[tokio::test]
@@ -278,7 +299,6 @@ async fn a_pasted_image_alone_is_sent_and_the_chief_gets_a_png_of_the_same_size(
     assert!(pasted.starts_with(t.st.data_dir.join("pasted")), "{}", pasted.display());
     let (thread, s) = t.send(None, "", vec![pasted.display().to_string()]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    assert_eq!(chat::get_thread(&t.st.db, &thread).unwrap().title, name);
 
     let msgs = chat::messages(&t.st.db, &thread).unwrap();
     assert_eq!(names(&msgs[0].files), [name.as_str()]);
@@ -295,9 +315,10 @@ async fn a_pasted_image_alone_is_sent_and_the_chief_gets_a_png_of_the_same_size(
 }
 
 #[tokio::test]
-async fn a_pasted_image_goes_with_a_message_queued_while_the_chief_answers_also_with_no_text() {
+async fn a_pasted_image_goes_with_a_message_sent_while_the_chief_answers_also_with_no_text() {
     // GA-304 QA: while the Chief answers, a message with a pasted image (one with text, one of only the image) is queued
-    // with it, and the next turn names it.
+    // with it, and the next turn names it. HT-63: it goes into that answer at once, with its image; this fake doesn't read
+    // it, so the next answer names it.
     let t = setup().await;
     let (thread, done) = app_chat::send_with_files(&t.st, None, "FAKE_CHAT_WAIT first".into(), None, vec![], None).await.unwrap();
     let waiting = t.st.data_dir.join("chat/fake-waiting");
@@ -311,15 +332,16 @@ async fn a_pasted_image_goes_with_a_message_queued_while_the_chief_answers_also_
     let (a_name, b_name) = (a.file_name().unwrap().to_string_lossy().into_owned(), b.file_name().unwrap().to_string_lossy().into_owned());
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "see this".into(), None, vec![a.display().to_string()], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
+    assert_eq!(h.await.unwrap().status, "sent");
     let (_, h) = app_chat::send_with_files(&t.st, Some(thread.clone()), "".into(), None, vec![b.display().to_string()], None)
         .await.unwrap();
-    assert_eq!(h.await.unwrap().status, "queued");
-    let q = chat::queue(&t.st.db, &thread).unwrap();
-    assert_eq!(q.len(), 2, "{q:?}");
-    assert_eq!((q[0].body_md.as_str(), names(&q[0].files)), ("see this", vec![a_name.as_str()]));
-    assert_eq!((q[1].body_md.as_str(), names(&q[1].files)), ("", vec![b_name.as_str()]));
-    // the queued message holds its own copy: the pasted folders can go
+    assert_eq!(h.await.unwrap().status, "sent");
+    assert!(chat::queue(&t.st.db, &thread).unwrap().is_empty());
+    let shown: Vec<_> = chat::messages(&t.st.db, &thread).unwrap().into_iter().filter(|m| m.role == "user").skip(1).collect();
+    assert_eq!(shown.len(), 2, "both show in the chat at once: {shown:?}");
+    assert_eq!((shown[0].body_md.as_deref(), names(&shown[0].files)), (Some("see this"), vec![a_name.as_str()]));
+    assert_eq!((shown[1].body_md.as_deref().unwrap_or_default(), names(&shown[1].files)), ("", vec![b_name.as_str()]));
+    // the sent message holds its own copy: the pasted folders can go
     std::fs::remove_dir_all(a.parent().unwrap()).unwrap();
     std::fs::remove_dir_all(b.parent().unwrap()).unwrap();
 
@@ -348,9 +370,12 @@ impl T {
         std::fs::write(&p, body).unwrap();
         p.display().to_string()
     }
-    /// The lines of the `n`th call's prompt that name a file.
+    /// The lines of the `n`th call's prompt that name a file. HT-11: a new session's message starts with the Chief's Memory
+    /// block, whose lines start with "- " too, so only the lines after the files' heading count.
     fn file_lines(&self, n: usize) -> Vec<String> {
-        self.calls()[n]["prompt"].as_str().unwrap().lines().filter(|l| l.starts_with("- ")).map(str::to_string).collect()
+        let prompt = self.calls()[n]["prompt"].as_str().unwrap().to_string();
+        let files = prompt.rsplit_once("(Files added to this message").map(|(_, rest)| rest.to_string()).unwrap_or_default();
+        files.lines().filter(|l| l.starts_with("- ")).map(str::to_string).collect()
     }
 }
 
@@ -379,7 +404,8 @@ async fn a_docx_added_to_a_message_names_its_readable_copy_and_the_chief_reads_t
     let argv: Vec<String> = serde_json::from_value(t.calls()[0]["argv"].clone()).unwrap();
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     let line = sys.lines().find(|l| l.starts_with("- Files ") && l.contains(" adds to a message are named after it")).expect("the chat files line");
-    assert!(line.contains(" A Word, Excel, PowerPoint, OpenDocument or RTF file comes with \"to read:\" and the path of a readable copy beside it, its text as Markdown: read that one; attach_file still takes the file's own path."),
+    // HT-46: hand_to_coordinator's files, as attach_file is the Coordinator's now
+    assert!(line.contains(" A Word, Excel, PowerPoint, OpenDocument or RTF file comes with \"to read:\" and the path of a readable copy beside it, its text as Markdown: read that one; hand_to_coordinator's files still take the file's own path."),
             "{line}");
 }
 
@@ -416,15 +442,32 @@ async fn attach_file_still_attaches_a_docx_by_its_own_copys_path() {
     let t = setup().await;
     let ident = tasks::get(&t.st.db, &t.task).unwrap().identifier;
     let body = docx("Contract", "Signed.");
-    let (thread, s) = t.send(None, &format!("FAKE_ATTACH_TO {ident} Attach this to {ident}"), vec![t.file_bytes("contract.docx", &body)]).await;
+    let (thread, s) = t.send(None, &format!("Attach this to {ident}"), vec![t.file_bytes("contract.docx", &body)]).await;
     assert_eq!(s.status, "succeeded", "{s:?}");
-    let tool = chat::messages(&t.st.db, &thread).unwrap().into_iter().find(|m| m.role == "tool").expect("a tool call");
-    assert_eq!(tool.tool_name.as_deref(), Some("mcp__hersir__attach_file"));
-    let call = tool.tool.unwrap();
-    assert_eq!(call["isError"], false, "{call}");
-    let on_task = files::list(&t.st.db, "task", &t.task).unwrap();
-    assert_eq!(names(&on_task), ["contract.docx"]);
+    // HT-46: the Chief hands it on by its own copy's path, not its readable copy's, and KADE's Coordinator attaches it
+    let msg = chat::messages(&t.st.db, &thread).unwrap()[0].clone();
+    let copy = app_chat::lead_file_path(&t.st, &msg.files[0]).display().to_string();
+    // (the Coordinator's turn calls attach_file with the path its message names)
+    std::fs::write(t.st.data_dir.join("chat/fake-tool-calls.json"), json!([["attach_file", {"path": copy, "task": ident}]]).to_string()).unwrap();
+    let request = format!("Attach this to {ident}");
+    let handed = tools::call_in(&t.st, &t.lead, Some(&thread), "hand_to_coordinator", json!({"project": "KADE", "request_md": request, "files": [copy]}))
+        .await.unwrap();
+    let on_task = t.until_files(1).await;
+    assert_eq!(names(&on_task), ["contract.docx"], "{handed}");
     assert_eq!(std::fs::read(files::blob_path(&t.st.data_dir, &on_task[0].sha256)).unwrap(), body, "the document itself, not its text");
+    let coordinator = gizai_core::coordinator::thread_id(&t.st.db, &tasks::get(&t.st.db, &t.task).unwrap().project_id.unwrap()).unwrap().expect("KADE's thread");
+    // the file can be on the card before the Coordinator's stream shows the call's result: wait for that
+    let result = |m: &chat::ChatMessage| m.role == "tool" && m.tool.as_ref().is_some_and(|c| c["isError"].is_boolean());
+    let mut tool = None;
+    for _ in 0..200 {
+        tool = chat::messages(&t.st.db, &coordinator).unwrap().into_iter().find(result);
+        if tool.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let tool = tool.unwrap_or_else(|| panic!("its call's result: {:?}", chat::messages(&t.st.db, &coordinator).unwrap()));
+    assert_eq!((tool.tool_name.as_deref(), tool.tool.as_ref().map(|c| c["isError"].clone())), (Some("mcp__hersir__attach_file"), Some(Value::Bool(false))));
 }
 
 #[tokio::test]
@@ -481,7 +524,7 @@ async fn a_doc_and_a_ppt_in_one_message_each_name_their_pdf_copy_and_the_chiefs_
     let argv: Vec<String> = serde_json::from_value(t.calls()[0]["argv"].clone()).unwrap();
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     let line = sys.lines().find(|l| l.starts_with("- Files ") && l.contains(" adds to a message are named after it")).expect("the chat files line");
-    assert!(line.ends_with("attach_file still takes the file's own path. Pages, Keynote, Numbers, .doc and .ppt files get a PDF copy instead, when LibreOffice is installed."),
+    assert!(line.ends_with("hand_to_coordinator's files still take the file's own path. Pages, Keynote, Numbers, .doc and .ppt files get a PDF copy instead, when LibreOffice is installed."),
             "{line}");
 }
 

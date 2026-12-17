@@ -47,13 +47,13 @@ vi.mock("../components/EditorFoldersSetting", () => ({ EditorFoldersSetting: () 
 // GA-217: Backups keeps its own state (BackupSettings.test.tsx)
 vi.mock("../components/BackupSettings", () => ({ BackupSettings: () => null }));
 vi.mock("../components/CliSettings", () => ({ CliSettings: () => null }));
+// HT-22: Settings → Defaults keeps its own state; DefaultsSettings.test.tsx tests it
+vi.mock("../components/DefaultsSettings", () => ({ DefaultsSettings: () => null }));
 vi.mock("../components/GithubSettings", () => ({ GithubSettings: () => null }));
 vi.mock("../components/BitbucketSettings", () => ({ BitbucketSettings: () => null }));
 vi.mock("../components/McpSettings", () => ({ McpSettings: () => null }));
 // GA-340: Claude Desktop keeps its own state (ClaudeDesktopSettings.test.tsx)
 vi.mock("../components/ClaudeDesktopSettings", () => ({ ClaudeDesktopSettings: () => null }));
-// GA-417: so does the Terminal app (TerminalAppSettings.test.tsx)
-vi.mock("../components/TerminalAppSettings", () => ({ TerminalAppSettings: () => null }));
 vi.mock("../components/OldWorktrees", () => ({ OldWorktrees: () => null }));
 // GA-360: Settings → Hersir Cloud keeps its own state (CloudSettings.test.tsx)
 vi.mock("../components/CloudSettings", () => ({ CloudSettings: () => null }));
@@ -68,18 +68,18 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 const SETTINGS: Settings = {
-  claudeBin: "/usr/bin/claude", dataDir: "/home/you/.local/share/gizai", maxConcurrentRuns: 4, agentsPaused: false, maxRunUsd: null,
+  claudeBin: "/usr/bin/claude", dataDir: "/home/you/.local/share/gizai", maxConcurrentRuns: 4, agentsPaused: false, watchBoards: true, maxRunUsd: null,
   maxRunMinutes: 45, maxRunToolCalls: 400, maxChatMinutes: 15, maxChatToolCalls: 60, pushOver: "ssh",
   notifications: { hold: true, waiting: true, leadAsks: true, leadAnswered: true }, editorRoots: ["~/Herd"],
   screenshotsPerRun: 12, screenshotMaxMb: 10, screenshotsKeepSets: 3, screenshotsKeepDays: 30, previewPortFrom: 47100, previewPortTo: 47999,
 };
 const AGENTS: CardAgent[] = [{ name: "Backend Agent", cardsAtOnce: 3 }, { name: "QA Agent", cardsAtOnce: 1 }, { name: "Frontend Agent", cardsAtOnce: 2 }];
 const run = (n: number): LiveRun => ({ runId: `r${n}`, taskId: `t${n}`, agentId: "be" });
-const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`, draft: "", seq: 0 });
+const answer = (n: number): ChatStatus => ({ threadId: `c${n}`, runId: `cr${n}`, draft: "", seq: 0, startedAt: 0, step: "thinking", stepSince: 0 });
 const LABELS = [
   "A card goes on hold",
-  "A card waits for your review or deploy",
-  "The Chief asks you something (a Question or Approval chat)",
+  "A card waits for your review", // HT-93: a card in Deploy no longer notifies
+  "The Chief asks you something in the chat",
   "The Chief answers in a chat while the Hersir window is hidden or in the background",
 ];
 
@@ -118,7 +118,8 @@ describe("the top of Settings", () => {
     const html = render();
     const general = html.indexOf('aria-label="General">');
     const notifications = html.indexOf('aria-label="Notifications">');
-    const agents = html.indexOf('aria-label="Agents and runs">');
+    // HT-32: Runs is a tab of its own, after Coding CLIs and Defaults
+    const agents = html.indexOf('aria-label="Runs">');
     expect(html).toMatch(/<div role="tabpanel" class="form settings-panel" aria-label="General">/);
     expect(general).toBeGreaterThan(-1);
     const t = text(html.slice(general));
@@ -165,8 +166,9 @@ describe("Settings → Notifications", () => {
     sets = null;
     const boxes = findAll(tree, (p) => p.type === "checkbox" && typeof p.onChange === "function") as { onChange: (e: unknown) => void; checked: boolean }[];
     // Appearance's glass checkbox comes first on the page (GA-292; the mountains' went with the islands, GA-290), then the
-    // four switches, before Pause all agents, Use memory (GA-19) and Ask the Chief first (GA-70)
-    expect(boxes.length).toBe(8);
+    // four switches, before Pause all agents, Coordinators watch their boards (HT-49), Use memory (GA-19) and Ask the Chief
+    // first (GA-70)
+    expect(boxes.length).toBe(9);
     boxes[3].onChange({ target: { checked: false } });
     await settle();
     const want = { hold: true, waiting: true, leadAsks: false, leadAnswered: true };

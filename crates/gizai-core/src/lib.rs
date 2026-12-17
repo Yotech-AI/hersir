@@ -12,13 +12,17 @@ pub mod projects;
 pub mod project_scan;
 pub mod tasks;
 pub mod builds_on;
+// HT-111: feature batches: related cards merge into one feature branch, with one QA round and one pull request to main.
+pub mod batches;
 pub mod comments;
 pub mod sortkey;
 pub mod team;
+pub mod coordinator;
+// HT-113: one short text per team that every Coordinator and the Chief get
+pub mod team_rules;
 pub mod devdocs;
 pub mod docs;
 pub mod memory;
-pub mod memory_import;
 pub mod files;
 pub mod readable;
 pub mod screenshots;
@@ -30,12 +34,19 @@ pub mod workflow;
 pub mod questions;
 pub mod pending;
 pub mod board;
+// HT-72: the Chief's heartbeat: what is stuck across the boards, found in code.
+pub mod heartbeat;
+// HT-73: a quiet main chat shows what moved on the boards, built in code at a beat of the Chief's heartbeat.
+pub mod board_summary;
 // GA-344: the cards that changed after a change counter, for a view of the board that asks again and again.
 pub mod feed;
 // GA-435: every card, project, client, agent, person and doc, as the Chief's Claude Code lists them after @.
-pub mod items;
 pub mod chat;
+// HT-27: search over every message, cards, pull requests and files.
+pub mod search;
 pub mod clis;
+// HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents run on, and a card's run's line.
+pub mod runs_on;
 pub mod tokens;
 pub mod repo_url;
 pub mod pulls;
@@ -44,7 +55,8 @@ pub mod folders;
 pub mod editor;
 pub mod columns;
 pub mod labels;
-pub mod mcp_servers;
+pub mod cli_tools;
+pub mod servers_gone;
 pub mod housekeeping;
 pub mod backups;
 pub mod restore;

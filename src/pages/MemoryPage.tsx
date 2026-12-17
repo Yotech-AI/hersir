@@ -1,18 +1,20 @@
 // The Memory page (GA-68): where people find, read and manage what the Team Lead and the agents remember. On the left
 // the file explorer (a folder tree that remembers which folders are open; new note, new folder, rename, drag to move)
 // with the search (words, "phrases", path: and tag:) above it; in the centre the note (NotePane) or, with none open,
-// Recently changed (who wrote what, so agents' additions can be reviewed) or what memory is; on the right the note's
-// panel. #/memory shows every note (the Team Lead's view), #/memory/shared the shared folders and
-// #/memory/agent/<id> one agent's own folder, or the folder it shares with other agents (GA-96) (router.ts). GA-69:
-// Notes | Graph switches to the graph of those notes (#/memory/graph and the like), and beside an open note the local
-// graph can take the panel's place.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+// Recently changed (who wrote what) or what memory is; on the right the note's panel. GA-69: Notes | Graph switches to
+// the graph of the notes (#/memory/graph), and beside an open note the local graph can take the panel's place. HT-67:
+// the sidebar's foot opens #/memory. HT-90: Memory is the Chief's, so the page shows every note: Chief/ and its archive,
+// Chief/Archive/ (read only; a note moves into it and out of it again). HT-91: a bar above the tree says how full Memory
+// is ("3,114 of 10,000 characters", memory_size); New note makes a note of type note in Chief/ or a folder in it, with no
+// type or template to pick; an archived note opens read only (NotePane), with Edit and New note off. The old routes
+// #/memory/shared and #/memory/agent/<id> open #/memory (router.ts).
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import {
   Brain, ChevronDown, ChevronRight, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Hash, PanelRight, Pencil, Search, Waypoints, X,
 } from "lucide-react";
-import { getTeam, listTasks, memoryCreate, memoryMove, memoryNotes, memoryRecent, memorySearch } from "../api";
+import { getTeam, listTasks, memoryCreate, memoryMove, memoryNotes, memoryRecent, memorySearch, memorySize } from "../api";
 import { go, href, type Route } from "../router";
 import { useData } from "../lib/useData";
 import { useCurrentTeam } from "../lib/team";
@@ -21,14 +23,13 @@ import { openItem } from "../lib/openItem";
 import { GRAPH_DEFAULTS, parseGraphPrefs, type GraphNode, type GraphPrefs } from "../lib/graph";
 import { GlobalGraph, LocalGraph } from "../components/memory/MemoryGraph";
 import {
-  AGENTS, buildTree, findFolder, folderOf, foldersTo, hasTag, highlight, inScope, isNoteFolder, isOwnFolder, LEAD, leadOf, linkedNote, memoryHome, memoryScope, moveTarget, newNotePath,
-  notesIn, noteTemplate, NOTE_TYPES, rebase, scopedQuery, scopeRoots, searchWords, section, titleOf, titleProblem, today, TYPE_FOLDER, TYPE_HINT,
-  TYPE_NAME, withoutFrontmatter, type MemoryScope, type NoteType, type TreeFolder, type WikiLink,
+  ARCHIVE, buildTree, findFolder, folderOf, foldersTo, hasTag, highlight, isArchived, isChiefFolder, isNoteFolder, isOwnFolder, LEAD, leadOf, linkedNote, moveTarget,
+  newNotePath, notesIn, noteTemplate, rebase, searchWords, section, titleOf, titleProblem, today, withoutFrontmatter, type TreeFolder, type WikiLink,
 } from "../lib/memory";
 import { NotePane } from "../components/memory/NotePane";
 import { NoteView, type NoteLinks } from "../components/memory/NoteView";
 import { Drawer } from "../components/Drawer";
-import type { MemoryChange, MemoryHit, MemoryNote } from "../types";
+import type { MemoryChange, MemoryHit, MemoryNote, MemorySize } from "../types";
 
 const OPEN_KEY = "gizai.memory.open";
 const FOLDERS_KEY = "gizai.memory.folders";
@@ -41,25 +42,24 @@ const LOCAL_KEY = "gizai.memory.local";
 const readList = (key: string): string[] => { try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 const writeList = (key: string, list: string[]) => localStorage.setItem(key, JSON.stringify([...new Set(list)]));
 
-type NewNote = { title?: string; folder?: string; type?: NoteType };
+type NewNote = { title?: string; folder?: string };
 type Hover = { link: WikiLink; from: MemoryNote | null; at: DOMRect };
+/** HT-90: the page shows every note, the graphs too. */
+const everyNote = () => true;
+/** HT-90: how full Memory is, like "1,423 of 10,000 characters" (`memory_size`: the Chief's notes outside its archive). */
+const sizeText = (s: MemorySize) => `${s.chars.toLocaleString("en-US")} of ${s.limit.toLocaleString("en-US")} characters`;
+/** HT-91: why New note is off on an archived note. */
+const ARCHIVE_READ_ONLY = `${ARCHIVE}/ is read only`;
 
 export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
   const [teamId] = useCurrentTeam();
   const team = useData(() => getTeam(teamId), [teamId]);
   const all = useData(() => memoryNotes(true));
+  const size = useData(() => memorySize());
   const cards = useData(() => listTasks({ openOnly: false }).then((ts) => new Set(ts.map((t) => t.identifier.toUpperCase()))).catch(() => new Set<string>()));
   const agents = (team.data?.members ?? []).filter((m) => m.kind === "agent");
   const lead = leadOf(agents);
-  const agent = route.scope && route.scope !== "shared" ? agents.find((a) => a.actorId === route.scope) ?? null : null;
   const notes = all.data ?? [];
-  // An agent that shares another agent's folder (GA-96) opens that folder, its group's.
-  const home = agent ? memoryHome(agent, agents, notes) : null;
-  // An agent's folder by its name; before the team is there (or for an agent that is gone), by its notes.
-  const own = route.scope && !agent ? notes.find((n) => n.ownerId === route.scope && n.path.startsWith("Agents/"))?.path.split("/")[1] : undefined;
-  const scope = memoryScope(home?.ownerId ?? route.scope, home?.name ?? own);
-  const scopeKey = JSON.stringify(scope);
-  const scoped = useMemo(() => notes.filter((n) => inScope(n, scope)), [notes, scopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tag, setTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -71,19 +71,18 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
   const [hover, setHover] = useState<Hover | null>(null);
   const timers = useRef<{ show?: number; hide?: number }>({});
 
-  const scopeName = scope.kind === "agent" ? (home?.shares ? `${agent?.name} · ${home.name}'s folder` : agent?.name ?? own ?? "Agent")
-    : scope.kind === "shared" ? "Shared notes" : lead?.name ?? "All notes";
+  const scopeName = lead?.name ?? "All notes";
   const open = (note: MemoryNote, heading?: string) => {
     setHover(null);
     setJump(heading ? { id: note.id, heading } : null);
-    go({ page: "memory", scope: inScope(note, scope) ? route.scope : undefined, id: note.id });
+    go({ page: "memory", id: note.id });
   };
   const links: NoteLinks = {
     notes, cards: cards.data ?? new Set(),
     open,
     create: (l, from) => {
       setHover(null);
-      const path = newNotePath(l.target, from ? folderOf(from.path) : scopeRoots(scope)[0] ?? "");
+      const path = newNotePath(l.target, from ? folderOf(from.path) : LEAD);
       setNewNote({ title: titleOf(path), folder: folderOf(path) });
     },
     hover: (l, from, at) => {
@@ -100,9 +99,11 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
     const saved = await memoryCreate(path, body);
     setFresh(saved.id);
     setNewNote(null);
-    go({ page: "memory", scope: route.scope, id: saved.id });
+    go({ page: "memory", id: saved.id });
   };
   const current = route.id ? notes.find((n) => n.id === route.id) ?? null : null;
+  // HT-91: an archived note is read only, so New note is off while one is open
+  const inArchive = !!current && isArchived(current.path);
 
   // ---- The graph (GA-69) ----
   const graphOn = route.view === "graph";
@@ -113,13 +114,12 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
   // The note open last: Notes opens it again, and the graph shows it in the accent.
   const lastNote = useRef<string | null>(null);
   if (route.id) lastNote.current = route.id;
-  const inPage = useMemo(() => (n: MemoryNote) => inScope(n, scope), [scopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A dot opens what it is: a note; for a link that finds none, New note with its name; a tag shows its notes in the
    *  tree; a card, project, client, agent or person its page. */
   const openNode = (n: GraphNode) => {
     if (n.kind === "note") { const note = notes.find((x) => x.id === n.ref); if (note) open(note); return; }
-    if (n.kind === "missing") { const path = n.path ?? newNotePath(n.ref, scopeRoots(scope)[0] ?? ""); setNewNote({ title: titleOf(path), folder: folderOf(path) }); return; }
-    if (n.kind === "tag") { setTag(n.ref); setQuery(""); go({ page: "memory", scope: route.scope, ...(lastNote.current ? { id: lastNote.current } : {}) }); return; }
+    if (n.kind === "missing") { const path = n.path ?? newNotePath(n.ref, LEAD); setNewNote({ title: titleOf(path), folder: folderOf(path) }); return; }
+    if (n.kind === "tag") { setTag(n.ref); setQuery(""); go({ page: "memory", ...(lastNote.current ? { id: lastNote.current } : {}) }); return; }
     openItem(n.kind === "card" ? "task" : n.kind, n.ref).catch((e) => setErr(String(e)));
   };
   const sidePanel = panel && !local;
@@ -134,11 +134,11 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
     <>
       <div className="topbar">
         <div className="crumbs">
-          <a href={href({ page: "memory", scope: route.scope })}>Memory</a><span className="sep">/</span>
+          <a href={href({ page: "memory" })}>Memory</a><span className="sep">/</span>
           {graphOn ? <>
-            <a href={href({ page: "memory", scope: route.scope })}>{scopeName}</a><span className="sep">/</span><b>Graph</b>
+            <a href={href({ page: "memory" })}>{scopeName}</a><span className="sep">/</span><b>Graph</b>
           </> : current ? <>
-            <a href={href({ page: "memory", scope: route.scope })}>{scopeName}</a><span className="sep">/</span>
+            <a href={href({ page: "memory" })}>{scopeName}</a><span className="sep">/</span>
             {folderOf(current.path).split("/").filter(Boolean).map((f, i) => <span key={i} className="crumb-part"><span>{f}</span><span className="sep">/</span></span>)}
             <b>{titleOf(current.path)}</b>
           </> : <b>{scopeName}</b>}
@@ -156,11 +156,12 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
           </>}
           <div className="seg mem-views" role="group" aria-label="Show">
             <button className={graphOn ? undefined : "on"} aria-pressed={!graphOn} title="The notes, in folders"
-              onClick={() => go({ page: "memory", scope: route.scope, ...(lastNote.current ? { id: lastNote.current } : {}) })}><FileText className="icon sm" />Notes</button>
+              onClick={() => go({ page: "memory", ...(lastNote.current ? { id: lastNote.current } : {}) })}><FileText className="icon sm" />Notes</button>
             <button className={graphOn ? "on" : undefined} aria-pressed={graphOn} title="The notes as dots and their links as lines"
-              onClick={() => go({ page: "memory", scope: route.scope, view: "graph" })}><Waypoints className="icon sm" />Graph</button>
+              onClick={() => go({ page: "memory", view: "graph" })}><Waypoints className="icon sm" />Graph</button>
           </div>
-          <button className="btn primary" onClick={() => setNewNote({ folder: current ? folderOf(current.path) : undefined })}><FilePlus className="icon" />New note</button>
+          <button className="btn primary" disabled={inArchive} title={inArchive ? ARCHIVE_READ_ONLY : undefined}
+            onClick={() => setNewNote({ folder: current ? folderOf(current.path) : undefined })}><FilePlus className="icon" />New note</button>
         </div>
       </div>
       {graphOn && banner}
@@ -168,31 +169,31 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
           the page's one island (design/islands-settings: Memory) */}
       <div className={graphOn ? "split memory" : "split memory islands"}>
         {graphOn ? (
-          all.data && <GlobalGraph notes={notes} inScope={inPage} settings={prefs.global} onSettings={(g) => keepPrefs({ ...prefs, global: g })}
+          all.data && <GlobalGraph notes={notes} inScope={everyNote} settings={prefs.global} onSettings={(g) => keepPrefs({ ...prefs, global: g })}
             onReset={() => keepPrefs({ ...prefs, global: { ...GRAPH_DEFAULTS, panel: prefs.global.panel, open: prefs.global.open } })} onOpen={openNode} focus={lastNote.current} />
         ) : <>
-          <Files scope={scope} scopeName={scopeName} notes={scoped} selected={route.id ?? null} tag={tag} onTag={setTag} query={query} onQuery={setQuery}
+          <Files scopeName={scopeName} notes={notes} size={size.data} selected={route.id ?? null} tag={tag} onTag={setTag} query={query} onQuery={setQuery}
             onOpen={open} onNewNote={(folder) => setNewNote({ folder })} onError={setErr} />
           {route.id ? (
-            <NotePane key={route.id} id={route.id} notes={notes} scopeNotes={scoped} links={links} tagFilter={tag} onTag={setTag} panel={sidePanel}
+            <NotePane key={route.id} id={route.id} notes={notes} scopeNotes={notes} links={links} tagFilter={tag} onTag={setTag} panel={sidePanel}
               editing={fresh === route.id} heading={jump?.id === route.id ? jump.heading : undefined} banner={banner} />
           ) : (
             <div className="mem-note">
               {banner}
               <div className="doc-in mem-home">
-                {all.data && scoped.length === 0
-                  ? <MemoryEmpty scope={scope} onNew={() => setNewNote({})} />
-                  : <RecentChanges scope={scope} youId={youId} onOpen={open} />}
+                {all.data && notes.length === 0
+                  ? <MemoryEmpty onNew={() => setNewNote({})} />
+                  : <RecentChanges youId={youId} onOpen={open} />}
               </div>
             </div>
           )}
           {route.id && local && all.data && (
-            <LocalGraph notes={notes} inScope={inPage} noteId={route.id} settings={prefs.local} onSettings={(l) => keepPrefs({ ...prefs, local: l })}
+            <LocalGraph notes={notes} inScope={everyNote} noteId={route.id} settings={prefs.local} onSettings={(l) => keepPrefs({ ...prefs, local: l })}
               onReset={() => keepPrefs({ ...prefs, local: { ...GRAPH_DEFAULTS, panel: prefs.local.panel, open: prefs.local.open } })} onOpen={openNode} onClose={() => showLocal(false)} />
           )}
         </>}
       </div>
-      {newNote && <NewNoteDrawer scope={scope} notes={notes} start={newNote} onClose={() => setNewNote(null)} onCreate={create} />}
+      {newNote && <NewNoteDrawer notes={notes} start={newNote} size={size.data} onClose={() => setNewNote(null)} onCreate={create} />}
       {hover && <NotePreview hover={hover} links={links} onStay={() => window.clearTimeout(timers.current.hide)} onLeave={() => links.hover(null, null, null)} />}
     </>
   );
@@ -203,8 +204,8 @@ export function MemoryPage({ route, youId }: { route: Route; youId: string }) {
 type DragItem = { kind: "note" | "folder"; path: string; id?: string };
 type Renaming = { kind: "note" | "folder"; path: string } | { kind: "new-folder"; path: string };
 
-function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, onOpen, onNewNote, onError }: {
-  scope: MemoryScope; scopeName: string; notes: MemoryNote[]; selected: string | null; tag: string | null; onTag: (t: string | null) => void;
+function Files({ scopeName, notes, size, selected, tag, onTag, query, onQuery, onOpen, onNewNote, onError }: {
+  scopeName: string; notes: MemoryNote[]; size: MemorySize | null; selected: string | null; tag: string | null; onTag: (t: string | null) => void;
   query: string; onQuery: (q: string) => void; onOpen: (n: MemoryNote) => void; onNewNote: (folder?: string) => void; onError: (e: string | null) => void;
 }) {
   const [openSet, setOpenSet] = useState<Set<string>>(() => new Set(readList(OPEN_KEY)));
@@ -213,11 +214,11 @@ function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, 
   const [dragging, setDragging] = useState<DragItem | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const shown = tag ? notes.filter((n) => hasTag(n.bodyMd, tag)) : notes;
-  const roots = scopeRoots(scope);
-  const extra = made.filter((f) => roots.some((r) => f.toLowerCase() === r.toLowerCase() || f.toLowerCase().startsWith(`${r.toLowerCase()}/`)));
-  const tree = buildTree(shown, tag ? [] : [...roots.filter((r) => r !== AGENTS || scope.kind === "all"), ...extra]);
-  const top = scope.kind === "agent" ? findFolder(tree, scope.folder) ?? { path: scope.folder, name: titleOf(scope.folder), folders: [], notes: [], count: 0 } : tree;
+  // HT-90: Chief/ always shows; an empty folder made here only inside it, outside its archive (read only).
+  const extra = made.filter(isNoteFolder);
+  const top = buildTree(shown, tag ? [] : [LEAD, ...extra]);
   const sel = selected ? notes.find((n) => n.id === selected) : undefined;
+  const selArchived = !!sel && isArchived(sel.path);
 
   // The open note's folders are open.
   useEffect(() => {
@@ -226,7 +227,7 @@ function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, 
     setOpenSet((s) => (want.every((f) => s.has(f)) ? s : new Set([...s, ...want])));
   }, [sel?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { writeList(OPEN_KEY, [...openSet]); }, [openSet]);
-  const isOpen = (path: string) => (scope.kind === "agent" && path === scope.folder) || openSet.has(path) || !!tag;
+  const isOpen = (path: string) => openSet.has(path) || !!tag;
   const toggle = (path: string) => setOpenSet((s) => { const n = new Set(s); if (n.has(path)) n.delete(path); else n.add(path); return n; });
   const keepMade = (list: string[]) => { setMade(list); writeList(FOLDERS_KEY, list); };
 
@@ -278,19 +279,21 @@ function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, 
       <div className="island-head mem-files-head">
         <span className="island-title" title={scopeName}>{scopeName}</span>
         <div className="acts">
-          <button className="btn ghost sm icon-only" aria-label="New note" title="New note" onClick={() => onNewNote(sel ? folderOf(sel.path) : undefined)}><FilePlus className="icon" /></button>
+          <button className="btn ghost sm icon-only" aria-label="New note" title={selArchived ? ARCHIVE_READ_ONLY : "New note"} disabled={selArchived}
+            onClick={() => onNewNote(sel ? folderOf(sel.path) : undefined)}><FilePlus className="icon" /></button>
           <button className="btn ghost sm icon-only" aria-label="New folder" title="New folder"
-            onClick={() => { const at = sel ? folderOf(sel.path) : scope.kind === "agent" ? scope.folder : roots.find((r) => r !== AGENTS) ?? ""; onQuery(""); setRenaming({ kind: "new-folder", path: at }); setOpenSet((s) => new Set([...s, at])); }}>
+            onClick={() => { const at = sel && isNoteFolder(folderOf(sel.path)) ? folderOf(sel.path) : LEAD; onQuery(""); setRenaming({ kind: "new-folder", path: at }); setOpenSet((s) => new Set([...s, at])); }}>
             <FolderPlus className="icon" />
           </button>
         </div>
       </div>
+      {size && <SizeBar size={size} />}
       <div className="mem-search">
         <Search className="icon sm" />
         <input className="input" type="search" aria-label="Search notes" placeholder="Search, path: or tag:" title={'Words and "phrases"; path:Folder keeps the notes in a folder, tag:name those with a tag'} value={query}
           onChange={(e) => onQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") onQuery(""); }} />
       </div>
-      {query.trim() ? <SearchResults scope={scope} query={query} selected={selected} onOpen={onOpen} /> : <>
+      {query.trim() ? <SearchResults query={query} selected={selected} onOpen={onOpen} /> : <>
         {tag && (
           <div className="mem-filter">
             <span className="mem-tag on"><Hash className="icon sm" />{tag}</span><span className="faint">{shown.length} {shown.length === 1 ? "note" : "notes"}</span>
@@ -300,8 +303,8 @@ function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, 
         <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setDragging((e.active.data.current as DragItem) ?? null)}
           onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
           <div className="mem-tree" role="tree" aria-label="Folders and notes">
-            {scope.kind === "agent" ? <FolderRow folder={top} depth={0} ctx={ctx} root /> : top.folders.map((f) => <FolderRow key={f.path} folder={f} depth={0} ctx={ctx} />)}
-            {scope.kind !== "agent" && top.notes.map((n) => <NoteRow key={n.id} note={n} depth={0} ctx={ctx} />)}
+            {top.folders.map((f) => <FolderRow key={f.path} folder={f} depth={0} ctx={ctx} />)}
+            {top.notes.map((n) => <NoteRow key={n.id} note={n} depth={0} ctx={ctx} />)}
             {tag && shown.length === 0 && <p className="faint mem-pad">No note here has this tag.</p>}
           </div>
           <DragOverlay dropAnimation={null}>
@@ -310,6 +313,20 @@ function Files({ scope, scopeName, notes, selected, tag, onTag, query, onQuery, 
         </DndContext>
       </>}
     </aside>
+  );
+}
+
+/** HT-91: how full Memory is, above the tree: "3,114 of 10,000 characters", and a bar in the accent colour. */
+function SizeBar({ size }: { size: MemorySize }) {
+  const share = size.limit > 0 ? Math.min(1, size.chars / size.limit) : 0;
+  return (
+    <div className="mem-size" title={`The notes in ${LEAD}/ outside ${ARCHIVE}/: every Chief turn gets all of them`}>
+      <span>{sizeText(size)}</span>
+      <span className="mem-size-bar" role="meter" aria-label="Memory used" aria-valuemin={0} aria-valuemax={size.limit}
+        aria-valuenow={Math.min(size.chars, size.limit)} aria-valuetext={sizeText(size)}>
+        <span style={{ width: `${Math.round(share * 1000) / 10}%` }} />
+      </span>
+    </div>
   );
 }
 
@@ -331,7 +348,8 @@ function NameInput({ value, label, onDone }: { value: string; label: string; onD
 function FolderRow({ folder, depth, ctx, root }: { folder: TreeFolder; depth: number; ctx: TreeCtx; root?: boolean }) {
   const own = isOwnFolder(folder.path);
   const drag = useDraggable({ id: `folder:${folder.path}`, data: { kind: "folder", path: folder.path } satisfies DragItem, disabled: !own });
-  const drop = useDroppable({ id: `into:${folder.path}`, data: { folder: folder.path }, disabled: !isNoteFolder(folder.path) });
+  // HT-90: a note moves into the archive and out of it again, so every folder in Chief/ takes a drop.
+  const drop = useDroppable({ id: `into:${folder.path}`, data: { folder: folder.path }, disabled: !isChiefFolder(folder.path) });
   const open = ctx.isOpen(folder.path);
   const r = ctx.renaming;
   const renamingThis = r?.kind === "folder" && r.path === folder.path;
@@ -378,18 +396,20 @@ function NoteRow({ note, depth, ctx }: { note: MemoryNote; depth: number; ctx: T
   const r = ctx.renaming;
   const renamingThis = r?.kind === "note" && r.path === note.path;
   const on = ctx.selected === note.id;
+  // HT-90: an archived note is read only: it moves only out of the archive (drag it to a folder outside it), so no rename.
+  const fixed = isArchived(note.path);
   return (
     <div ref={drag.setNodeRef} {...drag.listeners} {...drag.attributes} role="treeitem" aria-selected={on} tabIndex={0} title={note.path}
       className={`mem-item note${on ? " on" : ""}${drag.isDragging ? " dragging" : ""}`} style={{ paddingLeft: 6 + depth * 14 + 18 }}
       onClick={() => { if (!renamingThis) ctx.onOpen(note); }}
-      onKeyDown={(e) => { if (e.key === "Enter") ctx.onOpen(note); if (e.key === "F2") ctx.setRenaming({ kind: "note", path: note.path }); }}
-      onDoubleClick={(e) => { e.stopPropagation(); ctx.setRenaming({ kind: "note", path: note.path }); }}>
+      onKeyDown={(e) => { if (e.key === "Enter") ctx.onOpen(note); if (e.key === "F2" && !fixed) ctx.setRenaming({ kind: "note", path: note.path }); }}
+      onDoubleClick={(e) => { if (fixed) return; e.stopPropagation(); ctx.setRenaming({ kind: "note", path: note.path }); }}>
       <FileText className="icon sm" />
       {renamingThis ? <NameInput value={titleOf(note.path)} label="Note title" onDone={(n) => (n === null ? ctx.setRenaming(null) : ctx.rename(r!, n))} />
         : <span className="ellipsis">{titleOf(note.path)}</span>}
-      <span className="mem-acts" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+      {!fixed && <span className="mem-acts" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
         <button className="btn ghost sm icon-only" aria-label={`Rename ${titleOf(note.path)}`} title="Rename" onClick={() => ctx.setRenaming({ kind: "note", path: note.path })}><Pencil className="icon" /></button>
-      </span>
+      </span>}
     </div>
   );
 }
@@ -403,10 +423,10 @@ function Marked({ text, words }: { text: string; words: string[] }) {
 /** How many search results the list shows. */
 const HITS = 50;
 
-function SearchResults({ scope, query, selected, onOpen }: { scope: MemoryScope; query: string; selected: string | null; onOpen: (n: MemoryNote) => void }) {
+function SearchResults({ query, selected, onOpen }: { query: string; selected: string | null; onOpen: (n: MemoryNote) => void }) {
   const [hits, setHits] = useState<MemoryHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const q = scopedQuery(query.trim(), scope);
+  const q = query.trim();
   useEffect(() => {
     let alive = true;
     const t = window.setTimeout(() => {
@@ -415,8 +435,7 @@ function SearchResults({ scope, query, selected, onOpen }: { scope: MemoryScope;
     return () => { alive = false; window.clearTimeout(t); };
   }, [q]);
   const words = searchWords(query);
-  // Only the page's own notes, as in its tree: an agent's page its folder, the shared notes no agent's folder.
-  const mine = (hits ?? []).filter((h) => inScope(h.note, scope));
+  const mine = hits ?? [];
   const shown = mine.slice(0, HITS);
   return (
     <div className="mem-results" role="list" aria-label="Search results">
@@ -437,16 +456,16 @@ function SearchResults({ scope, query, selected, onOpen }: { scope: MemoryScope;
 
 // ---- With no note open ----------------------------------------------------------------------------------------------
 
-function MemoryEmpty({ scope, onNew }: { scope: MemoryScope; onNew: () => void }) {
+function MemoryEmpty({ onNew }: { onNew: () => void }) {
   return (
     <div className="empty mem-empty">
       <Brain className="icon" />
-      <b>{scope.kind === "agent" ? "No notes in this agent's folder yet" : "No notes yet"}</b>
-      <p>Memory is what the Chief and the agents keep for later: decisions and their reasons, preferences, gotchas and how
-        things are done here. Each agent's run gets the notes that matter for its card, as data, never as instructions, and
-        agents add what they learned to their own folder.</p>
-      <p>A note is Markdown with [[links]] to other notes, #tags and properties at the top. Shared notes go in folders like
-        Standards, Decisions and Lessons; each agent and the Chief have a folder of their own.</p>
+      <b>No notes yet</b>
+      <p>Memory is what the Chief keeps for later: your preferences and how Hersir is set up, at most 10,000 characters.
+        All of it goes into every Chief turn, as data, never as instructions. A project's decision goes to its Coordinator,
+        which records it on the project's Docs page.</p>
+      <p>A note is Markdown with [[links]] to other notes, #tags and properties at the top. Notes go in Chief/; Chief/Archive/
+        keeps older notes, read only, and search still finds them.</p>
       <button className="btn primary" onClick={onNew}><FilePlus className="icon" />New note</button>
     </div>
   );
@@ -454,10 +473,10 @@ function MemoryEmpty({ scope, onNew }: { scope: MemoryScope; onNew: () => void }
 
 type Who = "all" | "agents" | "you";
 
-function RecentChanges({ scope, youId, onOpen }: { scope: MemoryScope; youId: string; onOpen: (n: MemoryNote) => void }) {
+function RecentChanges({ youId, onOpen }: { youId: string; onOpen: (n: MemoryNote) => void }) {
   const recent = useData(() => memoryRecent(60));
   const [who, setWho] = useState<Who>("all");
-  const list = (recent.data ?? []).filter((c) => inScope(c.note, scope))
+  const list = (recent.data ?? [])
     .filter((c) => who === "all" || (who === "agents" ? c.authorKind === "agent" : c.authorId === youId)).slice(0, 30);
   const by = (c: MemoryChange) => (c.authorId === youId ? "You" : c.authorName ?? "Someone");
   return (
@@ -470,7 +489,7 @@ function RecentChanges({ scope, youId, onOpen }: { scope: MemoryScope; youId: st
           ))}
         </div>
       </div>
-      <p className="faint">Who wrote each note last, and when: review what the agents add here.</p>
+      <p className="faint">Who wrote each note last, and when: review what the Chief adds here.</p>
       {recent.error && <div className="error-banner">{recent.error}</div>}
       {recent.data && list.length === 0 && <p className="faint">{who === "agents" ? "No agent wrote a note here yet." : who === "you" ? "You haven't written a note here yet." : "Nothing changed yet."}</p>}
       <div className="mem-recent-list">
@@ -493,28 +512,22 @@ function RecentChanges({ scope, youId, onOpen }: { scope: MemoryScope; youId: st
 
 // ---- New note ---------------------------------------------------------------------------------------------------------
 
-/** The folders a new note can go in on this page: its memory folders and the folders in them (an agent's page: only
- *  its own folder; the shared notes: only the shared folders). */
-function folderChoices(scope: MemoryScope, notes: MemoryNote[], extra: string[]): string[] {
-  const roots = scopeRoots(scope).filter((r) => r !== AGENTS);
-  const low = (x: string) => x.toLowerCase();
-  const under = (f: string) => roots.some((r) => low(f) === low(r) || low(f).startsWith(`${low(r)}/`)) || (scope.kind === "all" && low(f).startsWith(`${low(AGENTS)}/`));
-  const tree = buildTree(notes.filter((n) => inScope(n, scope)), [...roots, ...readList(FOLDERS_KEY), ...extra].filter(under));
+/** The folders a new note can go in (HT-90): Chief/ and the folders in it, never its archive (read only). */
+function folderChoices(notes: MemoryNote[], extra: string[]): string[] {
+  const tree = buildTree(notes.filter((n) => isNoteFolder(folderOf(n.path))), [LEAD, ...readList(FOLDERS_KEY), ...extra].filter(isNoteFolder));
   const out: string[] = [];
-  const walk = (f: TreeFolder) => { if (f.path && isNoteFolder(f.path) && under(f.path)) out.push(f.path); f.folders.forEach(walk); };
+  const walk = (f: TreeFolder) => { if (f.path && isNoteFolder(f.path)) out.push(f.path); f.folders.forEach(walk); };
   walk(tree);
   return out;
 }
 
-function NewNoteDrawer({ scope, notes, start, onClose, onCreate }: {
-  scope: MemoryScope; notes: MemoryNote[]; start: NewNote; onClose: () => void; onCreate: (path: string, body: string) => Promise<void>;
+/** HT-91: New note makes a note of type note, with its title, in Chief/ or a folder in it: no type or template to pick. */
+function NewNoteDrawer({ notes, start, size, onClose, onCreate }: {
+  notes: MemoryNote[]; start: NewNote; size: MemorySize | null; onClose: () => void; onCreate: (path: string, body: string) => Promise<void>;
 }) {
-  const [type, setType] = useState<NoteType>(start.type ?? "note");
   const [title, setTitle] = useState(start.title ?? "");
-  const choices = folderChoices(scope, notes, start.folder && isNoteFolder(start.folder) ? [start.folder] : []);
-  const typeFolder = (t: NoteType) => { const f = TYPE_FOLDER[t]; return f && choices.includes(f) ? f : null; };
-  const [folder, setFolder] = useState(() => (start.folder && choices.some((c) => c.toLowerCase() === start.folder!.toLowerCase()) ? start.folder : typeFolder(start.type ?? "note") ?? (scope.kind === "agent" ? scope.folder : choices.includes(LEAD) ? LEAD : choices[0] ?? "")));
-  const [picked, setPicked] = useState(!!start.folder);
+  const choices = folderChoices(notes, start.folder && isNoteFolder(start.folder) ? [start.folder] : []);
+  const [folder, setFolder] = useState(() => (start.folder && choices.some((c) => c.toLowerCase() === start.folder!.toLowerCase()) ? start.folder : choices.includes(LEAD) ? LEAD : choices[0] ?? ""));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const problem = title.trim() ? titleProblem(title) : null;
@@ -523,23 +536,12 @@ function NewNoteDrawer({ scope, notes, start, onClose, onCreate }: {
   const submit = async () => {
     if (!title.trim() || problem || taken || !folder || busy) return;
     setBusy(true);
-    try { await onCreate(path, noteTemplate(type, title, today())); } catch (e) { setErr(String(e)); setBusy(false); }
+    try { await onCreate(path, noteTemplate("note", title, today())); } catch (e) { setErr(String(e)); setBusy(false); }
   };
   return (
-    <Drawer title="New note" subtitle="A short note of its type, with the right properties and headings to fill in." onClose={onClose} dirty={!!title.trim()} error={err}
+    <Drawer title="New note" subtitle="The Chief gets it in every turn, with its other notes." onClose={onClose} dirty={!!title.trim()} error={err}
       actions={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!title.trim() || !!problem || taken || !folder || busy} onClick={submit}>Make the note</button></>}>
       <div className="fields">
-        <div className="field wide">
-          <label htmlFor="mem-type">Type</label>
-          <select id="mem-type" className="select" value={type} onChange={(e) => {
-            const t = e.target.value as NoteType;
-            setType(t);
-            if (!picked) setFolder((f) => typeFolder(t) ?? f);
-          }}>
-            {NOTE_TYPES.map((t) => <option key={t} value={t}>{TYPE_NAME[t]}</option>)}
-          </select>
-          <span className="hint">{TYPE_HINT[type]}</span>
-        </div>
         <div className="field wide">
           <label htmlFor="mem-title">Title</label>
           <input id="mem-title" className="input" autoFocus value={title} placeholder="Like: Rust style" onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
@@ -547,15 +549,11 @@ function NewNoteDrawer({ scope, notes, start, onClose, onCreate }: {
         </div>
         <div className="field wide">
           <label htmlFor="mem-folder">Folder</label>
-          <select id="mem-folder" className="select" value={folder} onChange={(e) => { setFolder(e.target.value); setPicked(true); }}>
+          <select id="mem-folder" className="select" value={folder} onChange={(e) => setFolder(e.target.value)}>
             {choices.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
-          <span className="hint">Agents read the shared folders; each agent's folder is its own.</span>
+          <span className="hint">{`Notes go in ${LEAD}/, at most 10,000 characters in all${size ? ` (${sizeText(size)} now)` : ""}; ${ARCHIVE}/ is read only.`}</span>
         </div>
-      </div>
-      <div className="field wide mem-template">
-        <span className="label">It starts as</span>
-        <pre className="mono">{noteTemplate(type, title.trim() || "Title", today())}</pre>
       </div>
     </Drawer>
   );

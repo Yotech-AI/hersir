@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeOf, dayRate, canContinue, commitCount, elapsed, formatCost, formatTokens, lastAgentText, mergeEvents, noteIsGood, resumeCommand, runReason, toolCalls } from "./runs";
+import { badgeOf, dayRate, canContinue, commitCount, elapsed, formatCost, formatTokens, fromCache, lastAgentText, mergeEvents, noteIsGood, resumeCommand, runReason, toolCalls } from "./runs";
 import type { Run, SeqEvent } from "../types";
 import runsRs from "../../src-tauri/src/runs.rs?raw";
 
@@ -196,5 +196,24 @@ describe("a question the Chief took (GA-70)", () => {
   });
   it("names the Chief's run on a question", () => {
     expect(triggerName({ trigger: "question" })).toBe("Question");
+  });
+});
+
+// HT-11: an answer's details say what share of its input came from the prompt cache.
+describe("fromCache", () => {
+  it("says the share of the input tokens read from the prompt cache, rounded", () => {
+    expect(fromCache({ inputTokens: 40_000, cacheReadTokens: 32_000 })).toBe("80% from cache");
+    expect(fromCache({ inputTokens: 3_500, cacheReadTokens: 1_500 })).toBe("43% from cache");
+    expect(fromCache({ inputTokens: 1_000, cacheReadTokens: 1_000 })).toBe("100% from cache");
+  });
+  it("says nothing when the run read nothing from the cache, or didn't say, or had no input", () => {
+    expect(fromCache({ inputTokens: 40_000, cacheReadTokens: 0 })).toBeNull();
+    expect(fromCache({ inputTokens: 40_000 })).toBeNull();
+    expect(fromCache({ inputTokens: 40_000, cacheReadTokens: null })).toBeNull();
+    expect(fromCache({ inputTokens: 0, cacheReadTokens: 500 })).toBeNull();
+  });
+  it("says <1% for a share under 1% that isn't 0, and never more than 100%", () => {
+    expect(fromCache({ inputTokens: 1_000_000, cacheReadTokens: 10 })).toBe("<1% from cache");
+    expect(fromCache({ inputTokens: 1_000, cacheReadTokens: 5_000 })).toBe("100% from cache");
   });
 });

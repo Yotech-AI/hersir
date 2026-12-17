@@ -1,6 +1,7 @@
 // What the Chat page shows for tool calls and how it groups messages. Pure, so it is tested.
 import { href, type Page } from "../router";
 import type { ChatMessage, ChatNoteMeta } from "../types";
+import { isBoardSummary } from "./boardSummary";
 
 /** GA-433: how a chat names Hersir's own tools: `mcp__hersir__<tool>`, and `mcp__gizai__<tool>` in messages from before,
  *  when Hersir's server in the Chief's MCP config was called gizai (`OWN_TOOL_PREFIXES` in crates/gizai-core/src/chat.rs). */
@@ -25,14 +26,15 @@ export function toolName(raw: string): string {
 /** Each Hersir tool's line: what it did ("Changed task") and its base form ("change task"), for a call that was refused
  *  ("Couldn't change task DU-37") or kept for your OK ("Waiting for your OK: change task DU-37"). */
 const VERBS: Record<string, [done: string, base: string]> = {
-  get_overview: ["Looked at the overview", "look at the overview"], read_inbox: ["Read the inbox", "read the inbox"],
-  check_board: ["Checked the board", "check the board"], start_chat: ["Started a chat", "start a chat"],
+  get_overview: ["Looked at the overview", "look at the overview"], read_waiting: ["Read what waits for you", "read what waits for you"],
+  read_inbox: ["Read what waits for you", "read what waits for you"],
+  check_board: ["Checked the board", "check the board"], ask_you: ["Asked you", "ask you"], start_chat: ["Started a chat", "start a chat"],
   list_clients: ["Listed clients", "list clients"], get_client: ["Opened client", "open client"],
   list_projects: ["Listed projects", "list projects"], get_project: ["Opened project", "open project"],
   list_tasks: ["Listed tasks", "list tasks"], get_task: ["Opened task", "open task"],
   list_agents: ["Listed agents", "list agents"], get_agent: ["Opened agent", "open agent"],
   list_docs: ["Listed docs", "list docs"], read_doc: ["Read doc", "read doc"], list_people: ["Listed people", "list people"],
-  get_workflow: ["Read the workflow", "read the workflow"],
+  get_workflow: ["Read the workflow", "read the workflow"], show_progress: ["Looked at the progress of", "look at the progress of"],
   create_client: ["Added client", "add client"], update_client: ["Changed client", "change client"],
   save_contact: ["Saved contact for", "save contact for"],
   create_project: ["Created project", "create project"], update_project: ["Changed project", "change project"],
@@ -51,6 +53,9 @@ const VERBS: Record<string, [done: string, base: string]> = {
   memory_list: ["Listed notes", "list notes"], memory_search: ["Searched notes for", "search notes for"], memory_read: ["Read note", "read note"],
   memory_write: ["Saved note", "save note"], memory_append: ["Added to note", "add to note"], memory_move: ["Moved note", "move note"],
   record_decision: ["Recorded the decision", "record the decision"],
+  create_batch: ["Made the batch", "make the batch"], add_to_batch: ["Added to a batch", "add to a batch"],
+  remove_from_batch: ["Took out of its batch", "take out of its batch"],
+  hand_to_coordinator: ["Handed work to the Coordinator of", "hand work to the Coordinator of"],
 };
 /** Claude Code's own (read-only) tools in chat. */
 const BUILTIN: Record<string, [done: string, base: string]> = {
@@ -101,25 +106,62 @@ export function toolCard(m: ChatMessage): ToolCard {
     return { verb: base ? `Couldn't ${base}` : done, label: fromInput, state: "error", detail: why };
   }
   const r = parse(t.result);
-  const link = r?.link as { page?: string; id?: string; label?: string } | undefined;
+  const link = r?.link as { page?: string; id?: string; label?: string; item?: string } | undefined;
+  // HT-7: what the Chief asked is in the main chat: the link opens the chat at it
+  if (link?.page === "chat" && link.item) return { verb: done, label: link.label ?? fromInput, href: href({ page: "chat", item: link.item }), state: "ok" };
   if (link?.page && link.id) return { verb: done, label: link.label ?? fromInput, href: href({ page: link.page as Page, id: link.id }), state: "ok" };
   if (typeof r?.count === "number") return { verb: done, label: `${r.count} ${r.count === 1 ? "item" : "items"}`, state: "ok" };
+  // HT-45: hand_to_coordinator names the project by its key ("Handed work to the Coordinator of HT"), however the Chief named it
+  if (typeof r?.handed === "string" && r.handed) return { verb: done, label: r.handed, state: "ok" };
   return { verb: done, label: fromInput, state: "ok" };
 }
 
-export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[] };
+/** HT-48: `coordinator`, the key of the project whose Coordinator wrote the group (its answer in the main chat and the blocks
+ *  under it, HT-45); left out for the Chief's own answers and yours. HT-73: `summary`, a summary of the boards Hersir posted by
+ *  itself: always a group of its own. */
+export type Group = { side: "user" | "agent" | "system"; key: string; at: number; author?: string | null; items: ChatMessage[]; coordinator?: string;
+  summary?: true };
+
+/** HT-45: the key of the project whose Coordinator wrote a message of the main chat (its answer, the blocks under it, a note),
+ *  from its meta (`{"kind": "coordinator", "project": "<KEY>", "thread": "<id>"}`); null for the Chief's own and yours. */
+export function coordinatorKey(meta: ChatNoteMeta | null | undefined): string | null {
+  return meta?.kind === "coordinator" && typeof meta.project === "string" && meta.project ? meta.project : null;
+}
 
 const QUIET_MS = 5 * 60_000;
 
-/** Consecutive messages of one speaker share a header; the Team Lead's text and tool calls are one speaker. */
+/** Whether two times are on one day, here. */
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** The day of a time, on the line where that day starts in the chat: "Today", "Yesterday", "3 Dec", and with its year when it
+ *  is another: "3 Dec 2025". */
+export function dayLabel(ms: number, now = Date.now()): string {
+  if (sameDay(ms, now)) return "Today";
+  const day = new Date(ms), today = new Date(now);
+  if (sameDay(ms, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime())) return "Yesterday";
+  return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(day.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+}
+
+/** The time with a message: "09:41". Its day is on the line above it. */
+export const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** Whether a day starts with group `i`: the first one, or one on another day than the group before it. */
+export const startsDay = (groups: readonly Group[], i: number): boolean => i === 0 || !sameDay(groups[i - 1]!.at, groups[i]!.at);
+
+/** Consecutive messages of one speaker share a header; the Chief's text and tool calls are one speaker. A group is of one day. */
 export function groupMessages(msgs: ChatMessage[]): Group[] {
   const out: Group[] = [];
   for (const m of msgs) {
     const side: Group["side"] = m.role === "user" ? "user" : m.role === "system" ? "system" : "agent";
+    // HT-48: a Coordinator's answer is a group of its own, never part of the Chief's answer before or after it
+    const coordinator = side === "agent" ? coordinatorKey(m.meta) ?? undefined : undefined;
+    // HT-73: a summary of the boards is never part of the Chief's answer before or after it
+    const summary = side === "agent" && isBoardSummary(m.meta);
     const last = out[out.length - 1];
     const lastAt = last?.items[last.items.length - 1].createdAt ?? 0;
-    if (last && last.side === side && side !== "system" && m.createdAt - lastAt <= QUIET_MS) last.items.push(m);
-    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m] });
+    if (last && !summary && !last.summary && last.side === side && side !== "system" && last.coordinator === coordinator && m.createdAt - lastAt <= QUIET_MS
+      && sameDay(m.createdAt, lastAt)) last.items.push(m);
+    else out.push({ side, key: m.id, at: m.createdAt, author: m.authorName, items: [m], ...(coordinator ? { coordinator } : {}), ...(summary ? { summary: true as const } : {}) });
   }
   return out;
 }
@@ -149,13 +191,13 @@ export function withSnapshot(snap: LiveDraft, heard: DraftChange[]): LiveDraft {
   return heard.filter((c) => c.seq > snap.seq).sort((a, b) => a.seq - b.seq).reduce(applyDraft, snap);
 }
 
-/** Chat → Recent shows this many chats, the newest activity first; the Archive (#/chats) lists them all. */
+/** The phone's list of chats shows this many, the newest activity first; #/chats lists them all. */
 export const RECENT_MAX = 30;
 
 /** Runs of spaces and line breaks as one space, trimmed. */
 const oneLine = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
 
-/** The Archive's search as a pattern: the words as typed, case ignored, every character literal. Null for an empty one. */
+/** The search of Earlier chats as a pattern: the words as typed, case ignored, every character literal. Null for an empty one. */
 function searchPattern(query: string, flags: string): RegExp | null {
   const q = oneLine(query);
   return q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags) : null;
@@ -206,7 +248,7 @@ export function highlight(text: string, query: string): { text: string; hit: boo
   return parts;
 }
 
-/** Who wrote a message the Archive found: you, or the Team Lead (by its name). */
+/** Who wrote a message the search of Earlier chats found: you, or the Chief (by its name). */
 export function hitAuthor(m: Pick<ChatMessage, "role" | "authorName">): string {
   return m.role === "user" ? "You" : m.authorName || "Chief";
 }

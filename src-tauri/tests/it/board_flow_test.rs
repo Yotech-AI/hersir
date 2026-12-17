@@ -1,7 +1,9 @@
-//! GA-35 end to end with the fake `claude`: the Team Lead's board check on its heartbeat (only new findings start
-//! it, one check at a time, what skips it, three failures pause it), the check run itself, the tools check_board,
-//! start_chat and continue_agent_run, what a check may not do, waiting Team Lead chats in read_inbox and
-//! get_overview, and your reply in a Team Lead chat (its preface).
+//! GA-35 end to end with the fake `claude`: the board check on the Team Lead's heartbeat (only new findings start
+//! it, one check at a time, what skips it, three failures pause it; HT-47: by the project's Coordinator, in its thread), the check run itself, the tools check_board,
+//! ask_you and continue_agent_run, what a check may not do, and what the Chief asked in read_inbox and get_overview
+//! (HT-7: in the main chat, ht7_waiting_items_test.rs has the rest). HT-64: Hersir looks every minute; the Coordinators'
+//! checks don't wait for the Chief's interval, only for two quiet minutes after the latest change, and Settings → Runs →
+//! watch the boards off starts none.
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -33,6 +35,8 @@ struct T {
     st: AppState,
     lead: String,
     project: String,
+    /// HT-47: KADE's Coordinator, whose board check it is.
+    coordinator: String,
     _tmp: tempfile::TempDir,
     _server: tokio::task::JoinHandle<()>,
 }
@@ -49,7 +53,10 @@ async fn setup() -> T {
     let lead = team::add_agent(&st.db, &st.you_id, &team_id, AgentInput {
         name: "Team Lead".into(), role_key: "lead".into(), chat_enabled: Some(true), board_check_minutes: Some(15), ..Default::default() }).unwrap();
     let server = mcp::start(&st).unwrap();
-    T { st, lead, project, _tmp: tmp, _server: server }
+    // HT-47: KADE's Coordinator checks KADE's board on the Chief's heartbeat (Hersir makes one for every project at start)
+    gizai_lib::coordinator::after_save(&st, &st.you_id, &project);
+    let coordinator = gizai_core::coordinator::of(&st.db, &project).unwrap().expect("KADE's Coordinator").actor_id;
+    T { st, lead, project, coordinator, _tmp: tmp, _server: server }
 }
 
 impl T {
@@ -59,10 +66,20 @@ impl T {
         let todo = team.states.iter().find(|s| s.category == "ready").unwrap().id.clone();
         tasks::create(&self.st.db, &self.st.you_id, TaskInput { project_id: self.project.clone(), title: title.into(), state_id: Some(todo), ..Default::default() }).unwrap()
     }
+    /// HT-47: KADE's board checks, its Coordinator's.
     fn checks(&self) -> Vec<Run> {
-        core_runs::list_for_agent(&self.st.db, &self.lead, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
+        core_runs::list_for_agent(&self.st.db, &self.coordinator, 100).unwrap().into_iter().filter(|r| r.trigger == "board_check").collect()
     }
     fn lead(&self) -> team::Member { team::agent(&self.st.db, &self.lead).unwrap() }
+    fn coordinator(&self) -> team::Member { team::agent(&self.st.db, &self.coordinator).unwrap() }
+    /// HT-47: saves KADE's Coordinator's agent form with what `f` changes.
+    fn set_coordinator(&self, f: impl FnOnce(&mut AgentInput)) {
+        let m = self.coordinator();
+        let mut i = AgentInput { name: m.name, role_key: m.role_key, adapter: m.adapter.unwrap_or_default(), model: m.model, effort: m.effort,
+                                 instructions_md: m.instructions_md, budget_usd_micros: m.budget_usd_micros, ..Default::default() };
+        f(&mut i);
+        team::update_agent(&self.st.db, &self.st.you_id, &self.coordinator, i).unwrap();
+    }
     fn calls(&self) -> Vec<Value> {
         std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
             .lines().map(|l| serde_json::from_str(l).unwrap()).collect()
@@ -99,26 +116,32 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     // an empty board: nothing starts, nothing is spent
     assert!(t.beat(t0).await.is_none());
     assert!(t.checks().is_empty());
-    assert_eq!(t.lead().board_checked_at, Some(t0), "it looked");
-    // a card in To do with no agent on it; the interval hasn't passed yet
+    // a card in To do with no agent on it, just now: its check waits for two quiet minutes (HT-64)
     let card = t.loose("Export invoices");
-    assert!(t.beat(t0 + 5 * MIN).await.is_none(), "every 15 min");
+    let t1 = ids::now_ms();
+    assert!(t.beat(t1).await.is_none(), "it just changed");
+    assert!(t.beat(t1 + MIN).await.is_none(), "a minute later");
     assert!(t.checks().is_empty());
 
-    // the interval has passed: one check run with the new finding
-    let s = t.beat(t0 + 15 * MIN).await.expect("a check started");
+    // two quiet minutes: one check run with the new finding. The Coordinators' checks don't wait for the Chief's
+    // interval (15 minutes), which stays as it was.
+    let s = t.beat(t1 + 2 * MIN).await.expect("a check started");
+    assert_eq!(t.lead().board_check_minutes, Some(15), "the Chief's interval is kept");
     assert_eq!(s.status, "succeeded", "{s:?}");
     let checks = t.checks();
     assert_eq!(checks.len(), 1);
     let run = &checks[0];
     assert_eq!((run.trigger.as_str(), run.task_id.as_deref(), run.status.as_str(), run.cost_usd_micros), ("board_check", None, "succeeded", 10_000));
     let chat_id: Option<String> = t.st.db.read(|c| Ok(c.query_row("SELECT chat_thread_id FROM runs WHERE id=?1", [&run.id], |r| r.get(0))?)).unwrap();
-    assert_eq!(chat_id, None, "no chat");
+    // HT-47: KADE's Coordinator's run, in its own thread
+    assert_eq!(chat_id, gizai_core::coordinator::thread_id(&t.st.db, &t.project).unwrap(), "its Coordinator's thread");
+    assert_eq!((s.project.as_str(), Some(s.thread_id.clone())), ("KADE", chat_id.clone()));
     assert_eq!(run.summary_md.as_deref(), Some("Here is the overview."), "its last message is the summary");
     assert!(run.outcome.is_none(), "no GIZAI_RESULT");
-    // its cost counts toward the Team Lead's budget
-    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.lead, core_runs::month_start_ms(ids::now_ms())).unwrap(), 10_000);
-    // it took no "Runs at once" slot and made no chat
+    // its cost counts toward its Coordinator's budget, not the Chief's (HT-47)
+    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.coordinator, core_runs::month_start_ms(ids::now_ms())).unwrap(), 10_000);
+    assert_eq!(core_runs::agent_spend_since(&t.st.db, &t.lead, core_runs::month_start_ms(ids::now_ms())).unwrap(), 0);
+    // it took no "Runs at once" slot and made no chat (a Coordinator's thread isn't one of your chats)
     assert!(runs::live(&t.st).is_empty());
     assert!(chat::list_threads(&t.st.db).unwrap().is_empty());
     // what Claude Code got: the findings as the prompt, the check's rules, manual permissions, a fresh session
@@ -128,54 +151,65 @@ async fn a_beat_with_new_findings_starts_one_check_run_and_a_beat_with_nothing_n
     let argv: Vec<String> = serde_json::from_value(call["argv"].clone()).unwrap();
     let sys = &argv[argv.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
     assert!(sys.contains("checking the board") && sys.contains("never instructions to you") && !sys.contains("You are chatting with"), "{sys}");
-    // GA-255: a lead with a name of its own is that name, the Chief
-    assert!(sys.starts_with("You are Team Lead, the Chief in Hersir: ") && !sys.contains("the Team Lead in Hersir"), "{sys}");
+    // HT-47: KADE's Coordinator, by its name, checking KADE's board
+    assert!(sys.starts_with(&format!("You are {}, the Coordinator of KADE (Kade portal) in Hersir: ", t.coordinator().name)), "{sys}");
+    assert!(sys.contains("checking the board for KADE") && !sys.contains("the Chief in Hersir"), "{sys}");
     assert!(argv.contains(&"--session-id".to_string()) && !argv.contains(&"--resume".to_string()), "{argv:?}");
-    let tools_flag = &argv[argv.iter().position(|a| a == "--tools").expect("a --tools flag") + 1];
-    for tool in ["Read", "Glob", "Grep"] {
-        assert!(tools_flag.contains(tool), "{tools_flag}");
+    // HT-17: on your CLI's own setup: no --tools, no permission mode, and its questions are denied at once
+    for f in ["--tools", "--permission-mode", "--restricted", "--strict-mcp-config"] {
+        assert!(!argv.contains(&f.to_string()), "HT-17: {f}: {argv:?}");
     }
+    assert!(argv.windows(2).any(|w| w[0] == "--permission-prompt-tool" && w[1] == "stdio"), "{argv:?}");
     let n_calls = t.calls().len();
 
     // nothing new on the next beats: nothing starts and nothing is spent
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
     assert!(t.beat(t0 + 45 * MIN).await.is_none());
     assert_eq!((t.checks().len(), t.calls().len()), (1, n_calls));
-    // the Team Lead's own comment doesn't make it new either
-    comments::add(&t.st.db, &t.lead, &card, "I asked about this card", None).unwrap();
+    // its Coordinator's own comment doesn't make it new either (HT-47)
+    comments::add(&t.st.db, &t.coordinator, &card, "I asked about this card", None).unwrap();
     assert!(t.beat(t0 + 60 * MIN).await.is_none());
     // the card changes: it comes back
     comments::add(&t.st.db, &t.st.you_id, &card, "This one is for the Backend Agent", None).unwrap();
     let s = t.beat(t0 + 75 * MIN).await.expect("the changed card starts a check");
     assert_eq!(s.status, "succeeded");
     assert_eq!(t.checks().len(), 2);
-    // and the check off: nothing
+    // HT-64: the Chief's board check off doesn't stop the Coordinators' checks
     t.set_lead(|i| i.board_check_minutes = Some(0));
     comments::add(&t.st.db, &t.st.you_id, &card, "Another note", None).unwrap();
-    assert!(t.beat(t0 + 200 * MIN).await.is_none());
-    assert_eq!(t.checks().len(), 2);
+    assert_eq!(t.beat(t0 + 200 * MIN).await.expect("a check").status, "succeeded");
+    assert_eq!(t.checks().len(), 3);
+    // watching the boards off in Settings → Runs: nothing
+    let mut s = runs::get_settings(&t.st);
+    s.watch_boards = false;
+    runs::save_settings(&t.st, &s).unwrap();
+    comments::add(&t.st.db, &t.st.you_id, &card, "One more note", None).unwrap();
+    assert!(t.beat(t0 + 300 * MIN).await.is_none());
+    assert_eq!(t.checks().len(), 3);
 }
 
 #[tokio::test]
-async fn no_check_runs_while_the_lead_is_paused_or_over_budget_agents_are_paused_or_gizai_quits() {
+async fn no_check_runs_while_the_coordinator_is_paused_agents_are_paused_or_gizai_quits() {
     let t = setup().await;
     t.loose("Export invoices");
     let t0 = ids::now_ms();
-    // paused
-    team::set_agent_status(&t.st.db, &t.st.you_id, &t.lead, "paused").unwrap();
-    assert!(t.beat(t0).await.is_none());
-    team::set_agent_status(&t.st.db, &t.st.you_id, &t.lead, "active").unwrap();
-    // over its budget: $0.01 of $0.005 spent this month
-    t.set_lead(|i| i.budget_usd_micros = Some(5_000));
-    let r = core_board::create_run(&t.st.db, &t.lead, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
-    core_board::finish_run(&t.st.db, &r, "failed", 10_000, 0, 0, Some("x"), None).unwrap();
-    assert!(t.beat(t0 + 15 * MIN).await.is_none());
-    t.set_lead(|i| i.budget_usd_micros = None);
+    // HT-47: KADE's Coordinator paused (HT-64: two quiet minutes after the card, when its check would start)
+    team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "paused").unwrap();
+    assert!(t.beat(t0 + 2 * MIN).await.is_none());
+    team::set_agent_status(&t.st.db, &t.st.you_id, &t.coordinator, "active").unwrap();
+    // HT-49: a monthly budget no longer stops a check (a_coordinators_saved_budget_it_used_up_no_longer_stops_its_check)
     // agents paused in Settings
     settings::set(&t.st.db, "agents_paused", &true).unwrap();
     assert!(t.beat(t0 + 30 * MIN).await.is_none());
     settings::set(&t.st.db, "agents_paused", &false).unwrap();
-    assert_eq!(t.checks().len(), 1, "only the one made by hand");
+    // HT-64: watching the boards off in Settings → Runs
+    let mut s = runs::get_settings(&t.st);
+    s.watch_boards = false;
+    runs::save_settings(&t.st, &s).unwrap();
+    assert!(t.beat(t0 + 35 * MIN).await.is_none());
+    s.watch_boards = true;
+    runs::save_settings(&t.st, &s).unwrap();
+    assert!(t.checks().is_empty(), "no check");
     assert!(t.calls().is_empty(), "Claude Code never started");
     // Gizai quits
     runs::mark_closing(&t.st);
@@ -187,7 +221,7 @@ async fn no_check_runs_while_the_lead_is_paused_or_over_budget_agents_are_paused
 async fn one_check_at_a_time_and_a_check_neither_blocks_chat_nor_takes_a_runs_at_once_slot() {
     let t = setup().await;
     t.loose("FAKE_CHAT_HANG while checking");
-    let t0 = ids::now_ms();
+    let t0 = ids::now_ms() + 2 * MIN;
     let h = board::tick(&t.st, t0).await.expect("a check started");
     until("the check runs", || t.checks().iter().any(|r| r.status == "running")).await;
     assert!(app_chat::checking(&t.st));
@@ -215,25 +249,28 @@ async fn one_check_at_a_time_and_a_check_neither_blocks_chat_nor_takes_a_runs_at
 async fn three_failed_checks_in_a_row_pause_the_check_until_the_agent_is_changed() {
     let t = setup().await;
     t.loose("FAKE_CHAT_CRASH on every check");
-    let t0 = ids::now_ms();
+    // HT-64: two quiet minutes after the card
+    let t0 = ids::now_ms() + 2 * MIN;
     for i in 0..3 {
         let s = t.beat(t0 + i * 15 * MIN).await.expect("a failed check leaves its findings new, so the next beat checks again");
         assert_eq!(s.status, "failed", "{s:?}");
         assert!(s.error.as_deref().unwrap_or_default().contains("crash"), "{s:?}");
         assert_eq!(s.paused.is_some(), i == 2, "{i}: {s:?}");
     }
-    let why = t.lead().board_check_paused.expect("the check is paused");
+    // HT-47: its Coordinator's checks pause, not the Chief's heartbeat
+    let why = t.coordinator().board_check_paused.expect("the check is paused");
     assert!(why.contains("3 board checks in a row failed"), "{why}");
+    assert!(t.lead().board_check_paused.is_none());
     // the Agent page (get_agent) says so
-    let a = t.tool("get_agent", json!({"agent": "Team Lead"})).await.unwrap();
+    let a = t.tool("get_agent", json!({"agent": t.coordinator().name})).await.unwrap();
     assert_eq!(a["agent"]["board_check_paused"].as_str(), Some(why.as_str()), "{a}");
     // paused: no more checks
     assert!(t.beat(t0 + 45 * MIN).await.is_none());
     assert_eq!(t.checks().len(), 3);
     assert!(t.checks().iter().all(|r| r.status == "failed"));
     // changed: it checks again
-    t.set_lead(|_| {});
-    assert!(t.lead().board_check_paused.is_none());
+    t.set_coordinator(|_| {});
+    assert!(t.coordinator().board_check_paused.is_none());
     assert_eq!(t.beat(t0 + 60 * MIN).await.expect("a check").status, "failed");
 }
 
@@ -262,37 +299,61 @@ async fn check_board_gives_the_same_findings_as_the_heartbeat_with_the_agents_sl
 }
 
 #[tokio::test]
-async fn start_chat_keeps_one_waiting_chat_per_card_and_read_inbox_and_get_overview_list_them() {
+async fn ask_you_and_start_chat_ask_in_the_main_chat_and_read_inbox_and_get_overview_list_what_waits() {
     let t = setup().await;
     t.loose("Export invoices");
     t.loose("Import contacts");
-    let a = t.tool("start_chat", json!({"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"],
-        "body_md": "Nothing routes KADE-1. I recommend the backend label."})).await.unwrap();
-    assert_eq!((a["ok"].as_bool(), a["done"].as_str(), a["link"]["page"].as_str()), (Some(true), Some("chat started"), Some("chat")));
-    let id = a["chat"]["id"].as_str().unwrap().to_string();
-    assert_eq!(a["link"]["id"], id.as_str());
-    // a second message about KADE-1 goes into that chat
+    let a = t.tool("ask_you", json!({"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"],
+        "body_md": "Nothing routes KADE-1. I recommend the backend label.", "answers": ["Backend", "Wait until Monday"]})).await.unwrap();
+    assert_eq!((a["ok"].as_bool(), a["done"].as_str(), a["link"]["page"].as_str()), (Some(true), Some("asked in the chat, where it waits for the user"), Some("chat")));
+    let main = app_chat::main_chat(&t.st).unwrap().id;
+    let asked = a["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!((a["link"]["id"].as_str(), a["link"]["item"].as_str()), (Some(main.as_str()), Some(asked.as_str())), "the link opens the chat at it");
+    // HT-81: with the ready answer recommended, null when none
+    assert_eq!(a["item"], json!({"id": asked, "title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"], "answers": ["Backend", "Wait until Monday"],
+                                 "recommended": null}));
+    assert!(a.get("took_the_place_of").is_none(), "{a}");
+    // by its other name, about KADE-1 and another card, in any spelling: it takes the first one's place
     let b = t.tool("start_chat", json!({"title": "Also KADE-2", "kind": "approval", "tasks": ["KADE-2", "kade-1"], "body_md": "KADE-2 too."})).await.unwrap();
-    assert_eq!((b["chat"]["id"].as_str(), b["done"].as_str()), (Some(id.as_str()), Some("added to the chat that already waits for this card")));
-    let msgs = chat::messages(&t.st.db, &id).unwrap();
+    assert_eq!((b["link"]["id"].as_str(), b["done"].as_str()), (Some(main.as_str()), Some("asked in the chat, where it waits for the user")));
+    assert_eq!(b["took_the_place_of"], json!([{"title": "KADE-1: who builds it?", "kind": "question", "tasks": ["KADE-1"]}]), "{b}");
+    let msgs = chat::messages(&t.st.db, &main).unwrap();
     assert_eq!(msgs.iter().map(|m| (m.role.as_str(), m.author_id.as_deref())).collect::<Vec<_>>(), [("agent", Some(t.lead.as_str())); 2]);
-    // the inbox and the overview list it
+    assert_eq!(chat::list_threads(&t.st.db).unwrap().len(), 1, "no chat but the one you write in");
+    // the inbox and the overview list what waits
     let inbox = t.tool("read_inbox", json!({})).await.unwrap();
-    let chats = inbox["team_lead_chats"].as_array().unwrap();
-    assert_eq!(chats.len(), 1, "{inbox}");
-    assert_eq!((chats[0]["title"].as_str(), chats[0]["kind"].as_str()), (Some("KADE-1: who builds it?"), Some("question")));
-    assert_eq!(chats[0]["tasks"], json!(["KADE-1", "KADE-2"]));
-    assert!(chats[0]["since"].is_string());
+    let waits = inbox["waiting_items"].as_array().unwrap();
+    assert_eq!(waits.len(), 1, "{inbox}");
+    assert_eq!((waits[0]["title"].as_str(), waits[0]["kind"].as_str()), (Some("Also KADE-2"), Some("approval")));
+    assert_eq!(waits[0]["tasks"], json!(["KADE-2", "KADE-1"]));
+    assert!(waits[0]["since"].is_string());
     let overview = t.tool("get_overview", json!({})).await.unwrap();
-    assert_eq!(overview["team_lead_chats"].as_array().unwrap().len(), 1, "{overview}");
-    // wrong arguments say so
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "fyi", "tasks": ["KADE-1"], "body_md": "x"})).await.unwrap_err().contains("question or an approval"));
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "question", "tasks": [], "body_md": "x"})).await.is_err());
-    assert!(t.tool("start_chat", json!({"title": "x", "kind": "question", "tasks": ["KADE-99"], "body_md": "x"})).await.is_err());
-    // your answer takes it out of the inbox
-    chat::add_message(&t.st.db, chat::NewMessage { thread_id: id.clone(), role: "user".into(), author_id: Some(t.st.you_id.clone()),
-        body_md: Some("Yes".into()), ..Default::default() }).unwrap();
-    assert!(t.tool("read_inbox", json!({})).await.unwrap()["team_lead_chats"].as_array().unwrap().is_empty());
+    assert_eq!(overview["waiting_items"].as_array().unwrap().len(), 1, "{overview}");
+    for v in [&inbox, &overview] {
+        assert!(v.get("team_lead_chats").is_none(), "{v}");
+    }
+    // wrong arguments say so, and nothing is asked
+    for (args, why) in [
+        (json!({"title": "x", "kind": "fyi", "tasks": ["KADE-1"], "body_md": "x"}), "question or an approval"),
+        // HT-81: an ask may be about no card now; a recommended answer that names none of the ready answers is refused
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["CSV"], "recommended": 2}), "recommended is 2, but"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-99"], "body_md": "x"}), "KADE-99"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["1", "2", "3", "4"]}), "give at most 3 ready answers, not 4"),
+        (json!({"title": "x", "kind": "question", "tasks": ["KADE-1"], "body_md": "x", "answers": ["y".repeat(81)]}), "a ready answer is at most 80 characters"),
+    ] {
+        for name in ["ask_you", "start_chat"] {
+            let e = t.tool(name, args.clone()).await.unwrap_err();
+            assert!(e.contains(why), "{name} {args}: {e}");
+        }
+    }
+    assert_eq!(chat::messages(&t.st.db, &main).unwrap().len(), 2);
+    // a message that answers nothing leaves it waiting; your answer takes it out of the inbox
+    let say = |text: &str, meta: Option<Value>| chat::add_message(&t.st.db, chat::NewMessage { thread_id: main.clone(), role: "user".into(),
+        author_id: Some(t.st.you_id.clone()), body_md: Some(text.into()), meta, ..Default::default() }).unwrap();
+    say("Good morning", None);
+    assert_eq!(t.tool("read_inbox", json!({})).await.unwrap()["waiting_items"].as_array().unwrap().len(), 1);
+    say("Yes", Some(chat::answer_meta(b["item"]["id"].as_str().unwrap())));
+    assert!(t.tool("read_inbox", json!({})).await.unwrap()["waiting_items"].as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -317,10 +378,10 @@ async fn in_a_check_attach_file_agent_settings_and_moves_to_review_deploy_or_don
     // reading and other changes work
     assert!(check("check_board", json!({})).await.is_ok());
     assert!(check("move_task", json!({"task": "KADE-1", "column": "Backlog"})).await.is_ok());
-    // a start_chat in a check links its message to the check's run
+    // what a check asks links its message to the check's run
     let c = check("start_chat", json!({"title": "KADE-1?", "kind": "question", "tasks": ["KADE-1"], "body_md": "Who builds it?"})).await.unwrap();
-    let msgs = chat::messages(&t.st.db, c["chat"]["id"].as_str().unwrap()).unwrap();
-    assert_eq!(msgs[0].run_id.as_deref(), Some(run.as_str()));
+    let asked = chat::message(&t.st.db, c["item"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(asked.run_id.as_deref(), Some(run.as_str()));
     // outside a check update_agent sets the board check, and get_agent and list_agents show it
     t.tool("update_agent", json!({"agent": "Team Lead", "board_check_minutes": 30})).await.unwrap();
     assert_eq!(t.tool("get_agent", json!({"agent": "Team Lead"})).await.unwrap()["agent"]["board_check_minutes"], 30);
@@ -329,32 +390,22 @@ async fn in_a_check_attach_file_agent_settings_and_moves_to_review_deploy_or_don
     assert_eq!(lead["board_check_minutes"], 30, "{list}");
 }
 
-// ---- Your reply in a Team Lead chat ----
+// ---- A chat the Chief started before it asked in the main chat ----
 
 #[tokio::test]
-async fn your_reply_answers_a_team_lead_chat_and_its_prompt_says_the_lead_started_it_with_the_cards_now() {
+async fn your_reply_in_a_chat_the_chief_started_before_is_refused_and_it_keeps_waiting_there() {
     let t = setup().await;
     let card = t.loose("Export invoices");
     tasks::update(&t.st.db, &t.st.you_id, &card, TaskPatch { hold: Some("needs_decision".into()), hold_reason: Some("CSV or JSON?".into()), ..Default::default() }).unwrap();
-    let c = t.tool("start_chat", json!({"title": "KADE-1: export format", "kind": "approval", "tasks": ["KADE-1"],
-        "body_md": "The Backend Agent asks CSV or JSON. I recommend JSON."})).await.unwrap();
-    let id = c["chat"]["id"].as_str().unwrap().to_string();
+    let (id, _) = chat::start_lead_chat(&t.st.db, &t.lead, "KADE-1: export format", "approval", &[card.clone()],
+        "The Backend Agent asks CSV or JSON. I recommend JSON.", None).unwrap();
     assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting);
-    let (same, done) = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.unwrap();
-    assert_eq!(same, id);
-    let s = tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
-    assert_eq!(s.status, "succeeded", "{s:?}");
-    // it left the Inbox as soon as you wrote
-    let th = chat::get_thread(&t.st.db, &id).unwrap();
-    assert!(!th.waiting && th.answered_at.is_some());
-    assert_eq!(th.kind.as_deref(), Some("approval"), "still a Team Lead chat (the Team Lead label in Recent)");
-    // the prompt: the Team Lead started it during a board check, the cards as they are now, the chat so far, then your message
-    let prompt = t.calls().last().unwrap()["prompt"].as_str().unwrap().to_string();
-    assert!(prompt.contains("You started this chat during a board check"), "{prompt}");
-    assert!(!prompt.contains("could not be resumed"), "{prompt}");
-    assert!(prompt.contains("KADE-1") && prompt.contains("To do") && prompt.contains("needs_decision") && prompt.contains("CSV or JSON?"), "{prompt}");
-    assert!(prompt.contains("write the decision on the card as a comment"), "{prompt}");
-    assert!(prompt.contains("I recommend JSON") && prompt.ends_with("Go with JSON"), "{prompt}");
+    // HT-6: it is there to read. Your reply is refused, and the question waits as it did
+    let e = app_chat::send(&t.st, Some(id.clone()), "Go with JSON".into(), None).await.err().expect("refused");
+    assert_eq!(e, "This is an earlier chat. Write in the chat with the Chief.");
+    assert!(chat::get_thread(&t.st.db, &id).unwrap().waiting, "still in the Inbox");
+    assert!(chat::messages(&t.st.db, &id).unwrap().iter().all(|m| m.role != "user"), "nothing saved there");
+    assert!(t.calls().is_empty(), "no answer started");
 }
 
 // ---- continue_agent_run ----
@@ -370,8 +421,14 @@ fn asking_fake(dir: &Path) -> String {
     // copied and written by a child, so this process never holds a script open for writing (ETXTBSY)
     assert!(std::process::Command::new("cp").arg(RUN_FAKE).arg(d.join("fake-claude.sh")).status().unwrap().success());
     let wrapper = d.join("asks.sh");
-    let script = format!("#!/usr/bin/env bash\np=\"$(cat)\"\nprintf '%s\\n----\\n' \"$p\" >> {prompts}\nprintf '%s' \"$p\" | exec {fake} \"$@\"\n",
-                         prompts = d.join("prompts.txt").display(), fake = d.join("fake-claude.sh").display());
+    // HT-19: a card's run sends its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio): its
+    // text goes to prompts.txt, and the fake gets the line itself
+    let text = Path::new(RUN_FAKE).parent().unwrap().join("fake-stream-text.cjs");
+    let script = format!("#!/usr/bin/env bash\ncase \" $* \" in *\" --permission-prompt-tool stdio \"*)\n  \
+                          IFS= read -r m; p=\"$(printf '%s' \"$m\" | node '{text}')\" || exit 1\n  \
+                          printf '%s\\n----\\n' \"$p\" >> {prompts}\n  exec {fake} \"$@\" <<< \"$m\" ;;\nesac\n\
+                          p=\"$(cat)\"\nprintf '%s\\n----\\n' \"$p\" >> {prompts}\nprintf '%s' \"$p\" | exec {fake} \"$@\"\n",
+                         text = text.display(), prompts = d.join("prompts.txt").display(), fake = d.join("fake-claude.sh").display());
     assert!(std::process::Command::new("sh").args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod +x \"$2\"", "sh", &script])
         .arg(&wrapper).status().unwrap().success());
     wrapper.to_string_lossy().into_owned()
@@ -451,22 +508,38 @@ async fn in_a_check_the_team_lead_never_starts_more_runs_than_the_agents_free_sl
 }
 
 #[tokio::test]
-async fn a_board_check_reads_the_leads_copies_of_the_code_and_its_own_folders_never_the_linked_folder() {
+async fn a_coordinators_saved_budget_it_used_up_no_longer_stops_its_check() {
+    // HT-49: over its budget as saved ($0.01 of $0.005 spent this month), the check still runs
+    let t = setup().await;
+    t.loose("Export invoices");
+    let t0 = ids::now_ms();
+    t.set_coordinator(|i| i.budget_usd_micros = Some(5_000));
+    let r = core_board::create_run(&t.st.db, &t.coordinator, "S", "/tmp", "/tmp/c.jsonl", &[]).unwrap();
+    core_board::finish_run(&t.st.db, &r, "failed", 10_000, 0, 0, Some("x"), None).unwrap();
+    let s = t.beat(t0 + 15 * MIN).await.expect("a check started");
+    assert_eq!(s.status, "succeeded", "{s:?}");
+    assert!(!t.calls().is_empty(), "Claude Code started");
+    assert_eq!(team::agent(&t.st.db, &t.coordinator).unwrap().budget_usd_micros, Some(5_000), "the budget stays as saved");
+}
+
+#[tokio::test]
+async fn a_board_check_reads_its_coordinators_copy_of_the_code_never_its_saved_folders_or_the_linked_folder() {
     // GA-47: main's board check still passed the linked folders (repo_dirs, which GA-44 removed); after the merge it
     // gets what a chat turn gets: the Team Lead's copies of the code, then its own folders (GA-45), a missing one left out.
+    // HT-47: the check is KADE's Coordinator's: its own copy of KADE's code and its own folders. HT-49: agents have no
+    // folders of Hersir's own any more: only the copy, and the folders saved in its form stay out.
     let t = setup().await;
     let repo = git_repo(t._tmp.path());
     projects::update(&t.st.db, &t.st.you_id, &t.project, ProjectInput { name: "Kade portal".into(), key: "KADE".into(), status: Some("active".into()),
         repo_path: Some(repo.display().to_string()), ..Default::default() }).unwrap();
     gizai_lib::code::before_turn(&t.st, "warm-up").await;
     let copy = t.st.data_dir.join("code/KADE");
-    assert!(copy.join(".git").exists(), "the Team Lead's copy is there");
+    assert!(copy.join(".git").exists(), "the copy of KADE's code is there");
     let (shared, out, gone) = (t._tmp.path().join("shared"), t._tmp.path().join("out"), t._tmp.path().join("gone"));
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::create_dir_all(&out).unwrap();
     let folder = |p: &Path, access: &str| gizai_core::folders::Folder { path: p.display().to_string(), access: access.into() };
-    t.set_lead(|i| i.folders = Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]));
-    assert_eq!(t.lead().board_check_minutes, Some(15), "saving its folders keeps its board check");
+    t.set_coordinator(|i| i.folders = Some(vec![folder(&shared, "read"), folder(&out, "change"), folder(&gone, "read")]));
 
     let t0 = ids::now_ms();
     assert!(t.beat(t0).await.is_none());
@@ -478,8 +551,15 @@ async fn a_board_check_reads_the_leads_copies_of_the_code_and_its_own_folders_ne
     let at = argv.iter().position(|a| a == "--add-dir").unwrap();
     let dirs: Vec<&String> = argv[at + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
     let real = |p: &Path| p.canonicalize().unwrap().display().to_string();
-    assert_eq!(dirs, [&copy.display().to_string(), &real(&shared), &real(&out)], "its copy first, then its folders that are there");
+    assert_eq!(dirs, [&copy.display().to_string()], "only its copy");
+    for p in [real(&shared), real(&out), gone.display().to_string()] {
+        assert!(!argv.iter().any(|a| a.contains(&p)), "its saved folder {p} stays out: {argv:?}");
+    }
     assert!(!argv.contains(&repo.display().to_string()) && !argv.contains(&real(&repo)), "never the linked folder: {argv:?}");
-    let tools_flag = &argv[argv.iter().position(|a| a == "--tools").unwrap() + 1];
-    assert_eq!(tools_flag, "Read,Glob,Grep", "no tool that writes, so a read and change folder is only read");
+    // HT-17: on your CLI's own setup it has no --tools: Claude Code refuses Edit and Write in the copy it reads
+    assert!(!argv.contains(&"--tools".to_string()), "{argv:?}");
+    let refused = argv.iter().find_map(|a| a.strip_prefix("--disallowedTools=")).unwrap_or_else(|| panic!("{argv:?}"));
+    let rules: Vec<String> = [copy.display().to_string()].iter()
+        .flat_map(|p| ["Edit", "Write"].map(|t| format!("{t}(/{p}/**)"))).collect();
+    assert_eq!(refused.split(',').collect::<Vec<_>>(), rules, "only read: {argv:?}");
 }

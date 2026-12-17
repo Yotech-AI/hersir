@@ -1,7 +1,8 @@
 // Coding CLIs in the UI (GA-3): what each kind offers in the agent form, and the Settings rows.
 import { describe, expect, it } from "vitest";
 import { draftFrom, inputFrom } from "./agents";
-import { CLAUDE_CODE, cliName, cliSummary, defaultMode, EFFORTS_BY_KIND, kindOf, modeFor, parseEnv, PERMISSIONS, RISKY, usesAllowedTools } from "./clis";
+import * as clisLib from "./clis";
+import { CLAUDE_CODE, cliName, cliSummary, EFFORTS_BY_KIND, kindOf, parseEnv } from "./clis";
 import type { Cli, Member } from "../types";
 
 const clis: Cli[] = [
@@ -21,32 +22,20 @@ describe("coding CLIs", () => {
     expect(kindOf("gone", clis)).toBe("other");
   });
 
-  it("offers each kind's own permission modes, the safe one first, and marks the risky ones", () => {
-    expect(defaultMode("claude_code")).toBe("acceptEdits");
-    expect(defaultMode("codex")).toBe("workspace-write");
-    expect(defaultMode("gemini")).toBe("auto_edit");
-    expect(defaultMode("other")).toBe("");
-    for (const k of ["claude_code", "codex", "gemini"] as const) {
-      expect(Object.keys(PERMISSIONS[k]).filter((m) => RISKY.has(m))).toHaveLength(1);
-      expect(RISKY.has(defaultMode(k))).toBe(false);
+  // HT-21: Hersir has no tool rules of its own, so no kind offers permission modes or allowed commands in the agent form
+  // (the backend's clis.rs lost each kind's modes and permission_modes with them).
+  it("offers no permission modes and no allowed commands for any kind", () => {
+    for (const gone of ["PERMISSIONS", "RISKY", "defaultMode", "modeFor", "usesAllowedTools"]) {
+      expect(clisLib, gone).not.toHaveProperty(gone);
     }
-  });
-
-  it("keeps a mode that fits the new CLI and else takes its default", () => {
-    expect(modeFor("codex", "acceptEdits")).toBe("workspace-write");
-    expect(modeFor("codex", "read-only")).toBe("read-only");
-    expect(modeFor("claude_code", "workspace-write")).toBe("acceptEdits");
-    expect(modeFor("gemini", "plan")).toBe("plan");
-    expect(modeFor("other", "acceptEdits")).toBe("");
   });
 
   it("has the same effort levels as the backend", () => {
     expect(EFFORTS_BY_KIND.claude_code).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(EFFORTS_BY_KIND.codex).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
-    expect(EFFORTS_BY_KIND.gemini).toEqual([]);
+    // HT-102: the levels Codex's models take; the backend also keeps minimal, which an agent may have saved before and which
+    // runs as low, but the screens don't offer it
+    expect(EFFORTS_BY_KIND.codex).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
     expect(EFFORTS_BY_KIND.other).toEqual([]);
-    expect(usesAllowedTools("gemini") && usesAllowedTools("claude_code")).toBe(true);
-    expect(usesAllowedTools("codex") || usesAllowedTools("other")).toBe(false);
   });
 
   it("reads environment lines and says what a CLI runs", () => {
@@ -67,10 +56,12 @@ describe("coding CLIs", () => {
 
   it("the agent form keeps the agent's CLI and sends it as its adapter", () => {
     expect(draftFrom(null).cli).toBe(CLAUDE_CODE);
+    // HT-21: an agent saved with a sandbox before keeps its CLI, and the sandbox doesn't come back
     const m = { name: "Codex Agent", roleKey: "backend", adapter: "c1", allowedTools: [], permissionMode: "read-only" } as unknown as Member;
     const d = draftFrom(m);
     expect(d.cli).toBe("c1");
     expect(inputFrom(d).adapter).toBe("c1");
+    expect(inputFrom(d)).not.toHaveProperty("permissionMode");
     expect(inputFrom({ ...d, cli: "" }).adapter).toBe(CLAUDE_CODE);
   });
 });

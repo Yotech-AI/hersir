@@ -19,7 +19,9 @@ def flag(name):
         return argv[i + 1] if i + 1 < len(argv) else ""
     return None
 
-if "--input-format" in argv:
+# HT-17: a turn that asks through stdio (`ClaudeArgs::permission_prompt`) also passes --input-format stream-json
+stdio = "--permission-prompt-tool" in argv
+if "--input-format" in argv and not stdio:
     # Asked for the model list: answer the initialize request, then exit when stdin closes.
     sys.stdin.readline()
     sys.stdout.write(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "models-init.jsonl")).read())
@@ -29,7 +31,8 @@ if "--input-format" in argv:
 
 sid = flag("--resume") or flag("--session-id") or "none"
 config = flag("--mcp-config")
-prompt = sys.stdin.read()
+# HT-17: with --permission-prompt-tool stdio the prompt is stdin's first line, one stream-json user message, and stdin stays open
+prompt = "\n".join(c["text"] for c in json.loads(sys.stdin.readline())["message"]["content"] if c.get("type") == "text") if stdio else sys.stdin.read()
 servers = {}
 if config:
     here = os.path.dirname(config)

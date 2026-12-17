@@ -37,7 +37,22 @@ export type Project = {
   devDocs?: boolean;
   /** Docs: the sections switched off on its Docs page (reference, guides, api, changelog, decisions, mcp). Empty: all on. */
   docsOff?: string[];
+  /** HT-22: its own line (Settings → Defaults → Per project); null or absent: Default, the agents' line. */
+  runsOn?: RunsOn | null;
 };
+/** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
+ *  model and an effort; a null model or effort is the CLI's own default. */
+export type RunsOn = { cli: string; model?: string | null; effort?: string | null };
+/** HT-23: a pick sent with a chat message: the project named with @ (by its key) and the line its cards made from that
+ *  message run on. */
+export type RunsOnPick = { project: string; runsOn: RunsOn };
+/** HT-22: Settings → Defaults: what the Chief, the Coordinators and the agents start on. */
+export type RunsOnDefaults = { chief: RunsOn; coordinators: RunsOn; agents: RunsOn };
+/** HT-59: what the Coordinators' next turns run on: the line, or null when they differ, and how many run on each line. */
+export type CoordinatorsRunsOn = { line: RunsOn | null; counts: { line: RunsOn; n: number }[] };
+/** HT-22: the line a card's next run uses, and where it comes from (in this order: the card's own pick, the agent's own, the
+ *  project's, the agents' default). */
+export type ResolvedRunsOn = { cli: string; model: string | null; effort: string | null; from: "card" | "agent" | "project" | "default" };
 export type ProjectScreenshots = {
   on: boolean;                                                // true
   sizes: { name: string; width: number; height: number }[];   // 1–4 sizes; width 320–3840, height 320–2400;
@@ -92,14 +107,31 @@ export type Task = {
   archivedAt?: number | null; archivedBy?: string | null;
   /** Run this for me: while the card is on hold, the commands its latest run asks you to run; Done, continue resumes that run. */
   runForMe?: string[];
-  /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. Not in the Inbox meanwhile. */
+  /** On hold for a decision, and the question is with the Team Lead (GA-70): it answers, or asks you. It doesn't wait for you meanwhile. */
   withLead?: boolean;
+  /** HT-56: while its question is with its project's Coordinator (withLead), that Coordinator's name ("HT Coordinator"); null while
+   *  it is with the Chief (a project without a Coordinator). */
+  withCoordinator?: string | null;
   byHand: boolean;         // pinned to a person: agents leave it alone
   /** Screenshots before Review (GA-182, contract CP; the card's Properties). */
   screenshots: boolean | null;        // null: the project's switch       (SB1)
   /** Builds on (GA-228): the cards it builds on that aren't merged yet, by number. It waits for them: no agent takes it,
    *  and Run is refused, until they are in Deploy or Done. Empty: it waits for none. */
   waitsFor?: string[];
+  /** HT-111: the batch it is in, or whose QA card it is; null for a card in no batch. */
+  batchId?: string | null;
+};
+/** HT-111: a card of a batch, in the batch's order (`pos` from 1). `merged`: its pull request is merged into the batch's
+ *  feature branch. */
+export type BatchCard = {
+  id: string; identifier: string; title: string; column: string; category: string; pos: number; merged: boolean;
+  hold?: string | null;
+};
+/** HT-111: a batch of related cards: its feature branch (hersir/batch-<name>), its cards in order, and the QA card Hersir
+ *  makes once every card is merged into the feature branch. `mergedAt`: when its pull request into main was merged. */
+export type Batch = {
+  id: string; projectId: string; name: string; branch: string; qaTaskId?: string | null; qaTask?: string | null;
+  mergedAt?: number | null; createdAt: number; cards: BatchCard[];
 };
 /** A card a card builds on, or one that builds on it (GA-228). `merged`: in a Deploy or Done column (archived ones too). */
 export type BuildsOnCard = {
@@ -111,12 +143,6 @@ export type BuildsOn = { buildsOn: BuildsOnCard[]; neededBy: BuildsOnCard[] };
 export type PullState = "open" | "draft" | "merged" | "closed";
 /** A card's pull request; `note` says something worth knowing (uncommitted changes left out, what a merge cleaned up). */
 export type PullInfo = { url: string; number?: number | null; state: PullState; note?: string | null };
-export type TaskInput = {
-  projectId: string; title: string; descriptionMd?: string; acceptanceMd?: string | null; stateId?: string | null;
-  priority?: number; assigneeId?: string | null; labelIds?: string[];
-  /** The Testing switch; left out = on. */
-  testing?: boolean;
-};
 /** Every field optional; "" clears an optional value. */
 export type TaskPatch = Partial<{
   title: string; descriptionMd: string; acceptanceMd: string; priority: number; assigneeId: string; pinnedActorId: string;
@@ -136,7 +162,8 @@ export type TeamSummary = { id: string; name: string };
 export type Member = {
   actorId: string; name: string; kind: string; roleKey: string; title?: string | null; adapter?: string | null; instructionsMd?: string | null;
   handle: string; status: string; isLead: boolean;
-  model?: string | null; permissionMode?: string | null; allowedTools: string[]; wakeup?: string | null; heartbeatMinutes?: number | null;
+  /* HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own. */
+  model?: string | null; wakeup?: string | null; heartbeatMinutes?: number | null;
   budgetUsdMicros?: number | null; lastHeartbeatAt?: number | null; chatEnabled: boolean;
   /** Claude Code --effort; null = Claude Code's default. */
   effort?: string | null;
@@ -149,39 +176,66 @@ export type Member = {
   boardCheckPaused?: string | null;
   /** Folders besides its worktree its file tools may read, or read and change. */
   folders?: AgentFolder[];
-  /** Its MCP servers switched on or off, with the tools switched off of each (agent form → Tools). */
-  tools?: AgentTools;
-  /** Its CLI's own tools switched on: web search, fetching pages, built-in tools (agent form → Tools). */
+  /** Its CLI's own tools as saved: web search, fetching pages, built-in tools. HT-20: the agent form has no Tools section;
+   *  it changes only the Chief's Auto for tools from outside Hersir (GA-418). HT-21: only get_agent gives them. */
   cliTools?: CliTools;
   /** Its runs get a Memory section and its learned lines are kept (on when absent). */
   useMemory?: boolean;
   /** The agent whose memory folder it shares, the group's owner (GA-96); null or absent: its own folder. */
   sharesMemoryWith?: string | null;
+  /** HT-44: the id of the project it is the Coordinator of; null or absent for every other agent and for people. */
+  coordinatorOf?: string | null;
+  /** HT-22: Runs on, Model and Effort on "Default": it follows its default line (the chief line for the Chief, the
+   *  coordinators line for a Coordinator, else its card's project's line, else the agents' line); `adapter`, `model` and
+   *  `effort` are its own line, kept for later. */
+  runsOnDefault?: boolean;
 };
 /** A folder an agent's file tools may use besides its worktree: "read", or "change" (read and change). */
 export type AgentFolder = { path: string; access: "read" | "change" };
 /** What the agent form shows next to a folder: why it's refused, or a warning. `path` as it would be saved. */
 export type FolderCheck = { path: string; error?: string | null; warning?: string | null };
-/** A coding CLI agents run on (Settings → Coding CLIs); "claude_code" is the built-in Claude Code. */
-export type CliKind = "claude_code" | "codex" | "gemini" | "other";
+/** A coding CLI agents run on (Settings → Coding CLIs); "claude_code" is the built-in Claude Code. HT-100: the kinds of
+ *  docs/research/every-coding-cli.md; Settings offers those Hersir can start (`KINDS` in src/lib/clis.ts). */
+export type CliKind = "claude_code" | "codex" | "opencode" | "grok" | "muse" | "antigravity" | "acp" | "other";
+
+/** What a kind of CLI can do as Hersir drives it (gizai_agents::wire::Abilities). */
+export type CliCan = {
+  chat: boolean; asks: boolean; alwaysAllow: boolean; textAsWritten: boolean; says: boolean;
+  context: boolean; limits: boolean; cost: boolean; models: boolean;
+};
 export type Cli = {
   /** Empty for a new one: saving gives it an id. */
   id: string; name: string; kind: CliKind;
-  /** The program: a path or a name on your login shell's PATH. */
+  /** The program: a path or a name on your login shell's PATH. With `shell`: the command you type (`claude2`). */
   command: string;
-  /** NAME=value lines, e.g. CLAUDE_CONFIG_DIR=~/.claude-2. */
+  /** NAME=value lines, e.g. CLAUDE_CONFIG_DIR=~/.claude-2: an account set up before HT-15 keeps them, read only. */
   env: string[];
   /** Other only: the arguments, with {prompt} and {model}. */
   args: string;
+  /** HT-15: `command` is what you type in a terminal (an alias, a function or a script), started through your own shell
+   *  and tried once before it is saved. Absent or false: a program, started directly. */
+  shell?: boolean;
+  /** HT-104, Grok Build only: its runs load your Claude Code setup (skills, rules, MCP servers and hooks). Absent or false:
+   *  off, as Hersir starts it by default. */
+  claudeSetup?: boolean;
 };
-/** A CLI and the program that would run; `problem` when it isn't found. */
-export type CliStatus = Cli & { path?: string | null; problem?: string | null };
+/** A CLI and the program that would run; `problem` when it isn't found, or (HT-15) what the shell said when the command
+ *  you type didn't start. `version`: what that command printed for --version. `chief`: the chat with the Chief runs on
+ *  it; `agents`: the other agents on it, by name. HT-100: `can`, what its kind can do; `login` and `loginHint`, below. */
+export type CliStatus = Cli & {
+  path?: string | null; problem?: string | null; version?: string | null; chief?: boolean; agents?: string[];
+  can: CliCan;
+  /** "yes", "no" or "unknown" (the CLI has no way to tell, or wasn't asked yet). */
+  login: "yes" | "no" | "unknown";
+  /** What to type to sign in, like `codex login`; null for a kind without one. */
+  loginHint: string | null;
+};
 /** A model Claude Code offers (its /model list). */
 export type ModelOption = { value: string; resolvedModel?: string | null; displayName: string; description: string; supportsEffort: boolean; effortLevels: string[] };
 export type Wakeup = "manual" | "on_assign" | "heartbeat";
 export type AgentInput = {
   name: string; roleKey: string; title?: string | null; adapter?: string; model?: string | null; instructionsMd?: string | null;
-  permissionMode?: string; allowedTools?: string[]; wakeup?: Wakeup; heartbeatMinutes?: number | null; budgetUsdMicros?: number | null;
+  wakeup?: Wakeup; heartbeatMinutes?: number | null; budgetUsdMicros?: number | null;
   /** Answers on the Chat page; null/absent leaves it unchanged on update. */
   chatEnabled?: boolean | null;
   /** Claude Code --effort; null = Claude Code's default. */
@@ -197,6 +251,9 @@ export type AgentInput = {
   /** The id of the agent whose memory folder it shares (that agent's group's owner when it shares one; never the Team
    *  Lead), "" for its own folder (GA-96); null/absent: its own folder for a new agent, unchanged on update. */
   sharesMemoryWith?: string | null;
+  /** HT-22: on "Default" (true) or on its own Runs on, Model and Effort (false); null/absent: Default for a new agent that
+   *  names no Runs on, model or effort, unchanged on update. */
+  runsOnDefault?: boolean | null;
 };
 /** A column's category: its name can change, the gates key off this. Deploy: merged, not deployed yet (worked by you). */
 export type StateCategory = "backlog" | "ready" | "in_progress" | "testing" | "review" | "deploy" | "done" | "cancelled";
@@ -222,7 +279,7 @@ export type LabelInfo = { id: string; name: string; color?: string | null; cards
 export type TemplateSource = { builtin?: string; path?: string; json?: string };
 export type TemplateWarning = { agent: string | null; field: string; kind: "email" | "path" | "url" | "secret"; excerpt: string };
 export type TemplatePlanAgent = { name: string; fileName: string; role: string; cliName: string; model: string | null; effort: string | null;
-  permissionMode: string; extraTools: string[]; missingServers: string[]; active: boolean };
+  missingServers: string[]; active: boolean };
 export type TemplatePlan = { teamName: string; columns: { name: string; kind: string; auto: boolean; next: string | null; agents: string[] }[];
   agents: TemplatePlanAgent[]; labelsAdded: string[]; notes: string[] };
 // check_team_export(teamId) -> TemplateWarning[]                      (writes nothing)
@@ -242,10 +299,6 @@ export type LogsInfo = {
 /** What the first start's onboarding saves (GA-162): your name, the team's, and the id of a CLI in Settings → Coding CLIs
  *  for the Backend, Frontend, QA and DevOps Agents (null: they stay where the seed put them). */
 export type OnboardingInput = { youName: string; teamName: string; agentsCli: string | null;
-  /** A folder the Chief may read besides its copies of the code; null: none. */
-  chiefFolder?: string | null;
-  /** The agents that build run commands without asking: Claude Code's auto mode. */
-  autoMode?: boolean;
   /** The chat's first message instead of the welcome; null: the welcome. */
   firstMessage?: string | null };
 /** A git repository scan_projects_folder found: origin's link written as a project's is, what its top files say it is
@@ -291,14 +344,18 @@ export type RunEvent =
   | { kind: "text"; text: string }
   | { kind: "tool_use"; name: string; summary: string }
   | { kind: "tool_result"; is_error: boolean; preview: string }
-  | { kind: "result"; is_error: boolean; subtype: string; text: string; cost_usd?: number | null; input_tokens: number; output_tokens: number; num_turns: number }
+  | { kind: "result"; is_error: boolean; subtype: string; text: string; cost_usd?: number | null; input_tokens: number; output_tokens: number; num_turns: number;
+      /** HT-11: the part of input_tokens read from the prompt cache (absent in a run log from before). */
+      cache_read_tokens?: number }
   | { kind: "other"; raw_type: string }
   /** A note from Gizai, such as a folder the run goes without. */
   | { kind: "note"; text: string }
   /** The MCP servers Claude Code's init line names, with their state (connected, failed, needs-auth). */
   | { kind: "mcp_servers"; servers: { name: string; status: string }[] }
   /** A tool call the CLI refused: it needed an approval nobody can give in a headless run. */
-  | { kind: "refused"; tool: string; input: string; reason: string };
+  | { kind: "refused"; tool: string; input: string; reason: string }
+  /** HT-19: the run asks whether a tool may run; the question waits under Waiting for you in the chat (answerPermission). */
+  | { kind: "permission_ask"; request_id: string; tool: string; input: unknown; suggestions: unknown[] };
 export type SeqEvent = { seq: number; event: RunEvent };
 /** How a run ended, from its HERSIR_RESULT line (GIZAI_RESULT before GA-434); `deployed` is the DevOps Agent's. */
 export type RunOutcome = "ready_for_testing" | "qa_pass" | "qa_fail" | "needs_decision" | "deployed" | "no_result" | "error";
@@ -325,14 +382,20 @@ export type Run = {
   lead?: LeadAnswer | null;
   /** A Team Lead's run on a question (trigger question, GA-70): the card the question is on. */
   questionTaskId?: string | null;
+  /** HT-11: how many of its input tokens the CLI read from its prompt cache (part of inputTokens; 0 when it didn't say). */
+  cacheReadTokens?: number;
+  /** HT-26: the model it ran with (null: the CLI's own default). */
+  model?: string | null;
 };
 /** What the Team Lead did with a run's question (GA-70). state: asking (it looks at it now), answering (it answered and Gizai
- *  continues the agent), answered, escalated (it asked you: the Inbox), dropped (the card moved on before it was done),
+ *  continues the agent), answered, escalated (it asked you in the chat), dropped (the card moved on before it was done),
  *  skipped (it can't run here, reason says why: the question went to you as before) or limit (the limits sent it to you,
  *  reason says which). */
 export type LeadAnswer = {
   state: "asking" | "answering" | "answered" | "escalated" | "dropped" | "skipped" | "limit" | string;
   leadId?: string | null;
+  /** HT-56: the name of the project's Coordinator that took the question ("HT Coordinator"); null when the Chief took it. */
+  coordinator?: string | null;
   /** The Team Lead's run on the question. */
   runId?: string | null;
   /** Escalated: why you decide. */
@@ -353,6 +416,11 @@ export type GivenNote = { path: string; chars: number; shown: number };
 /** A note in Gizai's Memory (GA-19): a doc of kind memory, with a path like "Chief/Notes". */
 export type MemoryNote = { id: string; path: string; scope: "shared" | "agent"; ownerId?: string | null; bodyMd: string; currentVersion: number;
   updatedAt: number; updatedBy?: string | null; chars: number };
+/** How full Memory is (HT-90): the characters of the Chief's notes in Chief/ outside Chief/Archive/, and the limit (10,000). */
+export type MemorySize = { chars: number; limit: number };
+/** HT-113: a team's rules (Settings → Team, `gizai_core::team_rules::TeamRules`): the text every Coordinator of the team and the
+ *  Chief get, its length in characters and the most it may have (3,000). */
+export type TeamRules = { teamId: string; teamName: string; text: string; chars: number; max: number };
 /** What saving a memory note did. */
 export type MemorySaved = { id: string; path: string; version: number; created: boolean };
 /** A memory search result: the note (without its text) and the line that matched. */
@@ -404,6 +472,9 @@ export type FileDiff = {
 };
 export type LiveRun = { runId: string; taskId: string; agentId: string };
 export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurrentRuns: number; agentsPaused: boolean; maxRunUsd?: number | null; maxRunMinutes: number; maxRunToolCalls: number;
+  /** HT-64: Hersir watches the boards. True (the default): it wakes the projects' Coordinators on what happens on their
+   *  boards. False: no board checks at all. */
+  watchBoards: boolean;
   /** Settings → Runs → Memory for agent runs (GA-202), in GB: all agent runs together, half of the computer's memory
    *  until set. Read-only next to it: the computer's memory in GB (0 when the system doesn't say), and whether the system
    *  enforces the limit (Linux with a systemd user session; elsewhere Gizai only waits for free memory before a run). */
@@ -429,7 +500,7 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   /** Settings → Notifications: a desktop notification per kind, on or off. */
   notifications: NotificationSwitches;
   editorRoots: string[];   // Settings → General → Editor folders; default ["~/Herd"]
-  // Settings → Agents and runs → Screenshots (GA-182, contract CP); save_settings refuses values outside the ranges.
+  // Settings → Runs → Screenshots (GA-182, contract CP); save_settings refuses values outside the ranges.
   screenshotsPerRun: number;          // 12, 1–30                        (SB1)
   screenshotMaxMb: number;            // 10, 1–50                        (SB1)
   screenshotsKeepSets: number;        // 3, 1–20                         (SB3)
@@ -437,8 +508,8 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   previewPortFrom: number;            // 47100                           (SB2)
   previewPortTo: number;              // 47999; 1024–65535, at least 10 × maxConcurrentRuns ports (SB2)
 };
-/** The kinds of desktop notification: a card on hold, a card waiting for your review or deploy, the Team Lead asking
- *  (a Question or Approval chat), and the Team Lead's answer in a chat while Gizai is out of sight. All on by default. */
+/** The kinds of desktop notification: a card on hold, a card waiting for your review, the Chief asking you something
+ *  in the chat (`ChatItem`), and the Chief's answer in a chat while Hersir is out of sight. All on by default. */
 export type NotificationSwitches = { hold: boolean; waiting: boolean; leadAsks: boolean; leadAnswered: boolean };
 /** A file with an uncommitted change, from git status: `path` is a renamed file's new path, an untracked folder ends in /. */
 export type UncommittedFile = { path: string; change: "new" | "changed" | "deleted" };
@@ -525,8 +596,6 @@ export type TerminalSession = {
   cols: number;
   rows: number;
   openedAt: number;
-  /** GA-423: the place its output goes to now, one at a time (the place that attached last); null: nowhere. */
-  attachedTo: "window" | "hersir-tui" | null;
 };
 /** `code` null when a signal ended the shell; `why` says what ended it ("sh ended with exit code 3"). */
 export type TerminalEnd = { code: number | null; at: number; why: string | null };
@@ -689,6 +758,8 @@ export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: 
 export type RemoteAction = { at: number; cmd: string; target: string | null };
 export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
+// `inbox`: how many things wait for you on that computer (HT-13: its waiting(); the field keeps its old name, which other
+// computers send)
 export type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
   projects: HostProject[];                       // the directory
   message: string | null };                      // the offline page's sentence
@@ -731,35 +802,30 @@ export type ProjectTime = { since: number | null; until: number | null; firstRun
  *  `resetsAt`, `observedAt`: Unix ms; `resetsText`: the reset as the CLI wrote it, when it gave no time stamp. */
 export type LimitReading = { key: string; usedPercent?: number | null; status?: string | null; resetsAt?: number | null; resetsText?: string | null;
   windowMinutes?: number | null; observedAt: number; runId?: string | null };
-/** A limit of a coding CLI: Claude Code's session (five_hour), weekly (seven_day) and Fable (seven_day_overage_included) limits, or a
- *  Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
+/** A limit of a coding CLI: Claude Code's weekly (seven_day) and Fable (seven_day_overage_included) limits (its session limit,
+ *  five_hour, is kept but not shown, HT-98), or a Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
 export type SubscriptionLimit = { key: string; name: string; windowMinutes?: number | null; reading?: LimitReading | null };
-export type LimitAgent = { agentId: string; name: string; roleKey: string; status: string; isLead: boolean };
 /** One coding CLI's block (Settings → Coding CLIs): `readable` for Claude Code and Codex; `accountDir` holds the account (Claude
- *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs); `leadChat`: the Team Lead's chat runs on it; `chats`: chats
- *  whose own Runs on it is. */
-export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[];
-  agents: LimitAgent[]; leadChat: boolean; chats: number };
+ *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs). */
+export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[] };
 
 // ---- chat with the Team Lead ----
 export type ChatThread = { id: string; agentId: string; title: string; sessionId?: string | null; createdAt: number; updatedAt: number;
   costUsdMicros: number; inputTokens: number; outputTokens: number;
-  /** A chat the Team Lead started during a board check: question | approval; null = your own chat. */
+  /** A chat the Chief started during a board check, before HT-7: question | approval; null = your own chat. Since HT-7 what
+   *  the Chief asks is a `ChatItem` in the main chat. */
   kind?: "question" | "approval" | null;
   /** The identifiers of the cards a Team Lead chat is about. */
   tasks?: string[];
   answeredAt?: number | null; dismissedAt?: number | null;
-  /** A Team Lead chat that still waits for you (it is in the Inbox). */
+  /** A Team Lead chat that still waits for you. */
   waiting?: boolean;
   /** The chat's own Runs on (a coding CLI's id); null: it follows the Team Lead's. */
   cli?: string | null;
   /** The coding CLI whose account holds the chat's session. */
   sessionCli?: string | null;
-  /** GA-102: the Team Lead's calls that wait for your approval in it; while there are any, the chat waits for you in the Inbox. */
+  /** GA-102: the Team Lead's calls that wait for your approval in it; while there are any, the chat waits for you. */
   pendingActions?: number;
-  /** GA-261: the first tool from outside Hersir the chat used, like `mcp__otus__search`: from then on what the Chief does in it
-   *  waits for your OK (the Chat page says so above the text box, GA-312). Null: the chat isn't marked. */
-  outsideTool?: string | null;
   /** GA-398: the newest of your messages (user) and the Chief's (agent) that has text, and its first 300 characters as
    *  written (Markdown for the Chief's): the phone's chats list shows it under the title. Null: no message with text yet. */
   lastRole?: "user" | "agent" | null; lastText?: string | null };
@@ -770,13 +836,51 @@ export type PreviewField = { label: string; value: string; from?: string | null 
 /** What a pending call does, as things are now: one plain line, what it is about and what changes, the text it saves or adds,
  *  what changes against the current version (a note, an agent's instructions), and why approving fails, when Gizai can tell. */
 export type PendingPreview = { line: string; fields: PreviewField[]; text?: string | null; diff?: DiffLine[] | null; warning?: string | null };
-/** GA-102: a call of the Team Lead's that wasn't run because its answer (`runId`) used a tool from outside Gizai (`outsideTool`), or
- *  (GA-323, `outsideTool` is `NEW_COMMANDS` of lib/pending) because it gives an agent commands the Chief may only add with your OK. It
- *  waits under that answer until you approve it (it runs exactly as called, once) or discard it. status: pending, or running while
- *  an approval runs it. */
+/** GA-102: a call of the Chief's or a Coordinator's that wasn't run because its answer (`runId`) used a tool from outside Hersir
+ *  before it (`outsideTool`; HT-18: in that answer, not earlier in the chat), or (GA-323, `outsideTool` is `NEW_COMMANDS` of
+ *  lib/pending) because it gives an agent commands the Chief may only add with your OK. It waits under that answer and under
+ *  Waiting for you until you approve it (it runs exactly as called, once) or discard it. status: pending, or running while an
+ *  approval runs it. */
 export type PendingAction = { id: string; threadId: string; runId?: string | null; actorId: string; tool: string; args: Record<string, unknown>;
   outsideTool: string; status: "pending" | "running" | "approved" | "failed" | "discarded" | "replaced"; createdAt: number;
   decidedAt?: number | null; resultMd?: string | null; preview?: PendingPreview };
+/** HT-7: what a message of the Chief's asks you, when it asks something: `title` in a few words, the cards it is about (`taskIds`,
+ *  and `tasks`, their identifiers, in the same order) and up to three ready answers, each sent as written. `waiting`: it still
+ *  waits for you, so you didn't answer it (`answeredAt`) or dismiss it (`dismissedAt`). */
+export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: string[]; tasks: string[]; answers: string[];
+  answeredAt?: number | null; dismissedAt?: number | null; waiting: boolean;
+  /** HT-81: the ready answer the one who asked marked as recommended, 1 for the first; null when none. */
+  recommended?: number | null;
+  /** HT-81: the one who asked closed it with close_ask, as it no longer mattered: `by`, its name ("HT Coordinator"), and why.
+   *  It has `dismissedAt` then too; one you dismissed has null here. */
+  closed?: { by: string; reason: string } | null };
+/** HT-25: one project's chip in the chat's status bar (statusBar). `asks`: something of the project waits for your answer;
+ *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
+ *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
+ *  order: asks, hold, working and testing by time, review, idle. */
+/** HT-26: what the runs in a stretch of time did (workBetween): their time (a running run up to now) and tokens. */
+export type WorkTotals = { runs: number; timeMs: number; inputTokens: number; outputTokens: number };
+export type ProjectStatus = {
+  project: { id: string; name: string; color?: string };
+  state: "asks" | "hold" | "working" | "testing" | "review" | "idle";
+  cliKind?: string; account?: string; model?: string; effort?: string;
+  sinceMs?: number;      // start of the oldest live run
+  activeCards: number;   // cards with a live or starting run
+  waiting: number;       // what waits for you in this project
+};
+/** HT-48: what a project's Coordinator does now (coordinators): `waits` while something of its thread waits for you, else
+ *  `working` while a turn runs in its thread, else `idle`. `request`: while it works, the first line of the request its turn
+ *  is on. `handed`: that request came from the main chat (the Chief handed it on), so its answer comes there. `threadId`: its
+ *  own thread, null until it got its first message. `working`: a turn runs in its thread now, also while something of it
+ *  waits for you. `color`: its project's. */
+export type CoordinatorState = { projectId: string; key: string; color?: string; name: string; threadId: string | null;
+  state: "idle" | "working" | "waits"; working: boolean; request?: string; handed: boolean };
+/** HT-7: a message of the Chief's in the main chat that asks you something (waitingItems). `id` is the message's: the address
+ *  #/chat?item=<id>, `dismissItem` and `sendChat`'s `answersItem` name it. HT-81: `chatItem(id)` gives one, waiting or not:
+ *  `answer`, the first line of your message that answered it (at most 80 characters), null while none; `closed` and
+ *  `recommended` as on `ChatAsk`. A list (waitingItems) has `answer` null, as what waits has none. */
+export type ChatItem = ChatAsk & { id: string; threadId: string; bodyMd: string; createdAt: number; answer: string | null;
+  closed: { by: string; reason: string } | null; recommended: number | null };
 /** role: user | agent | tool | system. Tool messages carry `tool` = {id, input, result?, isError?}. */
 export type ChatMessage = { id: string; threadId: string; role: string; authorId?: string | null; authorName?: string | null;
   bodyMd?: string | null; runId?: string | null; toolName?: string | null; tool?: Record<string, unknown> | null; createdAt: number;
@@ -784,7 +888,9 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
    *  where an answer hit a usage limit. */
   meta?: ChatNoteMeta | null;
   /** The files you added to the message. */
-  files?: FileRow[] };
+  files?: FileRow[];
+  /** HT-7: what the Chief asks you with this message; left out when it asks nothing. */
+  item?: ChatAsk | null };
 /** GA-420: a page of a chat's messages (chat_messages_page). `messages`: in the order written, as chat_messages gives them.
  *  `hasEarlier`: the chat has messages before the first of them; `hasLater`: after the last. Without `before` (empty with
  *  it): `linkedCards`, the cards the Chief's messages link anywhere in the chat (lib/chatOpen's linkedCards, in upper case,
@@ -794,91 +900,77 @@ export type ChatMessage = { id: string; threadId: string; role: string; authorId
 export type ChatPage = { messages: ChatMessage[]; hasEarlier: boolean; hasLater: boolean; linkedCards: string[]; held: ChatMessage[] };
 /** Paths picked or dropped for a chat message: those that can be added, and why each other one can't. */
 export type FileCheck = { ok: string[]; failed: string[] };
-/** A chat the Archive found, with the newest of its messages (yours or the Team Lead's) whose text matches; none when only
- *  its title matches, or for an empty search. */
+/** A chat the search of Earlier chats found, with the newest of its messages (yours or the Chief's) whose text matches; none
+ *  when only its title matches, or for an empty search. */
 export type ChatHit = { thread: ChatThread; message?: ChatMessage | null };
+/** HT-27: where a search looks (search, src/api.ts): everywhere, or in one group. */
+export type SearchScope = "all" | "messages" | "cards" | "pull_requests" | "files";
+/** HT-27: what a search found. `groups`: those in the scope that have hits, in this order: messages, cards, pull_requests,
+ *  files. `counts`: each group's hits, also outside the scope (the chips). `messagesSearched`: every message of yours and the
+ *  Chief's it looked through, in chats that weren't deleted, also those the chat hasn't loaded. */
+export type SearchResults = { query: string; scope: SearchScope; projectId: string | null; groups: SearchGroup[];
+  counts: { messages: number; cards: number; pullRequests: number; files: number }; messagesSearched: number };
+/** HT-27: one group: all its hits (`total`) and the first of them, at most the limit. Messages newest first; cards those that
+ *  match in their identifier or title first; pull requests by their card's last change; files newest first. */
+export type SearchGroup = { scope: Exclude<SearchScope, "all">; total: number; hits: SearchMatch[] };
+/** HT-27: one hit. `snippet`: one line of plain text, at most 160 characters and a "…" at an end it cut; `ranges`: where the
+ *  query's words are in it, [start, end] in `snippet.slice`'s terms, in order. A message is yours (`role` user) or the
+ *  Chief's (agent); `earlier`: in an earlier chat, not the main chat. Open it with chatMessagesPage(threadId, { around: id }).
+ *  A pull request's `state`: open, draft, merged or closed, null before Hersir checked. A file is on a message
+ *  (`messageId`, `threadId`) or on a card or one of its comments (`taskId`, `identifier`). */
+export type SearchMatch = { snippet: string; ranges: [number, number][] } & (
+  | { kind: "message"; id: string; threadId: string; threadTitle: string; earlier: boolean; role: "user" | "agent"; authorName: string | null;
+      createdAt: number }
+  | { kind: "card"; id: string; identifier: string; title: string; column: string; category: string; projectId: string | null; updatedAt: number }
+  | { kind: "pull_request"; taskId: string; identifier: string; title: string; number: number | null; state: string | null; url: string;
+      branch: string | null; projectId: string | null; updatedAt: number }
+  | { kind: "file"; id: string; name: string; mime: string | null; sizeBytes: number; createdAt: number; ownerType: "chat_message" | "task" | "comment";
+      messageId: string | null; threadId: string | null; earlier: boolean; taskId: string | null; identifier: string | null });
 /** kind "pending" (GA-102): what you decided on a call that waited for you, with `action` (its id), `tool`, `status` and `run`.
- *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`. */
+ *  GA-351: a message of yours that came from Claude Desktop (its ask_chief) has no kind, only `from: "claude-desktop"`.
+ *  HT-7: `answers`, on a message of yours: the id of the `ChatItem` it answers. `title`, on the Chief's: the item's. */
 export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli?: string; cliName?: string; limit?: string; resets?: string | null; messageIds?: string[];
-  action?: string; tool?: string; status?: string; run?: string | null; from?: string };
-/** `seq`: the last change to the text being written that `draft` holds. */
-export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number };
+  action?: string; tool?: string; status?: string; run?: string | null; from?: string; answers?: string; title?: string;
+  /** HT-45: a Coordinator's message in the main chat (kind "coordinator"): its project's key and its own thread. */
+  project?: string; thread?: string;
+  /** HT-73: a summary of the boards (kind "board_summary", lib/boardSummary.ts): since when it tells, its projects with their
+   *  rows, and the keys of the projects it left out. */
+  since?: number; projects?: unknown[]; more?: string[];
+  /** HT-83: a pull request the PR check found merged (kind "merged"): the card's id and identifier, the pull request's
+   *  number, link and provider, and who merged it in Hersir (null: outside Hersir). */
+  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null };
+/** HT-61: what an answer of the Chief or a Coordinator does now, as its working line says it: starting Claude Code (until its
+ *  init line), thinking, writing, running a tool (until its result), compacting the conversation, waiting for your OK on a
+ *  question whether a tool may run, or trying a call again that the API refused. */
+export type ChatStep = "starting" | "thinking" | "writing" | "tool" | "compacting" | "asking" | "retrying";
+/** `seq`: the last change to the text being written that `draft` holds. HT-61: `startedAt`, when the answer started (ms since
+ *  1970); `step`, what it does now, since `stepSince` (ms since 1970); `stepTool`, the tool, when the step is "tool" or
+ *  "asking". A change comes as a "step" ChatEvent. */
+export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number;
+  startedAt: number; step: ChatStep; stepSince: number; stepTool?: string };
 /** A message sent while the Team Lead answers; `held`: it waits for Send now instead of going when the answer is done. */
 export type QueuedMessage = { id: string; threadId: string; bodyMd: string; createdAt: number; updatedAt: number; held: boolean;
   /** The files added to it; they go with it. */
   files?: FileRow[];
-  /** GA-351: its details, which it keeps when it goes: `{from: "claude-desktop"}` for a message from Claude Desktop. */
+  /** GA-351: its details, which it keeps when it goes: `{from: "claude-desktop"}` for a message from Claude Desktop, and
+   *  `{answers: "<item id>"}` for the answer to what the Chief asked (HT-7). */
   meta?: ChatNoteMeta | null };
 /** A coding CLI in Runs on under the chat's text box; `problem`: why it can't run the chat. */
-export type ChatCli = { id: string; name: string; kind: CliKind; problem?: string | null };
+/** HT-100: `can`, what its kind can do as Hersir drives it. */
+export type ChatCli = { id: string; name: string; kind: CliKind; problem?: string | null; can: CliCan };
 export type ChatEvent =
   | { kind: "delta"; threadId: string; text: string; seq: number }
   | { kind: "block"; threadId: string; seq: number }
   | { kind: "tool"; threadId: string; name: string }
-  | { kind: "message"; threadId: string; message: ChatMessage };
+  | { kind: "message"; threadId: string; message: ChatMessage }
+  /** HT-63: a message of yours left the chat: it went into an answer that ended before taking it in, and is queued again. */
+  | { kind: "removed"; threadId: string; id: string }
+  /** HT-61: what the answer does changed (ChatStatus's `step`, `stepSince`, `stepTool`). */
+  | { kind: "step"; threadId: string; step: ChatStep; stepSince: number; stepTool?: string };
 
-// ---- MCP servers (Settings → MCP servers, agent form → Tools) ----
+// ---- An agent's CLI tools (HT-20: Hersir keeps no list of MCP servers; agents use your CLI's own) ----
 
-/** A server in Settings → MCP servers: names of its lines, never their values (those live in the keychain). */
-export type McpServer = {
-  id: string; name: string;
-  /** stdio (a command) | http | sse (an address) */
-  transport: string;
-  command: string; args: string[]; envNames: string[];
-  url: string; headerNames: string[];
-  /** A client id for sign-in, for a server that doesn't let Gizai register itself. */
-  clientId: string;
-  /** Who signs in to an address server: "" Gizai (it registers itself), "claude_code" Claude Code with its own sign-in.
-   * Always "" for a command. */
-  signInBy: string;
-  /** Where it was imported from; empty when added by hand. */
-  source: string;
-};
-/** A secret line as the form saves it: value only when typed in now; null keeps the one in the keychain. */
-export type SecretLine = { name: string; value: string | null };
-export type McpServerInput = { server: McpServer; env: SecretLine[]; headers: SecretLine[] };
-export type McpParam = { name: string; ty: string; required: boolean; description: string };
-export type McpHints = { readOnly: boolean; destructive: boolean; idempotent: boolean; openWorld: boolean };
-/** One tool in plain words: what it does, its parameters, what the server says about it, and its risk. */
-export type McpToolView = {
-  name: string; title?: string | null; description: string; params: McpParam[];
-  hints: McpHints; hintsSent: string[];
-  /** low | medium | high */
-  risk: string; summary: string; notes: string[];
-  /** GA-262: why runs leave it out, never allowing it ("left out: its name isn't a plain tool name"); null when they don't. */
-  leftOut?: string | null;
-};
-export type McpListed = { serverName: string; serverVersion: string; listedAt: number; tools: McpToolView[] };
-export type McpServerView = McpServer & {
-  /** signed_in | needs_sign_in | claude_code (Claude Code signs in, not Gizai) | "" */
-  signIn: string;
-  problem?: string | null;
-  /** Lines whose value isn't in the keychain. */
-  missing: string[];
-  listed?: McpListed | null;
-  usedBy: string[];
-};
-export type McpCandidate = {
-  key: string; name: string; account: string; scope: string; folder?: string | null; transport: string;
-  command: string; args: string[]; url: string; envNames: string[]; headerNames: string[];
-  already: boolean; clash?: string | null;
-};
-export type McpScan = { servers: McpCandidate[]; problems: string[] };
-export type McpPick = { key: string; name: string };
-export type AgentServer = {
-  serverId: string; on: boolean; toolsOff: string[];
-  /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
-   *  as in data saved before). With Allow, its tools don't mark a chat as having used a tool from outside Hersir. */
-  trusted?: boolean;
-};
-export type AgentTools = { mcp: AgentServer[] };
-export type AgentServerView = {
-  serverId: string; name: string; transport: string; on: boolean; toolsOff: string[]; signIn: string;
-  actsAsYou?: string | null; lastRun?: { status: string; at: number } | null;
-  tools: McpToolView[]; summary: string; risk: string;
-};
-export type AgentMcpView = { disabled?: string | null; warning?: string | null; servers: AgentServerView[] };
-/** The CLI's own tools an agent has on (agent form → Tools; saved apart from the rest). Everything is off until switched on. */
+/** The CLI's own tools an agent has on, as saved (apart from the rest). Everything is off until switched on. */
 export type CliTools = {
   webSearch: boolean; webFetch: boolean;
   /** Only these domains for fetching; none = any page. */
@@ -889,38 +981,20 @@ export type CliTools = {
   builtin: string[];
   /** Slash commands and skills (Claude Code's SlashCommand and Skill, one switch): on, its task runs may use them. */
   slashCommands: boolean;
-  /** GA-271, for an agent with Chat on (the Chief): After the Chief uses it, Allow (true) or Ask for my OK (false or left out,
-   *  as in data saved before) for Web. With Allow, WebSearch and WebFetch don't mark a chat. */
+  /** GA-271's After the Chief uses it for Web, Allow (true), as saved before. HT-18: the form no longer shows it and nothing
+   *  reads it: one switch decides for all sources (`outsideAuto`). Kept as saved. */
   webTrusted?: boolean;
   /** GA-418, for an agent with Chat on (the Chief): After the Chief uses a tool from outside Hersir, Auto (true) or Ask for my
-   *  OK (false or left out, as in data saved before), above the choices per source. With Auto nothing waits for your OK
-   *  because of such a tool, in any chat, and every chat's `outsideTool` is null; the choices per source keep their values. */
+   *  OK (false or left out, as in data saved before), for all its sources. Ask for my OK: after such a tool, what the Chief or a
+   *  Coordinator does in the rest of that answer waits for your OK (HT-18: per answer, not per chat). With Auto nothing waits
+   *  for your OK because of such a tool. */
   outsideAuto?: boolean;
-  /** Take screenshots of what it built (GA-182, contract CP; agent form → Tools, under the browser). An agent's saved
-   *  tools carry it (its role's default until set). */
+  /** Take screenshots of what it built (GA-182, contract CP). An agent's saved tools carry it (its role's default until set). */
   screenshots: boolean;               // only with the browser on; a new agent's default: true for frontend, design and qa (SB1)
 };
 /** What saving an agent's CLI tools sends: Take screenshots left out keeps the saved switch (its role's default until set). */
 export type CliToolsSave = Omit<CliTools, "screenshots"> & { screenshots?: boolean };
-/** One of a CLI's own tools: Gizai's catalog merged with what the CLI reported. `how`: web | slash | switch | always | elsewhere | off. */
-export type CatalogTool = { id: string; label: string; group: string; description: string; risk: string; how: string; note: string; reported: boolean };
-/** What the hidden browser needs, found or not; `missing` says what to install. */
-export type BrowserNeeds = { node?: string | null; nodeVersion?: string | null; npx?: string | null; browser?: string | null; browserName?: string | null; missing: string[] };
-/** The agent form's Web, Browser and Built-in tools for the CLI picked in the form. */
-export type ToolsView = {
-  kind: CliKind;
-  /** Why the CLI can't take each Web switch; null = it can. */
-  web: { search?: string | null; fetch?: string | null; domains?: string | null };
-  browser: { disabled?: string | null; needs: BrowserNeeds; version: string; lastRun?: { status: string; at: number } | null;
-    tools: McpToolView[]; summary: string; risk: string };
-  /** `slash`: why the CLI can't have Slash commands and skills; null = it can. */
-  builtin: { tools: CatalogTool[]; source: string; canAsk: boolean; slash?: string | null };
-  saved?: CliTools | null;
-};
-/** The built-in browser in Settings → MCP servers: only its version and browser program change. */
-export type BrowserEntry = { version: string; program: string };
-export type BrowserView = BrowserEntry & { id: string; command: string; needs: BrowserNeeds; problem?: string | null; listed?: McpListed | null; usedBy: string[] };
-// Claude Desktop (GA-338's contract): Settings → MCP servers → Claude Desktop connects the Claude Desktop app to Hersir
+// Claude Desktop (GA-338's contract): Settings → General → Claude Desktop connects the Claude Desktop app to Hersir
 // through the hersir-mcp program, with a key of its own.
 export interface ClaudeDesktopStatus {
   connected: boolean;
@@ -937,10 +1011,49 @@ export interface ClaudeDesktopConnection {
   configError: string | null;   // why Hersir didn't write the file, when it was asked to
   status: ClaudeDesktopStatus;  // after connecting
 }
-/** The terminal app's key (GA-404's terminal_client_status and terminal_client_new_key; Settings → MCP servers → Terminal
- *  app, GA-417): its fingerprint and times, never the key, which is in the keychain only. */
-export interface TerminalClientStatus {
-  fingerprint: string | null;   // the first 16 hex characters of the key's sha256; null while there is no key
-  madeAt: number | null;        // ms: when it was made
-  lastUsedAt: number | null;    // ms: when a terminal client last used it (its hello, then at most once a minute); null: never
-}
+/** HT-29: a card's pull request, as a row under a Chief answer that links the card (`pullRequestsFor`). What only GitHub
+ *  or Bitbucket knows (lines, files, checks, conflicts) is null when it wasn't asked or couldn't say; `base` is the
+ *  project's main branch when GitHub didn't say it, and on Bitbucket. `checks`: its checks together (Bitbucket's statuses);
+ *  `qa`: QA's latest verdict on the card. HT-83: `provider` says where it is; `conflicts` is true when it has conflicts
+ *  with its base, false when it has none, and null when that isn't known or it is merged or closed. */
+export type PullRow = {
+  taskId: string; identifier: string; title: string; url: string; number?: number | null; provider: "github" | "bitbucket";
+  branch: string; base: string; state: PullState; checks?: "running" | "failed" | "passed" | null; conflicts: boolean | null;
+  qa?: "passed" | "failed" | null; additions?: number | null; deletions?: number | null; files?: number | null;
+};
+
+/** HT-12: one entry of `waiting()`, a block under "Waiting for you" at the end of the main chat. `id` says what it is: a
+ *  Chief item's message id (question, approval), `call:<pending action id>` for a call that waits for Approve, and
+ *  `<kind>:<card id>` for a card's entry (run_for_me, hold, review; HT-93: none for Deploy). `card.id` is the card's identifier ("SITE-44").
+ *  `permission` is filled by HT-17 and HT-19: HT-19's, an agent run's question whether a tool may run, is
+ *  `permission:<run id>:<request id>`, titled "Backend Agent asks to run a command" (with `commands`) or "QA Agent asks to
+ *  use Write" (with `text`), and answered with `answerPermission`. */
+export type WaitingKind = "question" | "approval" | "permission" | "run_for_me" | "hold" | "review";
+/** HT-19: an answer to an agent run's question: Allow, Always allow or Deny. */
+export type PermissionAnswer = "allow" | "always" | "deny";
+export type Waiting = {
+  id: string;
+  kind: WaitingKind;
+  project?: { id: string; name: string };
+  card?: CardRef;
+  title: string;          // "website asks", "shop-api asks you to run a command"
+  text?: string;          // the question, or why the card is on hold
+  answers?: string[];     // ready answers, at most three
+  recommended?: number | null;  // HT-81: question, approval: the ready answer marked as recommended, 1 for the first
+  commands?: string[];    // run_for_me
+  pullRequest?: PullRequest;
+  screenshots?: number;
+  since: number;
+  /** HT-70: every card it is about (a held, run-for-me, review or permission card; the cards a question or an
+   *  approval names), each with its open pull request, or null. Empty when it is about no card. */
+  links: { card: CardRef; pullRequest: PullRequest | null }[];
+};
+/** HT-70: a card under Waiting for you: its identifier ("SITE-44") and title. */
+export type CardRef = { id: string; title: string };
+/** A card's pull request under Waiting for you. HT-70: `url` opens it; `provider` says where it is. On a link, lines and
+ *  files GitHub or Bitbucket didn't say are 0. */
+export type PullRequest = {
+  number: number; title: string; added: number; removed: number; files: number; qa?: string; url: string; provider: "github" | "bitbucket";
+};
+/** HT-70: one link under a block: the card and its open pull request. */
+export type WaitingLink = Waiting["links"][number];

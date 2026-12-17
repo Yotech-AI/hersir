@@ -15,9 +15,11 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
 
 const HEADLINE = "**Your coding agents need a chief, not a babysitter.**";
-const OPENING = "Talk to one Chief instead of juggling a dozen agent chats. Tell it what you need, for any client or codebase: it " +
-  "turns that into cards on your board, starts the agents, answers their questions and puts only tested work in your review. " +
-  "Free and open source, on Claude Code, Codex CLI or Gemini CLI. Made for freelancers and software companies with several " +
+// HT-33: one chat with the Chief, and each project's Coordinator makes the cards
+const OPENING = "Talk to one Chief, in one chat, instead of juggling a dozen agent chats. Tell it what you need, for any client or " +
+  "codebase: each project's Coordinator turns that into cards on your board, starts the agents, answers their questions and " +
+  "puts only tested work in your review. " +
+  "Free and open source, on Claude Code or Codex CLI. Made for freelancers and software companies with several " +
   "clients and projects.";
 // The card's list: the README, the docs hersir.dev shows, the other docs, SECURITY.md and the feature form.
 const FEATURES = readdirSync(join(ROOT, "docs/features")).filter((f) => f.endsWith(".md")).map((f) => `docs/features/${f}`);
@@ -36,23 +38,13 @@ const GA258_NAMES = /(hersir|gizai)-before-chief-folder|lead_folder_chief/;
 const GA341_NAMES = /^`get_chief_brief`$/;
 // GA-342: so are Claude Desktop's ask_chief and chief_reply, by that card's own choice.
 const GA342_NAMES = /^`(ask_chief|chief_reply)`$/;
-// GA-407: the terminal app's command `hersir chief` is a code name that says chief, by Jefsev's own choice, and contract
-// C2's sentence names it word for word: "This chat is the Chief in the terminal: answer there (hersir chief)."
-const GA407_NAMES = /^`hersir chief`$/;
-const GA407_SENTENCE = "answer there (hersir chief).";
-// GA-408: the code of the Chief in the terminal (src-tauri/src/chief_terminal.rs, since GA-407) as docs/agent-tools.md names
-// it: its hook's answer, its rule for a call, and the setting that keeps the marked sessions.
-const GA408_NAMES = /^`(chief_terminal::(hook|each)|chief_terminal_marks)`$/;
-// GA-417: docs/features/terminal-app.md names Windows' command for the Chief's session, `hersir-tui chief`, and the
-// settings file's key `[chief] runs_on` (GA-416), as you type them.
-const GA417_NAMES = /^`(hersir-tui chief|\[chief\] runs_on)`$/;
-// GA-431: a named session of the Chief in the terminal, `hersir chief <name>` and its example `hersir chief DSO`, as the
-// card's bullets in docs/features/chief.md have them word for word.
-const GA431_NAMES = /^`hersir chief (<name>|DSO)`$/;
-// GA-432: hersir-tui's commands for the Chief's sessions as docs/features/terminal-app.md names them, as you type them
-// (`>chief`, `>chief new`, `>chief DSO`, `>chief start`, `>chief stop`), the default session's tab `Chief`, and the
-// sample of the pane's top line with its tabs (`1 Chief  2 DSO ◆3  3 YO  +`), as the card has them.
-const GA432_NAMES = /^`(>chief( new| DSO| start| stop)?|Chief)`$|^ ◆ \d+ need you .* 1 Chief {2}2 DSO/;
+// HT-46: and the Chief's own tool list, `CHIEF_TOOLS` in the code, which docs/agent-tools.md names.
+const HT46_NAMES = /^`CHIEF_TOOLS`$/;
+// HT-90's own code names, which say chief: the backup made before the move to Chief/Archive/ and the setting that marks it done.
+const HT90_NAMES = /hersir-before-chief-memory|memory_chief_only/;
+// HT-4: the Chief in a terminal is gone, and with it the docs' code names that said chief for it (GA-407's `hersir chief`,
+// GA-408's `chief_terminal::hook`, `chief_terminal::each` and `chief_terminal_marks`, GA-431's `hersir chief <name>`): none
+// is let through any more.
 
 // The code in a Markdown file: each line of its code blocks, and its `code` spans. A ```markdown block is a sample
 // for people (RELEASING.md's release notes), so it is prose, not code.
@@ -88,7 +80,7 @@ describe("the README leads with the Chief", () => {
 
   it("The team starts with the Chief", () => {
     const bullets = section("The team").split("\n").filter((l) => l.startsWith("- "));
-    expect(bullets[0]).toMatch(/^- \*\*Chief:\*\* you chat with it \(its chat runs on Claude Code\)\./);
+    expect(bullets[0]).toMatch(/^- \*\*Chief:\*\* you chat with it \(its chat runs on your coding CLI, like Claude Code or Codex\)\./);
   });
 
   it("Features' second line is A Chief you talk to, with its Read more to docs/features/chief.md", () => {
@@ -105,7 +97,9 @@ describe("the README leads with the Chief", () => {
 describe("the docs say Chief", () => {
   it("the card's list is all there", () => {
     for (const doc of DOCS) expect(existsSync(join(ROOT, doc)), doc).toBe(true);
-    expect(FEATURES).toEqual(expect.arrayContaining(["docs/features/board.md", "docs/features/chief.md", "docs/features/inbox.md", "docs/features/testing.md"]));
+    expect(FEATURES).toEqual(expect.arrayContaining(["docs/features/board.md", "docs/features/chief.md", "docs/features/testing.md"]));
+    // HT-13: the Inbox's page went; its content is What waits for you in chief.md
+    expect(FEATURES).not.toContain("docs/features/inbox.md");
   });
 
   it("no doc in the list says Team Lead, but for docs/memory.md on the Memory folder's old path", () => {
@@ -115,14 +109,15 @@ describe("the docs say Chief", () => {
 
   it("Chief has a capital C wherever it names the agent: only the headline and link targets have chief in lower case", () => {
     const left = DOCS.flatMap((doc) => lines(doc, (l) => l !== HEADLINE && /\bchief\b/.test(l.replace(/\]\([^)]*\)/g, "](link)")
-      .replaceAll(GA407_SENTENCE, "").replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || GA407_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c) ? "`code`" : c)))));
+      .replace(/`[^`]*`/g, (c) => (GA258_NAMES.test(c) || HT90_NAMES.test(c) ? "`code`" : c)))));
     expect(left).toEqual([]);
   });
 
   it("the card's phrases are there: the Chief's chat, Chief may merge, Ask the Chief first, and the renamed headings", () => {
     const has = (doc, text) => expect(read(doc), `${text} in ${doc}`).toContain(text);
-    has("README.md", "The Chief's chat needs Claude Code.");
-    has("docs/install.md", "The Chief's chat needs Claude Code.");
+    // HT-102: Codex runs the Chief's chat too
+    has("README.md", "The Chief's chat runs on either.");
+    has("docs/install.md", "The Chief's chat runs on either.");
     has("docs/settings.md", "Ask the Chief first");
     has("docs/agent-tools.md", "**Chief may merge**");
     has("docs/features/testing.md", "\n## The Chief may merge\n");
@@ -150,9 +145,10 @@ describe("what stays", () => {
   });
 
   it("no code name in the docs became Chief: their code spans and code blocks don't say it", () => {
-    // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`) and GA-258's own names
-    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief"`$/.test(c) || GA258_NAMES.test(c) || GA341_NAMES.test(c) || GA342_NAMES.test(c)
-      || GA407_NAMES.test(c) || GA408_NAMES.test(c) || GA417_NAMES.test(c) || GA431_NAMES.test(c) || GA432_NAMES.test(c);
+    // but the Memory folder's paths (`Chief/Notes`, `[[Chief/Notes]]`, `path:"Chief"`, HT-90's `path:"Chief/Archive"`) and
+    // GA-258's and HT-90's own names
+    const memoryPath = (c) => /^`(\[\[)?Chief\/|^`path:"Chief(\/Archive)?"`$/.test(c) || GA258_NAMES.test(c) || HT90_NAMES.test(c) || GA341_NAMES.test(c)
+      || GA342_NAMES.test(c) || HT46_NAMES.test(c);
     const left = DOCS.filter((doc) => doc.endsWith(".md")).flatMap((doc) => codeParts(read(doc)).filter((c) => /chief/i.test(c) && !memoryPath(c)).map((c) => `${doc}: ${c}`));
     expect(left).toEqual([]);
   });
@@ -189,8 +185,9 @@ describe("the feature doc is docs/features/chief.md", () => {
     expect(read("README.md")).toContain("[Read more](docs/features/chief.md)");
     expect(read("SECURITY.md")).toContain("(docs/features/chief.md#approve-with-one-click)");
     for (const [doc, link] of [["docs/features/board.md", "(chief.md#teams)"], ["docs/features/cli.md", "(chief.md#the-chat)"],
-      ["docs/features/inbox.md", "(chief.md#agents-ask-the-chief-first)"], ["docs/features/memory.md", "(chief.md#agents-ask-the-chief-first)"],
-      ["docs/features/tools.md", "(chief.md#approve-with-one-click)"], ["docs/features/inbox.md", "(../memory.md#agents-ask-the-chief-first-ga-70)"],
+      // HT-13: inbox.md's two links moved with its content into chief.md (What waits for you), the first one in the same doc
+      ["docs/features/chief.md", "([Agents ask the Chief first](#agents-ask-the-chief-first))"], ["docs/features/memory.md", "(chief.md#agents-ask-the-chief-first)"],
+      ["docs/features/tools.md", "(chief.md#approve-with-one-click)"], ["docs/features/chief.md", "(../memory.md#agents-ask-the-chief-first-ga-70)"],
       ["docs/features/testing.md", "(../agent-tools.md#the-chief-merges-pull-requests)"], ["docs/features/chief.md", "(testing.md#the-chief-may-merge)"]]) {
       expect(read(doc), `${link} in ${doc}`).toContain(link);
     }
@@ -210,11 +207,16 @@ describe("no Team Lead over two lines either (GA-300)", () => {
     expect(left).toEqual([]);
   });
 
+  // HT-90 rewrote docs/memory.md short: the three paragraphs went (agents' folders and groups are gone, the Hold row isn't
+  // Memory's). Where the new doc names who acts, it says the Chief.
   it("docs/memory.md says the Chief where the three split ones were", () => {
     const text = flat("docs/memory.md");
-    expect(text).toContain("writes only its own. The Chief moves useful notes from an agent's folder into a shared one (`memory_move`).");
-    expect(text).toContain("**The owner removed** (or made the Chief): its notes stay");
-    expect(text).toContain("The card's Hold row says With the Chief.");
+    for (const gone of ["The Chief moves useful notes from an agent's folder into a shared one", "**The owner removed**", "The card's Hold row says"]) {
+      expect(text).not.toContain(gone);
+    }
+    expect(text).toContain("A note moves into the archive with `memory_move` (or a drag on the Memory page), and the Chief or you can move one out to `Chief/` again.");
+    expect(text).toContain("**Approve** saves exactly that, once, as the Chief, with the usual version check and the limit.");
+    expect(text).toContain("the Chief hands it to that project's Coordinator, which records it.");
   });
 
   it("keeps the paragraph on how the Team Lead/ folder became Chief/ as it was", () => {

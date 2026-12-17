@@ -1,8 +1,9 @@
-//! Prepares a copy of the demo data for the UI Chat archive test (GA-46): a paused Chief with Chat on (agents paused in
-//! Settings too, Claude Code pointed at the fake) and 36 chats, more than Recent's 30. "Chat 1" … "Chat 35", Chat n's last
-//! activity n hours ago, each with a message of yours; the oldest, Chat 35, has the Chief's "The old flamingo plan is in
-//! the docs."; Chat 34 has "We are 50% done"; Chat 33 has "flamingo" only in a tool call and in Gizai's note, which the search
-//! skips. The newest is a Chief question, "Which database?", half an hour ago (labelled Question).
+//! Prepares a copy of the demo data for the UI test of the one chat and its earlier chats (GA-46, HT-9): a paused Chief with
+//! Chat on (agents paused in Settings too, Claude Code pointed at the fake) and 36 chats. "Chat 1" … "Chat 35", Chat n's
+//! messages and last activity n hours ago, each with a message of yours, so Chat 1, the one you wrote in last, is the chat you
+//! write in; the oldest, Chat 35, has the Chief's "The old flamingo plan is in the docs."; Chat 34 has "We are 50% done"; Chat
+//! 33 has "flamingo" only in a tool call and in Gizai's note, which the search skips. The newest is a Chief question of before
+//! HT-7, "Which database?", half an hour ago: at the app's start it becomes what the Chief asks you in Chat 1.
 //! usage: cargo run -p gizai-core --example prep_chats -- <data dir> <fake claude>
 use gizai_core::{chat, db::Db, ids, model::*, seed::ensure_seed, settings, team};
 use serde_json::json;
@@ -28,6 +29,7 @@ fn main() {
     let at = |thread: &str, ago_ms: i64| {
         db.write(None, |w| {
             w.conn().execute("UPDATE chat_threads SET updated_at = ?2 WHERE id = ?1", rusqlite::params![thread, ids::now_ms() - ago_ms])?;
+            w.conn().execute("UPDATE chat_messages SET created_at = created_at - ?2 WHERE thread_id = ?1", rusqlite::params![thread, ago_ms])?;
             Ok(())
         }).unwrap();
     };

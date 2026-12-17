@@ -1,12 +1,12 @@
 //! First start (GA-162): a new install asks your name and your team's name, which coding CLI the agents run on and
 //! whether to import MCP servers, then opens the Chief's chat with a welcome message. The seed has made everything
 //! already (`seed::ensure_seed_with_agents`), so a closed or skipped onboarding still leaves a working app: finishing only
-//! renames, moves the agents to a CLI, gives the Chief a folder to read and puts the agents on auto mode when asked,
-//! and starts the chat (the app starts it, with `WELCOME` or the first message it was given).
+//! renames, moves the agents to a CLI and starts the chat (HT-51: it gives the Chief no folder and sets no mode on any
+//! agent, as your CLI's own settings decide what the agents may do) (the app starts it, with `WELCOME` or the first message it was given).
 use serde::{Deserialize, Serialize};
 
 use crate::db::{Db, Writer};
-use crate::{Error, Result, clis, folders, ids, seed, settings};
+use crate::{Error, Result, clis, ids, seed, settings};
 
 /// The setting that says the onboarding waits: `"pending"`, written by a new install's seed
 /// (`seed::ensure_seed_with_agents`) and removed when the onboarding is finished or skipped. `seed::ensure_seed` (tests
@@ -14,7 +14,7 @@ use crate::{Error, Result, clis, folders, ids, seed, settings};
 pub const KEY: &str = "onboarding";
 const PENDING: &str = "pending";
 
-/// The welcome chat's first message, yours, word for word.
+/// The welcome message, the first one in your chat with the Chief: yours, word for word.
 pub const WELCOME: &str = "Hi! I just installed Hersir and set up my team. Please welcome me, tell me in a few lines what you and the team can do, and ask whether I'd like help setting up agents, clients, projects, tasks or anything else.";
 
 /// What the onboarding asks.
@@ -26,11 +26,6 @@ pub struct OnboardingInput {
     /// The id of a CLI in Settings → Coding CLIs for the Backend, Frontend, QA and DevOps Agents; None or empty: they stay
     /// where the seed put them.
     pub agents_cli: Option<String>,
-    /// A folder the Chief may read besides its copies of the code, as one more under its Folders; None or blank: none.
-    pub chief_folder: Option<String>,
-    /// The agents that build and test run commands without asking: Claude Code's auto mode. The Chief stays as it is,
-    /// and so does an agent on another kind of CLI.
-    pub auto_mode: bool,
     /// The chat's first message instead of `WELCOME`; None or blank: `WELCOME`.
     pub first_message: Option<String>,
 }
@@ -38,16 +33,6 @@ pub struct OnboardingInput {
 /// The chat's first message, yours: the one the first start wrote, else the welcome.
 pub fn first_message(input: &OnboardingInput) -> &str {
     input.first_message.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or(WELCOME)
-}
-
-/// The Chief and its folders with `chief_folder` added to read, checked as the agent form checks them; None without one.
-fn chief_folders(db: &Db, input: &OnboardingInput) -> Result<Option<(String, String)>> {
-    let Some(folder) = input.chief_folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) else { return Ok(None) };
-    let Some(chief) = crate::team::chat_agent(db)? else { return Ok(None) };
-    let mut list = chief.folders;
-    list.push(folders::Folder { path: folder.into(), access: "read".into() });
-    let list = folders::clean(&list, &folders::Places::of(db))?;
-    Ok(Some((chief.actor_id, serde_json::to_string(&list)?)))
 }
 
 /// Whether the onboarding waits: on a new install, until it is finished or skipped.
@@ -75,17 +60,15 @@ fn clear_in(w: &Writer) -> Result<bool> {
 
 /// Finishes the onboarding in one write: your name and its handle on you (`you_id`, the seed's person), the team's name
 /// on the first team, the Backend, Frontend, QA and DevOps Agents on `agents_cli`, and the onboarding no longer waits.
-/// The names are trimmed. Moved agents get the CLI's permission default and its own model and effort, as the seed gives
-/// them: acceptEdits on Claude Code, the CLI's own default on the others (Codex's workspace-write sandbox, Gemini's
-/// auto_edit, none on Other). The Chief stays where it is, on Claude Code, where the chat runs, and gets `chief_folder`
-/// to read. With `auto_mode`, every agent without Chat that is on a Claude Code CLI by then gets its auto mode. Nothing
-/// to set up, an empty name, an unknown CLI and a folder no agent may have fail and change nothing. Starting the chat is
+/// The names are trimmed. Moved agents get the CLI's own model and effort, as the seed gives them (HT-21: no permission
+/// mode: Hersir has no tool rules of its own). The Chief stays where it is, with no folder added (HT-51): on Claude Code, or
+/// HT-102 on Codex when only Codex was installed at the first start. The welcome chat starts on it right after, so it isn't
+/// moved to a CLI that may not be installed or signed in; the chat's pill and Settings → Defaults move it. Nothing to set up, an empty name and an unknown CLI fail and change nothing. Starting the chat is
 /// the app's.
 pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
     let you_name = input.you_name.trim();
     let team_name = input.team_name.trim();
     let cli = input.agents_cli.as_deref().map(str::trim).filter(|c| !c.is_empty());
-    let chief = chief_folders(db, input)?;
     db.write(Some(you_id), |w| {
         let c = w.conn();
         if !pending_in(c)? {
@@ -125,8 +108,7 @@ pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
                   rusqlite::params![team_id, team_name, now, you_id])?;
         w.update("teams", &team_id, serde_json::json!({"name": team_name}))?;
 
-        if let Some((cli_id, kind)) = cli {
-            let mode = clis::permission_modes(&kind).first().copied().unwrap_or_default();
+        if let Some((cli_id, _kind)) = cli {
             // Every default agent's role but the Chief's; the agent with Chat stays too.
             let roles: Vec<&str> = seed::DEFAULT_AGENTS.iter().map(|(_, role)| *role).filter(|r| *r != "lead").collect();
             let agents: Vec<String> = {
@@ -139,33 +121,10 @@ pub fn finish(db: &Db, you_id: &str, input: &OnboardingInput) -> Result<()> {
             };
             for agent in agents {
                 c.execute(
-                    "UPDATE agent_configs SET adapter=?2, permission_mode=?3, model=NULL, effort=NULL, updated_at=?4, version=version+1 WHERE actor_id=?1",
-                    rusqlite::params![agent, cli_id, mode, now],
+                    "UPDATE agent_configs SET adapter=?2, model=NULL, effort=NULL, updated_at=?3, version=version+1 WHERE actor_id=?1",
+                    rusqlite::params![agent, cli_id, now],
                 )?;
-                w.update("agent_configs", &agent, serde_json::json!({"adapter": cli_id, "permission_mode": mode, "model": null, "effort": null}))?;
-            }
-        }
-
-        if let Some((chief, folders)) = &chief {
-            c.execute("UPDATE agent_configs SET folders_json=?2, updated_at=?3, version=version+1 WHERE actor_id=?1", rusqlite::params![chief, folders, now])?;
-            w.update("agent_configs", chief, serde_json::json!({"folders_changed": true}))?;
-        }
-
-        if input.auto_mode {
-            let agents: Vec<(String, Option<String>)> = {
-                let mut st = c.prepare(
-                    "SELECT g.actor_id, g.adapter FROM agent_configs g JOIN actors a ON a.id = g.actor_id
-                     WHERE a.kind='agent' AND a.deleted_at IS NULL AND COALESCE(g.chat_enabled, 0) = 0
-                     ORDER BY a.created_at")?;
-                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-            for (agent, adapter) in agents {
-                let adapter = adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(clis::CLAUDE_CODE);
-                if clis::kind_in(c, adapter)?.as_deref() != Some("claude_code") {
-                    continue;
-                }
-                c.execute("UPDATE agent_configs SET permission_mode='auto', updated_at=?2, version=version+1 WHERE actor_id=?1", rusqlite::params![agent, now])?;
-                w.update("agent_configs", &agent, serde_json::json!({"permission_mode": "auto"}))?;
+                w.update("agent_configs", &agent, serde_json::json!({"adapter": cli_id, "model": null, "effort": null}))?;
             }
         }
 

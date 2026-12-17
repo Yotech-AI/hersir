@@ -6,10 +6,11 @@
 //! - tools/list: get_chief_brief, ask_chief, chief_reply, then the Chief's tools (GA-345: board_changes is the view's now); the card's descriptions word for word.
 //!   A chat's, a board check's and a question's tokens aren't offered them, and a Chief's turn that calls ask_chief
 //!   anyway starts no other turn.
-//! - ask_chief: without a thread, the chat From Claude Desktop (made once, the same after a rename, a new one after it
-//!   was deleted); answers within 2 s with thread, message and status working; the message is yours and starts a turn,
+//! - ask_chief: HT-8, in the one chat you write in, named or not (made once when you wrote in none, "Chat with the Chief");
+//!   any other chat, also the one From Claude Desktop from before, is refused with why. It answers within 2 s with thread, message and status working; the message is yours and starts a turn,
 //!   or waits in the queue while one runs and starts the next; the Chief's turn keeps its normal rules (no pending
-//!   action, the chat isn't marked), and GA-102's only after the Chief itself uses a tool from outside Hersir.
+//!   action), and GA-102's only after the Chief itself uses a tool from outside Hersir, in that answer only (HT-18: the next
+//!   answer starts clean). HT-46: those rules hold the Chief's own tools (memory_append); create_task is the Coordinator's.
 //! - chief_reply: working with a draft, answered with the new messages, waiting for you; returns as soon as the turn ends
 //!   or a message comes, no later than wait_seconds; after, at most the last 20, no tool calls; gizai: links as their
 //!   text, texts and the draft cut at 8,000 characters.
@@ -36,7 +37,6 @@ const ASK_DESCRIPTION: &str = "Hands a message to Hersir's Chief, who answers wi
                                once; then call chief_reply for its answer.";
 const REPLY_DESCRIPTION: &str = "Hersir's Chief's answer in a thread from ask_chief: its new messages, and whether it is still working. Call it \
                                  again while status is working.";
-const FROM_CLAUDE_DESKTOP: &str = "From Claude Desktop";
 const CUT_TEXT: &str = "…(cut: read the rest in Hersir)";
 
 /// The shim binary: target/debug/hersir-mcp, which the crate gizai-mcp builds (built here when missing).
@@ -271,8 +271,9 @@ impl S {
         chat::messages(&self.st.db, thread).unwrap().into_iter().filter(|m| m.role != "tool")
             .map(|m| (m.role, m.author_id, m.body_md.unwrap_or_default())).collect()
     }
-    fn desktop_chats(&self) -> i64 {
-        count(&self.st, "SELECT count(*) FROM chat_threads WHERE title='From Claude Desktop' AND deleted_at IS NULL")
+    /// Every chat there is: (id, title).
+    fn chats(&self) -> Vec<(String, String)> {
+        chat::list_threads(&self.st.db).unwrap().into_iter().map(|t| (t.id, t.title)).collect()
     }
     fn calls(&self) -> Vec<Value> {
         std::fs::read_to_string(self.st.data_dir.join("chat/fake-calls.jsonl")).unwrap_or_default()
@@ -288,7 +289,10 @@ async fn the_desktop_token_lists_ask_chief_and_chief_reply_after_get_chief_brief
     let mut c = s.conn().await;
     let listed = c.list().await;
     let mut want = vec!["get_chief_brief".to_string(), "ask_chief".into(), "chief_reply".into()];
-    want.extend(tools::catalog().into_iter().map(|d| d.name).filter(|n| n != "start_chat" && n != "update_checkout"));
+    // HT-45: nor hand_to_coordinator, which only the Chief's chat turns get
+    want.extend(tools::catalog().into_iter().map(|d| d.name).filter(|n| n != "ask_you" && n != "update_checkout" && n != tools::HAND_TO_COORDINATOR
+        // HT-81: nor close_ask, which goes where ask_you goes
+        && n != "close_ask"));
     // GA-345: board_changes (GA-344) is the view's now, offered only with MCP Apps
     assert_eq!(names(&listed), want);
     let ask = &listed[1];
@@ -298,6 +302,9 @@ async fn the_desktop_token_lists_ask_chief_and_chief_reply_after_get_chief_brief
     let props = ask["inputSchema"]["properties"].as_object().unwrap();
     assert_eq!(props.keys().collect::<Vec<_>>(), ["message", "thread"], "{ask}");
     assert!(props.values().all(|p| p["type"] == "string"), "{ask}");
+    // HT-8: it says itself that there is one chat to write in
+    assert_eq!(props["thread"]["description"], "Optional: the thread id ask_chief answered with. You can leave it out: ask_chief writes only in \
+                                                the user's one chat with the Chief");
     let reply = &listed[2];
     assert_eq!(reply["description"], REPLY_DESCRIPTION);
     assert_eq!(reply["annotations"]["readOnlyHint"], true, "{reply}");
@@ -330,7 +337,7 @@ async fn a_chats_a_board_checks_and_a_questions_tokens_arent_offered_ask_chief_o
             }
         }
         assert_eq!(dump(&s.st), before, "{scope}: no chat, no message, no turn");
-        assert_eq!(s.desktop_chats(), 0);
+        assert_eq!(s.chats().len(), 1, "only the one made here");
     }
     assert!(app_chat::live(&s.st).is_empty(), "no Chief turn started");
 }
@@ -364,62 +371,131 @@ async fn a_chiefs_turn_that_calls_ask_chief_or_chief_reply_is_refused_and_starts
 // ---- ask_chief: the thread ----
 
 #[tokio::test]
-async fn ask_chief_without_a_thread_makes_the_chat_from_claude_desktop_the_first_time_and_uses_it_after_that() {
+async fn ask_chief_twice_gives_two_messages_in_the_main_chat_marked_from_claude_desktop_and_no_new_chat() {
+    let s = served(FAKE);
+    let mut c = s.conn().await;
+    // you wrote in Hersir already: that is the chat, named or not
+    let (mine, done) = app_chat::send(&s.st, None, "Started in Hersir".into(), None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
+    let (first, m1) = c.ask_chief(json!({"message": "Hi"})).await;
+    s.idle(&mine).await;
+    let (second, m2) = c.ask_chief(json!({"message": "Hi"})).await;
+    s.idle(&mine).await;
+    let (named, m3) = c.ask_chief(json!({"message": "And by its id", "thread": mine})).await;
+    s.idle(&mine).await;
+    assert_eq!([&first, &second, &named], [&mine; 3], "the chat you write in, each time");
+    assert_eq!(app_chat::main_chat(&s.st).unwrap().id, mine);
+    assert_eq!(s.chats(), [(mine.clone(), "Chat with the Chief".to_string())], "no new chat");
+    let yours: Vec<(String, String, bool)> = chat::messages(&s.st.db, &mine).unwrap().into_iter().filter(|m| m.role == "user")
+        .map(|m| (m.id.clone(), m.body_md.clone().unwrap_or_default(), m.from_desktop())).collect();
+    assert_eq!(yours[1..], [(m1, "Hi".to_string(), true), (m2, "Hi".into(), true), (m3.clone(), "And by its id".into(), true)]);
+    assert_eq!((yours[0].1.as_str(), yours[0].2), ("Started in Hersir", false), "yours isn't marked");
+    assert_eq!(s.runs(&mine).len(), 4, "each got its answer");
+    let r = c.reply_now(&mine, Some(&m3)).await;
+    assert_eq!((&r["status"], said(r["messages"].as_array().unwrap())),
+               (&json!("answered"), pairs(&[("Chief", "Sure, on it."), ("Chief", "Here is the overview.")])));
+    // and your own next message goes there too, without a mark
+    let (same, done) = app_chat::send(&s.st, Some(mine.clone()), "From Hersir now".into(), None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
+    assert_eq!(same, mine);
+    assert!(!chat::messages(&s.st.db, &mine).unwrap().iter().rfind(|m| m.role == "user").unwrap().from_desktop());
+}
+
+#[tokio::test]
+async fn before_any_chat_the_first_ask_chief_makes_the_one_chat_and_it_stays_that_one() {
     let s = served(FAKE);
     let mut c = s.conn().await;
     let (thread, m1) = c.ask_chief(json!({"message": "What is going on?"})).await;
     let t = chat::get_thread(&s.st.db, &thread).unwrap();
     assert_eq!((t.title.as_str(), t.agent_id.as_str(), t.created_by.as_deref(), t.kind.as_deref()),
-               (FROM_CLAUDE_DESKTOP, s.lead.as_str(), Some(s.st.you_id.as_str()), None), "a chat of yours with the Chief");
-    assert_eq!(settings::get::<String>(&s.st.db, chat::DESKTOP_CHAT).unwrap().as_deref(), Some(thread.as_str()));
+               ("Chat with the Chief", s.lead.as_str(), Some(s.st.you_id.as_str()), None), "a chat of yours with the Chief");
+    assert_eq!(settings::get::<String>(&s.st.db, chat::MAIN_CHAT).unwrap().as_deref(), Some(thread.as_str()), "kept as the one you write in");
+    assert_eq!(settings::get::<String>(&s.st.db, "claude_desktop_chat").unwrap(), None, "no chat of Claude Desktop's own");
     s.idle(&thread).await;
     let (again, m2) = c.ask_chief(json!({"message": "And now?"})).await;
     assert_eq!(again, thread, "the same chat");
     assert_ne!(m1, m2);
     s.idle(&thread).await;
-    assert_eq!(s.desktop_chats(), 1);
-    // Hersir's chat list shows it, and you carry on with it there
-    let listed = chat::list_threads(&s.st.db).unwrap();
-    assert_eq!(listed.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect::<Vec<_>>(), [(thread.as_str(), FROM_CLAUDE_DESKTOP)]);
-    let (same, done) = app_chat::send(&s.st, Some(thread.clone()), "From Hersir now".into(), None).await.unwrap();
-    assert_eq!(same, thread);
-    assert_eq!(tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap().status, "succeeded");
-    assert_eq!(s.messages(&thread).iter().filter(|m| m.0 == "user").map(|m| m.2.as_str()).collect::<Vec<_>>(),
-               ["What is going on?", "And now?", "From Hersir now"]);
-    // renamed in Hersir: still the same chat
-    chat::rename_thread(&s.st.db, &s.st.you_id, &thread, "Desktop questions").unwrap();
+    assert_eq!(s.chats(), [(thread.clone(), "Chat with the Chief".to_string())]);
+    // you write there too
+    let (yours, done) = app_chat::send(&s.st, None, "From Hersir now".into(), None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
+    assert_eq!(yours, thread);
+    // renamed in a Hersir from before HT-9, which still had Rename: still the same chat
+    s.st.db.write(None, |w| { w.conn().execute("UPDATE chat_threads SET title='My chat' WHERE id=?1", [&thread])?; Ok(()) }).unwrap();
     let (renamed, _) = c.ask_chief(json!({"message": "Still there?"})).await;
     assert_eq!(renamed, thread);
-    assert_eq!(chat::get_thread(&s.st.db, &thread).unwrap().title, "Desktop questions");
     s.idle(&thread).await;
-    // deleted: a new From Claude Desktop
+    assert_eq!(s.chats(), [(thread.clone(), "My chat".to_string())]);
+    // deleted: the next message makes the one chat again
     s.st.db.write(None, |w| { w.conn().execute("UPDATE chat_threads SET deleted_at=1 WHERE id=?1", [&thread])?; Ok(()) }).unwrap();
     let (fresh, _) = c.ask_chief(json!({"message": "Hello again"})).await;
     assert_ne!(fresh, thread);
-    assert_eq!(chat::get_thread(&s.st.db, &fresh).unwrap().title, FROM_CLAUDE_DESKTOP);
-    assert_eq!(s.desktop_chats(), 1);
     s.idle(&fresh).await;
-    let (still, _) = c.ask_chief(json!({"message": "Same one?"})).await;
-    assert_eq!(still, fresh);
-    s.idle(&fresh).await;
+    assert_eq!(s.chats(), [(fresh, "Chat with the Chief".to_string())]);
 }
 
 #[tokio::test]
-async fn ask_chief_with_a_thread_writes_in_that_chat_with_the_chief() {
+async fn a_new_install_has_one_chat_after_the_first_start_and_claude_desktop_writes_in_it_after_the_welcome() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut st = gizai_lib::open_state(tmp.path().join("data"), std::sync::Arc::new(|_| {})).unwrap();
+    st.mcp_socket = st.data_dir.join("mcp.sock");
+    st.mcp_shim = Some(shim());
+    settings::set(&st.db, "claude_bin", &FAKE.to_string()).unwrap();
+    let server = mcp::start(&st).unwrap();
+    let names = gizai_core::onboarding::OnboardingInput { you_name: "Jeffrey".into(), team_name: "YoTech".into(), ..Default::default() };
+    let (welcome, answer) = gizai_lib::onboarding::finish(&st, names).await.unwrap().expect("the welcome was sent");
+    tokio::time::timeout(Duration::from_secs(30), answer).await.unwrap().unwrap();
+    let lead = team::chat_agent(&st.db).unwrap().unwrap().actor_id;
+    let entry: Value = serde_json::from_str(&desktop::connect(&st, false).unwrap().entry).unwrap();
+    let token = entry["mcpServers"]["hersir"]["env"]["HERSIR_TOKEN"].as_str().unwrap().to_string();
+    let s = S { st, lead, token, _tmp: tmp, _server: server };
+    let one = [(welcome.clone(), "Chat with the Chief".to_string())];
+    assert_eq!(s.chats(), one, "one chat after the first start");
+    assert_eq!(app_chat::main_chat(&s.st).unwrap().id, welcome);
+
+    let mut c = s.conn().await;
+    for text in ["Which cards are stuck?", "And now?"] {
+        assert_eq!(c.ask_chief(json!({"message": text})).await.0, welcome, "{text}");
+        s.idle(&welcome).await;
+    }
+    assert_eq!(s.chats(), one, "and still one");
+    let yours: Vec<String> = s.messages(&welcome).into_iter().filter(|m| m.0 == "user").map(|m| m.2).collect();
+    assert_eq!(yours, [gizai_core::onboarding::WELCOME, "Which cards are stuck?", "And now?"]);
+}
+
+#[tokio::test]
+async fn ask_chief_in_any_other_chat_is_refused_with_why_and_changes_nothing_and_chief_reply_still_reads_it() {
     let s = served(FAKE);
     let mut c = s.conn().await;
-    let (mine, done) = app_chat::send(&s.st, None, "Started in Hersir".into(), None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
-    let (thread, m) = c.ask_chief(json!({"message": "From Claude Desktop into your chat", "thread": mine})).await;
+    let mine = app_chat::main_chat(&s.st).unwrap().id;
+    // an earlier chat of yours, a question of the Chief's from before, and the chat From Claude Desktop from before, which an older
+    // conversation in Claude Desktop still names
+    let older = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "An older chat").unwrap();
+    let (question, _) = chat::start_lead_chat(&s.st.db, &s.lead, "KADE-1?", "question", &[], "CSV or JSON?", None).unwrap();
+    let desktop = chat::create_thread(&s.st.db, &s.st.you_id, &s.lead, "From Claude Desktop").unwrap();
+    settings::set(&s.st.db, "claude_desktop_chat", &desktop).unwrap();
+    let asked = chat::add_message(&s.st.db, chat::NewMessage { thread_id: desktop.clone(), role: "user".into(), author_id: Some(s.st.you_id.clone()),
+        body_md: Some("Which cards are stuck?".into()), meta: Some(chat::desktop_meta()), ..Default::default() }).unwrap().id;
+    chat::add_message(&s.st.db, chat::NewMessage { thread_id: desktop.clone(), role: "agent".into(), author_id: Some(s.lead.clone()),
+        body_md: Some("Only KADE-1.".into()), ..Default::default() }).unwrap();
+    let before = dump(&s.st);
+    for thread in [&older, &question, &desktop] {
+        let e = c.refused("ask_chief", json!({"message": "Hello", "thread": thread})).await;
+        assert_eq!(e, "This is an earlier chat. Write in the chat with the Chief.", "{thread}");
+    }
+    assert_eq!(dump(&s.st), before, "nothing saved, queued or started");
+    assert!(app_chat::live(&s.st).is_empty() && s.calls().is_empty());
+    // what it said before is there to read
+    let r = c.reply_now(&desktop, None).await;
+    assert_eq!((&r["status"], said(r["messages"].as_array().unwrap())),
+               (&json!("answered"), pairs(&[("you", "Which cards are stuck?"), ("Chief", "Only KADE-1.")])));
+    assert_eq!(said(c.reply_now(&desktop, Some(&asked)).await["messages"].as_array().unwrap()), pairs(&[("Chief", "Only KADE-1.")]));
+    // and without a thread it goes in your chat
+    let (thread, _) = c.ask_chief(json!({"message": "Hello"})).await;
     assert_eq!(thread, mine);
     s.idle(&mine).await;
-    assert_eq!(s.desktop_chats(), 0, "no chat From Claude Desktop made");
-    let msgs = s.messages(&mine);
-    assert_eq!(msgs.iter().filter(|m| m.0 == "user").map(|m| m.2.as_str()).collect::<Vec<_>>(), ["Started in Hersir", "From Claude Desktop into your chat"]);
-    let r = c.reply_now(&mine, Some(&m)).await;
-    assert_eq!(r["status"], "answered", "{r}");
-    assert_eq!(said(r["messages"].as_array().unwrap()), pairs(&[("Chief", "Sure, on it."), ("Chief", "Here is the overview.")]));
-    assert_eq!(s.runs(&mine).len(), 2);
+    assert_eq!(s.chats().len(), 4, "no new chat");
 }
 
 // ---- ask_chief: the message is yours and starts a turn, or waits in the queue ----
@@ -428,23 +504,30 @@ async fn ask_chief_with_a_thread_writes_in_that_chat_with_the_chief() {
 async fn the_message_is_yours_and_starts_the_chiefs_turn_like_one_typed_in_hersirs_chat() {
     let s = served(FAKE);
     let mut c = s.conn().await;
-    // the same message typed in Hersir's chat, for comparison
-    let (typed, done) = app_chat::send(&s.st, None, "Hello there".into(), None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
+    // the same message typed in Hersir's chat, for comparison: the second one there, as Claude Desktop's is then the third
+    let mut typed = String::new();
+    for text in ["Good morning", "Hello there"] {
+        let (id, done) = app_chat::send(&s.st, None, text.into(), None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(30), done).await.unwrap().unwrap();
+        typed = id;
+    }
     let (thread, m) = c.ask_chief(json!({"message": "Hello there"})).await;
+    assert_eq!(thread, typed, "in the same chat");
     let msg = chat::messages(&s.st.db, &thread).unwrap().into_iter().find(|x| x.id == m).expect("saved before ask_chief answers");
     assert_eq!((msg.role.as_str(), msg.author_id.as_deref(), msg.body_md.as_deref()), ("user", Some(s.st.you_id.as_str()), Some("Hello there")));
     let typed_msg = &chat::messages(&s.st.db, &typed).unwrap()[0];
     assert_eq!((typed_msg.role.as_str(), typed_msg.author_id.as_deref()), ("user", msg.author_id.as_deref()), "as yours as a typed one");
     s.idle(&thread).await;
-    assert_eq!(s.runs(&thread), [("chat".to_string(), "succeeded".to_string())], "the Chief's turn ran");
+    assert_eq!(s.runs(&thread), vec![("chat".to_string(), "succeeded".to_string()); 3], "the Chief's turn ran");
     // Claude Code got it as it gets a message typed in Hersir: the same flags, the text in the prompt
     let calls = s.calls();
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
+    let calls = &calls[1..];
     let flags = |call: &Value| -> Vec<String> {
         call["argv"].as_array().unwrap().iter().filter_map(|a| a.as_str()).filter(|a| a.starts_with("--")).map(str::to_string).collect()
     };
     assert_eq!(flags(&calls[1]), flags(&calls[0]));
+    assert!(flags(&calls[1]).contains(&"--resume".to_string()), "it goes on with the chat's session: the Chief knows what you said before");
     let (p0, p1) = (calls[0]["prompt"].as_str().unwrap(), calls[1]["prompt"].as_str().unwrap());
     assert!(p0.contains("Hello there") && p1.contains("Hello there"), "{p1}");
     assert_eq!(p1, p0, "the same prompt as the typed message");
@@ -492,42 +575,55 @@ async fn while_a_turn_runs_the_message_waits_in_the_queue_and_starts_the_next_tu
 
 // ---- the Chief's turn keeps its normal rules ----
 
+/// The Chief's note Team Lead/Notes, as memory_read gives it.
+async fn notes(s: &S) -> String {
+    tools::call(&s.st, &s.lead, "memory_read", json!({"note": "Team Lead/Notes"})).await.unwrap()["note"]["body_md"].as_str().unwrap().to_string()
+}
+
 #[tokio::test]
 async fn the_chiefs_turn_from_claude_desktop_acts_at_once_and_only_its_own_outside_tool_makes_calls_wait_for_your_approve() {
     let s = served(FAKE);
     let mut c = s.conn().await;
+    // HT-46: as in any chat of the Chief's, create_task is the Coordinator's now: refused, and no card is made
     let (thread, m) = c.ask_chief(json!({"message": "create task Made by the Chief in KADE"})).await;
-    let (got, last) = c.reply_until_done(&thread, &m).await;
-    assert_eq!(last["status"], "answered", "{last}");
-    assert_eq!(said(&got).last().unwrap(), &("Chief".to_string(), "Done: KADE-2.".to_string()));
-    let made = tasks::get(&s.st.db, &tasks::id_of(&s.st.db, "KADE-2").unwrap()).unwrap();
-    assert_eq!((made.title.as_str(), made.hold.as_deref()), ("Made by the Chief", None), "made at once");
-    assert_eq!(tasks::activity(&s.st.db, &made.id).unwrap()[0].actor_name.as_deref(), Some("Team Lead"), "by the Chief, as in any chat");
-    assert_eq!(count(&s.st, "SELECT count(*) FROM pending_actions"), 0, "no pending action");
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap(), None, "the chat isn't marked: Claude Desktop isn't a tool from outside Hersir");
-    // a call that runs at once in any chat runs at once here too
-    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
-    let (_, m) = c.ask_chief(json!({"message": "CALL comment_on_task {\"task\": \"KADE-1\", \"body_md\": \"Before otus\"}"})).await;
     let (_, last) = c.reply_until_done(&thread, &m).await;
     assert_eq!(last["status"], "answered", "{last}");
-    let kade1 = tasks::id_of(&s.st.db, "KADE-1").unwrap();
-    let comments = |st: &AppState| gizai_core::comments::list(&st.db, &kade1).unwrap().into_iter().map(|c| c.body_md).collect::<Vec<_>>();
-    assert_eq!(comments(&s.st), ["Before otus"]);
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap(), None);
+    let results: Vec<(bool, String)> = chat::messages(&s.st.db, &thread).unwrap().into_iter()
+        .filter(|m| m.role == "tool" && m.tool_name.as_deref().is_some_and(|n| n.ends_with("__create_task")))
+        .map(|m| { let t = m.tool.unwrap_or_default(); (t["isError"].as_bool().unwrap_or(false), t["result"].as_str().unwrap_or_default().to_string()) })
+        .collect();
+    assert_eq!(results, [(true, tools::coordinators("create_task"))]);
+    assert!(tasks::id_of(&s.st.db, "KADE-2").is_err(), "no card made");
+    assert_eq!(count(&s.st, "SELECT count(*) FROM pending_actions"), 0, "no pending action");
+    // a call of the Chief's own that runs at once in any chat runs at once here too
+    settings::set(&s.st.db, "claude_bin", &FAKE_OUTSIDE.to_string()).unwrap();
+    let append = |text: &str| format!("CALL memory_append {}", json!({"note": "Team Lead/Notes", "heading": "Open threads", "text": text}));
+    let (_, m) = c.ask_chief(json!({"message": append("- Before otus")})).await;
+    let (_, last) = c.reply_until_done(&thread, &m).await;
+    assert_eq!(last["status"], "answered", "{last}");
+    assert!(notes(&s).await.contains("- Before otus"), "{}", notes(&s).await);
     // the Chief itself uses a tool from outside Hersir: GA-102's rules, as in any chat
-    let (_, m) = c.ask_chief(json!({"message": "OUTSIDE CALL comment_on_task {\"task\": \"KADE-1\", \"body_md\": \"After otus\"}"})).await;
+    let (_, m) = c.ask_chief(json!({"message": format!("OUTSIDE {}", append("- After otus"))})).await;
     let (got, last) = c.reply_until_done(&thread, &m).await;
     assert_eq!(last["status"], "waiting for you", "{last}");
     assert!(said(&got).iter().any(|(from, t)| from == "Chief" && t.starts_with("It was refused.")), "{got:?}");
-    assert_eq!(chat::outside_tool(&s.st.db, &thread).unwrap().as_deref(), Some("mcp__otus__search"));
-    assert_eq!(comments(&s.st), ["Before otus"], "the comment waits for your Approve");
+    assert!(!notes(&s).await.contains("- After otus"), "the note waits for your Approve");
     let kept = pending::list(&s.st, &thread).unwrap();
-    assert_eq!(kept.iter().map(|p| (p.action.tool.as_str(), p.action.status.as_str())).collect::<Vec<_>>(), [("comment_on_task", "pending")]);
+    assert_eq!(kept.iter().map(|p| (p.action.tool.as_str(), p.action.status.as_str())).collect::<Vec<_>>(), [("memory_append", "pending")]);
+    // HT-18: that answer is marked, not the chat
+    let marked_run = kept[0].action.run_id.clone().expect("the answer it was kept in");
+    assert_eq!(app_chat::answer_outside(&s.st, &marked_run).as_deref(), Some("mcp__otus__search"));
     // asked again, still waiting for you, with nothing new; once you discard it in Hersir: answered
     let r = c.reply_now(&thread, None).await;
     assert_eq!(r["status"], "waiting for you", "{r}");
     pending::discard(&s.st, &kept[0].action.id).unwrap();
     assert_eq!(c.reply_now(&thread, None).await["status"], "answered");
+    // HT-18: the next answer starts clean: its call runs at once
+    let (_, m) = c.ask_chief(json!({"message": append("- Next answer")})).await;
+    let (_, last) = c.reply_until_done(&thread, &m).await;
+    assert_eq!(last["status"], "answered", "{last}");
+    assert!(notes(&s).await.contains("- Next answer"), "{}", notes(&s).await);
+    assert_eq!(pending::list(&s.st, &thread).unwrap().iter().filter(|p| p.action.status == "pending").count(), 0, "nothing waits");
 }
 
 // ---- chief_reply ----
@@ -797,8 +893,25 @@ async fn ask_chief_without_a_chief_says_why_and_makes_no_empty_chat() {
     let before = dump(&s.st);
     let e = c.refused("ask_chief", json!({"message": "Anyone there?"})).await;
     assert!(!e.is_empty());
-    assert_eq!(dump(&s.st), before, "no chat From Claude Desktop left behind");
-    assert_eq!(s.desktop_chats(), 0);
+    assert_eq!(dump(&s.st), before, "no empty chat left behind");
+    assert!(s.chats().is_empty());
+}
+
+#[tokio::test]
+async fn while_the_chief_is_paused_ask_chief_says_so_and_saves_nothing_with_or_without_a_chat() {
+    let s = served(FAKE);
+    let mut c = s.conn().await;
+    team::set_agent_status(&s.st.db, &s.st.you_id, &s.lead, "paused").unwrap();
+    let before = dump(&s.st);
+    assert_eq!(c.refused("ask_chief", json!({"message": "Anyone there?"})).await, "Team Lead is paused: resume it to chat");
+    assert_eq!(dump(&s.st), before, "no empty chat left behind");
+    assert!(s.chats().is_empty());
+    let main = app_chat::main_chat(&s.st).unwrap().id;
+    let before = dump(&s.st);
+    for args in [json!({"message": "Anyone there?"}), json!({"message": "Anyone there?", "thread": main})] {
+        assert_eq!(c.refused("ask_chief", args).await, "Team Lead is paused: resume it to chat");
+    }
+    assert_eq!(dump(&s.st), before, "no message saved");
 }
 
 #[tokio::test]

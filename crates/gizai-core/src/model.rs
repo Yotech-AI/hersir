@@ -139,6 +139,9 @@ pub struct Project {
     /// Docs: the sections switched off on the project's Docs page (`devdocs::SECTIONS`); empty, every one shows.
     #[serde(default)]
     pub docs_off: Vec<String>,
+    /// HT-22: its own line (Settings → Defaults → Per project, `runs_on`); None: Default, the agents' line.
+    #[serde(default)]
+    pub runs_on: Option<crate::runs_on::RunsOn>,
 }
 
 fn default_start_secs() -> u32 {
@@ -201,6 +204,13 @@ pub struct Label {
 /// on the card, or by approving the Chief's call that waited for you.
 pub const HOLD_WAITING_FOR_OK: &str = "waiting_for_ok";
 
+/// HT-64: the kind of the hold a refused merge puts on a card (`tasks::hold_refused_merge`): GitHub or Bitbucket didn't merge
+/// its pull request (`merge_conflict` for a conflict, else `blocked`). The board check counts it also in Review, where the
+/// merge happens, so the card's project's Coordinator hears of it. HT-86: the PR check puts the same `merge_conflict` hold on a
+/// card in Review whose open pull request conflicts with its base (`tasks::hold_conflicting_pull`), and takes it off once
+/// GitHub says the pull request can merge again (`tasks::release_conflict`).
+pub const HOLD_MERGE_REFUSED: &str = "merge_refused";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -251,6 +261,10 @@ pub struct Task {
     /// isn't in the Inbox meanwhile (`questions`).
     #[serde(default)]
     pub with_lead: bool,
+    /// HT-56: while its question is with its project's Coordinator (`with_lead`), that Coordinator's name ("HT Coordinator"), so
+    /// the screen names it; None while it is with the Chief (a project without a Coordinator).
+    #[serde(default)]
+    pub with_coordinator: Option<String>,
     /// GA-111: pinned to a person, who does it by hand (`workflow::start_by_hand`): agents leave it alone.
     #[serde(default)]
     pub by_hand: bool,
@@ -262,6 +276,9 @@ pub struct Task {
     /// waits for them: the queue passes it over and a start by hand is refused. Empty: it waits for none.
     #[serde(default)]
     pub waits_for: Vec<String>,
+    /// HT-111: the batch it is in, or whose QA card it is (`batches`); None for a card in no batch.
+    #[serde(default)]
+    pub batch_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -284,6 +301,14 @@ impl Task {
     /// and only you take it off.
     pub fn waits_for_your_ok(&self) -> bool {
         self.hold.is_some() && self.hold_kind.as_deref() == Some(HOLD_WAITING_FOR_OK)
+    }
+
+    /// HT-86: a card in Review on the hold a conflict of its pull request puts on it (`merge_conflict` of the kind
+    /// `HOLD_MERGE_REFUSED`, from the PR check or a refused merge). Its project's Coordinator sends it back to QA, so for you
+    /// it stays a card to review (`waiting::card_kind`), and its hold sends no "on hold" notification.
+    pub fn held_for_conflict(&self) -> bool {
+        self.state_category == "review" && self.hold.as_deref() == Some("merge_conflict")
+            && self.hold_kind.as_deref() == Some(HOLD_MERGE_REFUSED)
     }
 }
 
@@ -412,8 +437,10 @@ pub struct Outcome {
     pub issues: Vec<String>,
 }
 
-/// New or changed agent. Empty strings take the defaults: adapter (the id of its coding CLI) "claude_code", the CLI's
-/// first permission mode ("acceptEdits" for Claude Code), wake-up "manual"; instructions None = the role's template (on create) or unchanged (on update).
+/// New or changed agent. Empty strings take the defaults: adapter (the id of its coding CLI) "claude_code", wake-up
+/// "manual"; instructions None = the role's template (on create) or unchanged (on update). HT-21: no permission mode and no
+/// allowed commands: Hersir has no tool rules of its own, your CLI's settings have them (`permission_mode` and
+/// `allowed_tools_json` stay in the database, unread and unwritten).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AgentInput {
@@ -423,8 +450,6 @@ pub struct AgentInput {
     pub adapter: String,
     pub model: Option<String>,
     pub instructions_md: Option<String>,
-    pub permission_mode: String,
-    pub allowed_tools: Vec<String>,
     /// The Chief's old wake-up ("manual" | "on_assign" | "heartbeat"). Worker agents have none: the columns they are on
     /// decide when they start (`columns`), so it changes nothing for them.
     pub wakeup: String,
@@ -449,6 +474,11 @@ pub struct AgentInput {
     /// Memory (GA-96): the id of the agent whose memory folder it shares (that agent's group's owner when it shares one
     /// itself; never the Chief), or "" for its own folder. None: its own folder for a new agent, unchanged on update.
     pub shares_memory_with: Option<String>,
+    /// HT-22: Runs on, Model and Effort on "Default" (`runs_on`): true, it follows its default line and `adapter`, `model`
+    /// and `effort` are kept as its own line for later; false, it runs on those. None: on Default for a new agent that
+    /// names no Runs on, model or effort (`team::add_agent`), else its own; on update, unchanged while the Runs on, model
+    /// and effort given are the saved ones, else its own.
+    pub runs_on_default: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -513,6 +543,12 @@ pub struct Run {
     /// GA-70: a Chief's run on a question (trigger `question`, no card of its own): the card the question is on.
     #[serde(default)]
     pub question_task_id: Option<String>,
+    /// HT-11: how many of its input tokens the CLI read from its prompt cache (part of `input_tokens`; 0 when it didn't say).
+    #[serde(default)]
+    pub cache_read_tokens: i64,
+    /// HT-26: the model it ran with, as Hersir gave it to the CLI (None: the CLI's own default).
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// A tool call a headless run's CLI refused: the tool, what it asked for (the command, the file) and why, when the CLI

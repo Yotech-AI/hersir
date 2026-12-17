@@ -195,16 +195,47 @@ describe("the Tasks toolbar folds level by level to the least that fits (fitLeve
     expect("fold" in el.dataset).toBe(false);
   });
 
-  it("level 1 makes Filters, Sort and Group 30px icon buttons (Filters keeps its count); level 2 New task too, and the search and Team box give width", () => {
-    const icon = decl(appCss, ".island-toolbar[data-fold] .btn.fold");
+  // HT-42: the controls moved from GA-293's island toolbar into the board's top bar (.board-tools), with the same levels
+  // and a third: the search down to 90 and Ask the Chief for a card cut off with an ellipsis
+  it("level 1 makes Filters, Sort and Group 30px icon buttons (Filters keeps its count); level 2 the search and Team box give width; Ask the Chief for a card (HT-14, where New task was) folds only at level 3", () => {
+    expect(appCss).not.toContain(".island-toolbar");
+    const icon = decl(appCss, ".board-tools[data-fold] .btn.fold");
     expect([icon.get("width"), icon.get("padding"), icon.get("font-size"), icon.get("justify-content")]).toEqual(["calc(30px + var(--ui-box, 0px))", "0", "0", "center"]);
-    expect([...decl(appCss, '.island-toolbar[data-fold="2"] .btn.fold-2')]).toEqual([...icon]);
-    expect(decl(appCss, ".island-toolbar[data-fold] .btn.fold[data-count]").get("width")).toBe("auto");
-    expect(decl(appCss, ".island-toolbar[data-fold] .btn.fold[data-count]::after").get("content")).toBe("attr(data-count)");
-    expect(decl(appCss, '.island-toolbar[data-fold="2"] .search-input').get("min-width")).toBe("120px");
-    expect(decl(appCss, '.island-toolbar[data-fold="2"] select.chip').get("min-width")).toBe("80px");
+    // HT-14: New task (.fold-2) is gone and with it its rule; Ask the Chief for a card keeps its words on one line
+    expect(appCss).not.toContain(".fold-2");
+    const ask = decl(appCss, ".board-tools .ask-chief");
+    expect([ask.get("flex"), ask.get("white-space")]).toEqual(["none", "nowrap"]);
+    expect(decl(appCss, ".board-tools[data-fold] .btn.fold[data-count]").get("width")).toBe("auto");
+    expect(decl(appCss, ".board-tools[data-fold] .btn.fold[data-count]::after").get("content")).toBe("attr(data-count)");
+    expect(decl(appCss, '.board-tools[data-fold="2"] .search-input').get("min-width")).toBe("120px");
+    expect(decl(appCss, '.board-tools[data-fold="2"] select.chip').get("min-width")).toBe("80px");
+    expect(decl(appCss, '.board-tools[data-fold="3"] .search-input').get("min-width")).toBe("90px");
+    const cut = decl(appCss, '.board-tools[data-fold="3"] .ask-chief');
+    expect([cut.get("flex"), cut.get("overflow"), cut.get("text-overflow")]).toEqual(["0 1 auto", "hidden", "ellipsis"]);
     // as drawn (no data-fold), the search and the Team box keep their width
-    expect(decl(appCss, ".island-toolbar .search-input").get("flex")).toBe("none");
+    expect(decl(appCss, ".board-tools .search-input").get("flex")).toBe("none");
+    expect(decl(appCss, ".board-tools select.chip").get("flex")).toBe("none");
+  });
+
+  // HT-42 QA round 2: level 3 folds more than level 2, so it keeps what level 2 gave up. In the browser at 900 wide (the
+  // window's least width) with the sidebar open, the row is at level 3: with the search back at flex none it stayed 180
+  // wide, and Ask the Chief for a card stuck out of the row by 31px over the top bar's Search button.
+  it("level 3 keeps level 2's folds: the search and the Team box still give up width (the search down to 90)", () => {
+    /** What applies to `<sel>` in the row at `level`: the rule as drawn, then [data-fold] (every level), then
+     *  [data-fold="<level>"] (that level alone), the later winning. A rule of level 2 alone doesn't hold at level 3. */
+    const atLevel = (sel: string, level: number) => {
+      const out = new Map<string, string>();
+      for (const x of [`.board-tools ${sel}`, `.board-tools[data-fold] ${sel}`, `.board-tools[data-fold="${level}"] ${sel}`]) {
+        try { for (const [k, v] of decl(appCss, x)) out.set(k, v); } catch { /* no such rule */ }
+      }
+      return out;
+    };
+    // level 2 as it is today: the search and the Team box give up width
+    expect(atLevel(".search-input", 2).get("flex")).toBe("0 1 auto");
+    expect(atLevel("select.chip", 2).get("flex")).toBe("0 1 auto");
+    const search = atLevel(".search-input", 3);
+    expect([search.get("flex"), search.get("min-width")]).toEqual(["0 1 auto", "90px"]);
+    expect(atLevel("select.chip", 3).get("flex")).toBe("0 1 auto");
   });
 });
 

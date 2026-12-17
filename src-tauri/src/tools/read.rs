@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Args, Cx, err, resolve, ymd};
 
-/// The run time limit (Settings → Agents and runs) in ms: an interrupted run counts at most this, as on the project's
+/// The run time limit (Settings → Runs) in ms: an interrupted run counts at most this, as on the project's
 /// Time tracking tab (GA-331).
 fn max_run_ms(cx: &Cx) -> i64 {
     i64::try_from(crate::runs::get_settings(cx.st).max_run_minutes).unwrap_or(i64::MAX / 60_000).saturating_mul(60_000)
@@ -147,27 +147,39 @@ pub(crate) fn overview(cx: &Cx) -> Result<Value, String> {
         "projects": projects.iter().filter(|p| p.status == "active").take(30).map(|p| json!({
             "key": p.key, "name": p.name, "client": p.client_name, "open_tasks": p.open_tasks, "repo": p.repo_path.is_some()})).collect::<Vec<_>>(),
         "tasks_by_column": by_column,
-        "inbox": tasks::needs_you(db, &cx.st.you_id).map_err(err)?.len(),
-        "team_lead_chats": lead_chats(cx)?,
+        "waiting": crate::waiting::count(cx.st)?,
+        "waiting_items": waiting_items(cx)?,
         "agents": agents,
         "runs_working_now": live.len(),
     }))
 }
 
-/// The chats the Chief started that wait for the user's answer, newest first.
-fn lead_chats(cx: &Cx) -> Result<Vec<Value>, String> {
-    Ok(gizai_core::chat::waiting_lead_chats(cx.db()).map_err(err)?.into_iter().map(|t| json!({
-        "title": t.title, "kind": t.kind, "tasks": t.tasks, "since": ymd(t.updated_at),
+/// HT-7: what the Chief asked the user in the chat that still waits for their answer, newest first. HT-81: each with its id (for
+/// close_ask), and with the caller's own asks that still wait wherever they were asked: a Coordinator's in its own thread.
+fn waiting_items(cx: &Cx) -> Result<Vec<Value>, String> {
+    let mut items = gizai_core::chat::waiting_items(cx.db()).map_err(err)?;
+    for own in gizai_core::chat::waiting_items_of(cx.db(), cx.actor).map_err(err)? {
+        if !items.iter().any(|i| i.id == own.id) {
+            items.push(own);
+        }
+    }
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(items.into_iter().map(|i| json!({
+        "id": i.id, "title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks, "since": ymd(i.created_at),
     })).collect())
 }
 
-pub(crate) fn inbox(cx: &Cx) -> Result<Value, String> {
+/// HT-13: read_waiting (read_inbox, its old name, still works): what waits for the user: the cards that need them
+/// (`items`) and what the Chief asked them (`waiting_items`). Its calls that wait for an Approve aren't listed: only the
+/// user decides on those (docs/agent-tools.md).
+pub(crate) fn waiting(cx: &Cx) -> Result<Value, String> {
     let items: Vec<Value> = tasks::needs_you(cx.db(), &cx.st.you_id).map_err(err)?.iter().map(|t| json!({
         "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name,
-        "why": if t.hold.is_some() && !t.with_lead { "on hold" } else { "waiting for your review" },
+        // HT-86: a card in Review on a conflict's hold waits for review: its Coordinator sends it back to QA
+        "why": if t.hold.is_some() && !t.with_lead && !t.held_for_conflict() { "on hold" } else { "waiting for your review" },
         "hold": t.hold, "reason": t.hold_reason, "assignee": t.assignee_name,
     })).collect();
-    Ok(json!({"count": items.len(), "items": items, "team_lead_chats": lead_chats(cx)?}))
+    Ok(json!({"count": items.len(), "items": items, "waiting_items": waiting_items(cx)?}))
 }
 
 pub(crate) fn list_clients(cx: &Cx, a: &Args) -> Result<Value, String> {
@@ -304,11 +316,6 @@ pub(crate) async fn get_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     Ok(json!({"task": task_fields(cx, &t, max_run, now)?, "comments": comments, "runs": runs, "files": files}))
 }
 
-/// GA-435: get_task's answer without its comments, runs and files, for the card's resource (`items::read`): only `task`.
-pub(crate) fn task_only(cx: &Cx, t: &Task) -> Result<Value, String> {
-    Ok(json!({"task": task_fields(cx, t, max_run_ms(cx), ids::now_ms())?}))
-}
-
 /// get_task's `task`: the card's own fields, what it builds on and what builds on it, and its agents' time at `now` (runs
 /// cut off at `max_run`).
 fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, String> {
@@ -324,7 +331,7 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
         v
     }).collect();
     let needed_by: Vec<Value> = links.needed_by.iter().map(|l| json!({"task": l.identifier, "title": l.title, "column": l.column})).collect();
-    Ok(json!({
+    let mut out = json!({
         "id": t.id, "task": t.identifier, "title": t.title, "project": t.project_name, "column": t.state_name, "priority": t.priority,
         "assignee": t.assignee_name, "labels": t.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(), "hold": t.hold,
         "hold_reason": t.hold_reason, "testing": t.testing, "description_md": t.description_md, "acceptance_md": t.acceptance_md, "branch": t.branch,
@@ -338,18 +345,47 @@ fn task_fields(cx: &Cx, t: &Task, max_run: i64, now: i64) -> Result<Value, Strin
         "archived": t.archived_at.is_some(), "archived_on": t.archived_at.map(ymd), "archived_by": t.archived_by,
         "builds_on": builds_on, "needed_by": needed_by,
         "agent_time": agent_time(time.as_ref(), now),
-    }))
+    });
+    // HT-111: only for a card in a batch: the batch, what the card is to it (card, or qa: its QA card), and for a card whether
+    // Hersir merged it into the batch's feature branch
+    if let Some((b, role)) = gizai_core::batches::of_task(cx.db(), &t.id).map_err(err)? {
+        let mut v = json!({"name": b.name, "branch": b.branch, "role": role, "cards": b.identifiers(), "qa_task": b.qa_task,
+                           "merged_into_main": b.merged_at.is_some()});
+        if let Some(c) = b.cards.iter().find(|c| c.id == t.id) {
+            v["merged_into_branch"] = json!(c.merged);
+        }
+        out["batch"] = v;
+    }
+    Ok(out)
 }
 
 fn agent_json(cx: &Cx, m: &team::Member, live: &[crate::runs::LiveRun]) -> Value {
     let spent = runs::agent_spend_since(cx.db(), &m.actor_id, runs::month_start_ms(ids::now_ms())).unwrap_or(0);
-    json!({
+    // HT-22: on Default, the model and effort of its default line (Settings → Defaults; a card's project may have its own)
+    let line = gizai_core::runs_on::agent_line(cx.db(), m, None).ok();
+    let (model, effort) = match line.as_ref().filter(|_| m.runs_on_default) {
+        Some(l) => (l.model.clone(), l.effort.clone()),
+        None => (m.model.clone(), m.effort.clone()),
+    };
+    let mut v = json!({
         "id": m.actor_id, "name": m.name, "role": m.role_key, "title": m.title, "status": m.status,
-        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": m.model, "effort": m.effort, "cards_at_once": m.max_runs, "chat": m.chat_enabled,
+        "columns": gizai_core::columns::of_agent(cx.db(), &m.actor_id).unwrap_or_default(), "model": model, "effort": effort, "cards_at_once": m.max_runs,
+        "runs_on_default": m.runs_on_default,
         "working": live.iter().any(|r| r.agent_id == m.actor_id),
-        "spent_this_month_usd": usd(spent), "monthly_budget_usd": m.budget_usd_micros.map(usd),
-        "board_check_minutes": m.board_check_minutes, "board_check_paused": m.board_check_paused,
-    })
+        "spent_this_month_usd": usd(spent),
+        // HT-47: why its board checks are paused (3 failures in a row), for every agent that has one
+        "board_check_paused": m.board_check_paused,
+    });
+    // HT-49: no monthly budget, Chat, folders, Use memory or shared memory folder any more. The Chief's heartbeat stays
+    // (HT-72): its board_check_minutes, on the Chief only.
+    if m.chat_enabled {
+        v["board_check_minutes"] = json!(m.board_check_minutes);
+    }
+    // HT-44: a Coordinator, with the project it coordinates (its key)
+    if let Some(p) = m.coordinator_of.as_deref() {
+        v["coordinates"] = json!(gizai_core::projects::get(cx.db(), p).map(|p| p.key).unwrap_or_else(|_| p.to_string()));
+    }
+    v
 }
 
 /// The agents, of one team when `team` is given (GA-225); with more than one team each says its team.
@@ -374,32 +410,18 @@ pub(crate) fn get_agent(cx: &Cx, a: &Args) -> Result<Value, String> {
     let m = resolve::agent(cx, &a.req("agent")?)?;
     let live = crate::runs::live(cx.st);
     let mut v = agent_json(cx, &m, &live);
-    v["permission_mode"] = json!(m.permission_mode);
-    v["allowed_tools"] = json!(m.allowed_tools);
-    // Its MCP servers' switches, to show: only the user changes them (agent form → Tools).
-    let servers = gizai_core::mcp_servers::list(cx.db()).unwrap_or_default();
-    v["mcp_servers"] = json!(m.tools.mcp.iter().filter_map(|o| servers.iter().find(|s| s.id == o.server_id).map(|s| json!({
-        "name": s.name, "on": o.on, "tools_off": o.tools_off,
-    }))).collect::<Vec<_>>());
-    // Its web tools, browser and built-in tools, to show: only the user switches them (agent form → Tools).
-    let c = &m.cli_tools;
+    // HT-21: no permission mode and no allowed commands: Hersir has no tool rules of its own. Its web tools and built-in
+    // tools as saved, to show: they can't be switched from chat. HT-20: Hersir keeps no MCP servers (an agent has your CLI's
+    // own), and no run gets its browser (HT-19), so neither is here.
+    let c = gizai_core::cli_tools::agent_cli_tools(cx.db(), &m.actor_id).map_err(err)?;
     v["web_search"] = json!(c.web_search);
     v["web_fetch"] = json!(c.web_fetch);
     v["fetch_domains"] = json!(c.fetch_domains);
-    v["browser"] = json!(m.tools.browser_on());
     v["builtin_tools_on"] = json!(c.builtin);
     v["slash_commands"] = json!(c.slash_commands);
-    // Memory: its switch, and the folder its notes are in (GA-96): its own, or the one it shares with another agent.
-    let agents: Vec<team::Member> = team::all_agents(cx.db()).map_err(err)?.into_iter().map(|(_, x)| x).collect();
-    let owner = m.shares_memory_with.as_ref().map(|id| agents.iter().find(|x| x.actor_id == *id).map(|x| x.name.clone()).unwrap_or_else(|| id.clone()));
-    v["use_memory"] = json!(m.use_memory);
-    v["shares_memory_with"] = json!(owner);
-    v["memory_folder"] = json!(if m.is_lead || m.chat_enabled {
-        format!("{}/", gizai_core::memory::LEAD)
-    } else {
-        format!("{}/{}/", gizai_core::memory::AGENTS, gizai_core::memory::folder_name(owner.as_deref().unwrap_or(&m.name)))
-    });
-    v["shared_by"] = json!(agents.iter().filter(|x| x.shares_memory_with.as_deref() == Some(m.actor_id.as_str())).map(|x| x.name.clone()).collect::<Vec<_>>());
+    // Memory: the folder its notes are in. HT-90: Memory is the Chief's, so only the Chief has one, Chief/; another agent has none
+    // (null), and what it kept before is in Chief/Archive/Agents/. HT-49: no Use memory and no Shares memory with any more.
+    v["memory_folder"] = if m.is_lead || m.chat_enabled { json!(format!("{}/", gizai_core::memory::LEAD)) } else { Value::Null };
     v["instructions_md"] = json!(m.instructions_md);
     let recent: Vec<Value> = runs::list_for_agent(cx.db(), &m.actor_id, 10).map_err(err)?.into_iter().map(|r| json!({
         "status": r.status, "outcome": r.outcome, "trigger": r.trigger, "at": ymd(r.created_at), "cost_usd": usd(r.cost_usd_micros), "error": r.error,

@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
-import { FileText, LayoutDashboard, ListTodo, Pencil, Plus, Timer } from "lucide-react";
+import { FileText, LayoutDashboard, ListTodo, MessagesSquare, Pencil, Plus, Timer } from "lucide-react";
 import { checkRepo, getProject, listDocs, listTeams, type RepoCheck } from "../api";
 import { go, href } from "../router";
 import { useData } from "../lib/useData";
@@ -8,19 +8,29 @@ import { pickTeam } from "../lib/team";
 import { linkLabel } from "../lib/provider";
 import { relTime } from "../lib/format";
 import { useDrawer } from "../lib/drawers";
+import { ASK_CHIEF_FOR_CARD, askChiefForCard } from "../lib/askChief";
+import { useCoordinators } from "../lib/coordinators";
+import { isWebApp } from "../lib/webApp";
+import { CoordinatorChatBody } from "../components/chat/CoordinatorChat";
 import { FileDrop } from "../components/FileDrop";
 import { MarkdownView } from "../components/MarkdownView";
 import { ProjectTime } from "../components/ProjectTime";
 import { TimePeriodChips, useTimePeriod } from "../components/TimePeriod";
 import { Tabs, type TabDef } from "../components/Tabs";
 
-export type ProjectView = "overview" | "time";
+export type ProjectView = "coordinator" | "overview" | "time";
 
-// GA-331: Overview is the page as it was; Time tracking, each card's agent time and tokens. #/project/<id> and
-// #/project/<id>/time, so Back and Forward go between them.
-const TABS: readonly TabDef<ProjectView>[] = [["overview", LayoutDashboard, "Overview"], ["time", Timer, "Time tracking"]];
+// GA-331: Overview is the page as it was; Time tracking, each card's agent time and tokens. HT-80: before them, Coordinator,
+// the project's Coordinator's conversation (the side panel's CoordinatorChatBody). #/project/<id> is the first tab,
+// #/project/<id>/overview and #/project/<id>/time the others, so Back and Forward go between them. A project without a
+// Coordinator (done or archived), and the web app, have Overview and Time tracking only, and #/project/<id> is Overview.
+const OVERVIEW: TabDef<ProjectView> = ["overview", LayoutDashboard, "Overview"];
+const TIME: TabDef<ProjectView> = ["time", Timer, "Time tracking"];
+const TABS: readonly TabDef<ProjectView>[] = [["coordinator", MessagesSquare, "Coordinator"], OVERVIEW, TIME];
+const NO_COORDINATOR_TABS: readonly TabDef<ProjectView>[] = [OVERVIEW, TIME];
 
-export function ProjectPage({ id, view = "overview" }: { id: string; view?: ProjectView }) {
+/** `view`: the tab in the address; none is #/project/<id>, the project's first tab. */
+export function ProjectPage({ id, view }: { id: string; view?: "overview" | "time" }) {
   const { data: p, error } = useData(() => getProject(id), [id]);
   const { data: docs } = useData(() => listDocs(id), [id]);
   // GA-225: with more than one team, the project's team shows here.
@@ -29,10 +39,17 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
   const [repo, setRepo] = useState<RepoCheck | null>(null);
   // GA-354: the Time tracking tab's period; kept while you go to Overview and back
   const period = useTimePeriod();
+  // which projects have a Coordinator; null until known (the web app has none of its own)
+  const web = isWebApp();
+  const coordinators = useCoordinators(!web);
   useEffect(() => { if (p?.repoPath) checkRepo(p.repoPath).then(setRepo).catch(() => setRepo(null)); else setRepo(null); }, [p?.repoPath]);
   if (error) return <div className="error-banner">{error}</div>;
   if (!p) return null;
   const total = p.openTasks + p.doneTasks;
+  const known = web || !!coordinators;
+  const hasCoordinator = !web && !!coordinators?.some((c) => c.projectId === p.id);
+  // until the Coordinators are known, #/project/<id> shows the tabs' row and nothing under it, not a flash of Overview
+  const shown: ProjectView | null = view ?? (!known ? null : hasCoordinator ? "coordinator" : "overview");
   const several = (teams?.length ?? 0) > 1;
   // Open tasks: the project's own tasks, #/tasks/project/<id> (GA-372); nothing is kept, so Tasks in the sidebar still
   // shows every project's. Its cards are on its team's board: the board shows that team.
@@ -43,13 +60,16 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
   return (
     <>
       <div className="topbar"><div className="crumbs"><a href={href({ page: "projects" })}>Projects</a><span className="sep">/</span><b>{p.name}</b></div></div>
-      {/* the island's header holds the two tabs as Island tabs, as on Usage and Settings, and on Time tracking its period's chips
+      {/* the island's header holds the tabs as Island tabs, as on Usage and Settings, and on Time tracking its period's chips
           right of them (GA-354), as the Usage page's */}
       <div className="island-head project-head">
-        <Tabs island tabs={TABS} open={view} onOpen={(t) => go({ page: "project", id: p.id, view: t === "time" ? "time" : undefined })} label="Project" />
-        {view === "time" && <TimePeriodChips period={period} />}
+        <Tabs island tabs={known && !hasCoordinator ? NO_COORDINATOR_TABS : TABS} open={shown} label="Project"
+          onOpen={(t) => go({ page: "project", id: p.id, view: t === "coordinator" ? undefined : t })} />
+        {shown === "time" && <TimePeriodChips period={period} />}
       </div>
-      {view === "time" ? <ProjectTime projectId={p.id} period={period} /> : <div className="content">
+      {shown === null ? <div className="content" />
+        : shown === "coordinator" ? <div className="content project-coord"><CoordinatorChatBody key={p.key} projectKey={p.key} /></div>
+        : shown === "time" ? <ProjectTime projectId={p.id} period={period} /> : <div className="content">
         <div className="page">
           <div className="entity-head">
             <span className="avatar xl" style={{ borderRadius: "var(--radius-l)", background: p.color ?? "var(--selected)", color: "var(--bg)", fontWeight: 800 }}>{p.key.slice(0, 2)}</span>
@@ -58,8 +78,9 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
                 {several && p.teamName && <> · <a href={href({ page: "team" })} title="Its cards are on this team's board" style={{ color: "inherit" }}
                   onClick={() => { if (p.teamId) pickTeam(p.teamId); }}>{p.teamName}</a></>}</p></div>
             <div className="actions">
+              {/* HT-14: no New task; the Chief makes the card, with this project named in the chat's text box */}
+              <button type="button" className="link" onClick={() => askChiefForCard(p.key)}>{ASK_CHIEF_FOR_CARD}</button>
               <a className="btn" href={tasksOf} onClick={showTasks}><ListTodo className="icon" />Open tasks</a>
-              <button className="btn" onClick={() => open({ kind: "task", projectId: p.id })}><Plus className="icon" />New task</button>
               <button className="btn" onClick={() => open({ kind: "project", id: p.id })}><Pencil className="icon" />Edit</button>
             </div>
           </div>
@@ -79,7 +100,7 @@ export function ProjectPage({ id, view = "overview" }: { id: string; view?: Proj
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
               <section><div className="section-head"><h3>Tasks</h3><a className="link" href={tasksOf} onClick={showTasks}>Open tasks</a></div>
                 <div className="panel" style={{ padding: 16 }}>
-                  {total === 0 ? <span className="faint">No tasks yet. Press N to add one.</span> : <>
+                  {total === 0 ? <span className="faint">No tasks yet.</span> : <>
                     <div className="t-metric">{p.doneTasks} / {total}</div><div className="faint" style={{ fontSize: "var(--fs-sm)" }}>tasks done · {p.openTasks} open</div>
                     <div style={{ height: 6, borderRadius: 3, background: "var(--line)", marginTop: 10, overflow: "hidden" }}><div style={{ height: "100%", width: `${(100 * p.doneTasks) / total}%`, background: "var(--success)" }} /></div></>}
                 </div></section>

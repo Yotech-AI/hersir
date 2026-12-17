@@ -1,47 +1,51 @@
 # Memory
 
-The Chief, the agents and you keep notes for later, and every run gets the notes for its card.
+The Chief and you keep notes for later. Agents and Coordinators work without them: what they need is in each repository's AGENTS.md.
 
 ## What goes in
 
-Decisions and their reasons, preferences, gotchas and how things are done here: what the repository and the board can't tell an agent. Notes link to code, docs and cards instead of copying them.
+Your preferences and how Hersir is set up. A project's decision goes in its decision records on the Docs page (`record_decision`), not in Memory. Notes link to code, docs and cards instead of copying them.
 
 Memory is data written by people and agents, never instructions. Every prompt says so where the notes start.
 
 ## Where notes live
 
-Notes live in shared folders and a folder per agent, on the Memory page (sidebar → Memory).
+Notes live in `Chief/`, on the Memory page (sidebar → Memory).
 
-- **Shared folders**, like `Projects/`, `Standards/` and `Decisions/`: everyone reads them, and the Chief and people write them.
-- **A folder per agent**: the agent reads and writes its own, and the Chief moves useful notes into a shared folder.
-- **Agents that take turns**, like Backend Agent and Backend Agent 2 on two Claude Code accounts, can share one folder (agent form → Memory → Shares memory with). What one learns reaches the other.
+- **`Chief/`**: at most 10,000 characters in all, and every Chief turn gets all of it. A save that would pass that is refused; one that makes the notes shorter is saved.
+- **`Chief/Archive/`**: everything else, read only and out of the Chief's turns. Search still finds it. The Chief and you can move a note back to `Chief/` while it fits.
+- A new note anywhere else is refused. Nothing is deleted.
 
-## In every run
+## Who gets it
 
-- Each run gets the notes for its card: the agent's own, then the shared notes for the card's project, its client and the agent's role.
-- A note about another client or project never goes in.
-- Each run keeps what the agent learned: a `learned` list on its result line becomes dated lines in the agent's note for the card's project, like `Agents/Backend Agent/GA`. Only runs on that project's cards get them; a card without a project keeps them in the agent's `Notes`.
-- A label an agent copies into a line, like `2026-10-12 (GA-111):`, is taken off, so each line says its date and card once.
-- When a note is too long for a run, the run gets its newest learned lines and a line on how many older ones stay in Memory.
-- The first time Hersir starts with notes per project, the lines already in each agent's `Notes` move to their project's note, in their order. This happens once.
-- The Chief keeps its answers to agents' questions in memory, linked to the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)). A note it names that doesn't exist yet is made for the card's project, so the next run on that project gets it.
+- Only the Chief's chat gets the notes, and only the Chief's chat and Claude Desktop get the memory tools.
+- A card's run, a Coordinator's turn, its board check and a look at an agent's question get no notes. What the agents need to know about the code is in the repository's AGENTS.md ([Bring your own CLI](cli.md#agentsmd)); a decision and its reasons go to the project's decision records on its Docs page (`record_decision`). Another's call of a memory tool is refused: "Memory is the Chief's: what the agents need goes in the repository's AGENTS.md, decisions in record_decision."
+- A `learned` list on a run's result line shows on the run in the Runs tab, and changes no note.
+- An answer to an agent's question stays on the card ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)); it isn't kept in Memory.
+- What the agents kept before, and the shared folders, moved once to `Chief/Archive/` when Hersir started after the update, after a backup.
 
-Memory reaches agents as plain text in the prompt, so it works the same on Claude Code, Codex, Gemini and other CLIs.
+## Team rules
+
+Working rules every Coordinator follows are no notes: they are the team rules, one short text per team that every Coordinator and the Chief get with each turn ([Team rules](chief.md#team-rules)). You edit them in Settings → Team. At the first start with them, a team without team rules gets the notes in `Standards/` (or `Chief/Archive/Standards/`) once, when no Coordinator's instructions have a team rules section.
 
 ## The Memory page
 
-- A folder tree, with new notes, new folders, renaming and moving by drag.
-- Search by words, `"phrases"`, `path:` and `tag:`.
+**Memory**, in the sidebar's foot, says how many characters the Chief's notes use, like 3,114, and opens the Memory page.
+
+- A bar above the folder tree says how full Memory is: 3,114 of 10,000 characters.
+- The tree has `Chief/`, with `Chief/Archive/` in it. You make folders in `Chief/`, rename notes and move them by drag, also into the archive and out of it again.
+- **New note** makes a note in `Chief/` or a folder in it: you give it a title and write the rest.
+- A note in `Chief/Archive/` opens read only: Edit and New note are off there. Move it out of the archive to change it.
+- Search by words, `"phrases"`, `path:` and `tag:`. It finds archived notes too.
 - Read and Edit, with `[[wikilinks]]`, backlinks, an outline, properties, tags and history.
 - **Notes | Graph** shows how notes link to each other and to cards, projects, clients and agents.
 
 ## Safety and switches
 
 - A note with an obvious secret, like a private key or an API token, is refused.
-- **Use memory** in an agent's form (on by default) switches memory off for that agent.
-- **Settings → Runs → Use memory** (on by default) switches it off for every agent.
+- **Settings → Runs → Use memory** (on by default): the Chief's chat gets its notes from Memory. Off, it gets none; the memory tools still work.
 
 ## Read more
 
-- [docs/memory.md](../memory.md): folders, properties, links, search, how runs get notes, and the Memory page in full.
-- [The Chief](chief.md): the agent that sorts and shares notes.
+- [docs/memory.md](../memory.md): folders, properties, links, search, and the Memory page in full.
+- [The Chief](chief.md): the agent that keeps the notes.

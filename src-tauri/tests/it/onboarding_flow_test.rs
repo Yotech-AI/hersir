@@ -1,8 +1,8 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 // GA-162: the first start's onboarding in the app. A new install (`open_state` on an empty data folder) waits for it;
-// finishing saves the names and the agents' CLI, then starts the Team Lead's welcome chat on a (fake) Claude Code and
-// returns its id, or None when no CLI can run the chat; skipping only ends it. GIZAI_SKIP_ONBOARDING is in
+// finishing saves the names and the agents' CLI, then sends the welcome message in the main chat, which a (fake) Claude Code
+// answers (HT-8: the one chat a new install has), and returns its id, or None when no CLI can run the chat; skipping only ends it. GIZAI_SKIP_ONBOARDING is in
 // onboarding_skip_env_test.rs: the environment belongs to the whole process.
 #[path = "../support/data_lock.rs"]
 mod data_lock;
@@ -66,11 +66,18 @@ fn you(st: &AppState) -> (String, String) {
     (p.name, p.handle)
 }
 
-/// The first team's name and its agents as (name, adapter, permission mode), by name.
+/// The permission mode in the agent's database row. HT-21: Hersir writes none and reads none (the column stays, with its
+/// default 'ask' from 0001_init.sql).
+fn saved_mode(st: &AppState, agent: &str) -> String {
+    st.db.read(|c| Ok(c.query_row("SELECT permission_mode FROM agent_configs WHERE actor_id=?1", [agent], |r| r.get::<_, Option<String>>(0))?))
+        .unwrap().unwrap_or_default()
+}
+
+/// The first team's name and its agents as (name, adapter, permission mode as saved), by name.
 fn team_now(st: &AppState) -> (String, Vec<(String, String, String)>) {
     let t = team::get(&st.db, &team::list(&st.db).unwrap()[0].id).unwrap();
     let mut a: Vec<_> = t.members.into_iter().filter(|m| m.kind == "agent")
-        .map(|m| (m.name, m.adapter.unwrap_or_default(), m.permission_mode.unwrap_or_default())).collect();
+        .map(|m| { let mode = saved_mode(st, &m.actor_id); (m.name, m.adapter.unwrap_or_default(), mode) }).collect();
     a.sort();
     (t.name, a)
 }
@@ -99,19 +106,21 @@ async fn a_new_install_waits_until_the_onboarding_is_finished_and_the_welcome_ch
     assert_eq!(you(&t.st), ("Jeffrey Sevinga".into(), "jeffrey-sevinga".into()));
     let (team_name, agents) = team_now(&t.st);
     assert_eq!(team_name, "YoTech");
+    // HT-21: no permission mode written, on Codex either: the column keeps its default, which nothing reads
     let mut want: Vec<(String, String, String)> = ["Backend Agent", "DevOps Agent", "Frontend Agent", "QA Agent"].iter()
-        .map(|n| (n.to_string(), codex.clone(), "workspace-write".to_string())).collect();
-    want.push(("Chief".into(), clis::CLAUDE_CODE.into(), "acceptEdits".into()));
+        .map(|n| (n.to_string(), codex.clone(), "ask".to_string())).collect();
+    want.push(("Chief".into(), clis::CLAUDE_CODE.into(), "ask".into()));
     want.sort();
     assert_eq!(agents, want);
 
-    // The chat: a new one, with the Team Lead, whose first message is yours and the welcome text word for word.
+    // The chat: the one you write in from now on, with the Team Lead, whose first message is yours and the welcome text word for word.
     let threads = chat::list_threads(&t.st.db).unwrap();
     assert_eq!(threads.iter().map(|th| th.id.as_str()).collect::<Vec<_>>(), [thread.as_str()], "one new chat");
     let lead = team::chat_agent(&t.st.db).unwrap().unwrap();
     assert_eq!(lead.name, "Chief");
     let th = chat::get_thread(&t.st.db, &thread).unwrap();
     assert_eq!(th.agent_id, lead.actor_id);
+    assert_eq!((th.title.as_str(), gizai_lib::chat::main_chat(&t.st).unwrap().id), ("Chat with the Chief", thread.clone()));
     let first = chat::messages(&t.st.db, &thread).unwrap().into_iter().next().expect("a first message");
     assert_eq!(first.role, "user");
     assert_eq!(first.author_id.as_deref(), Some(t.st.you_id.as_str()), "your message");
@@ -241,11 +250,21 @@ async fn the_projects_folder_is_scanned_and_the_chiefs_chat_opens_with_the_first
     assert_eq!(onboarding::scan_projects(&t.st, "projects").unwrap().problems.len(), 1);
 
     let message = "Hi! I just installed Hersir. Please set it up for me.";
-    let setup = OnboardingInput { auto_mode: true, first_message: Some(message.into()), ..input("Erwin", "Software team", None) };
+    // HT-51: the window sends no chiefFolder or autoMode now; one an older window still sends is ignored
+    let setup: OnboardingInput = serde_json::from_value(serde_json::json!({
+        "youName": "Erwin", "teamName": "Software team", "agentsCli": null, "firstMessage": message,
+        "chiefFolder": folder.display().to_string(), "autoMode": true,
+    })).unwrap();
+    assert_eq!(setup, OnboardingInput { first_message: Some(message.into()), ..input("Erwin", "Software team", None) });
     let (thread, answer) = onboarding::finish(&t.st, setup).await.unwrap().expect("the chat started");
     let lead = team::chat_agent(&t.st.db).unwrap().unwrap();
     assert!(lead.folders.is_empty(), "the Chief reads its own copies of the projects' code, so it gets no folder: {:?}", lead.folders);
-    assert_eq!(lead.permission_mode.as_deref(), Some("acceptEdits"), "auto mode is for the agents that build");
+    let members = team::get(&t.st.db, &team::list(&t.st.db).unwrap()[0].id).unwrap().members;
+    assert!(members.iter().all(|m| m.folders.is_empty()), "no agent gets a folder");
+    // HT-21, HT-51: no permission mode or auto mode is written, for the Chief or the agents that build
+    for (name, _, mode) in team_now(&t.st).1 {
+        assert_eq!(mode, "ask", "{name}: no permission mode written, the column's default");
+    }
     let first = chat::messages(&t.st.db, &thread).unwrap().into_iter().next().expect("a first message");
     assert_eq!(first.body_md.as_deref(), Some(message));
     let summary = tokio::time::timeout(std::time::Duration::from_secs(30), answer).await.expect("the answer ended").unwrap();

@@ -6,8 +6,7 @@
 //! - A "read and change" folder that is a project's main checkout (or holds one, or is inside one) gets a warning:
 //!   agents normally never touch it.
 //! - At run time a missing folder, or one refused by then (say through a link), is skipped with a note (`for_run`).
-//! - The Chief only reads its folders in chat. "Read and change" lets it update one with `update_checkout` after
-//!   you said yes in the chat (`may_update`).
+//! - HT-49: the Chief has no folders of Hersir's own any more, so none of them limits `update_checkout`.
 //! - On Windows the same with its paths: `C:\` is the whole disk, `~\` your profile folder, either slash separates
 //!   folders, and names are compared in any case.
 use std::borrow::Cow;
@@ -56,8 +55,8 @@ pub const KEY_FOLDERS: [&str; 16] = [".ssh", ".gnupg", ".config", ".aws", ".azur
 pub const KEY_FOLDERS: [&str; 13] = [".ssh", ".gnupg", ".config", ".aws", ".azure", ".kube", ".docker", ".claude", ".codex", ".gemini",
                                      r"AppData\Roaming", r"AppData\Local\Microsoft", r"AppData\Local\Google"];
 
-/// Characters a folder's path can't have: Claude Code reads them in a rule as a pattern or a separator, and Gemini
-/// splits its folders at a comma. On Windows a backslash separates folders, so it is fine there.
+/// Characters a folder's path can't have: Claude Code reads them in a rule as a pattern or a separator, and a CLI that takes
+/// a list of folders may split it at a comma. On Windows a backslash separates folders, so it is fine there.
 #[cfg(not(windows))]
 const ODD: [char; 8] = ['(', ')', '[', ']', '*', '?', '\\', ','];
 #[cfg(windows)]
@@ -339,22 +338,4 @@ pub fn for_run(list: &[Folder], places: &Places) -> (Vec<Folder>, Vec<String>) {
         }
     }
     (out, notes)
-}
-
-/// Whether the Chief may update `folder` (a project's linked folder) with `update_checkout`, after you said yes in
-/// the chat. Not when the closest folder of its list that holds it is set to read; yes when that one is set to read and
-/// change, and when no folder of its list holds it.
-pub fn may_update(list: &[Folder], folder: &Path, places: &Places) -> std::result::Result<(), String> {
-    let real = |p: &Path| on_disk(p).unwrap_or_else(|| p.to_path_buf());
-    let target = real(folder);
-    let closest = list.iter()
-        .filter_map(|f| Some((real(&normalize(&f.path, &places.home)?), f)))
-        .filter(|(p, _)| target.starts_with(p))
-        .max_by_key(|(p, _)| p.components().count());
-    match closest {
-        Some((p, f)) if !f.change() => Err(format!(
-            "{} is set to read in the Chief's folders (Team page → Chief → Folders): only read and change lets update_checkout update it, so nothing changed",
-            places.show(&p))),
-        _ => Ok(()),
-    }
 }

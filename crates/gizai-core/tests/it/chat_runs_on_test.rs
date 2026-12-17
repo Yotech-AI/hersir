@@ -18,12 +18,19 @@ fn lead(db: &Db, s: &seed::SeedIds) -> String {
 
 /// Settings → Coding CLIs with a second Claude Code account and Codex. Returns (Claude Code 2's id, Codex's id).
 fn two_more_clis(db: &Db) -> (String, String) {
+    let (cc2, codex, _) = three_more_clis(db);
+    (cc2, codex)
+}
+
+/// `two_more_clis` and an Other CLI (Crush), which can't run the chat. Returns (Claude Code 2's, Codex's, Crush's id).
+fn three_more_clis(db: &Db) -> (String, String, String) {
     let all = clis::save(db, vec![
         Cli { name: "Claude Code 2".into(), kind: "claude_code".into(), command: "claude".into(), env: vec!["CLAUDE_CONFIG_DIR=/tmp/acct-2".into()], ..Default::default() },
         Cli { name: "Codex".into(), kind: "codex".into(), command: "codex".into(), ..Default::default() },
+        Cli { name: "Crush".into(), kind: "other".into(), command: "crush".into(), ..Default::default() },
     ]).unwrap();
     let id = |n: &str| all.iter().find(|c| c.name == n).unwrap().id.clone();
-    (id("Claude Code 2"), id("Codex"))
+    (id("Claude Code 2"), id("Codex"), id("Crush"))
 }
 
 fn say(db: &Db, thread: &str, role: &str, text: &str) -> String {
@@ -64,26 +71,33 @@ fn a_picked_cli_is_saved_on_the_chat_and_kept_after_reopening() {
 fn a_new_chat_can_start_on_its_own_cli() {
     let (db, s) = setup();
     let lead = lead(&db, &s);
-    let (cc2, codex) = two_more_clis(&db);
+    let (cc2, codex, crush) = three_more_clis(&db);
     let id = chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&cc2)).unwrap();
     assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(cc2.as_str()));
-    assert!(chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&codex)).is_err());
+    // HT-102: Codex runs the chat on its own app server
+    let on_codex = chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&codex)).unwrap();
+    assert_eq!(chat::get_thread(&db, &on_codex).unwrap().cli.as_deref(), Some(codex.as_str()));
+    assert!(chat::create_thread_on(&db, &s.you_id, &lead, "Hi", Some(&crush)).is_err());
 }
 
 #[test]
-fn only_a_claude_code_cli_from_settings_can_be_picked() {
+fn only_a_cli_from_settings_that_can_run_the_chat_can_be_picked() {
     let (db, s) = setup();
     let lead = lead(&db, &s);
-    let (cc2, codex) = two_more_clis(&db);
+    let (cc2, codex, crush) = three_more_clis(&db);
     let id = chat::create_thread(&db, &s.you_id, &lead, "Hi").unwrap();
+    // HT-102: Codex can be picked; an Other CLI can't
+    chat::set_cli(&db, &s.you_id, &id, Some(&codex)).unwrap();
+    assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(codex.as_str()));
     chat::set_cli(&db, &s.you_id, &id, Some(&cc2)).unwrap();
-    let e = chat::set_cli(&db, &s.you_id, &id, Some(&codex)).unwrap_err().to_string();
-    assert!(e.contains("Codex can't run the chat: the chat runs on Claude Code only"), "{e}");
+    let e = chat::set_cli(&db, &s.you_id, &id, Some(&crush)).unwrap_err().to_string();
+    assert!(e.contains("Crush can't run the chat: the chat runs on Claude Code only"), "{e}");
     let e = chat::set_cli(&db, &s.you_id, &id, Some("nope")).unwrap_err().to_string();
     assert!(e.contains("there is no coding CLI with id nope"), "{e}");
     assert_eq!(chat::get_thread(&db, &id).unwrap().cli.as_deref(), Some(cc2.as_str()), "a refused pick leaves the chat alone");
     assert!(chat::set_cli(&db, &s.you_id, "no-such-chat", Some(&cc2)).is_err());
-    assert_eq!(clis::chat_problem(&clis::get(&db, &codex).unwrap()).as_deref(), Some("the chat runs on Claude Code only"));
+    assert_eq!(clis::chat_problem(&clis::get(&db, &crush).unwrap()).as_deref(), Some("the chat runs on Claude Code only"));
+    assert_eq!(clis::chat_problem(&clis::get(&db, &codex).unwrap()), None, "HT-102");
     assert_eq!(clis::chat_problem(&clis::get(&db, &cc2).unwrap()), None);
     assert_eq!(clis::chat_problem(&clis::builtin(&db)), None);
 }
@@ -345,7 +359,7 @@ fn schema_10_gives_existing_sessions_the_cli_of_their_last_turn() {
 /// Undoes 0024: no Docs switch on projects.
 const UNDO_0024: &str = "ALTER TABLE projects DROP COLUMN dev_docs;";
 /// Undoes 0025: no Docs records, baselines or section switches.
-const UNDO_0025: &str = "DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
+const UNDO_0025: &str = "ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off;";
 
 /// Undoes GA-261's 0022: no outside-tool mark on chats and no hold kind on cards.
 const UNDO_0022: &str = "ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool;";
@@ -371,14 +385,18 @@ const UNDO_0017: &str = "DROP TABLE pending_actions;";
 fn undo_0016(c: &rusqlite::Connection) -> String {
     let create: String = c.query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_configs'", [], |r| r.get(0)).unwrap();
     let without = create.replacen(", shares_memory_with TEXT REFERENCES actors(id)", "", 1);
+    // HT-44's 0031 column, which UNDO_0031 drops first (with its index and trigger) and this is read before
+    let without = without.replacen(", coordinator_of TEXT REFERENCES projects(id)", "", 1);
+    // HT-22's 0032 column, which UNDO_0032 drops first and this is read before
+    let without = without.replacen(", runs_on_default INTEGER NOT NULL DEFAULT 0", "", 1);
     assert_ne!(without, create, "0016's column: {create}");
     let table = format!("CREATE TABLE agent_configs_v15 {}", &without[without.find('(').unwrap()..]);
     let list = |sql: &str| -> Vec<String> {
         let mut st = c.prepare(sql).unwrap();
         st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<String>>>().unwrap()
     };
-    let columns = list("SELECT name FROM pragma_table_info('agent_configs') WHERE name <> 'shares_memory_with' ORDER BY cid").join(", ");
-    let indexes: String = list("SELECT sql FROM sqlite_master WHERE tbl_name = 'agent_configs' AND type IN ('index', 'trigger') AND sql IS NOT NULL")
+    let columns = list("SELECT name FROM pragma_table_info('agent_configs') WHERE name NOT IN ('shares_memory_with', 'coordinator_of', 'runs_on_default') ORDER BY cid").join(", ");
+    let indexes: String = list("SELECT sql FROM sqlite_master WHERE tbl_name = 'agent_configs' AND type IN ('index', 'trigger') AND sql IS NOT NULL AND sql NOT LIKE '%coordinator_of%'")
         .into_iter().map(|s| format!("{s}; ")).collect();
     format!("{table}; INSERT INTO agent_configs_v15 ({columns}) SELECT {columns} FROM agent_configs;
         DROP TABLE agent_configs; ALTER TABLE agent_configs_v15 RENAME TO agent_configs; {indexes}")

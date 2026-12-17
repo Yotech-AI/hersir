@@ -335,8 +335,8 @@ something, check it in the foreground now and finish the task. End with your HER
     p.trim_end().to_string() + "\n"
 }
 
-/// How a headless task run works, told at the end of every task prompt, new and continued (`with_rules`): nobody can
-/// approve anything, the commands the agent may run, its CLI's shell rules, the run's temp folder, how to wait, that
+/// How a headless task run works, told at the end of every task prompt, new and continued (`with_rules`): the worktree's
+/// AGENTS.md and its size when it has one (HT-88), nobody can approve anything, the commands the agent may run, its CLI's shell rules, the run's temp folder, how to wait, that
 /// Gizai pushes the branch when the run ends (`PUSHED_BY_GIZAI`), and how to ask the user to run a command it may not
 /// run (`RUN_FOR_ME`).
 /// Only what holds for its CLI and permission mode goes in. Claude Code's shell rules were checked against Claude Code
@@ -347,47 +347,22 @@ something, check it in the foreground now and finish the task. End with your HER
 #[derive(Debug, Clone)]
 pub struct RunRules {
     pub kind: crate::cli::Kind,
-    /// The agent's permission mode in its CLI's terms; empty is Gizai's default for that CLI (acceptEdits for Claude
-    /// Code, workspace-write for Codex, auto_edit for Gemini).
+    /// Claude Code: the permission mode of your settings for the project (HT-19), empty is acceptEdits. HT-21: empty for
+    /// every other CLI, whose run Hersir starts in its usual mode (Codex's workspace-write).
     pub mode: String,
-    /// Claude Code style, e.g. `Bash(git status:*)`: the agent's own list, or Gizai's default one.
-    pub allowed_tools: Vec<String>,
     /// The agent's folders besides the worktree that this run gets (absolute paths).
     pub folders: Vec<String>,
     /// The run's temp folder, short and outside the worktree (`worktree::prepare_run_temp`), or `<worktree>/.gizai-tmp`
     /// when that one can't be used; None when Gizai couldn't make either.
     pub temp_dir: Option<String>,
+    /// HT-88: how many characters of its own text the AGENTS.md at the root of the run's worktree has (`agents_md::read`);
+    /// None when it has none. With one, the section starts with `agents_md::run_line`, on every CLI.
+    pub agents_md: Option<usize>,
 }
 
 /// `prompt` (a new run's, a continued run's or an answered one's) with "How this run works" at its end.
 pub fn with_rules(prompt: &str, rules: &RunRules) -> String {
     format!("{}\n{}", prompt.trim_end(), rules_section(rules)).trim_end().to_string() + "\n"
-}
-
-/// The allowed list as the prompt shows it: `Bash(git status:*)` → `git status`, `Bash(npm test)` → `npm test` (exact),
-/// `Bash(./vendor/bin/*)` as it is, and other tools by their rule, like `WebFetch(domain:docs.rs)`.
-fn commands_line(tools: &[String], other_tools: bool) -> String {
-    let (mut cmds, mut other) = (vec![], vec![]);
-    for t in tools.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        match t.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).map(str::trim) {
-            Some(inner) => match inner.strip_suffix(":*") {
-                Some(prefix) => cmds.push(format!("`{}`", prefix.trim())),
-                None if inner.ends_with('*') => cmds.push(format!("`{inner}`")),
-                None => cmds.push(format!("`{inner}` (exact)")),
-            },
-            None if other_tools => other.push(format!("`{t}`")),
-            None => {}
-        }
-    }
-    let mut line = if cmds.is_empty() {
-        "No commands are allowed for you.".to_string()
-    } else {
-        format!("The commands you may run, with any arguments unless marked exact: {}.", cmds.join(", "))
-    };
-    if !other.is_empty() {
-        line.push_str(&format!(" Also allowed: {}.", other.join(", ")));
-    }
-    line
 }
 
 /// Where throwaway files go, after `make` (how to make a file, when the CLI's file tool may write in this mode).
@@ -402,24 +377,15 @@ and are never committed. Hersir empties that folder when the run ends.",
 }
 
 /// Whether the agent may run `sleep`, so the waiting rule may name it: its CLI runs commands without a list (Codex, its
-/// sandbox decides), its mode lets every command run (bypassPermissions, yolo), or its list allows `sleep` with any
-/// arguments (`Bash(sleep:*)`, `Bash(sleep *)`, and for Claude Code a bare `Bash` or `Bash(*)` too). An Other CLI has
-/// no list Gizai knows: no.
+/// sandbox decides) or its mode lets every command run (Claude Code's bypassPermissions in your settings). HT-21: Hersir
+/// has no allowed commands of its own, so for the rest it doesn't know: a Claude Code run goes by your CLI's settings, and
+/// an Other CLI by its own.
 fn may_sleep(r: &RunRules) -> bool {
     use crate::cli::Kind;
-    let listed = |all_bash: bool| r.allowed_tools.iter().map(|t| t.trim()).any(|t| {
-        if t == "Bash" { return all_bash; }
-        match t.strip_prefix("Bash(").and_then(|i| i.strip_suffix(')')).map(str::trim) {
-            Some("*") => all_bash,
-            Some(inner) => inner.strip_suffix(":*").or_else(|| inner.strip_suffix('*')).is_some_and(|p| p.trim() == "sleep"),
-            None => false,
-        }
-    });
     match r.kind {
-        Kind::ClaudeCode => r.mode.trim() == "bypassPermissions" || listed(true),
+        Kind::ClaudeCode => r.mode.trim() == "bypassPermissions",
         Kind::Codex => true,
-        Kind::Gemini => r.mode.trim() == "yolo" || listed(false),
-        Kind::Other => false,
+        Kind::Other | Kind::OpenCode | Kind::Acp | Kind::Grok | Kind::Antigravity | Kind::Muse => false,
     }
 }
 
@@ -449,39 +415,21 @@ fn may_sleep(r: &RunRules) -> bool {
 ///   (`… || ( sleep 30 && … )`, refused: "shell operators that require approval"), then waited with one check per
 ///   command (`test -f ci-done.txt && cat ci-done.txt || sleep 30`, four times). Both ended with their result line.
 ///
-/// Codex, Gemini and Other CLIs were not checked; they hear the same rule without Claude Code's limits, and `sleep` only
+/// Codex and Other CLIs were not checked; they hear the same rule without Claude Code's limits, and `sleep` only
 /// when they may run it (`may_sleep`).
 pub fn rules_section(r: &RunRules) -> String {
     use crate::cli::Kind;
     let mode = r.mode.trim();
     let temp = r.temp_dir.as_deref();
-    let refused = "Nobody can approve anything during this run: a command or tool that needs approval is refused.".to_string();
-    let mut lines: Vec<String> = vec![];
+    // HT-88: the repository's AGENTS.md first, with its size, whether the CLI loads it itself or not
+    let mut lines: Vec<String> = r.agents_md.map(crate::agents_md::run_line).into_iter().collect();
     match r.kind {
+        // HT-19: a Claude Code run goes on your CLI's own setup (`cli::task_exec`): your settings and the project's decide
+        // what it may run, and what they don't allow asks you in Hersir's chat, where the run waits for your answer.
         Kind::ClaudeCode => {
-            let mode = if mode.is_empty() { "acceptEdits" } else { mode };
-            lines.push(refused);
-            if mode != "bypassPermissions" {
-                lines.push(commands_line(&r.allowed_tools, true));
-            }
-            // Checked in acceptEdits only; stricter modes refuse more (a redirect too), looser ones less.
-            if mode == "acceptEdits" {
-                let reach = if r.folders.is_empty() { "this worktree".to_string() } else {
-                    format!("this worktree and your folders ({})", r.folders.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "))
-                };
-                // GA-210: the temp folder is outside the worktree, and Claude Code gets it with --add-dir
-                let temp_too = match (temp.is_some(), r.folders.is_empty()) {
-                    (false, _) => "",
-                    (true, true) => " and this run's temp folder",
-                    (true, false) => ", and this run's temp folder",
-                };
-                lines.push(format!("Commands and file tools reach only {reach}{temp_too}: reading or writing anywhere else (`/tmp`, `..`) is \
-refused, also with an allowed command."));
-                lines.push("In a command, `$(…)`, backticks, variables such as `$TMPDIR` and heredocs with an unquoted delimiter (`<<EOF`) are \
-refused. Pipes, `2>&1`, `&&` and `;` between allowed commands are fine, and so is a redirect (`>`, `>>`, `2>`) to a file in this worktree.".into());
-            }
-            let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions")
-                || r.allowed_tools.iter().any(|t| t.trim().starts_with("Write") || t.trim().starts_with("Edit"));
+            let mode = if mode.is_empty() { crate::claude_settings::NO_MODE } else { mode };
+            lines.push(CLAUDE_ASKS.into());
+            let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions");
             lines.push(temp_line(temp, writes.then_some("Make files with the Write tool."), mode == "acceptEdits"));
         }
         Kind::Codex => {
@@ -489,18 +437,44 @@ refused. Pipes, `2>&1`, `&&` and `;` between allowed commands are fine, and so i
             lines.push("Nobody can approve anything during this run: nothing is asked, and a command the sandbox blocks fails.".into());
             lines.push(temp_line(temp, None, false));
         }
-        Kind::Gemini => {
-            let mode = if mode.is_empty() { "auto_edit" } else { mode };
-            lines.push(refused);
-            if mode != "yolo" {
-                lines.push(commands_line(&r.allowed_tools, false));
-            }
-            let writes = matches!(mode, "auto_edit" | "yolo");
-            lines.push(temp_line(temp, writes.then_some("Make files with the write_file tool."), false));
-        }
         Kind::Other => {
             lines.push("Nobody can approve anything during this run.".into());
             lines.push(temp_line(temp, None, false));
+        }
+        // HT-103: OpenCode asks through ACP's wire as well, but by default only what the user's OpenCode permissions say to
+        // ask, and it has no sandbox (`kinds::opencode`)
+        Kind::OpenCode => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(OPENCODE_ALLOWS.into());
+        }
+        // HT-101: a CLI on ACP's wire asks through it (`session/request_permission`), and the question waits in Hersir's chat
+        // as Claude Code's does
+        Kind::Acp => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+        }
+        // HT-104: Grok Build asks through ACP's wire as well, by its own rules: its settings in ~/.grok and the project's
+        // .grok, and the permission rules of Claude Code's settings files, which it always reads. Your Claude Code skills,
+        // rules, MCP servers and hooks are off in its runs unless its entry's switch is on (`kinds::grok::run_env`).
+        Kind::Grok => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(GROK_SETUP.into());
+        }
+        // HT-107: Antigravity asks through ACP's wire as well, by its own permission rules in ~/.gemini. Its settings and your
+        // login are there too, which no run of Hersir's writes (`kinds::antigravity`).
+        Kind::Antigravity => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(ANTIGRAVITY_SETUP.into());
+        }
+        // HT-105: Muse Code asks through ACP's wire as well, by its own permission profile in ~/.config/muse (Allow once, Allow
+        // for the session, Abort). Its settings and your login are there too, which no run of Hersir's writes (`kinds::muse`).
+        Kind::Muse => {
+            lines.push(CLAUDE_ASKS.into());
+            lines.push(temp_line(temp, None, false));
+            lines.push(MUSE_SETUP.into());
         }
     }
     lines.extend(waiting_lines(r));
@@ -515,6 +489,101 @@ under what you could not check.".into());
     s
 }
 
+/// HT-111: a run on a card of a feature batch, for its lines in "How this run works" (`with_batch`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchRun {
+    /// The batch's name.
+    pub name: String,
+    /// Its feature branch, like hersir/batch-website-redesign.
+    pub branch: String,
+    /// Its cards' identifiers, in order.
+    pub cards: Vec<String>,
+    /// The batch's QA card, which tests the whole batch; else one of its cards, built without a QA round of its own.
+    pub qa: bool,
+    /// The feature branch as just fetched, as "Your branch" names it (like origin/hersir/batch-website-redesign).
+    pub from: String,
+    /// The project's main branch as just fetched (like origin/main), which QA merges in.
+    pub main: String,
+}
+
+/// "HT-1", "HT-1 and HT-2", "HT-1, HT-2 and HT-3".
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}
+
+/// HT-111: the lines of "How this run works" for a run on a card of a batch. A builder runs the tests of the part it changed
+/// and the build before it pushes, and says so in its result: no QA round tests its card on its own. QA merges the feature
+/// branch and main, tests everything the batch touched against every card's criteria, and names the card each issue comes
+/// from.
+pub fn batch_lines(b: &BatchRun) -> Vec<String> {
+    let (name, branch, from) = (&b.name, &b.branch, &b.from);
+    let cards = and_list(&b.cards);
+    if b.qa {
+        let first = b.cards.first().cloned().unwrap_or_else(|| "HT-1".into());
+        return vec![
+            format!("This card tests the batch {name}: {cards}, each merged into its feature branch `{branch}` without a QA round of its own. \
+Your worktree is on `{branch}`."),
+            format!("First merge `{from}` (the feature branch as just fetched) and then `{main}` (the project's main branch as just fetched) \
+into it, and resolve any conflicts: Hersir pushes `{branch}` when the run ends. Then run the tests of everything the batch touched and \
+the build, and check every card's acceptance criteria.", main = b.main),
+            format!("When it passes, end with qa_pass: Hersir opens one pull request from `{branch}` into main. When something fails, end with \
+qa_fail and start each issue with the card it comes from, like \"{first}: …\": Hersir sends those cards back to their builders, and \
+this card waits until they are merged into `{branch}` again."),
+        ];
+    }
+    vec![
+        format!("This card is in the batch {name} ({cards}): its branch starts from the batch's feature branch `{branch}` (`{from}` under \
+Your branch), not from main, and no QA run tests it on its own. When you end with ready_for_testing, Hersir merges your pull request \
+into `{branch}` and the batch's next card starts from there; QA tests the whole batch once its last card is merged."),
+        "So before you end with ready_for_testing, run the tests of the part you changed and the build yourself, whatever your \
+instructions say about tests, and fix what fails. Say in your summary which tests and which build you ran and how they ended.".into(),
+        format!("If your branch is behind `{from}`, merge it in first: the batch's cards merged before yours are there."),
+    ]
+}
+
+/// HT-111: `prompt` (with "How this run works" at its end, `with_rules`) with the batch's lines (`batch_lines`) at the end of that
+/// section; unchanged for a card in no batch.
+pub fn with_batch(prompt: &str, batch: Option<&BatchRun>) -> String {
+    let Some(b) = batch else { return prompt.to_string() };
+    let mut out = prompt.trim_end().to_string();
+    if !out.contains("\n## How this run works\n") {
+        out.push_str("\n\n## How this run works\n");
+    }
+    out.push('\n');
+    for l in batch_lines(b) {
+        out.push_str(&format!("- {l}\n"));
+    }
+    out
+}
+
+/// HT-19: what a Claude Code run may do, in "How this run works": its CLI's own settings decide, and a question goes to the
+/// user in Hersir's chat (`cli::task_exec`, `ClaudeArgs::permission_prompt`), where the run waits for the answer.
+/// HT-104: what a run on Grok Build has of your setup (`kinds::grok`).
+pub const GROK_SETUP: &str = "This run is on Grok Build: its memory across sessions is off, and Claude Code's skills, MCP servers and \
+hooks are loaded only when its entry in Settings → Coding CLIs says so.";
+
+/// HT-107: what a run on Antigravity has of your setup (`kinds::antigravity`): its own settings, rules and MCP servers, kept
+/// in ~/.gemini with your login, which a run doesn't write.
+pub const ANTIGRAVITY_SETUP: &str = "This run is on Antigravity, with its own settings, rules and MCP servers: never write in ~/.gemini, \
+where Antigravity keeps them and the user's login.";
+
+/// HT-105: what a run on Muse Code has of your setup (`kinds::muse`): its own settings, rules and MCP servers, kept in
+/// ~/.config/muse (`$XDG_CONFIG_HOME/muse`) with your login, which a run doesn't write.
+pub const MUSE_SETUP: &str = "This run is on Muse Code, with its own settings, rules and MCP servers: never write in ~/.config/muse, \
+where Muse Code keeps them and the user's login.";
+
+pub const CLAUDE_ASKS: &str = "Your CLI's own settings and this project's decide what you may run. Something they don't allow asks \
+the user in Hersir's chat, and the run waits for the answer: if it is no, go on without it.";
+
+/// HT-103: what a run on OpenCode may do (`kinds::opencode::SETTINGS_LINE`): every tool runs without a question unless the
+/// user's OpenCode permissions say ask or deny, and nothing is sandboxed.
+pub const OPENCODE_ALLOWS: &str = "This run is on OpenCode: a tool runs without asking unless the user's OpenCode permissions say ask \
+or deny, and nothing runs in a sandbox, so keep to this worktree and your temp folder.";
+
 /// Gizai pushes the card's branch itself when a run ends (GA-56), so a CLI that refuses the agent's `git push` no longer
 /// holds a card up: told to every CLI in every mode. Agents keep `git push` in their list.
 pub const PUSHED_BY_GIZAI: &str = "When the run ends, Hersir itself pushes this branch's commits (not uncommitted changes) to the project's \
@@ -527,12 +596,14 @@ with the outcome your work deserves.";
 /// (another CLI's section names none) or "sleep" (named only for an agent that may run it).
 /// GA-236: the Inbox shows no folder, so a command starts with its own. And Gizai empties `.gizai-tmp` and the run's temp
 /// folder when a run starts, Done, continue's too (`worktree::prepare_temp`, `prepare_run_temp`), and when it ends, so
-/// output the agent must read afterwards goes elsewhere in the worktree.
+/// output the agent must read afterwards goes elsewhere in the worktree. HT-57: written for bash, which the window wraps
+/// them in (`bash -c`) for a user whose shell is fish or another that isn't bash, zsh or sh.
 pub const RUN_FOR_ME: &str = "If the task can't be finished without a command you may not run (sudo, an install, one that is refused; \
 not a push of this branch), don't look for a way around it: finish what you can, then end with `needs_decision` and put each such \
 command, exactly as it is to be typed, in `run_for_me` on your result line, like `\"run_for_me\":[\"sudo pacman -S libayatana-appindicator\"]`. \
 The user pastes each one into a terminal that can be in any folder, so one that uses a relative path or a project's files starts with a \
-`cd` to the full path of its folder. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when it ends, so output you \
+`cd` to the full path of its folder. Write each one for bash: Hersir wraps it in `bash -c` when the user's shell is another \
+one, such as fish. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when it ends, so output you \
 need to read afterwards goes to a file in your worktree outside `.gizai-tmp`, named by its full path and never committed. \
 The user runs them and continues this run, so you can check that they worked.";
 

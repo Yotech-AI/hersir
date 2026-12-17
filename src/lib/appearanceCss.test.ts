@@ -53,11 +53,14 @@ describe("the sizes at the defaults", () => {
       "--size-topbar", "--size-tree", "--size-tree-row"]);
     for (const k of grown) expect([k, atDefault(root.get(k) ?? "")]).toEqual([k, tokenSizes.get(k)]);
   });
-  it("keep the chat at the interface text (your messages, the composer) and Markdown at --fs-md, as before", () => {
-    expect(atDefault(root.get("--fs-chat") ?? "")).toBe(tokenSizes.get("--fs"));
+  // HT-39 changed the chat's on purpose (Figma hersir-slim frame 01): your messages, the composer and the Chief's answers
+  // are 16 at the default size (were 13.5 and 15); Markdown on tasks and docs stays at --fs-md
+  it("keep the chat's text at 16 (your messages, the composer, the Chief's answers) and Markdown elsewhere at --fs-md", () => {
+    expect(atDefault(root.get("--fs-chat") ?? "")).toBe("16px");
     expect(atDefault(root.get("--fs-prose") ?? "")).toBe(tokenSizes.get("--fs-md"));
     const chat = block(appearanceCss, ".chat-main:not(.chat-archive), .chat-sample");
-    expect(atDefault(chat.get("--fs-prose") ?? "")).toBe(tokenSizes.get("--fs-md"));
+    expect(atDefault(chat.get("--fs-prose") ?? "")).toBe("16px");
+    expect(chat.get("--fs-prose")).toContain("var(--chat-grow, 0px)");
   });
   it("grow the interface by --ui-grow, chat text by --chat-grow and tasks and docs by --docs-grow", () => {
     expect(root.get("--fs")).toContain("var(--ui-grow, 0px)");
@@ -129,6 +132,61 @@ describe("the font choices", () => {
       expect(licenceOf(file ?? "")).toContain("SIL Open Font License, Version 1.1");
     }
     expect(licenceOf("LICENSE-Hack.md")).toMatch(/Hack[\s\S]*MIT License/);
+  });
+});
+
+// HT-42 (Figma hersir-slim, frame 23 Board): a board column is a lane, and size-board-col is 192 at the default size (286
+// before); the interface size still grows it, 8px a step of --ui-grow, as it grew the old column. HT-75: that is a column's
+// minimum now. The open columns share the board's width (an equal share each, no maximum), so on a big screen they reach the
+// board's right padding; a folded column stays 40 wide, and the chat's compact board keeps its own fixed 180 columns. The
+// self-test's board probe measures the shares, and its appearance probe the minimum (192 + 24 at the largest size).
+describe("the board's lanes (HT-42, HT-75)", () => {
+  const rule = (selector: string) => {
+    const at = componentsCss.indexOf(`\n${selector} {`);
+    return { at, body: at < 0 ? "" : componentsCss.slice(componentsCss.indexOf("{", at) + 1, componentsCss.indexOf("}", at)) };
+  };
+
+  it("are at least 192 wide at the default size, in tokens.css and design/tokens.json alike, and grow by 8 × --ui-grow", () => {
+    expect(tokenSizes.get("--size-board-col")).toBe("192px");
+    expect(root.get("--size-board-col")).toBe("calc(192px + 8 * var(--ui-grow, 0px))");
+    const json = JSON.parse(fs.readFileSync(new URL("../../design/tokens.json", import.meta.url), "utf8")) as { size: { tokens: { name: string; value: string; usage: string }[] } };
+    const token = json.size.tokens.find((t) => t.name === "size-board-col");
+    expect(token?.value).toBe("192px");
+    expect(token?.usage).toMatch(/minimum width/);
+  });
+
+  it("a column is a lane: side, radius 10, padding 8", () => {
+    const col = rule(".col").body;
+    expect(col).toContain("background: var(--side);");
+    expect(col).toContain("border-radius: 10px;");
+    expect(col).toContain("padding: 8px;");
+  });
+
+  it("an open column takes an equal share of the board's width, at least size-board-col and with no maximum", () => {
+    const open = rule(".board > .col:not(.rail)");
+    expect(open.at).toBeGreaterThan(0);
+    expect(open.body).toContain("flex: 1 1 0;");
+    expect(open.body).toContain("width: auto;");
+    expect(open.body).toContain("min-width: var(--size-board-col);");
+    expect(open.body).not.toContain("max-width");
+    expect(rule(".col").body).not.toContain("max-width");
+    // the board still scrolls sideways when the open columns don't fit at that minimum
+    expect(rule(".board").body).toContain("overflow-x: auto;");
+  });
+
+  it("a folded column (Backlog, Done, Cancelled) stays 40 wide and takes no share", () => {
+    expect(rule(".col.rail").body).toContain("width: 40px;");
+    expect(rule(".col").body).toContain("flex: none;");
+  });
+
+  it("the compact board in the chat's side panel keeps its own 180 columns and 36 rails, which take no share", () => {
+    const compact = rule(".board.compact .col");
+    expect(compact.body).toContain("flex: none;");
+    expect(compact.body).toContain("width: 180px;");
+    expect(compact.body).toContain("min-width: 0;");
+    expect(rule(".board.compact .col.rail").body).toContain("width: 36px;");
+    // as specific as the open columns' rule, so it has to come after it to win
+    expect(compact.at).toBeGreaterThan(rule(".board > .col:not(.rail)").at);
   });
 });
 

@@ -1,12 +1,10 @@
 /* The first start's onboarding (src/pages/OnboardingPage.tsx, which alone loads this). Hersir's frame without the
-   sidebar: the top row on the window's background, and one island under it with one column, 560 wide.
+   sidebar: the top row, and under it the step with one column, 560 wide, all on one flat bg (HT-38; solid with the glass
+   on too, as every page is).
    The accent is for what you picked and the progress, success for what was found; never live (teal) or needs (gold). */
-.onb { --onb-w: min(calc(560px + 20 * var(--ui-grow, 0px)), calc(100vw - 2 * var(--island-gap) - 48px));
-  display: grid; grid-template-rows: calc(var(--size-topbar) + var(--ui-box, 0px)) minmax(0, 1fr); height: 100vh; padding: 0 var(--island-gap) var(--island-gap);
-  overflow: hidden; box-sizing: border-box;
-  background: radial-gradient(ellipse 60% 75% at 0 0, var(--canvas-glow) 45%, transparent), linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
-/* with the glass on (app.css), the glass shows behind the top row, as behind .app */
-html.glass .onb { background: none; }
+.onb { --onb-w: min(calc(560px + 20 * var(--ui-grow, 0px)), calc(100vw - 48px));
+  display: grid; grid-template-rows: calc(var(--size-topbar) + var(--ui-box, 0px)) minmax(0, 1fr); height: 100vh;
+  overflow: hidden; box-sizing: border-box; background: var(--bg); }
 .onb .icon { width: 15px; height: 15px; flex: none; }
 
 /* ---------- the top row: the logo, the progress centred on the window, Skip setup ---------- */
@@ -25,8 +23,8 @@ html.glass .onb { background: none; }
 .onb-seg.done:not(:disabled):hover::before { background: var(--accent); }
 .onb-seg:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ---------- the island: the step scrolls, the actions stay at its foot ---------- */
-.onb-island { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--island-radius); background: var(--island); }
+/* ---------- the step (.onb-island, its old name): it scrolls, the actions stay at its foot ---------- */
+.onb-island { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg); }
 .onb-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .onb-col { width: var(--onb-w); margin: 0 auto; padding: 72px 0 0; animation: onb-in .24s cubic-bezier(.2, .7, .2, 1) both; }
 @media (max-height: 760px) { .onb-col { padding-top: 40px; } }
@@ -37,7 +35,7 @@ html.glass .onb { background: none; }
 @keyframes onb-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 .onb-foot { position: sticky; bottom: 0; width: var(--onb-w); margin: 0 auto; padding: 32px 0 28px;
-  background: linear-gradient(to bottom, transparent, var(--island) 28px); }
+  background: linear-gradient(to bottom, transparent, var(--bg) 28px); }
 .onb-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .onb-next { height: calc(36px + var(--ui-box, 0px)); padding: 0 16px; font-weight: 600; }
 .onb-err { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; font-size: var(--fs-sm); line-height: 1.45; color: var(--danger); overflow-wrap: anywhere; }
@@ -116,20 +114,6 @@ input:disabled + .onb-box { opacity: .6; }
 .onb-lane.k-testing .onb-mini, .onb-lane.k-review .onb-mini { background: color-mix(in srgb, var(--accent) 40%, var(--line-2)); }
 .onb-option.on .onb-board { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 @media (max-width: 620px) { .onb-board { display: none; } }
-
-/* step 4's tools: a switch per server, off until switched on */
-.onb-tools > li { display: block; padding: 0; }
-.onb-tools label { display: flex; align-items: center; gap: 12px; min-height: calc(44px + var(--ui-box, 0px)); padding: 0 16px; cursor: pointer; }
-.onb-tools .meta { max-width: 60%; font-size: var(--fs-xs); }
-.onb-tools li.done label { cursor: default; }
-.onb-tools li.done .nm { color: var(--text-3); }
-input:disabled + .onb-switch { opacity: .5; }
-.onb-switch { position: relative; width: 32px; height: 18px; flex: none; border-radius: var(--radius-pill); background: var(--line-2); transition: background .15s; }
-.onb-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
-input:checked + .onb-switch { background: var(--accent); }
-input:checked + .onb-switch::after { transform: translateX(14px); }
-.onb-rename { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 12px; }
 
 /* ---------- step 5: what you picked, and the message, folded ---------- */
 .onb-summary { margin: 0; }

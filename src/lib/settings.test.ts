@@ -8,7 +8,7 @@ import { cardAgents, CONTROLLERS_AFTER, controllersNote, quitWarning, RUNS_MEMOR
 
 const member = (actorId: string, name: string, more: Partial<Member> = {}): Member => ({
   actorId, name, kind: "agent", roleKey: "backend", handle: name.toLowerCase().replace(/ /g, "-"), status: "active", isLead: false,
-  allowedTools: [], chatEnabled: false, ...more,
+  chatEnabled: false, ...more,
 });
 const column = (id: string, agentIds: string[]): WorkflowState => ({ id, name: id, category: "ready", sortKey: id, agentIds });
 const team = (id: string, members: Member[], states: WorkflowState[]): Team => ({ id, name: id, members, states, labels: [] });

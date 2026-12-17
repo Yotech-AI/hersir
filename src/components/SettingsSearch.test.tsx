@@ -226,13 +226,17 @@ function dispatch(target: FakeNode, type: string, more: Record<string, unknown> 
 // ---- the fakes: the window's pages, drawn from the real Form.tsx as SettingsPage draws its tabs ----
 const h = vi.hoisted(() => ({
   go: vi.fn(),
-  /** What a test adds to Settings → Agents and runs → Runs, after its other fields. */
+  /** What a test adds to Settings → Runs, after its other fields. */
   extra: null as ReactNode,
   /** Something drawn over Settings' content (a drawer). */
   over: null as ReactNode,
   setRoute: null as ((r: Route) => void) | null,
+  /** HT-43: what a test draws first in Settings → Hersir Cloud (the real Computers section). */
+  cloud: null as ReactNode,
 }));
-vi.mock("../api", () => ({ memoryEnabled: () => Promise.resolve(true), setMemoryEnabled: () => Promise.resolve() }));
+// HT-43: Computers reads the window's hosts (lib/hosts.ts), which the store tells api.ts about (setHostRefusal)
+vi.mock("../api", () => ({ memoryEnabled: () => Promise.resolve(true), setMemoryEnabled: () => Promise.resolve(), setHostRefusal: () => {},
+  hosts: () => Promise.resolve([]), hostSelect: () => Promise.resolve(), onHostsChanged: () => Promise.resolve(() => {}), cloudComputers: () => new Promise(() => {}) }));
 vi.mock("../router", async (orig) => ({ ...(await orig<object>()), go: (r: Route) => { h.go(r); h.setRoute?.(r); } }));
 vi.mock("../pages/SettingsPage", async () => {
   const { Field, FormSection } = await import("./Form");
@@ -260,10 +264,16 @@ vi.mock("../pages/SettingsPage", async () => {
             </Field>
           </FormSection>
         </div>
-        <div {...panel("agents")}>
-          <FormSection title="Coding CLIs" text="Agents run one of these in their worktree.">
+        {/* HT-32: Agents and runs is split into Coding CLIs, Defaults and Runs, as on the real page */}
+        <div {...panel("clis")}>
+          <FormSection title="Coding CLIs" text="Hersir starts the CLIs you already use, with their own settings, MCP servers and logins.">
             <Field label="Claude Code" htmlFor="s-bin" hint="Its program."><div className="input-group"><input id="s-bin" className="input" /><button className="btn">Detect</button></div></Field>
           </FormSection>
+        </div>
+        <div {...panel("defaults")}>
+          <FormSection title="Defaults"><Field label="The Chief" htmlFor="s-chief"><select id="s-chief" /></Field></FormSection>
+        </div>
+        <div {...panel("runs")}>
           <FormSection title="Runs" text="A run stops at the first of these limits; its agent knows them in advance.">
             <Field label="Runs at once" htmlFor="s-max" hint="All agents together, 1 to 20"><input id="s-max" className="input" type="number" /></Field>
             <Field label="Memory for agent runs" htmlFor="s-memory" hint="Of 32 GB on this computer" keepHint>
@@ -280,7 +290,7 @@ vi.mock("../pages/SettingsPage", async () => {
         </div>
         <div {...panel("mcp")}><FormSection title="MCP servers"><Field label="Servers" wide><button className="btn">Add server</button></Field></FormSection></div>
         <div {...panel("github")}><FormSection title="GitHub"><Field label="Token" htmlFor="s-gh"><input id="s-gh" className="input" /></Field></FormSection></div>
-        <div {...panel("cloud")}><FormSection title="Hersir Cloud"><Field label="Account"><span>Not signed in</span></Field></FormSection></div>
+        <div {...panel("cloud")}>{h.cloud}<FormSection title="Hersir Cloud"><Field label="Account"><span>Not signed in</span></Field></FormSection></div>
       </div>
     );
   }
@@ -311,7 +321,9 @@ async function open(hash = "#/settings/general") {
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement);
   await act(async () => { root!.render(<Host start={parseHash(hash)} />); });
-  await tick(); // the lazy page arrives
+  // the lazy page arrives: beside other test files that takes longer than a few milliseconds at times (HT-94)
+  await until(() => container.querySelector(".sw-main .page") !== null, 3000);
+  await tick();
 }
 const text = (n: FakeNode | null | undefined) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
 const side = () => container.querySelector("nav.sw-side")!;
@@ -345,7 +357,7 @@ const panel = (label: string) => container.querySelector(`[role="tabpanel"][aria
 const fieldNamed = (label: string) => container.querySelectorAll(".field").find((f) => text(f.children.find((c) => c.nodeName === "LABEL")) === label)!;
 
 beforeEach(() => {
-  h.go.mockReset(); h.extra = null; h.over = null; onClose.mockReset(); scrolled.length = 0; forgetDrawn();
+  h.go.mockReset(); h.extra = null; h.over = null; h.cloud = null; onClose.mockReset(); scrolled.length = 0; forgetDrawn();
   doc.activeElement = body;
 });
 afterEach(async () => {
@@ -369,7 +381,7 @@ describe("the Search field", () => {
 
   it.each([["Ctrl+F", { ctrlKey: true }], ["Cmd+F", { metaKey: true }], ["Ctrl+F with Caps Lock", { ctrlKey: true, key: "F" }]])(
     "takes the focus on %s in the window, from the content or the sidebar", async (_, mods) => {
-      await open("#/settings/agents");
+      await open("#/settings/runs");
       const from = container.querySelector("#s-memory")!;
       from.focus();
       const e = await key(from, "f", mods);
@@ -381,7 +393,7 @@ describe("the Search field", () => {
     });
 
   it("leaves F, Ctrl+Shift+F and Ctrl+Alt+F alone", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     const from = container.querySelector("#s-memory")!;
     for (const mods of [{}, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }]) {
       from.focus();
@@ -393,7 +405,7 @@ describe("the Search field", () => {
 
   it("leaves Ctrl+F alone in an editor, and while a drawer is open over the window", async () => {
     h.extra = <Field label="Notes"><div className="cm-editor"><div className="cm-content" tabIndex={0} /></div></Field>;
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     const editor = container.querySelector(".cm-content")!;
     editor.focus();
     expect((await key(editor, "f", { ctrlKey: true })).defaultPrevented).toBe(false);
@@ -412,13 +424,13 @@ describe("the Search field", () => {
 
 describe("what it finds", () => {
   it('"memory": Memory for agent runs, Memory per run and Use memory, each with its place under it, in place of the groups', async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("memory");
     expect(groups()).toEqual([]);
     expect(shown()).toEqual([
-      ["Memory for agent runs", "Settings › Agents and runs › Runs"],
-      ["Memory per run", "Settings › Agents and runs › Runs"],
-      ["Use memory", "Settings › Agents and runs › Runs"],
+      ["Memory for agent runs", "Settings › Runs"],
+      ["Memory per run", "Settings › Runs"],
+      ["Use memory", "Settings › Runs"],
     ]);
     // the place is a faint line under the name
     expect(results()[0]!.children.map((c) => c.attrs.get("class"))).toEqual(["sw-r-name", "sw-r-place"]);
@@ -427,12 +439,38 @@ describe("what it finds", () => {
     expect(field().attrs.get("aria-expanded")).toBe("true");
   });
 
+  it('HT-43: "computer" finds the Computers section first, in Hersir Cloud; Enter opens Hersir Cloud with it in view', async () => {
+    const { ComputersSettings } = await import("./ComputersSettings");
+    const hosts = await import("../lib/hosts");
+    const host = (id: string, name: string, state: "this" | "connected") => ({ id, name, state, offlineSince: null, inbox: 0, message: null, projects: [] });
+    hosts.resetHosts();
+    hosts.putHosts([host("this", "MacBook", "this"), host("pc", "PC", "connected")]);
+    h.cloud = <ComputersSettings />;
+    try {
+      await open("#/settings/general");
+      for (const q of ["computer", "Computers", "comp"]) {
+        await type(q);
+        expect(shown()[0], q).toEqual(["Computers", "Settings › Hersir Cloud"]);
+      }
+      await type("computer");
+      await press("Enter");
+      expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "cloud" });
+      // as for any section: its head scrolled into view and highlighted, its first control (Show on PC) focused
+      const head = panel("Hersir Cloud").querySelector("#computers > header")!;
+      expect(text(head)).toBe("ComputersThe computers whose projects this window can show.");
+      await until(() => head.hasAttribute("data-revealed"));
+      expect(scrolled.map((x) => x.el)).toContain(head);
+      expect(panel("Hersir Cloud").hasAttribute("hidden")).toBe(false);
+      expect(focused()?.attrs.get("aria-label")).toBe("Show PC");
+    } finally { hosts.resetHosts(); }
+  });
+
   it('"pause" finds Pause all agents, "spend" Spend per run ($), "subscription" Usage › Subscription', async () => {
     await open("#/settings/general");
     await type("pause");
-    expect(shown()).toEqual([["Pause all agents", "Settings › Agents and runs › Runs"]]);
+    expect(shown()).toEqual([["Pause all agents", "Settings › Runs"]]);
     await type("spend");
-    expect(shown()).toEqual([["Spend per run ($)", "Settings › Agents and runs › Runs"]]);
+    expect(shown()).toEqual([["Spend per run ($)", "Settings › Runs"]]);
     await type("subscription");
     expect(shown()).toEqual([["Subscription", "Usage"]]);
   });
@@ -440,16 +478,19 @@ describe("what it finds", () => {
   it("finds the groups, the items, every section title and every field label, and a field by its one-line description after them", async () => {
     await open("#/settings/general");
     await type("runs");
-    // the item Agents and runs, the section Runs and the label Runs at once by name; Use memory by its description
+    // the item Runs, the section Runs and the label Runs at once by name. HT-32: Runs is its own item now, and a place doesn't
+    // say Runs twice. HT-91: Use memory's description is about the Chief's chat now, with no "runs" in it
     expect(shown()).toEqual([
-      ["Agents and runs", "Settings"],
-      ["Runs", "Settings › Agents and runs"],
-      ["Runs at once", "Settings › Agents and runs › Runs"],
-      ["Memory for agent runs", "Settings › Agents and runs › Runs"],
-      ["Use memory", "Settings › Agents and runs › Runs"],
+      ["Runs", "Settings"],
+      ["Runs", "Settings › Runs"],
+      ["Runs at once", "Settings › Runs"],
+      ["Memory for agent runs", "Settings › Runs"],
     ]);
+    // Use memory by its description: "The Chief's chat gets its notes from Memory."
     await type("notes");
-    expect(shown()).toEqual([["Use memory", "Settings › Agents and runs › Runs"]]); // "get their notes"
+    expect(shown()).toEqual([["Use memory", "Settings › Runs"]]);
+    await type("chief's chat");
+    expect(shown()).toEqual([["Use memory", "Settings › Runs"]]);
     // Data folder by its label, then the section Data by its title and text ("lives in this folder")
     await type("data folder");
     expect(shown()).toEqual([["Data folder", "Settings › General › Data"], ["Data", "Settings › General"]]);
@@ -462,15 +503,16 @@ describe("what it finds", () => {
   });
 
   it("ignores case and accents, and needs every word of the query", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("memory");
     const want = shown();
     for (const q of ["MEMORY", "Mémory", "MÉMORY", "  memory  "]) {
       await type(q);
       expect(shown()).toEqual(want);
     }
+    // HT-91: Use memory's description no longer says "runs"
     await type("memory run");
-    expect(shown().map(([n]) => n)).toEqual(["Memory for agent runs", "Memory per run", "Use memory"]);
+    expect(shown().map(([n]) => n)).toEqual(["Memory for agent runs", "Memory per run"]);
     await type("memory per");
     expect(shown().map(([n]) => n)).toEqual(["Memory per run"]);
     await type("memory zzz");
@@ -494,7 +536,7 @@ describe("what it finds", () => {
 
   it("doesn't search what is drawn over the content (a drawer)", async () => {
     h.over = <div className="drawer"><Field label="Drawer only setting"><input /></Field></div>;
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("drawer only");
     expect(shown()).toEqual([]);
   });
@@ -504,30 +546,32 @@ describe("what it finds", () => {
     await type("pause");
     expect(shown()).toEqual([]);
     await type("agents");
-    expect(shown()).toEqual([["Agents", "Usage"], ["Agents and runs", "Settings"]]);
+    expect(shown()).toEqual([["Agents", "Usage"]]); // HT-32: no Agents and runs item any more
+    await type("coding");
+    expect(shown()).toEqual([["Coding CLIs", "Settings"]]);
     await act(async () => { root!.unmount(); });
     body.removeChild(container);
     await open("#/settings/general");
     await type("pause"); // Settings is drawn: read now, and remembered
-    expect(shown()).toEqual([["Pause all agents", "Settings › Agents and runs › Runs"]]);
+    expect(shown()).toEqual([["Pause all agents", "Settings › Runs"]]);
     await act(async () => { h.setRoute!({ page: "users" }); });
     await tick();
     await type("spend");
-    expect(shown()).toEqual([["Spend per run ($)", "Settings › Agents and runs › Runs"]]);
+    expect(shown()).toEqual([["Spend per run ($)", "Settings › Runs"]]);
   });
 });
 
 describe("a setting added later", () => {
-  it("is found without a change to the search: a Field added to Settings → Agents and runs", async () => {
+  it("is found without a change to the search: a Field added to Settings → Runs", async () => {
     h.extra = <Field label="Night shift for agents" htmlFor="s-night" hint="Runs start only between 22:00 and 6:00"><input id="s-night" className="input" /></Field>;
     await open("#/settings/general");
     await type("night");
-    expect(shown()).toEqual([["Night shift for agents", "Settings › Agents and runs › Runs"]]);
+    expect(shown()).toEqual([["Night shift for agents", "Settings › Runs"]]);
     await type("between 22");
-    expect(shown()).toEqual([["Night shift for agents", "Settings › Agents and runs › Runs"]]); // by its hint
+    expect(shown()).toEqual([["Night shift for agents", "Settings › Runs"]]); // by its hint
     // and opening it works as for the others
     await press("Enter");
-    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "agents" });
+    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "runs" });
     const night = container.querySelector("#s-night")!;
     await until(() => focused() === night);
     expect(fieldNamed("Night shift for agents").hasAttribute("data-revealed")).toBe(true);
@@ -536,7 +580,7 @@ describe("a setting added later", () => {
 
 describe("Up, Down, Enter and a click", () => {
   it("Down and Up move through the results, around at the ends", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("memory");
     expect(activeName()).toBe("Memory for agent runs");
     expect(field().attrs.get("aria-activedescendant")).toBe("sw-r-0");
@@ -559,7 +603,7 @@ describe("Up, Down, Enter and a click", () => {
   });
 
   it("keeps Up and Down from moving the caret", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("memory");
     expect((await press("ArrowDown")).defaultPrevented).toBe(true);
     expect((await press("ArrowUp")).defaultPrevented).toBe(true);
@@ -569,13 +613,13 @@ describe("Up, Down, Enter and a click", () => {
     await open("#/settings/general");
     await type("memory");
     await press("ArrowDown"); // Memory per run
-    expect(panel("Agents and runs").hasAttribute("hidden")).toBe(true);
+    expect(panel("Runs").hasAttribute("hidden")).toBe(true);
     const e = await press("Enter");
     expect(e.defaultPrevented).toBe(true);
-    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "agents" });
+    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "runs" });
     const input = container.querySelector("#s-memory-run")!;
     await until(() => focused() === input);
-    expect(panel("Agents and runs").hasAttribute("hidden")).toBe(false);
+    expect(panel("Runs").hasAttribute("hidden")).toBe(false);
     const row = fieldNamed("Memory per run");
     expect(scrolled.map((s) => s.el)).toContain(row);
     expect(scrolled.find((s) => s.el === row)!.opts).toEqual({ block: "center" });
@@ -598,7 +642,7 @@ describe("Up, Down, Enter and a click", () => {
     const hit = results()[0]!;
     expect(text(hit.querySelector(".sw-r-name"))).toBe("Use memory");
     await click(hit);
-    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "agents" });
+    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "runs" });
     const box = fieldNamed("Memory").querySelector('input[type="checkbox"]')!;
     await until(() => focused() === box);
     expect(fieldNamed("Memory").hasAttribute("data-revealed")).toBe(true);
@@ -606,7 +650,7 @@ describe("Up, Down, Enter and a click", () => {
   });
 
   it("a result on another page opens its page: Subscription opens Usage → Subscription", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("subscription");
     await press("Enter");
     expect(h.go).toHaveBeenCalledWith({ page: "usage", id: "subscription" });
@@ -616,16 +660,19 @@ describe("Up, Down, Enter and a click", () => {
   it("a section title opens its item and scrolls to the section", async () => {
     await open("#/settings/general");
     await type("coding clis");
-    expect(shown()).toEqual([["Coding CLIs", "Settings › Agents and runs"]]);
+    // HT-32: the item Coding CLIs first, then its section of the same name
+    expect(shown()).toEqual([["Coding CLIs", "Settings"], ["Coding CLIs", "Settings › Coding CLIs"]]);
+    await press("ArrowDown");
     await press("Enter");
-    const head = panel("Agents and runs").querySelector(".form-section > header")!;
+    expect(h.go).toHaveBeenCalledWith({ page: "settings", id: "clis" });
+    const head = panel("Coding CLIs").querySelector(".form-section > header")!;
     await until(() => head.hasAttribute("data-revealed"));
     expect(scrolled.map((s) => s.el)).toContain(head);
     expect(focused()).toBe(container.querySelector("#s-bin")); // its first control
   });
 
   it("the open item opens nothing new: Enter on a setting in it only scrolls, focuses and highlights", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     await type("spend");
     await press("Enter");
     expect(h.go).not.toHaveBeenCalled();
@@ -636,7 +683,7 @@ describe("Up, Down, Enter and a click", () => {
 
 describe("Escape", () => {
   it("clears the search and shows the groups again; a second Escape closes the window", async () => {
-    await open("#/settings/agents");
+    await open("#/settings/runs");
     field().focus();
     await type("memory");
     expect(groups()).toEqual([]);

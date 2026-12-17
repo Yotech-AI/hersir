@@ -1,11 +1,11 @@
 // GA-349, the stand-in host (development and QA only): a made-up chat with Hersir's Chief, answering ask_chief,
 // chief_reply and view_read {view: "chief"} as Hersir does (src-tauri/src/tools/desktop.rs, apps.rs). The first message
-// makes the chat From Claude Desktop; each message starts a turn of about 8 s, whose reply comes in bit by bit as the
-// draft and then is the Chief's message. A message typed in Hersir's chat (`fromHersir`) starts one too.
+// makes the user's chat with the Chief; each message starts a turn of about 8 s, whose reply comes in bit by bit as the
+// draft and then is the Chief's message. A message typed in Hersir (`fromHersir`) goes in that chat and starts one too.
 import type { ChiefData, ChiefMessage } from "../widget/views";
 
-/** The chat From Claude Desktop's thread id, once the first message made it. */
-export const DESKTOP_THREAD = "chat-from-claude-desktop";
+/** The thread id of the user's chat with the Chief, which Claude Desktop writes in, once the first message made it. */
+export const DESKTOP_THREAD = "chat-with-the-chief";
 
 /** How long a turn takes, and how long before its first words. */
 const TURN_MS = 8000;
@@ -13,7 +13,7 @@ const THINK_MS = 1500;
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-const unknown = (id: string) => `There is no chat ${id} in Hersir: give a thread id ask_chief answered with, or leave thread out for the chat From Claude Desktop.`;
+const unknown = (id: string) => `There is no chat ${id} in Hersir: give the thread id ask_chief answered with.`;
 
 export class FakeChief {
   thread: string | null = null;
@@ -33,14 +33,14 @@ export class FakeChief {
     return { thread: this.thread, message: id, status: "working" };
   }
 
-  /** A message you typed in Hersir's chat: the view shows it, and the Chief's turn, at its next read. */
+  /** A message you typed in Hersir, in the same chat: the view shows it, and the Chief's turn, at its next read. */
   fromHersir(message: string) {
     this.thread ??= DESKTOP_THREAD;
     this.say("you", message);
     this.start(message);
   }
 
-  /** view_read's chief: the chat as it is now (the chat From Claude Desktop without a thread). Why not, for an unknown one. */
+  /** view_read's chief: the chat as it is now (the user's chat with the Chief without a thread). Why not, for an unknown one. */
   view(thread: string | null): ChiefData | string {
     if (thread && thread !== this.thread) return unknown(thread);
     if (!this.thread) return { thread: null, status: "answered", messages: [], draft: null };
@@ -58,8 +58,8 @@ export class FakeChief {
   sentence(d: ChiefData): string {
     const n = d.messages.length;
     const status = d.status === "working" ? "the Chief is working on it" : d.status === "waiting for you" ? "it waits for the user in Hersir" : "answered";
-    return n === 0 ? "The user sees the Chief's chat \"From Claude Desktop\" from Hersir in this chat: no messages yet."
-      : `The user sees the Chief's chat "From Claude Desktop" from Hersir in this chat: ${n === 1 ? "1 message" : `${n} messages`}, ${status}.`;
+    return n === 0 ? "The user sees the Chief's chat \"Chat with the Chief\" from Hersir in this chat: no messages yet."
+      : `The user sees the Chief's chat "Chat with the Chief" from Hersir in this chat: ${n === 1 ? "1 message" : `${n} messages`}, ${status}.`;
   }
 
   private say(from: ChiefMessage["from"], text: string): string {

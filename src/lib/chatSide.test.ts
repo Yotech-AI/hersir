@@ -24,7 +24,7 @@ vi.mock("./terminals", async (orig) => ({
 
 const session = (id: string): TerminalSession => ({
   id, name: id, folder: "/home/you/Herd/gizai", folderPath: "~/Herd/gizai", taskId: null, shell: "sh", busy: null, ended: null,
-  cols: 80, rows: 24, openedAt: 1, attachedTo: null,
+  cols: 80, rows: 24, openedAt: 1,
 });
 const listIs = (list: TerminalSession[]) => { f.list = list; changed(); };
 
@@ -50,9 +50,12 @@ const openTerm = (id: string, chat?: string) => {
 const now = () => { const { chat, side, focus } = S.useChatSide(); return { chat, keys: side.tabs.map(S.tabKey), current: side.current, open: side.open, focus }; };
 
 describe("the kinds", () => {
-  it("are Terminal, Editor, Board and Card, in the strip's order", () => {
-    expect(S.SIDE_KINDS).toEqual(["terminal", "editor", "board", "card"]);
-    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Terminal", "Editor", "Board", "Card"]);
+  // HT-26 changed this on purpose: the Projects tab comes first, and has no Alt key (KEY_KINDS keeps Alt+1 to Alt+4).
+  // HT-48 on purpose too: a Coordinator's conversation comes last, also without an Alt key.
+  it("are Projects, Terminal, Editor, Board, Card and Coordinator, in the strip's order (HT-26: Projects first)", () => {
+    expect(S.SIDE_KINDS).toEqual(["projects", "terminal", "editor", "board", "card", "coordinator"]);
+    expect(S.SIDE_KINDS.map((k) => S.KIND_NAME[k])).toEqual(["Projects", "Terminal", "Editor", "Board", "Card", "Coordinator"]);
+    expect(S.KEY_KINDS, "Alt+1 to Alt+4 stay Terminal, Editor, Board and Card").toEqual(["terminal", "editor", "board", "card"]);
   });
 
   it("a tab's key is its kind and its id, and reads back (an id with a colon in it too)", () => {
@@ -174,11 +177,12 @@ describe("Alt+1 to Alt+4 (sideKindKey)", () => {
 });
 
 describe("the store: each chat's tabs while Hersir runs", () => {
-  it("starts on New chat with nothing open", () => {
-    expect(now()).toEqual({ chat: "new", keys: [], current: null, open: false, focus: 0 });
+  it("starts on no chat, until the page knows which it shows, with nothing open", () => {
+    expect(S.NO_CHAT).toBe("none");
+    expect(now()).toEqual({ chat: "none", keys: [], current: null, open: false, focus: 0 });
     expect(S.useSideShows()).toBeNull();
     expect([S.chatSideKey(undefined, false), S.chatSideKey(undefined, true), S.chatSideKey("c1", false), S.chatSideKey("c1", true)])
-      .toEqual(["new", "archive", "c1", "c1"]);
+      .toEqual(["none", "archive", "c1", "c1"]);
   });
 
   it("a tab opened in chat A isn't in chat B; back in A it is there, and its terminal was never closed", () => {
@@ -322,35 +326,17 @@ describe("the store: each chat's tabs while Hersir runs", () => {
     expect(S.useSideShows()).toBeNull();
   });
 
-  it("New chat has its own tabs, and the chat its first message makes takes them", () => {
+  it("shows none of a chat's tabs while the page finds out which chat it shows (HT-9), and they are there once it knows", () => {
     S.showChat("A");
     openTerm("t1");
-    S.showChat(S.NEW_CHAT);
-    expect(now().keys).toEqual([]);
-    openTerm("t2");
-    openTerm("t3");
-    S.adoptNewChat("C");
-    expect(S.sideNow(S.NEW_CHAT).tabs, "New chat is empty again").toEqual([]);
-    S.showChat("C");
-    expect(now()).toMatchObject({ chat: "C", keys: ["terminal:t2", "terminal:t3"], current: "terminal:t3", open: true });
+    S.showChat(S.NO_CHAT);
+    expect(now()).toMatchObject({ keys: [], open: false });
+    expect(S.useSideShows()).toBeNull();
     S.showChat("A");
-    expect(now().keys, "chat A untouched").toEqual(["terminal:t1"]);
+    expect(now()).toMatchObject({ chat: "A", keys: ["terminal:t1"], current: "terminal:t1", open: true });
   });
 
-  it("adoptNewChat doesn't replace what a chat had already, and does nothing with nothing open in New chat", () => {
-    S.showChat("A");
-    openTerm("t1");
-    S.showChat(S.NEW_CHAT);
-    openTerm("t2");
-    S.adoptNewChat("A");
-    expect(S.sideNow("A").tabs.map(S.tabKey)).toEqual(["terminal:t1"]);
-    expect(S.sideNow(S.NEW_CHAT).tabs.map(S.tabKey)).toEqual(["terminal:t2"]);
-    S.closeSideTabs(["terminal:t2"]);
-    S.adoptNewChat("D");
-    expect(S.sideNow("D").tabs).toEqual([]);
-  });
-
-  it("the Archive has tabs of its own", () => {
+  it("Earlier chats has tabs of its own", () => {
     S.showChat(S.ARCHIVE);
     openTerm("t1");
     S.showChat("A");

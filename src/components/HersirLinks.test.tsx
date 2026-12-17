@@ -2,12 +2,15 @@
 // the window, Remote and the phone (they share src/lib/itemLinks.ts) takes hersir: and the older gizai: alike, so a
 // chat message with either shows the card's chip. A run's last words leave out its result line, HERSIR_RESULT or the
 // older GIZAI_RESULT, and a run without one says HERSIR_RESULT.
+// GA-447 QA: the self-test's probes (src/selftest.ts) look for hersir: links only; one that looks for gizai: finds no chip,
+// and its start in scripts/ui-test.sh fails, which CI doesn't run.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ITEM_KINDS, itemLink, parseItemUrl, splitItemLinks } from "../lib/itemLinks";
 import { linkedCards } from "../lib/chatOpen";
 import { viewUrl } from "../lib/markdown";
 import { lastAgentText, runReason } from "../lib/runs";
+import selftest from "../selftest.ts?raw";
 import type { Run, SeqEvent } from "../types";
 
 vi.mock("react-dom", async (orig) => {
@@ -73,6 +76,24 @@ describe("a link to a Hersir item (GA-434)", () => {
       expect(renderToStaticMarkup(<MarkdownView md={md} />), scheme).toContain(CHIP);
       expect(renderToStaticMarkup(<LinkedText text={md} />), scheme).toContain(CHIP);
     }
+  });
+});
+
+describe("the self-test's item links (GA-447)", () => {
+  const lines = selftest.split("\n");
+  /** The lines that write or look for an item link with the older name, gizai:task/… or, in a pattern, gizai:task\/…. */
+  const older = (text: string[]) => text.flatMap((l, i) => (/gizai:/i.test(l) ? [`src/selftest.ts:${i + 1}: ${l.trim().slice(0, 140)}`] : []));
+
+  it("are hersir: ones, none the older gizai:", () => {
+    expect(older(lines)).toEqual([]);
+    // the probes still look for links: the editor's, the chat's, the memory note's and the chat's cards
+    for (const link of ["\\]\\(hersir:task\\/", "\\]\\(hersir:project\\/", "^hersir:task\\/", '"hersir:task/', '"hersir:project/', 'href="hersir:task/'])
+      expect(lines.some((l) => l.includes(link)), link).toBe(true);
+  });
+
+  it("one that comes back is caught, as a pattern, a chip's address or a template", () => {
+    const back = ["  /\\]\\(gizai:task\\/[A-Z]+\\)/.test(stored)", '  chip("gizai:project/KADE")?.click();', "  q(`a[href=\"gizai:${kind}/1\"]`)", "  out.gizai = 1;"];
+    expect(older(back)).toHaveLength(3);
   });
 });
 

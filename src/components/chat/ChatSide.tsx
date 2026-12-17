@@ -9,19 +9,28 @@
 //   open, with its count, the shown kind's selected. A click shows that kind's last tab, or hides the island while that
 //   kind is on show; a right click (or the context menu key) opens a menu: Show or Hide, and Close all. Each icon's tooltip
 //   is drawn as the notes say (Islands/Tooltip, GA-300), not the browser's.
-// - The top bar's Open, before New chat: a menu with New terminal, Open a file… (Go to file over the chat project's folder,
-//   else the last Editor tab's, else the folder picker first) and Board, the same as the header's +.
+// - The header's + menu: New terminal, Open a file… (Go to file over the chat project's folder, else the last Editor
+//   tab's, else the folder picker first) and Board. HT-39: the top bar's Open is gone; the side-panel button at the
+//   status bar's end (SidePanelButton) shows the island on its last tab (Projects the first time) or hides it.
 // - Keys on the Chat page: Ctrl+` and Alt+1 show or hide Terminal, Alt+2, Alt+3 and Alt+4 Editor, Board and Card (Option on
 //   macOS); with none of that kind open Alt+2 opens Open a file…, Alt+3 the Board tab and Alt+4 nothing; Ctrl+Shift+` starts
 //   a terminal in the shown terminal's folder (the folder picker with none); in the island, Ctrl+PgDn and Ctrl+PgUp switch
 //   tabs, and Ctrl+W (Cmd+W) closes the shown tab but a terminal (an Editor tab with changes asks first). In a terminal only
 //   Ctrl+` and Ctrl+Shift+` are Hersir's: Alt with a digit reaches the shell.
+// - HT-26: the Projects tab (ChatProjects.tsx), always the first: + lists it first, and a click on
+//   the status bar opens it. Its Own page is the Projects page.
+// - HT-41 (Figma frames 02, 21 and 22): the header is 52 high; its tabs are buttons 28 high, radius 8, each with its icon,
+//   the shown one in hover. On its right: +, Own page, Hide (the panel-right icon, same title and key) and the gear
+//   (Settings), which sits here and not in the chat's top bar while the panel shows. With no status bar in the top bar (the
+//   Projects tab shows), New terminal's folder picker opens under + instead of under the side-panel button.
+// - HT-48: a Coordinator's conversation ("HT Coordinator", CoordinatorChat.tsx) opens as a tab from the head over its answer in
+//   the main chat and from Open on its line in the Projects tab. It has no Own page; Ctrl+W closes it.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown, ChevronRight, CircleAlert, Columns3, FileCode, Maximize2, PanelRight, Plus, SquareKanban, Terminal as TerminalIcon, X,
+  ChevronDown, CircleAlert, Columns3, FileCode, Folder, Maximize2, MessagesSquare, PanelRight, Plus, Settings, SquareKanban, Terminal as TerminalIcon, X,
   type LucideIcon,
 } from "lucide-react";
 import { terminalClose } from "../../api";
@@ -32,10 +41,10 @@ import { stepTab } from "../../lib/editor";
 import { asksToClose, focusTerminal, folderNameOf, showIn, useTerminals } from "../../lib/terminals";
 import { panelKey } from "../../lib/terminalPanel";
 import {
-  CHAT_FIRST_SHARE, CHAT_SHARE_STEP, chatListWidth, chatShareFor, clampChatPanel, keepChatShare, listFits, loadChatShare, openChatTerminal,
+  CHAT_FIRST_SHARE, CHAT_SHARE_STEP, chatShareFor, clampChatPanel, keepChatShare, loadChatShare, openChatTerminal,
 } from "../../lib/chatTerminal";
 import {
-  closeAllQuestion, closeSideTabs, editorTabOf, idOf, kindKey, kindOf, kindsOpen, lastOfKind, openBoardTab, shownKind, showChat, showSide, showSideTab,
+  closeAllQuestion, closeSideTabs, editorTabOf, idOf, kindKey, kindOf, kindsOpen, lastOfKind, openBoardTab, openProjectsTab, shownKind, showChat, showSide, showSideTab,
   sideKindKey, stripLabel, stripMenuHead, tabKey, toggleSideKind, hideSide, useChatSide, useSideShows, type ChatSide, type SideKind,
 } from "../../lib/chatSide";
 import { nameOf, tabNames } from "../../lib/editor";
@@ -47,17 +56,21 @@ import { GoToFile } from "../editor/GoToFile";
 import { ChatTerminalBody, OpenTerminalPicker, useStartOff } from "./ChatTerminal";
 import { CardTab, ChatCardBody } from "./ChatCard";
 import { BoardTab, boardName, boardOwnPage, ChatBoardBody } from "./ChatBoard";
+import { ChatProjectsBody, ProjectsTab } from "./ChatProjects";
+import { CoordinatorChatBody, CoordinatorTab } from "./CoordinatorChat";
+import { coordinatorName } from "../../lib/coordinators";
 import { ChatEditorBody, closeEditorTabs, EditorCloseAsk, EditorTab, editorOwnPage, openEditorTab } from "./ChatEditor";
 import { useEditorFolders } from "./OpenInTerminal";
-import { useChatProject } from "./useChatProject";
+import { useChatBoardProject, useChatProject } from "./useChatProject";
 
-const KIND_ICON: Record<SideKind, LucideIcon> = { terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban };
+const KIND_ICON: Record<SideKind, LucideIcon> = { projects: Folder, terminal: TerminalIcon, editor: FileCode, board: Columns3, card: SquareKanban,
+  coordinator: MessagesSquare };
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 /** Under a button, for what opens from it (a menu, a picker). */
 const under = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return r ? { x: r.left, y: r.bottom + 6 } : null; };
 
-/** The island's left edge: its width is a share of the room right of the chat list (the conversation and the island), at
- *  least 360px of island and 400px of conversation. */
+/** The island's left edge: its width is a share of the conversation and the island together, at least 360px of island and
+ *  400px of conversation. */
 const SIDE_EDGE: HandleEdge = {
   side: "left", label: "Side panel's width", clamp: clampChatPanel, share: chatShareFor, first: CHAT_FIRST_SHARE, step: CHAT_SHARE_STEP,
   keep: keepChatShare,
@@ -129,34 +142,12 @@ const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every(
 
 // ---------- the page's layout ----------
 
-/** .chat's ref and class for the chat `key` (chatSideKey; `on`: the Chief is set up, so the chat shows): the side island is
- *  a third column with the strip after it while it shows, and the chat list hides then when the window has no room for it
- *  besides; the strip alone is one while the island is hidden with tabs open. */
-export function useChatSideLayout(on: boolean, key: string) {
+/** .chat's class for the chat `key` (chatSideKey; `on`: the Chief is set up, so the chat shows): the side island is a second
+ *  column with the strip after it while it shows; the strip alone is one while the island is hidden with tabs open. */
+export function useChatSideLayout(on: boolean, key: string): string {
   useLayoutEffect(() => { showChat(key); }, [key]);
   const shows = useSideShows();
-  const [chat, chatRef] = useState<HTMLDivElement | null>();
-  const fits = useListFits(chat ?? null, on && !!shows, shows === "island");
-  const className = !on || !shows ? "chat" : `chat${shows === "island" ? " has-side" : ""} has-strip${fits ? "" : " no-list"}`;
-  return { chatRef, className };
-}
-
-/** Whether the chat list has room beside the conversation, the strip and (`island`) the side island: measured while the strip
- *  shows, and again when the chat changes size. */
-function useListFits(chat: HTMLDivElement | null, on: boolean, island: boolean): boolean {
-  const [fits, setFits] = useState(true);
-  useLayoutEffect(() => {
-    if (!on || !chat) return;
-    const check = () => {
-      const grow = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-grow")) || 0;
-      setFits(listFits(chat.getBoundingClientRect().width, chatListWidth(window.matchMedia("(max-width: 1100px)").matches, grow), island));
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(chat);
-    return () => ro.disconnect();
-  }, [chat, on, island]);
-  return fits;
+  return !on || !shows ? "chat" : `chat${shows === "island" ? " has-side" : ""} has-strip`;
 }
 
 // ---------- a new terminal (+, Open, Ctrl+Shift+`) ----------
@@ -168,8 +159,10 @@ const setFailed = (m: string | undefined) => { if (m === failed) return; failed 
 const subFailed = (f: () => void) => { failSubs.add(f); return () => { failSubs.delete(f); }; };
 const useFailed = () => useSyncExternalStore(subFailed, () => failed, () => failed);
 let starting = false;
-/** Opens the folder picker under the top bar's Open (New terminal with no terminal in the chat, Ctrl+Shift+`). */
+/** Opens the folder picker under the side-panel button (New terminal with no terminal in the chat, Ctrl+Shift+`). */
 let pickUnderOpen: (() => void) | null = null;
+/** HT-41: the same under the side panel's +, for when the top bar has no status bar (the Projects tab shows). */
+let pickUnderPlus: (() => void) | null = null;
 
 /** The terminal whose folder New terminal starts in: the chat's last shown terminal (the shown one while the island shows
  *  a terminal), or null with none; and why a terminal can't start there now. */
@@ -183,7 +176,7 @@ function useNewTerminal(side: ChatSide): { s: TerminalSession | null; off: strin
 /** New terminal: in that terminal's folder, else the folder picker; while none can start there, the island with the
  *  terminals it has. */
 function newTerminal(s: TerminalSession | null, off: string | null) {
-  if (!s) { pickUnderOpen?.(); return; }
+  if (!s) { (pickUnderOpen ?? pickUnderPlus)?.(); return; }
   if (off) { showSide(); return; }
   if (starting) return;
   starting = true;
@@ -198,7 +191,7 @@ function newTerminal(s: TerminalSession | null, off: string | null) {
  *  Open a file… and Board (GA-298). `under`: where the folder picker of Open a file… shows when it needs one. */
 function openItems(s: TerminalSession | null, off: string | null, pick: () => void, under: () => { x: number; y: number } | null): MenuItem[] {
   const name = s ? folderNameOf(s) : null;
-  const items: MenuItem[] = [{ label: "New terminal", kbd: "Ctrl+Shift+`", disabled: !!off, title: off ?? (name ? `New terminal in ${name}` : "New terminal in a folder you pick"),
+  const items: MenuItem[] = [{ label: "Projects", title: "Every project beside the chat: what runs there and its cards", run: () => openProjectsTab() }, { label: "New terminal", kbd: "Ctrl+Shift+`", disabled: !!off, title: off ?? (name ? `New terminal in ${name}` : "New terminal in a folder you pick"),
     run: () => newTerminal(s, off) }];
   if (s) items.push({ label: "New terminal in…", title: "New terminal in a folder you pick", run: pick });
   items.push(
@@ -266,11 +259,12 @@ export function ChatSide({ youId }: { youId: string }) {
   const since = useRef({ chat, focus });
   if (since.current.chat !== chat) since.current = { chat, focus };
 
-  /** Hides the island: with the focus in it, the focus goes to the text box (the Archive's search). */
+  /** Hides the island: with the focus in it, the focus goes to the text box (an earlier chat's
+   *  conversation, the search of Earlier chats). */
   const hide = () => {
     const inside = !!islandRef.current?.contains(document.activeElement);
     hideSide();
-    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>(".chat-main .composer-editor .cm-content, .chat-main .archive-search")?.focus());
+    if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>(".chat-main .composer-editor .cm-content, .chat-main .archive-search, .chat-main .chat-scroll[tabindex]")?.focus());
   };
   /** A click on a kind's icon, or its key. */
   const toggle = (kind: SideKind) => {
@@ -337,7 +331,11 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   const shownCard = kindOf(current) === "card" ? idOf(current) : null;
   const shownFile = kindOf(current) === "editor" ? idOf(current) : null;
   const shownBoard = kindOf(current) === "board";
-  const { project } = useChatProject();
+  const shownProjects = kindOf(current) === "projects";
+  // HT-48: a Coordinator's conversation, by its project's key
+  const shownCoordinator = kindOf(current) === "coordinator" ? idOf(current) : null;
+  // the Board tab's project, for its name and Own page
+  const { project } = useChatBoardProject();
   // the Editor tabs' names: two with the same name get their folder, as the Editor's tabs do
   const fileNames = useMemo(() => {
     const ids = side.tabs.filter((t) => t.kind === "editor").map((t) => t.id);
@@ -346,11 +344,14 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
   }, [side.tabs]);
 
   // the grid's third column (app.css .chat.has-side) is as wide as the share says; set here, so a drag draws the island and
-  // the conversation's column again, not the page
+  // the conversation's column again, not the page. HT-41: also on the page around it, so the chat's top bar ends where the
+  // panel, the window's full height, starts.
   useLayoutEffect(() => {
     const chat = islandRef.current?.parentElement;
+    const page = chat?.parentElement;
     chat?.style.setProperty("--chat-side-share", String(share / 100));
-    return () => { chat?.style.removeProperty("--chat-side-share"); };
+    page?.style.setProperty("--chat-side-share", String(share / 100));
+    return () => { chat?.style.removeProperty("--chat-side-share"); page?.style.removeProperty("--chat-side-share"); };
   }, [share]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a terminal opened or picked again while its view is in the island takes the focus now (a view that comes in takes it
@@ -377,7 +378,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
     const r = el?.getBoundingClientRect();
     setAsking({ s: t, x: r?.left ?? 200, y: (r?.bottom ?? 100) + 4 });
   };
-  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : idOf(current));
+  const name = shownTerm?.name ?? (shownFile ? fileNames.get(shownFile)?.name ?? nameOf(editorTabOf(shownFile).path) : shownBoard ? boardName(project) : shownProjects ? "Projects"
+    : shownCoordinator ? coordinatorName(shownCoordinator) : idOf(current));
   /** Where a question about closing the shown tab shows: under its tab. */
   const underTab = () => {
     const r = islandRef.current?.querySelector(`[data-tab="${CSS.escape(current)}"]`)?.getBoundingClientRect();
@@ -392,6 +394,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
       return;
     }
     if (shownBoard) { boardOwnPage(project); return; }
+    if (shownProjects) { closeSideTabs([current]); go({ page: "projects" }); return; }
     if (shownFile) { editorOwnPage(shownFile, underTab()); return; }
     if (!shownTerm) return;
     showIn(shownTerm.id, { kind: "page" });
@@ -399,6 +402,11 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
     go({ page: "terminal", id: shownTerm.id });
   };
   const pickBelow = (el: HTMLElement | null) => { const r = el?.getBoundingClientRect(); setPicker({ x: r?.left ?? 200, y: (r?.bottom ?? 100) + 6 }); };
+  useEffect(() => {
+    const pick = () => { const r = plusRef.current?.getBoundingClientRect(); setPicker({ x: Math.max(8, Math.min(r?.left ?? 200, window.innerWidth - 420)), y: (r?.bottom ?? 50) + 6 }); };
+    pickUnderPlus = pick;
+    return () => { if (pickUnderPlus === pick) pickUnderPlus = null; };
+  });
 
   // Tabs that don't fit (GA-300): measured before the header is drawn, after each change here, and when the header or a
   // tab changes size (the island dragged, a terminal's program, a card's tab coming in); fitTabs says how.
@@ -439,6 +447,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
       case "terminal": return terms.find((s) => s.id === id)?.name ?? id;
       case "editor": return fileNames.get(id)?.name ?? nameOf(editorTabOf(id).path);
       case "board": return boardName(project);
+      case "projects": return "Projects";
+      case "coordinator": return coordinatorName(id);
       default: return id;
     }
   };
@@ -462,7 +472,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w" && !shownTerm
           && !(e.target instanceof Element && e.target.closest(".xterm"))) {
           if (shownFile) { e.preventDefault(); closeEditorTabs([shownFile], underTab()); }
-          else if ((shownCard || shownBoard) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
+          else if ((shownCard || shownBoard || shownProjects || shownCoordinator) && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .cm-editor"))) {
             e.preventDefault();
             closeSideTabs([current]);
           }
@@ -483,7 +493,9 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
                 ) : null;
               }
               if (t.kind === "card") return <CardTab key={key} id={t.id} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
+              if (t.kind === "projects") return <ProjectsTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               if (t.kind === "board") return <BoardTab key={key} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
+              if (t.kind === "coordinator") return <CoordinatorTab key={key} projectKey={t.id} on={key === current} keys={keys} close={() => closeSideTabs([key])} />;
               const n = fileNames.get(t.id);
               return <EditorTab key={key} id={t.id} on={key === current} keys={keys} name={n?.name ?? nameOf(editorTabOf(t.id).path)} dir={n?.dir ?? null} />;
             })}
@@ -501,11 +513,14 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
               <Plus className="icon" />
             </button>
-            <button type="button" className="btn ghost sm icon-only" aria-label="Own page" title={`Open ${name} on its own page`} disabled={!shownTerm && !shownCard && !shownFile && !shownBoard} onClick={ownPage}>
+            <button type="button" className="btn ghost sm icon-only" aria-label="Own page" title={`Open ${name} on its own page`} disabled={!shownTerm && !shownCard && !shownFile && !shownBoard && !shownProjects} onClick={ownPage}>
               <Maximize2 className="icon" />
             </button>
             <button type="button" className="btn ghost sm icon-only" aria-label="Hide" title="Hide (Ctrl+`): terminals keep running" onClick={hide}>
-              <ChevronRight className="icon" />
+              <PanelRight className="icon" />
+            </button>
+            <button type="button" className="btn ghost sm icon-only chat-gear" aria-label="Settings" title="Settings" onClick={() => go({ page: "settings" })}>
+              <Settings className="icon" />
             </button>
           </span>
         </div>
@@ -519,6 +534,8 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         {shownCard ? <ChatCardBody key={shownCard} identifier={shownCard} />
           : shownFile ? <ChatEditorBody key={shownFile} id={shownFile} focus={focus} focusNext={focusNext} />
           : shownBoard ? <ChatBoardBody />
+          : shownProjects ? <ChatProjectsBody />
+          : shownCoordinator ? <CoordinatorChatBody key={shownCoordinator} projectKey={shownCoordinator} />
           : shownTerm ? <ChatTerminalBody s={shownTerm} focusNext={focusNext} /> : <div className="chat-side-body" />}
       </div>
       {menu && <ContextMenu at={menu} label="Open beside the chat" onClose={() => setMenu(null)}
@@ -584,7 +601,7 @@ function ToolStrip({ side, all, toggle }: { side: ChatSide; all: TerminalSession
   };
   const items = (m: NonNullable<typeof menu>): MenuItem[] => [
     { head: stripMenuHead(m.kind, m.count) },
-    on === m.kind ? { label: "Hide", run: () => toggle(m.kind) } : { label: "Show", kbd: kindKey(m.kind), run: () => toggle(m.kind) },
+    on === m.kind ? { label: "Hide", run: () => toggle(m.kind) } : { label: "Show", kbd: kindKey(m.kind) || undefined, run: () => toggle(m.kind) },
     { sep: true },
     { label: "Close all", danger: true, run: () => closeAll(m.kind, m.under) },
   ];
@@ -617,7 +634,7 @@ function ToolStrip({ side, all, toggle }: { side: ChatSide; all: TerminalSession
       })}
       {tip && tipCount ? createPortal(
         <div id={tipId} className="strip-tip" role="tooltip" style={{ right: tip.right, top: tip.y }}>
-          <span>{stripLabel(tip.kind, tipCount)}</span><span className="key">{kindKey(tip.kind)}</span>
+          <span>{stripLabel(tip.kind, tipCount)}</span>{kindKey(tip.kind) && <span className="key">{kindKey(tip.kind)}</span>}
         </div>,
         document.body,
       ) : null}
@@ -659,29 +676,34 @@ function AskClose({ at, label, text, close, cancel }: { at: { x: number; y: numb
   );
 }
 
-// ---------- the top bar's Open ----------
+// ---------- the side-panel button (HT-39) ----------
 
-/** Open, right before New chat: a menu with New terminal (in the shown terminal's folder, else the folder picker titled
- *  "Open terminal in" under the button) and New terminal in…. `youId`: for the picker. */
-export function OpenButton({ youId }: { youId: string }) {
+/** HT-39: the side-panel button at the status bar's right end (Figma frame 01): it shows the side panel on the tab it
+ *  showed last, the Projects tab the first time, and hides it while it shows. It holds the folder picker New terminal
+ *  opens with no terminal in the chat (the + menu, Ctrl+Shift+`), under itself. `youId`: for the picker. */
+export function SidePanelButton({ youId }: { youId: string }) {
   const { side } = useChatSide();
-  const fresh = useNewTerminal(side);
   const ref = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
-  const pick = () => { const r = ref.current?.getBoundingClientRect(); setPicker({ x: r?.left ?? 200, y: (r?.bottom ?? 50) + 6 }); };
+  const pick = () => {
+    const r = ref.current?.getBoundingClientRect();
+    setPicker({ x: Math.max(8, Math.min(r?.left ?? 200, window.innerWidth - 420)), y: (r?.bottom ?? 50) + 6 });
+  };
   useEffect(() => {
     pickUnderOpen = pick;
     return () => { if (pickUnderOpen === pick) pickUnderOpen = null; };
   });
+  const shows = side.open && !!side.current && side.tabs.length > 0;
+  const toggle = () => {
+    if (shows) hideSide();
+    else if (side.current && side.tabs.length) showSide();
+    else openProjectsTab();
+  };
   return (
     <>
-      <button ref={ref} type="button" className="btn sm chat-open" aria-haspopup="menu" aria-expanded={!!menu} onMouseDown={(e) => { if (menu) e.stopPropagation(); }}
-        title="Open a terminal, a file or the board beside the chat"
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 6 }); }}>
-        <PanelRight className="icon" />Open<ChevronDown className="icon" />
+      <button ref={ref} type="button" className="sb-panel" aria-label="Side panel" title="Side panel" aria-pressed={shows} onClick={toggle}>
+        <PanelRight className="icon" />
       </button>
-      {menu && <ContextMenu at={menu} label="Open beside the chat" onClose={() => setMenu(null)} items={openItems(fresh.s, fresh.off, pick, () => under(ref.current))} />}
       {picker && <OpenTerminalPicker at={picker} you={youId} onClose={() => setPicker(null)} />}
     </>
   );

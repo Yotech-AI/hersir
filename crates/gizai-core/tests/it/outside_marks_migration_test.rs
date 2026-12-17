@@ -3,6 +3,8 @@
 //! such tool (not Read, Glob, Grep or one of Hersir's own, as `chat::is_outside_tool` tells them), without a note; a card on
 //! GA-101's hold (needs_decision, "Waiting for your OK: the … put this card here after using …") gets the kind only the user
 //! lifts, and every other hold none. Opening it again changes nothing.
+//! HT-18: no code reads or writes the column any more (a tool from outside Hersir counts per answer), but it stays (A8), with
+//! what 0022 put in it: this reads it straight from the database.
 use std::path::Path;
 
 use gizai_core::chat::{self, NewMessage};
@@ -26,7 +28,7 @@ fn v21_db(path: &Path) -> Connection {
         include_str!("../../migrations/0018_indexes.sql"), include_str!("../../migrations/0019_screenshots.sql"),
         include_str!("../../migrations/0020_test_runs_at_once.sql"), include_str!("../../migrations/0021_builds_on.sql"),
     ];
-    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 6, "six schema steps back (0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
+    assert_eq!(all.len() as i64, db::SCHEMA_VERSION - 12, "twelve schema steps back (0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it)");
     let mut c = Connection::open(path).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     Migrations::new(all.iter().map(|sql| M::up(sql)).collect()).to_latest(&mut c).unwrap();
@@ -43,6 +45,11 @@ fn schema(c: &Connection) -> Vec<(String, String, Option<String>)> {
 
 fn version(c: &Connection) -> i64 {
     c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+}
+
+/// What the column `chat_threads.outside_tool` holds for the chat `id` (HT-18: unread by Hersir, kept, A8).
+fn column_mark(db: &Db, id: &str) -> Option<String> {
+    db.read(|c| Ok(c.query_row("SELECT outside_tool FROM chat_threads WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0))?)).unwrap()
 }
 
 /// The chats, each with the tools its answers used, oldest first, and the mark 0022 gives it.
@@ -71,7 +78,7 @@ const HOLDS: [(Option<&str>, &str, bool); 6] = [
 
 #[test]
 fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_holds_after_a_backup_and_nothing_else() {
-    assert_eq!(db::SCHEMA_VERSION, 27, "0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it");
+    assert_eq!(db::SCHEMA_VERSION, 33, "0022, and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (threads, cards, messages, you) = {
@@ -105,7 +112,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     // two steps back to the database the version before GA-261 leaves (schema 21): 0022 only adds the two columns, 0023 one, 0024 one and three tables
     let c = Connection::open(&path).unwrap();
     // (and GA-351's 0023 after it: one column; Docs' 0024 and 0025: two columns and three tables)
-    c.execute_batch("DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; ALTER TABLE projects DROP COLUMN dev_docs; ALTER TABLE chat_queue DROP COLUMN meta_json; ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool; PRAGMA user_version = 21;").unwrap();
+    c.execute_batch("DROP TABLE batch_cards; DROP TABLE batches; ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json; ALTER TABLE projects DROP COLUMN runs_on_json; DROP TRIGGER coordinator_not_deleted; DROP TRIGGER coordinator_not_removed; DROP TRIGGER coordinator_member_stays; DROP TRIGGER coordinator_member_not_removed; DROP TRIGGER coordinator_keeps_role; DROP TRIGGER coordinator_keeps_project; DROP TRIGGER coordinator_on_no_column; DROP INDEX agent_configs_coordinator; DROP INDEX chat_threads_coordinator; ALTER TABLE agent_configs DROP COLUMN coordinator_of; ALTER TABLE chat_threads DROP COLUMN coordinator_of; DROP TRIGGER chat_search_added; DROP TRIGGER chat_search_changed; DROP TRIGGER chat_search_gone; DROP TABLE chat_search; DROP TRIGGER task_search_added; DROP TRIGGER task_search_changed; DROP TRIGGER task_search_gone; DROP TABLE task_search; DROP TRIGGER chat_cards_deleted; DROP TRIGGER chat_cards_gone; DROP INDEX chat_cards_thread; DROP TABLE chat_cards; ALTER TABLE chat_threads DROP COLUMN session_at; ALTER TABLE chat_threads DROP COLUMN session_context; ALTER TABLE chat_threads DROP COLUMN session_window; ALTER TABLE chat_threads DROP COLUMN told_day; ALTER TABLE chat_threads DROP COLUMN told_memory; DROP INDEX chat_messages_waiting; ALTER TABLE chat_messages DROP COLUMN kind; ALTER TABLE chat_messages DROP COLUMN task_ids_json; ALTER TABLE chat_messages DROP COLUMN answered_at; ALTER TABLE chat_messages DROP COLUMN dismissed_at; ALTER TABLE chat_messages DROP COLUMN answers_json; DROP TABLE remote_hosts; DROP TABLE remote_log; DROP TABLE remote_devices; DROP TABLE docs_baselines; DROP TABLE docs_decisions; DROP TABLE docs_changes; ALTER TABLE projects DROP COLUMN docs_off; ALTER TABLE projects DROP COLUMN dev_docs; ALTER TABLE chat_queue DROP COLUMN meta_json; ALTER TABLE tasks DROP COLUMN hold_kind; ALTER TABLE chat_threads DROP COLUMN outside_tool; PRAGMA user_version = 21;").unwrap();
     let other = tempfile::tempdir().unwrap();
     let genuine = v21_db(&other.path().join("gizai.db"));
     assert_eq!(schema(&c), schema(&genuine), "the step back is exactly schema 21 (migrations 0001..0021)");
@@ -113,7 +120,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
 
     let db = Db::open(&path).unwrap();
     db.read(|c| {
-        assert_eq!(version(c), 27, "0022 ran (and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it)");
+        assert_eq!(version(c), 33, "0022 ran (and GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it)");
         for (table, column) in [("chat_threads", "outside_tool"), ("tasks", "hold_kind")] {
             let col: (String, i64, Option<String>) = c.query_row(
                 &format!("SELECT type, \"notnull\", dflt_value FROM pragma_table_info('{table}') WHERE name = '{column}'"), [],
@@ -122,12 +129,18 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
         }
         let mut rest = schema(c);
         rest.retain(|(kind, name, _)| !(kind == "table" && (name == "chat_threads" || name == "tasks")));
-        // GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 after it only adds its column
+        // GA-351's 0023, and Docs' 0024 and 0025, and GA-325's 0026 and GA-434's 0027 and HT-7's 0028 and HT-11's 0029 and HT-27's 0030 and HT-44's 0031 and HT-22's 0032 and HT-111's 0033 after it only adds its column
         let with_0023 = v21_db(&other.path().join("with-0023.db"));
         with_0023.execute_batch(include_str!("../../migrations/0023_queued_meta.sql")).unwrap();
         with_0023.execute_batch(include_str!("../../migrations/0024_dev_docs.sql")).unwrap();
         with_0023.execute_batch(include_str!("../../migrations/0025_docs_records.sql")).unwrap();
         with_0023.execute_batch(include_str!("../../migrations/0026_remote.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0028_waiting_items.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0029_one_long_chat.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0030_search.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0031_coordinators.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0032_runs_on.sql")).unwrap();
+        with_0023.execute_batch(include_str!("../../migrations/0033_batches.sql")).unwrap();
         let mut old = schema(&with_0023);
         old.retain(|(kind, name, _)| !(kind == "table" && (name == "chat_threads" || name == "tasks")));
         assert_eq!(rest, old, "nothing else changed");
@@ -135,7 +148,7 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     }).unwrap();
     // each chat marked with its first tool from outside Hersir, or not at all, and no note added
     for ((id, (title, _, want)), n) in threads.iter().zip(CHATS).zip(&messages) {
-        assert_eq!(chat::outside_tool(&db, id).unwrap().as_deref(), want, "{title}");
+        assert_eq!(column_mark(&db, id).as_deref(), want, "{title}");
         assert_eq!(chat::messages(&db, id).unwrap().len(), *n, "{title}: no note");
     }
     // GA-101's holds get their kind; every other hold, and a card without one, none; the holds themselves are as they were
@@ -147,20 +160,19 @@ fn a_schema_21_database_marks_the_chats_that_used_an_outside_tool_and_ga101s_hol
     }
     // the backup is the schema 21 database
     let snaps: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v27-"), "{snaps:?}");
+    assert!(snaps.len() == 1 && snaps[0].file_name().unwrap().to_string_lossy().starts_with("hersir-before-v33-"), "{snaps:?}");
     let old = Connection::open(&snaps[0]).unwrap();
     assert_eq!((version(&old), schema(&old)), (21, schema(&genuine)), "the backup is the schema 21 database");
     drop(old);
-    // a mark stays the first tool, the user's Clear hold takes the kind off with the hold, and opening it again changes nothing
-    assert!(!chat::mark_outside(&db, &threads[0], "WebSearch").unwrap(), "marked already");
-    assert!(chat::mark_outside(&db, &threads[1], "WebSearch").unwrap(), "marked now");
+    // the user's Clear hold takes the kind off with the hold, and opening it again changes nothing (HT-18: the column keeps
+    // what 0022 put in it, as nothing writes it any more)
     tasks::update(&db, &you, &cards[1], TaskPatch { hold: Some(String::new()), ..Default::default() }).unwrap();
     let t = tasks::get(&db, &cards[1]).unwrap();
     assert_eq!((t.hold, t.hold_kind), (None, None));
     drop(db);
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 27);
-    assert_eq!(chat::outside_tool(&db, &threads[0]).unwrap().as_deref(), Some("mcp__otus__search"));
-    assert_eq!(chat::outside_tool(&db, &threads[1]).unwrap().as_deref(), Some("WebSearch"));
+    assert_eq!(db.read(|c| Ok(version(c))).unwrap(), 33);
+    assert_eq!(column_mark(&db, &threads[0]).as_deref(), Some("mcp__otus__search"));
+    assert_eq!(column_mark(&db, &threads[1]), None);
     assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1, "no new backup");
 }

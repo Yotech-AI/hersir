@@ -1,6 +1,6 @@
 // An agent's page (Paperclip's agent page): who it is, what it is doing, how its runs went, and its settings.
 import { useState } from "react";
-import { Check, CircleAlert, MessagesSquare, NotebookText, Pause, Pencil, Play, Plus, X } from "lucide-react";
+import { Check, CircleAlert, MessagesSquare, NotebookText, Pause, Pencil, Play, X } from "lucide-react";
 import { agentNextTask, agentNotes, agentRuns, agentStats, getAgent, getTeam, listTasks, setAgentStatus, startRun } from "../api";
 import { href } from "../router";
 import { useData } from "../lib/useData";
@@ -58,7 +58,8 @@ export function AgentPage({ id }: { id: string }) {
   const { data: tasks } = useData(() => listTasks({}));
   const [teamId] = useCurrentTeam();
   const { data: team } = useData(() => getTeam(teamId), [teamId]);
-  // Its own notes in Memory (GA-19): Chief/Notes for the Chief, Agents/<name>/Notes for another agent.
+  // Its own notes in Memory (GA-19): Chief/Notes for the Chief. HT-91: Memory is the Chief's (HT-90), so agent_notes answers
+  // null for another agent, and its page has no Notes link.
   const { data: notes } = useData(() => agentNotes(id).catch(() => null), [id]);
   const live = useLiveRuns().filter((r) => r.agentId === id);
   const open = useDrawer();
@@ -93,11 +94,10 @@ export function AgentPage({ id }: { id: string }) {
           <div className="entity-head">
             <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
             <div className="names"><h1>{agent.name}</h1>
-              <p>{roleLabel(agent.roleKey)}{agent.chatEnabled ? " · answers on the Chat page" : ""}{agent.chatEnabled && agent.boardCheckMinutes ? ` · checks the board every ${agent.boardCheckMinutes} min` : ""} · {cliName(agent.adapter, clis)}{agent.model ? ` (${agent.model})` : ""}{onColumns}</p></div>
+              <p>{roleLabel(agent.roleKey)}{agent.chatEnabled ? " · answers on the Chat page" : ""}{agent.chatEnabled && agent.boardCheckMinutes ? ` · checks the board every ${agent.boardCheckMinutes} min` : ""} · {agent.runsOnDefault ? "runs on Default (Settings → Defaults)" : `${cliName(agent.adapter, clis)}${agent.model ? ` (${agent.model})` : ""}`}{onColumns}</p></div>
             <div className="actions">
               {agent.chatEnabled && <a className="btn" href={href({ page: "chat" })}><MessagesSquare className="icon" />Open chat</a>}
-              {notes && <a className="btn" href={href({ page: "memory", scope: notes.path.startsWith("Agents/") ? id : undefined, id: notes.id })} title={`Memory: ${notes.path}`}><NotebookText className="icon" />Notes</a>}
-              <button className="btn" onClick={() => open({ kind: "task", assigneeId: id })}><Plus className="icon" />Assign task</button>
+              {notes && <a className="btn" href={href({ page: "memory", id: notes.id })} title={`Memory: ${notes.path}`}><NotebookText className="icon" />Notes</a>}
               <BusyButton className="btn" pending={pending} name="run" busyLabel="Starting…" icon={<Play className="icon" />} onClick={runNext} disabled={state !== "idle"}>Run</BusyButton>
               <button className="btn" onClick={() => setAgentStatus(id, agent.status === "active" ? "paused" : "active").catch((e) => setMsg(String(e)))}>
                 {agent.status === "active" ? <><Pause className="icon" />Pause</> : <><Play className="icon" />Resume</>}</button>

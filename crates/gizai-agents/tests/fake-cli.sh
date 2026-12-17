@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Stands in for Codex, Gemini or another coding CLI in tests (GA-3), never the real ones. FAKE_KIND (one of the CLI's
-# environment lines in Settings → Coding CLIs) picks which: codex (codex exec --json), gemini (stream-json) or other
-# (plain text). It writes its argv, FAKE_ACCOUNT and the prompt's size to stderr, then that CLI's output for a card it
+# Stands in for Codex or another coding CLI in tests (GA-3), never the real ones. FAKE_KIND (one of the CLI's
+# environment lines in Settings → Coding CLIs) picks which: codex (codex exec --json) or other (plain text). It writes its argv, FAKE_ACCOUNT and the prompt's size to stderr, then that CLI's output for a card it
 # finished. A prompt containing FAKE_NOT_LOGGED_IN fails the way the CLI does without a login; FAKE_NO_RESULT ends
-# without the GIZAI_RESULT line (gemini and other). FAKE_TEMP=1 (GA-48) also writes TMPDIR, TMP and TEMP, whether that folder is there, what is in
+# without the GIZAI_RESULT line (other). FAKE_TEMP=1 (GA-48) also writes TMPDIR, TMP and TEMP, whether that folder is there, what is in
 # it and the whole prompt to stderr, and leaves a file and a folder in it for Gizai to empty. FAKE_LEARNED in the prompt adds a
 # `learned` line to the result line, "Learned on <kind>." (GA-19).
 prompt="$(cat)"   # the prompt on stdin (empty when it came as an argument)
@@ -25,7 +24,7 @@ if [ -n "${FAKE_TEMP:-}" ]; then
   printf 'prompt>>%s<<prompt\n' "${prompt:-$*}" >&2
 fi
 all="$prompt $*"
-learned=''      # in a JSON string (codex, gemini)
+learned=''      # in a JSON string (codex)
 learned_plain=''
 if [[ "$all" == *FAKE_LEARNED* ]]; then
   learned=",\\\"learned\\\":[\\\"Learned on ${FAKE_KIND:-other}.\\\"]"
@@ -45,17 +44,6 @@ codex)
   echo '{"type":"item.completed","item":{"id":"i2","type":"file_change","changes":[{"path":"src/a.rs","kind":"update"}],"status":"completed"}}'
   echo '{"type":"item.completed","item":{"id":"i3","type":"agent_message","text":"Done.\nGIZAI_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"done on codex\",\"issues\":[]'"$learned"'}"}}'
   echo '{"type":"turn.completed","usage":{"input_tokens":1500,"cached_input_tokens":0,"output_tokens":250}}'
-  ;;
-gemini)
-  echo '{"type":"init","timestamp":"2026-10-07T00:00:00Z","session_id":"gemini-own-id","model":"gemini-2.5-pro"}'
-  echo '{"type":"tool_use","tool_name":"run_shell_command","tool_id":"t1","parameters":{"command":"git status"}}'
-  echo '{"type":"tool_result","tool_id":"t1","status":"success","output":"clean"}'
-  if [[ "$all" == *FAKE_NO_RESULT* ]]; then
-    echo '{"type":"message","role":"assistant","content":"Done.","delta":true}'
-  else
-    echo '{"type":"message","role":"assistant","content":"Done.\nGIZAI_RESULT: {\"outcome\":\"ready_for_testing\",\"summary\":\"done on gemini\",\"issues\":[]'"$learned"'}","delta":true}'
-  fi
-  echo '{"type":"result","status":"success","stats":{"total_tokens":1000,"input_tokens":800,"output_tokens":200,"duration_ms":5,"tool_calls":1}}'
   ;;
 *)
   printf '\033[1mWorking\033[0m on it\n'

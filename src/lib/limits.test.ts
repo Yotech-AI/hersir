@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { CliLimits, LimitReading, SubscriptionLimit } from "../types";
 import {
-  NEAR_PERCENT, anyRead, asOfLabel, cantRead, chatsLine, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel, windowLabel,
+  NEAR_PERCENT, anyRead, asOfLabel, cantRead, limitState, resetLabel, sourceNote, unreadLabel, usedLabel, usedWidth, whenLabel, windowLabel,
 } from "./limits";
 
 const at = (month: number, day: number, h: number, m = 0, year = 2026) => new Date(year, month, day, h, m).getTime();
@@ -12,7 +12,7 @@ const reading = (o: Partial<LimitReading>): LimitReading => ({ key: "five_hour",
 const limit = (r: Partial<LimitReading> | null, key = "five_hour"): SubscriptionLimit =>
   ({ key, name: "Session limit", windowMinutes: 300, reading: r ? reading({ key, ...r }) : null });
 const cli = (o: Partial<CliLimits>): CliLimits =>
-  ({ cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude", limits: [], agents: [], leadChat: false, chats: 0, ...o });
+  ({ cliId: "claude_code", name: "Claude Code", kind: "claude_code", readable: true, accountDir: "~/.claude", limits: [], ...o });
 
 describe("where a limit stands", () => {
   it("is unread without a reading, and reset once its window has reset since the reading", () => {
@@ -110,23 +110,15 @@ describe("what a block says", () => {
       "Codex writes these limits in its session log. Hersir reads the log of each run on Codex when the run ends.");
   });
 
-  it("says Hersir can't read Gemini's or an Other CLI's limits yet", () => {
-    expect(cantRead(cli({ name: "Gemini", kind: "gemini", readable: false }))).toBe("Hersir can't read Gemini's limits yet.");
-    expect(cantRead(cli({ name: "Aider", kind: "other", readable: false }))).toBe("Hersir can't read the limits of Aider yet: it reads Claude Code's and Codex's.");
-    expect(sourceNote(cli({ name: "Gemini 2", kind: "gemini", readable: false }))).toBe("Hersir can't read Gemini's limits yet.");
+  // HT-106: in 7.5's words, as Settings → Coding CLIs says it
+  it("says an Other CLI doesn't report your plan's limits to Hersir", () => {
+    expect(cantRead(cli({ name: "Aider", kind: "other", readable: false }))).toBe("Aider doesn't report your plan's limits to Hersir.");
+    expect(sourceNote(cli({ name: "OpenCode", kind: "other", readable: false }))).toBe("OpenCode doesn't report your plan's limits to Hersir.");
   });
 
   it("knows whether any limit has a reading", () => {
     expect(anyRead(cli({ limits: [limit(null), limit(null, "seven_day")] }))).toBe(false);
     expect(anyRead(cli({ limits: [limit(null), limit({ usedPercent: 3 }, "seven_day")] }))).toBe(true);
     expect(anyRead(cli({ limits: [] }))).toBe(false);
-  });
-
-  it("says which chats run on a CLI: the Chief's, chats that picked it, both, or none", () => {
-    expect(chatsLine(cli({}))).toBe("");
-    expect(chatsLine(cli({ leadChat: true }))).toBe("The Chief's chat runs here.");
-    expect(chatsLine(cli({ chats: 1 }))).toBe("1 chat picked it under Runs on.");
-    expect(chatsLine(cli({ chats: 3 }))).toBe("3 chats picked it under Runs on.");
-    expect(chatsLine(cli({ leadChat: true, chats: 2 }))).toBe("The Chief's chat runs here, and 2 chats picked it under Runs on.");
   });
 });

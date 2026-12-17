@@ -5,9 +5,12 @@ Each column on your board holds the agents that work its cards, so a card moves 
 ## Clients, projects and cards
 
 - **Clients** with contacts, and **projects** with docs and files.
-- **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you collects in [the Inbox](inbox.md).
-- **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the crumbs; × beside it shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks, and New task there picks that project. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
-- **A card's title** is one line of at most 200 characters, as it is the agent's task line: a longer title, or one with a line break, is refused with why, from the New task form, the card and the Chief alike.
+- **Cards** with labels, priorities and acceptance criteria, on a board or in a list (Ctrl+B switches). What needs you waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
+- **A dot after a card's id**, on the board and in the list: green while an agent works on the card, orange while it is on hold and waits for you. Its tooltip says who works, or why it is on hold. A card whose question is with its Coordinator or the Chief gets no orange dot: its badge says so.
+- **The board fills its width:** the open columns share it, each at least 192 px wide, so the last one ends at the right edge. When they don't fit, the board scrolls sideways. A folded column stays narrow.
+- **A project's tasks:** Open tasks on a project shows only its cards, with the project's name in the project select at the top; All projects there shows every project's again. Tasks in the sidebar always shows every project's. Back returns to a project's tasks. The Tasks page keeps your view, sort, group, people and labels on this computer, but not the project.
+- **New cards** come from the Chief: there is no form for one. Ask the Chief for a card, on a project's tasks or its page, opens the chat with the project named in the text box.
+- **A card's title** is one line of at most 200 characters, as it is the agent's task line: a longer title, or one with a line break, is refused with why, from the card and the Chief alike.
 - **Labels** are tags for people, such as Must have and Could have: create, rename, recolour and remove them on the Team page.
 - **Archive** a card in Done: it leaves the board and every list, and keeps its ID, comments, runs and branch. The bin on the Tasks page lists archived cards, and Restore puts one back in Done. To archive many at once, use Archive all in Done's head, or tick cards and press Archive ([Many cards at once](#many-cards-at-once)).
 
@@ -31,9 +34,11 @@ Testing has rules of its own: a failed test sends a card back, and a card can sk
 
 ## The team
 
-- Agents for each role (frontend, backend, design, QA, DevOps), each with its own model, effort and [allowed commands](tools.md#allowed-commands).
+- Agents for each role (frontend, backend, design, QA, DevOps), each with its own model and effort. What they may run is up to your CLI's own settings ([Tools per agent](tools.md#what-hersir-still-sets-for-a-run)).
 - A new install starts with five: the Chief, and the Backend, Frontend, QA and DevOps Agents. The Backend and Frontend Agents work the cards in To do, and the QA Agent tests them.
-- An org chart of your team: the Chief on top, then branches (Design, Development, Quality, Operations and your own), each with one empty spot that adds an agent there.
+- Each project has one Coordinator of its own, which makes its cards, runs its board and answers its agents' questions ([The Coordinators](chief.md#the-coordinators)).
+- An org chart of your team: the Chief on top, then one Coordinators node with how many there are and how many work now (a click shows the Coordinators under the chart), then the branches (Design, Development, Quality, Operations and your own), each with one empty spot that adds an agent there.
+- The sidebar's Agents shows Team first, then only the agents and Coordinators that work now or wait for you. The Team page lists them all.
 - Drag an agent onto a column in Team → Workflow to put it to work there.
 
 ### Several teams
@@ -43,13 +48,23 @@ Team → New team adds a team with the seven usual columns and no agents. Each t
 - **A project's team.** A project's cards are on its team's board. With more than one team, the project form has a Team select, and the project page shows the team. A new project starts in the team the board shows; without a pick, in the first team.
 - **Moving a project** to another team (its form → Team) asks first: "Move Hersir to Research team? Its 31 cards go to the columns of the same kind, and My team's agents are taken off them." Then all its cards move, archived ones too: each to the new team's first column of the same kind, in board order, else to its first Backlog column. Agents that aren't on the new team come off a card as its assignee, pin or implementer; people stay. The new team's agents pick up the cards in its Auto columns.
 - **Refused while a run is under way:** while one of the project's cards has a run live or starting, the move is refused and nothing changes: "Wait for GA-12's run to end, or stop it, before you move Hersir to another team."
-- **The board's Team select.** With more than one team, the Tasks page's toolbar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The Inbox still shows every team's cards that need you.
+- **The board's Team select.** With more than one team, the Tasks page's top bar has a Team select. The board and the list show that team's columns and the cards of its projects; cards without a project go with the first team. The Team page and the sidebar's agents follow the same pick. The chat's Waiting for you still shows every team's cards that need you.
 
 With one team there is no Team select anywhere, and everything works as before. The Chief's tools name the team when there is more than one: [Teams](chief.md#teams).
 
 ## When agents start
 
 Agents start when you press Run, or when a card lands in an Auto column they are on (or is assigned to them there). An agent works on several cards at once when its Cards at once allows it.
+
+### The agent form
+
+The agent form keeps only the basics (HT-49):
+
+- A board agent's form has Name, Role, Runs on, Model, Effort, Cards at once and Instructions.
+- The Chief's form and a Coordinator's have Runs on, Model, Effort and Instructions. The Chief's also has its one switch for tools from outside Hersir ([Auto](chief.md#auto)).
+- What an agent may run, its MCP servers and extra folders come from your CLI's own settings. Agents get no Memory notes: what they need is in the repository's AGENTS.md ([Memory](memory.md)).
+- The Chief is the agent with the role lead. Coordinators watch their boards, and the Chief's heartbeat, are in Settings → Runs ([The board check](chief.md#the-board-check)).
+- What was saved before stays: a saved monthly budget and saved folders are no longer used.
 
 A start that can't work (Claude Code missing or not logged in, a wrong model, no repository) holds the card "blocked" without counting as a failed run. That agent takes no new cards until you start or edit it, or Hersir restarts.
 
@@ -77,10 +92,10 @@ A card that needs another card's code builds on it, like screens on their backen
 While it waits:
 
 - No agent takes it; they take their next cards meanwhile. It keeps its place, without a move or a hold, in To do, In progress, Testing or a column of your own.
-- The board shows "Waits for GA-226", or "Waits for 2 cards", with the cards in its tooltip. The badge goes once they are merged.
+- The card on the board says "after GA-226, GA-227", with the cards' titles in its tooltip. The line goes once they are merged.
 - Run and Continue don't start it, and say why: "GA-227 builds on GA-226, which isn't merged yet. It starts by itself once GA-226 is merged; to start it now, take GA-226 off its Builds on."
 - You can still move it to any column. In an Auto column it waits there with its badge.
-- When a card it waits for is on hold or cancelled, the Chief's board check reports it (`builds_on_blocked`). Waiting for a card that is still in work isn't reported.
+- When a card it waits for is on hold or cancelled, the board check by its project's Coordinator reports it (`builds_on_blocked`, [The board check](chief.md#the-board-check)). Waiting for a card that is still in work isn't reported.
 
 Once the last of them is merged (its pull request merged, the DevOps Agent's release, or you moving it to Deploy or Done), the agents take it at the next pull, without anyone moving it. Its run's prompt lists the cards it builds on, like "Builds on GA-226: Team templates (backend), merged.", so the agent knows their code is on main.
 
@@ -104,13 +119,13 @@ Commit… on a card you work on yourself doesn't commit in a worktree that has a
 
 - **Live output** while an agent works.
 - **Run history**, with the reason each run ended, what started it and the commits it made.
-- **Limits:** time and tool-call limits per run, a spending limit per run, and a monthly budget per agent.
+- **Limits:** time and tool-call limits per run, and a spending limit per run. Agents have no monthly budget any more: one saved before no longer counts.
 
 ### Continue with a note
 
 Continue picks an agent's run up again, in the same session. The box above Continue takes a note for the agent, like "use the existing CSV writer". The continued run hears it next to why its last run stopped, and it is saved on the card as your comment.
 
-The Chief's `continue_agent_run` takes a `note` the same way. On a run that asked for a decision, the Chief's note counts as an answer.
+A Coordinator's `continue_agent_run` takes a `note` the same way. On a run that asked for a decision, the Coordinator's note counts as an answer: an agent's question goes to its project's Coordinator first, which answers a fact on the card or asks you ([Agents ask the Chief first](chief.md#agents-ask-the-chief-first)).
 
 ### One nudge
 
@@ -118,7 +133,7 @@ A run that ends normally without its `HERSIR_RESULT` line is continued once by i
 
 - It never happens after Stop, a time or tool-call limit, a failed run or Hersir quitting.
 - It happens only when a start is allowed now: agents not paused, the agent active, within its budget and cards at once, and room in Runs at once. Otherwise nothing changes.
-- If the nudged run also ends without a result, the card goes on hold "stalled" and shows in [the Inbox](inbox.md).
+- If the nudged run also ends without a result, the card goes on hold "stalled" and waits for you in the chat ([What waits for you](chief.md#what-waits-for-you)).
 
 How an agent waits, during its run, for something outside it, like a CI run: [Waiting in a run](tools.md#waiting-in-a-run).
 
@@ -145,6 +160,6 @@ The Chat's Board tab and the list (Ctrl+B) have neither. The Chief archives card
 ## Read more
 
 - [Tested before you see it](testing.md): Testing, pushes and pull requests.
-- [The Inbox](inbox.md): cards on hold and everything else that needs you.
+- [What waits for you](chief.md#what-waits-for-you): cards on hold and everything else that needs you.
 - [Tools per agent](tools.md): what an agent may do in its run.
 - [docs/PLATFORMS.md](../PLATFORMS.md): how a worktree's copies differ on Linux, macOS and Windows.

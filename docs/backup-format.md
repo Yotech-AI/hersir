@@ -186,6 +186,8 @@ When the restored database's `is_self` device isn't this computer's, every row g
 | restores | `last_restore`, `restore_result` |
 | Hersir Cloud | `cloud_account` (the account and its server), `cloud_backup` (Cloud Backup's On, Every and On quit), `cloud_last_backup`, `cloud_last_error` |
 
+Since HT-20 Hersir keeps no list of MCP servers: `mcp_servers`, `mcp_tools`, `mcp_last_run`, `cli_tools_seen` and `cli_tools_asked` are gone from a database once it has started on HT-20 ([Agent tools](agent-tools.md#the-servers-hersir-had-ht-20)). They stay in this list, so one in an older snapshot is never shared. `mcp_browser`, the hidden browser's version and program, stays.
+
 Sync will send the shared settings only. A new setting must go on one side: one that is only true on one computer (a path, a program, a port) goes in `scope`'s list.
 
 ### `last_restore`

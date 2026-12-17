@@ -1,6 +1,6 @@
-//! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name, which coding CLIs
-//! to use (Settings → Coding CLIs: `find_clis`, `save_clis`) and whether to import MCP servers (`scan_claude_code_mcp`,
-//! `import_mcp_servers`), then opens the Chief's welcome chat. The rest is `gizai_core::onboarding`.
+//! First start (GA-162): the onboarding a new install shows. It asks your name and your team's name and which coding CLIs
+//! to use (Settings → Coding CLIs: `find_clis`, `save_clis`), then opens the main chat with a welcome message (HT-8).
+//! HT-20: it no longer offers to import MCP servers: Hersir keeps none. The rest is `gizai_core::onboarding`.
 use std::path::PathBuf;
 
 use gizai_core::folders::{self, Places};
@@ -43,10 +43,10 @@ pub(crate) fn skip_at_start(db: &gizai_core::db::Db) {
 }
 
 /// Finish: saves your name, the team's and the agents' coding CLI (`gizai_core::onboarding::finish`), then, when the
-/// Chief can answer, starts a new chat with the welcome message (`gizai_core::onboarding::WELCOME`, or the input's own
-/// first message) as yours and the Chief's answer to it. Returns that chat's id, and a handle that resolves when the
-/// answer has ended. None when the Chief can't answer (`lead_can_chat`), or its chat couldn't start (why goes to
-/// stderr): the names and the CLI are saved all the same.
+/// Chief can answer, sends the welcome message (`gizai_core::onboarding::WELCOME`, or the input's own first message) as
+/// yours in the chat with the Chief (`chat::main_chat`, made now on a new install) and starts the Chief's answer to it.
+/// Returns that chat's id, and a handle that resolves when the answer has ended. None when the Chief can't answer
+/// (`lead_can_chat`), or its answer couldn't start (why goes to stderr): the names and the CLI are saved all the same.
 pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(String, tokio::task::JoinHandle<TurnSummary>)>, String> {
     let st2 = st.clone();
     let first = core_onboarding::first_message(&input).to_string();
@@ -63,7 +63,7 @@ pub async fn finish(st: &AppState, input: OnboardingInput) -> Result<Option<(Str
     match crate::chat::send(st, None, first, None).await {
         Ok(started) => Ok(Some(started)),
         Err(e) => {
-            eprintln!("hersir: the welcome chat with the Chief could not start: {e}");
+            eprintln!("hersir: the welcome message to the Chief could not be sent: {e}");
             Ok(None)
         }
     }
@@ -94,6 +94,10 @@ pub fn projects_folder_guess(st: &AppState) -> Option<String> {
 /// offers without a problem (`chat::clis`: a Claude Code CLI whose program is found).
 fn lead_can_chat(st: &AppState) -> bool {
     let Ok(Some(lead)) = gizai_core::team::chat_agent(&st.db) else {
+        return false;
+    };
+    // HT-22: on its line (`runs_on::effective`)
+    let Ok(lead) = gizai_core::runs_on::effective(&st.db, lead) else {
         return false;
     };
     let on = lead.adapter.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or(gizai_core::clis::CLAUDE_CODE).to_string();

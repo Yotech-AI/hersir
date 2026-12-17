@@ -13,6 +13,8 @@ use gizai_core::limits::{self, CliLimits};
 use gizai_core::model::AgentInput;
 use gizai_lib::AppState;
 
+use crate::main_chat;
+
 const AGENTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests");
 const CODEX_LOG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-core/tests/fixtures/limits-codex-rollout.jsonl");
 
@@ -20,6 +22,10 @@ const CODEX_LOG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-co
 const EVENT_1: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1791565200,"rateLimitType":"five_hour","utilization":0.42,"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":1791565200},"seven_day":{"utilization":0.18,"resetsAt":1791882000},"seven_day_overage_included":{"utilization":0.05,"resetsAt":1791968400}}},"session_id":"S"}"#;
 /// And account 2 (session 91% with a warning, weekly 35%, no Fable window).
 const EVENT_2: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1791561600,"rateLimitType":"five_hour","utilization":0.91,"unifiedWindows":{"five_hour":{"utilization":0.91,"resetsAt":1791561600},"seven_day":{"utilization":0.35,"resetsAt":1792054800}}},"session_id":"S"}"#;
+
+/// HT-19: how a fake Claude Code reads its prompt: a card's run sends it as one stream-json line and keeps stdin open
+/// (`--permission-prompt-tool stdio`), so only that line is read; any other run's stdin is read to its end.
+const READ_PROMPT: &str = "case \" $* \" in *\" --permission-prompt-tool stdio \"*) IFS= read -r _ ;; *) cat > /dev/null ;; esac\n";
 
 /// An executable script, written through a child `sh`, so this process never holds it open for writing: a program
 /// another test starts meanwhile would keep a copy of that, and running the script would fail with "Text file busy".
@@ -72,6 +78,15 @@ fn numbers(b: &CliLimits) -> Vec<(String, Option<f64>, String)> {
         .collect()
 }
 
+fn names(b: &CliLimits) -> Vec<&str> {
+    b.limits.iter().map(|l| l.name.as_str()).collect()
+}
+
+/// HT-98: the session (five_hour) reading a Claude Code entry keeps, which its block doesn't show.
+fn kept_session(st: &AppState, cli: &str) -> Option<limits::Reading> {
+    limits::kept(&st.db, cli).unwrap().into_iter().find(|r| r.key == limits::FIVE_HOUR)
+}
+
 fn state(dir: &Path) -> AppState {
     let st = gizai_lib::test_state(dir);
     // Nothing starts on its own between the runs these tests start.
@@ -97,14 +112,17 @@ async fn a_runs_rate_limit_event_counts_for_its_own_claude_code_account_only_and
     assert_eq!((s1.status.as_str(), s2.status.as_str()), ("succeeded", "succeeded"), "{:?} {:?}", s1.error, s2.error);
     assert_eq!(gizai_core::runs::get(&st.db, &s2.run_id).unwrap().adapter.as_deref(), Some(cc2.as_str()), "the run records its entry's id");
 
+    // HT-98: each Claude Code account shows its weekly and Fable limits; the session window it reported is kept, not shown
     let cc = block(&st, clis::CLAUDE_CODE);
-    assert_eq!(numbers(&cc), vec![(limits::FIVE_HOUR.into(), Some(42.0), s1.run_id.clone()), (limits::SEVEN_DAY.into(), Some(18.0), s1.run_id.clone()),
-                                  (limits::FABLE.into(), Some(5.0), s1.run_id.clone())]);
+    assert_eq!(names(&cc), ["Weekly limit", "Fable limit"]);
+    assert_eq!(numbers(&cc), vec![(limits::SEVEN_DAY.into(), Some(18.0), s1.run_id.clone()), (limits::FABLE.into(), Some(5.0), s1.run_id.clone())]);
+    let session = kept_session(&st, clis::CLAUDE_CODE).expect("the session reading is kept");
+    assert_eq!((session.used_percent, session.run_id.as_deref()), (Some(42.0), Some(s1.run_id.as_str())));
     let two = block(&st, &cc2);
-    assert_eq!(numbers(&two), vec![(limits::FIVE_HOUR.into(), Some(91.0), s2.run_id.clone()), (limits::SEVEN_DAY.into(), Some(35.0), s2.run_id.clone())]);
-    assert_eq!(two.limits[0].reading.as_ref().unwrap().status.as_deref(), Some("allowed_warning"));
-    assert_eq!(two.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Frontend Agent"]);
-    assert_eq!(cc.agents.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Backend Agent"]);
+    assert_eq!(names(&two), ["Weekly limit", "Fable limit"]);
+    assert_eq!(numbers(&two), vec![(limits::SEVEN_DAY.into(), Some(35.0), s2.run_id.clone())]);
+    let session2 = kept_session(&st, &cc2).expect("the session reading is kept");
+    assert_eq!((session2.used_percent, session2.status.as_deref(), session2.run_id.as_deref()), (Some(91.0), Some("allowed_warning"), Some(s2.run_id.as_str())));
 
     // The run's log has the line; the Run panel doesn't show it.
     let run = gizai_core::runs::get(&st.db, &s1.run_id).unwrap();
@@ -153,8 +171,9 @@ async fn a_claude_code_run_that_hit_a_limit_is_a_reading_and_a_successful_runs_t
     let tmp = tempfile::tempdir().unwrap();
     let st = state(tmp.path());
     let repo = git_repo(tmp.path());
-    // Claude Code's answer when the account hit its weekly limit (GA-50's fixture), as a task run.
-    let hit = script(tmp.path(), "claude-hit", &format!("cat > /dev/null\ncat '{AGENTS}/fixtures/chat-limit.jsonl'\nexit 1"));
+    // Claude Code's answer when the account hit its weekly limit (GA-50's fixture), as a task run. HT-19: a card's run sends
+    // its prompt as one stream-json line and keeps stdin open (--permission-prompt-tool stdio), so each fake reads that line.
+    let hit = script(tmp.path(), "claude-hit", &format!("{READ_PROMPT}cat '{AGENTS}/fixtures/chat-limit.jsonl'\nexit 1"));
     gizai_core::settings::set(&st.db, "claude_bin", &hit).unwrap();
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
@@ -164,16 +183,16 @@ async fn a_claude_code_run_that_hit_a_limit_is_a_reading_and_a_successful_runs_t
                (None, Some("rejected"), Some("Oct 9, 5pm (Europe/Amsterdam)"), Some(s.run_id.as_str())), "reached, no number made up");
 
     // An agent that quotes a limit in a successful answer hit nothing.
-    let quote = script(tmp.path(), "claude-quote", concat!(
-        "cat > /dev/null\n",
+    let quote = script(tmp.path(), "claude-quote", &[READ_PROMPT,
         "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S-q\",\"model\":\"m\",\"tools\":[],\"mcp_servers\":[]}'\n",
-        "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The log said: You have hit your session limit · resets 3pm\\nGIZAI_RESULT: {\\\"outcome\\\":\\\"ready_for_testing\\\",\\\"summary\\\":\\\"s\\\",\\\"issues\\\":[]}\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"output_tokens\":2},\"num_turns\":1,\"session_id\":\"S-q\"}'"));
+        "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The log said: You have hit your session limit · resets 3pm\\nGIZAI_RESULT: {\\\"outcome\\\":\\\"ready_for_testing\\\",\\\"summary\\\":\\\"s\\\",\\\"issues\\\":[]}\",\"total_cost_usd\":0.01,\"usage\":{\"input_tokens\":10,\"output_tokens\":2},\"num_turns\":1,\"session_id\":\"S-q\"}'"].concat());
     gizai_core::settings::set(&st.db, "claude_bin", &quote).unwrap();
     let task2 = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let s2 = gizai_lib::runs::run_once(&st, &task2, None, None).await.unwrap();
     assert_eq!(s2.status, "succeeded", "{:?}", s2.error);
-    let session = block(&st, clis::CLAUDE_CODE).limits.into_iter().find(|l| l.key == limits::FIVE_HOUR).unwrap();
-    assert_eq!(session.reading, None);
+    assert_eq!(kept_session(&st, clis::CLAUDE_CODE), None, "no session reading kept");
+    // HT-98: Claude Code's block has no session row at all
+    assert_eq!(names(&block(&st, clis::CLAUDE_CODE)), ["Weekly limit", "Fable limit"]);
 }
 
 // Chat turns
@@ -215,16 +234,17 @@ async fn a_chat_turn_keeps_the_limits_for_the_account_it_ran_on_and_a_limit_it_h
     let (_, s) = turn(&st, None, "What is next?", Some(cc2.clone())).await;
     assert_eq!(s.status, "succeeded", "{:?}", s.error);
     assert_eq!(gizai_core::runs::get(&st.db, &s.run_id).unwrap().adapter.as_deref(), Some(cc2.as_str()));
-    assert_eq!(numbers(&block(&st, &cc2)), vec![(limits::FIVE_HOUR.into(), Some(91.0), s.run_id.clone()), (limits::SEVEN_DAY.into(), Some(35.0), s.run_id.clone())]);
+    // HT-98: the session window is kept for Claude Code 2, not shown
+    assert_eq!(numbers(&block(&st, &cc2)), vec![(limits::SEVEN_DAY.into(), Some(35.0), s.run_id.clone())]);
+    assert_eq!(kept_session(&st, &cc2).and_then(|r| r.used_percent), Some(91.0));
     assert_eq!(numbers(&block(&st, clis::CLAUDE_CODE)), vec![], "the Team Lead's own account reported nothing");
-    let two = block(&st, &cc2);
-    assert_eq!((two.chats, two.lead_chat), (1, false));
-    assert!(block(&st, clis::CLAUDE_CODE).lead_chat, "the Team Lead's chat runs on Claude Code");
+    assert_eq!(kept_session(&st, clis::CLAUDE_CODE), None);
 
-    // A turn on the Team Lead's account that hit the weekly limit.
-    let (_, hit) = turn(&st, None, "FAKE_CHAT_LIMIT plan the week", None).await;
+    // A turn on the Team Lead's account, in a chat that runs on it, that hit the weekly limit.
+    let (_, hit) = turn(&st, Some(main_chat::fresh(&st)), "FAKE_CHAT_LIMIT plan the week", None).await;
     assert_ne!(hit.status, "succeeded");
     let weekly = block(&st, clis::CLAUDE_CODE).limits.into_iter().find(|l| l.key == limits::SEVEN_DAY).unwrap().reading.expect("a reading");
     assert_eq!((weekly.used_percent, weekly.status.as_deref(), weekly.run_id.as_deref()), (None, Some("rejected"), Some(hit.run_id.as_str())));
-    assert_eq!(block(&st, &cc2).limits[1].reading.as_ref().unwrap().used_percent, Some(35.0), "Claude Code 2's weekly number is its own");
+    let weekly2 = block(&st, &cc2).limits.into_iter().find(|l| l.key == limits::SEVEN_DAY).unwrap().reading.expect("a reading");
+    assert_eq!(weekly2.used_percent, Some(35.0), "Claude Code 2's weekly number is its own");
 }

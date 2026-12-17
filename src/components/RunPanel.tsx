@@ -8,7 +8,7 @@ import { useData } from "../lib/useData";
 import { useClock } from "../lib/windowFocus";
 import { useLiveRuns } from "../lib/useLiveRuns";
 import { usePending } from "../lib/usePending";
-import { badgeOf, canContinue, elapsed, formatCost, formatTokens, mergeEvents, noteIsGood, resumeCommand, runReason, triggerName } from "../lib/runs";
+import { badgeOf, canContinue, elapsed, formatCost, formatTokens, mergeEvents, noteIsGood, questionWith, resumeCommand, runReason, triggerName, withText } from "../lib/runs";
 import { relTime, textEnd } from "../lib/format";
 import type { Refusal, Run, RunEvent, SeqEvent, Task, Team } from "../types";
 import { Avatar } from "./Avatar";
@@ -21,6 +21,12 @@ export function outcomeBadge(r: Run) {
   return <span className={`badge ${b.cls}`}>{b.text}</span>;
 }
 
+/** HT-19: the command a Bash question asks to run, if any. */
+const askedCommand = (input: unknown): string | null => {
+  const c = input && typeof input === "object" ? (input as { command?: unknown }).command : null;
+  return typeof c === "string" && c.trim() ? c.trim() : null;
+};
+
 /** The line an event makes in a run's log; null for one the log doesn't show. */
 function lineOf(e: RunEvent) {
   switch (e.kind) {
@@ -31,6 +37,10 @@ function lineOf(e: RunEvent) {
     case "result": return <div className={e.is_error ? "err" : "ok"}>{e.is_error ? `Ended with ${e.subtype}` : "Done"} · {e.num_turns} turns</div>;
     case "note": return noteIsGood(e.text) ? <div className="ok">{e.text}</div> : <div style={{ color: "var(--warning)" }}>{e.text}</div>;
     case "refused": return <div className="err">Refused: <b>{e.tool}</b> {e.input}{e.reason ? ` (${e.reason})` : ""}</div>;
+    case "permission_ask": {
+      const cmd = e.tool === "Bash" ? askedCommand(e.input) : null;
+      return <div style={{ color: "var(--needs)" }}>Asked you in the chat: may it {cmd ? <>run <code>{cmd}</code></> : <>use <b>{e.tool}</b></>}?</div>;
+    }
     case "mcp_servers": return <div className="faint">MCP servers: {e.servers.map((s) => `${s.name} (${s.status === "connected" ? "connected" : s.status || "failed"})`).join(", ")}</div>;
     default: return e.raw_type?.startsWith("cap_exceeded") ? <div className="err">{e.raw_type.endsWith(":time") ? "Stopped at the time limit" : e.raw_type.endsWith(":tools") ? "Stopped at the tool-call limit" : "Stopped at the time or tool-call limit"}</div> : null;
   }
@@ -177,9 +187,9 @@ export function RunPanel({ task, team }: { task: Task; team: Team }) {
 
   // A long hold reason (usually the agent's whole summary, which the comments show) shows its end, about two lines; hover shows all.
   const reasonEnd = task.holdReason ? textEnd(task.holdReason, 160) : null;
-  // GA-70: a question that is with the Team Lead isn't yours yet.
+  // GA-70: a question that is with the Chief, or HT-56 with its project's Coordinator (named), isn't yours yet.
   const holdLine = task.withLead
-    ? `${run?.agentName ?? "The agent"} asked a question, and the Chief is looking at it: it answers and the agent carries on, or it asks you in the Inbox.`
+    ? `${run?.agentName ?? "The agent"} asked a question, and ${questionWith(task.withCoordinator)} is looking at it: it answers and the agent carries on, or it asks you in the chat.`
     : `This card is on hold${task.holdReason ? ` (${(reasonEnd ?? task.holdReason).replace(/\.$/, "")})` : ""}. ${asks.length
       ? "Run what the agent asks for below, then press Done, continue." : "Clear the hold to run an agent."}`;
   const holdTitle = reasonEnd ? task.holdReason ?? undefined : undefined;
@@ -200,7 +210,7 @@ export function RunPanel({ task, team }: { task: Task; team: Team }) {
             {run.summaryMd ? <MarkdownView md={run.summaryMd} /> : <span className="run-reason">{runReason(run) ?? "No summary."}</span>}
             {run.summaryMd && run.error && <div className="warn" style={{ color: "var(--warning)", fontSize: "var(--fs-sm)" }}>{run.error}</div>}
             {!!run.refused?.length && <Refused list={run.refused} />}
-            {asks.length > 0 && <RunForMe commands={asks} agent={run.agentName}
+            {asks.length > 0 && <RunForMe commands={asks} agent={run.agentName} wrap
               action={<BusyButton className="btn sm primary" pending={pending} name="ranForMe" busyLabel="Continuing…" icon={<StepForward className="icon" />}
                 onClick={ranForMe}>Done, continue</BusyButton>} />}
             <div style={{ display: "flex", gap: 14, marginTop: 8, color: "var(--text-3)", fontSize: "var(--fs-sm)" }}>
@@ -220,7 +230,7 @@ export function RunPanel({ task, team }: { task: Task; team: Team }) {
       {agents.length > 0 && (
         <div className="run-actions">
           <span className="grow">{continuable ? `Continue picks up ${run!.agentName}'s session where it stopped${task.hold ? " and clears the hold" : ""}; Run starts fresh`
-            : task.hold ? (task.withLead ? "With the Chief" : "On hold") : suggestedName ? `Run starts ${suggestedName} unless you pick another agent` : "No agent picks this card up by itself; pick one"}</span>
+            : task.hold ? (task.withLead ? withText(task.withCoordinator) : "On hold") : suggestedName ? `Run starts ${suggestedName} unless you pick another agent` : "No agent picks this card up by itself; pick one"}</span>
           <select className="select" aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} disabled={!!pending.busy}>
             <option value="">{suggestedName ? `${suggestedName} (${suggested === task.assigneeId ? "assigned" : "on the column"})` : "Choose an agent"}</option>
             {agents.map((a) => <option key={a.actorId} value={a.actorId}>{a.name}</option>)}

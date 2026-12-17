@@ -1,6 +1,6 @@
 # Contributing to Hersir
 
-Hersir is a free, open-source desktop app where a team of AI coding agents works through your board, on Claude Code, Codex CLI or Gemini CLI. It is built with Tauri 2, Rust and React, and runs on Linux, macOS and Windows.
+Hersir is a free, open-source desktop app where a team of AI coding agents works through your board, on Claude Code or Codex CLI. It is built with Tauri 2, Rust and React, and runs on Linux, macOS and Windows.
 
 Questions and ideas go to [Discussions](https://github.com/Yotech-AI/hersir/discussions), and bugs to [issues](https://github.com/Yotech-AI/hersir/issues/new/choose). A security problem is reported privately, as [SECURITY.md](SECURITY.md) says.
 
@@ -37,7 +37,7 @@ The Hersir you use keeps your real data. Don't run `./install.sh` to try a chang
 
 ## How the code is laid out
 
-These are the rules in [CLAUDE.md](CLAUDE.md), which Hersir's own agents follow too:
+These come from [AGENTS.md](AGENTS.md), the rules for working in this repository, which Hersir's own agents and every coding CLI read too:
 
 - Core logic lives in `crates/` and never imports Tauri.
 - `src-tauri/` is a thin adapter, and the UI talks to it only through `src/api.ts`.

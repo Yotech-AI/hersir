@@ -246,7 +246,7 @@ isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`)
 `app_info` stays the window's own, so its `you_id` is this computer's person. "You" are a person on each host (research
 3.11), so the window asks the computer it shows: `you_id` (on the allowlist for every scope) answers that host's own
 person. `App.tsx` reads it each time the workspace changes (once `host_select` answered, and when the host is back) and
-gives it to the sidebar, the Inbox (`TasksPage inboxFor`), the chat, a card, Memory, the Editor and the Terminal; on this
+gives it to the sidebar, the chat (and its Waiting for you), a card, Memory, the Editor and the Terminal; on this
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
 
@@ -262,6 +262,11 @@ calls that put cards on hold anywhere in the chat (only what the Chat page reads
 and the held cards under their answer don't need the whole chat. The window keeps the messages of the last 5 chats opened
 (`src/lib/chatPages.ts`), so going back to one shows them before any answer comes; it lets them go when it shows another
 workspace, or its host is back after being offline. `chat_messages`, the whole chat, stays as it was.
+
+Search (HT-27: `search`, a read on the allowlist) looks through every message of the host's chats, also those no page has
+loaded, and its cards, pull requests and files, in the host's own full-text index, and answers with the hits only: at most
+20 per group unless asked for more (200 at most). A hit opens its chat with `chat_messages_page` and `around`, the hit's
+id: that message with the 50 before it and the 50 after it.
 
 ## Files
 
@@ -377,12 +382,13 @@ that is removed gets "This device was removed from PC." (`refused`); without a b
 
 | `kind` | When | Under | Title (PC is the host's name) | Body |
 |---|---|---|---|---|
-| `leadAsks` | the Chief starts a Question or Approval chat (the Inbox's look) | Settings → Notifications, *The Chief asks you something* | PC: The Chief asks: *chat* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
+| `leadAsks` | the Chief asks you something in your chat with it, a question or an approval (as under Waiting for you) | Settings → Notifications, *The Chief asks you something in the chat* | PC: The Chief asks: *what it asks* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
 | `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
 | `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
 
-The texts are the desktop's with the host's name first (GA-321's frame N); `url` is always `#/chat/<chat id>`. Each call
-and each card's hold is told once. Cards, the board and the Inbox send no pushes, and neither does *PC is back*.
+The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, and for
+`leadAsks` `#/chat?item=<item id>`, the chat at what the Chief asked (HT-7). What it asks, each call and each card's hold
+is told once. Cards, the board and Waiting for you send no pushes, and neither does *PC is back*.
 
 **Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
 here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
@@ -401,7 +407,7 @@ for each push and never stores or sends it.
 
 ```
 "HP1" (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON) with its 16-byte tag at the end, no associated data
-JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>", "host": "<host id>" }
+JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>" | "#/chat?item=<id>", "host": "<host id>" }
 ```
 
 The JSON is UTF-8, its fields in that order. A push whose text would make it larger has its body cut, then its title,
@@ -501,75 +507,3 @@ It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `
 files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).
-
-## The terminal app on this computer (GA-404)
-
-The terminal app (`hersir-tui`) uses the Hersir that runs on the same computer through Hersir's client API, contract C1
-(`client.rs`), on the socket of its MCP server: `gizai_mcp::socket_path(&gizai_mcp::data_dir())`. It is a caller named
-"Terminal" with scope "full", which reuses this page's allowlist, checks and events.
-
-- **The key.** Hersir makes the terminal key the first time it starts, with no switch, and keeps it only in the
-  keychain: service `Hersir`, account `terminal:` + `gizai_mcp::data_dir_key(&data_dir)` (`gizai_mcp::paths`). The
-  database keeps its sha256 as a lasting token with the scope `{"client": "terminal"}`, when it was made, and when it
-  was last used (this computer's setting `terminal_key_used`). `terminal_client_status` answers its fingerprint (16 hex
-  characters), `madeAt` and `lastUsedAt`; `terminal_client_new_key` replaces it, refuses the old one at once and ends
-  the connections that used it. Neither answers the key. It carries your full rights over this Hersir: a secret, like a
-  GitHub token.
-- **The hello.** `{"token", "protocol": "hersir-client/1", "app": "hersir-tui <version>"}`; a hello without `protocol`
-  is MCP's, as before. Hersir answers `{"ok": true, "version", "host", "you_id", "min_client"}`, or `{"ok": false,
-  "error"}` and closes: for another key (a chat turn's, Claude Desktop's, a replaced one), another protocol, or a
-  hersir-tui older than `min_client`.
-- **Then JSON-RPC 2.0 lines.** `call {cmd, args}` answers as the window's `invoke`, or with the error `{"code": 1,
-  "message", "data": {"kind"}}`. `watch {events}` answers `{}`; then `{"method": "event", "params": {"name",
-  "payload"}}` for this page's eight events and `terminals-changed`, batched as a device's are; a new `watch` replaces
-  the list. `attach {id}` answers `{}`; then `terminal-output {id, seq, data}` (base64, `seq` from 1), and `detach {id}`
-  stops it. Input, size and flow control are the calls `terminal_input`, `terminal_resize` and `terminal_ack`, run in
-  the order they came. `open_file` and `screenshot_bytes` answer `{"path", "mime"}`: the file Hersir keeps, not a copy.
-- **One place at a time (GA-423).** A terminal shows in the place that attached last: the window or a client.
-  `terminals-changed` and `terminal_list` give each terminal's `attachedTo`: `"window"`, `"hersir-tui"` or null. A
-  client's `attach` takes the terminal from the window or another client, and the window's attach takes it back; the
-  client that loses it gets `{"method": "terminal-taken", "params": {"id", "by": "window" | "hersir-tui"}}` and no more
-  `terminal-output` for it. `detach`, and the connection's end, free what the client still has at once (`attachedTo`
-  null), also when the terminal prints nothing; the window then takes it back by itself. A client's `detach` or end
-  changes nothing for a terminal another place took since. A Chief's session that `chief_terminal_open` starts is
-  listed with `attachedTo` `"hersir-tui"` from the start, so the window doesn't take it before the client's `attach`
-  comes; when no `attach` comes within 10 seconds, it shows nowhere (null).
-- **What it may call.** The allowlist as a full device, and `LOCAL` (`dispatch.rs`): every command of `HOST_ONLY` but
-  the window's own. None of a device's argument checks apply: it runs on this computer, as you. A device still gets
-  `host_only` for every command of `LOCAL`.
-- **The Chief in a terminal (GA-407, contract C2).** `chief_terminal_open {cols, rows, runsOn, fresh, name}` starts the
-  Chief's CLI (Claude Code or Codex: the chat's Runs on, or `runsOn` by its name in Settings → Coding CLIs) in a terminal
-  named "Chief", in `<data>/lead` (`chief_terminal.rs`), and answers `{"id", "threadId", "runsOn", "resumed": false,
-  "name": null}`; `attach` and the terminal calls work on it as on any terminal. It continues the chat's last session
-  unless `fresh`. While it runs it answers that one with `resumed: true`; another CLI or `fresh: true` fails with "The
-  Chief already runs in a terminal on `<CLI>`: end that session first.", with the CLI's name, like Claude Code.
-  `chief_terminal_thread {name}` answers `{"threadId", "terminalId", "runsOn", "name"}`, `terminalId` and `runsOn` null
-  when that session doesn't run. Its chat refuses `send_chat`, `send_chat_queue` and `answer_chat_on`. Its calls that
-  wait for Approve are that chat's `pending_actions`, approved or discarded as any chat's; each one kept, approved or
-  discarded comes with `chat-changed`. With the Chief's tools from outside Hersir on Auto (GA-418) its calls don't wait
-  for that, as in any chat ([Auto](features/chief.md#auto)): only an agent change that needs your OK does.
-- **Its sessions (GA-431).** `name` picks the session: null, missing or `""` is the default one above (`"name": null` in
-  the answers); a name like `DSO` (`hersir chief DSO`) is a session of its own, beside the others, with its own terminal
-  (`Chief · <name>` in `terminal_list`), its own chat (`Chief in the terminal · <name>`, which refuses a message with
-  "This chat is the Chief in the terminal: answer there (`hersir chief <name>`).") and its own session, key, MCP config
-  and usage; everything above holds for each session on its own, and the answers name it as it was spelled first. A
-  name is 1 to 24 letters, digits, `-`, `_` or `.`; two names that differ only in case are the same session; `open`,
-  `resume`, `start`, `stop` and `new` aren't names, in any case. Else it fails with "A session's name is 1 to 24
-  letters, digits, -, _ or ., and not open, resume, start, stop or new." A tenth session fails with "Nine sessions of
-  the Chief run already: end one first.", and a second one on Codex with "The Chief already runs on Codex in the
-  session `<name>`: on Codex one session runs at a time, so end that one first." (`Chief` for the default).
-  `chief_terminal_list {}` answers `[{"name", "threadId", "terminalId", "runsOn"}]`: the sessions that run now, the
-  default first, then in the order they were opened. A device gets `host_only` for all three commands.
-
-| Kind | When | Sentence |
-|---|---|---|
-| `unknown` | a command this Hersir doesn't know | Update Hersir to do this from the terminal. |
-| `host_only` | the Editor and cards by hand, `docs_serve`, the hosts this computer shows (`hosts`, `host_*`, `repo_elsewhere`), self-tests, the tour, the window's own (`glass_support`, `set_unsaved_edits`, `close_answer`, `dismiss_unexpected_end`) and the onboarding's end | This can only be done in Hersir's window. |
-| `refused` | any message after the key was replaced (the connection ends) | The terminal key was replaced: connect again with the new one. |
-| `failed` | the command's own error | the command's own sentence |
-
-Its writes go in `remote_log` under the id `terminal`: `remote_device_log("terminal")` lists them. `hersir --background`
-starts Hersir with its window hidden (*install.md*), so the terminal app can start the Hersir it uses.
-
-The client's side (GA-406) is `crates/hersir-tui/src/client.rs`: how hersir-tui finds Hersir, starts it, stays live and
-reconnects is in `design/terminal.md` under Connecting.

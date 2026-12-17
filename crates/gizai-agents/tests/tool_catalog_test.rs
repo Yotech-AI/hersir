@@ -1,29 +1,13 @@
-// GA-55: the coding CLIs' own tools (agent form → Tools). Gizai's catalog per CLI, merged with what Claude Code reports in
-// its init line (never only one of them), the Web switches on each CLI's command line, and Ask Claude Code again with a
-// fake Claude Code that isn't logged in (fake-claude-tools.sh), never the real one.
-// Ask Claude Code again only on Linux and macOS: its fake is a shell script, which Windows can't start.
-#[cfg(unix)]
-use std::ffi::OsStr;
-use std::path::Path;
-#[cfg(unix)]
-use std::path::PathBuf;
-#[cfg(unix)]
-use std::time::{Duration, Instant};
-
+// GA-55: the coding CLIs' own tools. Gizai's catalog per CLI, merged with what Claude Code reports in its init line (never
+// only one of them), and the Web switches on each CLI's command line.
+// HT-20: the agent form has no Tools section any more, so Ask Claude Code again (`ask_claude`) and the tools a run's init
+// line named (`log_tools`) went, with their tests; the switches as saved still reach Codex's command line.
+// HT-76: since HT-19 a card's Claude Code run goes on your CLI's own setup (`ClaudeArgs::own_setup`), and since HT-21
+// Hersir has no allowed commands of its own (`Bash(git status:*)` went). So a Claude Code run's command line is the same
+// whatever the Web and the Slash commands and skills switches say: your settings decide the web, your hooks, slash
+// commands and skills, and a tool they don't allow asks in the chat. Claude in Chrome stays out of every run.
 use gizai_agents::cli::{self, CliSpec, Kind, TaskRun, WebTools};
 use gizai_agents::tool_catalog::{self, how};
-
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-#[cfg(unix)]
-const FAKE_TOOLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-claude-tools.sh");
-
-/// A committed fake, made runnable (its mode in git is 755; a checkout without it still runs).
-#[cfg(unix)]
-fn executable(p: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    PathBuf::from(p)
-}
 
 fn spec(kind: Kind) -> CliSpec {
     CliSpec { kind, bin: "/bin/fake".into(), env: vec![], args: String::new() }
@@ -34,7 +18,7 @@ fn web(search: bool, fetch: bool, domains: &[&str]) -> WebTools {
 }
 
 fn args_of(kind: Kind, w: WebTools) -> Vec<String> {
-    cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), allowed_tools: vec!["Bash(git status:*)".into()],
+    cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(),
                                           web: w, ..Default::default() }).args
 }
 
@@ -71,13 +55,35 @@ fn no_chrome(args: &[String]) {
     assert!(!args.iter().any(|a| a == "--chrome" || a.starts_with("--chrome=") || a == "--chrome-native-host"), "Claude in Chrome is never used: {args:?}");
 }
 
+/// HT-19: a card's Claude Code run's whole command line, starting its session (`--session-id`) or continuing it
+/// (`--resume`): the permission questions over stdio, the permission mode found (acceptEdits when none is set), and your
+/// settings with the project's (`--setting-sources user,project,local`).
+fn own_setup_line(start: &str) -> Vec<String> {
+    ["-p", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--permission-prompt-tool", "stdio", start, "S-1",
+     "--permission-mode", "acceptEdits", "--setting-sources", "user,project,local"].map(String::from).to_vec()
+}
+
+/// HT-19 and HT-21: nothing of Hersir's own on a Claude Code run's command line. No Claude in Chrome; no allowed tools
+/// (no web tools, no `SlashCommand` or `Skill`, no `Bash(git status:*)`) and no `--tools` list; no hooks or slash
+/// commands switched off (`--settings {"disableAllHooks":true}`, `--disable-slash-commands`): your hooks, slash commands
+/// and skills come with your settings; no MCP config of Hersir's and no `--strict-mcp-config`.
+fn nothing_of_hersirs(a: &[String]) {
+    no_chrome(a);
+    assert!(values(a, "--allowedTools").is_empty(), "no allowed tools of Hersir's: {a:?}");
+    let all = a.join(" ");
+    for gone in ["--allowedTools", "--tools", "--settings", "disableAllHooks", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config",
+                 "--restricted", "WebSearch", "WebFetch", "SlashCommand", "Skill", "Bash("] {
+        assert!(!all.contains(gone), "{gone} in {a:?}");
+    }
+}
+
 // ---- the Web switches on the command line ----
 
 #[test]
-fn a_claude_code_run_gets_websearch_and_webfetch_allowed_only_when_on_and_never_chrome() {
+fn a_claude_code_run_goes_by_your_settings_for_the_web_whatever_the_switches_and_never_gets_chrome() {
     let off = args_of(Kind::ClaudeCode, WebTools::default());
-    assert_eq!(values(&off, "--allowedTools"), ["Bash(git status:*)"], "off by default: {off:?}");
-    no_chrome(&off);
+    assert_eq!(off, own_setup_line("--session-id"), "off by default");
+    nothing_of_hersirs(&off);
     for (w, want) in [
         (web(true, false, &[]), vec!["WebSearch"]),
         (web(false, true, &[]), vec!["WebFetch"]),
@@ -87,12 +93,12 @@ fn a_claude_code_run_gets_websearch_and_webfetch_allowed_only_when_on_and_never_
         // a domain list with fetching off gives nothing
         (web(false, false, &["docs.rs"]), vec![]),
     ] {
+        // each switch keeps its own Claude Code rules
+        assert_eq!(tool_catalog::claude_web_rules(w.search, w.fetch, &w.fetch_domains), want, "{w:?}");
+        // but none of them reaches a run (HT-19): your Claude Code settings allow the web, or it asks in the chat
         let a = args_of(Kind::ClaudeCode, w.clone());
-        let allowed = values(&a, "--allowedTools");
-        assert_eq!(allowed.first().map(String::as_str), Some("Bash(git status:*)"), "the agent's own commands stay: {a:?}");
-        assert_eq!(&allowed[1..], want.as_slice(), "{w:?}: {a:?}");
-        no_chrome(&a);
-        assert!(!a.iter().any(|x| x == "--tools"), "a task run has no --tools list: {a:?}");
+        assert_eq!(a, off, "{w:?}: the Web switches change nothing on a Claude Code run");
+        nothing_of_hersirs(&a);
     }
 }
 
@@ -118,21 +124,6 @@ fn codex_gets_live_web_search_only_when_on_and_disabled_otherwise() {
 }
 
 #[test]
-fn gemini_gets_web_fetch_only_when_on_and_nothing_else_from_the_web_switches() {
-    let off = args_of(Kind::Gemini, WebTools::default());
-    assert!(!off.iter().any(|a| a.contains("web_fetch") || a.contains("google_web_search")), "{off:?}");
-    let on = args_of(Kind::Gemini, web(false, true, &[]));
-    assert_eq!(on.iter().filter(|a| *a == "--allowed-tools=web_fetch").count(), 1, "{on:?}");
-    let search = args_of(Kind::Gemini, web(true, false, &[]));
-    assert_eq!(search, off, "Gemini's web search is its own policy's: the switch changes nothing on its command line");
-    // GA-263: only the run's own MCP servers (none here: one empty name), and no extensions
-    let names = on.iter().position(|a| a == "--allowed-mcp-server-names").expect("--allowed-mcp-server-names");
-    assert_eq!(on[names + 1], "", "{on:?}");
-    let rest: Vec<&String> = on.iter().enumerate().filter(|(i, _)| *i != names).map(|(_, a)| a).collect();
-    assert!(!rest.iter().any(|a| a.contains("mcp") || a.contains("settings")), "no MCP servers or settings files for Gemini: {on:?}");
-}
-
-#[test]
 fn another_cli_gets_nothing_from_the_web_switches() {
     assert_eq!(args_of(Kind::Other, web(true, true, &["docs.rs"])), args_of(Kind::Other, WebTools::default()));
 }
@@ -141,56 +132,52 @@ fn another_cli_gets_nothing_from_the_web_switches() {
 
 fn slash_args(kind: Kind, on: bool, resume: bool) -> Vec<String> {
     cli::task_exec(&spec(kind), &TaskRun { prompt: "Do the card".into(), session_id: "S-1".into(), resume,
-                                          allowed_tools: vec!["Bash(git status:*)".into()], slash_commands: on, ..Default::default() }).args
+                                          slash_commands: on, ..Default::default() }).args
 }
 
 #[test]
-fn a_claude_code_run_with_slash_commands_and_skills_on_goes_without_disable_slash_commands_and_allows_slashcommand_and_skill() {
+fn a_claude_code_run_with_slash_commands_and_skills_on_gets_yours_and_your_hooks_from_your_settings() {
     for resume in [false, true] {
         let a = slash_args(Kind::ClaudeCode, true, resume);
+        // your slash commands and skills come with your settings: none switched off, none allowed by Hersir
         assert!(!a.iter().any(|x| x == "--disable-slash-commands"), "resume {resume}: {a:?}");
-        assert_eq!(values(&a, "--allowedTools"), ["Bash(git status:*)", "SlashCommand", "Skill"], "resume {resume}: {a:?}");
-        // hooks stay off, settings come only from the user's
-        assert_eq!(values(&a, "--settings"), [r#"{"disableAllHooks":true}"#], "{a:?}");
-        assert_eq!(values(&a, "--setting-sources"), ["user"], "{a:?}");
+        assert!(values(&a, "--allowedTools").is_empty(), "resume {resume}: {a:?}");
+        // your hooks too (no disableAllHooks), and settings come from yours and the project's
+        assert!(values(&a, "--settings").is_empty(), "{a:?}");
+        assert_eq!(values(&a, "--setting-sources"), ["user,project,local"], "{a:?}");
         assert!(!a.iter().any(|x| x == "--restricted" || x == "--tools"), "{a:?}");
         assert_eq!(a.iter().any(|x| x == "--resume"), resume, "{a:?}");
-        no_chrome(&a);
+        nothing_of_hersirs(&a);
     }
-    // with the Web switches on too, each gives its own tools once
-    let a = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { prompt: "p".into(), session_id: "S-1".into(), web: web(true, false, &[]),
+    // with the Web switches on too, still nothing of Hersir's
+    let a = cli::task_exec(&spec(Kind::ClaudeCode), &TaskRun { prompt: "p".into(), session_id: "S-1".into(), web: web(true, true, &["docs.rs"]),
                                                                 slash_commands: true, ..Default::default() }).args;
-    assert_eq!(values(&a, "--allowedTools"), ["WebSearch", "SlashCommand", "Skill"], "{a:?}");
+    assert_eq!(a, own_setup_line("--session-id"), "{a:?}");
 }
 
 #[test]
-fn a_claude_code_run_with_slash_commands_and_skills_off_has_the_same_command_line_as_before() {
+fn a_claude_code_run_has_the_same_command_line_with_slash_commands_and_skills_off_or_on() {
     for resume in [false, true] {
-        let a = slash_args(Kind::ClaudeCode, false, resume);
         let start = if resume { "--resume" } else { "--session-id" };
-        // the command line a task run had before GA-93, word for word (GA-318: the allowed tools as one argument)
-        let before = ["-p", "--output-format", "stream-json", "--verbose", start, "S-1", "--permission-mode", "acceptEdits", "--setting-sources", "user",
-                      "--strict-mcp-config", "--settings", r#"{"disableAllHooks":true}"#, "--disable-slash-commands", "--allowedTools=Bash(git status:*)"];
-        assert_eq!(a, before, "resume {resume}");
-        // on, it differs only in those three
-        let on = slash_args(Kind::ClaudeCode, true, resume);
-        assert!(on.contains(&"--allowedTools=Bash(git status:*),SlashCommand,Skill".to_string()), "resume {resume}: {on:?}");
-        let mut back: Vec<String> = on.into_iter().map(|x| x.replace(",SlashCommand,Skill", "")).collect();
-        let at = back.iter().position(|x| x == "--settings").unwrap() + 2;
-        back.insert(at, "--disable-slash-commands".into());
-        assert_eq!(back, a, "resume {resume}");
+        // the command line a task run has since HT-19, word for word
+        let off = slash_args(Kind::ClaudeCode, false, resume);
+        assert_eq!(off, own_setup_line(start), "resume {resume}");
+        nothing_of_hersirs(&off);
+        // on, it is the same: the switch no longer changes a Claude Code run
+        assert_eq!(slash_args(Kind::ClaudeCode, true, resume), off, "resume {resume}");
     }
+    // the switch's own Claude Code tools stay as they were
     assert!(tool_catalog::claude_slash_tools(false).is_empty());
     assert_eq!(tool_catalog::claude_slash_tools(true), ["SlashCommand", "Skill"]);
 }
 
 #[test]
-fn codex_gemini_and_other_clis_get_nothing_from_the_slash_commands_and_skills_switch() {
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
+fn codex_and_other_clis_get_nothing_from_the_slash_commands_and_skills_switch() {
+    for kind in [Kind::Codex, Kind::Other] {
         for resume in [false, true] {
             let (off, on) = (slash_args(kind, false, resume), slash_args(kind, true, resume));
             assert_eq!(on, off, "{kind:?} resume {resume}");
-            assert!(!on.iter().any(|x| x.contains("SlashCommand") || x.contains("Skill") || x.contains("activate_skill")), "{kind:?}: {on:?}");
+            assert!(!on.iter().any(|x| x.contains("SlashCommand") || x.contains("Skill")), "{kind:?}: {on:?}");
         }
     }
 }
@@ -198,13 +185,11 @@ fn codex_gemini_and_other_clis_get_nothing_from_the_slash_commands_and_skills_sw
 #[test]
 fn only_claude_code_can_have_slash_commands_and_skills_and_the_others_say_why() {
     assert_eq!(tool_catalog::slash_support(Kind::ClaudeCode), None);
-    for (kind, name) in [(Kind::Codex, "Codex"), (Kind::Gemini, "Gemini")] {
-        let why = tool_catalog::slash_support(kind).unwrap_or_else(|| panic!("{kind:?} has no reason"));
-        assert!(why.contains(name) && why.contains("stay off") && !why.contains('\n'), "{kind:?}: {why}");
-    }
+    let why = tool_catalog::slash_support(Kind::Codex).expect("Codex has a reason");
+    assert!(why.contains("Codex") && why.contains("stay off") && !why.contains('\n'), "{why}");
     assert!(tool_catalog::slash_support(Kind::Other).is_some_and(|w| !w.is_empty()));
     // a built-in tool switch can't give them: only Slash commands and skills does
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini] {
+    for kind in [Kind::ClaudeCode, Kind::Codex] {
         for id in ["SlashCommand", "Skill"] {
             assert!(!tool_catalog::switchable(kind, id), "{kind:?} {id}");
         }
@@ -221,7 +206,7 @@ fn only_claude_code_can_have_slash_commands_and_skills_and_the_others_say_why() 
 fn every_catalog_tool_says_in_one_line_what_it_allows_and_how_risky_it_is() {
     let groups = ["web", "browser", "files", "commands", "agents", "planning", "other"];
     let hows = [how::WEB, how::SLASH, how::SWITCH, how::ALWAYS, how::ELSEWHERE, how::OFF];
-    for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Gemini] {
+    for kind in [Kind::ClaudeCode, Kind::Codex] {
         let c = tool_catalog::catalog(kind);
         assert!(!c.is_empty(), "{kind:?}");
         let mut ids: Vec<&str> = c.iter().map(|t| t.id.as_str()).collect();
@@ -264,7 +249,7 @@ fn the_claude_code_catalog_has_the_cards_tools_with_slash_commands_and_skills_as
     }
     let slash: Vec<String> = tool_catalog::catalog(Kind::ClaudeCode).into_iter().filter(|t| t.how == how::SLASH).map(|t| t.id).collect();
     assert_eq!(slash, ["SlashCommand", "Skill"], "only these two take the switch");
-    for kind in [Kind::Codex, Kind::Gemini, Kind::Other] {
+    for kind in [Kind::Codex, Kind::Other] {
         assert!(!tool_catalog::catalog(kind).iter().any(|t| t.how == how::SLASH), "{kind:?}");
     }
     assert_eq!(get("AskUserQuestion").how, how::OFF);
@@ -273,20 +258,13 @@ fn the_claude_code_catalog_has_the_cards_tools_with_slash_commands_and_skills_as
 }
 
 #[test]
-fn codex_and_gemini_lists_are_the_catalog_labelled_as_such_with_what_they_cant_take_off_and_why() {
-    for kind in [Kind::Codex, Kind::Gemini] {
-        let note = tool_catalog::source_note(kind).unwrap();
-        assert!(note.starts_with("From Hersir's catalog"), "{kind:?}: {note}");
-    }
+fn codexs_list_is_the_catalog_labelled_as_such_with_what_it_cant_take_off_and_why() {
+    let note = tool_catalog::source_note(Kind::Codex).unwrap();
+    assert!(note.starts_with("From Hersir's catalog"), "{note}");
     let codex = |id: &str| tool_catalog::find(Kind::Codex, id).unwrap();
     assert_eq!(codex("web_search").how, how::WEB);
     assert_eq!(codex("web_fetch").how, how::OFF);
     assert!(codex("web_fetch").note.contains("Codex"));
-    let gemini = |id: &str| tool_catalog::find(Kind::Gemini, id).unwrap();
-    assert_eq!(gemini("web_fetch").how, how::WEB);
-    assert_eq!(gemini("google_web_search").how, how::ALWAYS, "Gemini searches by its own policy");
-    assert!(gemini("google_web_search").note.contains("policy"));
-    assert_eq!(gemini("save_memory").how, how::OFF, "it would write in ~/.gemini");
     assert!(tool_catalog::catalog(Kind::Other).is_empty());
 }
 
@@ -295,8 +273,6 @@ fn what_a_cli_cant_take_of_the_web_switches_is_disabled_with_the_reason() {
     assert_eq!(tool_catalog::web_support(Kind::ClaudeCode), (None, None, None));
     let (search, fetch, domains) = tool_catalog::web_support(Kind::Codex);
     assert!(search.is_none() && fetch.is_some_and(|w| w.contains("Codex")) && domains.is_some());
-    let (search, fetch, domains) = tool_catalog::web_support(Kind::Gemini);
-    assert!(search.is_some_and(|w| w.contains("Gemini")) && fetch.is_none() && domains.is_some_and(|w| w.contains("domains")));
     let (search, fetch, domains) = tool_catalog::web_support(Kind::Other);
     assert!(search.is_some() && fetch.is_some() && domains.is_some());
 }
@@ -316,33 +292,13 @@ fn a_run_leaves_web_and_built_in_tools_with_a_switch_out_of_the_allowed_commands
 }
 
 #[test]
-fn only_a_cli_that_searches_the_web_whatever_the_switches_counts_as_on_the_web_in_every_run() {
-    assert!(tool_catalog::web_in_every_run(Kind::Gemini), "google_web_search is always on");
+fn no_cli_searches_the_web_whatever_the_switches_so_none_counts_as_on_the_web_in_every_run() {
     for kind in [Kind::ClaudeCode, Kind::Codex, Kind::Other] {
         assert!(!tool_catalog::web_in_every_run(kind), "{kind:?}: its web tools come from the switches");
     }
 }
 
 // ---- what Claude Code reports ----
-
-#[test]
-fn the_init_line_of_a_run_or_a_chat_turn_gives_its_built_in_tools_without_mcp_tools() {
-    let log = |n: &str| tool_catalog::log_tools(&Path::new(FIXTURES).join(n));
-    assert_eq!(log("run-ok.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]));
-    assert_eq!(log("chat-ok.jsonl"), Some(vec!["Read".into()]), "mcp__hersir__create_task is an MCP tool: left out");
-    assert_eq!(log("run-mcp-init.jsonl"), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]), "mcp__wiki__search left out");
-    // Gizai's own note lines come before the init line in a run's log
-    let tmp = tempfile::tempdir().unwrap();
-    let p = tmp.path().join("r.jsonl");
-    let run_ok = std::fs::read_to_string(Path::new(FIXTURES).join("run-ok.jsonl")).unwrap();
-    std::fs::write(&p, format!("{}\n{}\n{run_ok}", r#"{"type":"gizai_note","text":"Left out the browser: \"init\" isn't here"}"#,
-                               r#"{"type":"system","subtype":"hook_started"}"#)).unwrap();
-    assert_eq!(tool_catalog::log_tools(&p), Some(vec!["Read".into(), "Edit".into(), "Bash".into()]));
-    std::fs::write(&p, "{\"type\":\"result\",\"subtype\":\"error\"}\nnot json\n").unwrap();
-    assert_eq!(tool_catalog::log_tools(&p), None, "no init line, nothing seen");
-    assert_eq!(tool_catalog::log_tools(&tmp.path().join("missing.jsonl")), None);
-    assert_eq!(tool_catalog::init_tools(&serde_json::json!({"type": "system", "subtype": "status", "tools": ["Read"]})), None);
-}
 
 #[test]
 fn the_list_is_the_catalog_marked_with_what_claude_code_reported_and_an_unknown_tool_under_other_off_with_risk_unknown() {
@@ -361,112 +317,9 @@ fn the_list_is_the_catalog_marked_with_what_claude_code_reported_and_an_unknown_
     for id in ["Read", "Skill", "Bash", "WebSearch", "mcp__chrome-devtools", "bad name!"] {
         assert!(!tool_catalog::switchable(Kind::ClaudeCode, id), "{id}");
     }
-    assert!(!tool_catalog::switchable(Kind::Codex, "FancyNewTool") && !tool_catalog::switchable(Kind::Gemini, "FancyNewTool"));
+    assert!(!tool_catalog::switchable(Kind::Codex, "FancyNewTool"));
     // never asked: the catalog alone, nothing marked
     assert_eq!(tool_catalog::merged(Kind::ClaudeCode, None), catalog);
-    // Codex and Gemini can't be asked: nothing is added to their catalog
+    // Codex can't be asked: nothing is added to its catalog
     assert_eq!(tool_catalog::merged(Kind::Codex, Some(&reported)).len(), tool_catalog::catalog(Kind::Codex).len());
-}
-
-// ---- Ask Claude Code again ----
-// Linux and macOS only: the fake Claude Code is a shell script, and the checks use Unix process groups and signals.
-
-/// Ends (SIGKILL) whatever of these PIDs still runs, checked by its command line, on drop.
-#[cfg(unix)]
-struct Leftovers(Vec<u32>);
-
-#[cfg(unix)]
-impl Drop for Leftovers {
-    fn drop(&mut self) {
-        for &pid in &self.0 {
-            let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ")).unwrap_or_default();
-            if pid > 1 && !ended(pid) && (cmd.contains("sleep") || cmd.contains("fake-claude-tools")) {
-                // SAFETY: a plain kill of a process this test's fake started (checked by its command line just above).
-                unsafe { libc::kill(pid as i32, libc::SIGKILL); }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn ended(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Err(_) => true,
-        Ok(s) => s.rfind(')').and_then(|i| s[i + 1..].split_whitespace().next().map(|st| st == "Z" || st == "X")).unwrap_or(true),
-    }
-}
-
-/// macOS, which has no /proc: the same from `ps`.
-#[cfg(all(unix, not(target_os = "linux")))]
-fn ended(pid: u32) -> bool {
-    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output();
-    out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().chars().next()).is_none_or(|st| st == 'Z')
-}
-
-#[cfg(unix)]
-fn pid_in(p: &Path) -> u32 {
-    std::fs::read_to_string(p).unwrap_or_default().trim().parse().unwrap_or(0)
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_reads_the_tools_from_a_start_without_a_login_in_a_scratch_config_and_home() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    // SAFETY: only this test reads it; it must not reach the fake (ask_claude starts it with an empty environment).
-    unsafe { std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-GA55-NOT-FOR-THE-FAKE") };
-    let tools = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap();
-    assert_eq!(tools, ["Task", "Bash", "Read", "WebSearch", "WebFetch", "FancyNewTool"], "its built-in tools, MCP tools left out");
-    let seen = scratch.join("home/seen");
-    let env = std::fs::read_to_string(seen.join("env")).unwrap();
-    let line = |k: &str| env.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(str::to_string);
-    assert_eq!(line("HOME"), Some(scratch.join("home").display().to_string()));
-    assert_eq!(line("CLAUDE_CONFIG_DIR"), Some(scratch.join("config").display().to_string()), "never ~/.claude or the agents' account");
-    assert_eq!(line("PATH").as_deref(), Some("/usr/bin:/bin"));
-    for k in ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
-        assert_eq!(line(k), None, "{k} reached the fake: it could log in and spend");
-    }
-    let argv: Vec<String> = std::fs::read_to_string(seen.join("argv")).unwrap().lines().map(str::to_string).collect();
-    for want in ["-p", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"] {
-        assert!(argv.iter().any(|a| a == want), "{want} missing: {argv:?}");
-    }
-    no_chrome(&argv);
-    assert!(!argv.iter().any(|a| a.contains("dangerously") || a == "bypassPermissions"), "{argv:?}");
-    // the fake wrote only under the scratch folder it was given
-    assert!(seen.join("prompt").is_file());
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_ends_a_claude_code_that_keeps_running_after_its_init_line_with_its_process_group() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    std::fs::create_dir_all(scratch.join("home")).unwrap();
-    std::fs::write(scratch.join("home/mode"), "hang").unwrap();
-    let t0 = Instant::now();
-    let tools = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap();
-    assert!(tools.contains(&"WebFetch".to_string()), "{tools:?}");
-    assert!(t0.elapsed() < Duration::from_secs(10), "it doesn't wait for Claude Code to exit by itself: {:?}", t0.elapsed());
-    let seen = scratch.join("home/seen");
-    let (claude, child) = (pid_in(&seen.join("pid")), pid_in(&seen.join("child.pid")));
-    let _left = Leftovers(vec![claude, child]);
-    assert!(claude > 1 && child > 1, "the fake wrote its PIDs");
-    let t0 = Instant::now();
-    while !(ended(claude) && ended(child)) && t0.elapsed() < Duration::from_secs(5) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(ended(claude) && ended(child), "still running: claude {} child {}", !ended(claude), !ended(child));
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn ask_claude_without_an_init_line_says_it_gave_no_list() {
-    let tmp = tempfile::tempdir().unwrap();
-    let scratch = tmp.path().join("scratch");
-    std::fs::create_dir_all(scratch.join("home")).unwrap();
-    std::fs::write(scratch.join("home/mode"), "none").unwrap();
-    let e = tool_catalog::ask_claude(&executable(FAKE_TOOLS), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap_err();
-    assert!(e.contains("no list of its tools"), "{e}");
-    let e = tool_catalog::ask_claude(Path::new("/nonexistent/claude"), &scratch, OsStr::new("/usr/bin:/bin")).await.unwrap_err();
-    assert!(e.contains("couldn't start"), "{e}");
 }
