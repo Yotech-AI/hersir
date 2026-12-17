@@ -73,15 +73,18 @@ describe("the docs say where the secrets live", () => {
     expect(read("src-tauri/src/keychain.rs")).toContain('pub const LEFT_KEY: &str = "keychain_left_to_move";');
   });
 
-  it("docs/PLATFORMS.md: the keychain's row and macOS's prompt once per update", () => {
+  it("docs/PLATFORMS.md: the keychain's row and macOS's prompt, once per update only for a build signed ad hoc (HT-128)", () => {
     const p = read("docs/PLATFORMS.md");
-    expect(p).toContain("| The keychain (Hersir Cloud, the Bitbucket login) | `secrets.rs` (the keyring crate): one item, the service `hersir` and the account `secrets`, read once per start and kept in memory (HT-127, `OneItem`) | Secret Service | the login keychain (`apple-native`): it asks for the password once per update (see [below](#install-update-and-ci)) | Credential Manager (`windows-native`) |\n");
-    expect(p).toContain("- **macOS's keychain prompt.** macOS ties Always Allow to the app's signature, and the ad-hoc signature changes with every build, so after each update macOS asks once more for the login keychain's password. Hersir keeps its secrets in one item (HT-127), so that is one prompt per update, not one per secret. Deny makes Hersir ask no more until Try again in Settings → Hersir Cloud or Bitbucket. A stable signature would end the prompt after updates: a card of its own.\n");
+    expect(p).toContain("| The keychain (Hersir Cloud, the Bitbucket login) | `secrets.rs` (the keyring crate): one item, the service `hersir` and the account `secrets`, read once per start and kept in memory (HT-127, `OneItem`) | Secret Service | the login keychain (`apple-native`): it asks for the password once, and once per update of a build signed ad hoc (see [below](#install-update-and-ci)) | Credential Manager (`windows-native`) |\n");
+    // HT-128 gave the release's ready-made macOS build one signature, so only a build signed ad hoc asks after each update
+    expect(p).toContain("- **macOS's keychain prompt.** macOS ties Always Allow to the app's signature. Hersir keeps its secrets in one item (HT-127), so macOS asks once at most, not once per secret. A release's ready-made build keeps one signature, Hersir's own certificate (HT-128, below), so Always Allow holds from one update to the next; a build signed ad hoc changes its signature with every build, so after each of its updates macOS asks once more for the login keychain's password. Deny makes Hersir ask no more until Try again in Settings → Hersir Cloud or Bitbucket.\n");
+    expect(p).toContain("- **Hersir's own certificate on macOS (decided, HT-128).**");
+    expect(p).not.toContain("a card of its own");
     // the link goes to a heading that is there
     expect(p).toMatch(/^## Install, update and CI$/m);
   });
 
-  it("docs/install.md: one prompt after an update, and Try again after Deny", () => {
-    expect(read("docs/install.md")).toContain("After an update, macOS asks once for your keychain password, as Hersir keeps all its secrets in one item: choose Always Allow. Deny, and Hersir asks no more until you press Try again in Settings → Hersir Cloud or Bitbucket.\n");
+  it("docs/install.md: one prompt after an update, none after the next for a release's signed build, and Try again after Deny", () => {
+    expect(read("docs/install.md")).toContain("After an update, macOS may ask once for your keychain password, as Hersir keeps all its secrets in one item: choose Always Allow. A release's ready-made build for macOS is signed with Hersir's own certificate, so that answer holds from one update to the next; only the first update to such a build asks once more. A build of your own is signed ad hoc, and asks again after each update. Deny, and Hersir asks no more until you press Try again in Settings → Hersir Cloud or Bitbucket.\n");
   });
 });

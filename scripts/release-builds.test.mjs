@@ -146,7 +146,19 @@ describe("Release builds: when it runs, and who may write to a release", () => {
     expect(workflow.split("gh release upload").length - 1).toBe(2);
     expect(job("upload").split("gh release upload").length - 1).toBe(2);
     expect(builds).not.toContain("gh release upload");
-    for (const t of [workflow, builds]) expect(t).not.toMatch(/secrets\./);
+    // HT-128: the only secrets are Hersir's macOS certificate's two, which Release builds passes to builds.yml by name
+    // (never secrets: inherit), and which only builds.yml's signing step reads
+    const secretLines = (t) => t.split("\n").filter((l) => /\$\{\{[^}]*\bsecrets\./.test(l)).map((l) => l.trim());
+    expect(secretLines(workflow)).toEqual([
+      "MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}",
+      "MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}",
+    ]);
+    expect(job("builds")).toContain(
+      "    secrets:\n      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}\n      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}\n",
+    );
+    expect(job("upload")).not.toContain("secrets");
+    expect(secretLines(builds)).toEqual(["P12: ${{ secrets.MACOS_SIGNING_P12 }}", "P12_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}"]);
+    for (const t of [workflow, builds]) expect(t).not.toMatch(/^\s*secrets: inherit/m);
     const tokens = (t) => [...t.matchAll(/^\s*(GH_TOKEN|GITHUB_TOKEN|token):\s*(.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
     // What to build's two steps (HT-124: the second finds the pull request's builds), the upload, and in builds.yml the
     // download of those builds
@@ -183,8 +195,14 @@ describe("Release builds: when it runs, and who may write to a release", () => {
     expect(job("sums")).toContain("    needs: [build, web]\n");
     expect(job("builds")).toContain("    needs: what\n");
     expect(job("upload")).toContain("    needs: [what, builds]\n");
-    // nothing runs a job after a failure anyway
-    for (const t of [workflow, builds]) expect(t).not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|continue-on-error/);
+    // nothing runs a job after a failure anyway: only the step that deletes the signing keychain runs after a failed
+    // step (HT-128), and it uploads nothing
+    const AFTER_FAILURE = /always\(\)|failure\(\)|cancelled\(\)|continue-on-error/;
+    expect(workflow).not.toMatch(AFTER_FAILURE);
+    expect(builds.split("\n").filter((l) => AFTER_FAILURE.test(l)).map((l) => l.trim())).toEqual([
+      "if: always() && steps.sign.outputs.keychain != ''",
+    ]);
+    expect(builds).toContain("      - name: Delete the signing keychain (macOS)\n        if: always() && steps.sign.outputs.keychain != ''\n");
   });
 
   it("names its checks as RELEASING.md does: What to build, build <system>, build web, SHA256SUMS and upload to the release", () => {
@@ -260,8 +278,17 @@ describe("Release builds: the three systems and their archives (the contract)", 
     for (const t of [workflow, builds]) expect(t).not.toMatch(/hersir-tui|terminal app/i);
   });
 
-  it("signs nothing: no codesign, signtool or certificate in the workflow", () => {
-    for (const t of [workflow, builds]) expect(t).not.toMatch(/codesign|signtool|notarytool|certificate|APPLE_|\.p12/i);
+  // HT-128: Hersir.app is signed with Hersir's own self-signed certificate, in builds.yml's macOS signing step, and the
+  // archive's check reads that signature. Nothing else signs: no signtool, no notarization, no Apple signing of Tauri's.
+  it("signs only Hersir.app on macOS, with Hersir's own certificate: no signtool, notarization or Tauri's Apple signing", () => {
+    expect(workflow).not.toMatch(/codesign|signtool|notarytool|APPLE_|\.p12/i);
+    const code = (t) => t.split("\n").filter((l) => !/^\s*#/.test(l));
+    expect(code(builds).join("\n")).not.toMatch(/signtool|notarytool|APPLE_|--options[= ]runtime|--timestamp(?!=none)/i);
+    const codesign = (lines) => lines.filter((l) => /codesign/.test(l)).length;
+    const sign = stepRun("Sign Hersir.app with Hersir's certificate (macOS)");
+    const check = stepRun("Check the archive (Linux, macOS)");
+    expect(codesign(code(builds))).toBe(codesign(code(sign)) + codesign(code(check)));
+    expect(builds).toContain("      - name: Sign Hersir.app with Hersir's certificate (macOS)\n        id: sign\n        if: steps.mode.outputs.mode == 'build' && runner.os == 'macOS'\n");
   });
 
   it("packs the macOS build with macOS's own tar, without extended attributes or the ._ files that would carry them", () => {
@@ -646,8 +673,10 @@ describe("Release builds: the docs", () => {
     const sections = releasing.split(/\n(?=## )/);
     const setup = sections.find((s) => s.startsWith("## The PWA's one-time setup\n"));
     expect(setup).toBeDefined();
-    // before Making a release, which needs it
-    expect(sections.indexOf(setup)).toBe(sections.findIndex((s) => s.startsWith("## Making a release\n")) - 1);
+    // before Making a release, which needs it, with the macOS certificate's one-time setup between them (HT-128)
+    const making = sections.findIndex((s) => s.startsWith("## Making a release\n"));
+    expect(sections.indexOf(setup)).toBe(making - 2);
+    expect(sections[making - 1]).toMatch(/^## The macOS certificate\n/);
     expect(setup).toContain("Settings → Secrets and variables → Actions → Variables");
     const item = (name) => setup.split("\n").find((l) => l.startsWith(`- \`${name}\`: `));
     expect(item("HERSIR_WEB_R2")).toContain("`https://<account id>.eu.r2.cloudflarestorage.com`");

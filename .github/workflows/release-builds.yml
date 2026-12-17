@@ -15,7 +15,9 @@
 # - A pull request into main that changes this workflow or the PWA's packing: it builds the pull request's last commit
 #   and keeps the archives and SHA256SUMS as the run's artifacts, for QA. It uploads nothing to a release. A pull request
 #   that changes an installer or builds.yml gets its builds from Install instead, once (HT-124).
-# Nothing is signed beyond what the build does itself: on macOS, the ad-hoc signature every Apple silicon build has.
+# Signed in the builds: on macOS, Hersir.app, with Hersir's own self-signed certificate (the secrets MACOS_SIGNING_P12
+# and MACOS_SIGNING_PASSWORD, HT-128), so macOS's "Always allow" for Hersir's keychain items holds across updates; a
+# release stops without them. No Apple or Microsoft signature.
 name: Release builds
 
 on:
@@ -144,6 +146,10 @@ jobs:
       ref: ${{ needs.what.outputs.ref }}
       tag: ${{ needs.what.outputs.tag }}
       reuse: ${{ needs.what.outputs.reuse }}
+    # Hersir's own certificate for macOS (HT-128): these two only, never secrets: inherit.
+    secrets:
+      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
 
   # The only job whose token may write, and it never runs for a pull request: it attaches the three archives and the
   # PWA's zip to the release, then SHA256SUMS (replacing any the release has), and checks that the release has all five.

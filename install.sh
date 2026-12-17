@@ -334,6 +334,16 @@ fi
 # ---------- install (macOS) ----------
 # Hersir.app holds both programs (Hersir looks for hersir-mcp next to itself). lib/hersir/hersir and hersir-mcp link into
 # it, and hersir-launch, behind the hersir command, starts the app's own program, so macOS shows it as Hersir.
+# Whether the built Hersir.app is a release's ready-made build signed with a certificate (HT-128): hersir-mcp is in it,
+# the same program as target/release/hersir-mcp, and its signature checks and names a certificate (Authority=), not
+# ad hoc. A build of your own has no hersir-mcp in the app. grep reads all of codesign's lines (no -q): with pipefail, an
+# early exit would fail the check.
+signed_app() {
+  [ -x "$APP_BUILT/Contents/MacOS/hersir-mcp" ] &&
+    cmp -s "$SRC/target/release/hersir-mcp" "$APP_BUILT/Contents/MacOS/hersir-mcp" &&
+    codesign --verify --deep --strict "$APP_BUILT" >/dev/null 2>&1 &&
+    codesign -d --verbose=2 "$APP_BUILT" 2>&1 | grep '^Authority=' >/dev/null
+}
 if [ "$OS" = Darwin ]; then
   step "Installing"
   mkdir -p "$LIB" "$BIN"
@@ -341,13 +351,25 @@ if [ "$OS" = Darwin ]; then
   # with renames: a copy that fails (a full disk) leaves the installed Hersir as it was.
   new_app="$LIB/.Hersir.app.new.$$" old_app="$LIB/.Hersir.app.old.$$" new_launch="$LIB/.hersir-launch.new.$$"
   trap 'rm -rf "$new_app" "$new_launch"' EXIT
-  if ! ditto "$APP_BUILT" "$new_app" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_app/Contents/MacOS/hersir-mcp"; then
-    say "Could not copy Hersir into $LIB, so nothing was installed."
-    exit 1
+  if signed_app; then
+    # A release's ready-made build (HT-128): Hersir.app comes with hersir-mcp in it, signed as a whole with Hersir's own
+    # certificate, and is installed as it is. Its signature stays the same from one release to the next, so macOS's
+    # "Always allow" for Hersir's keychain items holds across updates.
+    if ! ditto "$APP_BUILT" "$new_app"; then
+      say "Could not copy Hersir into $LIB, so nothing was installed."
+      exit 1
+    fi
+    say "Hersir.app is signed with Hersir's own certificate, and is installed as it is."
+  else
+    if ! ditto "$APP_BUILT" "$new_app" || ! install -m 755 "$SRC/target/release/hersir-mcp" "$new_app/Contents/MacOS/hersir-mcp"; then
+      say "Could not copy Hersir into $LIB, so nothing was installed."
+      exit 1
+    fi
+    # Sign the app ad hoc again, so its signature covers hersir-mcp too (Apple silicon runs only signed programs, and a
+    # file added after the build leaves a stale seal). An ad hoc signature names no one: Hersir stays unsigned in that
+    # sense. It changes with every build, so macOS asks for the keychain again after each update of a build of your own.
+    codesign --force --deep --sign - "$new_app" >/dev/null 2>&1 || true
   fi
-  # Sign the app ad hoc again, so its signature covers hersir-mcp too (Apple silicon runs only signed programs, and a file
-  # added after the build leaves a stale seal). An ad hoc signature names no one: Hersir stays unsigned in that sense.
-  codesign --force --deep --sign - "$new_app" >/dev/null 2>&1 || true
   cat > "$new_launch" <<LAUNCH
 #!/bin/sh
 # Starts Hersir: the program inside Hersir.app, so macOS shows it as the app. Not a link to it: macOS tells a program the
