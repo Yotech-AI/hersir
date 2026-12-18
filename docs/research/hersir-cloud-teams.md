@@ -60,7 +60,7 @@ app. If the comments ask something else, say so on the card and the answer follo
    Sign-in, the API and Reverb stay on cloud.hersir.dev (3.7, 3.11).
 5. **Phases**: 1. workspace, invites, roles and audit log; 2. a read-only board on app.hersir.dev, published by the
    computer the project lives on; 3. assigning members and taking cards on your own computer, with claims on the
-   server; 4. Cloud Agents. **Eleven cards**: five for HC, six for HT, about 45 to 60 agent-days (section 8).
+   server; 4. Cloud Agents. **Eleven cards**: four for HC, seven for HT (one of them research), about 45 to 60 agent-days (section 8).
 6. **Cost**: about €0 extra a month up to 10 teams and €20 to €40 at 100; the Team plan as `docs/PAID-FEATURES.md`
    has it (€10 a seat a month yearly, €12 monthly, at least 2) more than covers it (3.10).
 7. **The decision that shapes the rest (T1)**: may Hersir Cloud read a shared project's board? Recommended yes, for the
@@ -855,3 +855,339 @@ Files on shared cards; shared docs and Memory; a run's log for teammates; privat
 per project and *Share with a client*; SSO and SCIM (Business); a workspace's own Chief (each member keeps their own,
 acting on their own cards, 6); moving a shared project back to one computer with its history (stop sharing keeps every
 copy as it is); Cloud Agents (phase 4).
+
+## 6. The phases
+
+Each phase ends with something a team can use, and none needs the next to be useful [I].
+
+### Phase 1: the workspace, invites, roles and the audit log
+
+**At its end, a user can**, on app.hersir.dev: create a workspace; invite people by email with a role, and withdraw an
+invite; see the members, their roles and their computers' names; change a role and remove someone (with the
+authenticator's code); leave; pay for seats (or run on a plan given by hand, `hersir:comp`); see the audit log of all
+of this and export it as CSV. Their account page (plan, billing, computers and devices) is on app.hersir.dev too, and
+the sign-in pages stay on cloud.hersir.dev. In Hersir, Settings → Hersir Cloud lists the account's workspaces. No
+project is in a workspace yet.
+
+### Phase 2: the read-only board on app.hersir.dev
+
+**At its end**: on the computer a project lives on, **Share with a workspace** sends its board to the workspace and keeps
+it current, with short summaries of its runs; the computer keeps working as before. Every member and viewer sees the
+shared projects' boards and cards on app.hersir.dev, live within a second of a change, and their activity. Only the
+sharing computer writes: nobody else can change the board yet, so there is nothing to merge. The audit log shows
+shares, stops and runs. **What it proves**: the sharing schema, the capture and the secret check, the server's copy and
+the web board, on real use, before anyone else can write.
+
+### Phase 3: assigning members and taking cards on your own computer
+
+**At its end**: a member opens a shared project on their own computer (**Open on this computer**: pick the folder with
+their clone of its repository, and which of their agents work its columns), and it works there like any project, also
+offline. Members make, edit, move, comment on and assign cards, on app.hersir.dev and in Hersir. A member **takes** a
+card; their computer claims it on the server, their agents run it, and everyone sees "Taken by Ben on MacBook" and its
+run's summary. Conflicts behave as 3.3 says.
+
+**The rules that keep five Hersirs from acting on one card** [I]:
+
+- A computer's agents start a shared card only after its member took it and the server gave the claim.
+- A card assigned to you by someone else waits for your **Take**; one you assign to yourself in Hersir is taken at once.
+- Your Chief's board check and the project's Coordinator on your computer act only on shared cards you took, or that
+  they made for you (a card your Coordinator makes from your request is assigned to you); they read the rest.
+- The project's columns are the workspace's; whether a column starts its cards by itself, and which agents work it, are
+  each computer's own.
+
+### Phase 4: Cloud Agents
+
+A research card first: a runner on a server of the customer's own (the roadmap: "a server of yours"), a headless Hersir
+that holds a copy like any member's computer, takes cards for a member or a pool, and gets its CLI login sealed to it;
+how it pairs with the workspace, what it may run, and its plan. Phase 3's claims, run summaries and complete cards
+are what it builds on (3.8).
+
+## 7. Risks, and how to lower them
+
+| # | Risk | How to lower it |
+|---|---|---|
+| 1 | **The server holds a readable board** (option B): a breach exposes the shared projects' titles, descriptions and comments, which the customer must report | only the board goes up (3.2), no code, files, clients' details or secrets; the secret check (3.6); EU only, R2 encrypted at rest, the server with no SSH key and changed only through Forge (`RUNBOOK.md`); the DPA and sub-processors list updated; option C kept as a later Business choice if customers ask |
+| 2 | **A secret goes up anyway**, in a comment an agent wrote or a description someone pasted | the check on the client and again on the server (`422 looks_secret`); **Redact** for an admin, which rewrites the row and drops it from the change feed, audited; the secret rotated, which Hersir says in the same breath |
+| 3 | **One member's card steers another member's agent** (prompt injection) | a card runs only after its member took it, on their computer, under their own permission modes and answers (3.6); viewers can't write; the card shows who wrote and last changed it; the audit log names who changed what |
+| 4 | **The sharing schema drifts** between Hersir versions and the server | one versioned file, its hash pinned on both sides by tests; the server takes the previous version for three months and answers `426 update_hersir` after; new shared fields only add, and an older copy ignores what it doesn't know |
+| 5 | **Copies drift** from the server's through a bug | the server's copy decides; property tests with drops and reorders (5.5); a daily check of each copy's row count and version sum against the server's, and **Load HT again from Yotech** when they differ |
+| 6 | **Two computers act on one card** | claims on the server before any run (3.3); the dispatcher and the Chief's rules of phase 3; a test with two Hersirs |
+| 7 | **The one organisation per database** (2.3) makes keys collide | the join checks the key and offers to rename the local project; workspace keys unique in the workspace |
+| 8 | **SQLite and one VPS outgrow Teams** | the estimates of 3.10; Litestream and the nightly copy as today; watch the database's size and write rate, and plan Postgres at about 50 GB or when a second app server is needed |
+| 9 | **Reverb is one process** | the polling fallback (3.1); Reverb's Redis scaling when one process is no longer enough (its docs) |
+| 10 | **app.hersir.dev becomes an admin console** that a changed web app could misuse | the signed deploy and the hosts' daily check (unchanged); the authenticator's code for admin actions, checked by the server; CSP |
+| 11 | **Teams pages ship only with a Hersir release** | Hersir releases weekly or so (2.2); the server keeps answering the previous web build |
+| 12 | **A removed member keeps their copy** | their computers wipe it on the next contact; the terms say what is on a disk can't be pulled back (`PAID-FEATURES.md:148`); the audit log shows when they last fetched |
+| 13 | **Employees and the GDPR** | the audit log holds ids, not text; IP addresses cleared after 30 days; a text for the customer's staff (LOPDGDD art. 87); the lawyer's review of P 3.9 gets the workspace's terms |
+| 14 | **"Team" means two things** | *workspace* and *members* on screen (the header of this document) |
+| 15 | **Few teams pay**, as `PAID-FEATURES.md` warns of local-first tools | phases 1 and 2 are the cheapest half and show whether teams use a shared board before phase 3's bigger build; a few teams on comps first |
+
+## 8. Proposed cards
+
+Eleven cards: four for **HC** (the server, `hersir-cloud`) and seven for **HT** (this repository: the desktop app and
+app.hersir.dev), one of them research. No card was made. Sizes in agent-days [I].
+
+**At the same time**: HT-a and HC-a start together; HC-b and HT-b after them (HT-b against a fake of HC-a's contract);
+HC-c with HC-b; HT-c with HC-c (against a fake), and HT-d after HT-b; HC-d after HC-c; HT-e after HT-c and HC-d's
+contract; HT-f after HT-e and HT-d; HT-g at any time. **Files several cards change**: `src-tauri/src/remote/
+dispatch.rs`, `src/api.ts` and `src/types.ts` (HT-c → HT-e); `src/web/*` (HT-b → HT-d → HT-f); a migration (HT-c,
+then HT-e if it needs one), chained with the other cards that add migrations.
+
+### Phase 1
+
+**HT-a. Design: Hersir Cloud Teams on app.hersir.dev and in the desktop**
+- Project HT. Column: Design. Role: design. Builds on: app.hersir.dev's own design card (its shell and switcher). Size:
+  3 to 4.
+- Builds: the screens of 5.1 in every state, with their texts: workspace home, members, invite and accept, roles,
+  remove and leave (with the code), the audit log and its export, plan and seats; the account page as it moves; the
+  read-only board and card; in the desktop: Settings → Hersir Cloud → Workspaces, Share with a workspace, Open on this
+  computer, a shared project in the sidebar, a shared card with Take and "Taken by", the outbox's line and the
+  conflicts of 3.3.
+- Acceptance:
+  - [ ] every screen and state drawn in dark and light, with final texts, from `design/tokens.json`
+  - [ ] gold only for a card waiting for your Take; teal only for an agent running now; a role or status shown by
+        colour also has its dot or chip
+  - [ ] each screen names its component and the calls or commands of 5.3 it shows
+
+**HC-a. Workspaces, members, invites, roles and the audit log**
+- Project HC. Column: To do. Role: backend. Builds on: HC as it is. Size: 5 to 6.
+- Builds: the tables `workspaces`, `workspace_members`, `workspace_invites`, `audit_events`, `audit_heads`; the phase 1
+  calls of 5.3 with their errors; roles and the code for admin actions; the invite email (Resend) with its link to
+  app.hersir.dev; `members.changed`, `workspaces.changed`, `member.removed` and the channel `private-workspace.<ws>` in
+  `routes/channels.php`; the hash chain, the daily signed head (a new Ed25519 key, `hersir:audit-key`), the CSV export,
+  IP addresses cleared after 30 days and deletion after a year; PROTOCOL.md's section *Workspaces*.
+- Acceptance:
+  - [ ] every phase 1 call of 5.3, for each role, covered by Pest tests, with its errors
+  - [ ] a removed member's next call is refused, and their channel at the next connect
+  - [ ] the chain and the signed head check with the public key; a changed event fails the check (test)
+  - [ ] an invite works once, within 7 days, and only for its email's account
+
+**HC-b. The Team plan, seats, and billing from app.hersir.dev**
+- Project HC. Column: To do. Role: backend. Builds on: HC-a. Size: 3 to 4.
+- Builds: a Stripe product *Hersir Team* (monthly and yearly, per seat, without VAT, VAT numbers) on a subscription per
+  workspace with the seats as its quantity; `POST /billing/checkout` and `POST /billing/portal` for Personal and Team;
+  the entitlement's `plan: "team"` and `features` of 3.10; a workspace's lapse (read-only 60 days, then its shared
+  projects deleted after the emails); `hersir:comp` for a workspace; the account page's Livewire view sending you to
+  app.hersir.dev once HT-b ships.
+- Acceptance:
+  - [ ] a sandbox Team subscription with 3 seats lets 3 members in and refuses a 4th invite's acceptance with a
+        sentence
+  - [ ] a member's Hersir reads `plan: "team"` within a minute of the payment
+  - [ ] Checkout and the portal open from app.hersir.dev and come back to it
+
+**HT-b. app.hersir.dev: the web shell, the account page and the workspace pages**
+- Project HT. Column: To do (after HT-a). Role: frontend. Builds on: HT-a, and HC-a's and HC-b's contracts (against a
+  fake). Size: 5 to 7.
+- Builds: in `src/web/`, the shell with the switcher of workspaces and computers; the account page (plan, billing,
+  computers and devices) moved from cloud.hersir.dev, with links there for password, 2FA and Delete account; the
+  workspace's pages: home, members, invites, roles, remove and leave with the code, the audit log with its export and
+  the check of its heads, plan and seats; accept an invite (`/invite#t=…`); `connect-src` stays cloud.hersir.dev and
+  R2.
+- Acceptance:
+  - [ ] each screen of HT-a's design, in Chromium and WebKit (Playwright) against the local server
+  - [ ] a viewer sees no admin action; a wrong code is refused with the server's sentence
+  - [ ] it ships only in the signed web build (`deploy-web.yml` unchanged); `npm test` and `npm run build` pass
+
+### Phase 2
+
+**HC-c. Shared projects: the server's copy and its change feed**
+- Project HC. Column: To do. Role: backend. Builds on: HC-a. Size: 4 to 5.
+- Builds: `workspace_devices`, `shared_projects`, `shared_rows`, `ws_changes`; the sharing schema's copy and its pinned
+  version; the phase 2 calls of 5.3, with writes only from the project's own computer; reference checks; the server's
+  secret check (`422 looks_secret`); `ws.changed`; `410 too_old` after 90 days; audit events for shares and runs.
+- Acceptance:
+  - [ ] every phase 2 call, with its errors, in Pest tests; a write from another computer than the project's is refused
+  - [ ] a field off the sharing schema is refused; a viewer reads, never writes
+  - [ ] the feed gives every change once, in order, after any `seq`
+
+**HT-c. Sharing a project from the desktop: the sharing schema, capture and the outbox**
+- Project HT. Column: To do. Role: backend. Builds on: HC-c's contract (against a fake server in
+  `crates/gizai-cloud-client`). Size: 6 to 8.
+- Builds: the sharing schema (one JSON file) and the test that every table and column is on the shared or the local
+  list; the migration of 5.2; the triggers made from the schema; `cloud_outbox` and its sender with the ring and the
+  30-second fallback; run summaries; the secret check; `shareProject`, `unshareProject`, `workspaces`, `workspaceOpen`,
+  `workspaceClose`, `sharedProjects`, `outbox*` and their events, each on `ALLOWED` or `HOST_ONLY`; Settings → Hersir
+  Cloud → Workspaces and Share with a workspace on HT-a's design.
+- Acceptance:
+  - [ ] a shared project's every change reaches the fake server; no row of another project and no field off the list
+        is ever sent (a test reads what the fake server got)
+  - [ ] the worktree and preview commands, the folder, `.env` and keychain entries never leave (tests)
+  - [ ] a comment with a private key or an `sk-ant-` key is not sent, with the sentence of 3.6
+  - [ ] `cargo test --workspace`, `npm test`, `npm run build` and `scripts/ui-test.sh` pass; CI on three systems
+
+**HT-d. app.hersir.dev: the read-only team board**
+- Project HT. Column: To do. Role: frontend. Builds on: HT-b, HC-c. Size: 3 to 4.
+- Builds: the cloud adapter behind `invoke` in the web build that answers the board's and the card's read commands from
+  a workspace's rows and keeps them current from the feed; the board and the card page read-only, with members,
+  run summaries and activity; a phone's read-only board if app.hersir.dev's design has one.
+- Acceptance:
+  - [ ] a change on the sharing computer shows on the web board within two seconds (Playwright, local server)
+  - [ ] no control that writes shows; a viewer and a member see the same board
+  - [ ] the desktop's board and card tests still pass unchanged
+
+### Phase 3
+
+**HC-d. Members' writes: roles per field, versions, claims and numbering**
+- Project HC. Column: To do. Role: backend. Builds on: HC-c. Size: 4 to 5.
+- Builds: writes from every member's computer and the web app, checked by role per table, field and operation; the
+  version check for long texts (`409 version`); deletes (`409 deleted`); card numbers given by the server; `claims` with
+  their 30-minute lease, renewal and release, `409 claimed`, `claim.changed`; refused waiting changes after a removal or
+  a role change; audit events for takes, releases and lapsed claims.
+- Acceptance:
+  - [ ] each conflict of 3.3 as a Pest test with two members
+  - [ ] two claims for one card at once: exactly one wins
+  - [ ] a viewer's write and a removed member's waiting changes are refused with their sentences
+
+**HT-e. Shared projects on members' computers: copies, writes and Take**
+- Project HT. Column: To do. Role: backend. Builds on: HT-c, HC-d's contract. Size: 7 to 9 (if it doesn't fit one run:
+  copies and writes first, Take and claims second).
+- Builds: `openSharedProject` (the folder, the columns' agents, the key check); download and apply with capture off;
+  members as actors and `is_you`; writes through the outbox with the server's answers, roll-back of refused ones;
+  `takeCard`, `releaseCard`, `cardClaim`, a claim before every run of a shared card and its renewal; the dispatcher's,
+  the board check's and the Coordinator's rules of phase 3; a removal's wipe; the daily check of each copy against the
+  server's; the audit heads kept for owners and admins.
+- Acceptance:
+  - [ ] two Hersirs (own data folders, fake keychains, fake CLIs) with one shared project end equal after random edits
+        offline and online (property test against the fake server)
+  - [ ] only the computer that took a card runs it; the other's agents, Chief and Coordinator leave it
+  - [ ] a run whose claim lapsed while offline keeps its branch and says so
+  - [ ] `cargo test --workspace`, `npm test`, `npm run build` pass; CI on three systems
+
+**HT-f. Teams on screen: the writable board, Take, and conflicts**
+- Project HT. Column: To do. Role: frontend. Builds on: HT-a, HT-d, HT-e. Size: 4 to 5.
+- Builds: on the desktop: Open on this computer, the shared project in the sidebar, the assignee picker with members,
+  **Take** and "Taken by", who wrote the card, the outbox's line and its refusals, the description conflict's two
+  choices; on app.hersir.dev: the board and card writable for members (make, edit, move, comment, assign, Assign to me).
+- Acceptance:
+  - [ ] each state of HT-a's design from the commands of 5.3 (component tests)
+  - [ ] `scripts/ui-test.sh` covers sharing, opening on a second Hersir, a take that the other then sees, and a refused
+        change
+  - [ ] the web board's writes show on the desktop within two seconds
+
+### Phase 4
+
+**HT-g. Research: Cloud Agents**
+- Project HT. Column: To do. Role: research. Builds on: this document. Size: 1 to 2.
+- Builds: a research document for a runner on a server of the customer's own that takes a workspace's cards, as 3.8
+  and phase 4 outline: pairing, its CLI login, what it may run, its sandbox, its plan.
+- Acceptance:
+  - [ ] the document answers how a runner signs in, gets its CLI login, claims cards and reports, with cards for HT
+        and HC
+
+## 9. Changes proposed to `docs/PAID-FEATURES.md` (not made)
+
+1. **Phase 3 (lines 142-150)**: a workspace is a set of shared projects on Hersir Cloud; members' Hersirs keep copies of
+   the ones they open; roles owner, admin, member and viewer (no guest in v1); the audit log is the server's own, kept
+   a year, hash-chained with signed heads, not the `changes` table; removing a member wipes their copies on the next
+   contact.
+2. **Decision P5**: answered by T1 (section 10).
+3. **The Team plan**: without VAT, viewers free up to 10, a seat includes Personal (T6).
+4. **Phase 4**: Cloud Agents as the roadmap says it, "on a server of yours", after a research card.
+5. **"How it fits together"**: `cloud.hersir.dev` (Laravel) for the API and sign-in; app.hersir.dev as the one place for
+   people (18 December).
+
+## 10. Decisions for Jefsev
+
+Each with options and a recommendation.
+
+**T1. What may Hersir Cloud read of a shared project?**
+- a. **The board only** (columns, cards, comments, assignees, run summaries), in a form the server can read, stored in
+  the EU and encrypted at rest; never code, logs, files, clients' details or secrets. *Recommended*: it lets the server
+  enforce roles, keep an audit log it can prove, serve the web board and later hand cards to runners. It departs from
+  decision 1 for this one kind of data; Cloud Backup and Remote stay end to end.
+- b. End to end with a key per workspace (option C): the server sees nothing readable; about half again the work, roles
+  and the audit log rest on members' computers, and the web app holds the key.
+- c. No server copy: a team host over Remote (option A); the team's board is there only while that computer is on.
+
+**T2. Copies of shared projects on members' computers?**
+- a. **Yes, of each shared project a computer opens**, so agents, the Chief and the Coordinator work on it as on any
+  project, also offline. *Recommended.* It departs from A3 (no copies) for shared projects only.
+- b. No: Hersir shows the team's board from the server as it shows a host, and copies only the cards its member took.
+  Less to build in the core, but your Chief and agents see only your cards, and nothing works offline.
+
+**T3. Who writes in phase 2?**
+- a. **Only the computer the project lives on**; members read on app.hersir.dev. *Recommended*: nothing to merge yet,
+  and the sharing is proven before anyone else writes.
+- b. Every member from the start (phases 2 and 3 as one): sooner, larger, riskier.
+
+**T4. Who may share a project into a workspace?**
+- a. **Members and up**, for their own projects. *Recommended*: the developer who made the project shares it.
+- b. Owners and admins only.
+
+**T5. The roles.**
+- a. **Owner, admin, member and viewer; viewers read only**; several owners allowed. *Recommended.*
+- b. Viewers may also comment (a comment is text an agent may read).
+- c. Add Linear's guests per project now.
+
+**T6. The price.**
+- a. **€10 a seat a month yearly, €12 monthly, at least 2 seats, without VAT; viewers free up to 10 a workspace; a seat
+  includes Personal.** *Recommended.*
+- b. As `PAID-FEATURES.md` has it, every viewer a seat, Personal separate.
+- c. A flat price per workspace up to 5 members.
+
+**T7. The audit log.**
+- a. **A year, for owners and admins, CSV export, hash-chained with daily signed heads that members' Hersirs keep.**
+  *Recommended.*
+- b. 90 days, as Linear's.
+- c. A year, without the signed heads.
+
+**T8. Who runs a shared card?**
+- a. **Only the member who took it**; a card someone else assigned to you waits for your **Take**. *Recommended.*
+- b. The assignee's computer starts it by itself when its column starts cards by itself.
+
+**T9. What teammates see of a run.**
+- a. **The summary only** (3.2). *Recommended for these phases.*
+- b. Also its log on request, end to end through the relay from the member's computer: later.
+- c. Logs uploaded to the server.
+
+**T10. app.hersir.dev as the one place for people (your decision of 18 December): when and how far.**
+- a. **The account page moves in phase 1 with the workspace pages; password, 2FA and Delete account stay with sign-in
+  on cloud.hersir.dev.** *Recommended.*
+- b. The account page moves later; Teams' pages start on app.hersir.dev.
+- c. Delete account moves too, through the API with the password and a code.
+
+**T11. When to start.** The roadmap has Hersir 1.0 and The Chief on your phone planned before Teams.
+- a. **HT-a and HC-a once T1 is decided** (they touch none of the app's busy files), the rest after 1.0.
+  *Recommended.*
+- b. All of it after 1.0 and the phone.
+- c. All of it now.
+
+## 11. Sources
+
+Outside sources, all read 2026-12-18 [V where the text uses them]:
+
+- Hersir's roadmap: https://hersir.dev/roadmap
+- Linear: roles https://linear.app/docs/members-roles; private teams https://linear.app/docs/private-teams; audit log
+  https://linear.app/docs/audit-log; prices https://linear.app/pricing; the sync engine talk
+  https://linear.app/now/scaling-the-linear-sync-engine (no detail on the page) and a write-up of the sync engine
+  https://github.com/wzhudev/reverse-linear-sync-engine (secondary; Linear's CTO called it correct)
+- GitHub: organisation roles https://docs.github.com/en/organizations/managing-peoples-access-to-your-organization-with-roles/roles-in-an-organization;
+  project access https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-access-to-your-projects;
+  assignees https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users;
+  the organisation's audit log https://docs.github.com/en/enterprise-cloud@latest/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization
+  and the enterprise's https://docs.github.com/en/enterprise-cloud@latest/admin/concepts/security-and-compliance/audit-log-for-an-enterprise
+- Paperclip: https://github.com/paperclipai/paperclip (README, MIT); roles https://docs.paperclip.ing/administration/roles-and-permissions/;
+  activity log https://docs.paperclip.ing/guides/day-to-day/activity-log/; approvals
+  https://docs.paperclip.ing/guides/day-to-day/approvals/; deployment modes https://docs.paperclip.ing/reference/deploy/deployment-modes/
+- Laravel: starter kits with teams https://laravel.com/docs/13.x/starter-kits; the installer's `--teams`
+  https://raw.githubusercontent.com/laravel/installer/master/src/NewCommand.php; the React kit's `teams` branch
+  (`app/Enums/TeamRole.php`, `TeamPermission.php`) https://github.com/laravel/react-starter-kit/tree/teams; Reverb
+  https://laravel.com/docs/13.x/reverb
+- Laravel Forge: prices https://laravel.com/forge/pricing; Laravel VPS https://laravel.com/forge/docs/servers/laravel-vps.md;
+  its price list https://vps.forge.laravel.com/api/prices
+- Cloudflare R2 prices: https://developers.cloudflare.com/r2/pricing/
+- Bitwarden: security white paper https://bitwarden.com/help/bitwarden-security-white-paper/; removing a member
+  https://bitwarden.com/help/remove-users/
+- MLS: RFC 9420 https://www.rfc-editor.org/rfc/rfc9420.html; OpenMLS https://github.com/openmls/openmls and
+  https://crates.io/crates/openmls
+- Logs and the GDPR: CNIL, Délibération 2021-122 on logging
+  https://www.cnil.fr/sites/cnil/files/atoms/files/recommandation_-_journalisation.pdf and
+  https://www.cnil.fr/fr/la-cnil-publie-une-recommandation-relative-aux-mesures-de-journalisation; AEPD, *Guía de
+  Protección de Datos por Defecto* https://www.aepd.es/guias/guia-proteccion-datos-por-defecto.pdf; GDPR articles 4 and
+  5 https://gdpr-info.eu/art-4-gdpr/, https://gdpr-info.eu/art-5-gdpr/
+- Tamper-evident logs: RFC 6962 https://www.rfc-editor.org/rfc/rfc6962.html, obsoleted by RFC 9162
+  https://www.rfc-editor.org/rfc/rfc9162.txt
+
+Not reached: Linear's offline-mode page (404), GitHub's predefined organisation roles page (404), Légifrance (403) and
+EUR-Lex (empty). LOPDGDD art. 87 and GDPR art. 6, 17, 33 are cited from knowledge, not read this run [I]. The card's
+two comments of 18 December could not be read in this run (section 0).
