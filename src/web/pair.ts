@@ -267,7 +267,10 @@ export async function askComputer(d: WebDevice, c: Computer, appVersion: string,
   }
   const id = typeof slot?.id === "string" ? slot.id.toLowerCase() : "";
   if (!id) throw new Error("Hersir Cloud's answer to the request can't be read. Try again.");
-  const expiresAt = typeof slot.expires_at === "number" && slot.expires_at > Date.now() ? slot.expires_at : Date.now() + REQUEST_MS;
+  // its end on this phone's clock: Hersir Cloud's, unless this phone's clock is off by more than that
+  const now = Date.now();
+  const end = typeof slot.expires_at === "number" ? slot.expires_at : 0;
+  const expiresAt = end > now && end <= now + REQUEST_MS + 60_000 ? end : now + REQUEST_MS;
   onAsked({ id, numbers, expiresAt });
   // the computer's answer, as `pairing.answered` says it
   const heard: { accepted: boolean | null } = { accepted: null };
@@ -281,8 +284,8 @@ export async function askComputer(d: WebDevice, c: Computer, appVersion: string,
       if (signal.aborted) throw new Cancelled();
       if (heard.accepted === false) throw new NotPaired("refused", c.name);
       if (heard.accepted === true) break;
-      const now = await pairedHosts(d).catch((e) => { if (signedOut(e)) throw e; return null; });
-      if (now?.has(c.id) && !before.has(c.id)) break;
+      const paired = await pairedHosts(d).catch((e) => { if (signedOut(e)) throw e; return null; });
+      if (paired?.has(c.id) && !before.has(c.id)) break;
       if (Date.now() > expiresAt + 5_000) throw new NotPaired("expired", c.name);
       await sleep(ASK_EVERY, signal, came);
     }

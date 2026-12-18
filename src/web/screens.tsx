@@ -196,6 +196,7 @@ export const PICK_TEXT = "These computers are signed in to your account. The one
 export const notListedFoot = (account: string | null) =>
   `Not listed? Open Hersir on it and sign in with ${account || "the account this phone signed in with"}.`;
 export const NO_COMPUTERS = "No computer is signed in to your account yet.";
+export const ALL_PAIRED = "This phone is paired with every computer signed in to your account.";
 /** P2. */
 export const addOnTitle = (host: string) => `Add this phone on ${host}`;
 export const addOnText = (host: string) => `${host} asks now. Check that it shows these two numbers, then click Add there.`;
@@ -243,10 +244,11 @@ export function computerLine(c: ComputerRow, now = Date.now()): { status: Status
 }
 
 /** P1: the account's computers (null while they load), each a row that asks it; the line under them. `note`: why it shows
- *  (this phone was removed from a computer); `problem`: why the last pick didn't ask. */
-export function PickComputer({ computers, account, note, problem, onPick, onBack }: {
+ *  (this phone was removed from a computer); `problem`: why the last pick didn't ask; `allPaired`: none is listed because
+ *  this phone is paired with each. */
+export function PickComputer({ computers, account, note, problem, onPick, onBack, allPaired = false }: {
   computers: ComputerRow[] | null; account: string | null; note?: string | null; problem?: string | null;
-  onPick: (id: string) => void; onBack?: () => void;
+  onPick: (id: string) => void; onBack?: () => void; allPaired?: boolean;
 }) {
   const now = useNow();
   return (
@@ -257,7 +259,7 @@ export function PickComputer({ computers, account, note, problem, onPick, onBack
       <Problem text={problem} />
       {computers === null ? (
         <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Looking for your computers…</span></div>
-      ) : computers.length === 0 ? <p className="web-text">{NO_COMPUTERS}</p> : (
+      ) : computers.length === 0 ? <p className="web-text">{allPaired ? ALL_PAIRED : NO_COMPUTERS}</p> : (
         <ul className="web-computers" aria-label={COMPUTERS_TITLE}>
           {computers.map((c) => {
             const line = computerLine(c, now);

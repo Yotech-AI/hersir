@@ -471,6 +471,8 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
   const [step, setStep] = useState<Step>({ kind: "pick", problem: null });
   const [abort, setAbort] = useState<AbortController | null>(null);
   const [skipped, setSkipped] = useState(false);
+  /** The account has computers, and this phone is paired with each. */
+  const [allPaired, setAllPaired] = useState(false);
   useEffect(() => () => abort?.abort(), [abort]);
 
   const ask = (c: Computer) => {
@@ -501,6 +503,7 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
       const mine = new Set(d.hosts.map((h) => h.hostId));
       const open = all.filter((c) => !mine.has(c.id));
       setList(open);
+      setAllPaired(all.length > 0 && open.length === 0);
       if (auto && !skipped && open.length === 1) { setSkipped(true); ask(open[0]); }
     }).catch((e) => {
       if (!live) return;
@@ -517,7 +520,7 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
   switch (step.kind) {
     case "pick":
       return createElement(PickComputer, {
-        computers: list, account: d.account?.email ?? null, note, problem: step.problem, onBack: back,
+        computers: list, account: d.account?.email ?? null, note, problem: step.problem, onBack: back, allPaired,
         onPick: (id: string) => { const c = list?.find((x) => x.id === id); if (c) ask(c); },
       });
     case "asking": {
