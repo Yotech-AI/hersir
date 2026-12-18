@@ -979,3 +979,158 @@ and their contract test (HT-j, then HT-k); a migration (HT-j), chained with the 
    customer's API key or cloud provider; Hersir never holds or passes a CLI's subscription login; hosted sandboxes not
    planned."
 5. **Anthropic (lines 179-182)**: accept the Commercial Terms before Cloud Agents ships (D10).
+
+## 10. Sources
+
+**In this repository and HC's** [V]: the files and lines named in the text, on main at `1b6de552` and HC at `66fcaf7`;
+the Teams research at `e9d14410` (branch `hersir/ht-131-research-hersir-cloud-teams-shared-works`); `git branch` for
+where Teams stands.
+
+**Outside sources, all read 2026-12-18** [V where the text uses them]:
+
+- Hersir's roadmap: https://hersir.dev/roadmap (as T 3.0 read it the same day)
+- Claude Code: authentication https://code.claude.com/docs/en/authentication; CLI reference
+  https://code.claude.com/docs/en/cli-reference; environment variables https://code.claude.com/docs/en/env-vars;
+  install troubleshooting https://code.claude.com/docs/en/troubleshoot-install; legal and compliance
+  https://code.claude.com/docs/en/legal-and-compliance; GitHub Actions https://code.claude.com/docs/en/github-actions;
+  third-party integrations https://code.claude.com/docs/en/third-party-integrations; sandboxing
+  https://code.claude.com/docs/en/sandboxing (and its reference, setup and environments pages); self-hosted
+  environments https://code.claude.com/docs/en/self-hosted-environments (and its deploy page, read to 100,000
+  characters, and reference page); the Agent SDK's overview https://code.claude.com/docs/en/agent-sdk/overview, hosting
+  https://code.claude.com/docs/en/agent-sdk/hosting and secure deployment
+  https://code.claude.com/docs/en/agent-sdk/secure-deployment
+- Anthropic: Managed Agents' self-hosted sandboxes https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes;
+  Consumer Terms https://www.anthropic.com/legal/consumer-terms; Commercial Terms
+  https://www.anthropic.com/legal/commercial-terms; the Team plan
+  https://support.claude.com/en/articles/9266767-what-is-the-team-plan; the Agent SDK with a Claude plan
+  https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan; monthly API credits
+  https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans; Claude Code with Pro
+  or Max https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-or-max-plan;
+  sandbox-runtime (Apache-2.0) https://github.com/anthropics/sandbox-runtime
+- OpenAI Codex (developers.openai.com/codex now redirects here): authentication https://learn.chatgpt.com/docs/auth;
+  CI/CD https://learn.chatgpt.com/docs/auth/ci-cd-auth; non-interactive mode
+  https://learn.chatgpt.com/docs/non-interactive-mode; sandboxing https://learn.chatgpt.com/docs/sandboxing; approvals
+  and security https://learn.chatgpt.com/docs/agent-approvals-security; OpenAI's terms of use
+  https://openai.com/policies/terms-of-use/; openai/codex (Apache-2.0)
+- Google: Gemini CLI's authentication https://geminicli.com/docs/get-started/authentication/; the move to Antigravity
+  https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/; Antigravity's
+  install https://antigravity.google/docs/cli/install
+- GitHub Actions: https://docs.github.com/en/rest/actions/self-hosted-runners;
+  https://docs.github.com/en/actions/reference/security/secure-use;
+  https://docs.github.com/en/actions/reference/runners/self-hosted-runners;
+  https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners (and its apply-labels and
+  manage-access pages);
+  https://docs.github.com/en/enterprise-server@3.13/actions/concepts/runners/communicating-with-self-hosted-runners;
+  actions/runner (MIT)
+- GitLab: https://docs.gitlab.com/ci/runners/new_creation_workflow/, https://docs.gitlab.com/security/tokens/,
+  https://docs.gitlab.com/runner/register/, https://docs.gitlab.com/ci/runners/runners_scope/,
+  https://docs.gitlab.com/ci/runners/configure_runners/, https://docs.gitlab.com/runner/security/
+- Buildkite: https://buildkite.com/docs/agent/v3/tokens, https://buildkite.com/docs/agent/v3/signed-pipelines,
+  https://buildkite.com/docs/agent/v3/securing, https://buildkite.com/docs/agent/v3/cli-start; buildkite/agent (MIT)
+- Cursor and Grok Build: https://cursor.com/blog/self-hosted-cloud-agents;
+  https://docs.grok.com/build/agents-window/cloud-agent/self-hosted (and its pool page)
+- Others: Devin https://docs.devin.ai/enterprise/vpc/overview; Factory https://docs.factory.com/droid-computers/byom;
+  OpenHands https://docs.openhands.dev/openhands/usage/sandboxes/overview; Tailscale's auth keys
+  https://tailscale.com/kb/1085/auth-keys
+- Sandboxes: systemd.exec https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html; systemd's resource
+  control https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html; systemd-creds
+  https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html; systemd's credentials
+  https://systemd.io/CREDENTIALS/; Docker's rootless mode https://docs.docker.com/engine/security/rootless/; Podman's
+  rootless tutorial https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md (Apache-2.0);
+  gVisor https://gvisor.dev/docs/ and https://gvisor.dev/docs/architecture_guide/platforms/ (Apache-2.0); Firecracker
+  https://firecracker-microvm.github.io (Apache-2.0); Kata Containers https://katacontainers.io (Apache-2.0)
+- Prompt injection: OWASP LLM01:2025 https://genai.owasp.org/llmrisk/llm01-prompt-injection/; Simon Willison, the lethal
+  trifecta https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+
+**Not reached, or partly** [V]: web.archive.org (blocked), so the legal page's earlier versions couldn't be compared
+(this document compares it with `docs/research/paid-offering-2026-10.md` 5.1, read 6 October: "Ultra" and "Google
+Cloud's Agent Platform" are new, and the paragraph on customers' own API keys wasn't quoted then); Anthropic's usage
+policy (not read); GitHub's autoscaling page (404); the current github.com pages have no words on the long poll (the
+Enterprise Server 3.13 page has); some quotes from support.claude.com, anthropic.com/legal and openai.com came back
+cut at about 125 characters and are quoted only as far as they went. Hersir's decision record 0005 lives in Hersir's
+own data and could not be read (section 0). Nothing was run against a real CLI, server, Podman or systemd: every
+statement about them is from their docs.
+
+## 11. Decisions for Jefsev
+
+Each with options and a recommendation.
+
+**D1. Whose is a runner?**
+- a. **The workspace's**: a pool for everyone, or an own runner for one member, added by an owner or admin, with a
+  token of its own; a pool outlives the person who added it. *Recommended.*
+- b. A person's: a device on their account, signed in as them, acting with their role; simpler on the server, but a
+  pool stops when that person leaves.
+- c. Both, as two kinds.
+
+**D2. How does a runner join?**
+- a. **A join code from app.hersir.dev (an hour, once), then Start on app.hersir.dev after comparing its
+  fingerprint.** *Recommended*: GitHub's, GitLab's and Tailscale's pattern, and a leaked code is harmless.
+- b. The device authorization grant (RFC 8628, in Passport 13.12, turned off in HC today): the runner shows a code, an
+  admin approves it in a browser. Nothing to copy, but a person's token, open to "approve this code" phishing, and a
+  second step for the workspace.
+- c. A reusable key per workspace: simplest to script; Tailscale itself warns "Be very careful with reusable keys!".
+
+**D3. The program without a window.**
+- a. **Move the run engine and its loops out of the Tauri crate into a crate of their own (HT-i, 6 to 8 days), once
+  batch 2's cards on `runs.rs` are merged; then `hersir-runner` needs no WebKit.** *Recommended*: it is what AGENTS.md's
+  layering already asks for, and a server program shouldn't need a desktop's libraries.
+- b. Ship the runner inside the `hersir` program, with WebKitGTK installed on the server, and move the engine later:
+  sooner, with no move of busy files, but a desktop's libraries on every server.
+- c. Option A: the desktop Hersir on a server under a headless compositor; no pools.
+
+**D4. Which CLI logins may a runner use?**
+- a. **An own runner: its member's own (their Claude or ChatGPT plan, or their key); a pool: only the company's API key
+  or cloud provider.** *Recommended*: the vendors' terms (3.2), and what Grok Build's pools require.
+- b. As a, and pools may also hold each member's own login and run each card under its member's (later): more setup on
+  every server, allowed in principle.
+- c. API keys only, everywhere: simplest to explain; shuts out every member who works on a Claude or ChatGPT plan.
+
+**D5. How does an API key get onto a runner?**
+- a. **On the runner only: the vendor's own sign-in, or `hersir-runner key set` over SSH.** *Recommended for v1*:
+  nothing passes Hersir Cloud.
+- b. Also sent from app.hersir.dev, sealed to the runner's own key (API keys only, never a subscription's token).
+  Easier for admins without SSH; the web app's code then handles the key in the browser (P 3.13's risk).
+
+**D6. What may a CLI do inside the box?**
+- a. **Everything inside the box** (Codex `danger-full-access`, Claude Code's skip-permissions mode, as a plain user):
+  the box and its network allowlist are the boundary, as Codex's and Claude Code's docs advise. *Recommended.*
+- b. As on a desktop: `acceptEdits` and Deny at once for the rest. Safer per tool, but a run fails on every command
+  nobody listed, since nobody can answer.
+- c. The runner's own list of allowed commands in its Claude settings: a middle way that each admin keeps up to date.
+
+**D7. Which systems, and runners for one person?**
+- a. **Linux (x86_64 and arm64) first; macOS later with the CLIs' own sandboxes; Windows not planned. Runners only in
+  Team.** *Recommended.*
+- b. As a, and a headless *host* for Remote in Personal (one person's server as one more tile in the rail, P 3.11),
+  built in the same phase.
+- c. Linux, macOS and Windows from the start.
+
+**D8. What do teammates see of a run on a runner?**
+- a. **Its summary, as from any member's computer; its log stays on the runner for 14 days.** *Recommended*, as T9 a.
+- b. Also its log, streamed end to end to the member it ran for (later).
+- c. Logs uploaded to Hersir Cloud.
+
+**D9. The word on screen.**
+- a. **"Runner"**: *Runners*, *Send to build-1*, "Runs on build-1 for Ana"; the Runners page says once "A runner is a
+  server of yours that takes cards." *Recommended*: short, and the word GitHub and GitLab users know.
+- b. "Server": plainer, but it meets Hersir Cloud's server and MCP servers on the same screens.
+- c. "Cloud agent": the roadmap's name, but the agents are the runner's, and "cloud" suggests Hersir's.
+
+**D10. Anthropic's Commercial Terms.**
+- a. **Accept them for Hersir before Cloud Agents ships, and ask Anthropic whether a runner that starts the customer's
+  own, unmodified Claude Code counts as "agent infrastructure".** *Recommended*: the legal page asks it of products
+  that run Claude Code "in hosted sandboxes or other agent infrastructure", and `PAID-FEATURES.md:181` already lists the
+  question for the desktop.
+- b. Ship without asking, as the desktop does today.
+
+**D11. The price, against decision 0005's Team plan.**
+- a. **Included in Team: as many runners as the workspace has paid seats; more in Business.** *Recommended*: about €0
+  to Hersir Cloud (3.5), and only paid seats can send it cards.
+- b. €10 a runner a month on top of Team.
+- c. Business only.
+
+**D12. When to start.** T's phases 1 to 3 come first, and batch 2's cards on `runs.rs` are waiting in Backlog.
+- a. **HT-i once batch 2's `runs.rs` cards are merged (it needs nothing of Teams); HT-h and HC-e once T's HC-d is
+  built; the rest in the order of section 8.** *Recommended.*
+- b. All of it after T's phase 3 ships.
+- c. HT-h and HC-e now, against T's contracts.
