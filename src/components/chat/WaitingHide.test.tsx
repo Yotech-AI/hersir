@@ -431,7 +431,8 @@ describe("after a restart", () => {
     await click(hideOf("BILL-1 is on hold"));
     await waits([hold(1), hold(2), hold(3), question(9)]);
     expect(shown()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold", "The Chief asks 9"]);
-    expect(inPill("wf-count")?.textContent).toBe("4 waiting for you");
+    // the Chief's ask is in the sheet above the text box: the pill counts the rest
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
     expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
   });
 });

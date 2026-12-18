@@ -1724,7 +1724,7 @@ describe("the asks under the chat's last answer (HT-82)", () => {
   const rowOf = (id: string) => rows().find((r) => r.all().some((n) => n.nodeName === "SECTION" && n.getAttribute("aria-label") === id));
   const pillButton = (label: string) => byClass(container, "waiting-pill")[0]!.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === label)!;
 
-  it("Waiting for you leaves out the last answer's ask; the pill still counts it, and its up and down go to its block in the chat", async () => {
+  it("Waiting for you leaves out the last answer's ask; the pill still counts it, and its up and down go to its block in the chat; the sheet's ask isn't in the pill", async () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m4", "Which format?", 1), hold(2), asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
@@ -1734,27 +1734,28 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     expect(cls(askBlocks(rowOf("Which format?")!)[0]!)).toContain("docked");
     expect(section()!.all().some((n) => n.getAttribute("aria-label") === "BILL-1 is on hold")).toBe(true);
     expect(labels(askBlocks(rowOf("Which database?")!))).toEqual(["Which database?"]);
-    expect(byClass(container, "wf-count")[0]!.textContent).toBe("3 waiting for you");
-    // its block in the chat has its place among what waits: the third
+    // the pill counts what waits besides the sheet's ask
+    expect(byClass(container, "wf-count")[0]!.textContent).toBe("2 waiting for you");
+    // its block in the chat has its place among what waits: the second
     const inChat = askBlocks(rowOf("Which database?")!)[0]!;
-    expect(inChat.getAttribute("data-waiting")).toBe("2");
+    expect(inChat.getAttribute("data-waiting")).toBe("1");
     // the line of the older ask in the chat has none
     expect(askBlocks(rowOf("Which format?")!)[0]!.getAttribute("data-waiting")).toBeNull();
     await click(pillButton("Next"));
-    await click(pillButton("Next"));
-    expect(byClass(container, "wf-step")[0]!.textContent).toBe("3 of 3");
+    expect(byClass(container, "wf-step")[0]!.textContent).toBe("2 of 2");
     const now = askBlocks(rowOf("Which database?")!)[0]!;
     expect(now.getAttribute("aria-current")).toBe("true");
     expect(cls(now)).toContain("current");
     expect(inView(scroller()!)).toContain(rowOf("Which database?"));
   });
 
-  it("with nothing else waiting, no section at all; the pill counts the ask in the chat", async () => {
+  it("with nothing else waiting, no section at all, and no pill: the ask is in the sheet", async () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
     expect(section()).toBeUndefined();
-    expect(byClass(container, "wf-count")[0]!.textContent).toBe("1 waiting for you");
+    expect(byClass(container, "waiting-pill")).toEqual([]);
+    expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which database?"]);
   });
 
   it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view", async () => {
