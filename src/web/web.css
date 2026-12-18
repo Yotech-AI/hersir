@@ -364,6 +364,8 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .stop-btn .phone-disc { background: var(--text); color: var(--page); }
 .phone-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 .phone-send:focus-visible, .stop-btn:focus-visible, .phone-plus:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+/* the round buttons show their own pressed look, not the browser's square flash */
+.phone-composer-foot :is(.phone-plus, .phone-send, .stop-btn), .attach-row, .steps-line { -webkit-tap-highlight-color: transparent; }
 
 /* + opens one sheet: Take a photo, Add photos and Add files, rows in Body with their 20 px icon, hairlines between them */
 .attach-rows { margin: 0; padding: 0; list-style: none; }
@@ -379,6 +381,8 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 /* The answer: Body across the screen; the steps that follow each other one line in Meta text-3 with a 16 px chevron, 44 to
    tap, which opens them as their cards; the status line in Meta text-2 with the live dot */
 .web-app.phone .chat-group.agent .chat-body { gap: 10px; }
+/* the answer being written stays as wide as the screen: a wide code block or table in it scrolls in its own box */
+.web-app.phone .chat-msg.agent.draft > :not(.caret) { min-width: 0; }
 .web-app.phone .steps-line { display: inline-flex; align-items: center; gap: var(--pwa-space-1); max-width: 100%; min-height: var(--tap); margin: -12px 0;
   padding: 0; border: 0; background: none; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: left; cursor: pointer; }
 .web-app.phone .steps-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -391,7 +395,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 /* C1, the empty chat: Ask the Chief in Title and its line in Body text-2, centred in the room above; the three questions
    as outlined pills in Meta, centred and low, above the text box */
 .web-app.phone .chat-scroll > .chat-col:has(> .phone-start) { display: flex; flex-direction: column; min-height: 100%; }
-.web-app.phone .chat-start.phone-start { flex: 1 0 auto; align-items: stretch; gap: var(--pwa-space-4); padding: 0 10px; }
+.web-app.phone .chat-start.phone-start { flex: 1 0 auto; align-items: stretch; gap: var(--pwa-space-4); padding: 0 4px; }
 .phone-start-words { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--pwa-space-2); text-align: center; }
 .web-app.phone .phone-start h2 { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); }
 .web-app.phone .phone-start p { margin: 0; color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
