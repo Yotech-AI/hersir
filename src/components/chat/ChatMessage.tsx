@@ -32,6 +32,8 @@ import { BoardSummaryBlocks } from "./BoardSummaryBlock";
 import { summaryOf } from "../../lib/boardSummary";
 import { coordinatorName, useCoordinators } from "../../lib/coordinators";
 import { openCoordinatorTab } from "../../lib/chatSide";
+import { ProjectMark } from "../ProjectMark";
+import { useProjectByKey } from "./useChatProject";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -195,13 +197,14 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
 }
 
 /** HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator". A click opens
- *  its conversation in a side panel tab. */
+ *  its conversation in a side panel tab. HT-156: the project's website icon, 16 px, in the dot's place when it has one. */
 function CoordinatorHead({ projectKey }: { projectKey: string }) {
   const color = useCoordinators()?.find((c) => c.key === projectKey)?.color;
+  const icon = useProjectByKey(projectKey)?.siteIcon;
   const name = coordinatorName(projectKey);
   return (
     <button type="button" className="coord-head" onClick={() => openCoordinatorTab(projectKey)} title={`Open ${name}'s conversation beside the chat`}>
-      <span className="coord-dot" aria-hidden style={color ? { background: color } : undefined} />{name}
+      <ProjectMark icon={icon} color={color} size={16} dot="coord-dot" />{name}
     </button>
   );
 }
