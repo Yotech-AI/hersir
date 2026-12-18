@@ -23,7 +23,7 @@ fn select() -> String {
     (SELECT COALESCE(SUM(u.cost_usd_micros), 0) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1),
     (SELECT count(*) FROM runs u JOIN tasks ut ON ut.id = u.task_id WHERE ut.project_id = p.id AND u.created_at >= ?1 AND {unknown}),
     p.lead_may_merge, p.screenshots_json, p.preview_command, p.preview_start_secs, p.test_runs_at_once, p.dev_docs, p.docs_off,
-    p.runs_on_json
+    p.runs_on_json, p.website_url, p.site_json, p.site_icon
   FROM projects p
   LEFT JOIN clients c ON c.id = p.client_id
   LEFT JOIN repos r ON r.project_id = p.id AND r.deleted_at IS NULL")
@@ -61,6 +61,9 @@ fn row(r: &Row) -> rusqlite::Result<Project> {
         dev_docs: r.get::<_, i64>(28)? != 0,
         docs_off: r.get::<_, String>(29)?.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
         runs_on: r.get::<_, Option<String>>(30)?.and_then(|j| serde_json::from_str::<crate::runs_on::RunsOn>(&j).ok()).map(crate::runs_on::RunsOn::tidy),
+        website_url: r.get(31)?,
+        site: r.get::<_, Option<String>>(32)?.and_then(|j| serde_json::from_str(&j).ok()),
+        site_icon: r.get(33)?,
         team_name: None,
     })
 }
@@ -114,6 +117,12 @@ fn preview_fields(input: &ProjectInput) -> Result<(Option<String>, Option<String
         crate::screenshots::check_start_secs(secs)?;
     }
     Ok((shots, input.preview_command.as_ref().map(|c| c.trim().to_string()), input.preview_start_secs))
+}
+
+/// HT-155: the website of `input` to save, checked (`site::check_url`): None keeps what the project has, Some(None) removes
+/// it, Some(Some(url)) sets it. Anything but http(s) with a host is refused with `site::NOT_HTTP`, and nothing is saved.
+fn website_field(input: &ProjectInput) -> Result<Option<Option<String>>> {
+    input.website_url.as_deref().map(crate::site::check_url).transpose()
 }
 
 /// The start of this month (UTC), from which a project's AI usage counts.
@@ -257,6 +266,7 @@ pub fn create(db: &Db, actor: &str, input: ProjectInput) -> Result<String> {
     let (copy, install, setup) = worktree_fields(&input)?;
     let (shots, preview, start_secs) = preview_fields(&input)?;
     let test_runs = test_runs_field(&input)?;
+    let website = website_field(&input)?.flatten();
     db.write(Some(actor), |w| {
         let c = w.conn();
         person_sets_lead_may_merge(c, actor, &input)?;
@@ -284,14 +294,14 @@ pub fn create(db: &Db, actor: &str, input: ProjectInput) -> Result<String> {
         c.execute(
             "INSERT INTO projects(id, created_at, updated_at, created_by, updated_by, org_id, client_id, number, key, name, status,
                color, goal_md, team_id, budget_amount_minor, budget_hours, worktree_copy_json, worktree_install, worktree_setup, lead_may_merge,
-               screenshots_json, preview_command, preview_start_secs, test_runs_at_once, dev_docs, docs_off)
+               screenshots_json, preview_command, preview_start_secs, test_runs_at_once, dev_docs, docs_off, website_url)
              VALUES (?1, ?2, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8, coalesce(?9, 'active'), ?10, ?11, ?12, ?13, ?14,
                coalesce(?15, '[]'), coalesce(?16, 1), NULLIF(?17, ''), coalesce(?18, 0), ?19, NULLIF(?20, ''), ?21, NULLIF(?22, 0),
-               coalesce(?23, 0), coalesce(?24, ''))",
+               coalesce(?23, 0), coalesce(?24, ''), ?25)",
             rusqlite::params![id, now, actor, org, clean(&input.client_id), number, key, name, clean(&input.status),
                               clean(&input.color), clean(&input.goal_md), team, input.budget_amount_minor, input.budget_hours,
                               copy, install, setup, input.lead_may_merge, shots, preview, start_secs, test_runs, input.dev_docs,
-                              docs_off(&input)],
+                              docs_off(&input), website],
         )?;
         w.insert("projects", &id, serde_json::to_value(&input)?)?;
         upsert_repo(w, actor, &id, &input, now)?;
@@ -316,6 +326,8 @@ pub fn update_with(db: &Db, actor: &str, id: &str, input: ProjectInput, under_wa
     let (copy, install, setup) = worktree_fields(&input)?;
     let (shots, preview, start_secs) = preview_fields(&input)?;
     let test_runs = test_runs_field(&input)?;
+    // HT-155: None keeps it, "" removes it
+    let website = website_field(&input)?.map(Option::unwrap_or_default);
     db.write(Some(actor), |w| {
         person_sets_lead_may_merge(w.conn(), actor, &input)?;
         person_sets_preview(w.conn(), actor, &input)?;
@@ -346,12 +358,15 @@ pub fn update_with(db: &Db, actor: &str, id: &str, input: ProjectInput, under_wa
                preview_command=CASE WHEN ?16 IS NULL THEN preview_command ELSE NULLIF(?16, '') END,
                preview_start_secs=coalesce(?17, preview_start_secs),
                test_runs_at_once=CASE WHEN ?18 IS NULL THEN test_runs_at_once ELSE NULLIF(?18, 0) END,
-               team_id=coalesce(?19, team_id), dev_docs=coalesce(?20, dev_docs), docs_off=coalesce(?21, docs_off)
+               team_id=coalesce(?19, team_id), dev_docs=coalesce(?20, dev_docs), docs_off=coalesce(?21, docs_off),
+               website_url=CASE WHEN ?22 IS NULL THEN website_url ELSE NULLIF(?22, '') END,
+               site_json=CASE WHEN ?22 IS NULL OR ?22 = coalesce(website_url, '') THEN site_json END,
+               site_icon=CASE WHEN ?22 IS NULL OR ?22 = coalesce(website_url, '') THEN site_icon END
              WHERE id=?1 AND deleted_at IS NULL",
             rusqlite::params![id, clean(&input.client_id), name, clean(&input.status), clean(&input.color),
                               clean(&input.goal_md), input.budget_amount_minor, input.budget_hours, now, actor,
                               copy, install, setup, input.lead_may_merge, shots, preview, start_secs, test_runs,
-                              moving.as_ref().map(|(_, to)| to.0.clone()), input.dev_docs, docs_off(&input)],
+                              moving.as_ref().map(|(_, to)| to.0.clone()), input.dev_docs, docs_off(&input), website],
         )?;
         if n == 0 {
             return Err(Error::NotFound(format!("project {id}")));

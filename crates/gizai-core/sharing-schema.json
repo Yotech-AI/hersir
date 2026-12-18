@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "shared": {
     "projects": {
       "key": "id",
@@ -109,7 +109,7 @@
     "labels": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id"],
     "orgs": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "name", "key", "legal_name", "vat_number", "coc_number", "default_currency", "default_vat_rate_bp", "next_task_number"],
     "pending_actions": ["id", "created_at", "updated_at", "thread_id", "run_id", "actor_id", "tool", "args_json", "outside_tool", "note_key", "status", "decided_at", "decided_by", "result_md", "told_at"],
-    "projects": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id", "number", "lead_actor_id", "starts_on", "due_on", "budget_amount_minor", "budget_currency", "budget_hours", "hourly_rate_minor", "next_task_number", "folder_path", "sort_key", "worktree_copy_json", "worktree_install", "worktree_setup", "lead_may_merge", "screenshots_json", "preview_command", "preview_start_secs", "test_runs_at_once", "dev_docs", "docs_off", "runs_on_json"],
+    "projects": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id", "number", "lead_actor_id", "starts_on", "due_on", "budget_amount_minor", "budget_currency", "budget_hours", "hourly_rate_minor", "next_task_number", "folder_path", "sort_key", "worktree_copy_json", "worktree_install", "worktree_setup", "lead_may_merge", "screenshots_json", "preview_command", "preview_start_secs", "test_runs_at_once", "dev_docs", "docs_off", "runs_on_json", "website_url", "site_json", "site_icon"],
     "remote_devices": ["device_id", "name", "kind", "box_pub", "sign_pub", "scope", "push_on", "paired_at", "last_seen_at", "removed_at"],
     "remote_hosts": ["host_id", "name", "box_pub", "sign_pub", "paired_at", "directory_json", "directory_at"],
     "remote_log": ["id", "device_id", "at", "cmd", "target"],

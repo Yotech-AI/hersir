@@ -97,6 +97,9 @@ export const addUser = (name: string, email: string | null) => invoke<string>("a
 export const listProjects = () => invoke<T.Project[]>("list_projects");
 export const getProject = (id: string) => invoke<T.Project>("get_project", { id });
 export const saveProject = (id: string | null, input: T.ProjectInput) => invoke<string>("save_project", { id, input });
+/** HT-155: reads the project's website again (its title, description and icon) and gives the project with what was read
+ *  (HOST_ONLY: the read goes out from this computer). */
+export const refreshProjectSite = (id: string) => invoke<T.Project>("refresh_project_site", { id });
 /** What moving project `id` to team `teamId` would do, for the project form's question (GA-225); nothing changes. */
 export const projectTeamMove = (id: string, teamId: string) => invoke<T.TeamMove>("project_team_move", { id, teamId });
 
