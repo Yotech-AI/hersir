@@ -162,26 +162,26 @@ const assigneePop = `<div class="pop" style="left:auto;right:16px;top:300px;widt
   <div class="sep"></div><button class="opt"><span class="faint">Unassigned</span></button>
   <div class="sep"></div><p class="faint" style="font-size:11.5px;margin:4px 8px 6px">A card you give someone waits for their Take.</p>
 </div>`;
-function deskCard({ id = "GFW-5", title = "Wishlist: save a bike for later", s = "ready", status = "To do", who = P.sam, taken = "", run = RUN.waits, footLine = "", over = "", desc = "", by = "Written by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago" } = {}) {
+function deskCard({ id = "GFW-5", title = "Wishlist: save a bike for later", s = "ready", status = "To do", who = P.sam, taken = "", run = RUN.waits, footLine = "", over = "", desc = "", by = "Written by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago", p = "medium", branch = "", comment = "" } = {}) {
   const page = `<div class="topbar"><div class="crumbs"><a>Tasks</a><span class="sep">/</span><a>Groene Fiets webshop</a><span class="sep">/</span><b class="mono">${id}</b></div><div class="actions"><button class="btn ghost sm">${I("MessagesSquare")}Ask the Chief about ${id}</button><button class="btn ghost sm">${I("Copy")}Copy ID</button></div></div>
   <div class="task-page"><div class="card-island"><div class="island-head"><div class="tabs task-tabs"><a class="tab on" aria-selected="true">${I("SquareKanban")}Card</a><a class="tab">${I("FileDiff")}Changes</a><a class="tab">${I("Images")}Screenshots<span class="n">None</span></a></div></div><div class="split"><div class="doc"><div class="doc-in">
-    <div class="task-head">${st(s)}${pri("medium")}<span class="id">${id}</span><a class="proj"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${PROJ.gfw.color}"></span>Groene Fiets webshop</a><span class="badge outline" style="margin-left:4px">${I("Users", "icon sm")}Yotech</span></div>
+    <div class="task-head">${st(s)}${pri(p)}<span class="id">${id}</span><a class="proj"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${PROJ.gfw.color}"></span>Groene Fiets webshop</a><span class="badge outline" style="margin-left:4px">${I("Users", "icon sm")}Yotech</span></div>
     <div class="title-input" style="border:0;background:none;padding:0;font-size:22px;font-weight:700;margin:6px 0 10px">${title}</div>
     <p class="wrote">${by}</p>
     ${desc || `<section class="block md-block"><div class="block-head"><h3>Description</h3><span class="right"><button class="btn ghost sm">${I("Pencil")}Edit</button></span></div><div class="prose"><p>A heart on each bike saves it to a list that stays on this device. The list page shows the saved bikes with their price and stock.</p></div></section>
     <section class="block md-block"><div class="block-head"><h3>Acceptance criteria</h3><span class="faint">QA checks these one by one</span><span class="right"><button class="btn ghost sm">${I("Pencil")}Edit</button></span></div><div class="prose"><ul class="contains-task-list"><li class="task-list-item"><input type="checkbox"> The heart saves and unsaves a bike</li><li class="task-list-item"><input type="checkbox"> The list survives a reload</li></ul></div></section>`}
     ${run}
     <div class="tabs"><button class="tab on" aria-selected="true">${I("MessageSquare")}Comments<span class="n">1</span></button><button class="tab">${I("Activity")}Activity</button><button class="tab">${I("Play")}Runs</button></div>
-    <div class="comment">${av(P.ana, "lg")}<div class="body"><div class="by"><b>Ana Ruiz</b><span class="faint">1 h ago</span></div><div class="prose"><p>Sam, yours: you built the product page.</p></div></div></div>
+    ${comment || `<div class="comment">${av(P.ana, "lg")}<div class="body"><div class="by"><b>Ana Ruiz</b><span class="faint">1 h ago</span></div><div class="prose"><p>Sam, yours: you built the product page.</p></div></div></div>`}
   </div></div>
   <aside class="props"><div class="props-head">Properties</div><div class="props-body">
-    ${prop("Status", `${st(s)}${status}`)}${prop("Priority", `${pri("medium")}Medium`)}
+    ${prop("Status", `${st(s)}${status}`)}${prop("Priority", `${pri(p)}${p[0].toUpperCase() + p.slice(1)}`)}
     ${prop("Labels", '<span class="label-pill"><span class="dot" style="background:var(--c-blue)"></span>frontend</span>')}
     ${prop("Assignee", who ? `<span class="who">${av(who, "sm")}${who.name}${who === P.sam ? " (you)" : ""}</span>` : '<span class="none">Unassigned</span>')}
     ${prop("Taken by", taken || '<span class="none">Nobody yet</span>')}
     ${prop("Project", `<span class="dot" style="background:${PROJ.gfw.color}"></span>Groene Fiets webshop`)}
     ${prop("Workspace", "Yotech")}
-    ${prop("Branch", '<span class="none">Set when an agent starts</span>')}
+    ${prop("Branch", branch ? `<span class="mono">${branch}</span>` : '<span class="none">Set when an agent starts</span>')}
     <div class="props-sep"></div>${prop("Created", "9 Dec 2026 by Lotte de Vries")}${prop("Updated", "1h ago")}
   </div></aside></div></div></div>`;
   return app({ side: deskSide("GFW", footLine), page, over });
@@ -239,7 +239,10 @@ export const DESKTOP = [
   s("TD19", "TD19 A change not sent: Try again or Drop", deskBoard({ footLine: outLine.refused, over: outboxPop })),
   s("TD20", "TD20 Offline: changes wait, a card made offline", deskBoard({ footLine: outLine.offline, offlineCard: true })),
   s("TD21", "TD21 A shared card waits for your Take", deskCard()),
-  s("TD22", "TD22 A shared card taken by Ben, working", deskCard({ id: "GFW-7", title: "Wishlist: share a list by link", s: "in_progress", status: "In progress", who: P.ben, taken: "Ben Smit on MacBook", run: RUN.ben, by: "Written by Lotte de Vries on 9 Dec · changed by Ben Smit 2 h ago" })),
+  s("TD22", "TD22 A shared card taken by Ben, working", deskCard({ id: "GFW-7", title: "Wishlist: share a list by link", s: "in_progress", status: "In progress", who: P.ben, taken: "Ben Smit on MacBook", run: RUN.ben, by: "Written by Lotte de Vries on 9 Dec · changed by Ben Smit 2 h ago", p: "high", branch: "hersir/gfw-7-share-wishlist",
+    desc: `<section class="block md-block"><div class="block-head"><h3>Description</h3><span class="right"><button class="btn ghost sm">${I("Pencil")}Edit</button></span></div><div class="prose"><p>A visitor who saved bikes can share the list with someone else. The link opens the list without an account.</p></div></section>
+    <section class="block md-block"><div class="block-head"><h3>Acceptance criteria</h3><span class="faint">QA checks these one by one</span><span class="right"><button class="btn ghost sm">${I("Pencil")}Edit</button></span></div><div class="prose"><ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" checked> The list has a Share button that copies a link</li><li class="task-list-item"><input type="checkbox"> The link shows the list read-only, with prices as a visitor sees them</li></ul></div></section>`,
+    comment: `<div class="comment">${av(P.lotte, "lg")}<div class="body"><div class="by"><b>Lotte de Vries</b><span class="faint">9 Dec</span></div><div class="prose"><p>Share the link, not a copy of the list: people open it without an account.</p></div></div></div>` })),
   s("TD23", "TD23 Assign a shared card: the members", deskCard({ over: assigneePop })),
   s("TD24", "TD24 Offline: Take waits", deskCard({ run: RUN.offline, footLine: outLine.offline })),
   p("TD25", "TD25 Agent run: taken by you, working here", part(820, 200, RUN.mine)),
