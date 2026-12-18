@@ -9,8 +9,10 @@
 //! - "PC", a Hersir on a data folder of its own (`--data`, emptied first; `hersir-web-e2e` in the system's temp folder by
 //!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (named
 //!   Chief, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
-//!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
-//!   remote tests' host does;
+//!   (`hersir-mcp`, built when missing). HT-157: that fake is started with `FAKE_HAND_CARDS=1`, so a "create task" in
+//!   the Chief's chat is handed to the project's Coordinator. The host still refuses the Chief's own create_task
+//!   (HT-46). The Rust tests don't set the variable. It runs its devices' calls with the real commands (Tauri's mock app),
+//!   as the remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
 //!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
 //!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
@@ -486,6 +488,10 @@ mod harness {
     }
 
     pub fn main() {
+        // HT-157: the Chief's chat in this harness hands a card to the Coordinator. The fake reads this; a Rust test's
+        // process doesn't set it, so those tests still see the Chief call create_task and the host refuse it.
+        // SAFETY: the first line of main, before this harness starts any thread
+        unsafe { std::env::set_var("FAKE_HAND_CARDS", "1") };
         let a = args();
         // the control port first, so a second harness fails at once instead of after its setup; it answers once all is up
         let listener = TcpListener::bind(("127.0.0.1", a.control))

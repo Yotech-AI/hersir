@@ -9,7 +9,9 @@
 //
 // A call that waits for your OK and a held card need an answer that used a tool from outside Hersir before them (HT-18: per
 // answer, not per chat): the fake Claude Code's FAKE_OUTSIDE makes its answer use WebSearch first. Its FAKE_REMEMBER calls
-// memory_append (kept then for your OK), and "create task <title> in KADE" creates a card (held then). web_host's
+// memory_append (kept then for your OK). "create task <title> in KADE" is handed to KADE's Coordinator, which creates
+// the card (held then, when that answer was handed on after a tool from outside Hersir). The host still refuses the
+// Chief's own create_task (HT-46). web_host's
 // `GET /pending?thread=<id>` gives a chat's kept calls and `GET /task?id=<KEY-n>` a card's hold. HT-10: `POST
 // /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]` has the Chief ask something there.
 import { createHash, randomBytes } from "node:crypto";
@@ -554,8 +556,9 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true }).tap();
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => k.id === second!.id)?.status, { timeout: 30_000 }).toBe("discarded");
 
-  // 3. a card the Chief made here after web search in the same answer is held: its OK, full width, takes the hold off on PC
-  // (in To do, an Auto column: in Backlog no agent would start it, so it isn't held; GA-101)
+  // 3. a card the Coordinator made after the Chief handed this on, the same answer having used web search first, is held:
+  // its OK, full width, takes the hold off on PC (in To do, an Auto column: in Backlog no agent would start it, so it
+  // isn't held; GA-101). The mark travels with the hand, so the Coordinator's create_task is held too
   const title = unique("Held phone card");
   await composer(page).tap();
   await page.keyboard.insertText(`create task ${title} in KADE`);

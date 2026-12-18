@@ -1233,12 +1233,16 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
    is one island, island-gap from the screen's sides and foot, above the home indicator's room (safe-area-inset-bottom,
    none while the keyboard is up: html.kb-open). The frame is as high as what the keyboard leaves of the screen and starts
    where the visible part does (--phone-h, --phone-top: usePhone's useVisualViewport), so the message box stays above the
-   keyboard on iOS Safari and Android Chrome. Every button, icon button and row is at least size-touch (44px) high. */
+   keyboard on iOS Safari, whose keyboard covers the page. --phone-h is a pixel height. A shorter page (Android Chrome,
+   whose keyboard shrinks the layout viewport, and Playwright's setViewportSize, which fires no visualViewport or window
+   resize) must still shrink the frame, so max-height: 100dvh caps a pinned --phone-h. On iOS, 100dvh stays the full page
+   while --phone-h is shorter, so the cap does not lift the box. Every button, icon button and row is at least size-touch
+   (44px) high. */
 .phone-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 @media (max-width: 599px) {
   html:has(.web-app.phone), html:has(.web-app.phone) body { overflow: hidden; overscroll-behavior: none; }
   .app.web-app.phone { position: fixed; top: var(--phone-top, 0px); left: 0; right: 0; display: flex; flex-direction: column; gap: 0;
-    height: var(--phone-h, 100dvh); padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    height: var(--phone-h, 100dvh); max-height: 100dvh; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
     background: linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
   /* the top bar (Phone/Icon button: 44 x 44, a 16px icon in text-2, canvas-hover while pressed) */
   .web-app.phone .phone-top { display: flex; flex: none; align-items: center; gap: 2px; height: calc(var(--size-touch) + env(safe-area-inset-top));
@@ -1320,6 +1324,11 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .pending-actions .pa-held .pa-card-name { display: flex; }
   .web-app.phone .pending-actions .pa-held .item-chip { display: inline-flex; align-items: center; min-height: var(--size-touch); padding: 4px 10px;
     border-radius: var(--radius); line-height: 18px; }
+  /* HT-157: a Coordinator's name over its answer, and a card chip under a waiting block (KADE-n · title), 44 high to tap */
+  .web-app.phone .coord-head { min-height: var(--size-touch); margin-bottom: 0; padding: 0 8px; }
+  .web-app.phone .wf-links .item-chip { display: inline-flex; align-items: center; min-height: var(--size-touch); padding: 4px 10px; }
+  /* a folded question (Show what was asked) is a button: 44 high on the phone. Desktop keeps the 32px row. */
+  .web-app.phone .ask-fold { min-height: var(--size-touch); }
   /* the Archive (#/chats) in the island */
   .web-app.phone .archive-row { justify-content: center; min-height: var(--size-touch); }
 

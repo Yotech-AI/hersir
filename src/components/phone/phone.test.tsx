@@ -202,6 +202,25 @@ describe("the fix round's phone rules (GA-398 QA 2 to 4)", () => {
   });
 });
 
+describe("the phone's frame and the Coordinator's block in the chat (HT-157)", () => {
+  const app = css("app.css");
+  const rules = app.slice(app.indexOf("/* ---------- the phone (GA-398")).replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("a Coordinator's name over its answer and a card chip under a waiting block are 44 high to tap", () => {
+    expect(rules).toMatch(/\.web-app\.phone \.coord-head \{[^}]*min-height: var\(--size-touch\);/);
+    expect(rules).toMatch(/\.web-app\.phone \.wf-links \.item-chip \{[^}]*min-height: var\(--size-touch\);/);
+  });
+
+  it("a folded question (Show what was asked) is 44 high on the phone, and the desktop row stays 32px", () => {
+    expect(rules).toMatch(/\.web-app\.phone \.ask-fold \{[^}]*min-height: var\(--size-touch\);/);
+    expect(css("components.css")).toMatch(/\.ask-fold \{[^}]*min-height: 32px;/);
+  });
+
+  it("the frame is --phone-h high, and 100dvh caps it, so a page that gets shorter without a visualViewport resize shrinks it", () => {
+    expect(rules).toMatch(/height: var\(--phone-h, 100dvh\); max-height: 100dvh;/);
+  });
+});
+
 describe("the one chat on the phone (HT-10)", () => {
   const app = css("app.css");
   const rules = app.slice(app.indexOf("/* ---------- the phone (GA-398")).replace(/\/\*[\s\S]*?\*\//g, "");

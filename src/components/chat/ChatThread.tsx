@@ -142,6 +142,13 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-82: the chat's last message, asked in, that an address names (#/chat?item=<id>): it stays in view while what is under
   // it (Waiting for you, the bar above the box) grows, until you scroll, send or go to a block. Null: none.
   const keptAt = useRef<string | null>(null);
+  // HT-157: on the phone, a follow that stopped short of the scroll's end so the newest message stayed on screen. Waiting for
+  // you sits under the messages; once the keyboard shortens the conversation, that block can fill the view. The message's
+  // own answer is not such a block: Approve and Discard are in it, and the view must not scroll up over them.
+  const stickMessage = useRef(false);
+  const phone = usePhoneLayout();
+  const phoneOn = useRef(false);
+  phoneOn.current = phone;
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
@@ -155,6 +162,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const find = () => scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
     const block = find();
     keptAt.current = null;
+    stickMessage.current = false;
     if (!block) {
       // HT-82: an ask under the chat's last answer, which isn't drawn while the view is far above it: there first
       if (!skipAsks.has(waitBlockList[at]?.id ?? "") || groups.length === 0) return;
@@ -184,7 +192,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   useLayoutEffect(() => {
     const s = scroller.current;
     if (!s) return;
-    follow.follow();
+    followEnd();
     keepInView();
     seen.current = s.scrollHeight;
     follow.sync();
@@ -207,6 +215,37 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (r.top >= v.top && r.top < v.bottom - 40) { if (s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR) follow.pin(); return; }
     s.scrollTop = Math.max(0, s.scrollTop + r.top - v.top - 24);
   }
+  // GA-398, HT-157: at the end while following. On the phone, Waiting for you sits under the newest message. Once the keyboard
+  // shortens the conversation, that block can fill the view and the message sits above it: the view then stops with the
+  // message's bottom on the view's bottom, so the message stays on screen. Approve and Discard are in that message, so this
+  // does not scroll up to an earlier line over them, and it does not move the view at all when nothing under the message is
+  // a block (the column's padding and the message's own margin, about 28px). The scroll is marked (`stickMessage`) so the
+  // scroll handler doesn't take it for you leaving the end, and it is set in one go: jumping to the end first would cover
+  // the buttons while a tap is landing. What it reads is in refs, so a watcher from the first render still sees the phone.
+  function followEnd() {
+    const s = scroller.current;
+    if (!s || !follow.pinned.current || follow.yours()) return;
+    const viewOk = phoneOn.current && typeof s.getBoundingClientRect === "function";
+    const atEnd = () => {
+      stickMessage.current = false;
+      if (Math.abs(s.scrollHeight - s.scrollTop - s.clientHeight) >= 1) s.scrollTop = s.scrollHeight;
+    };
+    if (!viewOk) { atEnd(); return; }
+    const view = s.getBoundingClientRect();
+    const last = s.querySelectorAll<HTMLElement>(".chat-group");
+    const group = last[last.length - 1];
+    if (view.height <= 0 || !group || typeof group.getBoundingClientRect !== "function") { atEnd(); return; }
+    const box = group.getBoundingClientRect();
+    if (box.height <= 0) { atEnd(); return; }
+    // Content under the newest message's border: its margin, the column's padding, and any Waiting for you.
+    const under = s.scrollHeight - (s.scrollTop + (box.bottom - view.top));
+    const trail = under > 40;
+    const target = trail ? Math.max(0, Math.min(s.scrollHeight, s.scrollTop + (box.bottom - view.bottom))) : s.scrollHeight;
+    const stick = trail && s.scrollHeight - target > 1;
+    if (Math.abs(s.scrollTop - target) < 1 && stickMessage.current === stick) return;
+    stickMessage.current = stick;
+    s.scrollTop = target;
+  }
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
   const content = useRef<HTMLDivElement>(null);
@@ -214,7 +253,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const s = scroller.current, c = content.current;
     if (!s || !c || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      follow.follow();
+      followEnd();
       keepInView();
       seen.current = s.scrollHeight;
       follow.sync();
@@ -222,12 +261,12 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     watch.observe(c);
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
-  const phone = usePhoneLayout();
+  // GA-398: on the phone the conversation gets shorter when the keyboard comes up. The newest message stays on screen
+  // (followEnd) when Waiting for you would otherwise fill the view. Approve and Discard, in the message, stay reachable.
   useEffect(() => {
     const s = scroller.current;
     if (!phone || !s || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => follow.follow());
+    const watch = new ResizeObserver(() => followEnd());
     watch.observe(s);
     return () => watch.disconnect();
   }, [phone]);
@@ -595,12 +634,16 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         const near = tall - s.scrollTop - s.clientHeight < FOLLOW_NEAR;
         // HT-60: your own scroll (wheel, keys, the scroll bar) decides by itself: up stops following at once
         if (!follow.onYourScroll(s)) {
-          // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
-          if (pinned.current && moved && !near && !keptAt.current) s.scrollTop = tall;
-          // HT-82: while a message an address names is held in view, a scroll of the page's doesn't make the chat follow
-          else if (!keptAt.current || !near) pinned.current = near;
-          keepInView();
-        } else keptAt.current = null;
+          // HT-157: the phone just stopped short of the end so the newest message stayed on screen. That is still following,
+          // and it is not a reason to jump back to a Waiting for you block under the message.
+          if (!stickMessage.current) {
+            // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
+            if (pinned.current && moved && !near && !keptAt.current) s.scrollTop = tall;
+            // HT-82: while a message an address names is held in view, a scroll of the page's doesn't make the chat follow
+            else if (!keptAt.current || !near) pinned.current = near;
+            keepInView();
+          }
+        } else { stickMessage.current = false; keptAt.current = null; }
         follow.sync();
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;

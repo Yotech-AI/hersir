@@ -333,10 +333,11 @@ test("the device's key is a non-extractable CryptoKey, and its secret is nowhere
 
 test("every address but the chat's says Open this on a computer, a card link in a chat too", async ({ page }) => {
   await openChat(page);
-  // the Chief makes a card, and its answer links to it
+  // HT-46: the Chief doesn't make cards. The harness's fake hands this to KADE's Coordinator, which makes the card,
+  // and that answer is copied into this chat with the card's link. The host still refuses the Chief's own create_task.
   const title = unique("Web card");
   await send(page, `create task ${title} in KADE`);
-  // the tool card of the Chief's create_task: "KADE-<n> <title>", a link to the card
+  // the tool card copied from the Coordinator's create_task: "KADE-<n> <title>", a link to the card
   const link = page.locator(".chat-group.agent").getByRole("link", { name: new RegExp(`^KADE-\\d+ ${title}$`) });
   await expect(link).toBeVisible({ timeout: 30_000 });
   await link.click();
@@ -344,11 +345,14 @@ test("every address but the chat's says Open this on a computer, a card link in 
   await expect(page).not.toHaveURL(/#\/chat/);
   await expect(page.locator(".composer-editor")).toHaveCount(0);
 
-  // HT-13: the Inbox is gone; #/inbox, an old link, is the chat
-  await page.goto("/#/inbox");
-  await expect(page.locator(".composer-editor")).toHaveCount(1);
-  await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
-  for (const at of ["#/board", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/team", "#/docs", "#/no-such-page"]) {
+  // HT-13: the Inbox is gone; #/inbox, an old link, is the chat. HT-35: so is an address that isn't a page (#/docs is
+  // none: a doc is #/doc/<id>, a project's docs #/devdocs/<project>), as src/web/WebApp.test.tsx pins
+  for (const at of ["#/inbox", "#/docs", "#/no-such-page"]) {
+    await page.goto(`/${at}`);
+    await expect(page.locator(".composer-editor"), at).toHaveCount(1);
+    await expect(page.getByText(ON_A_COMPUTER), at).toHaveCount(0);
+  }
+  for (const at of ["#/board", "#/task/KADE-1", "#/project/KADE", "#/memory", "#/team", "#/doc/d1", "#/devdocs/KADE"]) {
     await page.goto(`/${at}`);
     await expect(page.getByText(ON_A_COMPUTER), at).toBeVisible();
     await expect(page.locator(".composer-editor"), at).toHaveCount(0);
