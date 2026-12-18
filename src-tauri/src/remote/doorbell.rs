@@ -373,7 +373,14 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 crate::workspaces::rang(st, Some(ws));
             }
         }
-        "members.changed" | "workspaces.changed" => crate::workspaces::workspaces_changed(st),
+        // HT-139: a workspace's members changed: they are read again (members as actors)
+        "members.changed" => {
+            if let Some(ws) = ch.strip_prefix("private-workspace.") {
+                crate::workspaces::members_due(st, ws);
+            }
+            crate::workspaces::workspaces_changed(st);
+        }
+        "workspaces.changed" => crate::workspaces::workspaces_changed(st),
         "member.removed" => {
             if let Some(ws) = e.data.get("workspace_id").and_then(Value::as_str) {
                 crate::workspaces::removed(st, ws);

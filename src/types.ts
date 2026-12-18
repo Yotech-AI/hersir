@@ -783,6 +783,8 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
+export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
