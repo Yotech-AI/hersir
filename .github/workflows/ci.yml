@@ -181,7 +181,12 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev \
             build-essential pkg-config patchelf
           apt-get autoclean -o Dir::Cache::Archives=/cache/apt
+          # Root's git works in the checkout until it goes to ci below, and from the second run on the checkout is the
+          # runner's user's (the job's last step gives it back), so git refuses it as another user's: "dubious
+          # ownership". Both paths, as git checks the checkout's own folder in it (git -C) and its .git when another
+          # repository fetches from it (Check get.sh's HERSIR_REPO).
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/.git"
           # The image's own user with that uid (ubuntu, 1000) goes first, so the uid is ci's alone.
           uid="$(stat -c %u "$RUNNER_TEMP")" gid="$(stat -c %g "$RUNNER_TEMP")"
           if user="$(getent passwd "$uid")"; then userdel "${user%%:*}"; fi
