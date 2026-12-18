@@ -1314,6 +1314,9 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .pending-actions .pa-held .pa-card-name { display: flex; }
   .web-app.phone .pending-actions .pa-held .item-chip { display: inline-flex; align-items: center; min-height: var(--size-touch); padding: 4px 10px;
     border-radius: var(--radius); line-height: 18px; }
+  /* HT-157: a Coordinator's name over its answer, and a card chip under a waiting block (KADE-n · title), 44 high to tap */
+  .web-app.phone .coord-head { min-height: var(--size-touch); margin-bottom: 0; padding: 0 8px; }
+  .web-app.phone .wf-links .item-chip { display: inline-flex; align-items: center; min-height: var(--size-touch); padding: 4px 10px; }
   /* the Archive (#/chats) in the island */
   .web-app.phone .archive-row { justify-content: center; min-height: var(--size-touch); }
 
