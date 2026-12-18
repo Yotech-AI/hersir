@@ -105,10 +105,12 @@ case "$1 $2" in
 esac
 `;
 
-// HT-124: sign-release.sh runs scripts/packages.sh with /bin/bash, which reads BASH_ENV too. Its tests are in
-// packages.test.mjs: here it only writes how it ran (with the SSH_AUTH_SOCK it got) to $RAN, and ends with
-// $FAKE_PACKAGES, so no test publishes anything.
-const PACKAGES = `case "$0" in */scripts/packages.sh) { printf 'packages.sh'; printf ' [%s]' "$@"; printf ' agent=[%s]' "\${SSH_AUTH_SOCK:-}"; echo; } >> "$RAN"; exit "\${FAKE_PACKAGES:-0}" ;; esac`;
+// HT-124: sign-release.sh runs scripts/packages.sh with /bin/bash. Its tests are in packages.test.mjs: here a function
+// named /bin/bash takes that call in sign-release.sh's own shell (bash looks a function up before the program, slash or
+// not), writes how it ran (with the SSH_AUTH_SOCK a program it starts gets) to $RAN, and ends with $FAKE_PACKAGES, so no
+// test publishes anything; any other /bin/bash runs as itself. Not a check of $0 in packages.sh's own BASH_ENV: bash
+// before 5.2, as macOS's /bin/bash 3.2, reads BASH_ENV before $0 and $1... are the script's (HT-143).
+const PACKAGES = `/bin/bash() { case "\${1:-}" in */scripts/packages.sh) shift; { printf 'packages.sh'; printf ' [%s]' "$@"; printf ' agent=[%s]' "$(command printenv SSH_AUTH_SOCK)"; echo; } >> "$RAN"; return "\${FAKE_PACKAGES:-0}" ;; esac; command /bin/bash "$@"; }`;
 
 // What BASH_ENV names: gh is the stand-in, and ssh-keygen writes how it ran to $RAN, then runs as itself.
 const STANDINS = `${PACKAGES}
@@ -834,6 +836,28 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
       expect(r.stderr).toContain("Homebrew and Scoop aren't all published (above). Publish them by hand: scripts/packages.sh v9.9.9 homebrew scoop");
       expect(r.gh.filter((l) => !l.includes("[--repo] [Yotech-AI/hersir]") && !l.startsWith("gh [api] [repos/Yotech-AI/hersir/") && !l.startsWith("gh [auth]"))).toEqual([]);
       expect(r.gh.filter((l) => l.includes("homebrew-tap") || l.includes("scoop-bucket"))).toEqual([]);
+    });
+
+    it("the packages.sh stand-in takes the call in the caller's own shell, so it needs no BASH_ENV in the /bin/bash it would start (HT-143 QA)", () => {
+      // macOS's /bin/bash 3.2 reads BASH_ENV before $0 and $1... are the script's. Here the call runs with an empty
+      // BASH_ENV and a packages.sh that doesn't exist: only the function can write the line and give FAKE_PACKAGES.
+      const ran = join(scratch, "ran-standin");
+      const script = `${PACKAGES}
+SSH_AUTH_SOCK=/agent/sock; export SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9 homebrew scoop --yes; echo "packages=$?"
+unset SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9; echo "again=$?"
+/bin/bash -c 'echo "itself=[$0] [$1]"' zero one
+`;
+      const r = spawnSync("/bin/bash", ["-c", script], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, RAN: ran, FAKE_PACKAGES: "3", BASH_ENV: "" },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe("packages=3\nagain=3\nitself=[zero] [one]\n");
+      expect(readFileSync(ran, "utf8")).toBe(
+        "packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[/agent/sock]\npackages.sh [v9.9.9] agent=[]\n",
+      );
     });
   });
 
