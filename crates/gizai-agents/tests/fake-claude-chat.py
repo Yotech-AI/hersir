@@ -5,8 +5,13 @@ and prints a stream-json conversation with partial messages, like `claude -p --i
 
 The prompt (stdin) decides what happens:
   "create task <title> in <KEY>"  calls create_task; anything else calls get_overview
+  FAKE_HAND_CARDS=1               (HT-157, the web harness only) that line is handed to the project's Coordinator
+                                  (hand_to_coordinator) instead, unless the prompt is the Coordinator's own turn
+                                  ("From the Chief:"), which still calls create_task. The Chief's create_task stays
+                                  refused. Unset, create_task is called as before, so the Rust tests are unchanged
   FAKE_COLUMN <name>              (with create task, on a line of its own) creates the card in that column (GA-398's PWA
-                                  test: in an Auto column a marked chat's card waits on hold)
+                                  test: in an Auto column a marked chat's card waits on hold). With FAKE_HAND_CARDS the
+                                  line goes in the request the Coordinator is handed, and its turn applies it
   FAKE_CHAT_HANG                  hangs after init until SIGINT (exit 130)
   FAKE_CHAT_CRASH                 exits 1 with an error on stderr, before init
   FAKE_LOST_SESSION + --resume    exits 1 before init, like Claude Code when the session file is gone
@@ -358,6 +363,13 @@ for i, tool in enumerate(re.findall(r"^FAKE_ASK (\S+)\s*$", prompt, re.M), 1):
 
 say("Sure, on it.")
 m = re.search(r"create task (.+?) in ([A-Za-z0-9]+)", prompt)
+# HT-157: the web harness sets FAKE_HAND_CARDS. The Chief then hands the card to the Coordinator (HT-46 refuses the
+# Chief's own create_task). The last such line is this message's, not one a hand-over quoted earlier. The Coordinator's
+# turn starts "From the Chief:" and still calls create_task. Unset, the first match calls create_task, as the Rust tests do.
+hand_cards = os.environ.get("FAKE_HAND_CARDS") == "1"
+if hand_cards:
+    found = list(re.finditer(r"create task (.+?) in ([A-Za-z0-9]+)", prompt))
+    m = found[-1] if found else None
 # a Word, Excel, PowerPoint, OpenDocument or RTF file's line ends with its readable copy or why it has none (GA-310):
 # attach_file takes the file's own path, and the Chief reads the readable copy
 named = re.findall(r"^- .+?: (/.+?)(?: \(to read: (/.+)\)| \(no readable copy: .+\))?$", prompt, re.M)
@@ -373,10 +385,17 @@ elif attach and added:
 elif project:
     name, args = "get_project", {"project": project.group(1)}
 else:
-    name, args = ("create_task", {"project": m.group(2), "title": m.group(1)}) if m else ("get_overview", {})
     column = re.search(r"^FAKE_COLUMN (.+)$", prompt, re.M)
-    if m and column:
-        args["column"] = column.group(1).strip()
+    # the Coordinator's turn is the one that says "From the Chief:": it creates the card. The Chief's turn hands it on.
+    if hand_cards and m and "From the Chief:" not in prompt:
+        request = f"create task {m.group(1)} in {m.group(2)}"
+        if column:
+            request += "\nFAKE_COLUMN " + column.group(1).strip()
+        name, args = "hand_to_coordinator", {"project": m.group(2), "request_md": request}
+    else:
+        name, args = ("create_task", {"project": m.group(2), "title": m.group(1)}) if m else ("get_overview", {})
+        if m and column:
+            args["column"] = column.group(1).strip()
 calls = [(name, args)]
 listed = os.path.join(here, "fake-tool-calls.json") if here else None
 if listed and os.path.exists(listed):
