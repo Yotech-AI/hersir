@@ -167,6 +167,22 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.locator(".chat-msg.agent").last()).toContainText("Here is the overview.", { timeout: 30_000 });
       await expect(page.locator(".composer-editor .cm-content")).not.toContainText(said);
       checkLook(await measure(page), theme);
+      // the answer's Copy: 44 × 44 and round to tap, yet its row stays 28 high and the Copy icon and the time keep the
+      // places they had with the 28 px button (icon centred 14 from the row's left, the time 32 from it)
+      const foot = await page.locator(".chat-group.agent").last().locator(".answer-foot").evaluate((f) => {
+        const r = f.getBoundingClientRect();
+        const copy = f.querySelector(".answer-copy")!;
+        const c = copy.getBoundingClientRect();
+        const i = copy.querySelector("svg")!.getBoundingClientRect();
+        const t = f.querySelector(".answer-time")!.getBoundingClientRect();
+        return {
+          row: Math.round(r.height),
+          copy: [Math.round(c.width), Math.round(c.height), getComputedStyle(copy).borderTopLeftRadius],
+          icon: Math.round(i.left + i.width / 2 - r.left),
+          time: Math.round(t.left - r.left),
+        };
+      });
+      expect(foot).toEqual({ row: 28, copy: [44, 44, "999px"], icon: 14, time: 32 });
       await shot(page, `chat-answered-${theme}`);
       await page.goto("/#/settings");
       await expect(page.locator(".phone-top .phone-title")).toHaveText("Settings", { timeout: 30_000 });
