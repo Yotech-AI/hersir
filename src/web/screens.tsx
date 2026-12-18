@@ -1,5 +1,5 @@
-// The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip and switcher of P3; GA-397, GA-400), word for word as
-// design/hersir-phone.md has them. One island under a bar on the page with the Hersir mark and Hersir; HT-145 gives them
+// The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip of P3; GA-397, GA-400), word for word as
+// design/hersir-phone.md has them; HT-146: Switch computer (design/pwa-2/README.md, C10) in place of P3's switcher. One island under a bar on the page with the Hersir mark and Hersir; HT-145 gives them
 // hersir.dev's look (web.css, web-tokens.css): the title in Title (Hero on S1), the text in Body text-2, fields 44 high,
 // the main action a 52 px pill full width, numbered steps on 24 px discs, icons from Icon.tsx and states as status dots.
 //
@@ -7,14 +7,15 @@
 // own pages in this tab, as its CORS keeps them off this origin (PROTOCOL.md, *The PWA (Hersir web)*).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, BellRing, CircleAlert, Columns3, LoaderCircle, LogIn, MessagesSquare, MonitorOff, Plus, RefreshCw, Settings,
-  Share, SquarePlus, WifiOff, X, type LucideIcon,
+  ArrowLeft, ArrowRight, BellRing, Check, CircleAlert, Columns3, LoaderCircle, LogIn, Monitor, MonitorOff, Plus, RefreshCw, Share, SquarePlus,
+  WifiOff, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
+import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
-import { StatusDot } from "./StatusDot";
+import { StatusDot, type Status } from "./StatusDot";
 
 /** The Hersir mark, in the accent's blue (HT-145: the longboat H in yt/blue). */
 const MARK = markSvg.replace(/<title>[^<]*<\/title>/, "").replace(/fill="#[0-9a-fA-F]{6}"/g, 'fill="currentColor"')
@@ -207,7 +208,7 @@ export function NoConnection({ hosts, onRetry }: { hosts: string[]; onRetry: () 
   );
 }
 
-// ---- P3 The computer chip and the switcher ----
+// ---- P3 The computer chip; C10 Switch computer ----
 
 const clockOf = (ms: number) => clock(ms);
 
@@ -238,57 +239,64 @@ export function HostMark({ host, size = "chip" }: { host: Host; size?: "chip" | 
   );
 }
 
-/** The computer chip: which computer the chat works on; it opens the switcher. */
+/** The computer chip, at 600 px and wider: which computer the chat works on; it opens Switch computer (C10). */
 export function HostChip({ host, onOpen }: { host: Host; onOpen: () => void }) {
   return (
     <button type="button" className="web-chip" onClick={onOpen} aria-haspopup="dialog" title={`${host.name}: ${hostLine(host, true)}`}
-      aria-label={`${host.name}: ${hostLine(host, true)}. Your computers`}>
+      aria-label={`${host.name}: ${hostLine(host, true)}. Switch computer`}>
       <HostMark host={host} /><span className="web-chip-name">{host.name}</span>
     </button>
   );
 }
 
-/** P3's menu: YOUR COMPUTERS, a row per host (a tap switches the chat to it), and Pair with a computer; then the PWA's
- *  places, Chat and, at the foot, Settings (GA-400), the current one marked. */
-export function HostSwitcher({ hosts, selected, onPick, onPair, onClose, place }: {
+/** C10's line under a computer's name in Switch computer: its state, after its dot (`status`; none while it connects, which
+ *  shows a spinner). On: success; asleep (offline), remote use off or an old Hersir: the hollow ring; removed: danger. */
+export function computerState(h: Host): { status: Status | null; text: string } {
+  switch (h.state) {
+    case "connected":
+    case "this": return { status: "success", text: "On" };
+    case "connecting": return { status: null, text: "Connecting…" };
+    case "offline": return { status: "off", text: h.offlineSince ? `Asleep since ${clockOf(h.offlineSince)}` : "Asleep" };
+    case "remote_off": return { status: "off", text: `Remote use is off on ${h.name}` };
+    case "old_version": return { status: "off", text: `Update Hersir on ${h.name}` };
+    case "removed": return { status: "danger", text: `This device was removed from ${h.name}` };
+  }
+}
+
+/** The title of Switch computer, and of the list in Devices (design/pwa-2, *Words that change*). */
+export const COMPUTERS_TITLE = "Computers";
+/** Switch computer's last row: pair one more computer with this phone (S3). */
+export const ADD_COMPUTER = "Add a computer";
+
+/** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account that this phone paired
+ *  with (its name, its state as a dot and a few words, a check on the one the chat works on; a tap switches the chat to
+ *  it), and Add a computer. */
+export function SwitchComputer({ hosts, selected, onPick, onPair, onClose }: {
   hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
-  /** Where the PWA is: its Chat or its Settings. */
-  place?: "chat" | "settings" | null;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", key);
-    panel.current?.querySelector<HTMLElement>("[aria-current='true'], button")?.focus();
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   return (
-    <div className="web-scrim" onClick={onClose}>
-      <div ref={panel} className="web-menu" role="dialog" aria-modal="true" aria-label="Your computers" onClick={(e) => e.stopPropagation()}>
-        <div className="web-menu-head">
-          <span className="web-group">YOUR COMPUTERS</span>
-          <button type="button" className="web-icon-btn" aria-label="Close" title="Close" onClick={onClose}><Icon icon={X} /></button>
-        </div>
-        <ul className="web-hosts">
-          {hosts.map((h) => {
-            const on = h.id === selected;
-            return (
-              <li key={h.id}>
-                <button type="button" className={`web-host-row${on ? " on" : ""}`} data-state={h.state} aria-current={on ? "true" : undefined}
-                  onClick={() => { onPick(h.id); onClose(); }}>
-                  <HostMark host={h} size="row" />
-                  <span className="web-host-text"><b>{h.name}</b><span>{hostLine(h, on)}</span></span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" className="web-nav-row" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{PAIR_TITLE}</button>
-        <a className={`web-nav-row web-place${place === "chat" ? " on" : ""}`} href="#/chat" aria-current={place === "chat" ? "page" : undefined}
-          onClick={onClose}><Icon icon={MessagesSquare} />Chat</a>
-        <a className={`web-nav-row web-foot${place === "settings" ? " on" : ""}`} href="#/settings" aria-current={place === "settings" ? "page" : undefined}
-          onClick={onClose}><Icon icon={Settings} />Settings</a>
-      </div>
-    </div>
+    <BottomSheet title={COMPUTERS_TITLE} onClose={onClose} first="[aria-current='true'], .computer-row">
+      <ul className="computers" aria-label={COMPUTERS_TITLE}>
+        {hosts.map((h) => {
+          const on = h.id === selected;
+          const st = computerState(h);
+          return (
+            <li key={h.id}>
+              <button type="button" className={`computer-row${on ? " on" : ""}`} data-state={h.state} aria-current={on ? "true" : undefined}
+                onClick={() => { onPick(h.id); onClose(); }}>
+                <Icon icon={Monitor} />
+                <span className="computer-text">
+                  <span className="computer-name">{h.name}</span>
+                  <span className="computer-state">
+                    {st.status ? <StatusDot status={st.status} /> : <Icon icon={LoaderCircle} size={16} className="spin" />}{st.text}</span>
+                </span>
+                {on && <Icon icon={Check} className="computer-check" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button type="button" className="computer-add" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{ADD_COMPUTER}</button>
+    </BottomSheet>
   );
 }

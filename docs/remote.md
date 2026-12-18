@@ -430,7 +430,7 @@ carry only text. A tap focuses an open PWA, which switches to that computer and 
 `/?hersir.host=<host id><url>`. A new subscription from the push service (`pushsubscriptionchange`) goes to
 `PUT /devices/me/push` with the stored token.
 
-**Allow notifications** (Settings, `#/settings`, from the menu the computer chip opens) asks the browser from the tap,
+**Allow notifications** (Settings, `#/settings`, from you at the foot of the side menu, HT-146) asks the browser from the tap,
 subscribes with Hersir Cloud's VAPID public key, sends the subscription's JSON with `PUT /devices/me/push`, then
 `remote_push_set { "on": true }` to each computer connected now; a computer that connects later is told then, at each
 session. **Turn off notifications** sends `remote_push_set { "on": false }`, `DELETE /devices/me/push`, and drops the

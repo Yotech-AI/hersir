@@ -1,14 +1,18 @@
 // The Chief's chat on a phone (GA-398; design/hersir-phone.md P10, GA-321): the web app under 600px. HT-10: as on the Chat
-// page (HT-9), #/chat is the one chat you write in, full screen, with the computer chip at the left of its top bar. Every
-// other chat is an earlier one: #/chat/<id> opens it to read, with Back and its title, and Earlier chats (#/chats) lists them,
-// reached from a link above the main chat's first message. A push about an item (#/chat?item=<id>, HT-7) opens the chat it was
-// asked in at that item. The conversation and its message box are the Chat page's own (ChatThread), with the phone's message
-// box, and the Chief's waiting calls with Approve and Discard full width (app.css). The desktop's side island isn't drawn: a
-// card's link opens its address, which says to open it on a computer (PhoneOnComputer).
+// page (HT-9), #/chat is the one chat you write in, full screen. Every other chat is an earlier one: #/chat/<id> opens it to
+// read, with Back and its title, and Earlier chats (#/chats) lists them with a search field over them. A push about an item
+// (#/chat?item=<id>, HT-7) opens the chat it was asked in at that item. The conversation and its message box are the Chat
+// page's own (ChatThread), with the phone's message box, and the Chief's waiting calls with Approve and Discard full width
+// (app.css). The desktop's side island isn't drawn: a card's link opens its address, which says to open it on a computer
+// (PhoneOnComputer).
+//
+// HT-146 (design/pwa-2/README.md, C8 to C10): the chat you write in has ☰ at its top bar's left and the computer's name
+// with ⌄ in the middle, and the Places bar under its text box; an earlier chat and Earlier chats are one level down, with
+// Back and no Places bar. Earlier chats are in the side menu, so the link above the chat's first message is gone.
 import { useEffect, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { Icon } from "../../web/Icon";
-import { chatAgent, getChatThread, listChatThreads, mainChat } from "../../api";
+import { chatAgent, getChatThread, mainChat } from "../../api";
 import { useData } from "../../lib/useData";
 import { useItemChat } from "../../lib/waiting";
 import { ChatSetup } from "../../pages/ChatPage";
@@ -17,13 +21,14 @@ import { ChatThread } from "../chat/ChatThread";
 import { useChatLive } from "../chat/useChat";
 import { goBack, watchSteps } from "./back";
 
-/** The phone's top bar, on the background (P9, P10): a 44px button on the left, the place's name, and its actions. */
+/** The phone's top bar, 48 high on page (HT-146): ☰ or Back on the left, the place's title in the middle, and its actions
+ *  on the right. */
 export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title: ReactNode; children?: ReactNode }) {
   return (
     <header className="phone-top">
-      {left}
+      <span className="phone-top-start">{left}</span>
       <h1 className="phone-title">{title}</h1>
-      {children}
+      <span className="phone-top-end">{children}</span>
     </header>
   );
 }
@@ -32,16 +37,19 @@ export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title
 export function BackButton() {
   return (
     <button type="button" className="btn ghost icon-only" aria-label="Back" title="Back" onClick={() => goBack({ page: "chat" })}>
-      <Icon icon={ArrowLeft} size={22} /></button>
+      <Icon icon={ChevronLeft} size={22} /></button>
   );
 }
 
 /** `id`: an earlier chat, to read; none: the one you write in. `item`: what the Chief asked that the address names
  *  (#/chat?item=<id>, where a push goes, HT-7): the chat it asked in opens at it, and the next message answers it. `archive`:
- *  Earlier chats (#/chats). `chip`: the computer chip (GA-397, P3), at the left of the main chat's top bar, where an earlier
- *  chat and Earlier chats have Back. `band`: the computer went offline while this was open (P13): the band at the island's
+ *  Earlier chats (#/chats). For the chat you write in (HT-146): `menu`, ☰ at its top bar's left; `computer`, its title, the
+ *  computer's name with ⌄; `places`, the Places bar under its text box. An earlier chat and Earlier chats have Back there,
+ *  their title and no Places bar. `band`: the computer went offline while this was open (P13): the band at the island's
  *  top, the page under it at 50 % and every write disabled. */
-export function PhoneChat({ id: named, item, archive = false, chip, band }: { id?: string; item?: string; archive?: boolean; chip?: ReactNode; band?: ReactNode }) {
+export function PhoneChat({ id: named, item, archive = false, menu, computer, places, band }: {
+  id?: string; item?: string; archive?: boolean; menu?: ReactNode; computer?: ReactNode; places?: ReactNode; band?: ReactNode;
+}) {
   useEffect(() => { watchSteps(); }, []);
   const asked = useItemChat(named, item);
   const agent = useData(() => chatAgent().then((a) => ({ a })));
@@ -56,9 +64,6 @@ export function PhoneChat({ id: named, item, archive = false, chip, band }: { id
   const readOnly = !!id && !!mainThread && !onMain;
   const earlier = useData(() => (readOnly ? getChatThread(id!) : Promise.resolve(null)), [readOnly ? id : null]);
   const thread = onMain ? mainThread : earlier.data && earlier.data.id === id ? earlier.data : undefined;
-  // whether there are earlier chats, for the link above the main chat's first message: any besides it
-  const newest = useData(() => (onMain ? listChatThreads(2) : Promise.resolve(null)), [onMain]);
-  const hasEarlier = onMain && !!newest.data?.some((t) => t.id !== id);
   // the page stays the same element with the band or without, so the chat keeps its place and its draft under it
   const body = (inside: ReactNode) => (
     <div className="phone-island">
@@ -79,14 +84,16 @@ export function PhoneChat({ id: named, item, archive = false, chip, band }: { id
       </>
     );
   }
-  // an earlier chat (also one a push names): Back and its title; the main chat, and while it is found: the chip and Chat
+  // an earlier chat (also one a push names): Back and its title; the main chat, and while it is found: ☰, the computer and
+  // the Places bar
   const back = readOnly || (!!named && !onMain);
   return (
     <>
-      {back ? <PhoneTopBar left={<BackButton />} title={thread?.title ?? ""} /> : <PhoneTopBar left={chip} title="Chat" />}
+      {back ? <PhoneTopBar left={<BackButton />} title={thread?.title ?? ""} /> : <PhoneTopBar left={menu} title={computer ?? "Chat"} />}
       {body(lead && id && (
-        <ChatThread threadId={id} thread={thread} agent={lead} item={item} readOnly={readOnly} earlier={hasEarlier} />
+        <ChatThread threadId={id} thread={thread} agent={lead} item={item} readOnly={readOnly} />
       ))}
+      {!back && places}
     </>
   );
 }

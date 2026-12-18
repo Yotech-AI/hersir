@@ -1,6 +1,6 @@
-// The PWA's Settings (GA-400; GA-321's S6 and S7, design/hersir-phone.md), #/settings: NOTIFICATIONS, with Allow
+// The PWA's Settings (GA-400; GA-321's S6 and S7, design/hersir-phone.md), #/settings: Notifications, with Allow
 // notifications (asked from the tap itself), or, once on, Notifications are on for this phone, Send a test notification
-// and Turn off notifications; and THIS PHONE, with Pair with a computer and Sign out.
+// and Turn off notifications; and This phone, with Pair with a computer and Sign out. HT-146: their headings in sentence case.
 //
 // GA-321 also draws a switch for each kind of notification. A computer has one switch per phone for now
 // (`remote_push_set`, GA-399) and sends only the Chief's (asks, answered, waits for your OK), so they aren't drawn.
@@ -34,7 +34,7 @@ export function andList(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** THIS PHONE's line: its name · paired with PC and MacBook · signed in as its account. */
+/** This phone's line: its name · paired with PC and MacBook · signed in as its account. */
 export function phoneLine(phone: string, hosts: string[], account: string | null): string {
   return [phone, hosts.length ? `paired with ${andList(hosts)}` : null, account ? `signed in as ${account}` : null].filter(Boolean).join(" · ");
 }
@@ -90,7 +90,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
   return (
     <div className="web-settings">
       <section className="web-section" aria-labelledby="web-notifications">
-        <h2 id="web-notifications" className="web-group">NOTIFICATIONS</h2>
+        <h2 id="web-notifications" className="web-group">Notifications</h2>
         <p className="web-text">Hersir tells you when something needs you on {orList(hosts)}, also while this app is closed. Each computer sends its own, sealed so only this phone can read them.</p>
         {state === "on" ? (
           <>
@@ -110,7 +110,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
         <Problem text={err} />
       </section>
       <section className="web-section" aria-labelledby="web-this-phone">
-        <h2 id="web-this-phone" className="web-group">THIS PHONE</h2>
+        <h2 id="web-this-phone" className="web-group">This phone</h2>
         <p className="web-text">{phoneLine(model.phone, hosts, model.account)}</p>
         <div className="web-two">
           <button type="button" className="btn web-wide" onClick={model.pair}><Icon icon={Plus} />{PAIR_TITLE}</button>
