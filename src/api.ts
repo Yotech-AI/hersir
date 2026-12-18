@@ -528,6 +528,31 @@ export const cloudOpenAccount = () => invoke<void>("cloud_open_account");
 export const onCloudChanged = (cb: (s: T.CloudStatus) => void): Promise<UnlistenFn> =>
   listen<T.CloudStatus>("cloud-changed", (m) => cb(m.payload));
 
+// ---- Hersir Cloud Teams (HT-136; research 5.3, word for word) ----
+// Shown only when TEAMS_ON (lib/teams.ts). Each refusal is a sentence for people, shown as it is.
+/** The account's workspaces, each with your role and whether it is open on this computer. */
+export const workspaces = () => invoke<T.Workspace[]>("workspaces");
+/** Opens the workspace on this computer (HOST_ONLY: it downloads data to this computer). */
+export const workspaceOpen = (workspaceId: string) => invoke<void>("workspace_open", { workspaceId });
+/** Closes it here; refused while this computer shares a project with it (HOST_ONLY). */
+export const workspaceClose = (workspaceId: string) => invoke<void>("workspace_close", { workspaceId });
+/** Shares the project with the workspace from this computer, and keeps it current (HOST_ONLY: it sends data off this computer). */
+export const shareProject = (projectId: string, workspaceId: string) => invoke<void>("share_project", { projectId, workspaceId });
+/** Stops sharing it: it stays here as it is (HOST_ONLY). */
+export const unshareProject = (projectId: string) => invoke<void>("unshare_project", { projectId });
+export const sharedProjects = () => invoke<T.SharedProject[]>("shared_projects");
+/** What hasn't gone to Hersir Cloud: changes waiting, and refused ones with why. */
+export const outbox = () => invoke<T.OutboxItem[]>("outbox");
+/** Try again: a refused change waits to be sent again. */
+export const outboxRetry = (id: string) => invoke<void>("outbox_retry", { id });
+/** Drop: a refused change is never sent; the row stays as it is here. */
+export const outboxDrop = (id: string) => invoke<void>("outbox_drop", { id });
+/** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
+export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
+/** The outbox changed: its items. */
+export const onOutboxChanged = (cb: (items: T.OutboxItem[]) => void): Promise<UnlistenFn> =>
+  listen<T.OutboxItem[]>("outbox-changed", (m) => cb(m.payload));
+
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
 // (host_select: from then on the window's commands go to that host), pairing by code, and the repository note (A1).

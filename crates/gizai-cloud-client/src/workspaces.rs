@@ -1,0 +1,187 @@
+//! Hersir Cloud Teams (HT-136; research 5.3, the contract with HC-c): a computer's calls for workspaces and the projects
+//! shared with them, with PROTOCOL.md's error form `{ error, message }` and this computer's token.
+//!
+//! - `GET /workspaces` (phase 1): the account's workspaces, with its role and member id in each;
+//! - `POST /workspaces/{ws}/devices` and `DELETE /workspaces/{ws}/devices/{device_id}`: open or close a workspace on
+//!   this computer;
+//! - `POST /workspaces/{ws}/projects` (a project's rows, `409 exists` when its key is taken in the workspace),
+//!   `DELETE /workspaces/{ws}/projects/{project_id}` (stop sharing) and `GET …/projects/{project_id}/rows`;
+//! - `POST /workspaces/{ws}/changes` (the outbox's changes, each accepted or refused) and
+//!   `GET /workspaces/{ws}/changes?after=<seq>&limit=500` (the feed; `410 too_old`).
+//!
+//! The errors the contract adds (`403 role`, `403 not_member`, `409 version`, `409 deleted`, `410 too_old`, `422
+//! looks_secret`) come back as `Error::Server` with their code (`is`); `409 exists` and `426 update_hersir` have their
+//! own variants. `rows` and `cols` hold only the sharing schema's `shared` fields.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::api::{Api, parse};
+use crate::util::pct;
+use crate::{Error, Result};
+
+/// The most changes one `POST /changes` sends, and one `GET /changes` asks for.
+pub const PAGE: usize = 500;
+
+/// A workspace of the account, as `GET /workspaces` lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+    /// `owner`, `admin`, `member` or `viewer`.
+    pub role: String,
+    /// Your member id in it: the actor id of you on every copy.
+    pub member_id: String,
+    pub seats: i64,
+    /// `active`, or `read_only` once its plan lapsed.
+    pub status: String,
+}
+
+/// `POST /workspaces/{ws}/projects`' body: the project's rows, by shared table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewSharedProject {
+    pub project_id: String,
+    pub key: String,
+    /// `version` of `sharing-schema.json`.
+    pub sharing_version: u32,
+    pub rows: BTreeMap<String, Vec<Value>>,
+}
+
+/// `GET …/projects/{project_id}/rows`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rows {
+    pub seq: i64,
+    pub rows: BTreeMap<String, Vec<Value>>,
+}
+
+/// One change as `POST /changes` sends it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeOut {
+    pub id: String,
+    pub tbl: String,
+    pub row_id: String,
+    /// `insert`, `update` or `delete`.
+    pub op: String,
+    pub cols: Option<Value>,
+    pub base_version: Option<i64>,
+}
+
+/// `POST /changes`' body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesIn {
+    pub device_id: String,
+    pub sharing_version: u32,
+    pub changes: Vec<ChangeOut>,
+}
+
+/// A change Hersir Cloud took: its place in the workspace's feed and the row's version there; a new card's number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Accepted {
+    pub id: String,
+    pub seq: i64,
+    pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+}
+
+/// A change Hersir Cloud refused, with why and the row as it has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Refused {
+    pub id: String,
+    pub error: String,
+    pub message: String,
+    #[serde(default)]
+    pub row: Option<Value>,
+}
+
+/// `POST /changes`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChangesAnswer {
+    pub accepted: Vec<Accepted>,
+    pub refused: Vec<Refused>,
+}
+
+/// A change of the workspace's feed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeedChange {
+    pub seq: i64,
+    pub id: String,
+    pub member_id: String,
+    #[serde(default)]
+    pub agent: Option<String>,
+    pub tbl: String,
+    pub row_id: String,
+    pub op: String,
+    #[serde(default)]
+    pub cols: Option<Value>,
+}
+
+/// `GET /changes`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Feed {
+    pub changes: Vec<FeedChange>,
+    pub last_seq: i64,
+}
+
+/// Whether `e` is Hersir Cloud's error `code` (`role`, `not_member`, `too_old`, `looks_secret`, `exists`, …).
+pub fn is(e: &Error, code: &str) -> bool {
+    e.code() == Some(code)
+}
+
+fn ws_path(ws: &str) -> String {
+    format!("/workspaces/{}", pct(ws.trim()))
+}
+
+impl Api {
+    /// `GET /workspaces`: the account's workspaces, with its role and member id in each.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        self.send("GET", "/workspaces", None).and_then(parse)
+    }
+
+    /// `POST /workspaces/{ws}/devices`: the workspace opens on this computer.
+    pub fn open_workspace(&self, ws: &str, device_id: &str) -> Result<()> {
+        self.send("POST", &format!("{}/devices", ws_path(ws)), Some(&json!({ "device_id": device_id }))).map(drop)
+    }
+
+    /// `DELETE /workspaces/{ws}/devices/{device_id}`: the workspace closes on this computer.
+    pub fn close_workspace(&self, ws: &str, device_id: &str) -> Result<()> {
+        self.send("DELETE", &format!("{}/devices/{}", ws_path(ws), pct(device_id.trim())), None).map(drop)
+    }
+
+    /// `POST /workspaces/{ws}/projects`: shares a project with its rows; the workspace's feed is at the answer's `seq`
+    /// then. `Error::Exists` when the key is taken in the workspace.
+    pub fn share_project(&self, ws: &str, project: &NewSharedProject) -> Result<i64> {
+        #[derive(Deserialize)]
+        struct Seq {
+            seq: i64,
+        }
+        let s: Seq = self.send("POST", &format!("{}/projects", ws_path(ws)), Some(&json!(project))).and_then(parse)?;
+        Ok(s.seq)
+    }
+
+    /// `DELETE /workspaces/{ws}/projects/{project_id}`: stops sharing it.
+    pub fn unshare_project(&self, ws: &str, project_id: &str) -> Result<()> {
+        self.send("DELETE", &format!("{}/projects/{}", ws_path(ws), pct(project_id.trim())), None).map(drop)
+    }
+
+    /// `GET /workspaces/{ws}/projects/{project_id}/rows`: a shared project's rows as Hersir Cloud has them.
+    pub fn project_rows(&self, ws: &str, project_id: &str) -> Result<Rows> {
+        self.send("GET", &format!("{}/projects/{}/rows", ws_path(ws), pct(project_id.trim())), None).and_then(parse)
+    }
+
+    /// `POST /workspaces/{ws}/changes`: changes from the outbox, in order; each is accepted or refused.
+    pub fn send_changes(&self, ws: &str, changes: &ChangesIn) -> Result<ChangesAnswer> {
+        self.send("POST", &format!("{}/changes", ws_path(ws)), Some(&json!(changes))).and_then(parse)
+    }
+
+    /// `GET /workspaces/{ws}/changes?after=<seq>&limit=<limit>`: the workspace's changes after `after`, in order.
+    /// `Error::Server` `too_old` (410) when this computer was away longer than Hersir Cloud keeps them.
+    pub fn changes(&self, ws: &str, after: i64, limit: usize) -> Result<Feed> {
+        self.send("GET", &format!("{}/changes?after={after}&limit={}", ws_path(ws), limit.clamp(1, PAGE)), None).and_then(parse)
+    }
+}

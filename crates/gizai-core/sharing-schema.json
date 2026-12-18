@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "shared": {
     "projects": {
       "key": "id",
@@ -90,6 +90,11 @@
     "chat_search": ["body"],
     "chat_threads": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "agent_actor_id", "title", "session_id", "cost_usd_micros", "input_tokens", "output_tokens", "kind", "task_ids_json", "answered_at", "dismissed_at", "cli", "session_cli", "outside_tool", "session_at", "session_context", "session_window", "told_day", "told_memory", "coordinator_of"],
     "clients": ["created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "legal_name", "kind", "vat_number", "coc_number", "iban", "email", "phone", "website", "street", "postal_code", "city", "country", "currency", "vat_rate_bp", "payment_terms_days", "language", "status", "notes_md", "sort_key"],
+    "cloud_audit_heads": ["workspace_id", "day", "seq", "hash", "sig"],
+    "cloud_members": ["member_id", "workspace_id", "actor_id", "role", "is_you"],
+    "cloud_outbox": ["seq", "id", "workspace_id", "tbl", "row_id", "op", "cols_json", "base_version", "created_at", "sent_at", "refused_json", "project_id"],
+    "cloud_projects": ["project_id", "workspace_id", "mode", "opened_at"],
+    "cloud_workspaces": ["id", "name", "role", "member_id", "opened_at", "last_seq", "sharing_version"],
     "column_agents": ["state_id", "actor_id", "sort_key", "created_at"],
     "comments": ["updated_at", "version", "created_by", "updated_by", "run_id"],
     "contacts": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "client_id", "name", "role", "email", "phone", "is_primary", "notes_md"],

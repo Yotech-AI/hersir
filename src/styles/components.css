@@ -1539,3 +1539,7 @@ button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -
 .prop-row .v.builds-on .builds-on-add { align-self: flex-start; margin-left: -9px; }
 .prop-row .v.builds-on .builds-on-find { height: 30px; }
 .prop-builds-on .builds-on-error { grid-column: 2; font-size: var(--fs-sm); color: var(--danger); overflow-wrap: anywhere; }
+
+/* HT-136: Share with a workspace (ShareProject.tsx): the workspace's picker on one line */
+.share-ask .field-inline { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.share-ask .field-inline select { flex: 1; min-width: 0; }

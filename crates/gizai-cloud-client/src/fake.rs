@@ -19,6 +19,13 @@
 //!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
 //!   `/oauth/token` (PKCE S256 checked).
 //!
+//! - Teams (HT-136, `fake_workspaces.rs`): `GET /workspaces`, a workspace opened and closed on a computer, projects
+//!   shared and stopped, their rows, `POST` and `GET /workspaces/{ws}/changes`, with the contract's errors (`403 role`
+//!   and `not_member`, `409 exists`, `version` and `deleted`, `410 too_old`, `422 looks_secret`, `426 update_hersir`),
+//!   `private-workspace.<ws>` with `ws.changed` and `members.changed`, and `workspaces.changed` and `member.removed`
+//!   on the account's channel; `add_workspace`, `add_member`, `set_role`, `remove_member` and the rest set it up, and
+//!   `workspace_received` gives every body a computer sent it.
+//!
 //! Every byte it receives, R2's included, is kept (`received`), so a test can look through what left the computer.
 //! There is one account to begin with (`account`), with an active plan; `add_account` makes more. Nothing is pruned
 //! and there is no rate limit. It stops when dropped.
@@ -43,6 +50,9 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 
 #[path = "fake_relay.rs"]
 mod relay;
+#[path = "fake_workspaces.rs"]
+mod teams;
+pub use teams::FakeWorkspace;
 pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
@@ -179,6 +189,8 @@ struct State {
     quota: i64,
     /// The relay: pairings, pairs and Reverb's connections (`relay`).
     relay: relay::RelayState,
+    /// HT-136: workspaces, their members and computers, shared projects, their rows and the change feed (`teams`).
+    teams: teams::TeamsState,
 }
 
 struct AccountState {
@@ -952,7 +964,9 @@ impl Shared {
                 let snap = snap.clone();
                 Reply::of(200, &snap.json(&s.device_name(&snap.device_id)))
             }
-            (method, parts) => match relay::api(self, method, parts, &account, &device, &body) {
+            (method, parts) => match teams::api(self, method, parts, &account, &device, &body, &r.query)
+                .or_else(|| relay::api(self, method, parts, &account, &device, &body))
+            {
                 Some(reply) => reply,
                 None => not_found("There is no such call."),
             },
