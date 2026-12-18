@@ -360,8 +360,9 @@ test("every address but the chat's says Open this on a computer, a card link in 
   }
   // GA-400: #/settings is the PWA's own Settings (notifications and this phone), not the computer's
   await page.goto("/#/settings");
-  await expect(page.getByRole("heading", { name: "NOTIFICATIONS", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "THIS PHONE", exact: true })).toBeVisible();
+  // HT-146: its headings in sentence case
+  await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This phone", exact: true })).toBeVisible();
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
   await expect(page.locator(".composer-editor")).toHaveCount(0);
   await expect(page.locator("#sidebar")).toHaveCount(0);

@@ -18,18 +18,24 @@ vi.mock("../pages/ChatPage", () => ({
     createElement("section", { "data-chat-page": id ?? "", "data-archive": String(!!archive) }, "the Chat page"),
 }));
 // GA-397 after GA-398 (merged): under 600px the phone's layout. `layout.phone` stands for usePhoneLayout's query; the
-// phone's chats (PhoneChat) is a stand-in that shows the chip and the band the window gives it (e2e/web covers its own).
+// phone's chats (PhoneChat) is a stand-in that shows what the window gives it (e2e/web covers its own). HT-146: ☰ (menu),
+// the computer's name with ⌄ (computer) and the Places bar (places) in place of the chip, and the band.
 const layout = { phone: false };
 vi.mock("../components/phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => layout.phone, useVisualViewport: () => {} }));
 vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
   const real = await importOriginal<typeof import("../components/phone/PhoneChat")>();
   return {
     ...real,
-    PhoneChat: ({ id, archive, chip, band }: { id?: string; archive?: boolean; chip?: unknown; band?: unknown }) =>
-      createElement("section", { "data-phone-chat": id ?? "", "data-archive": String(!!archive) },
-        createElement("div", { "data-chip": "" }, chip as never), createElement("div", { "data-band": "" }, band as never)),
+    PhoneChat: ({ id, archive, at, menu, computer, places, band }: { id?: string; archive?: boolean; at?: string; menu?: unknown; computer?: unknown; places?: unknown; band?: unknown }) =>
+      createElement("section", { "data-phone-chat": id ?? "", "data-archive": String(!!archive), "data-at": at ?? "" },
+        createElement("div", { "data-menu": "" }, menu as never), createElement("div", { "data-computer": "" }, computer as never),
+        createElement("div", { "data-places": "" }, places as never), createElement("div", { "data-band": "" }, band as never)),
   };
 });
+
+// HT-146: what waits for you, as the Places bar and the Waiting for you placeholder read it
+const waitList: { now: unknown[] | null } = { now: null };
+vi.mock("../lib/waiting", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWaiting: (on: boolean) => (on ? waitList.now : []) }));
 
 const { WebApp } = await import("./WebApp");
 const { ON_A_COMPUTER } = await import("../lib/webApp");
@@ -136,11 +142,17 @@ describe("the web app shows only the Chief's chat (GA-396)", () => {
 });
 
 describe("the computer chip, S8 and the band (GA-397)", () => {
-  it("the chip says which computer the chat works on and opens YOUR COMPUTERS", () => {
+  it("the chip says which computer the chat works on and opens Switch computer (HT-146: no more YOUR COMPUTERS)", () => {
     const html = at("#/chat");
-    expect(html).toContain('aria-label="PC: Connected · you work on PC now. Your computers"');
+    expect(html).toContain('aria-label="PC: Connected · you work on PC now. Switch computer"');
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(at("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null })).toContain('aria-label="MacBook: Offline. Your computers"');
+    expect(at("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null })).toContain('aria-label="MacBook: Offline. Switch computer"');
+    expect(html).not.toMatch(/your computers/i);
+  });
+
+  it("☰ is in the side tools before the chip (HT-146): it opens the side menu", () => {
+    const html = at("#/chat");
+    expect(html).toMatch(/<div class="side-tools web-side-tools"><button type="button" class="btn ghost icon-only phone-menu-btn" aria-label="Menu"[^>]*aria-haspopup="dialog" aria-expanded="false"[^>]*>[\s\S]*?<\/button><button type="button" class="web-chip"/);
   });
 
   it("no network: S8 instead of the chat, naming the computers, and the chip shows the offline mark", () => {
@@ -149,7 +161,7 @@ describe("the computer chip, S8 and the band (GA-397)", () => {
     expect(html).toContain("This phone is offline, so Hersir can&#x27;t reach PC or MacBook. It tries again as soon as the phone is back online.");
     expect(html).toContain("Try again");
     expect(html).not.toContain("data-chat-page");
-    expect(html).toContain('aria-label="PC: Offline. Your computers"');
+    expect(html).toContain('aria-label="PC: Offline. Switch computer"');
   });
 
   it("a computer that went offline while its chat was open keeps the chat under the band (P13)", () => {
@@ -168,12 +180,16 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
   /** The markup from the first `marker` on. */
   const after = (html: string, marker: string) => html.slice(html.indexOf(marker));
 
-  it("the chats: the phone's frame, the chip given to the list's top bar (its left), and no desktop top bar or side tools", () => {
+  it("the chat: the phone's frame, ☰, the computer's name with ⌄ and the Places bar given to it, and no desktop top bar, side tools or chip", () => {
     const html = phoneAt("#/chat");
     expect(html).toContain('class="app side-closed web-app phone"');
     expect(html).toContain("data-phone-chat");
     expect(html).not.toContain("data-chat-page");
-    expect(after(html, "data-chip")).toMatch(/^data-chip=""><button type="button" class="web-chip"[^>]*aria-label="PC: Connected · you work on PC now. Your computers"/);
+    expect(after(html, "data-menu")).toMatch(/^data-menu=""><button type="button" class="btn ghost icon-only phone-menu-btn" aria-label="Menu"/);
+    expect(after(html, "data-computer")).toMatch(/^data-computer=""><button type="button" class="phone-computer" aria-haspopup="dialog" aria-expanded="false" aria-label="PC. Switch computer"[^>]*><span class="phone-computer-name">PC<\/span>/);
+    expect(after(html, "data-places")).toMatch(/^data-places=""><nav class="places" aria-label="Places">/);
+    expect(html).not.toContain("web-chip");
+    expect(html).not.toMatch(/your computers/i);
     expect(html).not.toContain("web-side-tools");
     expect(html).not.toContain('class="topbar"');
     // no band while PC is connected
@@ -185,9 +201,18 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
     expect(phoneAt("#/chats")).toContain('data-phone-chat="" data-archive="true"');
   });
 
-  it("no network (S8): the phone's top bar with the chip's offline mark at its left and Chat, then S8 in the island; no chat", () => {
+  it("no network (S8) on the chat: ☰ and the computer in the phone's top bar, S8 in the island and the Places bar; no chat", () => {
+    const html = phoneAt("#/chat", undefined, { online: false, hosts: [{ id: "h1", name: "PC", state: "connected", message: null }, { id: "h2", name: "MacBook", state: "connected", message: null }] });
+    expect(html).toMatch(/<header class="phone-top"><span class="phone-top-start"><button[^>]*aria-label="Menu"[\s\S]*?<h1 class="phone-title"><button type="button" class="phone-computer"[\s\S]*?PC<\/span>[\s\S]*?<\/h1>[\s\S]*?<\/header><div class="phone-island"><div class="content web-center" role="status">/);
+    expect(html).toContain('<nav class="places"');
+    expect(html).toContain(">No connection</h2>");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("no network (S8) one level down (an earlier chat): Back and no Places bar", () => {
     const html = phoneAt("#/chat/t1", undefined, { online: false, hosts: [{ id: "h1", name: "PC", state: "connected", message: null }, { id: "h2", name: "MacBook", state: "connected", message: null }] });
-    expect(html).toMatch(/<header class="phone-top"><button type="button" class="web-chip"[^>]*aria-label="PC: Offline. Your computers"[\s\S]*?<h1 class="phone-title">Chat<\/h1><\/header><div class="phone-island"><div class="content web-center" role="status">/);
+    expect(html).toMatch(/<header class="phone-top"><span class="phone-top-start"><button[^>]*aria-label="Back"[\s\S]*?<\/header><div class="phone-island"><div class="content web-center" role="status">/);
+    expect(html).not.toContain('<nav class="places"');
     expect(html).toContain(">No connection</h2>");
     expect(html).toContain("This phone is offline, so Hersir can&#x27;t reach PC or MacBook. It tries again as soon as the phone is back online.");
     expect(html).toContain("Try again");
@@ -203,9 +228,10 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
     expect(html).not.toContain("data-phone-chat");
   });
 
-  it("a computer that is off (P12): the chip and its name in the phone's top bar, its offline page in the island with Check again, not main's Try again", () => {
+  it("a computer that is off (P12): ☰ and its name in the phone's top bar, its offline page in the island with Check again, not main's Try again", () => {
     const html = phoneAt("#/chat", { id: "h2", name: "MacBook", state: "offline", message: null });
-    expect(html).toMatch(/<header class="phone-top"><button type="button" class="web-chip"[^>]*aria-label="MacBook: Offline. Your computers"[\s\S]*?<h1 class="phone-title">MacBook<\/h1><\/header><div class="phone-island"><div class="content"><section class="host-off"/);
+    expect(html).toMatch(/<header class="phone-top"><span class="phone-top-start"><button[^>]*aria-label="Menu"[\s\S]*?<h1 class="phone-title"><button type="button" class="phone-computer"[^>]*aria-label="MacBook. Switch computer"[\s\S]*?<\/h1>[\s\S]*?<\/header><div class="phone-island"><div class="content"><section class="host-off"/);
+    expect(html).toContain('<nav class="places"');
     expect(html).toContain(">MacBook is offline</h2>");
     expect(html).toContain("Its projects are on MacBook, and Hersir keeps no copies of them, so they open again when MacBook is on, awake and running Hersir.");
     expect(html).toContain("Check again");
@@ -219,7 +245,7 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
   it("a computer not reached yet: Connecting to MacBook… in the island, no chat and no Check again yet", () => {
     const html = phoneAt("#/chat", { id: "h2", name: "MacBook", state: "connecting", message: null });
     expect(html).toContain(">Connecting to MacBook…</h2>");
-    expect(html).toContain('<h1 class="phone-title">MacBook</h1>');
+    expect(html).toContain('<span class="phone-computer-name">MacBook</span>');
     expect(html).not.toContain("Check again");
     expect(html).not.toContain("data-phone-chat");
   });
@@ -249,11 +275,107 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
     expect(html).not.toContain("went offline at");
   });
 
-  it("at 600px and wider the desktop's layout stays: the chip in the side tools, the Chat page, no phone frame", () => {
+  it("at 600px and wider the desktop's layout stays: ☰ and the chip in the side tools, the Chat page, no phone frame and no Places bar", () => {
     const html = at("#/chat");
     expect(html).not.toContain("web-app phone");
-    expect(html).toMatch(/<div class="side-tools web-side-tools"><button type="button" class="web-chip"/);
+    expect(html).toMatch(/<div class="side-tools web-side-tools"><button[^>]*aria-label="Menu"[\s\S]*?<\/button><button type="button" class="web-chip"/);
     expect(html).toContain("data-chat-page");
     expect(html).not.toContain("phone-top");
+    expect(html).not.toContain('class="places"');
+  });
+
+  it("#/waiting is the chat at 600px and wider, where Waiting for you is at its end", () => {
+    const html = at("#/waiting");
+    expect(html).toContain('data-chat-page=""');
+    expect(html).not.toContain(ON_A_COMPUTER);
+  });
+});
+
+describe("HT-146: the phone's places, their top bar and the Places bar", () => {
+  afterEach(() => { layout.phone = false; waitList.now = null; });
+  const phoneAt = (...args: Parameters<typeof at>) => { layout.phone = true; return at(...args); };
+  /** The phone's top bar: what sits at its left and its title's text. */
+  const top = (html: string) => {
+    const bar = html.slice(html.indexOf('<header class="phone-top">'), html.indexOf("</header>"));
+    return {
+      left: bar.includes('aria-label="Menu"') ? "menu" : bar.includes('aria-label="Back"') ? "Back" : "nothing",
+      title: (bar.match(/<h1 class="phone-title">([\s\S]*?)<\/h1>/)?.[1] ?? "").replace(/<[^>]+>/g, ""),
+    };
+  };
+  /** The Places bar's current place, or null without the bar. */
+  const current = (html: string) => (html.includes('<nav class="places"') ? html.match(/<a class="place on"[^>]*data-place="(\w+)"/)?.[1] ?? "none" : null);
+
+  it("Waiting for you (#/waiting): ☰ and its title, a placeholder until card 8, and the Places bar with Waiting current", () => {
+    waitList.now = [{ id: "w1" }, { id: "w2" }];
+    const html = phoneAt("#/waiting");
+    expect(top(html)).toEqual({ left: "menu", title: "Waiting for you" });
+    expect(current(html)).toBe("waiting");
+    expect(html).toContain('<div class="phone-elsewhere" role="status"><p class="t-section">2 waiting for you.</p><span>Answer each one at the end of the chat.</span><a class="btn" href="#/chat">Open the chat</a></div>');
+    expect(html).toContain('aria-label="Waiting for you: 2"');
+    expect(html).not.toContain("data-phone-chat");
+    waitList.now = [];
+    expect(phoneAt("#/waiting")).toContain("<p class=\"t-section\">Nothing waits for you.</p><span>When the Chief or an agent needs you, it shows in the chat.</span></div>");
+  });
+
+  it("Waiting for you on a computer that is off: its offline page under ☰, with the Places bar", () => {
+    const html = phoneAt("#/waiting", { id: "h2", name: "MacBook", state: "offline", message: null });
+    expect(top(html)).toEqual({ left: "menu", title: "Waiting for you" });
+    expect(html).toContain(">MacBook is offline</h2>");
+    expect(current(html)).toBe("waiting");
+  });
+
+  it("the board (#/board, #/tasks): ☰ and Board, a placeholder that says it opens on the computer, and the Places bar with Board current", () => {
+    for (const hash of ["#/board", "#/tasks"]) {
+      const html = phoneAt(hash);
+      expect(top(html), hash).toEqual({ left: "menu", title: "Board" });
+      expect(current(html), hash).toBe("board");
+      expect(html).toContain(`<div class="phone-elsewhere" role="status">`);
+      expect(html).toContain(`<p class="t-section">${ON_A_COMPUTER}</p><span>The board opens in Hersir on PC.</span>`);
+    }
+  });
+
+  it("the chat's Places bar has Chat current; one level down (an earlier chat, Earlier chats) PhoneChat leaves it out", () => {
+    const html = phoneAt("#/chat");
+    expect(current(html)).toBe("chat");
+    expect(html.match(/<nav class="places"/g)).toHaveLength(1);
+  });
+
+  it("no network on Waiting for you and the board: S8 under their own top bar, with the Places bar", () => {
+    for (const [hash, title, place] of [["#/waiting", "Waiting for you", "waiting"], ["#/board", "Board", "board"]] as const) {
+      const html = phoneAt(hash, undefined, { online: false });
+      expect(top(html), hash).toEqual({ left: "menu", title });
+      expect(html).toContain(">No connection</h2>");
+      expect(current(html), hash).toBe(place);
+    }
+  });
+
+  it("no network on Earlier chats: Back and its title, no Places bar", () => {
+    const html = phoneAt("#/chats", undefined, { online: false });
+    expect(top(html)).toEqual({ left: "Back", title: "Earlier chats" });
+    expect(current(html)).toBeNull();
+  });
+
+  it("Settings is one level down: Back and Settings, no Places bar, its headings in sentence case", () => {
+    layout.phone = true;
+    g.window = { location: { hash: "#/settings" }, addEventListener() {}, removeEventListener() {} };
+    ws.shown = host({ id: "h1", name: "PC", state: "connected", message: null });
+    ws.selected = "h1";
+    ws.hosts = [ws.shown];
+    ws.went = null;
+    const settings = { phone: "iPhone (Safari)", account: "sam@example.com", push: "off", pair: () => {}, signOut: () => {} };
+    const html = renderToStaticMarkup(createElement(WebApp, { retry: async () => {}, note: null, closeNote: () => {}, online: true, settings: settings as never }));
+    expect(top(html)).toEqual({ left: "Back", title: "Settings" });
+    expect(current(html)).toBeNull();
+    expect(html).toContain('<h2 id="web-notifications" class="web-group">Notifications</h2>');
+    expect(html).toContain('<h2 id="web-this-phone" class="web-group">This phone</h2>');
+    expect(html).not.toMatch(/NOTIFICATIONS|THIS PHONE/);
+  });
+
+  it("a card and every other address one level down: open it on a computer, no Places bar", () => {
+    for (const hash of ["#/task/GA-12", "#/projects", "#/board/project/p1"]) {
+      const html = phoneAt(hash);
+      expect(html, hash).not.toContain("data-phone-chat");
+      expect(current(html), hash).toBeNull();
+    }
   });
 });
