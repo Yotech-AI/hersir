@@ -9,10 +9,13 @@
 //   main take GitHub's ubuntu-24.04 without a container; macos-15 and windows-latest stay where they were.
 // - The last steps (memory peak, the 20 GB cap, root's files back), also after a failed or cancelled run; the cap's
 //   script runs with bash on a small cache folder, with the cap made small.
+// - Round 2: no CARGO_TARGET_DIR; the checkout's target/ is a link to /cache/target, made before npm and cargo, so the
+//   tests find target/debug/hersir-mcp. Its script runs with bash in a scratch git repository: the build lands in the
+//   cache, git status stays clean, and the next checkout's git clean -ffdx removes only the link.
 // - One run per branch, every action pinned by its SHA, and docs/CI.md, RELEASING.md and AGENTS.md say it.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -409,9 +412,13 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
 
   it("keeps cargo's and npm's downloads, Rust and target/ in one folder, ~/actions-runner/hersir/cache, and none in GitHub's cache", () => {
     expect(test.text).toMatch(/^ {16}- \/home\/jefsev\/actions-runner\/hersir\/cache:\/cache$/m);
-    for (const [k, v] of [["CARGO_HOME", "/cache/cargo"], ["RUSTUP_HOME", "/cache/rustup"], ["CARGO_TARGET_DIR", "/cache/target"], ["npm_config_cache", "/cache/npm"]]) {
+    for (const [k, v] of [["CARGO_HOME", "/cache/cargo"], ["RUSTUP_HOME", "/cache/rustup"], ["npm_config_cache", "/cache/npm"]]) {
       expect(test.text).toMatch(new RegExp(`^ {16}${k}: ${v.replace(/\//g, "\\/")}$`, "m"));
     }
+    // Round 2 (HT-144): the tests look for target/debug/hersir-mcp in the checkout, so cargo keeps its own target/
+    // there (a link to /cache/target), and no CARGO_TARGET_DIR moves it.
+    const code = test.text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+    expect(code).not.toMatch(/CARGO_TARGET_DIR/);
     expect(ci).not.toMatch(/uses: actions\/cache@/);
     expect(test.text).toMatch(/- uses: Swatinem\/rust-cache@\S+.*\n\s+if: .*runner\.environment == 'github-hosted'/);
     expect(test.text).toContain("cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}");
@@ -489,7 +496,106 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
     expect(r.out).not.toContain("Over 20 GB");
     expect(r.out).toMatch(/The cache holds \d+ MB of its 20480 MB\./);
   });
+
+  // ---- Round 2: the checkout's target/ is a link to /cache/target ----
+
+  const all = test.text.split(/\n(?= {6}- )/).filter((s) => /^ {6}- /.test(s));
+  const at = (pred) => all.findIndex(pred);
+  const LINK = "The checkout's target/ in the cache";
+  const link = () => all.find((s) => s.includes(`- name: ${LINK}\n`));
+
+  it("links the checkout's target/ to /cache/target on the runner only, after the checkout and before npm, cargo and the chown to ci", () => {
+    const step = link();
+    expect(step, "the link step").toBeTruthy();
+    expect(step).toMatch(/\n {8}if: steps\.run\.outputs\.test == 'true' && runner\.environment == 'self-hosted'\n/);
+    const i = at((s) => s.includes(`- name: ${LINK}\n`));
+    expect(i).toBeGreaterThan(at((s) => /- uses: actions\/checkout@/.test(s)));
+    expect(i).toBeLessThan(at((s) => s.includes("- name: The tests' user owns the checkout and the cache\n")));
+    for (const cmd of ["npm ci", "cargo build --workspace", "cargo test --workspace --no-fail-fast"]) {
+      expect(i, cmd).toBeLessThan(at((s) => s.includes(`- run: \${{ env.AS_USER }} ${cmd}\n`)));
+    }
+    // No step before the link builds with cargo, so nothing lands in a target/ the link then removes.
+    expect(all.slice(0, i).filter((s) => /\bcargo (build|test)\b/.test(s.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")))).toEqual([]);
+    // The cap and the clean-up still act on /cache/target, the link's target, and chown -R doesn't follow the link.
+    expect(named("Keep the cache at most 20 GB")).toContain("rm -rf /cache/target");
+    expect(test.text).toContain('run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache');
+  });
+
+  // The link step's script, run with bash in a scratch git repository standing in for the checkout, with /cache in a
+  // folder here. It runs as each run would: once, again, and again after the next run's checkout cleans (git clean -ffdx).
+  it.skipIf(!unix)("builds land in /cache/target through the checkout's target/, and the next checkout's clean removes only the link (bash and git, Unix only)", () => {
+    const body = (() => {
+      const s = link();
+      return s.slice(s.indexOf("run: |\n") + 7).split("\n").map((l) => l.slice(10)).join("\n");
+    })();
+    expect(body).toContain('ln -s /cache/target "$GITHUB_WORKSPACE/target"');
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-link-")));
+    try {
+      const cache = join(dir, "cache");
+      const ws = join(dir, "ws");
+      mkdirSync(cache);
+      mkdirSync(ws);
+      const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GITHUB_WORKSPACE: ws };
+      const git = (...args) => {
+        const r = spawnSync("git", ["-c", "user.name=QA", "-c", "user.email=qa@invalid", ...args], { cwd: ws, env, encoding: "utf8" });
+        expect(r.status, r.stderr).toBe(0);
+        return r.stdout;
+      };
+      const step = () => {
+        const r = spawnSync("bash", ["--noprofile", "--norc", "-c", body.replaceAll("/cache", cache)], { env, encoding: "utf8" });
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+      };
+      git("init", "-q");
+      writeFileSync(join(ws, ".gitignore"), read(".gitignore"));
+      writeFileSync(join(ws, "Cargo.toml"), "[workspace]\n");
+      git("add", ".");
+      git("commit", "-qm", "the checkout");
+      // A target/ folder left in the checkout goes; the link takes its place.
+      mkdirSync(join(ws, "target/debug"), { recursive: true });
+      writeFileSync(join(ws, "target/debug/stale"), "old");
+
+      step();
+      expect(lstatSync(join(ws, "target")).isSymbolicLink()).toBe(true);
+      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target"));
+      expect(existsSync(join(cache, "target/debug/stale"))).toBe(false);
+      // What cargo builds in the checkout's target/ is in the cache, where the tests find it.
+      mkdirSync(join(ws, "target/debug"), { recursive: true });
+      writeFileSync(join(ws, "target/debug/hersir-mcp"), "the shim");
+      expect(readFileSync(join(cache, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
+      expect(git("status", "--porcelain")).toBe("");
+
+      // Again (a second step run in the same checkout): one link, one exclude line.
+      step();
+      expect(readFileSync(join(ws, ".git/info/exclude"), "utf8").split("\n").filter((l) => l === "/target")).toEqual(["/target"]);
+      expect(git("status", "--porcelain")).toBe("");
+
+      // The next run's checkout cleans: only the link goes, the build stays in the cache.
+      git("clean", "-ffdx");
+      expect(lstatExists(join(ws, "target"))).toBe(false);
+      expect(readFileSync(join(cache, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
+      step();
+      expect(readFileSync(join(ws, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
+
+      // Over the cap the cache's target/ is emptied; the next run's step makes it again, so cargo has a folder.
+      rmSync(join(cache, "target"), { recursive: true, force: true });
+      git("clean", "-ffdx");
+      step();
+      expect(lstatSync(join(cache, "target")).isDirectory()).toBe(true);
+      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
+
+function lstatExists(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // ---- One run per branch, pins, docs ----
 
