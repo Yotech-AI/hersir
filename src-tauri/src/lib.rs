@@ -55,6 +55,8 @@ pub mod runs;
 pub mod screenshots;
 pub mod servers_gone;
 pub mod shell_path;
+// HT-155: a project's website, read in the background after a save and on Refresh
+pub mod site;
 pub mod status_bar;
 pub mod stream;
 pub mod terminal;
@@ -140,6 +142,9 @@ pub struct AppState {
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
+    /// HT-155: the projects' website reads under way, and which addresses they may reach (see `site`). A test that reads
+    /// from a local test server sets `Guard::loopback_for_tests` on it (a debug build only).
+    pub sites: Arc<site::Sites>,
 }
 
 #[derive(Serialize)]
@@ -489,7 +494,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, sites: Arc::new(site::Sites::default()) };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -1029,6 +1034,7 @@ pub fn run(background: bool) {
             commands::list_clients, commands::get_client, commands::save_client, commands::archive_client,
             commands::list_contacts, commands::save_contact, commands::remove_contact, commands::list_users, commands::add_user,
             commands::list_projects, commands::get_project, commands::save_project, commands::project_team_move,
+            commands::refresh_project_site,
             commands::list_tasks, commands::get_task, commands::update_task, commands::move_task,
             commands::set_task_labels, commands::get_builds_on, commands::add_builds_on, commands::remove_builds_on,
             batches::list_batches, batches::create_batch, batches::add_to_batch, batches::remove_from_batch,

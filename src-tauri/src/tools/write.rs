@@ -328,6 +328,8 @@ pub(crate) async fn create_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     let client_id = match a.opt("client") { Some(c) => Some(resolve::client(cx, &c)?.id), None => None };
     // GA-225: the team whose board its cards go on; left out, the first team.
     let team_id = match a.opt("team") { Some(t) => Some(resolve::team(cx, &t)?.id), None => None };
+    // HT-155: its website, checked as the project form checks it
+    let website_url = website_arg(a)?;
     // GA-319: a repository, folder, main branch or goal steers the new project's agents as it does an existing project's
     // (`update_project`): after a tool from outside Hersir in this answer, the call waits for the user's Approve.
     if new_project_steers(a) && let Some(tool) = cx.outside("create_project", a).await? {
@@ -335,14 +337,18 @@ pub(crate) async fn create_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     }
     let id = projects::create(cx.db(), cx.actor, ProjectInput {
         client_id, name, key, status: a.opt("status"), goal_md: a.opt("goal_md"), repo_path,
-        default_branch: a.opt("default_branch"), color: a.opt("color"), repo_url: a.opt(repository_arg(a)), team_id, ..Default::default()
+        default_branch: a.opt("default_branch"), color: a.opt("color"), repo_url: a.opt(repository_arg(a)), team_id, website_url,
+        ..Default::default()
     }).map_err(err)?;
     cx.changed("projects");
     // HT-44: a new project gets its Coordinator
     crate::coordinator::after_save(cx.st, &cx.st.you_id, &id);
+    // HT-155: its website is read in the background
+    crate::site::after_save(cx.st, &id);
     let p = projects::get(cx.db(), &id).map_err(err)?;
     let label = format!("{} ({})", p.name, p.key);
-    Ok(json!({"ok": true, "project": {"id": p.id, "key": p.key, "name": p.name, "number": p.number, "team": p.team_name},
+    Ok(json!({"ok": true, "project": {"id": p.id, "key": p.key, "name": p.name, "number": p.number, "team": p.team_name,
+              "website_url": p.website_url},
               "link": link("project", &p.id, &label)}))
 }
 
@@ -370,14 +376,26 @@ pub(crate) fn project_input(cx: &Cx, cur: &Project, a: &Args) -> Result<(Project
         return Err(format!("test_runs_at_once is a number from {} to {}, or 0 to clear it, not {n}. Nothing changed.",
                            projects::TEST_RUNS_AT_ONCE.start(), projects::TEST_RUNS_AT_ONCE.end()));
     }
+    // HT-155: its website, checked first; "" clears it, left out keeps it
+    let website_url = website_arg(a)?;
     let input = ProjectInput {
         client_id, name: a.opt("name").unwrap_or_else(|| cur.name.clone()), key: cur.key.clone(),
         status: a.opt("status").or(Some(cur.status.clone())), goal_md: keep(a, "goal_md", &cur.goal_md),
         repo_path, default_branch: a.opt("default_branch").or(Some(cur.default_branch.clone())),
         color: keep(a, "color", &cur.color), budget_amount_minor: cur.budget_amount_minor, budget_hours: cur.budget_hours,
-        repo_url: keep(a, repository_arg(a), &cur.repo_url), test_runs_at_once, team_id: team.as_ref().map(|t| t.id.clone()), ..Default::default()
+        repo_url: keep(a, repository_arg(a), &cur.repo_url), test_runs_at_once, team_id: team.as_ref().map(|t| t.id.clone()), website_url,
+        ..Default::default()
     };
     Ok((input, team))
+}
+
+/// HT-155: the call's `website_url`, as the project form saves it: http:// or https:// with a host, else refused word for
+/// word (`site::NOT_HTTP`) and nothing changes; "" (clears it) as "". None when the call leaves it out.
+pub(crate) fn website_arg(a: &Args) -> Result<Option<String>, String> {
+    match a.text("website_url") {
+        None => Ok(None),
+        Some(w) => gizai_core::site::check_url(&w).map(|u| Some(u.unwrap_or_default())).map_err(err),
+    }
 }
 
 /// GA-261: what of a project steers its agents: new cards fetch, run and push the code of its repository (its link), its
@@ -423,6 +441,9 @@ pub(crate) fn project_changes(cx: &Cx, cur: &Project, input: &ProjectInput) -> V
         ("test_runs_at_once", "Test runs at once", runs_at_once(cur.test_runs_at_once.map(i64::from)),
          match input.test_runs_at_once { Some(n) => runs_at_once(Some(n)), None => runs_at_once(cur.test_runs_at_once.map(i64::from)) }),
         ("team", "Team", team_now, team_then),
+        // HT-155: left out keeps it
+        ("website_url", "Website", text(cur.website_url.as_deref()),
+         match &input.website_url { Some(w) => w.trim().to_string(), None => text(cur.website_url.as_deref()) }),
     ];
     all.into_iter().filter(|(_, _, from, to)| from != to).map(|(key, label, from, to)| ProjectChange { key, label, from, to }).collect()
 }
@@ -446,6 +467,8 @@ pub(crate) async fn update_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     let moved = crate::runs::update_project(cx.st, cx.actor, &cur.id, input).map_err(err)?;
     // HT-44: back from archived, it gets its Coordinator again; its Coordinator follows it to its team
     crate::coordinator::after_save(cx.st, &cx.st.you_id, &cur.id);
+    // HT-155: a new website address is read in the background
+    crate::site::after_save(cx.st, &cur.id);
     cx.changed("projects");
     if moved {
         // Its cards are in the new team's columns: that team's agents may take those in its Auto columns.
@@ -459,7 +482,7 @@ pub(crate) async fn update_project(cx: &Cx<'_>, a: &Args) -> Result<Value, Strin
     let label = format!("{} ({})", p.name, p.key);
     let mut v = json!({"ok": true, "project": {"id": p.id, "key": p.key, "name": p.name, "status": p.status, "repo_path": p.repo_path,
               "repository": p.repo_url, "provider": super::provider(p.repo_url.as_deref()), "test_runs_at_once": p.test_runs_at_once,
-              "team": p.team_name},
+              "team": p.team_name, "website_url": p.website_url},
               "link": link("project", &p.id, &label)});
     if moved {
         v["done"] = json!(format!("moved to {} with all its cards", p.team_name.as_deref().unwrap_or("the team")));

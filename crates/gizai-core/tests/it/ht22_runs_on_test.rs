@@ -348,7 +348,7 @@ fn a_new_install_puts_its_agents_on_default_with_the_lines_they_run_on() {
 /// Undoes HT-136's 0034 and HT-22's 0032 on the file at `path`: none of its columns, no setting, schema 31 (what the Hersir before it left).
 fn back_to_31(path: &Path) {
     let c = Connection::open(path).unwrap();
-    c.execute_batch("DROP TABLE run_summaries; DROP TABLE cloud_audit_heads; DROP TABLE cloud_outbox; DROP TABLE cloud_members; DROP TABLE cloud_projects; DROP TABLE cloud_workspaces; ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json;
+    c.execute_batch("ALTER TABLE projects DROP COLUMN site_icon; ALTER TABLE projects DROP COLUMN site_json; ALTER TABLE projects DROP COLUMN website_url; DROP TABLE run_summaries; DROP TABLE cloud_audit_heads; DROP TABLE cloud_outbox; DROP TABLE cloud_members; DROP TABLE cloud_projects; DROP TABLE cloud_workspaces; ALTER TABLE agent_configs DROP COLUMN runs_on_default; ALTER TABLE tasks DROP COLUMN runs_on_json;
         ALTER TABLE projects DROP COLUMN runs_on_json; DELETE FROM settings WHERE key = 'runs_on_defaults'; PRAGMA user_version = 31;").unwrap();
 }
 
@@ -359,7 +359,7 @@ fn set_line(path: &Path, agent: &str, l: &RunsOn) {
 
 #[test]
 fn after_the_upgrade_the_chief_the_coordinators_and_the_agents_run_on_what_they_ran_on_before() {
-    assert_eq!(db::SCHEMA_VERSION, 34, "0032 is HT-22's");
+    assert_eq!(db::SCHEMA_VERSION, 35, "0032 is HT-22's");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gizai.db");
     let (w_ids, codex) = {
@@ -399,7 +399,7 @@ fn after_the_upgrade_the_chief_the_coordinators_and_the_agents_run_on_what_they_
     }
 
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 34);
+    assert_eq!(db.read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).unwrap(), 35);
     let d = runs_on::defaults(&db).unwrap();
     assert_eq!(d, Defaults { chief: chief_line.clone(), coordinators: chief_line.clone(), agents: board.clone() },
                "the lines are what the Chief and most of the board's agents ran on");
