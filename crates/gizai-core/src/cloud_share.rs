@@ -349,6 +349,17 @@ pub fn close_workspace(db: &Db, id: &str) -> Result<()> {
     })
 }
 
+/// You were removed from the workspace (`member.removed`): it is gone from this computer, with what waited for it. The
+/// projects this computer shared with it stay here as they are, no longer shared.
+pub fn forget_workspace(db: &Db, id: &str) -> Result<()> {
+    db.write(None, |w| {
+        w.conn().execute("DELETE FROM cloud_outbox WHERE workspace_id = ?1 AND sent_at IS NULL", [id])?;
+        w.conn().execute("DELETE FROM cloud_projects WHERE workspace_id = ?1", [id])?;
+        w.conn().execute("DELETE FROM cloud_workspaces WHERE id = ?1", [id])?;
+        Ok(())
+    })
+}
+
 /// The newest change of the workspace's feed this computer has seen.
 pub fn set_last_seq(db: &Db, id: &str, seq: i64) -> Result<()> {
     db.write(None, |w| {

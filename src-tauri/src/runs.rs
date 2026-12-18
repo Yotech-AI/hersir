@@ -73,6 +73,12 @@ pub enum Note {
     /// GA-373: an event of the host the window shows (one of `remote::events::FORWARDED`), under its own name, as that
     /// host sent it. Never sent on to this computer's own devices.
     Forwarded { name: String, payload: serde_json::Value },
+    /// HT-136: the account's workspaces, one opened or closed here, a project shared or no longer, a role (see
+    /// `workspaces`): the `workspaces-changed` event, without a payload.
+    WorkspacesChanged,
+    /// HT-136: what waits to go to Hersir Cloud changed: sent, refused, tried again or dropped (see `workspaces`): the
+    /// `outbox-changed` event, with the outbox's items.
+    OutboxChanged(Vec<gizai_core::cloud_share::OutboxItem>),
 }
 
 impl Note {
@@ -103,6 +109,8 @@ impl Note {
             Note::RemoteChanged(status) => ("remote-changed".into(), value(to_value(status))),
             Note::HostsChanged(hosts) => ("hosts-changed".into(), value(to_value(hosts))),
             Note::Forwarded { name, payload } => (name.clone().into(), payload.clone()),
+            Note::WorkspacesChanged => ("workspaces-changed".into(), Value::Null),
+            Note::OutboxChanged(items) => ("outbox-changed".into(), value(to_value(items))),
         }
     }
 }
