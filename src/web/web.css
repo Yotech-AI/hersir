@@ -96,6 +96,24 @@ a { color: var(--accent-text); }
   background: transparent; color: var(--text); cursor: pointer; }
 .web-icon-btn:hover { background: var(--raised); }
 
+/* HT-147: A1, A5 and A6 sit low on the screen, in reach of a thumb: the title, the text (A5: the computers that stay
+   paired), then Continue with Google and Continue with email, two 52px secondary pills 16 apart, and a line in Meta
+   text-3 under them. Google's G keeps its own colours (Google's sign-in button rules). */
+.web-low .web-island { display: flex; flex-direction: column; }
+.web-low .web-page { flex: 1 0 auto; justify-content: flex-end; width: 100%; }
+.web-low .web-page .web-text { margin-bottom: var(--pwa-space-6); }
+.web-ways { display: flex; flex-direction: column; gap: var(--pwa-space-4); }
+.web-google { display: block; flex: none; width: 20px; height: 20px; }
+.web-foot { margin: var(--pwa-space-4) 0 0; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: center;
+  overflow-wrap: anywhere; }
+.web-kept { margin: calc(-1 * var(--pwa-space-3)) 0 var(--pwa-space-6); padding: 0; list-style: none; }
+.web-kept li { display: flex; align-items: flex-start; gap: var(--pwa-space-3); color: var(--text); }
+.web-kept li > .icon { flex: none; margin-top: calc(var(--pwa-space-3) + 2px); color: var(--text-2); }
+.web-kept-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: var(--pwa-space-3) 0; }
+.web-kept li + li .web-kept-text { border-top: 1px solid var(--line); }
+.web-kept-name { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.web-kept-line { color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
 /* S8 No connection, in the page island */
 .web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--pwa-space-3); padding: var(--pwa-space-5) var(--pwa-side); text-align: center; }
 .web-center .web-big-icon { color: var(--text-2); }
@@ -309,6 +327,12 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .computer-state { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 .computer-check { color: var(--accent-text); }
 .computer-add { min-height: var(--tap); border-top: 1px solid var(--line); color: var(--accent-text); }
+/* S2, Sign out: the question's text centred in Body text-2, then Sign out (a sheet's one destructive button, danger-fill)
+   and Cancel, 52 high and 12 apart */
+.web-signout { display: flex; flex-direction: column; gap: var(--pwa-space-3); }
+.web-signout p { margin: 0 0 var(--pwa-space-5); color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: center; }
+.web-app .sheet .btn.danger { border-color: var(--danger-fill); background: var(--danger-fill); color: #ffffff; }
+.web-app .sheet .btn.danger:hover { border-color: var(--danger-fill); background: color-mix(in srgb, var(--danger-fill) 88%, #000000); }
 @media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
 /* a touch screen keeps :hover on what was tapped last: there the shell's rows and buttons light only while pressed, open or
    current */

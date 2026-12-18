@@ -103,8 +103,11 @@ function useSheet(panel: RefObject<HTMLElement | null>, onClose: () => void, fir
 }
 
 /** A sheet from the bottom on float (C10): its grabber, which drags it down to close it, and its title; a tap beside it
- *  closes it, as Escape does. `first`: what takes the focus when it opens, the first of them it has. */
-export function BottomSheet({ title, onClose, first, children }: { title: string; onClose: () => void; first?: readonly string[]; children: ReactNode }) {
+ *  closes it, as Escape does. `first`: what takes the focus when it opens, the first of them it has. `role` "alertdialog"
+ *  and `describedBy` (its text's id): a sheet that asks before something that can't be undone (S2, Sign out). */
+export function BottomSheet({ title, onClose, first, role = "dialog", describedBy, children }: {
+  title: string; onClose: () => void; first?: readonly string[]; role?: "dialog" | "alertdialog"; describedBy?: string; children: ReactNode;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   useSheet(panel, onClose, first);
   const drag = useRef<{ y: number; by: number } | null>(null);
@@ -123,7 +126,7 @@ export function BottomSheet({ title, onClose, first, children }: { title: string
   const style: CSSProperties | undefined = by ? { transform: `translateY(${by}px)`, transition: "none" } : undefined;
   return (
     <div className="web-scrim sheet-scrim" onClick={onClose}>
-      <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabIndex={-1} style={style}
+      <div ref={panel} className="sheet" role={role} aria-modal="true" aria-labelledby="sheet-title" aria-describedby={describedBy} tabIndex={-1} style={style}
         onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <span className="sheet-grabber" aria-hidden="true" />
