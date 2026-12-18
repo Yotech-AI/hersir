@@ -46,7 +46,16 @@ after T's phase 3 (HC-d and HT-e); section 6 says which can start before.
 
 ## 1. Summary
 
-_Written last; see the end of this run._
+1. **A runner** (`hersir-runner`, no window) on a Linux server of the customer's own is the workspace's (a pool, or one
+   member's); it joins with a one-time code from app.hersir.dev, waits for an admin's Start, and only connects out (3.1).
+2. **Its CLI login is made on the runner** through the vendor's own sign-in, in a store sealed to that machine; Hersir
+   Cloud never sees it. An own runner may use its member's plan; a pool only the company's API key (3.2).
+3. **It claims cards sent to it** for the member who sent them (T's claim plus `for_member_id`), denies its CLI's
+   questions at once, and reports T's run summary plus minutes, cost and what was denied; logs stay on it (3.3).
+4. **A box per run** with only its worktree and a network allowlist, never the repository's own CLI settings; limits
+   from app.hersir.dev that the runner can only narrow (3.4). Included in Team, a runner per paid seat (3.5).
+5. **Recommended: option B** in three phases (own runner, box, pools): eight cards, 34 to 45 agent-days (6, 8). The run
+   engine lives in the Tauri crate and moves out first (D3); the decision that shapes the rest is D4.
 
 ## 2. The project now
 
@@ -95,7 +104,7 @@ workspaces with shared projects whose board lives on Hersir Cloud, and members w
 4. **A device has a kind, and belongs to an account** [V]: `POST /devices` takes `kind` `"desktop"` or `"web"`
    (`PROTOCOL.md:111`); the `devices` table keeps `kind` as a string and `user_id` as a required account
    (`database/migrations/2026_11_20_161039_create_devices_table.php`). A computer's token is a Passport personal access
-   token named `device:<id>`, scope `cloud`, valid a year (`PROTOCOL.md:117-121`, `AppServiceProvider.php:100-113`).
+   token named `device:<id>`, scope `cloud`, valid a year (`PROTOCOL.md:120`, `AppServiceProvider.php:100-113`).
 5. **Hersir's secrets need a desktop keychain** [V]: the Secret Service on Linux; without one Hersir says "No keychain is
    running (Secret Service): start one, like GNOME Keyring or KeePassXC" (`crates/gizai-agents/src/secrets.rs:1-2, 33`).
    The file stand-in is for debug builds and tests only (`secrets.rs:491, 573`; `docs/agent-tools.md:37`). A server has
@@ -116,12 +125,12 @@ workspaces with shared projects whose board lives on Hersir Cloud, and members w
    that is up to your settings. A run nobody watches gets Deny at once: "Denied: nobody watches this run, so nobody can
    allow this here. Go on without it." (`src-tauri/src/asks.rs:6-7, 32`).
 8. **The limits Hersir already enforces** [V]: minutes and tool calls per run (90 and 200 by default,
-   `runs.rs:22-25`), a dollar cap per Claude Code turn (`--max-budget-usd`, `kinds/mod.rs:57`), runs at once (3), memory
+   `runs.rs:24-25`), a dollar cap per Claude Code turn (`--max-budget-usd`, `kinds/mod.rs:57`), runs at once (3), memory
    for all runs and per run, and CPU and disk weights and a CPU quota, in a systemd slice on Linux
    (`crates/gizai-agents/src/run_memory.rs:1-20`), and no new start while the computer is busy (`docs/PLATFORMS.md:111`).
    A runner keeps all of them and adds a workspace's.
 9. **Claims are local; Teams adds the server's** [V]: a run claims its card in the same write that makes the run, with a
-   50-minute lease (`crates/gizai-core/src/runs.rs:9, 22-60`). T's phase 3 adds a claim on the server before any run of
+   50-minute lease (`crates/gizai-core/src/runs.rs:9, 92-126`). T's phase 3 adds a claim on the server before any run of
    a shared card (T 3.3, `POST /workspaces/{ws}/claims`).
 10. **The end of a run pushes the branch, and Hersir opens the pull request with `gh`** [V]: "agents need no GitHub
     login" (`src-tauri/src/pulls.rs:1-7`); the push goes over SSH with your keys or over HTTPS with gh's login. A runner
@@ -202,12 +211,12 @@ pattern is GitHub's, GitLab's and Buildkite's runner tokens and Tailscale's auth
    same fingerprint. The admin compares the two and presses **Start**, with the authenticator's code (T's step-up for
    admin actions, T 3.4). So a join code that leaks gives a stranger at most a runner that waits, in plain sight.
 4. **Its token**: the runner's own, scope `runner`, valid a year and renewed in its last 30 days, as a computer's
-   (`PROTOCOL.md:117-134`); refused at once after **Remove**. It lives in the runner's sealed store (3.2).
+   (`PROTOCOL.md:120-134`); refused at once after **Remove**. It lives in the runner's sealed store (3.2).
 5. **What its token may do**: read the shared projects of its workspace that its limits name (3.4); claim cards sent to
    it or to its pool; write only the cards it claimed (move them by their gates, comment, branch, pull request link,
    hold, run summaries); report its status. Never invite, change roles, share or unshare a project, read the audit log or
    see members' emails. In the sharing schema (T 5.2) this is one more writer, `runner`, beside the roles.
-6. **Pause, Start and Remove** (an owner or admin; an own runner's member may pause and start it too): **Pause** takes
+6. **Pause, Start and Remove** (an owner or admin; an own runner's member too): **Pause** takes
    no new cards and lets the runs at work finish; **Remove** revokes its token at once, releases its claims (its runs
    end), sends `runner.removed`, and the runner wipes its copy of the board, keeping only its worktrees on the
    customer's disk (as T 3.4's removal of a member). Every one of them goes in the audit log.
@@ -354,8 +363,8 @@ runs at work (card, agent, for whom, since when), free places, and per CLI its n
 **The claim** (T 3.3's, with one more field) [I]: before the run, the runner calls `POST /workspaces/{ws}/claims` with
 `{ task_id, run_id, device_id, for_member_id }`. The server checks, in one transaction: the card's `runs_on` names this
 runner, or the pool and this runner is in it; the runner is started; the card's project and column are in its limits
-(3.4); `for_member_id` is the member who sent it, still a member and up; today's spend is under the runner's daily cap;
-nobody else holds the claim. Then a lease of 30 minutes, renewed every 5 minutes while the run lives, released when it
+(3.4, from phase R3); `for_member_id` is the member who sent it, still a member and up; today's spend is under the
+runner's daily cap (from R3); nobody else holds the claim. Then a lease of 30 minutes, renewed every 5 minutes while the run lives, released when it
 ends (T 3.3). A second runner gets `409 claimed`.
 
 **For a pool, the server picks** [I]: rather than every free runner racing for every card, a pool runner asks
@@ -447,14 +456,19 @@ to its environment." So the design doesn't rely on the agent behaving: it limits
   computer, and the docs say so plainly: it is not a boundary against a hostile card. **A pool never runs without the
   box** [I].
 - **What the box doesn't fix** [V Anthropic's gaps, I]: "Within your proxy's allowlist, the agent can send data to any
-  allowed domain" (a push to the team's own git host is one such way, so only the repository's own remote is allowed,
-  not the host as a whole); a kernel bug could let a run out of a container; and the runner's own logins are on the
-  same machine. Hence layer 1, and a VM per runner for the cautious.
+  allowed domain", and the proxy sees host names, not paths ("No TLS inspection"). The box holds no git or registry
+  login, and Hersir pushes after the run, outside the box, so the git host and the registries serve it only to fetch;
+  any allowed host that takes writes without a login is a way out, so the list stays short. A kernel bug could let a
+  run out of a container, and the runner's own logins are on the same machine. Hence layer 1, and a VM per runner for
+  the cautious.
 
 **The limits a workspace sets** [I]: on app.hersir.dev, per runner (and a default for the pool), by an owner or admin;
 enforced by the server when it hands out a claim, and by the runner when it runs. The runner's own `runner.toml` can
 only **narrow** them, never widen them: the server can't make a runner take a project, a column or a host its admin
 didn't allow, as Buildkite's agents enforce `--allowed-repositories` and `--no-command-eval` locally [V Buildkite].
+The server's side comes in phase R3 (HC-f). Before it, in R1, an own runner takes only its member's cards, in the
+shared projects its `runner.toml` names and its member can work on, and the runner enforces the defaults below
+itself; the server checks only that the card was sent to this runner, by its member.
 
 | Limit | Default | Enforced by |
 |---|---|---|
@@ -462,11 +476,11 @@ didn't allow, as Buildkite's agents enforce `--allowed-repositories` and `--no-c
 | Which columns, so which roles | the columns its agents work | the server (`next`) and the runner |
 | Who may send cards to it | members and up; an own runner, its member only | the server |
 | Runs at once | 2 | the runner; the server counts its claims |
-| Minutes and tool calls per run | Hersir's own, 90 and 200 (`runs.rs:22-25`) | the runner |
+| Minutes and tool calls per run | Hersir's own, 90 and 200 (`runs.rs:24-25`) | the runner |
 | Dollars per run | $5 (Claude Code's `--max-budget-usd`, 2.3 item 8) | the runner |
 | Dollars a day, for the runner | $50, counted from its run summaries' costs | the server stops handing out claims; the runner stops starting runs |
 | Memory, CPU and processes per run | 4 GB, 2 CPUs, 1,024 processes | the runner (the box, or its systemd slice, 2.3 item 8) |
-| Hosts its runs may reach | the CLI's API, the repository's remote, npm, PyPI, crates.io | the runner's proxy (`runner.toml` only: the server never sends hosts) |
+| Hosts its runs may reach | the CLI's API, the git host (to fetch: the box has no git login), npm, PyPI, crates.io | the runner's proxy (`runner.toml` only: the server never sends hosts) |
 | How long it keeps run logs | 14 days | the runner |
 
 **Installing it** [I]: Linux first, x86_64 and arm64, as a signed release's ready-made build (the release's own
@@ -493,7 +507,7 @@ customer's.
 
 **What others do** [V, 3.6]: Anthropic offers its self-hosted runners on its Team and Enterprise plans; Grok Build's
 (Cursor's) pool workers need a team's service-account key: "Personal logins and other API key types can't start pool
-workers"; GitHub's and GitLab's runners come with the plans they belong to.
+workers".
 
 **Options** (`PAID-FEATURES.md:53` already puts "Agent runner relay (run agents on your own server)" in Team, later,
 and in Business) [I]:
@@ -689,7 +703,7 @@ projects' commands, its narrower limits, its hosts, its box's image and runtime)
 | `POST /workspaces/{ws}/runners/{id}/start` † | owner, admin; an own runner's member | `{ code }` → the runner | R1 |
 | `POST /workspaces/{ws}/runners/{id}/pause` | owner, admin; an own runner's member | `{}` → the runner | R1 |
 | `DELETE /workspaces/{ws}/runners/{id}` † | owner, admin; an own runner's member | `{ code }` → `204` | R1 |
-| `POST /workspaces/{ws}/claims` | a member's computer (T), or a runner | `{ task_id, run_id, device_id, for_member_id? }` (`for_member_id` required from a runner) → `{ expires_at }`; `409 claimed`, `403 not_sent`, `403 outside_limits`, `402 spent_today` | R1 |
+| `POST /workspaces/{ws}/claims` | a member's computer (T), or a runner | `{ task_id, run_id, device_id, for_member_id? }` (`for_member_id` required from a runner) → `{ expires_at }`; `409 claimed`, `403 not_sent`; from R3 also `403 outside_limits`, `402 spent_today` | R1 |
 | `DELETE /workspaces/{ws}/claims/{task_id}` | the claim's computer; also the member it runs for, an owner or an admin (`{ stop: true }`) | → `204`; rings `claim.changed { task_id, stopped }` | R1 |
 | `PUT /workspaces/{ws}/runners/{id}/limits` † | owner, admin | `{ projects, columns, senders, runs_at_once, minutes, tool_calls, usd_per_run, usd_per_day, code }` → the limits | R3 |
 | `POST /workspaces/{ws}/runners/me/next` | a pool's runner | `{ run_id }` → `200 { task_id, for_member_id, expires_at }` (claimed) or `204` | R3 |
@@ -919,12 +933,13 @@ and their contract test (HT-j, then HT-k); a migration (HT-j), chained with the 
 **HT-k. Runners on screen: app.hersir.dev's Runners pages, and Send to runner on a card**
 - Project HT. Column: To do (after HT-h). Role: frontend. Builds on: HT-h; HC-e's and HC-f's contracts (against a
   fake); T's HT-b and HT-f. Size: 4 to 5.
-- Builds: on app.hersir.dev, the Runners list, Add a runner, a runner's page, Start, Pause, Remove and Change limits;
-  on a card, in the desktop and on the web: Take ▾ with Take on and Send to, Send to the pool (shown once the server
-  answers HC-f's calls), "Runs on", Stop, the gold "needs you" with Continue on; a runner's summary in the activity.
+- Builds: on app.hersir.dev, the Runners list, Add a runner, a runner's page, Start, Pause, Remove, and Change limits
+  (shown once the server answers HC-f's calls); on a card, in the desktop and on the web: Take ▾ with Take on and Send
+  to, Send to the pool (also once HC-f answers), "Runs on", Stop, the gold "needs you" with Continue on; a runner's summary in the activity.
 - Acceptance:
   - [ ] each state of HT-h's design from 5.3's types (component tests)
-  - [ ] Playwright on app.hersir.dev against the local server: add, start, pause, remove, change limits
+  - [ ] Playwright on app.hersir.dev against the local server: add, start, pause, remove; change limits once HC-f is
+        built
   - [ ] `scripts/ui-test.sh` covers Send to runner and "Runs on" on the desktop's card
 
 ### Feature 2: runs in a box (phase R2)
