@@ -53,7 +53,7 @@ mod relay;
 #[path = "fake_workspaces.rs"]
 mod teams;
 pub use teams::FakeWorkspace;
-pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PushSent, RelayBlob, Relayed, Tamper};
+pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PairingRequestSent, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;

@@ -16,13 +16,20 @@
 //!   kept in `pushes` instead of going to a push service; `set_push_subscription` gives a device one without its
 //!   token, `push_gone_next` plays a push service that dropped it, and `add_pair` pairs a host with a device (a web
 //!   device no Hersir plays) without the pairing's calls;
+//! - HT-148, a signed-in phone's request to a computer: `POST /pairings/requests` (the phone: one of the account's
+//!   computers, `404 no_such_device` else, online, `409 offline` else, for 2 minutes), `pairing.requested` to that
+//!   computer's connections only, `GET /pairings/requests/{id}` and `…/answer` (that computer only; `410 expired` after the
+//!   2 minutes), which makes the pair as a confirmed pairing does and sends `pairing.answered` to the phone's connections
+//!   only;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
 //!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
 //!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
 //!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
 //!   events of a name, such as `pairing.joined`, from everyone, and `set_pairing_length` makes new pairings shorter
 //!   (GA-383); `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a
-//!   slow relay (GA-421).
+//!   slow relay (GA-421). HT-148: `pairing_requests` lists the phones' requests, `expire_pairing_request` ends one's 2
+//!   minutes, `set_request_length` makes new ones shorter, and `replace_next_request_key` puts another X25519 key in the
+//!   next request as its computer reads it.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -70,6 +77,12 @@ pub struct Relayed {
 #[derive(Default)]
 pub(super) struct RelayState {
     pairings: Vec<PairingState>,
+    /// HT-148: the phones' requests to a computer, oldest first.
+    requests: Vec<RequestState>,
+    /// How long a new request lasts, in ms (`set_request_length`); None: 2 minutes.
+    request_ms: Option<i64>,
+    /// The next request's X25519 key is another one as its computer reads it (`replace_next_request_key`).
+    swap_request: bool,
     /// (host, device, account, created_at)
     pairs: Vec<(String, String, String, i64)>,
     sockets: HashMap<String, SocketState>,
@@ -153,6 +166,25 @@ struct PairingState {
     cancelled: bool,
 }
 
+/// A phone's request to a computer (HT-148), as `pairing_requests` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingRequestSent {
+    pub id: String,
+    pub account: String,
+    /// The phone that asked, and the computer it asked.
+    pub phone: String,
+    pub host: String,
+    pub phone_name: String,
+    /// Base64 of 32 bytes each, as the computer reads them.
+    pub phone_x25519_pub: String,
+    pub phone_ed25519_pub: String,
+    pub expires_at: i64,
+    /// The computer's answer: Add (true) or Not this phone (false); None while it waits.
+    pub answer: Option<bool>,
+}
+
+type RequestState = PairingRequestSent;
+
 struct SocketState {
     device: Option<String>,
     channels: HashSet<String>,
@@ -191,6 +223,20 @@ impl RelayState {
         }
     }
 
+    /// HT-148: an event on `private-account.<account>` to `device`'s connections only; to none when a test drops its kind.
+    pub(super) fn broadcast_to(&self, account: &str, event: &str, data: &Value, device: &str) {
+        if self.dropped.contains(event) {
+            return;
+        }
+        let channel = format!("private-account.{account}");
+        let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
+        for s in self.sockets.values() {
+            if s.channels.contains(&channel) && s.device.as_deref() == Some(device) {
+                let _ = s.out.send(Out::Text(text.clone()));
+            }
+        }
+    }
+
     /// HT-136: an event on any channel (`private-workspace.<ws>`'s `ws.changed`, `members.changed`), to every connection
     /// that joined it; to none when a test drops its kind (`drop_events`).
     pub(super) fn broadcast_on(&self, channel: &str, event: &str, data: &Value) {
@@ -222,6 +268,7 @@ impl RelayState {
         for p in self.pairings.iter_mut().filter(|p| p.host == device || p.device.as_deref() == Some(device)) {
             p.cancelled = true;
         }
+        self.requests.retain(|r| r.host != device && r.phone != device);
         self.broadcast(account, "device.removed", &json!({ "id": device }), Some(device));
         for s in self.sockets.values().filter(|s| s.device.as_deref() == Some(device)) {
             let _ = s.out.send(Out::Close);
@@ -345,6 +392,30 @@ impl super::FakeCloud {
         self.state().relay.pairing_ms = Some(ms);
     }
 
+    /// HT-148: the phones' requests to a computer so far, oldest first.
+    pub fn pairing_requests(&self) -> Vec<PairingRequestSent> {
+        self.state().relay.requests.clone()
+    }
+
+    /// Ends a request's 2 minutes now: reading or answering it answers `410 expired`.
+    pub fn expire_pairing_request(&self, id: &str) {
+        let mut s = self.state();
+        if let Some(r) = s.relay.requests.iter_mut().find(|r| r.id == id.to_ascii_lowercase()) {
+            r.expires_at = now_ms() - 1;
+        }
+    }
+
+    /// From now on a new request lasts `ms` (2 minutes to begin with), in its `expires_at` too.
+    pub fn set_request_length(&self, ms: i64) {
+        self.state().relay.request_ms = Some(ms);
+    }
+
+    /// Plays a server that puts its own key in between: the next request's X25519 key, as its computer reads it
+    /// (`GET /pairings/requests/{id}`), is another one, so the computer shows other numbers than the phone.
+    pub fn replace_next_request_key(&self) {
+        self.state().relay.swap_request = true;
+    }
+
     /// Pairs two devices of one account as (host, device) without the pairing's calls and MACs, as when a PWA paired with
     /// the host (GA-399: a test's web device, which no Hersir plays). False when either isn't a device of the fake, they
     /// are another account's each, or they are paired that way already.
@@ -418,6 +489,11 @@ fn plan_required() -> Reply {
     Reply::error(402, "plan_required", "Hersir on your other devices needs a Hersir Cloud plan.")
 }
 
+/// A request after its 2 minutes (HT-148).
+fn request_expired() -> Reply {
+    Reply::error(410, "expired", "This request ended: ask again on the phone.")
+}
+
 fn is_mac(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).and_then(unb64).is_some_and(|m| (16..=64).contains(&m.len()))
 }
@@ -427,6 +503,70 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
     let mut s = shared.state();
     let now = now_ms();
     let reply = match (method, parts) {
+        // HT-148: a signed-in phone asks one of the account's computers to add it
+        ("POST", ["pairings", "requests"]) => {
+            if !plan_active(&s, account) {
+                return Some(plan_required());
+            }
+            let text = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
+            let (Some(host), Some(x25519), Some(ed25519)) = (text("host_device_id"), text("phone_x25519_pub"), text("phone_ed25519_pub")) else {
+                return Some(invalid("host_device_id, phone_x25519_pub and phone_ed25519_pub are needed."));
+            };
+            if !is_key(&x25519) || !is_key(&ed25519) {
+                return Some(invalid("phone_x25519_pub and phone_ed25519_pub must be the base64 of 32 bytes."));
+            }
+            let host = host.trim().to_ascii_lowercase();
+            let computer = s.devices.iter().find(|d| d.id == host && d.account == account && d.revoked_at.is_none() && d.kind == "desktop");
+            if host == device || computer.is_none() {
+                return Some(Reply::error(404, "no_such_device", "That isn't one of this account's computers."));
+            }
+            if !s.relay.online(&host) {
+                return Some(Reply::error(409, "offline", "That computer isn't online: it is asleep, or Hersir is closed there."));
+            }
+            let phone_name = s.devices.iter().find(|d| d.id == device).map(|d| d.name.clone()).unwrap_or_default();
+            let id = uuid7();
+            let expires_at = now + s.relay.request_ms.unwrap_or(crate::pairing::REQUEST_MS);
+            let mut x25519 = x25519.trim().to_string();
+            if std::mem::take(&mut s.relay.swap_request) {
+                x25519 = STANDARD.encode(random::<32>().unwrap_or([3; 32]));
+            }
+            s.relay.requests.push(RequestState {
+                id: id.clone(), account: account.into(), phone: device.into(), host: host.clone(), phone_name: phone_name.clone(),
+                phone_x25519_pub: x25519, phone_ed25519_pub: ed25519.trim().to_string(), expires_at, answer: None,
+            });
+            s.relay.broadcast_to(account, "pairing.requested", &json!({ "id": id, "phone_device_id": device, "phone_name": phone_name }), &host);
+            Reply::json(201, &json!({ "id": id, "expires_at": expires_at }))
+        }
+        ("GET", ["pairings", "requests", id]) => {
+            let id = id.to_ascii_lowercase();
+            match s.relay.requests.iter().find(|r| r.id == id && r.account == account && r.host == device && r.answer.is_none()) {
+                Some(r) if r.expires_at < now => request_expired(),
+                Some(r) => Reply::json(200, &json!({
+                    "id": r.id, "phone_device_id": r.phone, "phone_name": r.phone_name, "phone_x25519_pub": r.phone_x25519_pub,
+                    "phone_ed25519_pub": r.phone_ed25519_pub, "expires_at": r.expires_at,
+                })),
+                None => not_found("There is no such request for this computer."),
+            }
+        }
+        ("POST", ["pairings", "requests", id, "answer"]) => {
+            let Some(accept) = body.get("accept").and_then(Value::as_bool) else {
+                return Some(invalid("accept must be true or false."));
+            };
+            let id = id.to_ascii_lowercase();
+            let Some(r) = s.relay.requests.iter_mut().find(|r| r.id == id && r.account == account && r.host == device && r.answer.is_none()) else {
+                return Some(not_found("There is no such request for this computer."));
+            };
+            if r.expires_at < now {
+                return Some(request_expired());
+            }
+            r.answer = Some(accept);
+            let phone = r.phone.clone();
+            if accept && !s.relay.paired(device, &phone) {
+                s.relay.pairs.push((device.to_string(), phone.clone(), account.to_string(), now));
+            }
+            s.relay.broadcast_to(account, "pairing.answered", &json!({ "id": id, "accepted": accept }), &phone);
+            Reply::json(200, &json!({}))
+        }
         ("POST", ["pairings"]) => {
             if !plan_active(&s, account) {
                 return Some(plan_required());
