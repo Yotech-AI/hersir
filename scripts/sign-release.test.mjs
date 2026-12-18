@@ -105,10 +105,12 @@ case "$1 $2" in
 esac
 `;
 
-// HT-124: sign-release.sh runs scripts/packages.sh with /bin/bash, which reads BASH_ENV too. Its tests are in
-// packages.test.mjs: here it only writes how it ran (with the SSH_AUTH_SOCK it got) to $RAN, and ends with
-// $FAKE_PACKAGES, so no test publishes anything.
-const PACKAGES = `case "$0" in */scripts/packages.sh) { printf 'packages.sh'; printf ' [%s]' "$@"; printf ' agent=[%s]' "\${SSH_AUTH_SOCK:-}"; echo; } >> "$RAN"; exit "\${FAKE_PACKAGES:-0}" ;; esac`;
+// HT-124: sign-release.sh runs scripts/packages.sh with /bin/bash. Its tests are in packages.test.mjs: here a function
+// named /bin/bash takes that call in sign-release.sh's own shell (bash looks a function up before the program, slash or
+// not), writes how it ran (with the SSH_AUTH_SOCK a program it starts gets) to $RAN, and ends with $FAKE_PACKAGES, so no
+// test publishes anything; any other /bin/bash runs as itself. Not a check of $0 in packages.sh's own BASH_ENV: bash
+// before 5.2, as macOS's /bin/bash 3.2, reads BASH_ENV before $0 and $1... are the script's (HT-143).
+const PACKAGES = `/bin/bash() { case "\${1:-}" in */scripts/packages.sh) shift; { printf 'packages.sh'; printf ' [%s]' "$@"; printf ' agent=[%s]' "$(command printenv SSH_AUTH_SOCK)"; echo; } >> "$RAN"; return "\${FAKE_PACKAGES:-0}" ;; esac; command /bin/bash "$@"; }`;
 
 // What BASH_ENV names: gh is the stand-in, and ssh-keygen writes how it ran to $RAN, then runs as itself.
 const STANDINS = `${PACKAGES}
