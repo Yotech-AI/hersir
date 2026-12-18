@@ -66,8 +66,8 @@ pub(super) fn parse(html: &str, page: &Url) -> Head {
     let mut i = 0;
     while let Some(lt) = s[i..].find('<').map(|p| i + p) {
         let rest = &s[lt..];
-        if rest.starts_with("<!--") {
-            i = rest[4..].find("-->").map_or(s.len(), |e| lt + 4 + e + 3);
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            i = comment.find("-->").map_or(s.len(), |e| lt + 4 + e + 3);
             continue;
         }
         if rest.starts_with("<!") || rest.starts_with("<?") || rest.starts_with("</") {
