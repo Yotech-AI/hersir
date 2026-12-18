@@ -43,12 +43,13 @@ export function BackButton() {
 
 /** `id`: an earlier chat, to read; none: the one you write in. `item`: what the Chief asked that the address names
  *  (#/chat?item=<id>, where a push goes, HT-7): the chat it asked in opens at it, and the next message answers it. `archive`:
- *  Earlier chats (#/chats). For the chat you write in (HT-146): `menu`, ☰ at its top bar's left; `computer`, its title, the
+ *  Earlier chats (#/chats). `at`: a message the chat opens at, marked (HT-28: a search hit, from the side menu's Search chats
+ *  and cards). For the chat you write in (HT-146): `menu`, ☰ at its top bar's left; `computer`, its title, the
  *  computer's name with ⌄; `places`, the Places bar under its text box. An earlier chat and Earlier chats have Back there,
  *  their title and no Places bar. `band`: the computer went offline while this was open (P13): the band at the island's
  *  top, the page under it at 50 % and every write disabled. */
-export function PhoneChat({ id: named, item, archive = false, menu, computer, places, band }: {
-  id?: string; item?: string; archive?: boolean; menu?: ReactNode; computer?: ReactNode; places?: ReactNode; band?: ReactNode;
+export function PhoneChat({ id: named, item, at, archive = false, menu, computer, places, band }: {
+  id?: string; item?: string; at?: string; archive?: boolean; menu?: ReactNode; computer?: ReactNode; places?: ReactNode; band?: ReactNode;
 }) {
   useEffect(() => { watchSteps(); }, []);
   const asked = useItemChat(named, item);
@@ -91,7 +92,7 @@ export function PhoneChat({ id: named, item, archive = false, menu, computer, pl
     <>
       {back ? <PhoneTopBar left={<BackButton />} title={thread?.title ?? ""} /> : <PhoneTopBar left={menu} title={computer ?? "Chat"} />}
       {body(lead && id && (
-        <ChatThread threadId={id} thread={thread} agent={lead} item={item} readOnly={readOnly} />
+        <ChatThread threadId={id} thread={thread} agent={lead} item={item} at={at} readOnly={readOnly} />
       ))}
       {!back && places}
     </>

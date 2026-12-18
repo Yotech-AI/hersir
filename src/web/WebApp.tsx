@@ -136,7 +136,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : !shown ? null
           // a new session draws the chat again, so it reads everything from the computer anew
           : <DrawerHost key={session}>
-            <PhoneChat id={route.id} item={route.item} archive={route.page === "chats"} menu={menu} computer={computer} places={places("chat")}
+            <PhoneChat id={route.id} item={route.item} at={route.at} archive={route.page === "chats"} menu={menu} computer={computer} places={places("chat")}
               band={gone && band ? <HostBand host={shown} at={band.at} /> : null} />
           </DrawerHost>}
         {sheets}
