@@ -17,8 +17,8 @@ export const PHONE_CSS = `
 .ph .bar .icon { width: 22px; height: 22px; }
 .ph .bar .ttl { flex: 1; text-align: center; font-weight: 600; display: inline-flex; justify-content: center; align-items: center; gap: 4px; }
 .ph .bar .ttl .icon { width: 18px; height: 18px; color: var(--text-3); }
-.ph .bar .side { width: 64px; display: inline-flex; color: var(--text); }
-.ph .bar .side.r { justify-content: flex-end; color: var(--accent-text); font-weight: 600; font-size: 16px; }
+.ph .bar .ph-side { width: 64px; display: inline-flex; color: var(--text); }
+.ph .bar .ph-side.r { justify-content: flex-end; color: var(--accent-text); font-weight: 600; font-size: 16px; }
 .ph .tabs-ph { display: flex; gap: 6px; padding: 6px 12px 8px; overflow: hidden; white-space: nowrap; }
 .ph .tabs-ph span { padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--text-2); }
 .ph .tabs-ph span.on { background: var(--raised-2); color: var(--text); }
@@ -64,7 +64,7 @@ const ico = (n) => I(n, "icon");
 const shell = (inner) => `<div class="ph" style="height:100%">${`<div class="sbar"><span>9:41</span><span class="bat">${ico("Signal")}<i></i></span></div>`}${inner}<div class="home"><i></i></div></div>`;
 const phAv = (p) => `<span class="av">${p.ini}</span>`;
 
-const members = shell(`<div class="bar"><span class="side">${ico("ChevronLeft")}</span><span class="ttl">Members</span><span class="side r">Invite</span></div>
+const members = shell(`<div class="bar"><span class="ph-side">${ico("ChevronLeft")}</span><span class="ttl">Members</span><span class="ph-side r">Invite</span></div>
 <div class="body">
   <div class="grp">Yotech · 4 of 5 seats used</div>
   <div class="box">
@@ -89,7 +89,7 @@ const accept = shell(`<div class="logo">${MARK}Hersir</div>
 <div class="cta"><span class="pill p">Join Yotech</span><span class="pill s">Not now</span></div>
 <div class="small">Signed in as cas@kade.example · <span style="color:var(--accent-text)">Not you?</span></div>`);
 
-const board = shell(`<div class="bar"><span class="side">${ico("Menu")}</span><span class="ttl">GFW ${ico("ChevronDown")}</span><span class="side"></span></div>
+const board = shell(`<div class="bar"><span class="ph-side">${ico("Menu")}</span><span class="ttl">GFW ${ico("ChevronDown")}</span><span class="ph-side"></span></div>
 <div class="tabs-ph"><span>To do<b>3</b></span><span class="on">In progress<b>2</b></span><span>Testing<b>1</b></span><span>Review<b>2</b></span></div>
 <div class="body">
   <div class="row"><div class="id">GFW-7</div><div class="t">Wishlist: share a list by link</div><div class="m"><span class="dt live"></span>Frontend for Ben is working · 12 min</div></div>
