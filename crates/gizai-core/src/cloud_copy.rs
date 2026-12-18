@@ -338,11 +338,9 @@ fn put_row(c: &Connection, table: &str, t: &SharedTable, row: &Map<String, Value
         names.push(k.to_string());
         vals.push(sql_of(row.get(k).unwrap_or(&Value::Null)));
     }
-    for f in &t.fields {
-        if has_column(&cols, f) && let Some(v) = row.get(f) {
-            names.push(f.clone());
-            vals.push(sql_of(v));
-        }
+    for f in shared.iter().copied() {
+        names.push(f.to_string());
+        vals.push(sql_of(&row[f]));
     }
     for (name, ty, not_null, default) in &cols {
         if names.contains(name) || (!*not_null && name != "version") || (*default && name != "version") {
@@ -448,6 +446,8 @@ struct Ctx<'a> {
     projects: Vec<(String, Option<String>)>,
     /// Rows reached backwards that wait for a row pointing at them: (tbl, row id) → the row.
     held: HashMap<(String, String), Map<String, Value>>,
+    /// A column's next column that wasn't here yet when the column came: (column, its next), set at the end.
+    next_states: Vec<(String, Value)>,
 }
 
 impl Ctx<'_> {
@@ -560,6 +560,14 @@ fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
     {
         return Ok(false);
     }
+    // the columns of a team come in any order: a next column not here yet is set at the end
+    if ch.tbl == "workflow_states"
+        && let Some(next) = row.get("next_state_id").and_then(Value::as_str).map(str::to_string)
+        && !c.query_row("SELECT count(*) > 0 FROM workflow_states WHERE id = ?1", [&next], |r| r.get::<_, bool>(0))?
+        && let Some(v) = row.remove("next_state_id")
+    {
+        ctx.next_states.push((ch.row_id.clone(), v));
+    }
     ensure_actors_of(c, &ch.tbl, &row, Some(ch))?;
     release_held(c, ctx, &ch.tbl, &row, ch.seq)?;
     put_row(c, &ch.tbl, t, &row, Some(ch.seq), &waiting)
@@ -573,7 +581,7 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
     db.write(None, |w| {
         without_capture(w, |w| {
             let c = w.conn();
-            let mut ctx = Ctx { ws, schema: &schema, projects: ws_projects(c, ws)?, held: HashMap::new() };
+            let mut ctx = Ctx { ws, schema: &schema, projects: ws_projects(c, ws)?, held: HashMap::new(), next_states: Vec::new() };
             let mut out = Applied::default();
             for ch in changes {
                 c.execute_batch("SAVEPOINT cloud_change")?;
@@ -598,6 +606,10 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
                         out.skipped += 1;
                     }
                 }
+            }
+            for (state, next) in std::mem::take(&mut ctx.next_states) {
+                c.execute("UPDATE workflow_states SET next_state_id = ?2 WHERE id = ?1 AND (?2 IS NULL OR ?2 IN (SELECT id FROM workflow_states))",
+                          params![state, sql_of(&next)])?;
             }
             c.execute("UPDATE cloud_workspaces SET last_seq = max(last_seq, ?2) WHERE id = ?1", params![ws, last_seq])?;
             Ok(out)
@@ -1236,8 +1248,10 @@ pub fn check(db: &Db, ws: &str, project_id: &str, server: &BTreeMap<String, Vec<
             }
             out
         };
-        let mine = index(&here);
+        let mut mine = index(&here);
         let theirs = index(server);
+        // a row only marked deleted here (something of this computer still points at it) that the server deleted
+        mine.retain(|k, row| theirs.contains_key(k) || !row.iter().any(|(c, v)| c == "deleted_at" && !v.is_null()));
         drift.here = mine.len();
         drift.server = theirs.len();
         let all: BTreeSet<&(String, String)> = mine.keys().chain(theirs.keys()).collect();
