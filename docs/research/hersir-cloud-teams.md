@@ -44,28 +44,17 @@ app. If the comments ask something else, say so on the card and the answer follo
 
 ## 1. Summary
 
-1. **A workspace is a set of shared projects on Hersir Cloud.** The server holds the one true copy of a shared project's
-   board: its columns, cards, comments, assignees and short summaries of runs. Each member's Hersir keeps a copy of the
-   shared projects it opens, so it works offline and its own agents run the cards assigned to that member. Projects you
-   don't share stay on their computer, as Remote has them (option B, section 4).
-2. **Code, worktrees, `.env` files, run logs, CLI sessions, the Chief's chat, Memory, agents' setups and everything in
-   the keychain never leave a computer.** That holds by construction: only an allowlist of tables and fields is ever
-   sent (a test fails on a new column that is on neither list), secrets were never in SQLite, the fields that run
-   programs stay on their computer as Remote already rules, and text going up is checked for secrets (3.6).
-3. **Roles**: owner, admin, member and viewer. Invites by email; every member signs in with password and authenticator;
-   removing someone ends their access at once. **The audit log** keeps a year of who did what, hash-chained, with a
-   signed head each day that members' Hersirs keep, so the server can't rewrite it unseen (3.4, 3.5).
-4. **app.hersir.dev is the one place for people** (decision of 18 December): the workspace's pages, its members, the
-   audit log and the team board, built from the same screens as the desktop and deployed only from a signed release.
-   Sign-in, the API and Reverb stay on cloud.hersir.dev (3.7, 3.11).
-5. **Phases**: 1. workspace, invites, roles and audit log; 2. a read-only board on app.hersir.dev, published by the
-   computer the project lives on; 3. assigning members and taking cards on your own computer, with claims on the
-   server; 4. Cloud Agents. **Eleven cards**: four for HC, seven for HT (one of them research), about 45 to 60 agent-days (section 8).
-6. **Cost**: about €0 extra a month up to 10 teams and €20 to €40 at 100; the Team plan as `docs/PAID-FEATURES.md`
-   has it (€10 a seat a month yearly, €12 monthly, at least 2) more than covers it (3.10).
-7. **The decision that shapes the rest (T1)**: may Hersir Cloud read a shared project's board? Recommended yes, for the
-   board only, so the server can enforce roles, keep an honest audit log and serve the web board; the alternative is
-   end-to-end encryption with a key per workspace, about half again as much work, with a weaker audit log.
+1. **A workspace is a set of shared projects** whose board (columns, cards, comments, assignees, run summaries) has its
+   true copy on Hersir Cloud; members' Hersirs keep copies and run only the cards their member took (option B, 4).
+2. **Code, `.env` files, run logs, CLI sessions, chats, Memory, agents' setups and keys never leave a computer**: an
+   allowlist of shared fields with a test, Remote's host-only fields, no secrets in SQLite, a secret check (3.6).
+3. **Roles** owner, admin, member, viewer; invites by email; 2FA for all; a year of audit log, hash-chained (3.4, 3.5).
+4. **app.hersir.dev is the one place for people** (18 Dec): workspace pages, account page and board, from the signed
+   release's screens; sign-in and the API stay on cloud.hersir.dev (3.7, 3.11, 3.12).
+5. **Phases**: 1 workspace, invites, roles, audit log; 2 read-only board; 3 assign and take; 4 Cloud Agents (6).
+6. **Eleven cards**, four HC and seven HT, about 45 to 60 agent-days (8). Extra server cost about €0 to €40 a month up
+   to 100 teams; Team at €10 a seat covers it (3.10). **The decision that shapes the rest is T1**: may the server read a
+   shared board? Recommended yes, for the board only; end to end costs half again as much and weakens the audit log.
 
 ## 2. The project now
 
@@ -227,6 +216,9 @@ Polling alone would work too, but a board two people use at once and that lags 3
 
 ### 3.2 Question 2: who owns which data
 
+What is shared and what isn't is the recommendation [I]; the tables, fields and folders it names are the code's
+[V, 2.3]. "Never" rows hold by the means of 3.6.
+
 | Data | Owned by | Leaves the computer? | Where it lives |
 |---|---|---|---|
 | The workspace: name, plan, seats | the workspace | yes | the server |
@@ -258,6 +250,9 @@ pull request. Showing a run's log to a teammate on request, end to end through t
 T9).
 
 ### 3.3 Question 3: conflicts
+
+The rules are the recommendation [I], on the server's order of 3.1 (Linear's model, 3.9) and the claims the code has
+today (`runs.rs:96-126`) [V]. The texts are drafts for the design card.
 
 | What happens | The rule | What you see |
 |---|---|---|
@@ -455,7 +450,7 @@ shows who changed what. Section 7 lists it with the rest.
   (`check_web.rs:1-15`). Nothing changes there.
 - The data comes from cloud.hersir.dev's API with the member's own token from the *Hersir web* sign-in (PKCE), which
   CORS already allows from app.hersir.dev only (`config/cors.php:18-22`); the web app's Content Security Policy already
-  limits where it may connect (`src/web/csp.test.ts`).
+  limits where it may connect to cloud.hersir.dev, its socket and R2 (`vite.config.ts:77`, `src/web/csp.test.ts:26`).
 - Under option B, a changed web app could read the team's board with a member's token, but no more than that member may,
   and admin actions need the authenticator's code (3.4). Under option C, the web app would hold the workspace's key, and
   the signed deploy would be all that stands between a taken-over Cloudflare account and the team's board.
