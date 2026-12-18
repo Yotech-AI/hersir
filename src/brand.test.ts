@@ -210,6 +210,9 @@ const MARK_D = "M5 3C5 2.862 5.028 2.731 5.079 2.611C5.129 2.491 5.203 2.383 5.2
 // The four strokes of 2 it is merged from, the drawing Jefsev approved in GW-11: the stems, the sheer and the keel.
 const MARK_STROKES = "M6 3L6 21M18 3L18 21M6 8C6.8 10.8 8.2 11.6 12 11.6C15.8 11.6 17.2 10.8 18 8M6 8C6.4 13.6 8.2 15.6 12 15.6C15.8 15.6 17.6 13.6 18 8";
 const AMBER = "#f2a53a", AMBER_LIGHT = "#9e5500";
+// HT-130: the app icon and the favicon are the mark in hersir.dev's blue (--yt-blue) on a white badge, its edge ink at 16 %
+const BLUE = "#2563eb", BADGE = "#ffffff", EDGE_INK = "#16191c";
+const ICON_FILES = ["favicon.svg", "favicon-16.svg", "favicon-32.svg", "favicon-48.svg", "app-icon-16.svg", "app-icon-32.svg", "app-icon-1024.svg", "app-icon-macos-1024.svg"];
 // GizAi's G (GA-52), the drawing these files replace
 const OLD_G = "M75.11 11.56A45 45 0 1 0";
 
@@ -255,11 +258,11 @@ describe("design/brand holds Hersir's mark, logo, favicon and app icon (GA-230)"
     // its hull one closed shape, where the 32 px drawing is the mark with its hole, one outline without a stroke (GA-239)
     for (const f of ["favicon-16.svg", "app-icon-16.svg"]) {
       const cut = read(`${BRAND}/${f}`);
-      expect([f, cut]).toEqual([f, expect.stringContaining(`stroke="${AMBER}" stroke-width="2" stroke-linecap="round" d="M4 2.5L4 13.5M12 2.5L12 13.5"`)]);
-      expect([f, cut]).toEqual([f, expect.stringContaining(`<path fill="${AMBER}" stroke="${AMBER}" stroke-width="0.6" stroke-linejoin="round" d="M4 5C4.4 9.6 5.6 10.8 8 10.8C10.4 10.8 11.6 9.6 12 5C11.4 6.9 10.4 7.6 8 7.6C5.6 7.6 4.6 6.9 4 5Z"/>`)]);
+      expect([f, cut]).toEqual([f, expect.stringContaining(`stroke="${BLUE}" stroke-width="2" stroke-linecap="round" d="M4 2.5L4 13.5M12 2.5L12 13.5"`)]);
+      expect([f, cut]).toEqual([f, expect.stringContaining(`<path fill="${BLUE}" stroke="${BLUE}" stroke-width="0.6" stroke-linejoin="round" d="M4 5C4.4 9.6 5.6 10.8 8 10.8C10.4 10.8 11.6 9.6 12 5C11.4 6.9 10.4 7.6 8 7.6C5.6 7.6 4.6 6.9 4 5Z"/>`)]);
     }
-    expect(read(`${BRAND}/favicon-32.svg`)).toContain(`<path fill="${AMBER}" d="${placed(MARK_D, 4, 4, 1)}"/>`);
-    expect(read(`${BRAND}/favicon-32.svg`)).not.toContain(`stroke="${AMBER}"`);
+    expect(read(`${BRAND}/favicon-32.svg`)).toContain(`<path fill="${BLUE}" d="${placed(MARK_D, 4, 4, 1)}"/>`);
+    expect(read(`${BRAND}/favicon-32.svg`)).not.toContain(`stroke="${BLUE}"`);
   });
 
   it("makes the 1024 app icon for Linux and Windows and macOS's 824 px rounded square with its shadow", () => {
@@ -269,7 +272,44 @@ describe("design/brand holds Hersir's mark, logo, favicon and app icon (GA-230)"
     expect(mac).toContain('filter="url(#hs-shadow)"');
     // Apple's grid: the square runs from 100 to 924, 824 wide
     expect(mac).toMatch(/d="M100 [\d.]+C100 [\s\S]*L924 [\d.]+/);
-    expect(mac).toContain(`<path fill="${AMBER}"`);
+    expect(mac).toContain(`<path fill="${BLUE}"`);
+  });
+
+  // HT-130 QA (Jefsev, 18 Dec): a white badge with the blue H from hersir.dev, its edge ink at 16 % so it shows on white
+  it("draws every app icon and favicon as the blue mark on a white badge with a thin ink edge, no amber and no iron tile", () => {
+    for (const f of ICON_FILES) {
+      const svg = read(`${BRAND}/${f}`), colours = [...new Set(svg.match(/#[0-9a-f]{6}/gi))].sort();
+      // the macOS icon keeps Apple's black shadow, at 30 %
+      expect([f, colours]).toEqual([f, (f.includes("macos") ? [BADGE, EDGE_INK, BLUE, "#000000"] : [BADGE, EDGE_INK, BLUE]).sort()]);
+      expect([f, svg.includes("linearGradient"), svg.includes(AMBER)]).toEqual([f, false, false]);
+      expect([f, svg]).toEqual([f, expect.stringMatching(new RegExp(`fill="${BADGE}"[^>]*/>\n<(rect|path) [^>]*fill="none" stroke="${EDGE_INK}" stroke-opacity="0.16"`))]);
+    }
+    // the badges: the master's 896 tile in the 1024 canvas, its edge 8 wide inside it (1 px at 128 px); the cuts fill their square, a 1 px edge
+    const master = read(`${BRAND}/app-icon-1024.svg`);
+    expect(master).toContain(`<rect x="64" y="64" width="896" height="896" rx="199.5" fill="${BADGE}"/>`);
+    expect(master).toContain(`<rect x="68" y="68" width="888" height="888" rx="195.5" fill="none" stroke="${EDGE_INK}" stroke-opacity="0.16" stroke-width="8"/>`);
+    expect(read(`${BRAND}/app-icon-macos-1024.svg`)).toContain(`fill="none" stroke="${EDGE_INK}" stroke-opacity="0.16" stroke-width="8"`);
+    for (const [f, s, rx] of [["favicon-16.svg", 16, 3.5], ["app-icon-16.svg", 16, 3.5], ["favicon-32.svg", 32, 7], ["app-icon-32.svg", 32, 7], ["favicon.svg", 32, 7], ["favicon-48.svg", 48, 10.5]] as const) {
+      const svg = read(`${BRAND}/${f}`);
+      expect([f, svg]).toEqual([f, expect.stringContaining(`<rect width="${s}" height="${s}" rx="${rx}" fill="${BADGE}"/>\n<rect x="0.5" y="0.5" width="${s - 1}" height="${s - 1}" rx="${rx - 0.5}" fill="none" stroke="${EDGE_INK}" stroke-opacity="0.16"/>`)]);
+    }
+    // the mark is the last path, filled blue, in the 1024 masters as in the 48 px cut
+    for (const f of ["app-icon-1024.svg", "app-icon-macos-1024.svg", "favicon-48.svg"]) {
+      const paths = [...read(`${BRAND}/${f}`).matchAll(/<path [^>]*\/>/g)].map((m) => m[0]);
+      expect([f, paths[paths.length - 1]?.startsWith(`<path fill="${BLUE}" d="`)]).toEqual([f, true]);
+    }
+  });
+
+  it("the favicon the website takes is the 32 px drawing, and public/favicon.svg is its copy (HT-130)", () => {
+    expect(read(`${BRAND}/favicon.svg`)).toBe(read(`${BRAND}/favicon-32.svg`));
+    expect(read("public/favicon.svg")).toBe(read(`${BRAND}/favicon.svg`));
+  });
+
+  it("the mark and the logos keep the brand amber: only the app icon and the favicon turned blue (HT-130)", () => {
+    for (const f of [...["on-dark", "on-light", "white", "black"].flatMap((c) => [`mark-${c}.svg`, `logo-horizontal-${c}.svg`, `logo-stacked-${c}.svg`]), "tray-template.svg"]) {
+      expect([f, read(`${BRAND}/${f}`).includes(BLUE)]).toEqual([f, false]);
+    }
+    for (const f of ["src/assets/gizai-logo.svg", "src/assets/hersir-mark.svg"]) expect([f, read(f).includes(BLUE), read(f).includes("currentColor")]).toEqual([f, false, true]);
   });
 
   it("README describes every file, the colours and the cuts, and names the Figma frames", () => {
@@ -281,6 +321,9 @@ describe("design/brand holds Hersir's mark, logo, favicon and app icon (GA-230)"
     for (const id of ["198:258", "198:263", "184:2", "236:384", "246:528"]) expect([id, readme.includes(id)]).toEqual([id, true]);
     expect(readme).toContain(AMBER);
     expect(readme).toContain(AMBER_LIGHT);
+    // HT-130: the icon's blue and white badge, why, and the two files the website takes
+    for (const t of [BLUE, BADGE, EDGE_INK, "16 %", "18\n  December 2026", "a white badge with the blue H from hersir.dev"]) expect([t, readme.includes(t)]).toEqual([t, true]);
+    expect(readme).toContain("**`design/brand/favicon.svg` and `app-icon-1024.svg` are the files the website takes**");
     // GA-239: it says the mark is one outline, and keeps the strokes it is merged from
     expect(readme).toContain("merged into one filled outline");
     expect(readme).toContain(MARK_STROKES);
@@ -439,7 +482,7 @@ describe("the longboat H is one filled outline, so each stem is one straight lin
 
     it("no row of a stem's outer edge differs from the others, and nothing lies outside it, in any PNG, icon.ico or icon.icns", () => {
       for (const [f, im, e, size] of IMAGES()) {
-        const got = edgeWobble(im, e, size, (x, y, bgx) => { const bg = im.at(bgx, y)[0]!; return (im.at(x, y)[0]! - bg) / (0xf2 - bg); });
+        const got = edgeWobble(im, e, size, (x, y, bgx) => { const bg = im.at(bgx, y)[0]!; return (im.at(x, y)[0]! - bg) / (0x25 - bg); });
         expect([f, got.left.wobble < 0.015, got.left.outside < 0.015, got.right.wobble < 0.015, got.right.outside < 0.015]).toEqual([f, true, true, true, true]);
       }
     }, 30_000);
@@ -452,12 +495,12 @@ describe("the longboat H is one filled outline, so each stem is one straight lin
     });
 
     it("left and right mirror each other in each of them, within resvg's steps of coverage", () => {
-      const bg = rgbOf("#0b0e11");
+      const bg = rgbOf(BADGE);
       for (const [f, { w, h, px }] of [...IMAGES().map(([f, im]) => [f, im] as const), ["tray-template.png", png(bytes(`${ICONS}/tray-template.png`))] as const]) {
         let worst = 0;
         for (let y = 0; y < h; y++) for (let x = 0; x < w >> 1; x++) {
           const p = (y * w + x) * 4, q = (y * w + w - 1 - x) * 4, a = px[p + 3]! / 255, b = px[q + 3]! / 255;
-          // on the tile's bottom colour, so see-through pixels' own colours don't count
+          // on the white badge, so see-through pixels' own colours don't count
           for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(px[p + k]! * a + bg[k as 0 | 1 | 2] * (1 - a) - px[q + k]! * b - bg[k as 0 | 1 | 2] * (1 - b)));
         }
         expect([f, worst <= 64]).toEqual([f, true]);
@@ -486,20 +529,35 @@ describe("src-tauri/icons show the longboat H, with the pixel-grid cuts at 16 an
     expect(read("install.sh")).toContain('"$SRC/src-tauri/icons/gizai.svg"');
   });
 
-  it("draws the amber mark on the iron tile in every PNG, with icon theme's margin around the scaled master", () => {
+  it("draws the blue mark on the white badge in every PNG, with icon theme's margin around the scaled master (HT-130)", () => {
     for (const [f, size] of [["icon.png", 512], ["128x128@2x.png", 256], ["128x128.png", 128], ["64x64.png", 64], ["Square310x310Logo.png", 310], ["Square44x44Logo.png", 44]] as const) {
       const im = png(icon(f)), mid = size >> 1;
       expect([f, im.w, im.h]).toEqual([f, size, size]);
-      // the middle of the H's crossbar is the brand amber, the tile's top edge iron, the corner see-through
-      let amber = 0;
-      for (let i = 0; i < size * size; i++) if (im.px[i * 4] === 0xf2 && im.px[i * 4 + 1] === 0xa5 && im.px[i * 4 + 2] === 0x3a && im.px[i * 4 + 3] === 255) amber++;
-      expect([f, amber > size * size * 0.03]).toEqual([f, true]);
+      // the H is hersir.dev's blue #2563eb, the badge's top white, the corner see-through; no amber is left
+      let blue = 0, amber = 0;
+      for (let i = 0; i < size * size; i++) {
+        if (im.px[i * 4] === 0x25 && im.px[i * 4 + 1] === 0x63 && im.px[i * 4 + 2] === 0xeb && im.px[i * 4 + 3] === 255) blue++;
+        if (im.px[i * 4] === 0xf2 && im.px[i * 4 + 1] === 0xa5 && im.px[i * 4 + 2] === 0x3a) amber++;
+      }
+      expect([f, blue > size * size * 0.03, amber]).toEqual([f, true, 0]);
       expect([f, im.at(0, 0)[3]]).toEqual([f, 0]);
-      const [r, g, b, a] = im.at(mid, Math.round(size * 0.1));
-      expect([f, a, Math.max(r!, g!, b!) < 60]).toEqual([f, 255, true]);
+      expect([f, im.at(mid, Math.round(size * 0.1))]).toEqual([f, [255, 255, 255, 255]]);
     }
     // the master leaves a margin (an 896 tile in 1024): the top middle of 64x64.png is see-through
     expect(png(icon("64x64.png")).at(32, 0)[3]).toBe(0);
+  });
+
+  // HT-130 QA: on a white desktop or page the badge's ink edge keeps it apart from the white around it
+  it("the badge still shows on white: its edge is a line of at least 1 px from 128 px up and in the 16 and 32 px cuts", () => {
+    const onWhite = ([r, g, b, a]: number[]) => Math.round(Math.min(r!, g!, b!) * (a! / 255) + 255 * (1 - a! / 255));
+    // the darkest pixel above the H in the middle column, laid on white: ink at 16 % over a whole pixel is 218
+    const edge = (im: ReturnType<typeof png>) => Math.min(...Array.from({ length: im.h >> 2 }, (_, y) => onWhite(im.at(im.w >> 1, y))));
+    for (const f of ["icon.png", "128x128@2x.png", "128x128.png", "Square142x142Logo.png", "Square284x284Logo.png", "Square310x310Logo.png", "32x32.png"]) {
+      expect([f, edge(png(icon(f))) <= 220]).toEqual([f, true]);
+    }
+    expect(edge(png(icoEntries(icon("icon.ico")).get(16)))).toBeLessThanOrEqual(220);
+    // below 128 px the master's edge is thinner than a pixel, still a shade off white
+    for (const f of ["64x64.png", "Square107x107Logo.png", "Square71x71Logo.png", "StoreLogo.png"]) expect([f, edge(png(icon(f))) < 250]).toEqual([f, true]);
   });
 
   it("uses the 32 px cut in 32x32.png, icon.ico and icon.icns, and the 16 px cut in both", () => {

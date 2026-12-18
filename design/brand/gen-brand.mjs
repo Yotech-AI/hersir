@@ -19,7 +19,12 @@ const INKS = {
   white: { mark: "#ffffff", word: "#ffffff" },
   black: { mark: "#000000", word: "#000000" },
 };
-const TILE = { top: "#1a2128", bottom: "#0b0e11" }; // the icon's iron tile, top to bottom, with a white edge at 8 %
+// The app icon and the favicon (HT-130, Jefsev 18 Dec): the longboat H in the website's blue on a white badge. The blue is
+// hersir.dev's --yt-blue (gizai-website src/styles/global.css), the colour its logo (src/components/Logo.astro) draws this
+// same mark in. The badge's edge is ink (text/text on light) at 16 %: it shows the badge on a white desktop or page, and
+// is a faint grey line on a dark one.
+const BLUE = "#2563eb";
+const BADGE = { fill: "#ffffff", edge: TEXT.light, edgeOpacity: 0.16 };
 const n = (v) => +v.toFixed(2);
 const n3 = (v) => +v.toFixed(3);
 
@@ -83,43 +88,48 @@ for (const [ink, i] of Object.entries(INKS)) {
   for (const [layout, l] of Object.entries(LOGO)) files[`logo-${layout}-${ink}.svg`] = svg(l.w, l.h, l.body(i));
 }
 
-// The tile: the iron gradient, and a white edge at 8 % inside it (1 px on the small tiles).
-const gradient = (id) => `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${TILE.top}"/><stop offset="1" stop-color="${TILE.bottom}"/></linearGradient></defs>`;
-const tile = (s, rx, id) => `${gradient(id)}\n<rect width="${s}" height="${s}" rx="${rx}" fill="url(#${id})"/>\n`
-  + `<rect x="0.5" y="0.5" width="${s - 1}" height="${s - 1}" rx="${rx - 0.5}" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>`;
-// The small icons on the pixel grid. 16: the 16 px cut on the whole tile. 32: the mark 1:1 on its 24 grid, 4 in. 48 (no
+// The badge: white, with its edge inside it, 1 px on the small cuts (HT-130).
+const edgeLine = (w) => `fill="none" stroke="${BADGE.edge}" stroke-opacity="${BADGE.edgeOpacity}"${w === 1 ? "" : ` stroke-width="${n(w)}"`}`;
+const badge = (s, rx) => `<rect width="${s}" height="${s}" rx="${rx}" fill="${BADGE.fill}"/>\n`
+  + `<rect x="0.5" y="0.5" width="${s - 1}" height="${s - 1}" rx="${rx - 0.5}" ${edgeLine(1)}/>`;
+// The small icons on the pixel grid. 16: the 16 px cut on the whole badge. 32: the mark 1:1 on its 24 grid, 4 in. 48 (no
 // frame in Figma): the 32's drawing at 1.5, its stems 19 apart instead of 18 so they land on whole pixels.
 const SMALL = {
-  16: { rx: 3.5, body: () => cut16(AMBER.dark) },
-  32: { rx: 7, body: () => mark(AMBER.dark, 4, 4, 1) },
-  48: { rx: 10.5, body: () => mark48(AMBER.dark, 5, 6) },
+  16: { rx: 3.5, body: () => cut16(BLUE) },
+  32: { rx: 7, body: () => mark(BLUE, 4, 4, 1) },
+  48: { rx: 10.5, body: () => mark48(BLUE, 5, 6) },
 };
-const small = (s) => svg(s, s, `${tile(s, SMALL[s].rx, `hs-tile-${s}`)}\n${SMALL[s].body()}`);
+const small = (s) => svg(s, s, `${badge(s, SMALL[s].rx)}\n${SMALL[s].body()}`);
 for (const s of [16, 32, 48]) files[`favicon-${s}.svg`] = small(s);
 files["favicon.svg"] = small(32);
 files["app-icon-16.svg"] = small(16);
 files["app-icon-32.svg"] = small(32);
 
+// The edge of the big badges: 8 in the 1024 canvas, 1 px when the icon is shown at 128 px. Thinner, it faded out on a white
+// desktop at 64 and 128 px; the cuts below 64 px draw their own 1 px edge.
+const EDGE = 8;
+
 // The app icon's 1024 px master for Linux and Windows: Figma's 1024 tile (radius 228, the mark's 24 grid 680 wide at
-// 172) scaled to an 896 px tile in the 1024 canvas, as every Linux icon theme leaves a margin.
+// 172) scaled to an 896 px badge in the 1024 canvas, as every Linux icon theme leaves a margin. This is the master the
+// website takes (with favicon.svg): the two stay identical.
 function bigIcon() {
-  const k = 896 / 1024, at = 64, edge = 4 * k, rx = 228 * k;
-  return `${gradient("hs-tile")}\n<rect x="${at}" y="${at}" width="896" height="896" rx="${n(rx)}" fill="url(#hs-tile)"/>\n`
-    + `<rect x="${n(at + edge / 2)}" y="${n(at + edge / 2)}" width="${n(896 - edge)}" height="${n(896 - edge)}" rx="${n(rx - edge / 2)}" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="${n(edge)}"/>\n`
-    + mark(AMBER.dark, at + 172 * k, at + 172 * k, (680 * k) / 24);
+  const k = 896 / 1024, at = 64, rx = 228 * k;
+  return `<rect x="${at}" y="${at}" width="896" height="896" rx="${n(rx)}" fill="${BADGE.fill}"/>\n`
+    + `<rect x="${n(at + EDGE / 2)}" y="${n(at + EDGE / 2)}" width="${n(896 - EDGE)}" height="${n(896 - EDGE)}" rx="${n(rx - EDGE / 2)}" ${edgeLine(EDGE)}/>\n`
+    + mark(BLUE, at + 172 * k, at + 172 * k, (680 * k) / 24);
 }
 files["app-icon-1024.svg"] = svg(1024, 1024, bigIcon());
 
 // macOS: Apple's grid, an 824 px rounded square (continuous corners: Figma's 60 % corner smoothing) in the 1024 px canvas,
-// with the soft shadow of Apple's template; the tile, its edge and the mark as Figma's 1024 tile, scaled to 824.
+// with the soft shadow of Apple's template; the badge, its edge and the mark as Figma's 1024 tile, scaled to 824.
 const SQ824 = "M0 296.64C0 192.81 0 140.89 20.21 101.23C37.98 66.34 66.34 37.98 101.23 20.21C140.89 0 192.81 0 296.64 0L527.36 0C631.19 0 683.11 0 722.77 20.21C757.66 37.98 786.02 66.34 803.79 101.23C824 140.89 824 192.81 824 296.64L824 527.36C824 631.19 824 683.11 803.79 722.77C786.02 757.66 757.66 786.02 722.77 803.79C683.11 824 631.19 824 527.36 824L296.64 824C192.81 824 140.89 824 101.23 803.79C66.34 786.02 37.98 757.66 20.21 722.77C0 683.11 0 631.19 0 527.36Z";
 function macIcon() {
-  const k = 824 / 1024, at = 100, edge = 4 * k, ki = (824 - edge) / 824, inset = at + edge / 2;
+  const k = 824 / 1024, at = 100, ki = (824 - EDGE) / 824, inset = at + EDGE / 2;
   return `<defs><filter id="hs-shadow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="10"/></filter></defs>\n`
     + `<path fill="#000000" fill-opacity="0.3" transform="translate(0 10)" filter="url(#hs-shadow)" d="${move(SQ824, at, at)}"/>\n`
-    + `${gradient("hs-tile-mac")}\n<path fill="url(#hs-tile-mac)" d="${move(SQ824, at, at)}"/>\n`
-    + `<path fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="${n(edge)}" d="${move(SQ824, inset, inset, ki)}"/>\n`
-    + mark(AMBER.dark, at + 172 * k, at + 172 * k, (680 * k) / 24);
+    + `<path fill="${BADGE.fill}" d="${move(SQ824, at, at)}"/>\n`
+    + `<path ${edgeLine(EDGE)} d="${move(SQ824, inset, inset, ki)}"/>\n`
+    + mark(BLUE, at + 172 * k, at + 172 * k, (680 * k) / 24);
 }
 files["app-icon-macos-1024.svg"] = svg(1024, 1024, macIcon());
 
@@ -131,7 +141,7 @@ for (const [name, body] of Object.entries(files)) writeFileSync(join(DIR, name),
 
 // The app's copies. gizai.svg keeps its name: install.sh copies it into the icon theme as gizai.svg.
 writeFileSync(join(ROOT, "src-tauri/icons/gizai.svg"), svg(1024, 1024, bigIcon(),
-  "Hersir's app icon (GA-230): the longboat H on its iron tile, design/brand/app-icon-1024.svg. Made by design/brand/gen-brand.mjs."));
+  "Hersir's app icon (GA-230, HT-130): the blue longboat H on its white badge, design/brand/app-icon-1024.svg. Made by design/brand/gen-brand.mjs."));
 // The onboarding's logo: the horizontal logo in one colour, currentColor. Inside the app the gold means "needs you"
 // only, so the logo takes the colour of the text around it (text-2).
 writeFileSync(join(ROOT, "src/assets/gizai-logo.svg"), svg(162.32, 48, LOGO.horizontal.body({ mark: "currentColor", word: "currentColor" }),
