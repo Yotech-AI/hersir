@@ -8,7 +8,8 @@
 //!   an admin) and `GET …/projects/{project_id}/rows` (every role);
 //! - `POST /workspaces/{ws}/changes` (HT-139, phase 3, HC-d's rules: every member's computer writes, a viewer never):
 //!   each change accepted, with its place in the feed, the row's version (the seq of its last change) and, for a new
-//!   card, its number (`identifier`, the server's: the project's key and its next number), or refused with `invalid`,
+//!   card, its number (`identifier`, the server's: the project's key and its next number; a card made again after its
+//!   delete keeps its own), or refused with `invalid`,
 //!   `role` (a table, field or kind of change the role may not make, by `sharing-schema.json`'s `write`; a member deletes
 //!   only the cards they made), `looks_secret`, `version` (a long text, the description or the acceptance, that another
 //!   computer changed after the change's base version; with the row as it is now), `deleted` (a row deleted, or archived,
@@ -636,11 +637,16 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 }
                 // HC-d: a new card's number is the server's
                 let mut identifier = None;
-                if op == "insert" && tbl == "tasks" && stored.is_none()
+                // a card made again after its delete keeps the number it had
+                let had = stored.and_then(|r| r.body.get("identifier")).and_then(Value::as_str).filter(|i| number_in(i).is_some()).map(str::to_string);
+                if op == "insert" && tbl == "tasks" && (stored.is_none() || had.is_some())
                     && let Some(p) = project.as_ref().and_then(|pid| w.projects.iter_mut().find(|p| &p.project_id == pid && !p.stopped))
                 {
-                    let n = format!("{}-{}", p.key, p.next_number);
-                    p.next_number += 1;
+                    let n = had.unwrap_or_else(|| {
+                        let n = format!("{}-{}", p.key, p.next_number);
+                        p.next_number += 1;
+                        n
+                    });
                     if let Some(Value::Object(m)) = cols.as_mut() {
                         m.insert("identifier".into(), Value::String(n.clone()));
                     }

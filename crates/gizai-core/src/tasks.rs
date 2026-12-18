@@ -343,6 +343,90 @@ fn team_of_project(c: &Connection, project_id: &str) -> Result<(String, Option<S
     Ok((key, client, team))
 }
 
+/// Whether a card of the org has the identifier `ident`.
+fn identifier_taken(c: &Connection, ident: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT count(*) > 0 FROM tasks WHERE org_id = ?1 AND identifier = ?2", rusqlite::params![org_id(c)?, ident], |r| r.get(0))?)
+}
+
+/// A card's number in a project that isn't shared: the project's next, past a number a card here has already (one
+/// Hersir Cloud gave while the project was shared, HT-139).
+fn local_number(c: &Connection, project_id: &str, key: &str) -> Result<String> {
+    loop {
+        let n: i64 = c.query_row(
+            "UPDATE projects SET next_task_number = next_task_number + 1 WHERE id=?1 RETURNING next_task_number - 1",
+            [project_id], |r| r.get(0))?;
+        let ident = format!("{key}-{n}");
+        if !identifier_taken(c, &ident)? {
+            return Ok(ident);
+        }
+    }
+}
+
+/// HT-139: a card made in a shared project has no number until Hersir Cloud gives it one: `KEY-?`, and `KEY-?2`,
+/// `KEY-?3` … while more than one waits here, since a card's identifier is unique. Links hold: they use the card's id.
+pub(crate) fn unnumbered(c: &Connection, key: &str) -> Result<String> {
+    let mut n = 1;
+    loop {
+        let ident = if n == 1 { format!("{key}-?") } else { format!("{key}-?{n}") };
+        if !identifier_taken(c, &ident)? {
+            return Ok(ident);
+        }
+        n += 1;
+    }
+}
+
+/// HT-139: whether the identifier is one a card has until Hersir Cloud numbers it (`unnumbered`).
+pub fn is_unnumbered(identifier: &str) -> bool {
+    identifier.rsplit_once('-').is_some_and(|(_, n)| n.starts_with('?'))
+}
+
+/// HT-139: Hersir Cloud gave card `task_id` of `project_id` the number `ident`, written next, capture off (the caller's).
+/// Another card here with that number (one this computer numbered itself, before the server did) moves aside to an
+/// unnumbered identifier, so the server's row always lands; and the project's next number here goes past it, so a card
+/// numbered here once the project isn't shared never takes it.
+pub(crate) fn make_room_for_number(c: &Connection, task_id: &str, project_id: Option<&str>, ident: &str) -> Result<()> {
+    if is_unnumbered(ident) {
+        return Ok(());
+    }
+    let org = org_id(c)?;
+    let other: Option<String> = c.query_row("SELECT id FROM tasks WHERE org_id = ?1 AND identifier = ?2 AND id <> ?3",
+                                            rusqlite::params![org, ident, task_id], |r| r.get(0)).optional()?;
+    if let Some(other) = other {
+        let key = ident.rsplit_once('-').map(|(k, _)| k).unwrap_or(ident);
+        let aside = unnumbered(c, key)?;
+        c.execute("UPDATE tasks SET identifier = ?2 WHERE id = ?1", rusqlite::params![other, aside])?;
+    }
+    let project: Option<String> = match project_id {
+        Some(p) => Some(p.to_string()),
+        None => c.query_row("SELECT project_id FROM tasks WHERE id = ?1", [task_id], |r| r.get(0)).optional()?.flatten(),
+    };
+    if let (Some(p), Some(n)) = (project, ident.rsplit_once('-').and_then(|(_, n)| n.parse::<i64>().ok())) {
+        c.execute("UPDATE projects SET next_task_number = max(next_task_number, ?2) WHERE id = ?1", rusqlite::params![p, n + 1])?;
+    }
+    Ok(())
+}
+
+/// HT-139: the project isn't shared any more: its cards still waiting for Hersir Cloud's number get this computer's next
+/// ones, oldest first. How many were numbered.
+pub(crate) fn number_unnumbered(w: &Writer, project_id: &str) -> Result<usize> {
+    let c = w.conn();
+    let Some(key) = c.query_row("SELECT key FROM projects WHERE id = ?1", [project_id], |r| r.get::<_, String>(0)).optional()? else {
+        return Ok(0);
+    };
+    let all: Vec<(String, String)> = {
+        let mut st = c.prepare("SELECT id, identifier FROM tasks WHERE project_id = ?1 ORDER BY created_at, id")?;
+        st.query_map([project_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut numbered = 0;
+    for id in all.into_iter().filter(|(_, i)| is_unnumbered(i)).map(|(id, _)| id) {
+        let n = local_number(c, project_id, &key)?;
+        c.execute("UPDATE tasks SET identifier = ?2 WHERE id = ?1", rusqlite::params![id, n])?;
+        w.update("tasks", &id, serde_json::json!({ "identifier": n }))?;
+        numbered += 1;
+    }
+    Ok(numbered)
+}
+
 fn state_in_team(c: &Connection, team_id: &str, state_id: &str) -> Result<(String, String)> {
     c.query_row(
         "SELECT name, category FROM workflow_states WHERE id=?1 AND team_id=?2 AND deleted_at IS NULL",
@@ -442,16 +526,10 @@ pub(crate) fn create_in(w: &Writer, actor: &str, title: &str, input: &TaskInput,
                 "SELECT id FROM workflow_states WHERE team_id=?1 AND deleted_at IS NULL ORDER BY sort_key LIMIT 1", [&team], |r| r.get(0))?,
         };
         let (_, category) = state_in_team(c, &team, &state_id)?;
-        // HT-139: on a shared project's copy the number is Hersir Cloud's, given when the card arrives there: KEY-? until then
-        let copy: bool = c.query_row("SELECT count(*) > 0 FROM cloud_projects WHERE project_id=?1 AND mode='copy'", [&input.project_id], |r| r.get(0))?;
-        let identifier = if copy {
-            format!("{key}-?")
-        } else {
-            let n: i64 = c.query_row(
-                "UPDATE projects SET next_task_number = next_task_number + 1 WHERE id=?1 RETURNING next_task_number - 1",
-                [&input.project_id], |r| r.get(0))?;
-            format!("{key}-{n}")
-        };
+        // HT-139: in a shared project, on every computer, the number is Hersir Cloud's, given when the card arrives there:
+        // KEY-? until then (`unnumbered`)
+        let shared: bool = c.query_row("SELECT count(*) > 0 FROM cloud_projects WHERE project_id=?1", [&input.project_id], |r| r.get(0))?;
+        let identifier = if shared { unnumbered(c, &key)? } else { local_number(c, &input.project_id, &key)? };
         let sort_key = key_after(last_key(c, &state_id)?.as_deref());
         let owner = if actor_kind(c, actor)?.as_deref() == Some("person") { Some(actor.to_string()) } else { None };
         let assignee = input.assignee_id.clone().filter(|a| !a.is_empty());

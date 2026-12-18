@@ -358,9 +358,17 @@ pub fn close_workspace(db: &Db, id: &str) -> Result<()> {
 pub fn forget_workspace(db: &Db, id: &str) -> Result<Vec<String>> {
     db.write(None, |w| {
         let gone = crate::cloud_copy::wipe_in(w, id)?;
+        let hosted: Vec<String> = {
+            let mut st = w.conn().prepare("SELECT project_id FROM cloud_projects WHERE workspace_id = ?1 AND mode = 'host'")?;
+            st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
         w.conn().execute("DELETE FROM cloud_outbox WHERE workspace_id = ?1", [id])?;
         w.conn().execute("DELETE FROM cloud_projects WHERE workspace_id = ?1", [id])?;
         w.conn().execute("DELETE FROM cloud_workspaces WHERE id = ?1", [id])?;
+        // HT-139: its cards still waiting for Hersir Cloud's number get this computer's
+        for project_id in hosted {
+            crate::tasks::number_unnumbered(w, &project_id)?;
+        }
         Ok(gone)
     })
 }
@@ -480,11 +488,13 @@ pub fn share_undo(db: &Db, project_id: &str) -> Result<()> {
     unshare(db, project_id)
 }
 
-/// The project isn't shared from here any more: what still waits for it goes too.
+/// The project isn't shared from here any more: what still waits for it goes too, and (HT-139) its cards still waiting
+/// for Hersir Cloud's number get this computer's.
 pub fn unshare(db: &Db, project_id: &str) -> Result<()> {
     db.write(None, |w| {
         w.conn().execute("DELETE FROM cloud_outbox WHERE project_id = ?1 AND sent_at IS NULL", [project_id])?;
         w.conn().execute("DELETE FROM cloud_projects WHERE project_id = ?1", [project_id])?;
+        crate::tasks::number_unnumbered(w, project_id)?;
         Ok(())
     })
 }

@@ -16,8 +16,10 @@
 //!   `id = member_id` on every copy; `is_you` marks your own, and `you_ids` is you here and your member actors. A change
 //!   going up names your member actor where this computer named you (`to_members`), here too, so a card's assignee is the
 //!   same id on every copy.
-//! - **The server's answers** (`took`, `roll_back`): a card made on a copy is `KEY-?` until Hersir Cloud gives its number;
-//!   a refused change goes back to the server's row (the refusal's `row`, else the project's rows) and stays in the
+//! - **The server's answers** (`took`, `roll_back`): a card made in a shared project, on any computer, is `KEY-?`
+//!   (`KEY-?2` … while more wait) until Hersir Cloud gives its number; a server's number a card here had already moves
+//!   that card aside, and the project's next number here goes past it (`tasks::make_room_for_number`); a refused change
+//!   goes back to the server's row (the refusal's `row`, else the project's rows) and stays in the
 //!   outbox with its line (`refusal_line`).
 //! - **A removal** (`wipe_copies`): the workspace's copies, its members and its outbox go from this computer.
 //! - **The daily check** (`check`): a copy's rows against the server's, row by row (the count, and each row's fields, as
@@ -305,6 +307,13 @@ fn put_row(c: &Connection, table: &str, t: &SharedTable, row: &Map<String, Value
     let cols = columns_of(c, table)?;
     let shared: Vec<&str> = t.fields.iter().map(String::as_str).filter(|f| has_column(&cols, f) && row.contains_key(*f) && !skip.contains(*f)).collect();
     let now = ids::now_ms();
+    // a card's number is the server's: a card here with it moves aside, and the project's next number goes past it
+    if table == "tasks"
+        && shared.contains(&"identifier")
+        && let Some(ident) = row.get("identifier").and_then(Value::as_str)
+    {
+        crate::tasks::make_room_for_number(c, &row_id, row.get("project_id").and_then(Value::as_str), ident)?;
+    }
     if row_exists(c, table, t, &keys)? {
         let mut sets: Vec<String> = Vec::new();
         let mut vals: Vec<Sql> = keys.iter().map(|k| Sql::Text(k.clone())).collect();
@@ -831,6 +840,7 @@ pub fn took(db: &Db, taken: &[(String, i64, Option<String>)]) -> Result<usize> {
                 let Some((ws, _, tbl, row_id, _, _)) = outbox_change(c, id)? else { continue };
                 let Some(t) = schema.table(&tbl) else { continue };
                 if let Some(ident) = identifier.as_deref().filter(|i| !i.is_empty() && tbl == "tasks") {
+                    crate::tasks::make_room_for_number(c, &row_id, None, ident)?;
                     let n = c.execute("UPDATE tasks SET identifier = ?2 WHERE id = ?1 AND identifier IS NOT ?2", params![row_id, ident])?;
                     if n > 0 {
                         w.update("tasks", &row_id, serde_json::json!({ "identifier": ident }))?;
@@ -946,6 +956,17 @@ pub(crate) fn remake(w: &Writer, tbl: &str, row_id: &str, cols: &Value) -> Resul
         let mut m = m.clone();
         for (k, v) in t.key_columns().iter().zip(key_values(t, row_id)) {
             m.entry(k.to_string()).or_insert(Value::String(v));
+        }
+        // a card still without its number: KEY-? may be another card's by now
+        if tbl == "tasks"
+            && let Some(ident) = m.get("identifier").and_then(Value::as_str).filter(|i| crate::tasks::is_unnumbered(i)).map(str::to_string)
+            && let Some((key, _)) = ident.rsplit_once('-')
+        {
+            let taken: bool = c.query_row("SELECT count(*) > 0 FROM tasks WHERE identifier = ?1 AND id <> ?2", params![ident, row_id], |r| r.get(0))?;
+            if taken {
+                let free = crate::tasks::unnumbered(c, key)?;
+                m.insert("identifier".into(), Value::String(free));
+            }
         }
         ensure_actors_of(c, tbl, &m, None)?;
         c.execute_batch("SAVEPOINT cloud_remake")?;

@@ -73,10 +73,13 @@ Coordinator's rules come with HT-e's second half; until then a copy's cards don'
   when the workspace opens, at `members.changed`, at each reconnect and daily; `isYou` marks yours. A change going up
   names your member actor where it named you on this computer, here too, so a card's assignee is the same id
   everywhere; the Inbox counts a card assigned to your member actor as yours.
-- **Writes** go through the outbox as the sharing computer's do. A card made on a copy is `HT-?` until Hersir Cloud
-  gives its number. A refused change goes back to the server's row (the refusal's `row`, else the project's rows) and
-  stays in `outbox()` with its line: Hersir Cloud's own sentence for a conflict, a delete, a role or a removal, else
-  "Not sent: … Your change is kept here."; **Try again** makes a row the server never took here again.
+- **Writes** go through the outbox as the sharing computer's do. A card made in a shared project, on the sharing
+  computer too, is `HT-?` until Hersir Cloud gives its number (`HT-?2`, `HT-?3` while more wait on one computer), and no
+  run starts on it before. A number Hersir Cloud gave raises the project's next number here, so the cards of a project
+  that is no longer shared go on from there; its cards still waiting get this computer's numbers then. A refused
+  change goes back to the server's row (the refusal's `row`, else the project's rows) and stays in `outbox()` with its
+  line: Hersir Cloud's own sentence for a conflict, a delete, a role or a removal, else "Not sent: … Your change is
+  kept here."; **Try again** makes a row the server never took here again.
 - **A removal** (`member.removed`, a `403 not_member` from any call, or the workspace no longer listed) wipes the
   workspace from this computer: its copies, members, outbox and audit heads. Closing a workspace here takes its copies
   too. Projects this computer shared stay, no longer shared.
