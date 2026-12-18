@@ -793,7 +793,7 @@ export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean;
   devices: RemoteDevice[];                       // paired with this host
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
   pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
-  request?: PairRequest | null };                // HT-148: a signed-in phone's request this computer asks about now
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
 // HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
 // (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
 export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
