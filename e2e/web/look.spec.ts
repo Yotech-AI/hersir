@@ -156,15 +156,15 @@ for (const theme of ["dark", "light"] as const) {
       await page.goto("/");
       await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
       const said = `Look check ${theme} ${Date.now()}`;
-      const answers = page.getByText("Here is the overview.", { exact: true });
-      const before = await answers.count();
       await page.locator(".composer-editor .cm-content").tap();
       await page.keyboard.insertText(said);
       const send = page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true });
       await expect(send).toBeEnabled();
       await send.tap();
       await expect(page.locator(".chat-msg.user").filter({ hasText: said })).toBeVisible({ timeout: 30_000 });
-      await expect(answers).toHaveCount(before + 1, { timeout: 30_000 });
+      // the chat shows its latest messages only, so the answer is the last of the Chief's (not one more of them)
+      await expect(page.locator(".chat-msg.user").last()).toContainText(said);
+      await expect(page.locator(".chat-msg.agent").last()).toContainText("Here is the overview.", { timeout: 30_000 });
       await expect(page.locator(".composer-editor .cm-content")).not.toContainText(said);
       checkLook(await measure(page), theme);
       await shot(page, `chat-answered-${theme}`);
