@@ -574,6 +574,6 @@ It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `
 `/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
 files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked); HT-148: `/pair/request` (the
 phone's request PC asks about, with its two numbers) and `POST /pair/request/answer?accept=true|false`,
-`/pair/request/expire` and `/pair/request/swap-key`. `npm run test:web` runs the
+`/pair/request/expire`, `/pair/request/length?ms=<ms>` and `/pair/request/swap-key`. `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).

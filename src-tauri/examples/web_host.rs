@@ -39,7 +39,8 @@
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
 //! `/revoke?device=<id>` (the account page removes it). HT-148: `/pair/request/answer?accept=true|false` (waits 30 s at most
 //! for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the request's 2 minutes
-//! now) and `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! now), `/pair/request/length?ms=<ms>` (new requests last that long, for P5 without 2 minutes' wait) and
+//! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
@@ -344,6 +345,7 @@ mod harness {
     /// - HT-148: `/pair/request/answer?accept=true|false`: waits (30 s at most) for a signed-in phone's request, then PC's
     ///   Add or Not this phone on it: `{ id, deviceId, name, numbers }`;
     /// - `/pair/request/expire`: the fake ends the request PC asks about now (its 2 minutes);
+    /// - `/pair/request/length?ms=<ms>`: new requests last that long on the fake (2 minutes to begin with);
     /// - `/pair/request/swap-key`: the fake puts another X25519 key in the next request, so PC shows other numbers.
     fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
         let current = || remote::status(pc).pairing.ok_or_else(|| "PC shows no pairing: POST /pair/start first".to_string());
@@ -404,6 +406,11 @@ mod harness {
                 let r = remote::status(pc).request.ok_or("PC asks about no phone's request now")?;
                 f.expire_pairing_request(&r.id);
                 Ok(json!({ "expired": r.id }))
+            }
+            "/pair/request/length" => {
+                let ms: i64 = query.get("ms").and_then(|m| m.parse().ok()).filter(|m| *m > 0).ok_or("?ms=<milliseconds> is needed")?;
+                f.set_request_length(ms);
+                Ok(json!({ "length": ms }))
             }
             "/pair/request/swap-key" => {
                 f.replace_next_request_key();
