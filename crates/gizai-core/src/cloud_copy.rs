@@ -588,9 +588,13 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
                 match apply_one(c, &mut ctx, ch) {
                     Ok(wrote) => {
                         c.execute_batch("RELEASE cloud_change")?;
+                        // this computer's own change back with its number: written, but in the activity once
+                        let own: bool = c.query_row("SELECT count(*) > 0 FROM cloud_outbox WHERE id = ?1", [&ch.id], |r| r.get(0))?;
                         if wrote {
                             out.applied += 1;
                             out.tables.insert(ch.tbl.clone());
+                        }
+                        if wrote && !own {
                             // in the change log too, as a write here would be (the activity, the devices' feed)
                             let diff = ch.cols.clone().unwrap_or(Value::Null);
                             match ch.op.as_str() {
