@@ -142,6 +142,16 @@ pub struct Project {
     /// HT-22: its own line (Settings → Defaults → Per project, `runs_on`); None: Default, the agents' line.
     #[serde(default)]
     pub runs_on: Option<crate::runs_on::RunsOn>,
+    /// HT-155: its website, http(s) only; None: none.
+    #[serde(default)]
+    pub website_url: Option<String>,
+    /// What its website's page said when it was last read (`site`); None: never read (no website, or its read hasn't ended
+    /// yet).
+    #[serde(default)]
+    pub site: Option<crate::site::ProjectSite>,
+    /// Its website's icon, "data:image/png;base64,…", a 64 × 64 PNG of at most 16 KB; None: it shows its colour dot.
+    #[serde(default)]
+    pub site_icon: Option<String>,
 }
 
 fn default_start_secs() -> u32 {
@@ -189,6 +199,10 @@ pub struct ProjectInput {
     /// The project's team (GA-225); None: the first team for a new project, unchanged on update. Another team on update
     /// moves the project and all its cards there (`projects::update`).
     pub team_id: Option<String>,
+    /// HT-155: its website, http:// or https:// with a host (`site::check_url`), else refused with `site::NOT_HTTP`; ""
+    /// removes it with what was read of it; None keeps it (none for a new project). A new address clears what was read, and
+    /// the app reads it again in the background.
+    pub website_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

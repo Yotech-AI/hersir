@@ -67,6 +67,7 @@ mod ht101_acp_turn_cost_test;
 mod ht111_batches_core_test;
 mod ht135_sharing_schema_test;
 mod ht136_cloud_share_test;
+mod ht155_site_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;
