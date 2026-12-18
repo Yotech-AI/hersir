@@ -1,306 +1,362 @@
-# app.hersir.dev at a computer's width (HT-132)
+# app.hersir.dev at a computer's width (HT-132), round 2
 
-The web version of the desktop app, in a computer's browser, in the hersir.dev (Website 3) look that HT-129 set for
-the phone, with room for Teams. Nothing in the app changes in this card: Jefsev reviews this design first, then the
-build cards at the end get made.
+The web version of the desktop app, in a computer's browser, with room for Teams. Nothing in the app changes in this
+card: Jefsev reviews this design first, then the build cards at the end get made.
 
-The screens are in Figma, file **Giz-AI**, page **app.hersir.dev at a computer's width (HT-132)** (`689:2`), next to
-HT-129's page for the phone (`664:2`): https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=689-2. A
-frame's link is the page's link with the frame's id, `:` written as `-`.
+**Round 2** starts from today's desktop app. Jefsev on round 1 (18 Dec): *"Design is not good enough. We spend some
+time on Hersir trimmed to improve the Chat UI, kanban board and more. Make sure the design for the web feels the same.
+Also do a 1390 width not only 1280."* So every web screen here is the desktop's own screen, made of the desktop's own
+parts, with only what the web needs changed. Round 1's frames are gone from the page.
+
+The screens are in Figma, file **Giz-AI**, page **app.hersir.dev at a computer's width (HT-132)** (`689:2`):
+https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=689-2. A frame's link is the page's link with the
+frame's id, `:` written as `-`.
 
 It builds on:
 
-- **HT-129**: its tokens, words and parts, and its map of the desktop app on the web (*The desktop app on the web* in
-  `design/pwa-2/README.md`, on HT-129's branch; Figma page `664:2`).
+- **Today's desktop app**: its screenshots in [`desktop-now/`](desktop-now/) (below).
+- **HT-129**: its map of the desktop app on the web (*The desktop app on the web* in `design/pwa-2/README.md`), its
+  sign-in and pairing flow, and its words. Where HT-129's phone look and the desktop app differ at a computer's width,
+  the desktop app wins.
 - **Decision 0004** (Jefsev, 18 Dec): app.hersir.dev is the one place for people; the API and sign-in stay on
-  cloud.hersir.dev. Account, Devices, and Plan and billing are places of the app. Password, two-step sign-in and
+  cloud.hersir.dev. Account, Devices, and Plan and billing are screens of the app. Password, two-step sign-in and
   Delete account stay on cloud.hersir.dev, and the app links there.
 - **Decision 0005** (Jefsev, 18 Dec): Hersir Cloud Teams goes ahead, option B of `docs/research/hersir-cloud-teams.md`.
   HT-134 draws its screens; this design leaves their places, as the research's 5.1 sketches.
 
-## What is drawn
+## How the frames are made
 
-| The card asks for | Frames |
+Each frame is the desktop app's own screen, not a drawing of it:
+
+1. The desktop UI runs in a browser with its fake backend (`npm run browser`, GA-185: the demo data's fixtures), in
+   headless Chromium, at 1280 × 800, 1390 × 868 and 1440 × 900, in the desktop's dark and light themes.
+2. The chat gets made-up messages, blocks and Waiting for you on top of the fixtures (the Chief, a pull request row,
+   cards made, the Chief asks, a permission question, cards to review), so every block the card names is on screen.
+3. The web's changes are made on that screen with the desktop's own classes and tokens: the switcher, *later*, the
+   read-only lines, the line for what stays on PC, the Settings window's Account, Devices and Plan and billing, and the
+   pages for sign-in and pairing on the desktop's first-start frame (onboarding).
+4. The screen is converted into editable Figma layers (text, frames, vectors; no pictures of the UI).
+   The converter put each app screen's top bar just outside a parent that clips; in every frame it was moved up
+   one level so it shows, where the desktop has it.
+
+So spacing, type sizes, controls, the sidebar, the chat's status bar, side panel, blocks and text box, the board and a
+card's page are the desktop's to the pixel. The frames are plain layers, not instances of library parts: the parts are
+the desktop's React components, and the build cards reuse those, not a Figma copy. The light frames are the same
+screens in the desktop's light theme.
+
+## Today's desktop app
+
+Taken with `scripts/shot-cage.sh` in a headless cage (never on Jefsev's screen), on the demo data with prep_chats' and
+prep_review_block's additions (the Chief's question, two cards to review with their pull requests), each at 1280 × 800,
+1390 × 868 and 1440 × 900 (file names end in the size). The window's title bar is cage's.
+
+| Screenshot | What it shows |
 |---|---|
-| 1. The page for a visitor, not signed in | V1 |
-| 2. Sign-in and pairing at this width, with cloud.hersir.dev's pages in the app's look | A2 and A3 (on cloud.hersir.dev), P1 to P3 |
-| 3. The app's frame, close to the desktop app's, with one switcher | Every app frame; F1 (the switcher open), F2 (a workspace chosen) |
-| 4. What is built, and step 1 | C4 and C5 (the chat with its blocks), W2 (Waiting for you), B1 (the board), B2 (a card's page) |
-| 5. Account, Devices, and Plan and billing; Settings and Sign out | AC1, DV1, PB1, PB2, S1 |
-| 6. What stays on the desktop | B2, one line under Runs |
+| `chat-waiting-*.png` | The chat with the Chief, the sidebar closed (A9): the Chief asks, Waiting for you with the cards to review and their pull requests, the pill, the text box and the row under it, the status bar |
+| `chat-side-panel-*.png` | The chat with its side panel open on Projects |
+| `chat-search-*.png` | The chat's search (Ctrl K) |
+| `sidebar-open-*.png` | The sidebar open: Work, Projects, Terminal, Editor, Agents, Docs, and the foot |
+| `board-*.png` | A project's board, every column, with the sidebar open |
+| `board-sidebar-closed-*.png` | The same board with the sidebar closed |
+| `card-page-*.png` | A card's page: its text, Agent run, comments, and Properties |
+| `settings-*.png` | The Settings window over the chat |
+| `chat-waiting-light-1280x800.png`, `board-light-1280x800.png` | The chat and the board in light |
 
-A screen keeps HT-129's id where it is the same screen at a computer's width (this A2 is the phone's A2, and so on).
-V1, F1 and F2 are new.
+Not in a screenshot: a permission question and cards made, because they come from a live run and from a Chief's
+answer that made cards, which the demo data has neither of. The web frames show both from their components
+(`WaitingForYou.tsx`, `ChatBlocks.tsx`), as the desktop draws them.
 
-## The frame
+## The frames
+
+20 screens, each at three widths in dark and light: 120 frames. On the page, a row per width and theme (1280 dark,
+1390 dark, 1440 dark, 1280 light, 1390 light, 1440 light), a column per screen, in the order of the table.
+
+| Screen | 1280 dark | 1390 dark | 1440 dark | 1280 light | 1390 light | 1440 light |
+|---|---|---|---|---|---|---|
+| V1 The page for a visitor, not signed in | `711:7053` | `711:17215` | `711:27373` | `711:37533` | `711:47695` | `711:57853` |
+| A2 Sign in, on cloud.hersir.dev | `711:7120` | `711:17282` | `711:27440` | `711:37600` | `711:47762` | `711:57920` |
+| A3 Authenticator code, on cloud.hersir.dev | `711:7183` | `711:17345` | `711:27503` | `711:37663` | `711:47825` | `711:57983` |
+| P1 Pick a computer | `711:7228` | `711:17390` | `711:27548` | `711:37708` | `711:47870` | `711:58028` |
+| P2 Check the numbers on PC | `711:7295` | `711:17457` | `711:27615` | `711:37775` | `711:47937` | `711:58095` |
+| P3 Paired, and Hersir on the phone too | `711:7364` | `711:17526` | `711:27684` | `711:37844` | `711:48006` | `711:58164` |
+| F1 The switcher open: your computers and workspaces | `711:7591` | `711:17753` | `711:27911` | `711:38071` | `711:48233` | `711:58391` |
+| F2 A workspace chosen: places for Members, Audit log and Plan and seats | `711:8384` | `711:18546` | `711:28704` | `711:38864` | `711:49026` | `711:59184` |
+| C4 Chat, cards made and a pull request | `711:8820` | `711:18982` | `711:29140` | `711:39300` | `711:49462` | `711:59620` |
+| C5 Chat, the Chief asks and a permission question | `711:9461` | `711:19623` | `711:29781` | `711:39941` | `711:50103` | `711:60261` |
+| C6 Chat with a card open beside it, read-only | `711:10102` | `711:20264` | `711:30422` | `711:40582` | `711:50744` | `711:60902` |
+| C7 Search | `711:11032` | `711:21190` | `711:31350` | `711:41512` | `711:51670` | `711:61830` |
+| W2 Waiting for you, at the end of the chat | `711:11912` | `711:22070` | `711:32230` | `711:42392` | `711:52550` | `711:62710` |
+| B1 Board, read-only, every column | `711:12644` | `711:22802` | `711:32962` | `711:43124` | `711:53282` | `711:63442` |
+| B2 A card's page, read-only, and what stays on PC | `711:13069` | `711:23227` | `711:33387` | `711:43549` | `711:53707` | `711:63867` |
+| AC1 Account | `711:13357` | `711:23515` | `711:33675` | `711:43837` | `711:53995` | `711:64155` |
+| DV1 Devices | `711:14153` | `711:24311` | `711:34471` | `711:44633` | `711:54791` | `711:64951` |
+| PB1 Plan and billing, no plan | `711:14956` | `711:25114` | `711:35274` | `711:45436` | `711:55594` | `711:65754` |
+| PB2 Plan and billing, active | `711:15688` | `711:25846` | `711:36006` | `711:46168` | `711:56326` | `711:66486` |
+| S1 Settings: notifications in this browser | `711:16457` | `711:26615` | `711:36775` | `711:46937` | `711:57095` | `711:67255` |
+
+## Each screen, against the desktop
+
+### V1 The page for a visitor, not signed in
+
+| | |
+|---|---|
+| Follows | The desktop's first start (onboarding): its top row with the logo and one column, 560 wide |
+| Differs on the web | Our words: *Hersir in your browser*, that it needs Hersir running on a computer, Continue with Google or email, and *Get it at hersir.dev/download*. The progress bars and Skip setup go: there are no steps yet. Why: a visitor needs one plain page before sign-in, and the first-start frame is the desktop's own page without a sidebar |
+
+### A2 Sign in and A3 Authenticator code, on cloud.hersir.dev
+
+| | |
+|---|---|
+| Follows | The same first-start frame, with the desktop's fields and buttons |
+| Differs on the web | It is cloud.hersir.dev's page (decision 0004), drawn in the app's look: its domain at the top right, Continue with Google first (HT-129), then email and password; A3 the six-digit code. Why: sign-in stays on cloud.hersir.dev, but it should not feel like another product |
+
+### P1 Pick a computer, P2 Check the numbers on PC, P3 Paired
+
+| | |
+|---|---|
+| Follows | The first-start frame; the computer rows are Settings → Hersir Cloud → Computers (`host-row`) |
+| Differs on the web | HT-129's pairing at a computer's width: P2 shows the two numbers and, beside them, what PC asks (*Add Chrome on Windows?*), so you know what to look for there; P3 offers a QR code that opens app.hersir.dev on your phone. Why: the width has room to show both sides of the check at once |
+
+### F1 The switcher open: your computers and workspaces
+
+| | |
+|---|---|
+| Follows | The chat with the sidebar open (`sidebar-open-*.png`); the switcher is the desktop's HostChip (*On PC*, HT-43) with a chevron, its menu the desktop's popover (`.pop`) |
+| Differs on the web | The chip is always there and opens one menu: Your computers (PC, checked; MacBook, asleep with a hollow ring), Workspaces (Yotech, *Owner*; Kade Logistics, *Viewer*), Add a computer. The sidebar has only what the web has (see *The sidebar* below). Why: on the web you always look at one computer or one workspace (research 5.1) |
+
+### F2 A workspace chosen
+
+| | |
+|---|---|
+| Follows | The board with the sidebar open (`board-*.png`) |
+| Differs on the web | The switcher says *Yotech*. The sidebar: Tasks, the shared projects, and a **Workspace** section with **Members**, **Audit log** and **Plan and seats**, marked *later*: HT-134's places. No text box and no Ask the Chief: the Chief belongs to a computer. The row under the board: *Read-only for now. Cards change on the computers that share them.* |
+
+### C4 Chat, cards made and a pull request
+
+| | |
+|---|---|
+| Follows | The chat (`chat-waiting-*.png`), sidebar closed (A9), with its status bar and the row under the text box |
+| Differs on the web | Only the switcher beside the menu button, as the desktop's HostChip sits there with the sidebar closed. The blocks are the desktop's: the pull request rows (HT-29, HT-40), the linked cards, *4 cards made in GFW* (HT-29) |
+
+### C5 Chat, the Chief asks and a permission question
+
+| | |
+|---|---|
+| Follows | `chat-waiting-*.png` |
+| Differs on the web | Nothing but the switcher: the Chief asks (with *Type your own answer*), Waiting for you with *Backend Agent asks to run a command* (Deny, Always allow, Allow, HT-19) and *Ready for review* (Send back, Merge), the pill *3 waiting for you* |
+
+### C6 Chat with a card open beside it
+
+| | |
+|---|---|
+| Follows | `chat-side-panel-*.png`: the side panel, here on GFW-2's Card tab (GA-297) |
+| Differs on the web | Read-only but for what the chat can already do: no Push branch, Comment, Move to or Show changes; Send back and Merge stay, as in Waiting for you. Why: writing on a card comes with step 3 |
+
+### C7 Search
+
+| | |
+|---|---|
+| Follows | `chat-search-*.png`: the desktop's search (Ctrl K), with its scopes |
+| Differs on the web | Nothing. In a browser Ctrl K is taken only while the page has the focus (round 1's open point 3) |
+
+### W2 Waiting for you, at the end of the chat
+
+| | |
+|---|---|
+| Follows | `chat-waiting-*.png` with the sidebar open (`sidebar-open-*.png`) |
+| Differs on the web | Waiting for you is where the desktop has it: at the end of the chat, with the pill above the text box, not a place of its own (round 1's open point 5, which the desktop settles). The sidebar is the web's |
+
+### B1 Board, read-only, every column
+
+| | |
+|---|---|
+| Follows | `board-*.png` |
+| Differs on the web | The row under the text box says *Read-only here. Ask the Chief to move or change a card.*, with a lock, where the desktop says what @ does. No drag and no menus that write. Ask the Chief about the board stays: the chat is built. Why: one line where you would act, and the way to act |
+
+### B2 A card's page, read-only, and what stays on PC
+
+| | |
+|---|---|
+| Follows | `card-page-*.png` |
+| Differs on the web | No Edit, Add files, Add a card, Comment, Changes or Screenshots tab. **Agent run** keeps what PC sends (*Backend Agent is working · 12 min*, teal: an agent at work) and, under it, the one line for what stays on the computer. The top bar gets *Ask the Chief about KADE-1* |
+
+### AC1 Account, DV1 Devices, PB1 and PB2 Plan and billing, S1 Notifications
+
+| | |
+|---|---|
+| Follows | `settings-*.png`: the Settings window, its search, its groups and sections (`form-section`, `field`), Settings → Hersir Cloud's Computers rows |
+| Differs on the web | The window's groups are the web's: **Account** (Account, Devices, Plan and billing), **Settings** (Appearance, Notifications), Usage *later*. Account has the profile, *Sign-in and security* with links out to cloud.hersir.dev (Password, Two-step sign-in, Delete account), and *Sign out of this browser*. Devices lists your computers and your browsers and phones. Plan and billing shows Hersir Personal, no plan (Upgrade) or active (Manage billing, invoices). S1 is this browser's notifications. Why: on the desktop what is yours sits in this window, and decision 0004 makes these screens of the app |
+
+## The sidebar
 
 ```
-+------------------------+-------------------------------------------------------------+
-| [H] Hersir        [||] | Tasks  (* HT v)          [lock] Read-only here. Ask the ... |  top bar, 52
-| [ PC              <> ] |                                                             |
-|  Search        Ctrl K  |  Backlog 5   To do 4   In progress 2   Testing 1   ...      |
-|                        |  +--------+  +--------+  +--------+                         |
-|  Chat                  |  | HT-141 |  | HT-138 |  | HT-131 |                         |
-|  Waiting for you   * 3 |  | ...    |  | ...    |  | * Fron |                         |
-|  Tasks                 |  +--------+  +--------+  +--------+                         |
-|  Clients         later |                                                             |
-|  Projects        later |                                                             |
-|  Usage           later |                                                             |
-|  Projects              |                                                             |
-|   * HT  * GA  * EUQR   |                                                             |
-|------------------------|                                                             |
-|  Account               |                                                             |
-|  Devices               |                                                             |
-|  Plan and billing      |                                                             |
-|  Settings              |                                                             |
-+------------------------+-------------------------------------------------------------+
-   sidebar, 248                main area: the rest
++--------------------------+
+| H Hersir   [On PC v] [|] |  the head: the switcher, Close sidebar
+|                          |
+| WORK                     |
+|  Chat                    |
+|  Tasks                   |
+|  Clients           later |
+|  Projects          later |
+|                          |
+| PROJECTS                 |
+|  * Groene Fiets webshop  |
+|  * Kade portal           |
+|                          |
+|--------------------------|
+|  Usage             later |
+|  Account                 |
+|  Settings                |
++--------------------------+
 ```
 
-- **The sidebar** is 248 wide (the desktop's `size-side`) and the window's full height, on `raised`, with one 1 px
-  `line` on its right. From the top: the mark and **Hersir** with Close sidebar; the **switcher**; **Search** with its
-  shortcut; the places; the projects; and at its foot, over a `line`, what is yours: Account, Devices, Plan and
-  billing, Settings. Rows are 34 high, 14 px words (Meta) beside 18 px icons; the current place sits on `raised-2`.
-- **The top bar** is 52 high (the desktop's `size-topbar`), on `page`, with no line under it: the place's title on the
-  left, its one or two actions on the right.
-- **The main area** takes the rest. From 1280 to 1440 the 160 px go to the main area: the board's six columns widen,
-  the chat stays a 720 column in the middle, and pages keep their column of at most 640 on the left. The sidebar stays
-  248.
+The desktop's sidebar, rows, section labels, widths and icons, with:
+
+| On the desktop | On the web | Why |
+|---|---|---|
+| The head: the mark, Hersir, Close sidebar; *On PC* only on another computer | The switcher (*On PC* ⌄, or *Yotech* ⌄) always there, beside Close sidebar, and beside the menu button while the sidebar is closed | You always look at one computer or one workspace |
+| Work: Chat, Tasks, Clients, Projects | The same; Clients and Projects say *later* and don't open | HT-129's map: step 5 |
+| Projects, with + | The same, without + | Nothing is made from the web before step 3 |
+| Terminal, Editor, Agents, Docs | Left out | They stay on the desktop (HT-129's map says why for each); a row that never opens is noise |
+| The foot: Usage, Memory, Users, Settings | Usage (*later*), Account, Settings | Memory and Users stay on the desktop; Account opens the Settings window at Account |
+| A workspace | Tasks, its shared projects, and Workspace: Members, Audit log, Plan and seats, *later* | HT-134's places; *Plan and seats* is named apart from your own Plan and billing |
+
+The sidebar starts closed, as on the desktop (A9; round 1's open point 1, which the desktop settles). With it closed
+the switcher stays beside the menu button.
 
 ### The places, against HT-129's map
 
-| In the sidebar | On the desktop | Here | HT-129's step |
-|---|---|---|---|
-| The switcher | The head's chip for another computer (HT-43) | The computer this browser talks to, or a workspace (F1, F2) | Built for computers; workspaces come with Teams phase 1 |
-| Search, Ctrl K | The palette | Chats and cards | Built for chats; cards with step 1 |
-| Chat | Chat | C4, C5 | Built |
-| Waiting for you, with its count | In the chat | W2 | Built (a place of its own since HT-129) |
-| Tasks | Tasks | B1, B2 | Step 1 |
-| Clients, Projects, Usage | The same pages (Usage in the foot) | Marked *later*, not clickable | Step 5 |
-| Projects (the section) | A project's page | That project's board; its page in step 5 | Step 1 |
-| Account, Devices, Plan and billing | cloud.hersir.dev's account page | AC1, DV1, PB1, PB2 | Step 2 |
-| Settings | The Settings window | S1: this browser's notifications, appearance, Sign out | In part, with the built chat |
-
-Not in the sidebar: Editor, Terminal, Agents and Team, Memory, Docs and Users. They stay on the desktop (HT-129's map
-says why for each). They are left out rather than shown grey: a row that never opens is noise, and what a card has on
-the computer is named on the card's page (B2).
-
-### The switcher, and room for Teams
-
-**F1** opens the switcher: one menu with **Your computers** (PC, checked; MacBook, *Asleep since 08:12* with a hollow
-ring) and **Workspaces** (Yotech with the chip *Owner*, Kade with *Viewer*), then **Add a computer**, which opens P1.
-
-- Picking a computer gives the sidebar of F1 and every app frame: that computer's chat, Waiting for you, Tasks and
-  projects, over the relay, end to end, as the chat works now.
-- Picking a workspace gives **F2**'s sidebar: Tasks, the workspace's shared projects, and a **Workspace** section with
-  **Members**, **Audit log** and **Plan and seats**, marked *later*. These are the places HT-134 draws. *Plan and
-  seats* is named apart from your own *Plan and billing* in the foot, so the two plans don't read as one.
-- A workspace's mark is its first letter in a square with a hairline; a computer's is its icon. A role is a plain chip
-  (research 5.1).
-- F2's main area is the shared HT board, read-only, as Teams phase 2 shows it from Hersir Cloud. A teammate's running
-  agent says whose it is (*Frontend for Ben · 12 min*, research 5.1). Its line says *Read-only for now.* without *Ask
-  the Chief*: the Chief belongs to a computer, not to a workspace.
-
-## The screens
-
-18 screens, each drawn four times. The 1440 × 900 frames are the 1280 × 800 ones resized: they show what stretches
-and what stays. The light frames are the dark ones with the three collections (Website 3, YoTech brand 2027, and
-`GizAi colour` for `live`) set to Light, as on HT-129's page.
-
-| | Screen | 1280 dark | 1440 dark | 1280 light | 1440 light |
-|---|---|---|---|---|---|
-| V1 | The page for a visitor, not signed in | `691:169` | `696:1913` | `696:1938` | `696:1963` |
-| A2 | Sign in, on cloud.hersir.dev | `691:207` | `696:1988` | `696:2022` | `696:2056` |
-| A3 | Authenticator code, on cloud.hersir.dev | `691:251` | `696:2090` | `696:2116` | `696:2142` |
-| P1 | Pick a computer | `692:196` | `696:2168` | `696:2198` | `696:2228` |
-| P2 | Check the numbers on PC | `692:236` | `696:2258` | `696:2293` | `696:2328` |
-| P3 | Paired, and Hersir on the phone too | `692:277` | `696:2363` | `696:2379` | `696:2395` |
-| F1 | The switcher open: your computers and workspaces | `693:588` | `696:2411` | `696:2485` | `696:2559` |
-| F2 | A workspace chosen: places for Members, Audit log and Plan and seats | `694:1071` | `696:2633` | `696:2686` | `696:2739` |
-| C4 | Chat, a card and a pull request | `693:216` | `696:2792` | `696:2834` | `696:2876` |
-| C5 | Chat, the Chief asks and a permission question | `693:407` | `696:2918` | `696:2951` | `696:2984` |
-| W2 | Waiting for you, one item open | `694:655` | `696:3017` | `696:3061` | `696:3105` |
-| B1 | Board, read-only, every column | `694:838` | `696:3149` | `696:3202` | `696:3255` |
-| B2 | A card's page, read-only, and what stays on PC | `695:1096` | `696:3308` | `696:3364` | `696:3420` |
-| AC1 | Account | `695:1292` | `696:3476` | `696:3525` | `696:3574` |
-| DV1 | Devices | `696:1367` | `696:3623` | `696:3678` | `696:3733` |
-| PB1 | Plan and billing, no plan | `698:6545` | `698:6694` | `698:6710` | `698:6726` |
-| PB2 | Plan and billing, active | `696:1566` | `696:3788` | `696:3811` | `696:3834` |
-| S1 | Settings, with Sign out | `696:1724` | `696:3857` | `696:3911` | `696:3965` |
-
-**The parts**, in **Parts (computer width, dark)** (`689:5`) at the top of the page:
-
-- **Sidebar/Computer** (`690:2`) and **Sidebar/Workspace** (`690:174`). A frame marks its place by setting that row's
-  State to Current.
-- **Nav row** (`689:218`): State Default, Current, Later; properties Label, Icon (swap), Count and Count value (the
-  gold count on Waiting for you).
-- **Project row** (`689:219`): a project's dot and name.
-- **Board card** (`689:244`): Line None, Working (`live`), Needs you (`needs`), Passed (`success`); properties ID,
-  Title, Line.
-- **Icons**: one set drawn from lucide's shapes, at 16, 18 and 20 px, each with a 1.5 px stroke, as HT-129's.
-
-HT-129's parts are used as they are: **Logo/Hersir** (`649:16`), **Button** (`649:40`), **Button/Continue with
-Google** (`649:41`) and **Composer** (`665:39`, set to 720 wide).
-
-**Annotations** (Dev Mode) on the 1280 dark frames say what a builder needs: B1's read-only line, B2's line for what
-stays on PC and its Properties, F1's menu, F2's and C4's sidebars, P3's QR code and V1's download link.
-
-## What differs from the phone, and why
-
-1. **A sidebar instead of the Places bar and the side menu.** On the phone the text box comes first and three places
-   are one tap away. At a computer's width every place fits at once, and the desktop app already has a sidebar:
-   someone who knows it finds Chat, Tasks and the projects where they are.
-2. **Tasks, not Board**, the desktop's word for the place; the page shows the board (open point 2).
-3. **The board shows every column side by side.** The phone shows one column at a time, under tabs.
-4. **Waiting for you shows the list and the open item side by side.** The phone opens an item on a screen of its own.
-5. **A card's page has its Properties in a pane on the right**, as on the desktop. *Ask the Chief about HT-131* is a
-   button in the top bar, not a text box at the foot.
-6. **Account, Devices, and Plan and billing are rows in the sidebar's foot**, not rows inside Settings (the phone's
-   S1). Settings keeps this browser's notifications, appearance and Sign out.
-7. **A question's answers sit in one row**: Allow, Always allow, Deny. On the phone Deny sits under the other two.
-8. **Sign-in starts on the visitor's page**: A1's two buttons are on V1, so there is no separate first screen. No Add
-   to Home Screen.
-9. **Pairing uses the width.** P2 shows what PC asks next to the two numbers, so you know what to look for on the other
-   screen. P3 offers a QR code that opens app.hersir.dev on your phone.
-10. **Smaller targets.** Sidebar rows are 34 high with 14 px words and 18 px icons, as a pointer needs less than a
-    finger (the phone's 44). Messages and page text stay Body 16, and no text is under 13. The icons are the same set
-    at the same 1.5 px stroke.
-
-## What differs from the desktop app, and why
-
-1. **HT-129's look**: Inter, the website's colours and radii, and section labels in sentence case, where the desktop
-   sets them in capitals. The places, their order and their icons are the desktop's.
-2. **The sidebar is open at the start.** The desktop starts with it closed (A9) to give the chat the room. On the web
-   the sidebar is how you reach the board and your account, and at 1280 there is room for both. It closes with the
-   same button (open point 1).
-3. **No rows for what stays on the desktop** (Editor, Terminal, Agents and Team, Memory, Docs, Users), and no **+** to
-   make a project: nothing is made from the web before step 3.
-4. **The foot holds Account, Devices, Plan and billing, and Settings** instead of Usage, Memory, Users and Settings.
-   Usage moves up to the later places, so the foot holds only what is yours.
-5. **Read-only**: no drag and no menus that write. A lock and one line in the top bar say so.
+| Place | Here | HT-129's step |
+|---|---|---|
+| The switcher | Every app frame; F1, F2 | Built for computers; workspaces come with Teams phase 1 |
+| Search, Ctrl K | C7 | Built for chats; cards with step 1 |
+| Chat | C4 to C7 | Built |
+| Waiting for you | The end of the chat and the pill (C5, W2) | Built |
+| Tasks | B1, B2 | Step 1 |
+| Clients, Projects, Usage | *later* | Step 5 |
+| Projects (the section) | That project's board | Step 1 |
+| Account, Devices, Plan and billing | AC1, DV1, PB1, PB2 | Step 2 |
+| Settings | S1: this browser's notifications; Appearance | In part, with the built chat |
 
 ## What stays on the desktop
 
-Drawn once, on the card's page (B2), under **Runs**: a monitor icon and one line in `text-3`:
+Drawn once, on the card's page (B2), under **Agent run**: a monitor icon and one line in `text-2`:
 
-> The run's log, the worktree and the editor are on PC. Open HT-131 in Hersir there.
+> The run's log, the worktree and the editor are on PC. Open KADE-1 in Hersir there.
 
 The same rule holds for every such thing:
 
 - One line, where the thing would be, naming the computer.
 - Only words: no path, branch, command output, port, key or token.
-- What the computer sends while it is on (a run's state, *Frontend is working · 12 min*) shows like everything else.
-  While it is asleep the switcher says so with the hollow ring, and the chat has HT-129's band (*PC is asleep since
-  14:05. The Chief answers when it wakes.*).
+- What the computer sends while it is on (*Backend Agent is working · 12 min*) shows like everything else. While it is
+  asleep the switcher says so with the hollow ring, and the chat has HT-129's band (*PC is asleep since 14:05. The
+  Chief answers when it wakes.*).
 
 ## The look
 
-HT-129's tokens (its *Colours* table), with no new colours. Where each sits at this width:
+The desktop's own: its tokens (`design/tokens.json`, `src/styles/tokens.css`), Atkinson Hyperlegible Next and Mono, its
+radii and sizes, dark first with the blue accent, and its light theme. No new colours. The few things the web adds
+(the switcher's menu rows, *later*, the read-only line, the line for what stays on PC, the numbers in P2, the QR code)
+use the desktop's tokens and classes.
 
-- `page`: the main area and its top bar. `raised`: the sidebar, the chat's blocks, the board's cards, Settings'
-  groups, fields. `raised-2`: the current place, the switcher, a command, the selected item in Waiting for you.
-  `float`: the switcher's menu and PC's question in P2, with **App/shadow-pop**. `line`: the sidebar's right edge, the
-  foot's top, the Properties pane's left edge, the list's right edge in W2, hairlines.
-- `accent`: primary buttons, a switch that is on, the check on the current computer, links (`accent-text`).
-- `live` (teal), only for an agent working now: *Working · 12 s*, *Frontend is working*, *QA is working*, *Frontend
-  for Ben*.
-- `needs` (gold), only for "needs you": Waiting for you's count, *The Chief asks*, a permission question, *Needs you*
-  on a card, the dots in Waiting for you.
-- `success`: a computer that is on, checks passed, a run ready for testing, a plan that is active. A hollow `text-3`
-  ring: asleep, no plan.
-- Project dots: HT `yt/orange`, GA `project/shop-api`, EUQR `project/website`. No project is teal.
-- Type, HT-129's styles: Hero 34 (V1 only), Title 22 (a heading inside a page), Label 16 (top bar titles, buttons),
-  Body 16 (messages, rows, text), Meta 14 (sidebar rows, the board's card titles, second lines), Mono 13 (ids, commands).
-- Icons: 18 in the sidebar, 20 in Settings' groups and pairing's rows, 16 for chevrons, links out and the lock.
+- `live` (teal) only for an agent working now: *working* on a board card, the card page's *Backend Agent is working*.
+- `needs` (gold) only for what needs you: the status bar's *asks*, Waiting for you, *The Chief asks*.
+- Projects keep a colour of their own with a dot: Groene Fiets webshop orange, Kade portal pink. None is teal or gold.
 
-Kept on purpose, from the list of UI smells: the board's cards and the chat's blocks are boxes, because each is a thing
-you act on; Settings' groups are boxes, as HT-129 keeps them. *On* shows only where computers are listed next to one
-that is asleep (P1, DV1), never in the switcher. The QR code is a drawing, not a working code.
+**This differs from the phone.** HT-145 gave the web build HT-129's tokens (`src/web/web-tokens.css`: Inter, the
+website's colours and radii), which the shared parts take on the phone. At a computer's width the desktop wins, so the
+build card for the frame (card 1 below) loads the desktop's tokens and fonts above the phone's width and keeps
+`web-tokens.css` for the phone.
+
+Kept on purpose, from the list of UI smells: the board's cards, the chat's blocks, the Settings window and its groups
+are boxes, because they are the desktop's and each is a thing you act on. The section labels in capitals (WORK,
+PROJECTS) are the desktop's. *On* and *Active* show only where computers or plans are listed next to ones that aren't.
+The QR code is a drawing, not a working code.
+
+Not kept, for the build to fix: at 1280 wide with the sidebar open, the board's toolbar is full, and in B1 the
+status bar's first project (Groene Fiets webshop) is cut at the right edge. The desktop has the same layout; its
+screenshot fits only because the demo names are short (*Shop 2 · +2 idle*, `desktop-now/board-1280x800.png`).
+The status bar already folds other projects into *+N*; it should also end a long first name with an ellipsis.
+At 1390 and 1440 it fits.
 
 ## Words that are new at this width
 
 | Where | Words |
 |---|---|
-| V1 | **Hersir in your browser.** Chat with the Chief on your computer, answer what waits for you and read its boards, from any browser. It needs Hersir running on one of your computers: the agents work there, and this page talks to it. *Use the account your computer signs in with. You sign in on cloud.hersir.dev and come back here.* No Hersir on a computer yet? **Get it at hersir.dev/download** |
-| P1 | The one you pick asks to add **this browser** (the phone's words, with *browser* for *phone*) |
+| V1 | **Hersir in your browser.** Chat with the Chief on your computer, answer what waits for you and read your boards, from any browser. It needs Hersir running on one of your computers: the agents work there, and this page talks to it. Use the account your computer signs in with. You sign in on cloud.hersir.dev and come back here. No Hersir on a computer yet? **Get it at hersir.dev/download** |
+| A2, A3 | **Sign in to Hersir.** Hersir web asks to sign in. You go back to app.hersir.dev after. **Two-step sign-in.** Type the 6-digit code your authenticator app shows for Hersir. |
+| P1 | The one you pick asks to add **this browser**. A computer that sleeps can't answer. Wake it, or pick another one. |
 | P2 | **Add this browser on PC.** On PC, Hersir shows: **Add Chrome on Windows?** A browser signed in as you@example.com asks to use Hersir on PC. Add it only if it shows the same two numbers. **Not this one**, **Add** |
 | P3 | **PC added this browser.** **Hersir on your phone too.** Scan this with your phone's camera to open app.hersir.dev there, then sign in with the same account. |
-| The sidebar | *later*; Search, Ctrl K; Workspace; Plan and seats |
-| B1 | Read-only here. Ask the Chief to move or change a card. (F2, a workspace: Read-only for now.) |
-| B2 | The run's log, the worktree and the editor are on PC. Open HT-131 in Hersir there. |
-| S1 | Tell me in this browser when; Like the computer; **Sign out of this browser**; This browser forgets PC and MacBook. To use them here again, sign in and pair each one. |
-| PB2 | Stripe's page opens; you come back here after. |
+| The switcher | Your computers; Workspaces; Add a computer; *later* |
+| F2 | Workspace; Members; Audit log; Plan and seats; Read-only for now. Cards change on the computers that share them. |
+| B1 | Read-only here. Ask the Chief to move or change a card. |
+| B2 | The run's log, the worktree and the editor are on PC. Open KADE-1 in Hersir there. Ask the Chief about KADE-1 |
+| AC1 | Sign-in and security: these stay on cloud.hersir.dev: the app only links there. **Sign out of this browser**: This browser forgets PC and MacBook. To use them here again, sign in and pair each one. |
+| PB1, PB2 | Hersir Personal; No plan; Active; Upgrade; Manage billing; Stripe's page opens; you come back here after. |
+| S1 | Tell me in this browser when; Only while this browser runs. |
+
+## Round 1's open points, taken
+
+| Open point | Taken as |
+|---|---|
+| 1. The sidebar open or closed at the start | Closed, as the desktop (A9) |
+| 2. Tasks or Board | As the desktop: *Tasks* in the sidebar, *Board* as the page's title |
+| 3. Ctrl K in a browser | Taken while the page has the focus, as proposed; ⌘K on a Mac |
+| 4. P3's QR code | It opens app.hersir.dev and nothing more, as proposed: no sign-in by QR code |
+| 5. Waiting for you on the desktop | As the desktop: at the end of the chat with the pill, not a place of its own |
 
 ## Not drawn at this width, and why
 
-- **HT-129's other sign-in and pairing states** (A4 to A16, P4 to P6): the same centred column as A2, A3 and P1, with
-  HT-129's words. Only the column's width is new (400 for forms, 480 for P1).
-- **The chat's other states** (the phone's C1 to C3 and C6 to C10): the same 720 column as C4 and C5. Earlier chats
-  opens from the chat's top bar into the main area.
-- **PB3 to PB9**: PB1's and PB2's column with HT-129's words. Upgrade's sheet (PB6) becomes a dialog in the middle of
-  the page.
-- **N1 and S2**: S1 holds N1's switches and S2's words.
+- **HT-129's other sign-in and pairing states** (A4 to A16, P4 to P6): the same first-start column with HT-129's words.
+- **The chat's other states**: the desktop's, as they are. Earlier chats open from the chat as on the desktop.
+- **PB3 to PB9**: PB1's and PB2's section with HT-129's words; Upgrade's sheet becomes a dialog over the window.
+- **Appearance**: the desktop's tab as it is (theme, sizes).
 - **Teams' own screens** (HT-134), **the later steps' screens** (the build cards below) and a **prototype**.
-
-## Open points for Jefsev
-
-1. **The sidebar open or closed at the start.** The desktop starts closed (A9). Proposed: open on the web, for the
-   reasons above.
-2. **Tasks or Board.** Proposed: *Tasks* here, the desktop's word. The phone's Places bar has no labels, but its top
-   bar says *Board*; one word for both widths is cleaner, so pick one and the other follows.
-3. **Ctrl K in a browser.** Chrome and Firefox use it for the address bar's search; the web app takes it only while
-   the page has the focus, as Slack, Linear and GitHub do. On a Mac the hint says ⌘K.
-4. **P3's QR code opens app.hersir.dev and nothing more.** Proposed: no sign-in by QR code, so a code on someone's
-   screen can never sign another person in.
-5. **Waiting for you on the desktop.** The web has it as a place of its own (HT-129). If the desktop gets one too, the
-   two sidebars match row for row.
 
 ## Proposed build cards (not made)
 
-Per step of HT-129's map (*The desktop app on the web*). Each builds on HT-129's card 1 (the PWA's tokens, type and
-icons) and goes with the phone's card named, so the two widths are built together.
+Per step of HT-129's map (*The desktop app on the web*). Each reuses the desktop's components as they are.
 
 **Built: the chat and Waiting for you**
 
-1. **The web app's frame at a computer's width**: the sidebar with the desktop's places in their order, the later ones
-   marked *later*; the switcher for your computers; Search; the foot (Account, Devices, Plan and billing, Settings);
-   the top bar; and the width at which the phone's Places bar and side menu give way to the sidebar (`src/web/*`, the
-   web build's styles; reuse the desktop's `Sidebar.tsx` parts where they fit). Every app frame, F1. With HT-129's
-   card 5.
-2. **Sign-in and pairing at a computer's width**: A1's buttons on the visitor's page, PC's question next to the two
-   numbers, the QR code for the phone (V1, A2, A3, P1 to P3). With HT-129's cards 2 and 3.
-3. **The chat at a computer's width**: the 720 column, the blocks with their answers in one row, Earlier chats in the
-   top bar (C4, C5). With HT-129's cards 6 and 8.
-4. **Waiting for you, the list and the open item side by side** (W2). With HT-129's card 9.
+1. **The web app's frame at a computer's width**: the desktop's sidebar and its toolbar in the web build, with only
+   the web's places (*later* where HT-129's map says so), the switcher in the head (computers now, workspaces with
+   Teams), the foot (Usage *later*, Account, Settings); the desktop's tokens and fonts above the phone's width, the
+   phone keeping `web-tokens.css`; the status bar ends a long project name with an ellipsis (it is cut at 1280
+   in B1 today). Every app frame, F1.
+2. **Sign-in and pairing at a computer's width** on the desktop's first-start frame: the visitor's page, PC's question
+   beside the two numbers, the QR code for the phone (V1, A2, A3, P1 to P3). With HT-129's cards 2 and 3.
+3. **The chat at a computer's width as on the desktop**: its status bar, the side panel with a card read-only (no
+   Push branch, Comment, Move to), the blocks, search (C4 to C7, W2).
 
 **Step 1: the board and a card's page, read-only**
 
-5. **The board, read-only, every column**: the desktop's `Board.tsx` in the web build with no drag and no menus that
-   write, the project picker and the read-only line (B1). With HT-129's card 11.
-6. **A card's page, read-only**: its text, state, runs, comments and Properties; *Ask the Chief about* the card; the
-   one line for what stays on the computer (B2). With HT-129's card 11.
+4. **The board, read-only**: the desktop's board in the web build with no drag and no menus that write, the read-only
+   line under the text box (B1).
+5. **A card's page, read-only**: no Edit, Add files, Comment, Changes or Screenshots; Agent run with what PC sends and
+   the one line for what stays on the computer; *Ask the Chief about* the card (B2).
 
 **Step 2: Account, Devices, and Plan and billing**
 
-7. **Account, Devices, and Plan and billing in the sidebar's foot**: Hersir Cloud's API from the web app, Stripe's
-   Checkout and portal, and links out to cloud.hersir.dev for sign-in and security (AC1, DV1, PB1, PB2). With
+6. **The Settings window on the web**: Account (links out to cloud.hersir.dev, Sign out of this browser), Devices, and
+   Plan and billing with Stripe's Checkout and portal; Appearance and Notifications (AC1, DV1, PB1, PB2, S1). With
    HT-129's card 12 and Teams phase 1.
-8. **Settings in the browser**: this browser's notifications per kind, appearance, and Sign out that says what it
-   forgets (S1). With HT-129's cards 4 and 13.
 
 **Step 3: writing on the board**
 
-9. **Move to, Comment, a card's text and who it is for**, on the board and a card's page; the read-only line goes.
+7. **Move to, Comment, a card's text and who it is for**, on the board, a card's page and the side panel; the
+   read-only line goes.
 
 **Step 4: Run and Stop**
 
-10. **Run and Stop on a card's page** (the computer starts or stops the agent), and a run's output, live.
+8. **Run and Stop on a card's page** (the computer starts or stops the agent), and a run's output, live.
 
 **Step 5: the later places**
 
-11. **Projects, a project's Overview and Time tracking, Clients and Usage, read-only**: their rows lose *later*.
+9. **Projects, a project's Overview and Time tracking, Clients and Usage, read-only**: their rows lose *later*.
 
 **With Teams** (HT-134 draws these first)
 
-12. **Workspaces in the switcher and a workspace's sidebar** (F1, F2): its shared projects' board from Hersir Cloud,
+10. **Workspaces in the switcher and a workspace's sidebar** (F1, F2): its shared projects' board from Hersir Cloud,
     then Members, Audit log, and Plan and seats.
