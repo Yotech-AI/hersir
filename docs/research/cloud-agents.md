@@ -785,3 +785,197 @@ Runners hosted by Hersir; Windows runners; a pool on members' own subscription l
 (D5); a run's log streamed to teammates (D8); cards signed by members' keys (risk 4); a runner taking cards of several
 workspaces; scaling runners up and down by the queue (GitHub's autoscaling); a runner as a headless Remote host for one
 person (D7); the Chief's chat or a Coordinator on a runner (they stay on members' computers).
+
+## 6. The phases
+
+Each phase ends with something a team can use, and needs T's phase 3 (shared projects on members' computers and
+claims on the server) [I]. One card, HT-i (the engine without a window), needs nothing of Teams and can be built first.
+
+### Phase R1: an own runner
+
+**At its end, a user can**: on app.hersir.dev, add a runner for one member and get its join code; on their server,
+install it, join, sign in Claude Code or Codex there with the vendor's own sign-in, import a team template, add the
+repositories; on app.hersir.dev, compare the fingerprint and press Start. On a card, that member picks **Take on
+ana-box**: the runner claims it, its agent runs it, the card moves by its gates, and everyone sees "Runs on ana-box for
+Ana" and the run's summary. Its CLI's questions are denied at once; a run that gets stuck asks Ana, in gold. No box
+yet: the CLIs' own sandboxes, the same trust Ana gives her own desktop. **What it proves**: a program without a window,
+joining, the sealed store, logins on a server, and claims for a member, on one person's own server, before anyone
+else's card can reach it.
+
+### Phase R2: runs in a box
+
+**At its end**: every run on a runner happens in a rootless Podman box with only its worktree, behind the runner's
+network allowlist, with an API key added outside the box. An own runner can turn it on; a pool can't run without it.
+**What it proves**: that a run can't reach the runner's keys, another project's code or an unlisted host, on real
+servers, before cards written by other members run there.
+
+### Phase R3: pools and the workspace's limits
+
+**At its end**: an owner or admin adds a runner *For everyone* (on the company's API key), sets its limits (projects,
+columns, who may send, runs at once, minutes, tool calls, dollars a run and a day), and marks a column "Cards here run
+on the pool". Members send cards to the pool, or move them into that column; the server hands each to one free runner;
+each run is for the member who sent it. **What it proves**: Cloud Agents as the roadmap puts it: "Your agents keep
+working on a server of yours, connected through Hersir Cloud."
+
+**What the docs say about option A** [I]: someone who keeps a spare computer with a screen can already run Hersir on
+it, signed in as themselves, and Take cards on it from their other devices once T's phase 3 is built (Remote and
+Teams). That isn't Cloud Agents, and needs nothing from this plan.
+
+## 7. Risks, and how to lower them
+
+| # | Risk | How to lower it |
+|---|---|---|
+| 1 | **A card steers a runner's agent** (prompt injection, the lethal trifecta, 3.4) | the box with only its worktree; the network allowlist; the repository's own CLI settings not loaded; only members and up may send, and only to the runners their limits name; an own runner takes only its member's cards; the card shows who wrote and changed it, and the audit log who sent it |
+| 2 | **A run reads the runner's logins** | API keys stay outside the box, behind the proxy; the store opens only in the service; the box mounts no `~/.ssh` or gh folder; a run's environment holds only its CLI's own login (2.3 item 6). A subscription token on an own runner is in its run's environment, as on its member's desktop today: the docs say so |
+| 3 | **The vendors' rules change** (Anthropic changed them about five times in 2026, `docs/research/paid-offering-2026-10.md` 5.1) | logins only through the vendors' own sign-in, on the runner; Hersir never holds or passes a subscription token; pools only on company keys; accept Anthropic's Commercial Terms (D10); check the legal pages before each phase |
+| 4 | **A changed or breached Hersir Cloud hands a runner a card nobody sent**, or widens its limits | `runner.toml` narrows what the server may ask (projects, hosts, commands); the box; the audit log members' Hersirs check (T 3.5). Later: cards signed with members' own keys, which the runner checks (Buildkite's signed pipelines, 3.6) |
+| 5 | **A join code leaks** | an hour, once, a hash on the server; the runner waits for Start; its fingerprint and joining address on app.hersir.dev |
+| 6 | **A runner's token is stolen** | it lives in the sealed store; Remove revokes it at once; it can write only the cards it claimed; renewal revokes the old one; the audit log shows where it came from |
+| 7 | **Podman on customers' servers** is hard to set up (subordinate ids, `newuidmap`, user namespaces turned off, a runner inside a container) | `hersir-runner check` says what is missing, with the command for the user's distribution; a guide per distribution; R1 works without a box; gVisor as an option; systemd's hardening tested with Podman (`NoNewPrivileges=` stops the setuid `newuidmap`, so the unit leaves it to the box) [I] |
+| 8 | **Moving the engine collides with busy files** (`src-tauri/src/runs.rs` is in batch 2's chain, HT-16 to HT-21) | HT-i only after those are merged, as a move with no change of behaviour, and nothing else touching `runs.rs` at the same time |
+| 9 | **Anthropic's own self-hosted runners**, and Grok Build's, cover part of this | Hersir's runner takes a board's cards in a workflow with any CLI; keep it a thin layer around the vendors' own CLIs, so their next change costs little |
+| 10 | **Costs run away** on a company's API key | dollars a run and a day, enforced by the runner and the server; each summary shows its cost; the Runners page shows today's spend |
+| 11 | **A login expires and a pool stops** without anyone noticing | the daily check; a warning 30 days before; the runner held, not the cards, with the command to sign in again |
+| 12 | **A runner goes offline mid-run** | the claim's lease lapses (T 3.3); a pool's card goes back to the pool; the run's branch stays on the runner and is pushed when it comes back |
+| 13 | **Teammates can't see a runner's log** | the summary, the pull request, and `hersir-runner log` for its admins; a stream to the member it ran for later (D8) |
+| 14 | **Whoever is root on the runner sees everything on it**: code, logs and, with effort, its logins | as with any CI runner: the docs say a runner's server is as trusted as the code and keys on it, and recommend a machine or VM for runners only |
+| 15 | **Employees and the GDPR**: a runner's summaries say whom each run was for | as T 3.5: ids, not text, in the audit log; addresses cleared after 30 days; the workspace's DPA covers run summaries |
+
+## 8. Proposed cards
+
+Eight cards for three features: six for **HT** (this repository) and two for **HC** (the server). No card was made.
+Sizes in agent-days [I]; about 34 to 45 in all.
+
+**At the same time**: HT-i at any time, best once batch 2's cards on `src-tauri/src/runs.rs` are merged; HT-h and HC-e
+together once T's HC-d is built; HT-j after HT-i, HC-e's contract and T's HT-e; HT-k after HT-h, beside HT-j (against
+fakes); HT-l after HT-j; HC-f after HC-e, beside HT-l; HT-m last. **Files several cards change**: `src-tauri/src/runs.rs`
+and `src-tauri/src/lib.rs` (HT-i, then HT-j and HT-l); `src-tauri/src/remote/dispatch.rs`, `src/api.ts`, `src/types.ts`
+and their contract test (HT-j, then HT-k); a migration (HT-j), chained with the other cards that add one;
+`hersir-cloud/routes/channels.php` and `PROTOCOL.md` (HC-e, then HC-f).
+
+### Feature 1: an own runner (phase R1)
+
+**HT-h. Design: Cloud Agents on app.hersir.dev and on a card**
+- Project HT. Column: Design. Role: design. Builds on: T's HT-a (app.hersir.dev's shell and the workspace's pages).
+  Size: 2 to 3.
+- Builds: the screens of 5.1 in every state, with their final texts: the Runners list (waiting to start, started,
+  paused, offline), Add a runner with its join lines, a runner's page (its runs, sign-ins, today's spend, limits),
+  Change limits, Remove with the code; on a card: Take ▾ with Take on <own runner>, Send to <runner>, Send to the pool,
+  "Runs on … for …", Stop, the gold "needs you" with Continue on <runner>, a runner's summary in the activity; the
+  sentences of 5.3's errors.
+- Acceptance:
+  - [ ] every screen and state in dark and light, from `design/tokens.json`, with final texts
+  - [ ] teal only for an agent running now, gold only for a card that needs someone; a status shown by colour also has
+        its dot
+  - [ ] each screen names its component and the calls or commands of 5.3 it shows
+
+**HC-e. Runners on Hersir Cloud: join codes, the runner's token, Start, Pause, Remove, status, and claims for a member**
+- Project HC. Column: To do. Role: backend. Builds on: HC-a (workspaces) and HC-d (claims). Size: 4 to 5.
+- Builds: the tables `runners` and `runner_join_codes`, and the claim's new fields (5.2); the R1 calls of 5.3 with
+  their errors; the `runner` middleware and token (a hash, a year, renewal); `private-runner.<id>`, and runners on
+  `private-workspace.<ws>`, in `routes/channels.php`; status in the cache; the `runner` writer and the card's `runs_on`
+  in the sharing schema's server side; the audit events of 5.2; PROTOCOL.md's section *Runners*.
+- Acceptance:
+  - [ ] every R1 call of 5.3, for each role and for a runner, in Pest tests with its errors
+  - [ ] a join code works once, within an hour, for its own workspace; a runner waiting to start can't claim
+  - [ ] Remove refuses the runner's next call, and its channel at the next connect, and releases its claims
+  - [ ] a runner's change to a card it holds no claim on is refused
+
+**HT-i. The engine without a window: Hersir's runs and their loops in a crate without Tauri**
+- Project HT. Column: To do. Role: backend. Builds on: nothing of Teams; after batch 2's cards on
+  `src-tauri/src/runs.rs` (HT-16, HT-19, HT-20, HT-21) are merged. Size: 6 to 8.
+- Builds: a crate (`crates/gizai-engine`, say) with no Tauri in its tree, holding the run engine (`runs.rs` and what it
+  uses: run memory and CPU, the queue, the worktree sweep, the pull request check, batches, the gates' moves), the
+  minute loop, and the `AppState` both the app and a program without a window build; `src-tauri` keeps its commands
+  and the window, and calls the crate (AGENTS.md: "`src-tauri/` is a thin adapter"); a test program that runs a card
+  with the fake CLIs and no Tauri linked.
+- Acceptance:
+  - [ ] `cargo tree -p gizai-engine` names no `tauri`, `wry` or `webkit2gtk`
+  - [ ] every existing test passes, changed only in the paths it imports
+  - [ ] a test runs a card end to end (fake CLI, worktree, gates, push to a local remote) without Tauri, in CI on all
+        three systems
+  - [ ] `cargo test --workspace`, `npm test`, `npm run build` and `scripts/ui-test.sh` pass
+
+**HT-j. `hersir-runner`: joining, sign-ins, the sealed store, and an own runner's cards**
+- Project HT. Column: To do. Role: backend. Builds on: HT-i; HC-e's contract (against a fake in
+  `crates/gizai-cloud-client`, as `fake.rs` does); T's HT-e (copies of shared projects, claims). Size: 7 to 9 (if it
+  doesn't fit one run: joining, the store, logins, status and `check` first; claims, runs and summaries second).
+- Builds: the program and its commands (5.3), Linux only (`cfg(target_os = "linux")`); the systemd unit with its
+  hardening and `LoadCredentialEncrypted=`; the sealed store; logins through the vendors' own commands; repositories
+  with a deploy key; agents from a team template; status; claims with `for_member_id`; runs with `--setting-sources
+  user` and the runner's own config folder, the CLIs' own sandboxes required, Deny at once; run summaries with their
+  new fields; the card's `runs_on` (the app's migration) and `runners`, `sendToRunner`, `stopOnRunner`,
+  `continueOnRunner` on `ALLOWED`; logs kept 14 days; Linux builds of `hersir-runner` in the release and `runner.sh`;
+  `docs/features/runners.md` and its pinned test.
+- Acceptance:
+  - [ ] against the fake server: join, Start, a card sent and claimed, run with a fake CLI, its summary sent, Stop
+  - [ ] the run's environment holds its CLI's own login and no other secret; the store doesn't open without its key; a
+        hook in the repository's `.claude/settings.json` doesn't run (tests)
+  - [ ] a question gets Deny at once and the summary lists it; an expired login holds the runner, not the card
+  - [ ] `cargo test --workspace`, `npm test`, `npm run build` pass; CI on three systems (the runner's own tests on
+        Linux). A change to `.github/workflows` can't be pushed over HTTPS without the workflow scope: say so in the
+        hand-over (AGENTS.md, CI)
+
+**HT-k. Runners on screen: app.hersir.dev's Runners pages, and Send to runner on a card**
+- Project HT. Column: To do (after HT-h). Role: frontend. Builds on: HT-h; HC-e's and HC-f's contracts (against a
+  fake); T's HT-b and HT-f. Size: 4 to 5.
+- Builds: on app.hersir.dev, the Runners list, Add a runner, a runner's page, Start, Pause, Remove and Change limits;
+  on a card, in the desktop and on the web: Take ▾ with Take on and Send to, Send to the pool (shown once the server
+  answers HC-f's calls), "Runs on", Stop, the gold "needs you" with Continue on; a runner's summary in the activity.
+- Acceptance:
+  - [ ] each state of HT-h's design from 5.3's types (component tests)
+  - [ ] Playwright on app.hersir.dev against the local server: add, start, pause, remove, change limits
+  - [ ] `scripts/ui-test.sh` covers Send to runner and "Runs on" on the desktop's card
+
+### Feature 2: runs in a box (phase R2)
+
+**HT-l. Each run in a box: rootless Podman, the network allowlist and the key proxy**
+- Project HT. Column: To do. Role: backend. Builds on: HT-j. Size: 5 to 7.
+- Builds: a rootless Podman box per run (3.4's mounts, no capabilities, no new privileges, a plain user, the run's
+  memory, CPU and process limits), removed at its end; the runner's proxy with `runner.toml`'s allowlist, the metadata
+  address refused, and API keys added outside the box; the CLIs' mode inside the box as D6 decides; gVisor as an option;
+  `hersir-runner check` for Podman, subordinate ids and user namespaces; the docs page.
+- Acceptance:
+  - [ ] a fake CLI in the box can't read the store, `~/.ssh`, gh's folder or another worktree, and can write its own
+        worktree (Linux CI)
+  - [ ] a host off the allowlist is refused, one on it is reached, and `169.254.169.254` is refused
+  - [ ] an API key is never in the box's environment or files
+  - [ ] nothing of the box is left after a run, also after Stop and after the runner crashed
+
+### Feature 3: pools and the workspace's limits (phase R3)
+
+**HC-f. Pools and limits on Hersir Cloud**
+- Project HC. Column: To do. Role: backend. Builds on: HC-e. Size: 3 to 4.
+- Builds: `runner_limits` and `PUT …/limits`; the limits and the day's dollars checked on every claim; `next` for
+  pools (the oldest card waiting for the pool that this runner's roles and limits take, claimed in the same
+  transaction); `422 pool_needs_api_key`; a column that goes to the pool (a field of a shared project's column);
+  `limits.changed`.
+- Acceptance:
+  - [ ] ten runners calling `next` at once get each waiting card once (Pest)
+  - [ ] a claim outside the limits, or over the day's dollars, is refused with its sentence
+  - [ ] a pool runner that reports a subscription login is refused
+
+**HT-m. Pools on the runner**
+- Project HT. Column: To do. Role: backend. Builds on: HT-l, HC-f. Size: 3 to 4.
+- Builds: a pool runner takes work through `next`; it doesn't start with a subscription login and says why (3.2); it
+  applies the limits it gets, narrowed by `runner.toml`; it needs the box; Send to the pool and the pool's column in
+  the app's commands; the docs page.
+- Acceptance:
+  - [ ] two pool runners against the fake server share a column's cards, and no card runs twice
+  - [ ] a pool runner with only a Claude subscription login doesn't start, with 3.2's sentence
+  - [ ] `runner.toml`'s narrower limit wins over the server's wider one (test)
+
+## 9. Changes proposed to `docs/PAID-FEATURES.md` (not made)
+
+1. **Phase 4 (lines 151-158)**: "Cloud Agents: a runner on a server of yours". A program without a window
+   (`hersir-runner`), joined to a workspace with a one-time join code and started on app.hersir.dev; an own runner
+   (one member's cards, on that member's own login) or a pool (anyone's cards, on the company's API key or cloud
+   provider); logins made on the runner through the vendors' own sign-in, never through Hersir Cloud; a box per run;
+   limits a workspace sets. About 34 to 45 agent-days, not 10 to 15.
+2. **"How it fits together" (lines 67-76)**: `cloud.hersir.dev` (Laravel) for the API, sign-in and runners' claims; the
+   runner connects out over HTTPS and Reverb; there is no separate relay for runners.
+3. **The plans table (line 53)**: "Runners on your own servers: as many as paid seats" in Team; more in Business.
+4. **P6 (line 207)**: "Never Hersir-paid inference; runners on the customer's own servers; a pool only on the
+   customer's API key or cloud provider; Hersir never holds or passes a CLI's subscription login; hosted sandboxes not
+   planned."
+5. **Anthropic (lines 179-182)**: accept the Commercial Terms before Cloud Agents ships (D10).
