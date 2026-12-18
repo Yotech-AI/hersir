@@ -837,6 +837,28 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
       expect(r.gh.filter((l) => !l.includes("[--repo] [Yotech-AI/hersir]") && !l.startsWith("gh [api] [repos/Yotech-AI/hersir/") && !l.startsWith("gh [auth]"))).toEqual([]);
       expect(r.gh.filter((l) => l.includes("homebrew-tap") || l.includes("scoop-bucket"))).toEqual([]);
     });
+
+    it("the packages.sh stand-in takes the call in the caller's own shell, so it needs no BASH_ENV in the /bin/bash it would start (HT-143 QA)", () => {
+      // macOS's /bin/bash 3.2 reads BASH_ENV before $0 and $1... are the script's. Here the call runs with an empty
+      // BASH_ENV and a packages.sh that doesn't exist: only the function can write the line and give FAKE_PACKAGES.
+      const ran = join(scratch, "ran-standin");
+      const script = `${PACKAGES}
+SSH_AUTH_SOCK=/agent/sock; export SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9 homebrew scoop --yes; echo "packages=$?"
+unset SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9; echo "again=$?"
+/bin/bash -c 'echo "itself=[$0] [$1]"' zero one
+`;
+      const r = spawnSync("/bin/bash", ["-c", script], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, RAN: ran, FAKE_PACKAGES: "3", BASH_ENV: "" },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe("packages=3\nagain=3\nitself=[zero] [one]\n");
+      expect(readFileSync(ran, "utf8")).toBe(
+        "packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[/agent/sock]\npackages.sh [v9.9.9] agent=[]\n",
+      );
+    });
   });
 
   it("a release from before GA-401, three lines: signs as before and says nothing of app.hersir.dev", async () => {
