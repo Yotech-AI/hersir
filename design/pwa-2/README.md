@@ -83,8 +83,8 @@ Where a person gets stuck, and why:
 6. **Reconnecting starts the chat again.** A new session draws the chat anew (`WebApp.tsx`, `DrawerHost`'s key with the
    session's epoch): the place you scrolled to is gone. *Fix:* the list stays and takes what changed.
 7. **Earlier chats hide at the top.** The only way in is a link above the chat's first message: in a long chat you
-   scroll to its start to find it, and its list has no search on the phone. *Fix:* Earlier chats in the menu, with a
-   search field (C8).
+   scroll to its start to find it, and its list has no search on the phone. *Fix:* a button for Earlier chats in the
+   chat's top bar, and a search field over the list (C8).
 8. **Blocks are the desktop's.** The Chief's question numbers its answers (*1 Yes*: the desktop's keys, no use on a
    phone) and sits in a blue box; a card's chip opens *Open this on a computer*; the permission question's three
    buttons sit in one row. *Fix:* answers as full-width buttons without numbers, the permission question's three
@@ -100,8 +100,8 @@ Where a person gets stuck, and why:
 
 The PWA takes hersir.dev's tokens (the website's `src/styles/global.css`, `--yt-*` and `--color-*`; Figma collections
 **YoTech brand 2027** and **Website 3**), light and dark, and adds two of the app's own that the website has no word
-for: `live` and `live-soft`. In Figma every colour on the new page is bound to those variables; the light frames are
-the dark ones with both collections set to Light.
+for: `live` and `live-soft`. In Figma every colour on the new page is bound to those variables (the app's two from the
+GizAi colour collection); the light frames are the dark ones with the three collections set to Light.
 
 ### Colours
 
@@ -178,7 +178,7 @@ What each place of the desktop app is in app.hersir.dev on a phone: now, in this
 | The desktop app | Now on the phone | In this design | Later |
 |---|---|---|---|
 | The chat with the Chief | Full screen, the only place | The Chat tab (C1 to C7) | |
-| Earlier chats | A link above the first message | In the menu, with search (C8) | |
+| Earlier chats | A link above the first message | A button in the chat's top bar, with search (C8) | |
 | Waiting for you | A pill above the text box | The Waiting tab, its count on the tab (W1 to W3) | |
 | A permission question (Allow, Always allow, Deny) | In the chat, one row of buttons | In the chat and in Waiting, stacked (C5, W2) | |
 | The board | *Open this on a computer* | The Board tab: a project's columns, read-only (B1) | Move to, from a card's page |
@@ -197,10 +197,151 @@ What each place of the desktop app is in app.hersir.dev on a phone: now, in this
 ## The screens
 
 Every screen is drawn four times: 375 × 812 and 430 × 932, dark and light. The 430 frames are the 375 ones resized:
-they show what stretches (everything across, the chat down) and what stays (bars, rows, buttons, sheets). The table
-with every node id is below, once drawn.
+they show what stretches (everything across, the chat down) and what stays (bars, rows, buttons, sheets). The light
+frames are the dark ones with the three collections (Website 3, YoTech brand 2027, and GizAi colour for `live`) set to
+Light. Page `649:2`: https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=649-2. A frame's link is the
+page's with its id, `:` written as `-`.
 
-<!-- FRAMES -->
+| | Screen | 375 dark | 430 dark | 375 light | 430 light |
+|---|---|---|---|---|---|
+| A1 | Sign in, first time | `650:2` | `653:1451` | `653:3820` | `653:5176` |
+| A2 | Email and password, on cloud.hersir.dev | `650:41` | `653:1470` | `653:3839` | `653:5195` |
+| A3 | Authenticator code | `650:94` | `653:1502` | `653:3871` | `653:5227` |
+| A4 | Wrong code | `650:139` | `653:1532` | `653:3901` | `653:5257` |
+| A5 | Coming back, sign-in ran out | `650:193` | `653:1571` | `653:3940` | `653:5296` |
+| A6 | Signed out | `650:244` | `653:1602` | `653:3971` | `653:5327` |
+| P1 | Pick a computer | `650:277` | `653:1615` | `653:3984` | `653:5340` |
+| P2 | Check the numbers on PC | `650:326` | `653:1653` | `653:4022` | `653:5378` |
+| P3 | Paired | `650:367` | `653:1681` | `653:4050` | `653:5406` |
+| P4 | Failed, PC said no | `650:393` | `653:1696` | `653:4065` | `653:5421` |
+| P5 | Expired, no answer | `650:421` | `653:1712` | `653:4081` | `653:5437` |
+| P6 | Computer asleep or offline | `650:448` | `653:1727` | `653:4096` | `653:5452` |
+| C1 | Chat, empty | `651:184` | `653:1761` | `653:4130` | `653:5486` |
+| C2 | Chat, writing with the keyboard up | `651:262` | `653:1796` | `653:4165` | `653:5521` |
+| C3 | Chat, answer coming in | `651:371` | `653:1826` | `653:4195` | `653:5551` |
+| C4 | Chat, a card and a pull request | `651:458` | `653:1873` | `653:4242` | `653:5598` |
+| C5 | Chat, the Chief asks and a permission question | `651:556` | `653:1930` | `653:4299` | `653:5655` |
+| C6 | Chat, the phone offline | `651:650` | `653:1978` | `653:4347` | `653:5703` |
+| C7 | Chat, the computer asleep | `651:737` | `653:2025` | `653:4394` | `653:5750` |
+| C8 | Earlier chats | `651:823` | `653:2071` | `653:4440` | `653:5796` |
+| W1 | Waiting for you, the list | `652:553` | `653:2127` | `653:4496` | `653:5852` |
+| W2 | Waiting for you, one item open | `652:638` | `653:2172` | `653:4541` | `653:5897` |
+| W3 | Waiting for you, answered | `652:712` | `653:2203` | `653:4572` | `653:5928` |
+| B1 | Board, a project's columns | `652:797` | `653:2248` | `653:4617` | `653:5973` |
+| B2 | Board, a card's page | `652:895` | `653:2306` | `653:4675` | `653:6031` |
+| I1 | Add to Home Screen, iPhone | `653:757` | `653:2371` | `653:4740` | `653:6096` |
+| N1 | Notifications | `653:808` | `653:2408` | `653:4777` | `653:6133` |
+| S1 | Settings | `653:918` | `653:2477` | `653:4846` | `653:6202` |
+| S2 | Sign out, the sheet | `653:1035` | `653:2554` | `653:4923` | `653:6279` |
+| AC1 | Account | `653:1165` | `653:2641` | `653:5010` | `653:6366` |
+| DV1 | Devices | `653:1251` | `653:2687` | `653:5056` | `653:6412` |
+| PB1 | Plan and billing | `653:1362` | `653:2758` | `653:5127` | `653:6483` |
+
+The parts the frames are built from, in **Parts (dark)** (`649:3`) at the top of the page: **Phone/Status bar**
+(`649:4`), **Phone/Home indicator** (`649:14`), **Logo/Hersir** (`649:16`, the longboat H in yt/blue and Hersir in
+YT/Logo), **Button** (`649:40`: Kind Primary, Secondary, Deny, Danger, Quiet; Size L 52 and S 42; the Label property),
+**Button/Continue with Google** (`649:41`), **Phone/Keyboard** (`649:48`) and **Tab bar** (`649:243`: Active Chat,
+Waiting, Board, Settings; hide *Badge* when nothing waits).
+
+What the frames show that isn't a screen of its own:
+
+- **The top bar** is the computer's name with its dot (`success` on, hollow ring asleep or unknown) and a chevron: it
+  switches computers. Its left half is all it takes, so a workspace can sit beside it later. The chat's top bar has one
+  button on the right, Earlier chats (C8).
+- **The tab bar** (Chat, Waiting, Board, Settings) is on every place but sign-in, pairing and a sheet, and hides while
+  the keyboard is up (C2). Waiting's count is `needs` with its dot.
+- **Blocks** in the chat (C4, C5) are `raised` with radius 16; a command is `raised-2` in Geist Mono. Answers are full
+  width, without numbers; the permission question's three are stacked: **Allow** (primary), **Always allow**,
+  **Deny** (`danger` text).
+- **The board is read-only first** (B1, B2, marked with Figma annotations on B1's list and B2's button): the phone shows
+  a project's columns as tabs and a card's page. The one action on a card now is **Ask the Chief about HT-129**, which
+  opens the chat with the card in it. Later, each its own card: Move to, Comment, Run, Stop.
+- **N1's switch per kind is new.** Today a computer has one notification switch per phone (`WebSettings.tsx`, line 5);
+  the kinds drawn are a proposal for build card 13.
+
+### Sign-in and pairing, as one flow
+
+The prototype starts at A1 (*Sign in and pair, first time*; 375 dark). Every button on the path is linked; A5 starts
+*Coming back*, C1 starts *The app* (the tab bar, Earlier chats, Waiting, the board and Settings are linked too).
+
+```mermaid
+flowchart TD
+  open([Open app.hersir.dev]) --> A1[A1 Sign in]
+  A1 -->|Continue with Google| G[Google's account picker]
+  A1 -->|Continue with email| A2[A2 Email and password]
+  A2 --> A3[A3 Authenticator code, only if it's on]
+  A3 -->|a wrong code| A4[A4 Wrong code] --> A3
+  G --> P1[P1 Pick a computer, skipped with one]
+  A3 --> P1
+  P1 -->|asleep or Hersir closed| P6[P6 Not answering]
+  P1 --> P2[P2 Check the numbers]
+  P2 -->|Add, on the computer| P3[P3 Paired] --> C1[C1 The chat]
+  P2 -->|Not this phone| P4[P4 PC said no]
+  P2 -->|no answer in 2 minutes| P5[P5 No answer]
+  P4 & P5 -->|Ask again| P2
+  A5[A5 Coming back] -->|sign in| C1
+```
+
+From opening app.hersir.dev to the chat, counting what the person does:
+
+| | Now | In this design |
+|---|---|---|
+| With Google, one computer | No Google | 4: Continue with Google, pick the Google account, click Add on the computer, Open the chat |
+| With email and two-step sign-in, two computers | 9 (steps 1 to 9 in the table above) | 6: Continue with email, email and password, the code, pick a computer, click Add on it, Open the chat |
+| Trips to the computer | 2, one four levels deep in its Settings | 1: Hersir there asks by itself |
+| Typed on the phone for pairing | A 40-character code, or a QR scan | Nothing |
+| Coming back after the sign-in ran out | Sign in and pair every computer again | Sign in: the computers are back (A5) |
+
+What goes: Passport's consent (step 4), opening Add a device on the computer (step 5), the QR or the typed code (step
+6), the phone's name (step 7's field, now in Devices) and Add to Home Screen between pairing and the chat (step 9, now
+A1's last line and I1). Why each step that stays is there:
+
+| Step | Why it stays |
+|---|---|
+| A1, sign in | The account owns the computers: without it the phone can't list them or reach them through the relay. |
+| Google's picker, or A2 | Shows it's you. Google's is one tap on a phone already signed in to Google. |
+| A3, the code | Only when the account has two-step sign-in on; whether Google's sign-in skips it is open point 1. |
+| P1, pick a computer | Only with two or more; with one, the phone goes straight to P2. |
+| P2 and Add on the computer | A person at the computer says yes: a sign-in alone must not open a computer's agents to a phone. The two numbers make sure the request the computer shows is this phone's, not a look-alike. |
+| P3, paired | One tap that says which computer said yes and what opens; the chat is next. |
+
+### Words that change
+
+| Where | Now | In this design |
+|---|---|---|
+| S1's title and text | Sign in to Hersir Cloud. *See and work on your computers' projects from this phone: their boards, cards and chats.* | **Hersir on your phone.** Chat with the Chief on your computer, answer what waits for you and look at the board, from anywhere. |
+| S1's button | Sign in | Continue with Google, Continue with email |
+| S3 | Pair with a computer, three numbered steps | **Pick a computer.** The computers signed in to your account. The one you pick asks to add this phone. |
+| S4 | Accept this phone on PC: it asks 'Add iPhone (Safari) to PC?' and what it may do. | **Add this phone on PC.** PC asks now. Check that it shows these two numbers, then click Add there. |
+| S4, done | Paired with PC, **Open PC's board** | **PC added this phone**, **Open the chat** |
+| A wrong code | That pairing code has a typing mistake | No code to type. A4: That code didn't work. A code changes every 30 seconds: type the one it shows now. |
+| The empty chat | Ask Chief. It can add clients, projects and tasks, set up agents, write docs… | **Ask the Chief on PC.** It reads PC's boards, starts agents and answers here. What it does runs on PC. |
+| Suggestions | Add a client, Plan a project, Set up my team | What needs me?, What's running now?, What changed today? |
+| While it answers | Message the Chief. It reads it at its next step | Message the Chief; the status line says *Working · 12 s* |
+| After Send | Nothing until the computer has it | Sending… under the message |
+| Offline | No connection, instead of the chat | No connection. You see what was here; a new message waits on this phone. The message: Waits for the connection · Cancel |
+| The computer asleep | | PC is asleep since 14:05. The Chief answers when it wakes. **Switch** |
+| What waits | 1 waiting for you · 1 of 1 | The Waiting tab's count; **Waiting for you**, 3 things on PC |
+| The Chief's answers | 1 Yes | Yes, deploy now |
+| A card's link | Open this on a computer. HT-1 opens in Hersir on PC. | The card's page (B2) |
+| The computer menu | YOUR COMPUTERS | The top bar's PC with its dot; Settings → Devices → Computers |
+| Sign out | You pair it again with each computer after you sign in | **Sign out of this phone?** This phone forgets PC and MacBook. To use them here again, sign in and pair each one. |
+| The sign-in ran out | Signed out, every pairing gone | **Sign in again.** Your sign-in on this phone has run out. PC and MacBook stay paired: sign in and they're back. |
+
+### Open points for Jefsev
+
+1. **Google and the two-step code.** Proposed: signing in with Google skips Hersir Cloud's own code (Google asks for its
+   own); email sign-in keeps it.
+2. **Two numbers instead of a code.** Proposed: a signed-in phone pairs by picking the computer and checking two
+   numbers; the QR link stays only for a phone that isn't signed in. The typed 40-character code goes.
+3. **Inter or Atkinson Hyperlegible** (clash 4 above): the website's Inter as drawn, or the app's font at the same sizes.
+4. **The board's first action after read-only.** Proposed: Move to, from a card's page.
+5. **On a real iPhone:** whether the Home Screen app starts with what the Safari tab stored (*What's wrong now*, 7).
+6. **The Coordinator's comments of 18 Dec** couldn't be read in this run. The screens follow the notes that summed them
+   up: Google sign-in on the sign-in screens; account, devices, and plan and billing as screens of the app (AC1, DV1,
+   PB1); cloud.hersir.dev's sign-in pages in the app's look (A2 to A4); new rows in *The desktop app on the web*. Steps
+   6 and 7 of the first comment and its new acceptance line weren't in the notes: check them against this.
+
 
 ## Proposed build cards (not made)
 
@@ -226,7 +367,7 @@ Each fixes what *What's wrong now* names; the numbers point there (S for sign-in
 8. **Blocks on a phone**: answers without numbers, the permission question stacked, a card's and a pull request's
    block (`AskBlock.tsx`, `WaitingForYou.tsx`, `ChatCard.tsx`). C4, C5. Fixes C8.
 9. **Waiting for you as a place** (the list, one item open, answered; the tab's count). W1 to W3. Fixes C9.
-10. **Earlier chats with search** (the menu's row, a search field over the list). C8. Fixes C7.
+10. **Earlier chats with search** (the chat's top-bar button, a search field over the list). C8. Fixes C7.
 11. **The board, read-only** (the Board tab: a project's columns as tabs, cards full width; a card's page with its
     text, column, runs and comments, and *Ask the Chief about HT-129*). B1, B2. Fixes S1's promise and the card link's
     dead end.
