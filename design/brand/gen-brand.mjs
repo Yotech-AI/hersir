@@ -1,11 +1,12 @@
-// Hersir's brand artwork (GA-230): the longboat H as mark, logo, favicon and app icon, as SVG files in design/brand/,
-// plus the two copies the app ships: src-tauri/icons/gizai.svg (the Linux icon install.sh copies) and
-// src/assets/gizai-logo.svg (the onboarding's logo, in one colour). The drawings are Figma's, file "Giz-AI", page
-// "Hersir: brand direction" (184:2), taken over number for number: the component Hersir mark (198:258) and its 16 px cut
-// (198:263), the wordmark (187:38), the logos (187:39 and 187:50) and the app icon's tile (187:178). Jefsev approved
-// them in GW-11. The icons' PNGs, .ico and .icns come from these files: node design/brand/make-icons.mjs.
+// Hersir's brand artwork (GA-230): the longboat H as mark and logo, as SVG files in design/brand/, plus the copies the
+// app ships: src-tauri/icons/gizai.svg (the Linux icon install.sh copies) and src/assets/gizai-logo.svg (the onboarding's
+// logo, in one colour). The mark and the logos are Figma's, file "Giz-AI", page "Hersir: brand direction" (184:2), taken
+// over number for number: the component Hersir mark (198:258), the wordmark (187:38) and the logos (187:39 and 187:50).
+// Jefsev approved them in GW-11. The app icon and the favicon are not drawn here (HT-133): each places the website's badge
+// master, hersir-badge.svg (GW-63), unchanged in its platform's padding. The icons' PNGs, .ico and .icns come from these
+// files: node design/brand/make-icons.mjs.
 // Run it with: node design/brand/gen-brand.mjs
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,12 +20,6 @@ const INKS = {
   white: { mark: "#ffffff", word: "#ffffff" },
   black: { mark: "#000000", word: "#000000" },
 };
-// The app icon and the favicon (HT-130, Jefsev 18 Dec): the longboat H in the website's blue on a white badge. The blue is
-// hersir.dev's --yt-blue (gizai-website src/styles/global.css), the colour its logo (src/components/Logo.astro) draws this
-// same mark in. The badge's edge is ink (text/text on light) at 16 %: it shows the badge on a white desktop or page, and
-// is a faint grey line on a dark one.
-const BLUE = "#2563eb";
-const BADGE = { fill: "#ffffff", edge: TEXT.light, edgeOpacity: 0.16 };
 const n = (v) => +v.toFixed(2);
 const n3 = (v) => +v.toFixed(3);
 
@@ -47,17 +42,10 @@ const MARK = "M5 3C5 2.862 5.028 2.731 5.079 2.611C5.129 2.491 5.203 2.383 5.293
 // The mark, its grid scaled by s and moved to (dx, dy). Its pieces are short, so it keeps three decimals: at two, the curves
 // on the 24 grid turn wavy when it is shown large.
 const mark = (ink, dx, dy, s) => `<path fill="${ink}" d="${mapPoints(MARK, (x) => x * s + dx, (y) => y * s + dy, n3)}"/>`;
-// The mark as the 48 px cut draws it: at 1.5, but the space between the stems at 1.6, so the stems are 3 px on whole
-// pixels, 19 apart instead of 18.
+// The mark as the tray's template draws it: at 1.5, but the space between the stems at 1.6, so the stems are 3 px on
+// whole pixels, 19 apart instead of 18.
 const stretch48 = (x) => (x <= 7 ? 1.5 * x + 0.5 : x >= 17 ? 1.5 * x + 1.5 : 1.6 * x - 0.2);
 const mark48 = (ink, dx, dy) => `<path fill="${ink}" d="${mapPoints(MARK, (x) => stretch48(x) + dx, (y) => 1.5 * y + dy, n3)}"/>`;
-// The 16 px cut, on the pixel grid: stems 2 px (x 4 and 12, y 2.5 to 13.5) and the hull filled, so it stays a boat.
-const CUT16 = {
-  stems: "M4 2.5L4 13.5M12 2.5L12 13.5",
-  hull: "M4 5C4.4 9.6 5.6 10.8 8 10.8C10.4 10.8 11.6 9.6 12 5C11.4 6.9 10.4 7.6 8 7.6C5.6 7.6 4.6 6.9 4 5Z",
-};
-const cut16 = (ink) => `<path fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" d="${CUT16.stems}"/>\n`
-  + `<path fill="${ink}" stroke="${ink}" stroke-width="0.6" stroke-linejoin="round" d="${CUT16.hull}"/>`;
 
 // The wordmark "Hersir": Schibsted Grotesk Bold, outlined in Figma, the r–s pair closed 6 % and i–r 2.5 %; its H is the
 // longboat H at the font's weight (the crossbar sags into a hull). Its box is 113.69 × 31.82, the baseline at 31.31.
@@ -88,50 +76,42 @@ for (const [ink, i] of Object.entries(INKS)) {
   for (const [layout, l] of Object.entries(LOGO)) files[`logo-${layout}-${ink}.svg`] = svg(l.w, l.h, l.body(i));
 }
 
-// The badge: white, with its edge inside it, 1 px on the small cuts (HT-130).
-const edgeLine = (w) => `fill="none" stroke="${BADGE.edge}" stroke-opacity="${BADGE.edgeOpacity}"${w === 1 ? "" : ` stroke-width="${n(w)}"`}`;
-const badge = (s, rx) => `<rect width="${s}" height="${s}" rx="${rx}" fill="${BADGE.fill}"/>\n`
-  + `<rect x="0.5" y="0.5" width="${s - 1}" height="${s - 1}" rx="${rx - 0.5}" ${edgeLine(1)}/>`;
-// The small icons on the pixel grid. 16: the 16 px cut on the whole badge. 32: the mark 1:1 on its 24 grid, 4 in. 48 (no
-// frame in Figma): the 32's drawing at 1.5, its stems 19 apart instead of 18 so they land on whole pixels.
-const SMALL = {
-  16: { rx: 3.5, body: () => cut16(BLUE) },
-  32: { rx: 7, body: () => mark(BLUE, 4, 4, 1) },
-  48: { rx: 10.5, body: () => mark48(BLUE, 5, 6) },
-};
-const small = (s) => svg(s, s, `${badge(s, SMALL[s].rx)}\n${SMALL[s].body()}`);
-for (const s of [16, 32, 48]) files[`favicon-${s}.svg`] = small(s);
-files["favicon.svg"] = small(32);
-files["app-icon-16.svg"] = small(16);
-files["app-icon-32.svg"] = small(32);
+// The app icon and the favicon (HT-133): the website's badge master, hersir-badge.svg, and its 16 px cut,
+// hersir-badge-16.svg, GW-63's files copied here byte for byte (README.md names the commit and their sha256). A white
+// badge, its edge, and the blue longboat H: nothing below draws any of them. Each icon is the master's content, unchanged,
+// in a group that only scales and moves it into its platform's padding; favicon.svg is the master itself. The master's H
+// is MARK above, the website's Logo.astro mark, so the icon and the logos stay one drawing.
+const MASTER = readFileSync(join(DIR, "hersir-badge.svg"), "utf8");
+const MASTER_16 = readFileSync(join(DIR, "hersir-badge-16.svg"), "utf8");
+// Everything inside the master's <svg>, as it is. Its 1024 px canvas is its viewBox, one to one, so in a group it draws
+// the same; a group, not a nested <svg>, because Qt's SVG renderer (KDE's icons) draws no nested <svg>.
+const MASTER_BODY = /^<svg [^>]*width="1024" height="1024" viewBox="0 0 1024 1024"[^>]*>\n([\s\S]*)<\/svg>\n$/.exec(MASTER)?.[1];
+if (!MASTER_BODY) throw new Error("design/brand/hersir-badge.svg isn't the 1024 px master: copy it again from the website (README.md)");
+// The badge's corner radius, for macOS's shadow.
+const RADIUS = Number(/<rect width="1024" height="1024" rx="([\d.]+)"/.exec(MASTER_BODY)?.[1]);
+if (!(RADIUS > 0)) throw new Error("design/brand/hersir-badge.svg: its badge, a 1024 px rounded rect, wasn't found");
+// The master at `px` wide, its corner at (at, at), in a canvas `size` wide; `under` is drawn below it.
+const badge = (size, at, px, { comment = "", under = "" } = {}) => svg(size, size,
+  `${under}<g transform="${at ? `translate(${at} ${at}) ` : ""}scale(${px / 1024})">\n${MASTER_BODY}</g>`, comment);
 
-// The edge of the big badges: 8 in the 1024 canvas, 1 px when the icon is shown at 128 px. Thinner, it faded out on a white
-// desktop at 64 and 128 px; the cuts below 64 px draw their own 1 px edge.
-const EDGE = 8;
+// The SVG favicon is the master, as the website's is. At 16 px the 16 px cut, where the master's stems would blur; from
+// 32 px up the master scaled.
+files["favicon.svg"] = MASTER;
+files["favicon-16.svg"] = MASTER_16;
+files["app-icon-16.svg"] = MASTER_16;
+for (const s of [32, 48]) files[`favicon-${s}.svg`] = badge(s, 0, s, { comment: `hersir-badge.svg, unchanged, at ${s} px.` });
+files["app-icon-32.svg"] = badge(32, 0, 32, { comment: "hersir-badge.svg, unchanged, at 32 px." });
 
-// The app icon's 1024 px master for Linux and Windows: Figma's 1024 tile (radius 228, the mark's 24 grid 680 wide at
-// 172) scaled to an 896 px badge in the 1024 canvas, as every Linux icon theme leaves a margin. This is the master the
-// website takes (with favicon.svg): the two stay identical.
-function bigIcon() {
-  const k = 896 / 1024, at = 64, rx = 228 * k;
-  return `<rect x="${at}" y="${at}" width="896" height="896" rx="${n(rx)}" fill="${BADGE.fill}"/>\n`
-    + `<rect x="${n(at + EDGE / 2)}" y="${n(at + EDGE / 2)}" width="${n(896 - EDGE)}" height="${n(896 - EDGE)}" rx="${n(rx - EDGE / 2)}" ${edgeLine(EDGE)}/>\n`
-    + mark(BLUE, at + 172 * k, at + 172 * k, (680 * k) / 24);
-}
-files["app-icon-1024.svg"] = svg(1024, 1024, bigIcon());
+// Linux and Windows: the master as an 896 px badge in the 1024 canvas, the margin every Linux icon theme leaves.
+const LINUX = "hersir-badge.svg, unchanged, as an 896 px badge in the 1024 canvas (Linux and Windows).";
+files["app-icon-1024.svg"] = badge(1024, 64, 896, { comment: LINUX });
 
-// macOS: Apple's grid, an 824 px rounded square (continuous corners: Figma's 60 % corner smoothing) in the 1024 px canvas,
-// with the soft shadow of Apple's template; the badge, its edge and the mark as Figma's 1024 tile, scaled to 824.
-const SQ824 = "M0 296.64C0 192.81 0 140.89 20.21 101.23C37.98 66.34 66.34 37.98 101.23 20.21C140.89 0 192.81 0 296.64 0L527.36 0C631.19 0 683.11 0 722.77 20.21C757.66 37.98 786.02 66.34 803.79 101.23C824 140.89 824 192.81 824 296.64L824 527.36C824 631.19 824 683.11 803.79 722.77C786.02 757.66 757.66 786.02 722.77 803.79C683.11 824 631.19 824 527.36 824L296.64 824C192.81 824 140.89 824 101.23 803.79C66.34 786.02 37.98 757.66 20.21 722.77C0 683.11 0 631.19 0 527.36Z";
-function macIcon() {
-  const k = 824 / 1024, at = 100, ki = (824 - EDGE) / 824, inset = at + EDGE / 2;
-  return `<defs><filter id="hs-shadow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="10"/></filter></defs>\n`
-    + `<path fill="#000000" fill-opacity="0.3" transform="translate(0 10)" filter="url(#hs-shadow)" d="${move(SQ824, at, at)}"/>\n`
-    + `<path fill="${BADGE.fill}" d="${move(SQ824, at, at)}"/>\n`
-    + `<path ${edgeLine(EDGE)} d="${move(SQ824, inset, inset, ki)}"/>\n`
-    + mark(BLUE, at + 172 * k, at + 172 * k, (680 * k) / 24);
-}
-files["app-icon-macos-1024.svg"] = svg(1024, 1024, macIcon());
+// macOS: Apple's grid, the master as an 824 px badge in the 1024 canvas (GW-63), with the soft shadow of Apple's template:
+// black at 30 %, 10 down, blurred 10, in the badge's own shape.
+const MAC = { at: 100, px: 824 };
+const shadow = `<defs><filter id="hs-shadow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="10"/></filter></defs>\n`
+  + `<rect x="${MAC.at}" y="${MAC.at}" width="${MAC.px}" height="${MAC.px}" rx="${n((RADIUS * MAC.px) / 1024)}" fill="#000000" fill-opacity="0.3" transform="translate(0 10)" filter="url(#hs-shadow)"/>\n`;
+files["app-icon-macos-1024.svg"] = badge(1024, MAC.at, MAC.px, { comment: "hersir-badge.svg, unchanged, as an 824 px badge in the 1024 canvas, with its shadow (macOS).", under: shadow });
 
 // The macOS menu bar's template image (src-tauri/icons/tray-template.png, 36 px for 18 pt): the mark in black on
 // transparent, drawn as the 48 px cut is, its stems on whole pixels; macOS colours it for its look.
@@ -140,8 +120,8 @@ files["tray-template.svg"] = svg(36, 36, mark48("#000000", -1, 0));
 for (const [name, body] of Object.entries(files)) writeFileSync(join(DIR, name), body);
 
 // The app's copies. gizai.svg keeps its name: install.sh copies it into the icon theme as gizai.svg.
-writeFileSync(join(ROOT, "src-tauri/icons/gizai.svg"), svg(1024, 1024, bigIcon(),
-  "Hersir's app icon (GA-230, HT-130): the blue longboat H on its white badge, design/brand/app-icon-1024.svg. Made by design/brand/gen-brand.mjs."));
+writeFileSync(join(ROOT, "src-tauri/icons/gizai.svg"), badge(1024, 64, 896,
+  { comment: `Hersir's app icon, design/brand/app-icon-1024.svg: ${LINUX} Made by design/brand/gen-brand.mjs.` }));
 // The onboarding's logo: the horizontal logo in one colour, currentColor. Inside the app the gold means "needs you"
 // only, so the logo takes the colour of the text around it (text-2).
 writeFileSync(join(ROOT, "src/assets/gizai-logo.svg"), svg(162.32, 48, LOGO.horizontal.body({ mark: "currentColor", word: "currentColor" }),
