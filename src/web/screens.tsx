@@ -6,14 +6,16 @@
 // own pages in this tab, as its CORS keeps them off this origin (PROTOCOL.md, *The PWA (Hersir web)*).
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, BellRing, CircleAlert, CircleCheck, Columns3, LoaderCircle, LogIn, MessagesSquare, MonitorOff, Plus, RefreshCw, Settings,
+  ArrowLeft, ArrowRight, BellRing, CircleAlert, Columns3, LoaderCircle, LogIn, MessagesSquare, MonitorOff, Plus, RefreshCw, Settings,
   Share, SquarePlus, WifiOff, X, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
+import { Icon } from "./Icon";
+import { StatusDot } from "./StatusDot";
 
-/** The Hersir mark, in Hersir's gold. */
+/** The Hersir mark, in the accent's blue (HT-145: the longboat H in yt/blue). */
 const MARK = markSvg.replace(/<title>[^<]*<\/title>/, "").replace(/fill="#[0-9a-fA-F]{6}"/g, 'fill="currentColor"')
   .replace('role="img" aria-label="Hersir"', 'aria-hidden="true"');
 
@@ -25,17 +27,17 @@ export function Mark() {
 export function WebBar({ onBack, right }: { onBack?: () => void; right?: ReactNode }) {
   return (
     <header className="web-bar">
-      {onBack && <button type="button" className="web-icon-btn" aria-label="Back" title="Back" onClick={onBack}><ArrowLeft className="icon" /></button>}
-      <Mark /><b className="web-name">Hersir</b>
+      {onBack && <button type="button" className="web-icon-btn" aria-label="Back" title="Back" onClick={onBack}><Icon icon={ArrowLeft} size={22} /></button>}
+      <Mark /><b className="web-name type-logo">Hersir</b>
       {right && <span className="web-bar-right">{right}</span>}
     </header>
   );
 }
 
-/** One of the PWA's own screens: the bar, then one island. */
-export function OwnScreen({ onBack, children, label }: { onBack?: () => void; children: ReactNode; label: string }) {
+/** One of the PWA's own screens: the bar, then one island. `hero`: a sign-in screen, whose title is Hero (HT-145). */
+export function OwnScreen({ onBack, children, label, hero = false }: { onBack?: () => void; children: ReactNode; label: string; hero?: boolean }) {
   return (
-    <div className="web-own">
+    <div className={`web-own${hero ? " web-hero" : ""}`}>
       <WebBar onBack={onBack} />
       <main className="web-island" aria-label={label}><div className="web-page">{children}</div></main>
     </div>
@@ -44,7 +46,7 @@ export function OwnScreen({ onBack, children, label }: { onBack?: () => void; ch
 
 export function Problem({ text }: { text: string | null | undefined }) {
   if (!text) return null;
-  return <p className="web-error" role="alert"><CircleAlert className="icon" /><span>{text}</span></p>;
+  return <p className="web-error" role="alert"><Icon icon={CircleAlert} size={18} /><span>{text}</span></p>;
 }
 
 // ---- S1 Sign in ----
@@ -62,12 +64,12 @@ export function SignIn({ problem, onSignIn, cloudSite }: { problem?: string | nu
     onSignIn().catch((e) => { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
   };
   return (
-    <OwnScreen label={SIGN_IN_TITLE}>
+    <OwnScreen label={SIGN_IN_TITLE} hero>
       <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
       <p className="web-text">See and work on your computers' projects from this phone: their boards, cards and chats. Your computers do the work.</p>
       <Problem text={err ?? problem} />
       <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={go}>
-        {busy ? <LoaderCircle className="icon spin" /> : <LogIn className="icon" />}Sign in</button>
+        {busy ? <Icon icon={LoaderCircle} className="spin" /> : <Icon icon={LogIn} />}Sign in</button>
       <p className="web-text">No account yet? Create one at <a href={cloudSite} rel="noreferrer">cloud.hersir.dev</a>, with Personal: Cloud Backup and Hersir on your other devices.</p>
     </OwnScreen>
   );
@@ -81,7 +83,7 @@ export const CODE_PLACEHOLDER = "HP-____-____-____-____-____-__";
 const Step = ({ n, children }: { n: number; children: ReactNode }) => (
   <li><span className="web-step" aria-hidden="true">{n}</span><span>{children}</span></li>
 );
-const Arrow = () => <ArrowRight className="web-arrow" aria-label="then" />;
+const Arrow = () => <Icon icon={ArrowRight} size={16} className="web-arrow" label="then" />;
 
 /** S3: how to pair, and the code to type. `note`: why it shows (this device was removed from a computer). */
 export function PairStart({ onPair, onBack, note }: { onPair: (code: string) => Promise<void>; onBack?: () => void; note?: string | null }) {
@@ -113,7 +115,7 @@ export function PairStart({ onPair, onBack, note }: { onPair: (code: string) => 
         <p className="web-hint" id="web-code-hint">It works for 5 minutes after the computer shows it.</p>
         <Problem text={err} />
         <button type="submit" className="btn primary web-wide" disabled={busy || !code.trim()} aria-busy={busy || undefined}>
-          {busy && <LoaderCircle className="icon spin" />}Pair</button>
+          {busy && <Icon icon={LoaderCircle} className="spin" />}Pair</button>
       </form>
     </OwnScreen>
   );
@@ -147,13 +149,13 @@ export function PairWait({ host, phone, onPhone, view, onCancel, onOpen }: {
       <p className="web-hint" id="web-phone-hint">{host} and your account page show this name.</p>
       {view.kind === "refused" && <Problem text={view.message} />}
       {view.kind === "waiting" && (
-        <div className="web-status" role="status"><LoaderCircle className="icon spin" /><span>Waiting for {host}… The code works until {clock(view.until)}.</span></div>
+        <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Waiting for {host}… The code works until {clock(view.until)}.</span></div>
       )}
       {view.kind !== "paired" && <button type="button" className="btn web-wide" onClick={onCancel}>Cancel</button>}
       {view.kind === "paired" && (
         <div className="web-paired" role="status">
-          <p><CircleCheck className="icon" /><b>Paired with {host}</b></p>
-          <button ref={opened} type="button" className="btn primary web-wide" onClick={onOpen}><Columns3 className="icon" />Open {host}'s board</button>
+          <p><StatusDot status="success" /><b>Paired with {host}</b></p>
+          <button ref={opened} type="button" className="btn primary web-wide" onClick={onOpen}><Icon icon={Columns3} />Open {host}'s board</button>
         </div>
       )}
     </OwnScreen>
@@ -164,8 +166,8 @@ export function PairWait({ host, phone, onPhone, view, onCancel, onOpen }: {
 
 export const HOME_SCREEN_TITLE = "Add Hersir to your Home Screen";
 
-const IconStep = ({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) => (
-  <li><span className="web-step" aria-hidden="true"><Icon className="icon" /></span><span>{children}</span></li>
+const IconStep = ({ icon: Shape, children }: { icon: LucideIcon; children: ReactNode }) => (
+  <li><span className="web-step" aria-hidden="true"><Icon icon={Shape} size={16} /></span><span>{children}</span></li>
 );
 
 /** S5: in Safari on an iPhone, outside the Home Screen, where no web app gets notifications; three taps, and Not now. */
@@ -196,10 +198,10 @@ export function orList(names: string[]): string {
 export function NoConnection({ hosts, onRetry }: { hosts: string[]; onRetry: () => void }) {
   return (
     <div className="content web-center" role="status">
-      <WifiOff className="icon web-big-icon" />
+      <Icon icon={WifiOff} className="web-big-icon" />
       <h2 className="web-center-title">No connection</h2>
       <p className="web-text">This phone is offline, so Hersir can't reach {orList(hosts)}. It tries again as soon as the phone is back online.</p>
-      <button type="button" className="btn web-wide" onClick={onRetry}><RefreshCw className="icon" />Try again</button>
+      <button type="button" className="btn web-wide" onClick={onRetry}><Icon icon={RefreshCw} />Try again</button>
     </div>
   );
 }
@@ -228,9 +230,9 @@ export function HostMark({ host, size = "chip" }: { host: Host; size?: "chip" | 
   const off = !up(host) && host.state !== "connecting";
   return (
     <span className={`web-host-mark ${size}${off ? " off" : ""}`} data-state={host.state} aria-hidden="true">
-      {off && size === "chip" ? <MonitorOff className="icon" /> : <span>{initials(host.name)}</span>}
-      {up(host) && <span className="web-dot" />}
-      {host.state === "connecting" && size === "row" && <LoaderCircle className="icon spin web-mark-spin" />}
+      {off && size === "chip" ? <Icon icon={MonitorOff} size={16} /> : <span>{initials(host.name)}</span>}
+      {up(host) && <StatusDot status="success" className="web-dot" />}
+      {host.state === "connecting" && size === "row" && <Icon icon={LoaderCircle} size={16} className="spin web-mark-spin" />}
     </span>
   );
 }
@@ -264,7 +266,7 @@ export function HostSwitcher({ hosts, selected, onPick, onPair, onClose, place }
       <div ref={panel} className="web-menu" role="dialog" aria-modal="true" aria-label="Your computers" onClick={(e) => e.stopPropagation()}>
         <div className="web-menu-head">
           <span className="web-group">YOUR COMPUTERS</span>
-          <button type="button" className="web-icon-btn" aria-label="Close" title="Close" onClick={onClose}><X className="icon" /></button>
+          <button type="button" className="web-icon-btn" aria-label="Close" title="Close" onClick={onClose}><Icon icon={X} /></button>
         </div>
         <ul className="web-hosts">
           {hosts.map((h) => {
@@ -280,11 +282,11 @@ export function HostSwitcher({ hosts, selected, onPick, onPair, onClose, place }
             );
           })}
         </ul>
-        <button type="button" className="web-nav-row" onClick={() => { onClose(); onPair(); }}><Plus className="icon" />{PAIR_TITLE}</button>
+        <button type="button" className="web-nav-row" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{PAIR_TITLE}</button>
         <a className={`web-nav-row web-place${place === "chat" ? " on" : ""}`} href="#/chat" aria-current={place === "chat" ? "page" : undefined}
-          onClick={onClose}><MessagesSquare className="icon" />Chat</a>
+          onClick={onClose}><Icon icon={MessagesSquare} />Chat</a>
         <a className={`web-nav-row web-foot${place === "settings" ? " on" : ""}`} href="#/settings" aria-current={place === "settings" ? "page" : undefined}
-          onClick={onClose}><Settings className="icon" />Settings</a>
+          onClick={onClose}><Icon icon={Settings} />Settings</a>
       </div>
     </div>
   );

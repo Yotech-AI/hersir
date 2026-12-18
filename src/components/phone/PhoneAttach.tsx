@@ -5,13 +5,14 @@
 import { useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { Camera, ImagePlus, Paperclip } from "lucide-react";
 import { fileUploader } from "../../lib/webApp";
+import { Icon } from "../../web/Icon";
 
 type Pick = { name: string; label: string; icon: ReactNode; accept?: string; capture?: "environment"; multiple: boolean };
 
 const PICKS: Pick[] = [
-  { name: "camera", label: "Take a photo", icon: <Camera className="icon" />, accept: "image/*", capture: "environment", multiple: false },
-  { name: "photos", label: "Add photos", icon: <ImagePlus className="icon" />, accept: "image/*", multiple: true },
-  { name: "files", label: "Add files", icon: <Paperclip className="icon" />, multiple: true },
+  { name: "camera", label: "Take a photo", icon: <Icon icon={Camera} />, accept: "image/*", capture: "environment", multiple: false },
+  { name: "photos", label: "Add photos", icon: <Icon icon={ImagePlus} />, accept: "image/*", multiple: true },
+  { name: "files", label: "Add files", icon: <Icon icon={Paperclip} />, multiple: true },
 ];
 
 /** `onAdd`: the picked files' paths on the computer, once they are there. `onAdding`: while files go up (the message
