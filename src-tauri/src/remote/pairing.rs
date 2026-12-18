@@ -854,6 +854,11 @@ fn read_request(st: &AppState, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Every phone's request this computer asks about now, the first that came first (the status shows only the first).
+pub fn requests(st: &AppState) -> Vec<super::PairRequest> {
+    lock(&st.remote.live).requests.iter().map(PhoneRequest::shown).collect()
+}
+
 /// Whether Hersir Cloud's refusal of an answer means the request is gone: answered already, or its 2 minutes over
 /// (`410 expired`).
 fn request_gone(e: &CloudError) -> bool {
