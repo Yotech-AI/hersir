@@ -88,6 +88,14 @@ export const TEAMS_CSS = `
 .frame .page-island > .topbar { position: relative; left: 0; right: auto; flex: none; }
 .frame .app.side-closed .page-island > .topbar { margin-left: calc(12px + var(--side-tools, 0px)); }
 .frame .grid td { max-width: none; }
+.select.sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 8px;
+  background-image: none; }
+.select.sel .icon { width: 16px; height: 16px; color: #8a8e98; flex: none; }
+.cbox { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1px solid var(--text-3); border-radius: 3px;
+  flex: none; }
+.cbox.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.cbox .icon { width: 11px; height: 11px; stroke-width: 3; }
+.prose li.task-list-item .cbox { display: inline-grid; margin: 3px 7px 3px 4px; vertical-align: -3px; }
 
 /* The switcher (HT-132 F1, F2): the HostChip with a chevron; a workspace has a letter in a square. */
 .ws-switch { display: inline-flex; align-items: center; gap: 6px; height: var(--size-tool); padding: 0 6px 0 6px;
@@ -253,7 +261,15 @@ export const acts = (...b) => `<div class="ask-actions">${b.join("")}</div>`;
 // ---- the frame ----
 /** One frame: `w`×`h`, in `theme`, with an app inside. */
 export const frame = (id, title, w, h, theme, inner) =>
-  `<div class="frame" id="${id}-${theme}" data-name="${title} (${theme})" data-theme="${theme}" style="width:${w}px;height:${h}px">${inner}</div>`;
+  `<div class="frame" id="${id}-${theme}" data-name="${title} (${theme})" data-theme="${theme}" style="width:${w}px;height:${h}px">${drawn(inner)}</div>`;
+
+/** Figma's import can't draw a form control the browser draws: a select's chevron (a background image placed on the
+ *  right) lands on the left, and a ticked checkbox loses its tick. In the frames both are drawn as plain parts that look
+ *  the same: .sel and .cbox in TEAMS_CSS. */
+const drawn = (html) => html
+  .replace(/<select class="input select"([^>]*)><option>([^<]*)<\/option><\/select>/g, (_, a, t) => `<span class="input select sel"${a}><span>${t}</span>${I("ChevronDown")}</span>`)
+  .replace(/<input type="checkbox" checked>/g, `<span class="cbox on">${I("Check")}</span>`)
+  .replace(/<input type="checkbox">/g, '<span class="cbox"></span>');
 
 /** The web app's or the desktop's window: sidebar (or the closed sidebar's tools), the page, and what floats over it. */
 export const app = ({ side, closed, page, over = "" }) =>
