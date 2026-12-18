@@ -1,6 +1,7 @@
 // The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip and switcher of P3; GA-397, GA-400), word for word as
-// design/hersir-phone.md has them. One island under a bar on the background with the Hersir mark and Hersir; a title in
-// t-drawer-title, the text in t-small text-2, fields and buttons 44 high and full width, numbered steps on 24 px discs.
+// design/hersir-phone.md has them. One island under a bar on the page with the Hersir mark and Hersir; HT-145 gives them
+// hersir.dev's look (web.css, web-tokens.css): the title in Title (Hero on S1), the text in Body text-2, fields 44 high,
+// the main action a 52 px pill full width, numbered steps on 24 px discs, icons from Icon.tsx and states as status dots.
 //
 // S1 starts signing in: Hersir Cloud asks for the email address, the password and the authenticator's code (S2) on its
 // own pages in this tab, as its CORS keeps them off this origin (PROTOCOL.md, *The PWA (Hersir web)*).

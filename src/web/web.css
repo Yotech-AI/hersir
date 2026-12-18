@@ -32,7 +32,9 @@ a { color: var(--accent-text); }
 .web-app .ask .btn.danger { border-color: var(--danger-fill); background: var(--danger-fill); color: #ffffff; }
 .web-app .ask .btn.danger:hover { border-color: var(--danger-fill); background: color-mix(in srgb, var(--danger-fill) 88%, #000000); }
 .web-app .btn.ghost:hover, .web-own .btn.ghost:hover { background: var(--raised); }
-.web-own .btn, .web-settings .btn, .web-app.phone .btn { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+/* the PWA's own screens' buttons and a page's one action; the chat's blocks keep their buttons' size until their own cards
+   draw them again (a wider button squeezes a block's title) */
+.web-own .btn, .web-settings .btn, .web-app .ask .btn, .web-app.phone :is(.phone-elsewhere, .host-off-actions) .btn { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
 
 /* ---------- fields: raised, radius-field, 16px so Safari doesn't zoom into one; the focus ring accent-text ---------- */
 .web-app .input, .web-app .select, .web-app .textarea, .web-own .input { border-color: var(--line); border-radius: var(--radius-field); background: var(--raised); }
