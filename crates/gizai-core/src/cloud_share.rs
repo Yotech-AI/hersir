@@ -3,7 +3,8 @@
 //!
 //! - **Capture**: at start, `install_capture` makes one TEMP trigger per shared table and kind of change on the writer's
 //!   connection, from `sharing-schema.json` (`sharing::SharingSchema`). A trigger adds a change to `cloud_outbox` in the
-//!   same transaction as the write, only for a row of a project this computer shares (`cloud_projects`, mode `host`),
+//!   same transaction as the write, only for a row of a project shared with a workspace (`cloud_projects`: `host` on the
+//!   computer that shared it, and since HT-139 `copy` on a member's computer, which writes too),
 //!   only the schema's fields (an insert all of them, an update the ones that changed), with the row's `version` before
 //!   the write, and only while capture is on (`without_capture` turns it off while Hersir applies the server's changes,
 //!   phase 3). A table another one reaches backwards (a label through a card's labels, a client or the columns through
@@ -70,24 +71,24 @@ pub fn without_capture<T>(w: &Writer, f: impl FnOnce(&Writer) -> Result<T>) -> R
 }
 
 /// `"name"`: a table's or column's name in SQL.
-fn q(name: &str) -> String {
+pub(crate) fn q(name: &str) -> String {
     format!("\"{name}\"")
 }
 
 /// A row's id as the outbox and Hersir Cloud have it: its key's column, or its key's columns joined by commas.
-fn row_id_sql(t: &SharedTable, r: &str) -> String {
+pub(crate) fn row_id_sql(t: &SharedTable, r: &str) -> String {
     t.key_columns().iter().map(|c| format!("{r}.{}", q(c))).collect::<Vec<_>>().join(" || ',' || ")
 }
 
 /// `json_object(…)` of every column a row of `t` sends (its key's and its fields), from row `r`.
-fn all_cols_sql(t: &SharedTable, r: &str) -> String {
+pub(crate) fn all_cols_sql(t: &SharedTable, r: &str) -> String {
     let pairs: Vec<String> = t.columns().iter().map(|c| format!("'{c}', {r}.{}", q(c))).collect();
     format!("json_object({})", pairs.join(", "))
 }
 
 /// The condition that the row `r` of `table` is in the project `cp` (an SQL expression: a column or a parameter), by
 /// the table's `project` in the schema. `depth` names the nested rows of a path backwards apart.
-fn in_project(schema: &SharingSchema, table: &str, r: &str, cp: &str, depth: usize) -> String {
+pub(crate) fn in_project(schema: &SharingSchema, table: &str, r: &str, cp: &str, depth: usize) -> String {
     let Some(t) = schema.table(table) else { return "0".into() };
     match t.project_path() {
         Some(ProjectPath::Column(c)) => format!("{cp} = {r}.{}", q(c)),
@@ -127,7 +128,7 @@ fn outbox_insert(tbl: &str, row_id: &str, op: &str, cols: &str, base: &str, from
     format!(
         "  INSERT INTO cloud_outbox(id, workspace_id, project_id, tbl, row_id, op, cols_json, base_version, created_at)\n  \
          SELECT {NEW_ID}, cp.workspace_id, min(cp.project_id), '{tbl}', {row_id}, {op}, {cols}, {base}, {NOW_MS}\n  \
-         FROM {from} WHERE cp.mode = 'host' AND {CAPTURE_ON} AND {cond}\n  GROUP BY cp.workspace_id{group};\n"
+         FROM {from} WHERE {CAPTURE_ON} AND {cond}\n  GROUP BY cp.workspace_id{group};\n"
     )
 }
 
@@ -342,6 +343,8 @@ pub fn close_workspace(db: &Db, id: &str) -> Result<()> {
         if let Some(key) = hosted {
             return Err(Error::Invalid(format!("This computer shares {key} with this workspace. Stop sharing it first.")));
         }
+        // HT-139: the workspace's projects open here as copies go with it
+        crate::cloud_copy::wipe_in(w, id)?;
         w.conn().execute("DELETE FROM cloud_projects WHERE workspace_id = ?1", [id])?;
         w.conn().execute("DELETE FROM cloud_outbox WHERE workspace_id = ?1 AND sent_at IS NULL", [id])?;
         w.conn().execute("DELETE FROM cloud_workspaces WHERE id = ?1", [id])?;
@@ -349,14 +352,16 @@ pub fn close_workspace(db: &Db, id: &str) -> Result<()> {
     })
 }
 
-/// You were removed from the workspace (`member.removed`): it is gone from this computer, with what waited for it. The
-/// projects this computer shared with it stay here as they are, no longer shared.
-pub fn forget_workspace(db: &Db, id: &str) -> Result<()> {
+/// You were removed from the workspace (`member.removed`): it is gone from this computer, with what waited for it, and
+/// (HT-139) its projects open here as copies and its members (`cloud_copy::wipe_in`). The projects this computer shared
+/// with it stay here as they are, no longer shared. The keys of the copies that went.
+pub fn forget_workspace(db: &Db, id: &str) -> Result<Vec<String>> {
     db.write(None, |w| {
-        w.conn().execute("DELETE FROM cloud_outbox WHERE workspace_id = ?1 AND sent_at IS NULL", [id])?;
+        let gone = crate::cloud_copy::wipe_in(w, id)?;
+        w.conn().execute("DELETE FROM cloud_outbox WHERE workspace_id = ?1", [id])?;
         w.conn().execute("DELETE FROM cloud_projects WHERE workspace_id = ?1", [id])?;
         w.conn().execute("DELETE FROM cloud_workspaces WHERE id = ?1", [id])?;
-        Ok(())
+        Ok(gone)
     })
 }
 
@@ -421,6 +426,15 @@ pub fn share_begin(db: &Db, project_id: &str, workspace_id: &str) -> Result<Shar
         c.execute("INSERT INTO cloud_projects(project_id, workspace_id, mode, opened_at) VALUES (?1, ?2, 'host', ?3)",
                   params![project_id, workspace_id, ids::now_ms()])?;
         let mut rows = project_rows(c, project_id)?;
+        // HT-139: your member actor where a row names you here, so it is the same id on every copy
+        for (table, list) in rows.iter_mut() {
+            let Some(t) = schema.table(table) else { continue };
+            for row in list.iter_mut() {
+                let Some(row_id) = row.as_object().map(|m| t.key_columns().iter().map(|k| text_of(m.get(*k))).collect::<Vec<_>>().join(",")) else { continue };
+                crate::cloud_copy::to_members_in(w, workspace_id, table, &row_id, row)?;
+            }
+        }
+        let c = w.conn();
         let mut held = 0;
         for (table, list) in rows.iter_mut() {
             let Some(t) = schema.table(table) else { continue };
@@ -650,6 +664,10 @@ pub fn retry(db: &Db, id: &str) -> Result<()> {
                 Some(cols) => {
                     c.execute("UPDATE cloud_outbox SET cols_json = ?2, refused_json = NULL WHERE id = ?1", params![id, cols])?;
                 }
+                // HT-139: a copy's row the server never took went back; it is made here again from the change
+                None if ch.cols.as_ref().is_some_and(|cols| crate::cloud_copy::remake(w, &ch.tbl, &ch.row_id, cols).unwrap_or(false)) => {
+                    w.conn().execute("UPDATE cloud_outbox SET refused_json = NULL WHERE id = ?1", [id])?;
+                }
                 None => {
                     c.execute("DELETE FROM cloud_outbox WHERE id = ?1", [id])?;
                 }
@@ -674,7 +692,8 @@ pub fn drop_change(db: &Db, id: &str) -> Result<()> {
 
 // ---- run summaries (research 3.2) ----
 
-/// Keeps the run's `run_summaries` row as the run is now, when its card is in a project this computer shares: the
+/// Keeps the run's `run_summaries` row as the run is now, when its card is in a shared project (shared from here or open
+/// here as a copy, HT-139): the
 /// agent's name and role, your member id in the workspace, this computer's name, the CLI and model, when it started
 /// and ended, its status and outcome, the first `SUMMARY_CHARS` of its summary, its branch, the card's pull request and
 /// the run's last commit. A run of any other card, or a chat's, has none.
@@ -687,7 +706,7 @@ pub fn touch_run_summary(w: &Writer, run_id: &str) -> Result<()> {
                 r.adapter, r.model, r.started_at, r.ended_at, r.status, r.outcome, substr(r.summary_md, 1, ?2),
                 NULLIF(r.branch, ''), t.pr_url, r.head_sha
          FROM runs r JOIN tasks t ON t.id = r.task_id JOIN actors a ON a.id = r.agent_actor_id
-              JOIN cloud_projects cp ON cp.project_id = t.project_id AND cp.mode = 'host'
+              JOIN cloud_projects cp ON cp.project_id = t.project_id
               LEFT JOIN cloud_workspaces cw ON cw.id = cp.workspace_id
          WHERE r.id = ?1
          ON CONFLICT(run_id) DO UPDATE SET agent_name = excluded.agent_name, agent_role = excluded.agent_role,

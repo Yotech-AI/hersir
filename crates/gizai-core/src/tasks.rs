@@ -141,6 +141,7 @@ pub fn archived(db: &Db, project_id: Option<&str>) -> Result<Vec<Task>> {
 /// HT-83: whether a card in Review waits for `you`: it is assigned to you, to no one or to an agent (the Chief or a
 /// Coordinator that made it reviews it, `workflow::reviewer`). A card in Review assigned to another person stays theirs.
 const REVIEW_IS_YOURS: &str = "(t.assignee_actor_id IS NULL OR t.assignee_actor_id = ?1
+      OR t.assignee_actor_id IN (SELECT actor_id FROM cloud_members WHERE is_you = 1)
       OR EXISTS (SELECT 1 FROM actors ra WHERE ra.id = t.assignee_actor_id AND ra.kind = 'agent'))";
 
 /// HT-93: whether a card in Review still has its pull request to review: it has none, or the PR check last saw it open
@@ -441,10 +442,16 @@ pub(crate) fn create_in(w: &Writer, actor: &str, title: &str, input: &TaskInput,
                 "SELECT id FROM workflow_states WHERE team_id=?1 AND deleted_at IS NULL ORDER BY sort_key LIMIT 1", [&team], |r| r.get(0))?,
         };
         let (_, category) = state_in_team(c, &team, &state_id)?;
-        let n: i64 = c.query_row(
-            "UPDATE projects SET next_task_number = next_task_number + 1 WHERE id=?1 RETURNING next_task_number - 1",
-            [&input.project_id], |r| r.get(0))?;
-        let identifier = format!("{key}-{n}");
+        // HT-139: on a shared project's copy the number is Hersir Cloud's, given when the card arrives there: KEY-? until then
+        let copy: bool = c.query_row("SELECT count(*) > 0 FROM cloud_projects WHERE project_id=?1 AND mode='copy'", [&input.project_id], |r| r.get(0))?;
+        let identifier = if copy {
+            format!("{key}-?")
+        } else {
+            let n: i64 = c.query_row(
+                "UPDATE projects SET next_task_number = next_task_number + 1 WHERE id=?1 RETURNING next_task_number - 1",
+                [&input.project_id], |r| r.get(0))?;
+            format!("{key}-{n}")
+        };
         let sort_key = key_after(last_key(c, &state_id)?.as_deref());
         let owner = if actor_kind(c, actor)?.as_deref() == Some("person") { Some(actor.to_string()) } else { None };
         let assignee = input.assignee_id.clone().filter(|a| !a.is_empty());
