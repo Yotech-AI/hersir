@@ -248,9 +248,11 @@ fn the_owners_computer_makes_a_card_after_a_members_numbered_card_arrived() {
     // A's own next card: KADE-3 is taken here now
     let on_a = tasks::create(&t.a.st.db, &t.a.st.you_id, TaskInput { project_id: t.kade.clone(), title: "Audit log".into(), ..Default::default() });
     let on_a = on_a.unwrap_or_else(|e| panic!("A can't make a card after B's KADE-3 arrived: {e}"));
+    assert_eq!(t.a.task(&on_a).identifier, "KADE-?", "on the sharing computer too, no number before Hersir Cloud's");
     t.settle();
     let na = t.a.task(&on_a).identifier;
-    assert_ne!(na, "KADE-3");
+    assert_eq!(na, "KADE-4", "Hersir Cloud's next number");
+    assert_eq!(t.a.task(&made).identifier, "KADE-3", "B's card keeps its number on A");
     assert_eq!(t.b.task(&on_a).identifier, na);
 }
 
@@ -260,10 +262,11 @@ fn a_copy_makes_two_cards_before_either_is_sent() {
     let one = t.b.card(&t.kade, "Rate limits");
     let two_ = tasks::create(&t.b.st.db, &t.b.st.you_id, TaskInput { project_id: t.kade.clone(), title: "Audit log".into(), ..Default::default() });
     let two_ = two_.unwrap_or_else(|e| panic!("B can't make a second card while the first waits for its number: {e}"));
+    assert_eq!((t.b.task(&one).identifier, t.b.task(&two_).identifier), ("KADE-?".to_string(), "KADE-?2".to_string()));
     t.settle();
     let (n1, n2) = (t.b.task(&one).identifier, t.b.task(&two_).identifier);
-    assert_ne!(n1, n2);
-    assert!(!n1.ends_with('?') && !n2.ends_with('?'), "{n1} {n2}");
+    assert_eq!((n1.as_str(), n2.as_str()), ("KADE-3", "KADE-4"), "numbered in the order they were made");
+    assert_eq!(t.f.workspace_row(&t.ws, "tasks", &two_).unwrap()["body"]["identifier"], Value::String(n2.clone()));
     assert_eq!(t.a.task(&one).identifier, n1);
     assert_eq!(t.a.task(&two_).identifier, n2);
 }
@@ -278,7 +281,44 @@ fn cards_made_on_both_while_apart_get_two_numbers_the_same_on_both() {
     assert_ne!(na, nb);
     assert_eq!(t.b.task(&on_a).identifier, na);
     assert_eq!(t.a.task(&on_b).identifier, nb);
-    assert!(!na.ends_with('?') && !nb.ends_with('?'));
+    assert!(!tasks::is_unnumbered(&na) && !tasks::is_unnumbered(&nb), "{na} {nb}");
+}
+
+#[test]
+fn a_card_waiting_for_its_number_gets_one_here_when_the_project_stops_being_shared() {
+    let t = two();
+    let on_b = t.b.card(&t.kade, "Two-factor");
+    t.settle();
+    assert_eq!(t.a.task(&on_b).identifier, "KADE-3");
+    // made on A and not sent yet
+    let waiting = t.a.card(&t.kade, "Audit log");
+    let also = t.a.card(&t.kade, "Rate limits");
+    assert_eq!((t.a.task(&waiting).identifier, t.a.task(&also).identifier), ("KADE-?".to_string(), "KADE-?2".to_string()));
+    workspaces::unshare(&t.a.st, &t.kade).unwrap();
+    assert_eq!(t.a.task(&waiting).identifier, "KADE-4", "past the number Hersir Cloud gave B's card, oldest first");
+    assert_eq!(t.a.task(&also).identifier, "KADE-5");
+    assert_eq!(t.a.task(&t.a.card(&t.kade, "After")).identifier, "KADE-6", "a card made after it is numbered here at once");
+    assert!(t.a.waiting().is_empty(), "nothing waits for a project that isn't shared");
+}
+
+#[test]
+fn no_run_starts_on_a_shared_card_before_it_has_its_number() {
+    let t = two();
+    let (db, you) = (&t.a.st.db, &t.a.st.you_id);
+    let team: String = db.read(|c| Ok(c.query_row("SELECT team_id FROM projects WHERE id = ?1", [&t.kade], |r| r.get(0))?)).unwrap();
+    let agent = gizai_core::team::add_agent(db, you, &team, AgentInput { name: "QA dispatch agent".into(), role_key: "backend".into(), ..Default::default() }).unwrap();
+    let (label, todo): (String, String) = db.read(|c| Ok((
+        c.query_row("SELECT id FROM labels WHERE name = 'backend'", [], |r| r.get(0))?,
+        c.query_row("SELECT id FROM workflow_states WHERE team_id = ?1 AND name = 'To do' AND deleted_at IS NULL", [&team], |r| r.get(0))?,
+    ))).unwrap();
+    let made = t.a.card(&t.kade, "Audit log");
+    tasks::set_labels(db, you, &made, vec![label]).unwrap();
+    tasks::move_to(db, you, &made, &todo, "a0").unwrap();
+    assert_eq!(t.a.task(&made).identifier, "KADE-?");
+    assert!(!gizai_core::workflow::waiting_for(db, &agent).unwrap().contains(&made), "KADE-? isn't started: its branch is named after it");
+    workspaces::send_now(&t.a.st).unwrap();
+    assert_eq!(t.a.task(&made).identifier, "KADE-3");
+    assert!(gizai_core::workflow::waiting_for(db, &agent).unwrap().contains(&made), "once numbered, it is");
 }
 
 // ---- refusals ----
@@ -580,7 +620,7 @@ fn play(seed: u64, steps: usize) {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), numbers.len(), "seed {seed}: two cards with one number: {numbers:?}\n{log}");
-    assert!(numbers.iter().all(|n| !n.ends_with('?')), "seed {seed}: a card without its number: {numbers:?}\n{log}");
+    assert!(numbers.iter().all(|n| !tasks::is_unnumbered(n)), "seed {seed}: a card without its number: {numbers:?}\n{log}");
     for s in [&t.a, &t.b] {
         let left: Vec<OutboxItemView> = s.waiting().into_iter().filter(|o| o.refused.is_none()).collect();
         assert!(left.is_empty(), "seed {seed}: changes still waiting: {left:?}\n{log}");
