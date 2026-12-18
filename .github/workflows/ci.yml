@@ -128,7 +128,8 @@ jobs:
           # The container ubuntu-24.04 runs in on the self-hosted runner (docs/CI.md): Ubuntu 24.04, pinned by digest,
           # which its first step fills with what the job needs. --init reaps the processes a test leaves behind, as
           # systemd does on GitHub's runner. /cache, the folder cache next to the runner, keeps Rust, cargo's downloads
-          # and target/, and npm's and apt's downloads from run to run, capped at 20 GB by the job's last steps.
+          # and target/ (in /cache/target, which the checkout's target/ links to), and npm's and apt's downloads from run
+          # to run, capped at 20 GB by the job's last steps.
           - os: ubuntu-24.04
             container:
               image: ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
@@ -138,7 +139,6 @@ jobs:
               env:
                 CARGO_HOME: /cache/cargo
                 RUSTUP_HOME: /cache/rustup
-                CARGO_TARGET_DIR: /cache/target
                 CARGO_BUILD_JOBS: "4"
                 npm_config_cache: /cache/npm
                 LANG: C.UTF-8
@@ -174,7 +174,7 @@ jobs:
         run: |
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" "$CARGO_TARGET_DIR" "$npm_config_cache"
+          mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" /cache/target "$npm_config_cache"
           apt-get update
           apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt \
             ca-certificates git curl wget file xz-utils zip unzip openssh-client openssl jq procps python3 \
@@ -379,8 +379,24 @@ jobs:
           $head = git -C "$env:LOCALAPPDATA\hersir-src" rev-parse HEAD
           if ($head -ne $env:GITHUB_SHA) { "hersir-src is at $head, not at $env:GITHUB_SHA"; exit 1 }
 
-      # On the self-hosted runner, what root made in the container so far (the checkout, Rust, the git settings in HOME)
-      # goes to ci, which runs npm and cargo below (AS_USER).
+      # On the self-hosted runner the build stays in /cache/target from run to run, and the checkout's target/ is a link
+      # to it: the tests look for the build where cargo puts it without CARGO_TARGET_DIR, in the checkout's own target/
+      # (target/debug/hersir-mcp). Not a mount there: the next run's checkout cleans the folder (git clean -ffdx), which
+      # would empty a mount, but it removes only the link. target/ in .gitignore matches a folder, not a link, so /target
+      # goes in .git/info/exclude too.
+      - name: The checkout's target/ in the cache
+        if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p /cache/target
+          rm -rf "$GITHUB_WORKSPACE/target"
+          ln -s /cache/target "$GITHUB_WORKSPACE/target"
+          mkdir -p "$GITHUB_WORKSPACE/.git/info"
+          grep -qxF /target "$GITHUB_WORKSPACE/.git/info/exclude" || echo /target >> "$GITHUB_WORKSPACE/.git/info/exclude"
+
+      # On the self-hosted runner, what root made in the container so far (the checkout, Rust, the git settings in HOME,
+      # the link above) goes to ci, which runs npm and cargo below (AS_USER).
       - name: The tests' user owns the checkout and the cache
         if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
         shell: bash

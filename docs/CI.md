@@ -25,7 +25,7 @@ Every action in the workflows is pinned by its commit's 40-character SHA, with i
 - **The tests' user:** the container runs as root, and root may write in a folder without write access, which some tests check is refused. So npm and cargo run as `ci`, a user with the uid and gid of the runner's own user.
 - **The cache:** `~/actions-runner/hersir/cache`, mounted at `/cache`, keeps from run to run:
   - `rustup/` and `cargo/`: Rust stable, and cargo's registry and git downloads;
-  - `target/`: the build;
+  - `target/`: the build. The checkout's own `target/` is a link to it, so cargo builds there and the tests find the build where they look for it (`target/debug/hersir-mcp`). No `CARGO_TARGET_DIR`, and no mount at the checkout's `target/`: the next run's checkout cleans the checkout (`git clean -ffdx`), which would empty a mount but removes only the link;
   - `npm/`: npm's downloads;
   - `apt/`: the packages' downloads.
 
