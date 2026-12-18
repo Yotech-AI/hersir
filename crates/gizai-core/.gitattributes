@@ -1,0 +1,3 @@
+# HT-135: the sharing schema keeps LF line ends on every system: its SHA-256 is pinned here and on Hersir Cloud.
+sharing-schema.json text eol=lf
+sharing-schema.sha256 text eol=lf

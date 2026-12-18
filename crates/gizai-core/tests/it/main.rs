@@ -65,6 +65,7 @@ mod ht99_gemini_as_other_test;
 mod ht113_team_rules_test;
 mod ht101_acp_turn_cost_test;
 mod ht111_batches_core_test;
+mod ht135_sharing_schema_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;
