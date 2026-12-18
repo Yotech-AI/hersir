@@ -15,6 +15,7 @@ import { CoordinatorChatBody } from "../components/chat/CoordinatorChat";
 import { FileDrop } from "../components/FileDrop";
 import { MarkdownView } from "../components/MarkdownView";
 import { ProjectTime } from "../components/ProjectTime";
+import { ShareProjectButton } from "../components/ShareProject";
 import { TimePeriodChips, useTimePeriod } from "../components/TimePeriod";
 import { Tabs, type TabDef } from "../components/Tabs";
 
@@ -81,6 +82,8 @@ export function ProjectPage({ id, view }: { id: string; view?: "overview" | "tim
               {/* HT-14: no New task; the Chief makes the card, with this project named in the chat's text box */}
               <button type="button" className="link" onClick={() => askChiefForCard(p.key)}>{ASK_CHIEF_FOR_CARD}</button>
               <a className="btn" href={tasksOf} onClick={showTasks}><ListTodo className="icon" />Open tasks</a>
+              {/* HT-136: Share with a workspace, only with TEAMS_ON and in this computer's own window */}
+              <ShareProjectButton projectId={p.id} projectKey={p.key} />
               <button className="btn" onClick={() => open({ kind: "project", id: p.id })}><Pencil className="icon" />Edit</button>
             </div>
           </div>

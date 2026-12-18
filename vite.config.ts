@@ -191,7 +191,10 @@ const preview = (port: number) => ({ host: "127.0.0.1", port: Number(process.env
 // (index.html and its assets), for app.hersir.dev; `vite --mode web` (npm run web) serves it for development at the
 // preview port (1432 without one), and `vite preview --mode web` serves the build. Neither the app's build nor its other
 // modes have it.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  // HT-136: `npm run dev` (and `tauri dev`) shows the Teams screens (src/lib/teams.ts); a build doesn't, unless
+  // VITE_HERSIR_TEAMS=1 is set for it (scripts/ui-test.sh's build)
+  if (command === "serve" && mode === "development") process.env.VITE_HERSIR_TEAMS ??= "1";
   if (mode === "web") {
     const fixture = webFixture();
     // GA-400: Hersir Cloud's VAPID public key for Web Push (its RUNBOOK, step 9), from the environment or a .env file
