@@ -1,0 +1,540 @@
+// HT-144 QA: CI's Linux job runs on the self-hosted runner hersir on Jefsev's computer, and never a fork's code.
+// - Every workflow, as it is: a job that can get the self-hosted runner gets it only for a push to Yotech-AI/hersir or a
+//   pull request from a branch in it. Its runs-on, container: and if: are worked out with a small evaluator of GitHub's
+//   expressions, for a fork's pull request, a run in a fork, a pull request from a branch here and a push. Such a job
+//   uses no secret, and its workflow has no pull_request_target or workflow_run. A changed workflow that breaks one of
+//   these rules fails here; the same check, run on made-up workflows, shows it finds each kind of mistake.
+// - ci.yml's test job: ubuntu-24.04 runs on [self-hosted, linux, hersir] in the container pinned by digest, with
+//   --cpus 4 --memory 8g, CARGO_BUILD_JOBS 4 and the cache folder; a fork's pull request, a run in a fork and Tested on
+//   main take GitHub's ubuntu-24.04 without a container; macos-15 and windows-latest stay where they were.
+// - The last steps (memory peak, the 20 GB cap, root's files back), also after a failed or cancelled run; the cap's
+//   script runs with bash on a small cache folder, with the cap made small.
+// - One run per branch, every action pinned by its SHA, and docs/CI.md, RELEASING.md and AGENTS.md say it.
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const unix = process.platform !== "win32";
+const read = (path) => readFileSync(join(ROOT, path), "utf8");
+const WORKFLOWS = readdirSync(join(ROOT, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
+const RUNNER = ["self-hosted", "linux", "hersir"];
+
+// ---- GitHub's expressions: enough of them for runs-on, container: and if: ----
+
+function tokens(text) {
+  const re = /\s*(?:(\|\||&&|==|!=|<=|>=|[()!<>,])|'((?:[^']|'')*)'|(-?\d+(?:\.\d+)?)\b|([A-Za-z_][\w-]*(?:\.(?:[A-Za-z_][\w-]*|\*))*))/y;
+  const out = [];
+  re.lastIndex = 0;
+  while (re.lastIndex < text.length) {
+    if (/^\s*$/.test(text.slice(re.lastIndex))) break;
+    const at = re.lastIndex;
+    const m = re.exec(text);
+    if (!m || re.lastIndex === at) throw new Error(`can't read the expression at "${text.slice(at)}"`);
+    if (m[1]) out.push({ op: m[1] });
+    else if (m[2] !== undefined) out.push({ value: m[2].replace(/''/g, "'") });
+    else if (m[3]) out.push({ value: Number(m[3]) });
+    else out.push({ name: m[4] });
+  }
+  return out;
+}
+
+const toNumber = (v) => {
+  if (v === null) return 0;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "number") return v;
+  if (typeof v === "string") return v.trim() === "" ? 0 : Number(v.trim());
+  return NaN;
+};
+const truthy = (v) => !(v === false || v === null || v === "" || v === 0 || Number.isNaN(v) || v === undefined);
+// GitHub compares strings without case, and anything of two types as numbers.
+function equal(a, b) {
+  if (typeof a === "string" && typeof b === "string") return a.toLowerCase() === b.toLowerCase();
+  if (a === null && b === null) return true;
+  if (typeof a === typeof b && typeof a === "object") return a === b;
+  if (typeof a === typeof b && typeof a !== "object") return a === b;
+  const x = toNumber(a);
+  const y = toNumber(b);
+  return !Number.isNaN(x) && !Number.isNaN(y) && x === y;
+}
+
+const FUNCTIONS = {
+  fromjson: (s) => JSON.parse(s),
+  tojson: (v) => JSON.stringify(v),
+  always: () => true,
+  success: () => true,
+  failure: () => false,
+  cancelled: () => false,
+  contains: (a, b) => (Array.isArray(a) ? a.some((x) => equal(x, b)) : String(a ?? "").toLowerCase().includes(String(b ?? "").toLowerCase())),
+  startswith: (a, b) => String(a ?? "").toLowerCase().startsWith(String(b ?? "").toLowerCase()),
+  endswith: (a, b) => String(a ?? "").toLowerCase().endsWith(String(b ?? "").toLowerCase()),
+};
+
+function evaluate(text, context) {
+  const t = tokens(text);
+  let i = 0;
+  const peek = () => t[i];
+  const take = (op) => (t[i]?.op === op ? t[i++] : null);
+  const need = (op) => take(op) ?? (() => { throw new Error(`expected ${op} in ${text}`); })();
+  const lookup = (path) => path.split(".").reduce((v, k) => (v !== null && typeof v === "object" && k in v ? v[k] : null), context);
+  function primary() {
+    if (take("(")) {
+      const v = or();
+      need(")");
+      return v;
+    }
+    const tok = t[i++];
+    if (!tok) throw new Error(`the expression ends too soon: ${text}`);
+    if ("value" in tok) return tok.value;
+    if (tok.name === "true") return true;
+    if (tok.name === "false") return false;
+    if (tok.name === "null") return null;
+    if (tok.name && peek()?.op === "(") {
+      i++;
+      const args = [];
+      if (!take(")")) {
+        do args.push(or());
+        while (take(","));
+        need(")");
+      }
+      const f = FUNCTIONS[tok.name.toLowerCase()];
+      if (!f) throw new Error(`no stand-in for ${tok.name}()`);
+      return f(...args);
+    }
+    if (tok.name) return lookup(tok.name);
+    throw new Error(`unexpected ${tok.op} in ${text}`);
+  }
+  function unary() {
+    return take("!") ? !truthy(unary()) : primary();
+  }
+  function compare() {
+    let v = unary();
+    for (let op; (op = peek()?.op) && ["==", "!=", "<", ">", "<=", ">="].includes(op); ) {
+      i++;
+      const w = unary();
+      if (op === "==") v = equal(v, w);
+      else if (op === "!=") v = !equal(v, w);
+      else {
+        const [x, y] = [toNumber(v), toNumber(w)];
+        v = op === "<" ? x < y : op === ">" ? x > y : op === "<=" ? x <= y : x >= y;
+      }
+    }
+    return v;
+  }
+  function and() {
+    let v = compare();
+    while (take("&&")) {
+      const w = compare();
+      v = truthy(v) ? w : v;
+    }
+    return v;
+  }
+  function or() {
+    let v = and();
+    while (take("||")) {
+      const w = and();
+      v = truthy(v) ? v : w;
+    }
+    return v;
+  }
+  const v = or();
+  if (i < t.length) throw new Error(`can't read the rest of ${text}`);
+  return v;
+}
+
+// A YAML value as GitHub takes it: "${{ … }}" alone is the expression's value; a [list] a list; else the text.
+function valueOf(raw, context) {
+  const text = raw.trim();
+  const whole = text.match(/^\$\{\{([\s\S]*)\}\}$/);
+  if (whole && !whole[1].includes("}}")) return evaluate(whole[1], context);
+  if (/^\[.*\]$/.test(text)) return text.slice(1, -1).split(",").map((s) => s.trim().replace(/^['"](.*)['"]$/, "$1"));
+  return text.replace(/^['"](.*)['"]$/, "$1");
+}
+
+// ---- The workflows, as text ----
+
+// A key's value in a block of lines at an indent: one line, a ">-" folded block, or a "- " list under it.
+function keyValue(lines, indent, key) {
+  const pad = " ".repeat(indent);
+  const at = lines.findIndex((l) => l.startsWith(`${pad}${key}:`) && !l.startsWith(`${pad} `));
+  if (at < 0) return null;
+  const rest = lines[at].slice(pad.length + key.length + 1).trim();
+  const under = [];
+  for (let i = at + 1; i < lines.length && (lines[i].trim() === "" || lines[i].search(/\S/) > indent); i++) under.push(lines[i]);
+  if (rest === ">-" || rest === ">") return under.map((l) => l.trim()).filter(Boolean).join(" ");
+  if (rest === "" && under.length && under.every((l) => !l.trim() || l.trim().startsWith("- "))) return `[${under.map((l) => l.trim().slice(2)).filter(Boolean).join(", ")}]`;
+  if (rest === "") return { block: under };
+  return rest;
+}
+
+// The jobs of a workflow: id, its lines, runs-on, container:, if: and its matrix's os values.
+function jobsOf(text) {
+  const lines = text.split("\n");
+  const from = lines.indexOf("jobs:");
+  const jobs = [];
+  for (let i = from + 1; i < lines.length; i++) {
+    const m = lines[i].match(/^ {2}([A-Za-z_][\w-]*):\s*$/);
+    if (!m) continue;
+    let end = lines.findIndex((l, j) => j > i && /^ {2}\S/.test(l));
+    if (end < 0) end = lines.length;
+    const body = lines.slice(i + 1, end);
+    const own = body.filter((l) => !/^\s*#/.test(l));
+    const os = own.join("\n").match(/^ {8}os: \[(.*)\]$/m)?.[1].split(",").map((s) => s.trim()) ?? [];
+    // matrix include entries that add a container to one os
+    const withContainer = new Set();
+    own.forEach((l, j) => {
+      const inc = l.match(/^ {10}- os: (\S+)$/);
+      if (inc && own[j + 1]?.trim() === "container:") withContainer.add(inc[1]);
+    });
+    jobs.push({
+      id: m[1],
+      lines: own,
+      text: own.join("\n"),
+      runsOn: keyValue(own, 4, "runs-on"),
+      container: keyValue(own, 4, "container"),
+      if: keyValue(own, 4, "if"),
+      uses: keyValue(own, 4, "uses"),
+      os,
+      withContainer,
+    });
+    i = end - 1;
+  }
+  return jobs;
+}
+
+function triggers(text) {
+  const block = text.match(/^on:\s*\n((?: {2}.*\n|\s*\n)*)/m)?.[1] ?? text.match(/^on: (.*)$/m)?.[1] ?? "";
+  return [...block.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]).concat(block.includes("\n") ? [] : block.replace(/[[\]]/g, "").split(",").map((s) => s.trim()).filter(Boolean));
+}
+
+// The cases a job must be safe in, and the ones where it should take the runner.
+const event = (headRepo) => ({ pull_request: { head: { repo: { full_name: headRepo, fork: headRepo !== "Yotech-AI/hersir" } } } });
+const CASES = {
+  "a pull request from a branch here": { github: { repository: "Yotech-AI/hersir", event_name: "pull_request", event: event("Yotech-AI/hersir") }, safe: true },
+  "a push to main here": { github: { repository: "Yotech-AI/hersir", event_name: "push", ref: "refs/heads/main", event: {} }, safe: true },
+  "a fork's pull request": { github: { repository: "Yotech-AI/hersir", event_name: "pull_request", event: event("someone/hersir") }, safe: false },
+  "a fork's pull request named like this repository's owner": { github: { repository: "Yotech-AI/hersir", event_name: "pull_request", event: event("Yotech-AI-fake/hersir") }, safe: false },
+  "a push in a fork": { github: { repository: "someone/hersir", event_name: "push", ref: "refs/heads/main", event: {} }, safe: false },
+  "a fork's pull request inside the fork": { github: { repository: "someone/hersir", event_name: "pull_request", event: event("someone/hersir") }, safe: false },
+};
+
+const onRunner = (runsOn) => [runsOn].flat().some((l) => String(l).toLowerCase() === "self-hosted");
+const mentionsRunner = (job) => job.text.replace(/runner\.environment\s*[!=]=\s*'self-hosted'/g, "").includes("self-hosted");
+
+// What a job gets in one case, for one os of its matrix: whether it runs, its runner and its container.
+function place(job, github, os, { main = "" } = {}) {
+  const matrix = { os, container: job.withContainer.has(os) ? { image: "the container" } : null };
+  const context = { github, matrix, needs: { plan: { outputs: { main, test: "true", rust: "true" } } }, inputs: {}, vars: {}, strategy: {} };
+  const runs = job.if === null ? true : truthy(valueOf(job.if.startsWith("${{") ? job.if : `\${{ ${job.if} }}`, context));
+  const runsOn = typeof job.runsOn === "string" ? valueOf(job.runsOn, context) : null;
+  const container = typeof job.container === "string" ? valueOf(job.container, context) : job.container?.block ? { block: true } : null;
+  return { runs, runsOn, container };
+}
+
+// Every way a workflow can put a fork's code, or a secret, on the self-hosted runner.
+function problems(text, name = "the workflow") {
+  const found = [];
+  const jobs = jobsOf(text);
+  const risky = jobs.filter(mentionsRunner);
+  if (!risky.length) return found;
+  for (const t of triggers(text)) {
+    if (t === "pull_request_target" || t === "workflow_run") found.push(`${name} can reach the self-hosted runner and runs on ${t}`);
+  }
+  const top = text.slice(0, text.indexOf("\njobs:"));
+  if (/\$\{\{[^}]*secrets\./.test(top.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"))) found.push(`${name} gives a secret to every job, the self-hosted one too`);
+  for (const job of risky) {
+    if (job.uses) found.push(`${name}'s ${job.id} calls ${job.uses} and can reach the self-hosted runner`);
+    // self-hosted anywhere but its runs-on (a matrix value, a step's env): no expression here can show where it goes
+    const count = (t) => (t.replace(/runner\.environment\s*[!=]=\s*'self-hosted'/g, "").match(/self-hosted/g) ?? []).length;
+    if (typeof job.runsOn !== "string" || count(job.text) > count(job.runsOn)) {
+      found.push(`${name}'s ${job.id} names self-hosted outside its runs-on`);
+      continue;
+    }
+    if (/\bsecrets\.|secrets:\s*inherit/.test(job.text)) found.push(`${name}'s ${job.id} can run on the self-hosted runner and uses a secret`);
+    if (/^ {4}environment:/m.test(job.text)) found.push(`${name}'s ${job.id} can run on the self-hosted runner and has an environment, with its secrets`);
+    for (const [what, c] of Object.entries(CASES)) {
+      if (c.safe) continue;
+      for (const os of job.os.length ? job.os : [undefined]) {
+        let p;
+        try {
+          p = place(job, c.github, os);
+        } catch (e) {
+          found.push(`${name}'s ${job.id}: can't tell where it runs for ${what}: ${e.message}`);
+          continue;
+        }
+        if (p.runs && onRunner(p.runsOn)) found.push(`${name}'s ${job.id}${os ? ` (${os})` : ""} runs ${what} on the self-hosted runner`);
+      }
+    }
+  }
+  return found;
+}
+
+// ---- The rules, on every workflow as it is ----
+
+describe("every workflow: never a fork's code or a secret on the self-hosted runner", () => {
+  it("reads every workflow and its jobs", () => {
+    expect(WORKFLOWS).toEqual(expect.arrayContaining(["ci.yml", "builds.yml", "release-builds.yml", "deploy-web.yml", "install.yml", "one-line.yml"]));
+    for (const f of WORKFLOWS) expect(jobsOf(read(`.github/workflows/${f}`)).length, f).toBeGreaterThan(0);
+  });
+
+  it.each(WORKFLOWS)("%s breaks none of the rules", (f) => {
+    expect(problems(read(`.github/workflows/${f}`), f)).toEqual([]);
+  });
+
+  it("only ci.yml's test job can reach the self-hosted runner", () => {
+    const risky = WORKFLOWS.flatMap((f) => jobsOf(read(`.github/workflows/${f}`)).filter(mentionsRunner).map((j) => `${f}:${j.id}`));
+    expect(risky).toEqual(["ci.yml:test"]);
+  });
+
+  it("release-builds.yml, deploy-web.yml, install.yml, one-line.yml and builds.yml run on GitHub's runners alone", () => {
+    for (const f of ["release-builds.yml", "deploy-web.yml", "install.yml", "one-line.yml", "builds.yml"]) {
+      const text = read(`.github/workflows/${f}`);
+      expect(text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"), f).not.toMatch(/self-hosted|hersir-cloud|\[self/);
+      for (const job of jobsOf(text)) expect(job.container === null || typeof job.container === "object" || !/hersir\/cache/.test(job.text), `${f}:${job.id}`).toBe(true);
+    }
+  });
+
+  it("keeps release signing's secrets where they were: release-builds, builds (called by it and install) and deploy-web", () => {
+    const withSecrets = WORKFLOWS.filter((f) => /\bsecrets\./.test(read(`.github/workflows/${f}`)));
+    expect(withSecrets.every((f) => ["builds.yml", "release-builds.yml", "deploy-web.yml", "install.yml"].includes(f)), withSecrets.join(", ")).toBe(true);
+    expect(read(".github/workflows/deploy-web.yml")).toMatch(/environment:\s*\n?\s*(name: )?pwa/);
+  });
+});
+
+describe("the check finds each kind of mistake, on made-up workflows", () => {
+  const workflow = (job, on = "  pull_request:\n  push:\n    branches: [main]") => `name: T\non:\n${on}\n\njobs:\n  t:\n${job}\n    steps:\n      - run: echo\n`;
+  const GOOD = "    runs-on: ${{ github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\", \"linux\", \"hersir\"]') || 'ubuntu-24.04' }}";
+
+  it("passes a job that takes the runner only for a push or a pull request from a branch here", () => {
+    expect(problems(workflow(GOOD))).toEqual([]);
+  });
+
+  it("fails a job on self-hosted without the condition", () => {
+    expect(problems(workflow("    runs-on: [self-hosted, linux, hersir]"))).toEqual(expect.arrayContaining([expect.stringContaining("runs a fork's pull request on the self-hosted runner")]));
+    expect(problems(workflow("    runs-on:\n      - self-hosted\n      - hersir")).length).toBeGreaterThan(0);
+  });
+
+  it("fails a condition that only checks the event, or checks the fork flag the wrong way", () => {
+    const eventOnly = "    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && fromJSON('[\"self-hosted\", \"hersir\"]') || 'ubuntu-24.04' }}";
+    expect(problems(workflow(eventOnly)).join("\n")).toContain("a fork's pull request on the self-hosted runner");
+    const wrongWay = "    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('[\"self-hosted\", \"hersir\"]') || 'ubuntu-24.04' }}";
+    expect(problems(workflow(wrongWay)).join("\n")).toContain("a fork's pull request on the self-hosted runner");
+  });
+
+  it("fails a condition that lets a run in a fork take a self-hosted runner", () => {
+    const noRepo = "    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\", \"hersir\"]') || 'ubuntu-24.04' }}";
+    expect(problems(workflow(noRepo)).join("\n")).toContain("runs a push in a fork on the self-hosted runner");
+  });
+
+  it("passes a literal self-hosted runs-on behind a job if: with the condition, and fails one behind a weaker if:", () => {
+    const guarded = "    if: github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)\n    runs-on: [self-hosted, hersir]";
+    expect(problems(workflow(guarded))).toEqual([]);
+    const weak = "    if: github.event_name == 'pull_request'\n    runs-on: [self-hosted, hersir]";
+    expect(problems(workflow(weak)).length).toBeGreaterThan(0);
+  });
+
+  it("fails a self-hosted job that uses a secret, or an environment", () => {
+    const secret = `${GOOD}\n    env:\n      TOKEN: \${{ secrets.SIGNING_KEY }}`;
+    expect(problems(workflow(secret))).toEqual(["the workflow's t can run on the self-hosted runner and uses a secret"]);
+    expect(problems(workflow(`${GOOD}\n    secrets: inherit`))).toContain("the workflow's t can run on the self-hosted runner and uses a secret");
+    expect(problems(workflow(`${GOOD}\n    environment: pwa`))).toContain("the workflow's t can run on the self-hosted runner and has an environment, with its secrets");
+  });
+
+  it("fails a workflow with pull_request_target or workflow_run that can reach the runner", () => {
+    expect(problems(workflow(GOOD, "  pull_request_target:"))).toContain("the workflow can reach the self-hosted runner and runs on pull_request_target");
+    expect(problems(workflow(GOOD, "  workflow_run:\n    workflows: [CI]"))).toContain("the workflow can reach the self-hosted runner and runs on workflow_run");
+    expect(problems(workflow("    runs-on: ubuntu-24.04", "  pull_request_target:"))).toEqual([]);
+  });
+
+  it("fails self-hosted given through the matrix, where runs-on can't show it", () => {
+    const viaMatrix = "    strategy:\n      matrix:\n        runner: [self-hosted]\n    runs-on: ${{ matrix.runner }}";
+    expect(problems(workflow(viaMatrix))).toEqual(["the workflow's t names self-hosted outside its runs-on"]);
+  });
+});
+
+// ---- ci.yml's test job ----
+
+describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a fork's code on GitHub's", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const test = jobsOf(ci).find((j) => j.id === "test");
+  const where = (what, os, o) => place(test, CASES[what].github, os, o);
+  const image = test.text.match(/^ {14}image: (\S+)$/m)?.[1];
+
+  it("takes the runner hersir, in the container, for a pull request from a branch here and a push to main", () => {
+    for (const what of ["a pull request from a branch here", "a push to main here"]) {
+      const p = where(what, "ubuntu-24.04");
+      expect(p.runsOn, what).toEqual(RUNNER);
+      expect(p.container, what).toEqual({ image: "the container" });
+    }
+  });
+
+  it("takes GitHub's ubuntu-24.04 without a container for a fork's pull request and a run in a fork, so CI result still works", () => {
+    for (const what of Object.keys(CASES).filter((w) => !CASES[w].safe)) {
+      const p = where(what, "ubuntu-24.04");
+      expect(p.runsOn, what).toBe("ubuntu-24.04");
+      expect(p.container, what).toBe("");
+    }
+  });
+
+  it("keeps Tested on main on GitHub's ubuntu-24.04, without the container, for each system's check", () => {
+    for (const os of ["ubuntu-24.04", "macos-15", "windows-latest"]) {
+      const p = where("a pull request from a branch here", os, { main: "77" });
+      expect(p.runsOn, os).toBe("ubuntu-24.04");
+      expect(p.container, os).toBe("");
+    }
+  });
+
+  it("keeps macos-15 and windows-latest on GitHub's runners, without a container, in every case", () => {
+    for (const what of Object.keys(CASES)) {
+      for (const os of ["macos-15", "windows-latest"]) {
+        const p = where(what, os);
+        expect(p.runsOn, `${what} ${os}`).toBe(os);
+        expect(p.container, `${what} ${os}`).toBe("");
+      }
+    }
+  });
+
+  it("pins the container by its digest, with 4 CPUs, 8 GB and CARGO_BUILD_JOBS 4", () => {
+    expect(image).toMatch(/^ubuntu:24\.04@sha256:[0-9a-f]{64}$/);
+    const options = test.text.match(/^ {14}options: (.*)$/m)[1];
+    expect(options.split(/\s+/)).toEqual(expect.arrayContaining(["--cpus", "4", "--memory", "8g"]));
+    expect(options).toMatch(/--cpus 4\b/);
+    expect(options).toMatch(/--memory 8g\b/);
+    expect(test.text).toMatch(/^ {16}CARGO_BUILD_JOBS: "4"$/m);
+  });
+
+  it("keeps cargo's and npm's downloads, Rust and target/ in one folder, ~/actions-runner/hersir/cache, and none in GitHub's cache", () => {
+    expect(test.text).toMatch(/^ {16}- \/home\/jefsev\/actions-runner\/hersir\/cache:\/cache$/m);
+    for (const [k, v] of [["CARGO_HOME", "/cache/cargo"], ["RUSTUP_HOME", "/cache/rustup"], ["CARGO_TARGET_DIR", "/cache/target"], ["npm_config_cache", "/cache/npm"]]) {
+      expect(test.text).toMatch(new RegExp(`^ {16}${k}: ${v.replace(/\//g, "\\/")}$`, "m"));
+    }
+    expect(ci).not.toMatch(/uses: actions\/cache@/);
+    expect(test.text).toMatch(/- uses: Swatinem\/rust-cache@\S+.*\n\s+if: .*runner\.environment == 'github-hosted'/);
+    expect(test.text).toContain("cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}");
+  });
+
+  it("has a timeout", () => {
+    expect(test.text).toMatch(/^ {4}timeout-minutes: \d+$/m);
+  });
+
+  it("gives the workflow's token only when it reads main's run, which happens on GitHub's runner, and keeps none in the checkout", () => {
+    const tokens = [...test.text.matchAll(/^.*github\.token.*$/gm)].map((m) => m[0].trim());
+    expect(tokens).toEqual(["GH_TOKEN: ${{ needs.plan.outputs.main != '' && github.token || '' }}"]);
+    const checkout = test.text.match(/- uses: actions\/checkout@.*\n(?:\s{8}.*\n)*/)[0];
+    expect(checkout).toContain("persist-credentials: false");
+  });
+
+  it("runs npm and cargo as the runner's own user, not root", () => {
+    for (const cmd of ["npm ci", "npm run build", "npm test", "cargo build --workspace", "cargo test --workspace --no-fail-fast"]) {
+      expect(test.text).toContain(`- run: \${{ env.AS_USER }} ${cmd}\n`);
+    }
+    expect(test.text).toContain('echo "AS_USER=setpriv --reuid=ci --regid=ci --init-groups --" >> "$GITHUB_ENV"');
+  });
+
+  // The steps after cargo test: each also after a failed or cancelled run, none can fail the job, and on the runner only.
+  const steps = test.text.split(/\n(?= {6}- )/).filter((s) => /^ {6}- /.test(s));
+  const lastAt = steps.findIndex((s) => s.includes("cargo test --workspace --no-fail-fast"));
+  const after = steps.slice(lastAt + 1);
+  const named = (name) => after.find((s) => s.includes(`- name: ${name}\n`));
+
+  it("ends with the memory peak, the 20 GB cap and root's files going back, also after a failed or cancelled run", () => {
+    expect(after.map((s) => s.match(/- name: (.*)/)[1])).toEqual(["The container's memory peak", "Keep the cache at most 20 GB", "Give the runner's files back to its user"]);
+    for (const s of after) {
+      expect(s).toMatch(/\n {8}if: always\(\) && runner\.environment == 'self-hosted'\n/);
+      expect(s).toMatch(/\n {8}continue-on-error: true\n/);
+    }
+  });
+
+  it("gives _work and the cache back to the runner's user", () => {
+    expect(named("Give the runner's files back to its user")).toContain('run: chown -hR "$(stat -c %u:%g "$RUNNER_TEMP")" "$(dirname "$RUNNER_TEMP")" /cache');
+  });
+
+  // The cap's script, with /cache in a folder here and the cap at 1 MB instead of 20 GB.
+  const capScript = () => {
+    const s = named("Keep the cache at most 20 GB");
+    const body = s.slice(s.indexOf("run: |\n") + 7).split("\n").map((l) => l.slice(10)).join("\n");
+    expect(body).toContain("$((20 * 1024 * 1024))");
+    return body;
+  };
+  function cap(files) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-cache-")));
+    try {
+      for (const [path, size] of Object.entries(files)) {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        writeFileSync(join(dir, path), randomBytes(size));
+      }
+      const script = capScript().replaceAll("/cache", dir).replace("$((20 * 1024 * 1024))", "$((1024))");
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { encoding: "utf8" });
+      const left = Object.fromEntries(["target", ...Object.keys(files).filter((p) => !p.startsWith("target/"))].map((p) => [p, existsSync(join(dir, p))]));
+      return { code: r.status, out: r.stdout + r.stderr, left };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.skipIf(!unix)("empties target/ over the cap and keeps Rust and the downloads (bash, Unix only)", () => {
+    const r = cap({ "target/debug/big": 2 * 1024 * 1024, "cargo/registry/crate": 4096, "rustup/toolchain": 4096, "npm/pkg": 4096 });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("Over 20 GB: target/ is emptied");
+    expect(r.left).toEqual({ target: false, "cargo/registry/crate": true, "rustup/toolchain": true, "npm/pkg": true });
+  });
+
+  it.skipIf(!unix)("leaves target/ alone under the cap (bash, Unix only)", () => {
+    const r = cap({ "target/debug/small": 64 * 1024, "cargo/registry/crate": 4096 });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain("Over 20 GB");
+    expect(r.out).toMatch(/The cache holds \d+ MB of its 20480 MB\./);
+  });
+});
+
+// ---- One run per branch, pins, docs ----
+
+describe("one run per branch, every action pinned, and the docs", () => {
+  it("cancels the older run of the same branch or pull request when a newer push comes", () => {
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toMatch(/\nconcurrency:\n {2}group: ci-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true\n/);
+  });
+
+  it("pins every action of every workflow by a 40-character SHA, with its version in a comment", () => {
+    for (const f of WORKFLOWS) {
+      for (const m of read(`.github/workflows/${f}`).matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)) {
+        if (m[1].startsWith("./")) continue;
+        expect(m[1], `${f}: ${m[0].trim()}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+        expect(m[2], `${f}: ${m[0].trim()}`).toMatch(/^ # \S+/);
+      }
+    }
+  });
+
+  it("keeps no runner token in the repository", () => {
+    for (const f of [...WORKFLOWS.map((w) => `.github/workflows/${w}`), "docs/CI.md", "docs/RELEASING.md", "AGENTS.md"]) {
+      expect(read(f), f).not.toMatch(/--token\s+[A-Z0-9]{20,}/);
+      expect(read(f), f).not.toMatch(/\bgh[pousr]_[A-Za-z0-9]{20,}/);
+    }
+  });
+
+  it("docs/CI.md has the steps, the costs, the computer off, safety, removal and the way back", () => {
+    const doc = read("docs/CI.md");
+    expect(doc).toContain("./config.sh --url https://github.com/Yotech-AI/hersir --token (gh api -X POST repos/Yotech-AI/hersir/actions/runners/registration-token --jq .token) --name hersir --labels hersir --unattended");
+    expect(doc).toContain("gh api -X PUT repos/Yotech-AI/hersir/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors");
+    for (const heading of ["## Where each job runs", "## Setting it up (Jefsev, once)", "## What it costs this computer", "## While the computer is off", "## The runner's state", "## Safety", "## Removing it", "## Back to GitHub's runners"]) {
+      expect(doc).toContain(heading);
+    }
+    expect(doc).toContain("--cpus 4 --memory 8g");
+    expect(doc).toContain("24 hours");
+    expect(doc).toContain("systemctl status actions.runner.Yotech-AI-hersir.hersir.service");
+    expect(doc).toContain("`runs-on` becomes `${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}` again");
+    for (const f of ["release-builds.yml", "deploy-web.yml", "install.yml", "one-line.yml"]) expect(doc).toContain(f);
+  });
+
+  it("RELEASING.md links to it and AGENTS.md says it in its CI section", () => {
+    expect(read("docs/RELEASING.md")).toContain("](CI.md)");
+    const agents = read("AGENTS.md");
+    const ciSection = agents.slice(agents.indexOf("## CI"), agents.indexOf("\n## ", agents.indexOf("## CI") + 1));
+    expect(ciSection).toContain("`docs/CI.md`");
+    expect(ciSection).toContain("runner `hersir`");
+  });
+});
