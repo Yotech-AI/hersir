@@ -20,6 +20,12 @@ export function appCss() {
     .replaceAll("url('../assets/", "url('../../../src/assets/") + themeAliases();
 }
 
+/** The same CSS with each font file in it as a data URI: Figma's html_to_figma fetches no files, and without the fonts
+ *  it measures every text in a fallback and writes Inter. For the batches only; all.html links the files. */
+export const inlineFonts = (css) =>
+  css.replace(/url\('\.\.\/\.\.\/\.\.\/src\/assets\/fonts\/([\w.-]+\.woff2)'\)/g, (_, f) =>
+    `url('data:font/woff2;base64,${readFileSync(join(root, "src", "assets", "fonts", f)).toString("base64")}')`);
+
 /** tokens.css names some tokens after others (`--bg: var(--island)`) on :root, so a frame with data-theme="light" would
  *  inherit them as the dark values. Each themed frame declares them again, except those the light theme sets itself. */
 function themeAliases() {
@@ -75,6 +81,13 @@ export const TEAMS_CSS = `
 .frame #root, .frame .app { height: 100%; }
 .frame .sw { height: min(85%, 100%); }
 .frame .drawer { top: 0; right: 0; bottom: 0; }
+/* For Figma only, the same look: the app places the top bar over .main's top from inside .page-island, which clips;
+   html_to_figma clips it there too and drops it. In the frames it is the island's first line instead. And a table
+   cell's max-width, which a browser leaves out, Figma keeps: it cut the rows' lines between the columns. */
+.frame .main { padding-top: 0; }
+.frame .page-island > .topbar { position: relative; left: 0; right: auto; flex: none; }
+.frame .app.side-closed .page-island > .topbar { margin-left: calc(12px + var(--side-tools, 0px)); }
+.frame .grid td { max-width: none; }
 
 /* The switcher (HT-132 F1, F2): the HostChip with a chevron; a workspace has a letter in a square. */
 .ws-switch { display: inline-flex; align-items: center; gap: 6px; height: var(--size-tool); padding: 0 6px 0 6px;
