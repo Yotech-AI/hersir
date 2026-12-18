@@ -143,13 +143,18 @@ workspace [V].
 
 ### 3.0 What it should do, and the architecture
 
-**What it should do** (the card, and `docs/PAID-FEATURES.md:142-149`, Phase 3): a team shares a workspace on Hersir
+**What it should do** (the card, and `docs/PAID-FEATURES.md:142-150`, Phase 3): a team shares a workspace on Hersir
 Cloud, with invitations by email, roles and an audit log kept a year with a CSV export. A member's people, assignments,
 comments and activity show real people. Removing a member ends their access; what is already on their disk can't be
 pulled back, and the terms say so. The board comes to app.hersir.dev, read-only first; then members are assigned to
 cards and take them on their own computer, where their own agents run them. It must lead towards Cloud Agents. Out of
 scope: any code, migration or design, and the PWA's and app.hersir.dev's own design (5.1 says what Teams needs from
 them).
+
+**The roadmap's words** [V, hersir.dev/roadmap, read 2026-12-18]: *In research*: "**Hersir Cloud Teams**: Shared
+workspaces for a team, with logins, roles and an audit log." and after it "**Cloud Agents**: Your agents keep working on
+a server of yours, connected through Hersir Cloud." Before them on the page: *Paid extras, with Hersir Personal*: Cloud
+Backup and Work across devices (shipped), The Chief on your phone (planned); and Hersir 1.0 (planned).
 
 **The architecture recommended** (option B, section 4) [I]:
 
@@ -297,7 +302,7 @@ accepted.
 | Change a shared project's columns, archive or stop sharing it | ✓ | ✓ | the projects they shared | |
 | Invite people, change roles (not an owner's), remove members | ✓ | ✓ | | |
 | See and export the audit log | ✓ | ✓ | | |
-| Plan, seats, billing; rename or delete the workspace; give ownership to another | ✓ | | | |
+| Plan, seats, billing; delete the workspace; make another member an owner (several are allowed) | ✓ | | | |
 
 - **Viewers read only** in these phases: no comments, since a comment is text another member's agent may read (3.6).
   A client-facing guest on one project is *Share with a client* (`PAID-FEATURES.md`, *Later*), not a role here.
@@ -325,7 +330,7 @@ unasked, and the server knows which computers hold a copy.
   (`PAID-FEATURES.md:147`).
 - **Their cards**: claims they hold are released; the cards they were assigned stay assigned until an admin chooses
   **Reassign** or **Unassign all**, so nothing moves without a person deciding.
-- **Leave** works the same for yourself. **The last owner can't leave** before giving ownership to another member.
+- **Leave** works the same for yourself. **The last owner can't leave** before making another member an owner.
 - **A member's account deleted** (the account page's Delete account) removes them from every workspace first; a
   workspace whose only owner deletes their account is deleted too, after a warning that lists it.
 
@@ -470,8 +475,137 @@ What this phase must already get right, so agents running in the cloud can take 
 4. **Taking is the act that starts work**, and a role may take: a later role or switch *May start cloud runs* fits the
    matrix of 3.4 without changing the rest.
 5. **The engine stays in the core**: the workflow, runs and claims are in `crates/gizai-core`, which never imports Tauri
-   (`AGENTS.md`), so a headless Hersir (`hersir serve`, `PAID-FEATURES.md:153-160`) can run the same engine on a server
+   (`AGENTS.md`), so a headless Hersir (`hersir serve`, `PAID-FEATURES.md:151-158`) can run the same engine on a server
    with the same copy of a shared project.
 6. **What Cloud Agents will still need, and Teams doesn't decide**: where the CLI's login comes from (Hersir never sells
-   inference; the customer's own key, `PAID-FEATURES.md:157-160`), sealed to the runner; the runner's own sandbox; and
-   whether YoTech or the customer runs it. A research card of its own (section 8, phase 4).
+   inference; the customer's own key, `PAID-FEATURES.md:157-158`), sealed to the runner; the runner's own sandbox; and
+   how a server of the customer's own (the roadmap: "a server of yours") connects to Hersir Cloud. A research card of
+   its own (section 8, phase 4).
+
+### 3.9 Question 9: how others do it, and what to borrow
+
+All read 2026-12-18 (section 11).
+
+| | Linear | GitHub (organisations and Projects) | Paperclip |
+|---|---|---|---|
+| What it is | issue tracker, server-hosted | code host with project boards | open-source (MIT) "orchestration for teams of AI agents": a Node.js server and React UI, many organisations per deployment |
+| Roles | workspace owner (Enterprise), admin, team owner, member, guest (restricted to chosen teams); on Free every member is an admin | owner (advises "no less than two people"), member, moderator, billing manager, security manager, outside collaborator; a project gives read, write or admin | owner, admin, operator (the default for invites), viewer; "the only difference between Owner and Admin is `users:manage_permissions`"; agents act for a responsible user, whose permission a write needs too |
+| Removing someone | suspend: "lose all access immediately", kept in the list "for historical purposes", their OAuth grants revoked | removal from the organisation | not described |
+| Audit log | Enterprise only, "only workspace owners", kept 90 days, API and a webhook stream, no file export | "only owners", 180 days, Git events 7 days, JSON or CSV export, API on Enterprise Cloud | "every mutation … produces an activity record", kept permanently, CSV export up to 10,000 rows, and each export is itself logged (`audit.exported`) |
+| Sync | the server puts every change in order with a rising sync id; clients keep a partial copy in IndexedDB, apply their edits at once, send them as transactions, roll them back when refused, and resend after being offline (a write-up Linear's CTO called correct) | server-rendered | server-held |
+| Price | Free, Basic $10, Business $16 a user a month (yearly); private teams and guests from Business; audit log, SAML and SCIM on Enterprise | not compared | free (self-hosted) |
+
+**What to borrow** [I]:
+
+1. **Linear's sync model** is option B's: the server orders, the client applies its edits at once and rolls back a
+   refused one, and resends after being offline. It is proven at scale without conflict-free data types.
+2. **An audit log for owners and admins, with CSV export**, as GitHub has it; **a year** is longer than Linear's 90 days
+   and GitHub's 180, and inside the CNIL's six months to one year (below): a reason to buy Team, not only Business.
+3. **Log the export itself**, as Paperclip does.
+4. **An agent's write counts as its member's** (Paperclip's responsible user): the changes an agent makes on a shared
+   project are sent with its member's token and checked against that member's role, and shown as "Frontend agent for
+   Ana".
+5. **Several owners are allowed** (GitHub advises two), at least one always.
+6. **Guests per project and private projects later** (Linear has both from Business): not in v1.
+7. **The Laravel starter kit's team code** (MIT): `laravel new --teams` gives teams, invitations with an expiry and an
+   accepted time, roles Owner, Admin and Member with permissions such as `invitation:create`, a membership middleware
+   and a prune of expired invites. Hersir Cloud was made without `--teams` (P 3.10, row 0), so HC copies these pieces
+   by hand, renamed to workspaces, rather than reinstalling.
+
+**For option C, the end-to-end alternative** [V the sources; I the conclusion]: Bitwarden shares an organisation's key
+by encrypting it to each member's public key, and those keys "cannot be rotated"; a removed member's client "may retain
+access to this read-only data for a short time". MLS (RFC 9420) is the standard that does group keys with removal
+properly (forward secrecy and post-compromise security), and OpenMLS (MIT, 0.9.2, Rust) implements it, but lists the
+browser's `wasm32` target as "Unsupported, but built on CI". So C means either Bitwarden's simple model, which can't
+take a removed member's access back for new data without a re-key Hersir would build itself, or MLS, which the web
+board can't use yet.
+
+**The data authorities on logs**: the CNIL recommends keeping activity logs "between six months and a year" and to
+"timestamp and sign logs from their creation", and says logs "may reveal … professional behaviour" of the people in
+them; the AEPD's guide on data protection by default treats a log's retention, its actions and its detail as settings
+to choose, without a fixed period [V].
+
+### 3.10 Question 10: cost and price
+
+**What Teams adds to the server** [I, estimates]: a busy team of five keeps perhaps 5,000 cards, 30,000 comments and
+20,000 run summaries a year in its shared projects, and 50,000 audit events: 60 to 100 MB a year in SQLite. Reverb gets
+two or three sockets per member. No files and no R2 objects of its own (3.2); the nightly copy and Litestream grow with
+the database. Invite emails go through Resend, as the server's emails do now.
+
+The server today is a Laravel VPS with 2 vCPU, 4 GB and 80 GB, which Forge's price list puts at $25 a month on Hobby,
+$24 on Growth and $21 on Business; the next sizes are 2 vCPU with 8 GB at $44, $42 and $37, and 4 vCPU with 8 GB and
+160 GB at $50, $48 and $43 [V, vps.forge.laravel.com's price list, currency not labelled, read 2026-12-18]. R2's
+storage goes from $0.015 to $0.0185 a GB-month in 2027 [V].
+
+| A month, EUR, excl. VAT ($1 = €0.90) | 10 teams of 5 | 100 teams of 5 | 1,000 teams of 5 |
+|---|---|---|---|
+| Seats | 50 | 500 | 5,000 |
+| Database (shared projects and a year of audit log) | about 1 GB | about 10 GB | about 60 to 100 GB |
+| Server | the VPS there: €0 | the next size up: about €20 more | a database that outgrows one VPS's disk: Postgres on its own server, or a bigger disk and a second app server, with Reverb on its own and Redis between them (Reverb's docs): about €150 to €300 more |
+| Email (invites) | €0 | about €5 | about €15 |
+| **Extra for Teams** | **about €0** | **about €20 to €40** | **about €170 to €320** |
+| Revenue at €10 a seat (yearly plan) | €500 | €5,000 | €50,000 |
+
+**Price** [I]: keep `PAID-FEATURES.md`'s Team plan: **€10 a seat a month billed yearly, €12 monthly, at least 2
+seats**, as Linear Basic ($10). Three changes to put to Jefsev (T6):
+
+- **Prices without VAT for Team**: Team is bought by companies, so the price is shown without VAT, a VAT number is asked
+  for, and an EU business outside Spain is reverse-charged. Personal's prices stay with VAT, as HC-11 set them.
+- **Viewers free**, up to 10 a workspace: a client's lead or a manager who only looks costs the server nearly nothing,
+  and makes the workspace worth more to the payer.
+- **A seat includes Personal**: a member with a seat gets Cloud Backup (25 GB a seat, pooled, as `PAID-FEATURES.md`
+  plans) and Hersir on your other devices, so nobody pays twice.
+
+**How it fits the plans** [I]: one Stripe subscription per workspace with the seats as its quantity (Cashier, as the
+server already uses); the owner pays. The entitlement each member's Hersir reads gets the plan of the best place it
+comes from: `plan: "team"` with `features: ["backup", "remote", "workspaces"]` while any of the account's workspaces is
+paid, else Personal's. Lapse as Personal's (P decision 8 and P7): a lapsed workspace turns read-only for 60 days, for
+everyone, then its shared projects are deleted from the server after the emails; each member's copy and their own
+projects stay.
+
+### 3.11 Question 11: the web version of the desktop app
+
+**What it is** [I, from the Coordinator's note; the build V]: app.hersir.dev is already the desktop's own screens in a
+browser: `npm run build:web` builds the same `src/` with its own entry (`web.html`, `src/web/*`), and every screen talks
+through `invoke` in `src/api.ts`, which the web build answers from a host over the relay, as the browser mode answers
+from fixtures (P 2.5, `src/web/WebApp.tsx:1-12`). Today it shows only the chat. For Teams it becomes **the web version
+of the desktop app for a team**, with three kinds of place:
+
+| Place | Answered by | Phase |
+|---|---|---|
+| Your account: plan and billing, your computers and devices | cloud.hersir.dev's API (moved from its Livewire account page, below) | 1 |
+| A workspace: home, members and invites, roles, audit log, plan and seats | the API | 1 |
+| A workspace's shared projects: the board, a card, comments, activity, run summaries | the API, through a **cloud adapter** behind `invoke` that answers the board's own commands (`list_tasks`, `get_task`, `list_comments`, `task_activity`, then `move_task`, `update_task`, `add_comment` …) from the workspace's rows, so `Board.tsx` and the card's page work unchanged | 2 (read), 3 (write) |
+| The Chief's chat with one of your own computers | that computer, over the relay, end to end (as today) | built |
+
+**What it never does**: run an agent (there is no CLI in a browser), open the Editor, a terminal or a folder, change a
+computer's settings, agents or tools. Those places say "Open this on a computer", as they do now.
+
+**Jefsev's decision of 18 December, applied** [I]: app.hersir.dev is the one place for people; the API and sign-in stay
+on cloud.hersir.dev.
+
+- **Moves to app.hersir.dev**: the account page that HC built in Livewire (plan, Subscribe, Manage billing, Withdraw,
+  storage, backups, computers and devices), and every Teams page. Stripe's Checkout and customer portal open from
+  app.hersir.dev through two API calls that answer Stripe's links (`POST /api/v1/billing/checkout`,
+  `POST /api/v1/billing/portal`), and come back to app.hersir.dev.
+- **Stays on cloud.hersir.dev**: sign-up, sign-in, email verification, two-factor set-up and its codes, password reset
+  and change, Delete account (it asks for the password and a code, so it belongs with sign-in), OAuth's authorize page,
+  the well-known documents, the API, Reverb and Stripe's webhook. app.hersir.dev links there for each.
+- **Emails** link to app.hersir.dev for an invite, a workspace or the plan, and to cloud.hersir.dev for an email to
+  verify or a password to reset.
+- **The order**: the account page moves in phase 1 with the workspace pages, so app.hersir.dev is the one place from
+  the first Teams release, and the Livewire account page then only sends you there.
+
+### 3.12 Question 12: using Teams without the desktop app
+
+**Yes, for everything except running agents** [I]. Someone who never installs Hersir signs in on app.hersir.dev and,
+by role:
+
+- a **viewer** reads the shared projects' boards, cards, comments, activity and run summaries;
+- a **member** also plans: makes, edits, moves and comments on cards, and assigns them, also to themselves;
+- an **admin** or **owner** also runs the workspace: members, invites, roles, the audit log, and the owner the plan.
+
+**What needs a computer with Hersir**: taking a card so agents work on it, the agents themselves, their logs and the
+Chief's chat. A member without a computer assigns the card to a teammate who has one; once Cloud Agents exist, a card
+can go to a runner instead (3.8). So a project manager, a designer who reviews, or a client's lead needs only the web
+app, and the developers run the cards on their own computers.
