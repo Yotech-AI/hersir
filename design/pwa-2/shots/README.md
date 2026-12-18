@@ -30,3 +30,19 @@ no token (A5) or with one (S2). The frames are A1, A5, A6 and S2 on Figma page `
 | `09-a5-sign-in-again-375-*.png` | A5: the sign-in ran out; PC and MacBook stay paired, each with *Paired with this phone*; the two ways in and *You signed in as you@example.com.* |
 | `10-s2-sign-out-375-*.png` | S2 over today's Settings: Sign out of this phone?, what it forgets, Sign out in danger-fill and Cancel. |
 | `11-a6-signed-out-375-*.png` | A6 after Sign out: You signed out, the computers it forgot, and the two ways in. |
+
+## HT-149: the text box and sending
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen, from the PWA built with the
+browser tests' fixture against `web_host` (as HT-146's). The fake Claude Code picks what it does from words in the
+message, so the second message ends in `FAKE_CHAT_HANG`: the fake writes "Thinking about " and goes on until Stop. The
+frames are C1 to C3 and the part Composer on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `12-c1-chat-empty-375-*.png` | C1: Ask the Chief, *It works on PC and answers here.*, What needs me?, What's running now? and What changed today?, and the box with *Message the Chief*, + and a dim Send. |
+| `13-c2-chat-writing-keyboard-375-*.png` | C2: writing with the keyboard up (the 522 px an 812-high screen leaves above a 290 px keyboard): Send is blue and the Places bar is hidden. The first answer's step is one line, *Looked at the overview ›*. |
+| `14-c3-chat-answer-coming-in-375-*.png` | C3: the answer coming in; the status line *Writing · 4 s* with the live dot, and the square Stop in Send's place. |
+| `15-sending-375-*.png` | The moment after Send: the message in its bubble with *Sending…* under it, before the computer has it. |
+| `16-steps-open-375-*.png` | The step line opened: its tool card under it, the chevron turned down. |
+| `17-plus-sheet-375-*.png` | + opens one sheet: Take a photo, Add photos and Add files. |

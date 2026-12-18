@@ -11,6 +11,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { SIGN_IN_PWA } from "../../playwright.config";
 
+/** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
+const HINT = "Message the Chief";
+
 const PAGE = { dark: "rgb(15, 17, 20)", light: "rgb(255, 255, 255)" } as const;
 const PAGE_HEX = { dark: "#0f1114", light: "#ffffff" } as const;
 const ACCENT = "rgb(37, 99, 235)";
@@ -144,7 +147,7 @@ for (const theme of ["dark", "light"] as const) {
     test(`the chat in hersir.dev's look (${theme})`, async ({ page }) => {
       await page.goto("/");
       await expect(page.locator(".app.web-app.phone")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
       // the chat has drawn: its empty state (Ask Chief, with the Chief's tile) or, after a test before it, its messages
       await expect(page.getByRole("heading", { name: "Ask Chief" }).or(page.locator(".chat-msg").first())).toBeVisible({ timeout: 30_000 });
       const m = await measure(page);
@@ -162,7 +165,7 @@ for (const theme of ["dark", "light"] as const) {
 
     test(`the chat with an answer and Settings in hersir.dev's look (${theme})`, async ({ page }) => {
       await page.goto("/");
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
       const said = `Look check ${theme} ${Date.now()}`;
       await page.locator(".composer-editor .cm-content").tap();
       await page.keyboard.insertText(said);
