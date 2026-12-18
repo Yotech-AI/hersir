@@ -603,6 +603,11 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   const title = unique("Phone card");
   const first = `create task ${title} in KADE`;
   await sendText(page, first);
+  // HT-149: on the phone the answer's steps fold into one line: the card made is in it, and opens with it
+  const steps = page.locator(".chat-group.agent .steps-line").filter({ hasText: title });
+  await expect(steps).toBeVisible({ timeout: 30_000 });
+  await steps.tap();
+  await expect(steps).toHaveAttribute("aria-expanded", "true");
   const link = page.locator(".chat-group.agent").getByRole("link", { name: new RegExp(`^KADE-\\d+ ${title}$`) });
   await expect(link).toBeVisible({ timeout: 30_000 });
   expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH);
