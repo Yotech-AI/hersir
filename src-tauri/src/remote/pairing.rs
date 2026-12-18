@@ -12,6 +12,11 @@
 //! 4. **Add** (`answer`): the host keeps the device and confirms with its own MAC, both ways for a desktop. The device
 //!    hears `pairing.confirmed`, checks the host's MAC and keeps the host, and with both ways the host as its device too.
 //!
+//! **A signed-in phone** (HT-148) asks without a code: it picks this computer, and Hersir Cloud sends `pairing.requested`
+//! here (`requested`). While *Use from other devices* is on, the window asks *Add iPhone to PC?* with the two numbers the
+//! phone shows too (`gizai_cloud_client::pairing::pairing_numbers`, from both sides' public keys), Add and *Not this phone*
+//! (`answer_request`). Add keeps the phone as Add keeps a device that joined a pairing; the request ends after 2 minutes.
+//!
 //! **Remove** (`remove_device`, GA-380) works here first: the device's session ends and it is marked removed at once, then
 //! Hersir Cloud removes the pair; while it can't be reached, it is told once it can (`tell_unpaired`).
 //!
@@ -724,11 +729,16 @@ pub(crate) fn tell_unpaired(st: &AppState) {
     }
 }
 
-/// Every second: a pairing's 5 minutes.
+/// Every second: a pairing's 5 minutes, and a phone's request's 2 (HT-148).
 pub(crate) fn tick(st: &AppState) {
     let mut moved = false;
     {
         let mut live = lock(&st.remote.live);
+        // HT-148: a phone's request after its 2 minutes: the window's question goes
+        let before = live.requests.len();
+        let at = now();
+        live.requests.retain(|r| r.expires_at >= at);
+        moved |= live.requests.len() != before;
         if let Some(p) = live.host_pairing.as_mut()
             && p.expires_at < now()
             && p.problem.is_none()
@@ -741,6 +751,158 @@ pub(crate) fn tick(st: &AppState) {
         st.remote.moved.notify_all();
         changed(st);
     }
+}
+
+// ---- HT-148: a signed-in phone's request ----
+
+/// A signed-in phone's request this computer asks about (`Live::requests`): the phone, its keys as Hersir Cloud passed
+/// them on, the two numbers they and this computer's keys make, and when it ends.
+pub(crate) struct PhoneRequest {
+    pub id: String,
+    pub device_id: String,
+    pub name: String,
+    pub kind: String,
+    box_pub: [u8; 32],
+    sign_pub: [u8; 32],
+    numbers: [u16; 2],
+    pub expires_at: i64,
+}
+
+impl PhoneRequest {
+    pub(crate) fn shown(&self) -> super::PairRequest {
+        super::PairRequest {
+            id: self.id.clone(), device_id: self.device_id.clone(), name: self.name.clone(),
+            numbers: self.numbers.map(codes::number_text), expires_at: self.expires_at,
+        }
+    }
+}
+
+/// How many phones' requests are kept at once: the oldest goes for a newer one.
+pub const REQUESTS_KEPT: usize = 4;
+/// What Add or Not this phone says when the request ended (its 2 minutes, or Hersir Cloud no longer has it). Word for
+/// word.
+pub const REQUEST_ENDED: &str = "This phone's request has ended. Ask again on the phone.";
+
+/// A name as the window shows it: without control characters, trimmed, at most 255 characters; "A phone" when empty.
+fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.trim().chars().take(255).collect();
+    if name.trim().is_empty() { "A phone".into() } else { name.trim().to_string() }
+}
+
+/// `pairing.requested`: a signed-in phone asks this computer to add it. Only while *Use from other devices* is on: the
+/// request is read (`GET /pairings/requests/{id}`), its two numbers worked out from both sides' keys, and the window asks
+/// (`remote-changed`, the status's `request`). One that is asked about already, or can't be read, changes nothing. On a
+/// thread of its own, so the doorbell goes on meanwhile.
+pub(crate) fn requested(st: &AppState, id: &str) {
+    let (st, id) = (st.clone(), id.trim().to_ascii_lowercase());
+    let started = std::thread::Builder::new().name("hersir-remote-request".into()).spawn(move || {
+        if let Err(e) = read_request(&st, &id) {
+            eprintln!("hersir: reading a phone's request to pair failed: {e}");
+        }
+    });
+    if let Err(e) = started {
+        eprintln!("hersir: a phone's request to pair can't be read: {e}");
+    }
+}
+
+fn read_request(st: &AppState, id: &str) -> Result<(), String> {
+    if !is_on(st) || id.is_empty() || lock(&st.remote.live).requests.iter().any(|r| r.id == id) {
+        return Ok(());
+    }
+    let signed = crate::cloud::signed(st)?;
+    let r = signed.api.pairing_request(id).map_err(|e| e.to_string())?;
+    let (Some(bx), Some(sg)) = (unb64(&r.phone_x25519_pub).as_deref().and_then(key32), unb64(&r.phone_ed25519_pub).as_deref().and_then(key32)) else {
+        return Err("its keys aren't 32 bytes each".into());
+    };
+    let device_id = r.phone_device_id.trim().to_ascii_lowercase();
+    let me = st.db.device_id().to_ascii_lowercase();
+    if device_id.is_empty() || device_id == me {
+        return Err("it names no other device".into());
+    }
+    // its kind as the account lists it: a phone is `web`
+    let kind = signed.api.devices().ok().and_then(|all| all.into_iter().find(|d| d.id.eq_ignore_ascii_case(&device_id)).map(|d| d.kind))
+        .filter(|k| k == "desktop").unwrap_or_else(|| "web".into());
+    let numbers = codes::pairing_numbers(&signed.keys.box_pub(), &signed.keys.sign_pub(), &bx, &sg);
+    let expires_at = if r.expires_at > 0 { r.expires_at } else { now() + codes::REQUEST_MS };
+    if expires_at < now() || !is_on(st) {
+        return Ok(());
+    }
+    {
+        let mut live = lock(&st.remote.live);
+        if live.requests.iter().any(|x| x.id == id) {
+            return Ok(());
+        }
+        live.requests.push(PhoneRequest {
+            id: id.to_string(), device_id, name: clean_name(&r.phone_name), kind, box_pub: bx, sign_pub: sg, numbers, expires_at,
+        });
+        while live.requests.len() > REQUESTS_KEPT {
+            live.requests.remove(0);
+        }
+    }
+    changed(st);
+    // the window asks; out of sight, a notification says so, and a click shows the window
+    if (st.desktop.away)() {
+        let (name, host) = (clean_name(&r.phone_name), crate::cloud::computer_name(st));
+        (st.desktop.show)(crate::notifications::Notice {
+            kind: crate::notifications::Kind::PairRequest,
+            title: format!("Add {name} to {host}?"),
+            body: "Open Hersir and check that the phone shows the same two numbers.".into(),
+            route: String::new(),
+        });
+    }
+    Ok(())
+}
+
+/// Whether Hersir Cloud's refusal of an answer means the request is gone: answered already, or its 2 minutes over
+/// (`410 expired`).
+fn request_gone(e: &CloudError) -> bool {
+    matches!(e, CloudError::NotFound { .. } | CloudError::Server { status: 404 | 410, .. })
+}
+
+/// `remote_pair_request_answer`: Add (`add` true) or Not this phone on a phone's request. The answer goes to Hersir Cloud
+/// first (`POST /pairings/requests/{id}/answer`), which makes the pair on Add and tells the phone either way; then Add
+/// keeps the phone here as a device paired with this computer (`full`, as every new device since GA-381) and joins its
+/// channel. A request that ended is `REQUEST_ENDED`.
+pub fn answer_request(st: &AppState, id: &str, add: bool) -> Result<RemoteStatus, String> {
+    let id = id.trim().to_ascii_lowercase();
+    let ended = |st: &AppState| {
+        lock(&st.remote.live).requests.retain(|r| r.id != id);
+        changed(st);
+        Err(REQUEST_ENDED.to_string())
+    };
+    let found = lock(&st.remote.live).requests.iter().find(|r| r.id == id)
+        .map(|r| (r.device_id.clone(), r.name.clone(), r.kind.clone(), r.box_pub, r.sign_pub, r.expires_at));
+    let Some((device_id, name, kind, bx, sg, expires_at)) = found else { return Err(REQUEST_ENDED.into()) };
+    if expires_at < now() {
+        return ended(st);
+    }
+    if add && !is_on(st) {
+        return Err(TURN_ON_FIRST.into());
+    }
+    let signed = crate::cloud::signed(st)?;
+    match signed.api.answer_pairing_request(&id, add) {
+        Ok(()) => {}
+        Err(e) if request_gone(&e) => return ended(st),
+        Err(e) => return Err(refusal(st, e)),
+    }
+    lock(&st.remote.live).requests.retain(|r| r.id != id);
+    if add {
+        save_device(st, &DeviceRow {
+            device_id: device_id.clone(), name, kind, box_pub: bx.to_vec(), sign_pub: sg.to_vec(), scope: "full".into(), push_on: false,
+            paired_at: now(), last_seen_at: None, removed_at: None,
+        })?;
+        let me = st.db.device_id().to_string();
+        {
+            let mut live = lock(&st.remote.live);
+            live.marks.remove(&device_id);
+            live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
+        }
+        st.remote.moved.notify_all();
+        noise::presence_moved(st);
+    }
+    changed(st);
+    Ok(super::status(st))
 }
 
 // ---- on the device ----

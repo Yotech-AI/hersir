@@ -566,6 +566,8 @@ export const remotePairStart = () => invoke<T.Pairing>("remote_pair_start");
 export const remotePairAnswer = (pairingId: string, add: boolean, scope: T.RemoteScope) =>
   invoke<T.RemoteStatus>("remote_pair_answer", { pairingId, add, scope });
 export const remotePairCancel = (pairingId: string) => invoke<void>("remote_pair_cancel", { pairingId });
+/** HT-148: Add (`add` true) or Not this phone on a signed-in phone's request (HOST_ONLY). */
+export const remotePairRequestAnswer = (id: string, add: boolean) => invoke<T.RemoteStatus>("remote_pair_request_answer", { id, add });
 export const remoteRemoveDevice = (id: string) => invoke<T.RemoteStatus>("remote_remove_device", { id });
 export const remoteDisconnectAll = () => invoke<void>("remote_disconnect_all");
 export const remoteDeviceLog = (id: string) => invoke<T.RemoteAction[]>("remote_device_log", { id });
@@ -580,7 +582,8 @@ export const hostNotifyWhenBack = (hostId: string, on: boolean) => invoke<void>(
 /** A1: the projects on other hosts with this repository, from the directories this computer keeps. */
 export const repoElsewhere = (repoUrl: string) => invoke<T.RepoElsewhere[]>("repo_elsewhere", { repoUrl });
 /** This computer as a host, at each change. Its `pairing` is the pairing it offers now, with `joined` once a device joins
- *  and `problem` once it ended, so Add a device can ask its question (B7). */
+ *  and `problem` once it ended, so Add a device can ask its question (B7); its `request` a signed-in phone's request,
+ *  which the window asks about by itself (HT-148). */
 export const onRemoteChanged = (cb: (s: T.RemoteStatus) => void): Promise<UnlistenFn> =>
   listen<T.RemoteStatus>("remote-changed", (m) => cb(m.payload));
 export const onHostsChanged = (cb: (h: T.Host[]) => void): Promise<UnlistenFn> =>

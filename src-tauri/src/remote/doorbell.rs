@@ -367,6 +367,12 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 pairing::confirmed(st, &id);
             }
         }
+        // HT-148: a signed-in phone asks this computer to add it
+        "pairing.requested" => {
+            if let Some(id) = id_of("id") {
+                pairing::requested(st, &id);
+            }
+        }
         // HT-136: Teams' events (research 5.3)
         "ws.changed" => {
             if let Some(ws) = ch.strip_prefix("private-workspace.") {

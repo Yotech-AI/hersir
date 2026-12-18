@@ -150,6 +150,21 @@ pub struct RemoteStatus {
     pub devices: Vec<RemoteDevice>,
     pub problem: Option<Problem>,
     pub pairing: Option<Pairing>,
+    /// HT-148: a signed-in phone's request this computer asks about now ("Add iPhone to PC?"), the first that came of
+    /// those that wait.
+    pub request: Option<PairRequest>,
+}
+
+/// HT-148: a signed-in phone asks this computer to add it (`pairing.requested`): its id and name, the two numbers it shows
+/// too (`gizai_cloud_client::pairing::pairing_numbers`, three digits each) and when its 2 minutes end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairRequest {
+    pub id: String,
+    pub device_id: String,
+    pub name: String,
+    pub numbers: [String; 2],
+    pub expires_at: i64,
 }
 
 /// A device that joined a pairing.
@@ -319,6 +334,8 @@ pub(crate) struct Live {
     pub heard_joined: VecDeque<String>,
     /// The pairing this device joined, while it waits for the host.
     pub device_pairing: Option<pairing::DevicePairing>,
+    /// HT-148: the signed-in phones' requests this computer asks about, the first that came first.
+    pub requests: Vec<pairing::PhoneRequest>,
     /// This computer as a host: a session per device.
     pub host_sessions: HashMap<String, noise::HostSession>,
     /// This computer as a device: a session per host.
@@ -666,7 +683,10 @@ pub fn status(st: &AppState) -> RemoteStatus {
         paired_at: d.paired_at,
         push: d.push_on,
     }).collect();
-    RemoteStatus { on, keep_awake: keep_awake(st), signed_in, plan, devices, problem, pairing: live.host_pairing.as_ref().map(|p| p.shown()) }
+    RemoteStatus {
+        on, keep_awake: keep_awake(st), signed_in, plan, devices, problem, pairing: live.host_pairing.as_ref().map(|p| p.shown()),
+        request: live.requests.first().map(|r| r.shown()),
+    }
 }
 
 /// The hosts this computer uses, this computer first.
@@ -747,6 +767,8 @@ pub fn set(st: &AppState, change: RemoteChange) -> Result<RemoteStatus, String> 
         } else {
             settings::set(&st.db, ON_KEY, &false).map_err(|e| e.to_string())?;
             noise::end_all_hosted(st, "remote_off");
+            // HT-148: the phones' requests go unanswered (each ends on Hersir Cloud after its 2 minutes)
+            lock(&st.remote.live).requests.clear();
             let offered = lock(&st.remote.live).host_pairing.take();
             if let Some(p) = offered {
                 // its asking stops at once (GA-383)
@@ -810,6 +832,7 @@ pub fn start(st: &AppState) {
 /// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts), the pairing this host
 /// offers is let go here, so its asking stops (GA-383; Hersir Cloud ends it after its 5 minutes), and the doorbell stops.
 pub fn stop(st: &AppState) {
+    lock(&st.remote.live).requests.clear();
     if lock(&st.remote.live).host_pairing.take().is_some() {
         st.remote.moved.notify_all();
     }
@@ -887,6 +910,12 @@ pub async fn remote_pair_start(st: tauri::State<'_, AppState>) -> R<Pairing> {
 #[tauri::command]
 pub async fn remote_pair_answer(st: tauri::State<'_, AppState>, pairing_id: String, add: bool, scope: String) -> R<RemoteStatus> {
     off(&st, move |st| pairing::answer(st, &pairing_id, add, &scope)).await
+}
+
+/// HT-148: Add (`add` true) or Not this phone on a signed-in phone's request ("Add iPhone to PC?").
+#[tauri::command]
+pub async fn remote_pair_request_answer(st: tauri::State<'_, AppState>, id: String, add: bool) -> R<RemoteStatus> {
+    off(&st, move |st| pairing::answer_request(st, &id, add)).await
 }
 
 #[tauri::command]
