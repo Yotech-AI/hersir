@@ -174,6 +174,14 @@ export const SUGGESTIONS: { label: string; text: string }[] = [
   { label: "Set up my team", text: "Set up my software team: a Frontend, a Backend and a QA agent, on their usual columns." },
 ];
 
+/** HT-149 (design/pwa-2/README.md, C1): on a phone, three questions a phone is for, instead of the desktop's first-day tasks
+ *  above. A tap puts the question in the text box, as on the desktop. */
+export const PHONE_SUGGESTIONS: { label: string; text: string }[] = [
+  { label: "What needs me?", text: "What needs me?" },
+  { label: "What's running now?", text: "What's running now?" },
+  { label: "What changed today?", text: "What changed today?" },
+];
+
 /** The text being written, and the last change to it that it holds (ChatStatus.seq). */
 export type LiveDraft = { text: string; seq: number };
 /** A change to the text being written: words added, or a new block (the draft starts again). */

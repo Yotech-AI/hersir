@@ -160,18 +160,15 @@ a { color: var(--accent-text); }
 .web-two .web-wide { min-width: 0; padding: 0 var(--pwa-space-3); white-space: normal; text-align: center; }
 
 /* ---------- the phone's parts (app.css's .web-app.phone) in the look: the top bar's title in Label and its icons 22px in
-   text; the text box raised with its hairline and radius 24, Send accent with on-accent, Stop a secondary pill; your
-   messages raised bubbles with radius 16 and the Chief's in Body; blocks that ask you something raised with radius 16;
-   a command's box radius 12. ---------- */
+   text; the text box raised with its hairline and radius 24 (HT-149 draws the phone's below); your messages raised
+   bubbles with radius 16 and the Chief's in Body; blocks that ask you something raised with radius 16; a command's box
+   radius 12. ---------- */
 .web-app.phone .phone-title { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
 .web-app.phone .phone-top .btn.ghost, .web-app.phone .phone-top .web-chip { color: var(--text); }
 .web-app.phone .phone-top .icon { width: 22px; height: 22px; }
 .web-app.phone .phone-top .web-chip .icon { width: 16px; height: 16px; }
 .web-app .composer-box { border-color: var(--line); border-radius: var(--radius-text-box); background: var(--raised); }
 .web-app .composer-box:focus-within { border-color: var(--line); box-shadow: none; }
-.web-app.phone .composer-box { padding: var(--pwa-space-3) var(--pwa-space-4); }
-.web-app.phone .phone-attach .btn.ghost { color: var(--text); }
-.web-app.phone .phone-composer-foot .stop-btn { border-color: var(--line); background: var(--raised); color: var(--text); }
 .web-app .chat-msg.user .bubble { border-radius: var(--radius-block); background: var(--raised); }
 .web-app.phone .chat-msg.user .bubble { padding: var(--pwa-space-2) var(--pwa-space-4); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-app.phone .chat-msg.agent .prose { font-size: 16px; line-height: 1.5; letter-spacing: var(--type-body-spacing); }
@@ -340,3 +337,65 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
   .phone-computer:hover:not(:active):not([aria-expanded="true"]), .places .place:hover:not(:active):not(.on), .menu-row:hover:not(:active),
   .menu-you:hover:not(:active):not(.on), .computer-row:hover:not(:active), .computer-add:hover:not(:active) { background: transparent; }
 }
+
+/* ---------- HT-149: the text box and sending on a phone (design/pwa-2/README.md, the part Composer, C1 to C3) ----------
+   The Composer: one raised box with its hairline and radius 24; the text in Body on top (its hint, Message the Chief, in
+   text-3), and under it + (36) on the left and one round button (32) on the right. Send is raised-2 with its arrow in
+   text-3 while the box is empty, accent with on-accent once there is text; while the Chief works and the box is empty a
+   square Stop takes its place, in text with a page-coloured square: no teal, which is for an agent at work. Each is 44 to
+   tap, so they reach past the row by the difference. */
+.web-app.phone .composer-box.phone-box { gap: var(--pwa-space-1); padding: var(--pwa-space-3) var(--pwa-space-2) var(--pwa-space-2) 14px; }
+.web-app.phone .phone-box .composer-editor .cm-content { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .phone-box .composer-editor .cm-placeholder { color: var(--text-3); }
+.web-app.phone .phone-composer-foot { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.web-app.phone .phone-attach { display: flex; align-items: center; }
+.phone-plus { display: inline-grid; flex: none; place-content: center; width: var(--tap); height: var(--tap); margin: -4px 0 -4px -2px; padding: 0; border: 0;
+  border-radius: var(--radius-full); background: transparent; color: var(--text); cursor: pointer; }
+.phone-plus:active, .phone-plus[aria-expanded="true"] { background: var(--raised-2); }
+.phone-plus:disabled { opacity: .45; cursor: default; }
+.web-app.phone .phone-composer-foot :is(.phone-send, .stop-btn) { display: inline-grid; flex: none; place-content: center; width: var(--tap); min-width: var(--tap);
+  height: var(--tap); min-height: var(--tap); margin: -6px -6px -6px 0; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; }
+.web-app.phone .phone-composer-foot :is(.phone-send, .stop-btn):disabled { opacity: 1; }
+.phone-disc { display: inline-grid; place-content: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--raised-2); color: var(--text-3); }
+.web-app.phone .phone-disc .icon { width: 18px; height: 18px; }
+.phone-send.ready .phone-disc { background: var(--accent); color: var(--on-accent); }
+.phone-send.ready:hover .phone-disc { background: var(--accent-hover); }
+.phone-send.ready:disabled .phone-disc { opacity: .6; }
+.stop-btn .phone-disc { background: var(--text); color: var(--page); }
+.phone-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.phone-send:focus-visible, .stop-btn:focus-visible, .phone-plus:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+
+/* + opens one sheet: Take a photo, Add photos and Add files, rows in Body with their 20 px icon, hairlines between them */
+.attach-rows { margin: 0; padding: 0; list-style: none; }
+.attach-rows li + li { border-top: 1px solid var(--line); }
+.attach-row { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; min-height: 52px; padding: var(--pwa-space-3) var(--pwa-space-1); border: 0;
+  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
+.attach-row:hover, .attach-row:active { background: var(--raised); }
+.attach-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+
+/* Your message on its way: its bubble, and under it one line in Meta text-3 (Sending… until the computer has it) */
+.web-app.phone .msg-state { margin-top: var(--pwa-space-1); color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: right; }
+
+/* The answer: Body across the screen; the steps that follow each other one line in Meta text-3 with a 16 px chevron, 44 to
+   tap, which opens them as their cards; the status line in Meta text-2 with the live dot */
+.web-app.phone .chat-group.agent .chat-body { gap: 10px; }
+.web-app.phone .steps-line { display: inline-flex; align-items: center; gap: var(--pwa-space-1); max-width: 100%; min-height: var(--tap); margin: -12px 0;
+  padding: 0; border: 0; background: none; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: left; cursor: pointer; }
+.web-app.phone .steps-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-app.phone .steps-line .icon { flex: none; width: 16px; height: 16px; transition: transform .15s ease; }
+.web-app.phone .steps-fold.open .steps-line .icon { transform: rotate(90deg); }
+.web-app.phone .steps-list { display: flex; flex-direction: column; gap: 6px; margin-top: var(--pwa-space-3); }
+.web-app.phone .chat-working.phone-working { gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+@media (prefers-reduced-motion: reduce) { .web-app.phone .steps-line .icon { transition: none; } }
+
+/* C1, the empty chat: Ask the Chief in Title and its line in Body text-2, centred in the room above; the three questions
+   as outlined pills in Meta, centred and low, above the text box */
+.web-app.phone .chat-scroll > .chat-col:has(> .phone-start) { display: flex; flex-direction: column; min-height: 100%; }
+.web-app.phone .chat-start.phone-start { flex: 1 0 auto; align-items: stretch; gap: var(--pwa-space-4); padding: 0 10px; }
+.phone-start-words { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--pwa-space-2); text-align: center; }
+.web-app.phone .phone-start h2 { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); }
+.web-app.phone .phone-start p { margin: 0; color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .phone-start .suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--pwa-space-2); }
+.web-app.phone .phone-start .btn.suggestion { padding: 0 14px; border: 1px solid var(--line); background: transparent; color: var(--text); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .phone-start .btn.suggestion:active { background: var(--raised); }
