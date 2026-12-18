@@ -1,10 +1,10 @@
 // The PWA's own screens (GA-397), word for word as GA-321 has them (design/hersir-phone.md, *Every text, word for word*):
-// S1 Sign in, S3 Pair with a computer, S4 waiting, paired and refused, S8 No connection, and P3's YOUR COMPUTERS. Rendered
-// to markup (react-dom/server); the texts are compared without their tags.
+// S1 Sign in, S3 Pair with a computer, S4 waiting, paired and refused, S8 No connection; HT-146: C10 Switch computer in place
+// of P3's YOUR COMPUTERS. Rendered to markup (react-dom/server); the texts are compared without their tags.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HostSwitcher, NoConnection, PairStart, PairWait, SignIn, hostLine, orList } from "./screens";
+import { ADD_COMPUTER, COMPUTERS_TITLE, HostChip, NoConnection, PairStart, PairWait, SignIn, SwitchComputer, computerState, hostLine, orList } from "./screens";
 import type { Host } from "../types";
 
 /** The page's text: tags out, entities read, spaces as one. */
@@ -67,26 +67,54 @@ describe("GA-321's screens, word for word", () => {
     expect(orList(["PC", "MacBook", "Mini"])).toBe("PC, MacBook or Mini");
   });
 
-  it("P3's YOUR COMPUTERS: a row per computer with GA-321's lines, the selected one marked, Pair with a computer, then Chat and Settings (GA-400)", () => {
+  it("C10 Switch computer (HT-146): Computers, a row per computer with its state as a dot, a check on the current one, Add a computer", () => {
     const since = new Date(2026, 11, 4, 9, 12).getTime();
     const hosts = [
       host({ id: "h1", name: "PC", state: "connected" }), host({ id: "h2", name: "MacBook", state: "offline", offlineSince: since }),
       host({ id: "h3", name: "Mini", state: "connecting" }), host({ id: "h4", name: "Studio", state: "connected" }),
     ];
-    const html = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {} }));
-    expect(text(html)).toBe("YOUR COMPUTERS PC PC Connected · you work on PC now MB MacBook Offline since 09:12 MI Mini Connecting… ST Studio Connected Pair with a computer Chat Settings");
-    expect(html).toContain('aria-label="Your computers"');
+    const html = renderToStaticMarkup(createElement(SwitchComputer, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {} }));
+    expect(text(html)).toBe("Computers PC On MacBook Asleep since 09:12 Mini Connecting… Studio On Add a computer");
+    expect(COMPUTERS_TITLE).toBe("Computers");
+    expect(ADD_COMPUTER).toBe("Add a computer");
+    // a sheet from the bottom, named by its heading; no more YOUR COMPUTERS, no Chat and Settings rows (they are the side menu's)
+    expect(html).toMatch(/<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"/);
+    expect(html).toContain('<h2 id="sheet-title" class="sheet-title">Computers</h2>');
+    expect(html).toContain('class="sheet-grabber"');
+    expect(html).not.toMatch(/your computers/i);
+    expect(html).not.toContain('href="#/chat"');
+    expect(html).not.toContain('href="#/settings"');
+    // the one the chat works on: marked and checked, and only that one
     expect(html.match(/aria-current="true"/g)).toHaveLength(1);
-    // GA-400: Chat and Settings link to #/chat and #/settings; the place the PWA is on is marked, and only that one
-    expect(html).toContain('href="#/chat"');
-    expect(html).toContain('href="#/settings"');
-    expect(html).not.toContain('aria-current="page"');
-    const inSettings = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {}, place: "settings" }));
-    expect(inSettings.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(inSettings).toMatch(/<a[^>]*aria-current="page"[^>]*href="#\/settings"|<a[^>]*href="#\/settings"[^>]*aria-current="page"/);
-    const inChat = renderToStaticMarkup(createElement(HostSwitcher, { hosts, selected: "h1", onPick: () => {}, onPair: () => {}, onClose: () => {}, place: "chat" }));
-    expect(inChat).toMatch(/<a[^>]*href="#\/chat"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="#\/chat"/);
-    expect(hostLine(hosts[1], false)).toBe("Offline since 09:12");
+    expect(html.match(/computer-check/g)).toHaveLength(1);
+    expect(html).toMatch(/<button type="button" class="computer-row on" data-state="connected" aria-current="true">/);
+    // state as a dot: success when on, the hollow ring (off) asleep, a spinner while it connects
+    const rows = html.split('<li>').slice(1);
+    expect(rows[0]).toContain('data-status="success"');
+    expect(rows[1]).toContain('data-status="off"');
+    expect(rows[2]).not.toContain("data-status");
+    expect(rows[2]).toContain("spin");
+    expect(rows[3]).toContain('data-status="success"');
+  });
+
+  it("C10's state lines and dots for every state a computer can be in", () => {
+    const since = new Date(2026, 11, 4, 9, 12).getTime();
+    const st = (h: Partial<Host> & Pick<Host, "state">) => computerState(host({ id: "h", name: "PC", ...h }));
+    expect(st({ state: "connected" })).toEqual({ status: "success", text: "On" });
+    expect(st({ state: "this" })).toEqual({ status: "success", text: "On" });
+    expect(st({ state: "connecting" })).toEqual({ status: null, text: "Connecting…" });
+    expect(st({ state: "offline", offlineSince: since })).toEqual({ status: "off", text: "Asleep since 09:12" });
+    expect(st({ state: "offline" })).toEqual({ status: "off", text: "Asleep" });
+    expect(st({ state: "remote_off" })).toEqual({ status: "off", text: "Remote use is off on PC" });
+    expect(st({ state: "old_version" })).toEqual({ status: "off", text: "Update Hersir on PC" });
+    expect(st({ state: "removed" })).toEqual({ status: "danger", text: "This device was removed from PC" });
+    expect(hostLine(host({ id: "h2", name: "MacBook", state: "offline", offlineSince: since }), false)).toBe("Offline since 09:12");
     expect(hostLine(host({ id: "h5", name: "PC", state: "removed" }), true)).toBe("This device was removed from PC");
+  });
+
+  it("the chip (600 px and wider) says it opens Switch computer", () => {
+    const html = renderToStaticMarkup(createElement(HostChip, { host: host({ id: "h1", name: "PC", state: "connected" }), onOpen: () => {} }));
+    expect(html).toContain('aria-label="PC: Connected · you work on PC now. Switch computer"');
+    expect(html).not.toMatch(/your computers/i);
   });
 });
