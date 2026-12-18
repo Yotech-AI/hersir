@@ -1291,18 +1291,19 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-pick { position: relative; display: flex; }
   .web-app.phone .phone-send { border-radius: 50%; }
   .web-app.phone .phone-composer-foot .stop-btn { border-color: var(--live); background: transparent; color: var(--live); }
-  /* the Chief's waiting calls: a raised box with Waiting for your OK, the sentence, the call on side, then Approve and
-     Discard full width, stacked, so a thumb can't hit the wrong one; a held card's OK the same; Approve all over them */
+  /* the Chief's waiting calls: a raised box with the shield, Waiting for your OK and the sentence, the call on side, then
+     Approve over Discard, full width, so a thumb can't hit the wrong one; a held card's OK the same; Approve all under the
+     sentence, full width */
   .web-app.phone .pending-actions { max-width: none; gap: 10px; padding: 12px 14px; border-color: var(--line); background: var(--raised); font-size: 12.5px; }
   .web-app.phone .chat-col > .pending-actions { margin: 0 0 14px; }
-  .web-app.phone .pending-actions .pa-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .web-app.phone .pending-actions .pa-head { flex-wrap: wrap; gap: 10px; }
   .web-app.phone .pending-actions .pa-why { min-width: 0; line-height: 18px; }
-  .web-app.phone .pending-actions .pa-head > .btn { align-self: stretch; justify-content: center; }
+  .web-app.phone .pending-actions .pa-head > .btn { flex: 1 0 100%; justify-content: center; }
   .web-app.phone .pending-actions .pa-card { gap: 10px; padding: 0; border: 0; border-radius: 0; background: none; }
   .web-app.phone .pending-actions .pa-card + .pa-card { padding-top: 12px; border-top: 1px solid var(--line); }
   .web-app.phone .pending-actions .pa-text, .web-app.phone .pending-actions .pa-diff { border: 0; border-radius: var(--radius); background: var(--side);
     font-size: 12.5px; line-height: 20px; }
-  .web-app.phone .pending-actions .pa-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .web-app.phone .pending-actions .pa-actions { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
   .web-app.phone .pending-actions .pa-actions .btn { justify-content: center; }
   .web-app.phone .pending-actions .pa-held .pa-line { flex-wrap: wrap; row-gap: 10px; }
   .web-app.phone .pending-actions .pa-held .pa-line > .btn { flex: 1 0 100%; justify-content: center; }

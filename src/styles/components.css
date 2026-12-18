@@ -1133,13 +1133,18 @@ label.ask-row.ask-own { cursor: text; }
 .chat-queue .q-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat-note.has-actions { margin-bottom: 8px; }
 .chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
-/* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them (gold: they need you) */
-.pending-actions { display: flex; flex-direction: column; gap: 8px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 10px; border: 1px solid var(--needs); border-radius: var(--radius-l); background: var(--needs-soft); font-size: var(--fs-sm); }
+/* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them. T3 Code's approval card: a quiet
+   card like the question's (faint outline, its corners, --raised), a shield in gold (they need you) by "Waiting for your
+   OK" and why, each call on a flat row under a hairline, Discard then Approve on the right. */
+.pending-actions { display: flex; flex-direction: column; gap: 10px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 12px 12px 10px 14px; border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); border-radius: var(--radius-xl); background: var(--raised); font-size: var(--fs-sm); }
 .chat-col > .pending-actions { margin: 0 0 18px; }
-.pending-actions .pa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pending-actions .pa-head .badge { flex: none; }
-.pending-actions .pa-why { flex: 1; min-width: 200px; color: var(--text-2); }
-.pending-actions .pa-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.pending-actions .pa-head { display: flex; align-items: flex-start; gap: 10px; }
+.pending-actions .pa-head > .btn { flex: none; }
+.pending-actions .pa-icon { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--needs); }
+.pending-actions .pa-what { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.pending-actions .pa-title { color: var(--text); font-size: var(--fs); font-weight: 600; line-height: 20px; }
+.pending-actions .pa-why { color: var(--text-2); }
+.pending-actions .pa-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); background: none; }
 .pending-actions .pa-line { display: flex; align-items: baseline; gap: 8px; color: var(--text); }
 .pending-actions .pa-line b { font-weight: 600; overflow-wrap: anywhere; }
 .pending-actions .pa-tool { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
@@ -1161,9 +1166,9 @@ label.ask-row.ask-own { cursor: text; }
 .pending-actions .pa-dl.del .pa-sign { color: var(--diff-del); }
 .pending-actions .pa-fold { display: block; width: 100%; padding: 1px 8px 1px 18px; border: 0; background: var(--diff-fold); color: var(--text-3); font: inherit; text-align: left; cursor: pointer; }
 .pending-actions .pa-fold:hover { color: var(--text); }
-.pending-actions .pa-actions { display: flex; align-items: center; gap: 8px; }
+.pending-actions .pa-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 /* GA-312: a card the answer put on the waiting-for-OK hold: its chip, its column and OK on one line. */
-.pending-actions .pa-held { padding: 6px 8px 6px 12px; }
+.pending-actions .pa-held { padding: 8px 0 0; }
 .pending-actions .pa-held .pa-line { align-items: center; }
 .pending-actions .pa-card-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pending-actions .pa-column { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }
