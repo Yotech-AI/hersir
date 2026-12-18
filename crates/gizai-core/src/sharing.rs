@@ -1,9 +1,9 @@
 //! HT-135: the sharing schema, `crates/gizai-core/sharing-schema.json`: what a project shared with a Hersir Cloud
 //! workspace sends (`shared`), and every other table and column, which never leaves this computer (`local`). Hersir
-//! Cloud copies the file and pins its SHA-256 (`sharing-schema.sha256`); HT-c part 2 makes the capture triggers from it.
+//! Cloud copies the file and pins its SHA-256 (`sharing-schema.sha256`); `cloud_share` (HT-136) makes the capture triggers from it.
 //! `docs/teams.md` says what the file holds and how to change it.
 //!
-//! This is only the reader: no trigger, no migration and no network.
+//! This is only the reader: the triggers, the outbox and the migration are `cloud_share`'s and 0034's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,8 +19,8 @@ pub const FILE: &str = include_str!("../sharing-schema.json");
 /// The file's pinned SHA-256: one line of lower-case hex, as written in `sharing-schema.sha256`.
 const PINNED: &str = include_str!("../sharing-schema.sha256");
 
-/// Tables `shared` names before a migration makes them. HT-c part 2 adds `run_summaries` and takes it off this list.
-pub const TABLES_TO_COME: &[&str] = &["run_summaries"];
+/// Tables `shared` names before a migration makes them: none since HT-136's migration made `run_summaries`.
+pub const TABLES_TO_COME: &[&str] = &[];
 
 /// A member's role in a workspace (decision 0005, T5). A viewer reads and never writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
