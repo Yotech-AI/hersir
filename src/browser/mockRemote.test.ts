@@ -26,8 +26,8 @@ describe("browser mode's Add a device sends the join as the host does: remote-ch
     const p = await answer("remote_pair_start", {}) as Pairing;
     expect(p).toMatchObject({ joined: null, problem: null });
     expect(lastChange().pairing).toEqual(p);
-    // the status as the backend serialises it: every field there, pairing included
-    expect(Object.keys(lastChange()).sort()).toEqual(["devices", "keepAwake", "on", "pairing", "plan", "problem", "signedIn"]);
+    // the status as the backend serialises it: every field there, pairing and HT-148's request included
+    expect(Object.keys(lastChange()).sort()).toEqual(["devices", "keepAwake", "on", "pairing", "plan", "problem", "request", "signedIn"]);
     vi.advanceTimersByTime(3999);
     expect(lastChange().pairing!.joined).toBeNull();
     vi.advanceTimersByTime(1);

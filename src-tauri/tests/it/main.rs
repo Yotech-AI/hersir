@@ -115,6 +115,7 @@ mod ht117_acp_turn_tokens_flow_test;
 mod lead_files_test;
 mod ht111_batch_flow_test;
 mod ht136_sharing_flow_test;
+mod ht148_pair_request_flow_test;
 mod ht155_site_flow_test;
 mod lead_merge_test;
 mod limits_flow_test;
