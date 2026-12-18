@@ -5,9 +5,11 @@
 // GA-321 also draws a switch for each kind of notification. A computer has one switch per phone for now
 // (`remote_push_set`, GA-399) and sends only the Chief's (asks, answered, waits for your OK), so they aren't drawn.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { BellOff, BellRing, CircleCheck, LoaderCircle, LogOut, Plus } from "lucide-react";
+import { BellOff, BellRing, LoaderCircle, LogOut, Plus } from "lucide-react";
+import { Icon } from "./Icon";
 import { BLOCKED, UNSUPPORTED, type PushState } from "./notify";
 import { PAIR_TITLE, Problem, orList } from "./screens";
+import { StatusDot } from "./StatusDot";
 
 /** What Settings works with (main.ts). */
 export type SettingsModel = {
@@ -84,7 +86,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
     f().then((s) => { if (s && live.current) setState(s); }, (e) => { if (live.current) setErr(message(e)); void read(); })
       .finally(() => { if (live.current) setBusy(null); });
   };
-  const spin = (what: typeof busy, Icon: typeof BellRing) => (busy === what ? <LoaderCircle className="icon spin" /> : <Icon className="icon" />);
+  const spin = (what: typeof busy, shape: typeof BellRing) => (busy === what ? <Icon icon={LoaderCircle} className="spin" /> : <Icon icon={shape} />);
   return (
     <div className="web-settings">
       <section className="web-section" aria-labelledby="web-notifications">
@@ -92,7 +94,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
         <p className="web-text">Hersir tells you when something needs you on {orList(hosts)}, also while this app is closed. Each computer sends its own, sealed so only this phone can read them.</p>
         {state === "on" ? (
           <>
-            <p className="web-on" role="status"><CircleCheck className="icon" />Notifications are on for this phone.</p>
+            <p className="web-on" role="status"><StatusDot status="success" />Notifications are on for this phone.</p>
             <button type="button" className="btn web-wide" disabled={!!busy} aria-busy={busy === "test" || undefined} onClick={() => run("test", model.test)}>
               {spin("test", BellRing)}Send a test notification</button>
             <button type="button" className="btn ghost web-wide" disabled={!!busy} aria-busy={busy === "off" || undefined} onClick={() => run("off", model.turnOff)}>
@@ -111,7 +113,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
         <h2 id="web-this-phone" className="web-group">THIS PHONE</h2>
         <p className="web-text">{phoneLine(model.phone, hosts, model.account)}</p>
         <div className="web-two">
-          <button type="button" className="btn web-wide" onClick={model.pair}><Plus className="icon" />{PAIR_TITLE}</button>
+          <button type="button" className="btn web-wide" onClick={model.pair}><Icon icon={Plus} />{PAIR_TITLE}</button>
           <button type="button" className="btn web-wide" disabled={busy === "out"} aria-busy={busy === "out" || undefined} onClick={() => setAsking(true)}>
             {spin("out", LogOut)}Sign out</button>
         </div>

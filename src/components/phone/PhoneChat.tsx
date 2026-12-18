@@ -7,6 +7,7 @@
 // card's link opens its address, which says to open it on a computer (PhoneOnComputer).
 import { useEffect, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
+import { Icon } from "../../web/Icon";
 import { chatAgent, getChatThread, listChatThreads, mainChat } from "../../api";
 import { useData } from "../../lib/useData";
 import { useItemChat } from "../../lib/waiting";
@@ -31,7 +32,7 @@ export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title
 export function BackButton() {
   return (
     <button type="button" className="btn ghost icon-only" aria-label="Back" title="Back" onClick={() => goBack({ page: "chat" })}>
-      <ArrowLeft className="icon" /></button>
+      <Icon icon={ArrowLeft} size={22} /></button>
   );
 }
 

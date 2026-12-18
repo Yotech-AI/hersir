@@ -66,7 +66,14 @@ vi.mock("react", async (orig) => {
       h.effects.push(() => { s.cleanup?.(); const c = f(); s.cleanup = typeof c === "function" ? c : undefined; });
     }
   }) as typeof R.useEffect;
-  const hooks = { useState, useRef, useEffect };
+  // HT-136: Workspaces (WorkspacesSettings, with TEAMS_ON) keeps its loader with useCallback: the same function while its deps stay
+  const useCallback = ((f: unknown, deps?: unknown[]) => {
+    if (!h.cur) return R.useCallback(f as () => void, deps ?? []);
+    const s = slot(() => ({ f, deps }));
+    if (changed(deps, s.deps)) { s.f = f; s.deps = deps; }
+    return s.f;
+  }) as typeof R.useCallback;
+  const hooks = { useState, useRef, useEffect, useCallback };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => { h.opened.push(url); } }));
@@ -446,7 +453,8 @@ describe("A2 · signing in", () => {
     expect(sections()).toEqual(["Hersir Cloud"]);
     h.signIn!.done();
     await settle();
-    expect(sections()).toEqual(["Hersir Cloud", "Cloud Backup"]);
+    // HT-136: Workspaces (TEAMS_ON) sits between them once signed in
+    expect(sections()).toEqual(["Hersir Cloud", "Workspaces", "Cloud Backup"]);
     expect(fieldText("Account")).toContain("you@example.com · Personal, renews 9 Nov 2027");
   });
 
@@ -530,7 +538,8 @@ describe("A3 · the recovery code and its warning (the account's first computer)
     await enter("cloud-last-group");
     expect(called("cloudConfirmRecovery")).toEqual([["q8yc"]]);
     expect(byClass("cloud-code-text")).toEqual([]);
-    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
+    // HT-136: Workspaces (TEAMS_ON) sits between them once signed in
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Workspaces", "Back up", "Last backup", "Backups"]);
     expect(fieldText("Recovery code")).toBe("Made on 25 Nov 2026Make a new recovery code");
     expect(button("Back up now").disabled).toBe(false);
     expect(called("cloudMakeKey")).toHaveLength(1);
@@ -580,10 +589,11 @@ describe("A3 · the recovery code and its warning (the account's first computer)
 describe("frame 1 · signed in", () => {
   it("shows the account, storage, recovery code and computers, then Cloud Backup, word for word", async () => {
     await show(SIGNED_IN);
-    expect(sections()).toEqual(["Hersir Cloud", "Cloud Backup"]);
+    // HT-136: Workspaces (TEAMS_ON) sits between them once signed in
+    expect(sections()).toEqual(["Hersir Cloud", "Workspaces", "Cloud Backup"]);
     expect(sectionText("Hersir Cloud")).toBe("Encrypted backups of your data, kept off your computer. Hersir can't read them.");
     expect(sectionText("Cloud Backup")).toBe("A copy of this computer's data, encrypted before it leaves, kept up to 90 days.");
-    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Back up", "Last backup", "Backups"]);
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Workspaces", "Back up", "Last backup", "Backups"]);
     expect(fieldText("Account")).toBe("you@example.com · Personal, renews 9 Nov 2027Account pageSign out");
     expect(fieldText("Storage")).toBe("1.4 of 10 GB");
     const meter = findAll(tree, (f) => f.props.role === "meter")[0]!;
@@ -992,7 +1002,8 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
     h.signIn!.done();
     await settle();
     // signed in: the account above, the restore's steps stay open in place of Cloud Backup
-    expect(sections()).toEqual(["Hersir Cloud", "Restore from Hersir Cloud"]);
+    // HT-136: Workspaces (TEAMS_ON) sits between them once signed in
+    expect(sections()).toEqual(["Hersir Cloud", "Workspaces", "Restore from Hersir Cloud"]);
     expect(steps()).toEqual(["done: Sign in", "on: Your recovery code", "later: Pick a backup"]);
     expect(stepBody(1)).toBe("Sign inDone.Signed in as you@example.com");
     expect(stepBody(3)).toBe("Pick a backupYour backups show once the code is right.");
@@ -1031,7 +1042,8 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
 
   it("on a computer whose key is needed, Cloud Backup asks for the recovery code first, and shows a wrong one's refusal as it is", async () => {
     await show(NEEDED);
-    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Your computers", "Your recovery code"]);
+    // HT-136: Workspaces (TEAMS_ON) sits between them once signed in
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Your computers", "Workspaces", "Your recovery code"]);
     expect(under("Your recovery code")).toBe("hint: This account has one already: type it to back up and see your backups.");
     expect(buttons("Back up now")).toEqual([]);
     expect(called("cloudListBackups")).toEqual([]);
@@ -1041,7 +1053,7 @@ describe("A9 · Restore from Hersir Cloud, in the tab", () => {
     await type("cloud-enter-code", ` ${CODE} `);
     await click(button("Check"));
     expect(called("cloudEnterRecovery").at(-1)).toEqual([CODE]);
-    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Cloud Backup", "Last backup", "Backups"]);
+    expect(fields()).toEqual(["This computer's name", "Account", "Storage", "Recovery code", "Your computers", "Workspaces", "Cloud Backup", "Last backup", "Backups"]);
     expect(rows()).toHaveLength(4);
   });
 

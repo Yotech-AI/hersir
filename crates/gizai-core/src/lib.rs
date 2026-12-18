@@ -63,6 +63,8 @@ pub mod restore;
 pub mod scope;
 // HT-135: the sharing schema: what a project shared with a Hersir Cloud workspace sends, and what stays here.
 pub mod sharing;
+// HT-136: sharing a project with a workspace: the capture triggers, the outbox, the secret check and run summaries.
+pub mod cloud_share;
 pub mod templates;
 mod util;
 

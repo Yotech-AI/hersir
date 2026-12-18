@@ -72,8 +72,12 @@ pub const THIS_COMPUTER: &[&str] = &[
 ];
 
 /// This computer's own tables, which a restore keeps as they are today and sync never sends: Remote's paired devices,
-/// their log, and the hosts this computer is paired with (GA-325).
-pub const THIS_COMPUTER_TABLES: &[&str] = &["remote_devices", "remote_log", "remote_hosts"];
+/// their log, and the hosts this computer is paired with (GA-325); the Hersir Cloud workspaces open here, the projects
+/// shared from or opened on this computer, their members, the outbox and the audit log's heads (HT-136).
+pub const THIS_COMPUTER_TABLES: &[&str] = &[
+    "remote_devices", "remote_log", "remote_hosts",
+    "cloud_workspaces", "cloud_projects", "cloud_members", "cloud_outbox", "cloud_audit_heads",
+];
 
 /// Every app-wide setting whose key starts with one of these is this computer's too: the desktop notifications' switches.
 pub const THIS_COMPUTER_PREFIXES: &[&str] = &["notify_"];

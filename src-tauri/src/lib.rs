@@ -65,6 +65,8 @@ pub mod update;
 pub mod waiting;
 pub mod webview_storage;
 pub mod worktrees;
+// HT-136: Hersir Cloud Teams: workspaces, sharing a project from this computer, and the outbox's sender.
+pub mod workspaces;
 
 use gizai_agents::env;
 use gizai_core::db::Db;
@@ -863,6 +865,8 @@ pub fn run(background: bool) {
             // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
             state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
+            // HT-136: the sender of shared projects' changes (it waits while no workspace is open here)
+            workspaces::start(&state);
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
             // The MCP server chat turns reach Gizai's tools through.
@@ -1073,6 +1077,9 @@ pub fn run(background: bool) {
             cloud::cloud_confirm_recovery, cloud::cloud_enter_recovery, cloud::cloud_new_recovery, cloud::cloud_save_settings,
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account, cloud::cloud_set_name,
+            workspaces::workspaces, workspaces::workspace_open, workspaces::workspace_close, workspaces::share_project,
+            workspaces::unshare_project, workspaces::shared_projects, workspaces::outbox, workspaces::outbox_retry,
+            workspaces::outbox_drop,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
@@ -1132,6 +1139,8 @@ pub fn run(background: bool) {
                 mcp::remove_socket(app.state::<AppState>().inner());
                 // its devices hear that this host quit, and Reverb's connection closes
                 remote::stop(app.state::<AppState>().inner());
+                // HT-136: the outbox's sender stops (what waits goes at the next start)
+                workspaces::stop(app.state::<AppState>().inner());
                 // an update that is building stops (its source and build so far are kept for the next one)
                 update::on_exit(app.state::<AppState>().inner());
                 // last, Hersir's log says it quit, and the next start reports no unexpected end (GA-281)
