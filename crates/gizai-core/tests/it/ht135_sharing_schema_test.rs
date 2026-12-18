@@ -17,6 +17,8 @@ use serde_json::Value;
 const VERSIONS: &[(u32, &str)] = &[
     (1, "1c59775a061851121d35b1ceb00cc9f6239522eb7d4b957c3cfaea7a1d807560"),
     (2, "10dd160b70c208692db5914b6989fc0cf1657d72fb77bb9c215f9b0370c561a4"),
+    // HT-155: projects.website_url, site_json and site_icon on projects' local list
+    (3, "ab19f3b47c98c9598e4bdd4263477182f31d235ab947d4eb96d6d10fce21d83b"),
 ];
 
 fn problems_of(db: &Db, schema: &SharingSchema) -> Vec<String> {
@@ -319,20 +321,20 @@ fn a_change_to_the_file_without_a_raised_version_fails() {
 #[test]
 fn the_hash_differs_after_any_change_to_the_text() {
     // A one-byte change (a field added, the version alone raised) gives another hash.
-    let raised = sharing::FILE.replacen("\"version\": 2", "\"version\": 3", 1);
+    let raised = sharing::FILE.replacen("\"version\": 3", "\"version\": 4", 1);
     assert_ne!(raised, sharing::FILE);
     assert_ne!(sharing::sha256_hex(raised.as_bytes()), sharing::pinned_sha256());
-    assert_eq!(SharingSchema::parse(&raised).unwrap().version, 3);
+    assert_eq!(SharingSchema::parse(&raised).unwrap().version, 4);
 }
 
 // (d) ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_file_has_the_contracts_shape_and_version_2() {
+fn the_file_has_the_contracts_shape_and_version_3() {
     let v: Value = serde_json::from_str(sharing::FILE).unwrap();
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();
     assert_eq!(keys(&v), ["local", "shared", "version"].map(String::from).into());
-    assert_eq!(v["version"], 2);
+    assert_eq!(v["version"], 3);
     for (table, t) in v["shared"].as_object().unwrap() {
         assert_eq!(keys(t), ["fields", "key", "project", "write"].map(String::from).into(), "shared.{table}");
         assert!(t["key"].is_string() && t["project"].is_string(), "shared.{table}");
@@ -350,7 +352,7 @@ fn the_file_has_the_contracts_shape_and_version_2() {
         assert!(cols.as_array().unwrap().iter().all(Value::is_string), "local.{table}");
     }
     let schema = SharingSchema::load().unwrap();
-    assert_eq!(schema.version, 2);
+    assert_eq!(schema.version, 3);
 }
 
 #[test]
