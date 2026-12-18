@@ -586,6 +586,77 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // ---- Round 3: root's git and a checkout the runner's user owns ----
+  // From the second run on the checkout belongs to the runner's user (the last step gives it back), and the steps before
+  // the chown to ci run git as root. Git refuses another user's repository ("dubious ownership") unless safe.directory
+  // names it; Check get.sh fetches from the checkout (HERSIR_REPO), and git 2.43 (Ubuntu 24.04's) checks its .git then.
+
+  const FIRST = "The container's packages and the tests' user";
+  const CHOWN = "The tests' user owns the checkout and the cache";
+  const code = (s) => s.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  const safeLines = () => code(all.find((s) => s.includes(`- name: ${FIRST}\n`))).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("git config --global --add safe.directory"));
+
+  it("marks the checkout and its .git safe for root's git in the first step on the runner, before the checkout", () => {
+    expect(safeLines()).toEqual(['git config --global --add safe.directory "$GITHUB_WORKSPACE"', 'git config --global --add safe.directory "$GITHUB_WORKSPACE/.git"']);
+    const first = all.find((s) => s.includes(`- name: ${FIRST}\n`));
+    expect(first).toMatch(/\n {8}if: runner\.environment == 'self-hosted' && needs\.plan\.outputs\.test != 'false'\n/);
+    expect(at((s) => s.includes(`- name: ${FIRST}\n`))).toBeLessThan(at((s) => /- uses: actions\/checkout@/.test(s)));
+  });
+
+  it("runs every root step with git, get.sh or install.sh on the runner after safe.directory is set and before the chown to ci", () => {
+    const first = at((s) => s.includes(`- name: ${FIRST}\n`));
+    const chown = at((s) => s.includes(`- name: ${CHOWN}\n`));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(chown).toBeGreaterThan(first);
+    const rootGit = all
+      .map((s, i) => ({ s, i, name: s.match(/- (?:name|run|uses): (.*)/)[1] }))
+      .filter(({ s, i }) => i !== first && !/^ {6}- uses: /.test(s) &&!/runner\.os == 'Windows'/.test(s) && !/runner\.environment == 'github-hosted'/.test(s))
+      .filter(({ s }) => !code(s).includes("env.AS_USER") && /\bgit\b|get\.sh|install\.sh/.test(code(s).replace(/safe\.directory|\.git\/info\/exclude/g, "")));
+    expect(rootGit.map((r) => r.name)).toEqual(expect.arrayContaining(["Git identity for the tests", "Check install.sh", "Check get.sh"]));
+    for (const { i, name } of rootGit) {
+      expect(i, name).toBeGreaterThan(first);
+      expect(i, name).toBeLessThan(chown);
+    }
+    // After the chown, git runs only as ci (AS_USER), which owns the checkout.
+    const late = all.slice(chown + 1).filter((s) => !code(s).includes("env.AS_USER") && /\bgit\b|get\.sh/.test(code(s)));
+    expect(late).toEqual([]);
+  });
+
+  // The first step's safe.directory lines, then Check get.sh's fetch from the checkout and git -C in it, as root in a
+  // user namespace where the checkout belongs to uid 1000, as on the runner. Needs unprivileged user namespaces with
+  // subordinate uids (unshare --map-auto); skipped where they are off, as on GitHub's ubuntu-24.04 and in the container.
+  const canUnshare = unix && spawnSync("unshare", ["--map-auto", "--map-root-user", "true"]).status === 0;
+  it.skipIf(!canUnshare)("lets root fetch from and read a checkout the runner's user owns, and git refuses it without them (unshare, Linux only)", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-safe-")));
+    try {
+      const ws = join(dir, "ws");
+      const env = { PATH: process.env.PATH, HOME: join(dir, "home"), GIT_CONFIG_NOSYSTEM: "1", GITHUB_WORKSPACE: ws, LC_ALL: "C" };
+      mkdirSync(env.HOME);
+      const setup = [
+        `git init -q "${ws}"`,
+        `git -C "${ws}" -c user.name=QA -c user.email=qa@invalid commit -q --allow-empty -m "the checkout"`,
+        `chown -R 1000:1000 "${ws}"`,
+      ].join(" && ");
+      // As in Check get.sh: get.sh's src_git fetch from HERSIR_REPO, then git -C in the checkout.
+      const use = `git init -q "${dir}/src-$1" && git -C "${dir}/src-$1" fetch -q --depth 1 -- "$GITHUB_WORKSPACE" HEAD && git -C "$GITHUB_WORKSPACE" rev-parse HEAD`;
+      const asRoot = (script, tag) => spawnSync("unshare", ["--map-auto", "--map-root-user", "bash", "--noprofile", "--norc", "-ec", script, "bash", tag], { env, encoding: "utf8" });
+      const init = asRoot(setup, "setup");
+      expect(init.status, init.stderr).toBe(0);
+
+      const without = asRoot(use, "without");
+      expect(without.status).not.toBe(0);
+      expect(without.stderr).toContain("dubious ownership");
+
+      const withLines = asRoot(`${safeLines().join("\n")}\n${use}`, "with");
+      expect(withLines.status, withLines.stderr).toBe(0);
+      expect(withLines.stdout.trim()).toMatch(/^[0-9a-f]{40}$/);
+    } finally {
+      // Files of uid 1000 inside the namespace are a subordinate uid here: remove them from inside it.
+      spawnSync("unshare", ["--map-auto", "--map-root-user", "rm", "-rf", dir]);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 function lstatExists(path) {
