@@ -44,6 +44,8 @@
   --danger: #f08b80;
   /* the one destructive button in a sheet (Sign out) */
   --danger-fill: #dc2626;
+  /* under what floats: sheets and the side menu (HT-146) */
+  --yt-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
 }
 
 html[data-theme="light"] {
@@ -66,6 +68,7 @@ html[data-theme="light"] {
   --success: #187a4b;
   --danger: #b42d29;
   --danger-fill: #dc2626;
+  --yt-shadow: 0 16px 48px rgb(19 22 25 / 0.14);
 }
 
 /* The desktop's other names, in the PWA's colours: the background and the island are the page (no glow, no glass), a

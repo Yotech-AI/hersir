@@ -147,16 +147,25 @@ async function addedByPc(page: Page, request: APIRequestContext): Promise<Added>
   return added;
 }
 
-/** The phone's one chat with `host`'s Chief (HT-10), once it answers: the chip at the top bar's left says `host` is
- *  connected, then Chat, and the chat's message box (GA-398's P10 with GA-397's chip); no New chat. */
+/** The phone's one chat with `host`'s Chief (HT-10), once it answers: ☰ at the top bar's left and `host`'s name with ⌄ as
+ *  its title (HT-146), and the chat's message box (GA-398's P10); no New chat. */
 async function chatsOf(page: Page, host = "PC", timeout = 30_000) {
   const top = page.locator(".web-app.phone .phone-top");
   await expect(page.locator(".web-app.phone .composer-editor")).toBeVisible({ timeout });
   await expect(top.getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
-  await expect(top.locator(".phone-title")).toHaveText("Chat");
-  await expect(top.locator(".web-chip")).toHaveAttribute("aria-label", `${host}: Connected · you work on ${host} now. Your computers`);
-  expect(await top.evaluate((e) => e.firstElementChild?.classList.contains("web-chip")), "the chip at the top bar's left").toBe(true);
+  await expect(top.locator(".phone-title")).toHaveText(host);
+  await expect(top.locator(".phone-computer")).toHaveAttribute("aria-label", `${host}. Switch computer`);
+  expect(await top.locator(".phone-top-start").evaluate((e) => e.firstElementChild?.getAttribute("aria-label")), "☰ at the top bar's left").toBe("Menu");
   await expect(page.locator(".topbar")).toHaveCount(0);
+}
+
+/** HT-146: Switch computer (C10), opened from the top bar's computer name with ⌄; it shows `host` as the current one. */
+async function switchComputer(page: Page, host: string) {
+  await page.getByRole("button", { name: `${host}. Switch computer`, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Computers" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("button", { name: new RegExp(`^${host}`) })).toHaveAttribute("aria-current", "true");
+  return sheet;
 }
 
 /** `text` with Send in the one chat (Enter is a new line on the phone), and the Chief's answer; the address stays #/chat. */
@@ -401,10 +410,9 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await chatsOf(page, "PC");
     await context.setOffline(true);
     await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
-    // in the phone's island, under its top bar: the chip's offline mark at the left, and Chat
+    // in the phone's island, under its top bar with ☰ and PC (HT-146)
     await expect(page.locator(".phone-island").getByRole("heading", { name: "No connection" })).toBeVisible();
-    await expect(page.locator(".phone-top .web-chip")).toHaveAttribute("aria-label", /^PC: Offline/);
-    await expect(page.locator(".phone-top .phone-title")).toHaveText("Chat");
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("PC");
     await expect(page.getByText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await context.setOffline(false);
@@ -412,19 +420,20 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await chatsOf(page, "PC");
   });
 
-  test("two computers: MacBook, which is off, paired by its code; the switcher changes whose chat shows, and picking MacBook shows its offline page", async ({ page, request }) => {
+  test("two computers: MacBook, which is off, paired by its code; Switch computer changes whose chat shows, and picking MacBook shows its offline page", async ({ page, request }) => {
     test.setTimeout(150_000);
     const ready = await get<Ready>(request, "/ready");
     await signedInAndPaired(page, request);
 
-    // MacBook shows its code; the phone pairs with it from YOUR COMPUTERS → Pair with a computer
+    // MacBook shows its code; the phone pairs with it from Switch computer → Add a computer (HT-146)
     const mac = await macBook(request, ready.hostId);
     const pairing = await cloudCall<{ pairing_id: string }>(request, mac.token, "POST", "/pairings", {});
     const secret = randomBytes(8);
-    await page.getByRole("button", { name: /^PC: Connected · you work on PC now\. Your computers$/ }).click();
-    const menu = page.getByRole("dialog", { name: "Your computers" });
-    await expect(menu.getByText("YOUR COMPUTERS")).toBeVisible();
-    await menu.getByRole("button", { name: "Pair with a computer" }).click();
+    const menu = await switchComputer(page, "PC");
+    await expect(menu.getByRole("heading", { name: "Computers" })).toBeVisible();
+    await expect(page.getByText(/your computers/i)).toHaveCount(0);
+    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("On");
+    await menu.getByRole("button", { name: "Add a computer" }).click();
     await typeCode(page, code(pairing.pairing_id, secret, hint(mac.id)));
     await expect(page.getByRole("heading", { name: "Pair with MacBook" })).toBeVisible();
 
@@ -445,21 +454,23 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
 
     // MacBook is off (what shows at first is the next test's)
-    await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
 
-    // the switcher: PC's chat, then MacBook's offline page (P12)
-    await page.getByRole("button", { name: /^MacBook: .*Your computers$/ }).click();
-    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
-    await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText(/Offline/);
+    // Switch computer: PC is on (a success dot), MacBook asleep (the hollow ring); PC's chat, then MacBook's offline page (P12)
+    await switchComputer(page, "MacBook");
+    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("On");
+    await expect(menu.getByRole("button", { name: /^PC/ }).locator('.status-dot[data-status="success"]')).toHaveCount(1);
+    await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText(/Asleep/);
+    await expect(menu.getByRole("button", { name: /^MacBook/ }).locator('.status-dot[data-status="off"]')).toHaveCount(1);
     await menu.getByRole("button", { name: /^PC/ }).click();
     await chatsOf(page, "PC");
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toHaveCount(0);
-    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
+    await switchComputer(page, "PC");
     await menu.getByRole("button", { name: /^MacBook/ }).click();
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
     await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
     await expect(page.getByText("Message the Chief on")).toHaveCount(0);
-    // in the phone's frame: MacBook's name in the top bar, the chip at its left, the page in the island
+    // in the phone's frame: MacBook's name in the top bar, ☰ at its left, the page in the island
     await expect(page.locator(".phone-top .phone-title")).toHaveText("MacBook");
     await expect(page.locator(".phone-island").getByRole("heading", { name: "MacBook is offline" })).toBeVisible();
     await expect(page.locator(".topbar")).toHaveCount(0);
@@ -472,8 +483,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     const mac = await macBook(request, ready.hostId);
     const pairing = await cloudCall<{ pairing_id: string }>(request, mac.token, "POST", "/pairings", {});
     const secret = randomBytes(8);
-    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
-    await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: "Pair with a computer" }).click();
+    await (await switchComputer(page, "PC")).getByRole("button", { name: "Add a computer" }).click();
     await typeCode(page, code(pairing.pairing_id, secret, hint(mac.id)));
     let join: { device_id: string; box_pub: string; sign_pub: string } | null = null;
     await expect.poll(async () => {
@@ -492,9 +502,8 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByRole("heading", { name: "Connecting to MacBook…" })).toBeVisible({ timeout: 5_000 });
     await expect(page.getByText("Message the Chief on")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("button", { name: /^MacBook: Offline/ })).toBeVisible();
-    // in the phone's frame (GA-398 merged): the chip and MacBook's name in the top bar, P12 in the island, no desktop bar
-    await expect(page.locator(".phone-top .web-chip")).toHaveAttribute("aria-label", /^MacBook: Offline/);
+    // in the phone's frame (GA-398 merged): ☰ and MacBook's name with ⌄ in the top bar (HT-146), P12 in the island, no desktop bar
+    await expect(page.locator(".phone-top .phone-computer")).toHaveAttribute("aria-label", "MacBook. Switch computer");
     await expect(page.locator(".phone-top .phone-title")).toHaveText("MacBook");
     await expect(page.locator(".phone-island .host-off")).toBeVisible();
     await expect(page.locator(".topbar")).toHaveCount(0);
@@ -514,7 +523,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText("MacBook went offline at")).toHaveCount(0);
   });
 
-  test("after a reload every computer is tried: the switcher says PC is connected and MacBook, which is off, is offline, whichever one shows", async ({ page, request, browserName }) => {
+  test("after a reload every computer is tried: Switch computer says PC is on and MacBook, which is off, is asleep, whichever one shows", async ({ page, request, browserName }) => {
     test.skip(browserName !== "chromium", "a reload reads the stored keys, which Playwright's WebKit on Linux can't");
     test.setTimeout(150_000);
     const ready = await get<Ready>(request, "/ready");
@@ -522,8 +531,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     const mac = await macBook(request, ready.hostId);
     const pairing = await cloudCall<{ pairing_id: string }>(request, mac.token, "POST", "/pairings", {});
     const secret = randomBytes(8);
-    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
-    await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: "Pair with a computer" }).click();
+    await (await switchComputer(page, "PC")).getByRole("button", { name: "Add a computer" }).click();
     await typeCode(page, code(pairing.pairing_id, secret, hint(mac.id)));
     let join: { device_id: string; box_pub: string; sign_pub: string } | null = null;
     await expect.poll(async () => {
@@ -539,17 +547,15 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText("Paired with MacBook")).toBeVisible({ timeout: 20_000 });
     expect((await stored(page)).hosts.map((h) => h.name).sort()).toEqual(["MacBook", "PC"]);
 
-    // back to PC's chat, then a reload: MacBook isn't opened, yet the switcher knows it is off
+    // back to PC's chat, then a reload: MacBook isn't opened, yet Switch computer knows it is off
     await page.getByRole("button", { name: "Open MacBook's board" }).click();
-    await page.getByRole("button", { name: /^MacBook: .*Your computers$/ }).click();
-    await page.getByRole("dialog", { name: "Your computers" }).getByRole("button", { name: /^PC/ }).click();
+    await (await switchComputer(page, "MacBook")).getByRole("button", { name: /^PC/ }).click();
     await chatsOf(page, "PC");
     await page.reload();
     await chatsOf(page, "PC");
-    await page.getByRole("button", { name: /^PC: .*Your computers$/ }).click();
-    const menu = page.getByRole("dialog", { name: "Your computers" });
-    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("Connected");
-    await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText("Offline", { timeout: 20_000 });
+    const menu = await switchComputer(page, "PC");
+    await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("On");
+    await expect(menu.getByRole("button", { name: /^MacBook/ })).toContainText("Asleep", { timeout: 20_000 });
   });
 
   test("a slow phone network (the relay's frames 1.25 s each way): the chat opens on the session of the newest handshake, the one PC keeps, never offline, and the Chief answers", async ({ page, request, baseURL }) => {

@@ -103,9 +103,11 @@ a { color: var(--accent-text); }
 .web-center .web-text { max-width: 320px; margin: 0 0 var(--pwa-space-2); }
 .web-center .web-wide { max-width: 360px; }
 
-/* P3: the computer chip at the top bar's left (the host's initials on a raised disc, the success dot while connected;
-   dashed with monitor-off while it is off), and the switcher it opens. */
-.web-side-tools { z-index: 2; }
+/* P3: the computer chip in the side tools at 600 px and wider (the host's initials on a raised disc, the success dot while
+   connected; dashed with monitor-off while it is off), which opens Switch computer; ☰ beside it opens the side menu. */
+.web-side-tools { z-index: 2; gap: var(--pwa-space-1); }
+.web-side-tools .phone-menu-btn { width: var(--tap); min-width: var(--tap); height: var(--tap); padding: 0; border-radius: var(--radius-full); color: var(--text); }
+.web-side-tools .web-chip { margin-left: 0; }
 .web-chip { display: inline-grid; place-content: center; width: var(--tap); height: var(--tap); margin-left: -6px; padding: 0; border: 0; border-radius: var(--radius-full);
   background: transparent; color: var(--text); cursor: pointer; }
 .web-chip:hover { background: var(--raised); }
@@ -118,26 +120,7 @@ a { color: var(--accent-text); }
 .web-host-mark .web-dot { position: absolute; right: -3px; bottom: -3px; box-sizing: content-box; border: 2px solid var(--page); }
 .web-host-mark .web-mark-spin { position: absolute; right: -6px; bottom: -6px; border-radius: 50%; background: var(--float); color: var(--text-2); }
 .web-scrim { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
-.web-menu { position: fixed; top: calc(var(--island-gap) + env(safe-area-inset-top, 0px)); bottom: calc(var(--island-gap) + env(safe-area-inset-bottom, 0px));
-  left: calc(var(--island-gap) + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 2px; width: min(319px, calc(100vw - 56px));
-  padding: var(--pwa-space-2); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--float); box-shadow: var(--shadow-drawer); }
-.web-menu-head { display: flex; align-items: center; justify-content: space-between; height: var(--tap); padding-left: var(--pwa-space-3); }
 .web-group { color: var(--text-2); font: var(--type-meta); font-weight: 600; letter-spacing: var(--type-meta-spacing); }
-.web-hosts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.web-host-row, .web-nav-row { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: 0 var(--pwa-space-3); border: 0; border-radius: var(--radius-field);
-  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
-.web-host-row { min-height: 60px; }
-.web-host-row:hover, .web-nav-row:hover { background: var(--raised); }
-.web-host-row.on { background: var(--raised-2); }
-.web-host-row[data-state="offline"] .web-host-text b, .web-host-row[data-state="removed"] .web-host-text b { color: var(--text-3); }
-.web-host-text { display: flex; flex-direction: column; min-width: 0; }
-.web-host-text b { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
-.web-host-text span { overflow: hidden; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-overflow: ellipsis; white-space: nowrap; }
-.web-nav-row { min-height: var(--tap); }
-.web-nav-row { text-decoration: none; }
-/* GA-400: the menu's places, Chat and, at the foot, Settings; the current one on raised-2 */
-.web-nav-row.on { background: var(--raised-2); color: var(--text); }
-.web-foot { margin-top: auto; }
 
 /* GA-400: iOS draws its status bar over the page (black-translucent); the phone's layout leaves its room, and so does the
    wider one (an iPad) */
@@ -225,3 +208,111 @@ a { color: var(--accent-text); }
 .web-app.phone .ask-row { min-height: var(--tap); }
 .web-app.phone .waiting-pill { height: var(--tap); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
 .web-app.phone .waiting-pill .wf-count { display: inline-flex; align-items: center; align-self: stretch; min-height: var(--tap); }
+
+/* ---------- HT-146: the shell (design/pwa-2/README.md, C8 to C10; components/phone/PhoneShell.tsx) ----------
+   The top bar, 48 high under the phone's status bar on page: ☰ or Back on the left, the place's title in Label in the
+   middle (on the chat the computer's name with ⌄), room for an action on the right. */
+.web-app.phone .phone-top { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); align-items: center; gap: var(--pwa-space-1);
+  height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--pwa-space-2) 0; background: var(--page); }
+.web-app.phone .phone-top-start, .web-app.phone .phone-top-end { display: flex; align-items: center; min-width: 0; }
+.web-app.phone .phone-top-end { justify-content: flex-end; }
+.web-app.phone .phone-top .phone-title { display: block; padding: 0; text-align: center; }
+.phone-computer { display: inline-flex; align-items: center; gap: var(--pwa-space-1); max-width: 100%; height: var(--tap); padding: 0 var(--pwa-space-3);
+  border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text); font: var(--type-label); letter-spacing: var(--type-label-spacing);
+  cursor: pointer; }
+.phone-computer:hover, .phone-computer[aria-expanded="true"] { background: var(--raised); }
+.phone-computer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-app.phone .phone-top .phone-computer .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
+
+/* The Places bar, 52 high under the text box on page: three 22 px icons, 72 wide and 44 high to tap, the current one on a
+   raised-2 pill; Waiting's count in needs with its dot on needs-soft. It hides while the keyboard is up. The island above
+   it leaves the home indicator's room to it. */
+.web-app.phone .places { order: 3; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--pwa-space-6);
+  height: 52px; padding-bottom: env(safe-area-inset-bottom); background: var(--page); }
+.web-app.phone .phone-island:has(+ .places) { margin-bottom: 0; }
+html.kb-open .web-app.phone .places { display: none; }
+html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--island-gap); }
+.places .place { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 72px; height: var(--tap); padding: 0 var(--pwa-space-3);
+  border-radius: var(--radius-full); color: var(--text); text-decoration: none; }
+.places .place:has(.place-count) { padding: 0 6px; }
+.places .place:hover { background: var(--raised); }
+.places .place.on { background: var(--raised-2); }
+.places .place:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.place-count { display: inline-flex; align-items: center; gap: var(--pwa-space-1); height: 20px; padding: 0 6px; border-radius: var(--radius-full);
+  background: var(--needs-soft); color: var(--needs); font: 600 13px/20px var(--font-sans); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* Waiting for you and the board until their own cards: centred under the top bar, as a place a phone doesn't show */
+.web-app.phone .phone-island > .phone-elsewhere { flex: 1; }
+
+/* Earlier chats (C8), one level down: the search field on raised-2 over the list, no line under it; the rows plain, the
+   title in Body and the time in Meta text-3 on the right */
+.web-app.phone .chat-archive .archive-head { border-bottom: 0; background: var(--page); }
+.web-app.phone .chat-archive .archive-head .chat-col { padding: var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-search { border: 0; background: var(--raised-2); }
+.web-app.phone .archive-search::placeholder { color: var(--text-3); }
+.web-app.phone .chat-archive .chat-scroll .chat-col { padding: 0 var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-list { gap: 0; }
+.web-app.phone .archive-row { min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field); }
+.web-app.phone .archive-row .title { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .archive-row .when { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); color: var(--text-3); }
+.web-app.phone .archive-row .snippet { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
+/* Sheets on float with yt-shadow over the scrim: the side menu (C9) from the left, Switch computer (C10) from the bottom
+   with its grabber, which drags it down to close it. On float a field and a pressed row are raised (raised-2 is float's
+   own colour in dark). */
+.side-menu, .sheet { color: var(--text); background: var(--float); box-shadow: var(--yt-shadow); outline: none; }
+.side-menu { position: fixed; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: var(--pwa-space-3); width: min(calc(100vw - 71px), 360px);
+  padding: calc(env(safe-area-inset-top, 0px) + var(--pwa-space-3)) var(--pwa-space-3) calc(env(safe-area-inset-bottom, 0px) + var(--pwa-space-2))
+  calc(env(safe-area-inset-left, 0px) + var(--pwa-space-3)); }
+.menu-search { position: relative; display: flex; flex: none; align-items: center; }
+.menu-search .icon { position: absolute; left: var(--pwa-space-3); color: var(--text-2); pointer-events: none; }
+.web-app .menu-search .input { width: 100%; height: var(--tap); padding: 0 var(--pwa-space-3) 0 38px; border: 0; border-radius: var(--radius-field);
+  background: var(--raised); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app .menu-search .input::placeholder { color: var(--text-3); }
+.menu-body { flex: 1; min-height: 0; overflow: auto; }
+.menu-group + .menu-group { margin-top: var(--pwa-space-3); }
+.menu-head { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3) var(--pwa-space-1); color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.menu-list { margin: 0; padding: 0; list-style: none; }
+.menu-row { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field);
+  color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-decoration: none; }
+.menu-row:hover, .menu-row:active { background: var(--raised); }
+.menu-row:focus-visible, .menu-you:focus-visible, .computer-row:focus-visible, .computer-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.menu-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-row-title .id { font: var(--type-mono); letter-spacing: var(--type-mono-spacing); color: var(--text-2); }
+.menu-row-line { min-width: 0; overflow: hidden; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.menu-row mark { background: none; color: var(--accent-text); font-weight: 600; }
+.web-app .menu-row.menu-all { color: var(--accent-text); }
+.menu-note { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.menu-you { display: flex; flex: none; align-items: center; gap: var(--pwa-space-3); min-height: 64px; padding: var(--pwa-space-3); border-top: 1px solid var(--line);
+  border-radius: 0; color: var(--text); text-decoration: none; }
+.menu-you:hover, .menu-you.on { background: var(--raised); }
+.menu-avatar { display: inline-grid; flex: none; place-content: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--raised);
+  color: var(--text); font: 600 14px/1 var(--font-sans); }
+.menu-you-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.menu-you .icon { flex: none; color: var(--text-3); }
+
+.sheet-scrim { display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: auto; padding: 0 var(--pwa-space-4) calc(env(safe-area-inset-bottom, 0px) + var(--pwa-space-4));
+  border-radius: var(--radius-block) var(--radius-block) 0 0; transition: transform .18s ease; }
+.sheet-head { display: flex; flex-direction: column; align-items: center; padding: var(--pwa-space-2) 0 var(--pwa-space-3); touch-action: none; cursor: grab; }
+.sheet-grabber { width: 36px; height: 4px; margin-bottom: var(--pwa-space-3); border-radius: var(--radius-full); background: var(--text-3); opacity: .6; }
+.sheet-title { margin: 0; color: var(--text); font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+.computers { margin: 0; padding: 0; list-style: none; }
+.computers li + li { border-top: 1px solid var(--line); }
+.computer-row, .computer-add { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: var(--pwa-space-3) var(--pwa-space-1); border: 0;
+  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
+.computer-row { min-height: 68px; }
+.computer-row:hover, .computer-add:hover { background: var(--raised); }
+.computer-row .icon { flex: none; }
+.computer-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.computer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.computer-state { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.computer-check { color: var(--accent-text); }
+.computer-add { min-height: var(--tap); border-top: 1px solid var(--line); color: var(--accent-text); }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
+/* a touch screen keeps :hover on what was tapped last: there the shell's rows and buttons light only while pressed, open or
+   current */
+@media (hover: none) {
+  .phone-computer:hover:not(:active):not([aria-expanded="true"]), .places .place:hover:not(:active):not(.on), .menu-row:hover:not(:active),
+  .menu-you:hover:not(:active):not(.on), .computer-row:hover:not(:active), .computer-add:hover:not(:active) { background: transparent; }
+}

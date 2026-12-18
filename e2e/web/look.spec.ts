@@ -146,8 +146,10 @@ for (const theme of ["dark", "light"] as const) {
       checkLook(m, theme);
       expect(m.bodyFont).toMatch(/^Inter,/);
       expect(m.fields.length).toBeGreaterThan(0);
-      // the computer chip's dot: 8 px, success, never teal (a 2 px ring in the page's colour cuts it out of the chip's edge)
-      const dot = await page.locator(".phone-top .status-dot").first().evaluate((e) =>
+      // HT-146: the top bar has no chip; the computer's state dot is in Switch computer (C10): 8 px, success, never teal
+      await expect(page.locator(".phone-top .status-dot")).toHaveCount(0);
+      await page.locator(".phone-top .phone-computer").tap();
+      const dot = await page.getByRole("dialog", { name: "Computers" }).locator(".computer-row .status-dot").first().evaluate((e) =>
         [e.clientWidth, e.clientHeight, getComputedStyle(e).backgroundColor]);
       expect(dot).toEqual([8, 8, SUCCESS[theme]]);
     });
