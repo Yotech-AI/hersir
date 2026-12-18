@@ -1,7 +1,8 @@
 // GA-398 QA: the phone's pieces that need no browser (the rest is e2e/web/phone.spec.ts, in Chromium and WebKit).
 // - back.ts: the top bar's Back goes a step back when that step is the web app's, and to the chat (#/chat, HT-10) in this
 //   step's place otherwise (an earlier chat opened from a link); replaceRoute puts an address in its step's place.
-// - PhoneAttach: Take a photo (the camera: image/*, capture), Add photos (image/*, several) and Add files (any, several).
+// - PhoneAttach: one + (HT-149) over the three inputs: Take a photo (the camera: image/*, capture), Add photos (image/*,
+//   several) and Add files (any, several); the sheet with the three rows is in PhoneChat.test.tsx.
 // - the 44px touch target: GA-321's size-touch token, and the phone's rules only under 600px and only for .web-app.phone.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -91,7 +92,7 @@ describe("Back on the phone (back.ts)", () => {
 });
 
 describe("Take a photo, Add photos and Add files (PhoneAttach)", () => {
-  it("are three 44px buttons, each over its own file input: the camera's takes one image, the library's several, files any", async () => {
+  it("are one + (HT-149), with a file input for each: the camera's takes one image, the library's several, files any", async () => {
     const { PhoneAttach } = await import("./PhoneAttach");
     const html = renderToStaticMarkup(createElement(PhoneAttach, { disabled: false, onAdd: () => {}, onAdding: () => {} }));
     const inputs = [...html.matchAll(/<input [^>]*>/g)].map((m) => m[0]);
@@ -111,14 +112,14 @@ describe("Take a photo, Add photos and Add files (PhoneAttach)", () => {
       expect(i).toMatch(/tabindex="-1"/);
       expect(i).toMatch(/aria-hidden="true"/);
     }
-    // GA-321's names, word for word
-    expect([...html.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Take a photo", "Add photos", "Add files"]);
+    // HT-149: the row of three buttons under the box went; one + opens them as a sheet
+    expect([...html.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Add photos or files"]);
   });
 
   it("are off with the message box", async () => {
     const { PhoneAttach } = await import("./PhoneAttach");
     const html = renderToStaticMarkup(createElement(PhoneAttach, { disabled: true, onAdd: () => {}, onAdding: () => {} }));
-    expect(html.match(/<button [^>]*disabled=""/g)).toHaveLength(3);
+    expect(html.match(/<button [^>]*disabled=""/g)).toHaveLength(1);
     expect(html.match(/<input [^>]*disabled=""/g)).toHaveLength(3);
   });
 });
