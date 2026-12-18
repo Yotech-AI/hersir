@@ -193,7 +193,7 @@ Sources, all read on 18 December 2026:
 The PWA takes hersir.dev's tokens (the website's `src/styles/global.css`, `--yt-*` and `--color-*`; Figma collections
 **YoTech brand 2027** and **Website 3**), light and dark, and adds two of the app's own that the website has no word
 for: `live` and `live-soft`. In Figma every colour on the page is bound to those variables (the app's two from the
-GizAi colour collection); the light frames are the dark ones with the three collections set to Light.
+`GizAi colour` collection); the light frames are the dark ones with the three collections set to Light.
 
 ### Colours
 
@@ -342,7 +342,7 @@ Places that aren't a page of the desktop app:
 
 Every screen is drawn four times: 375 × 812 and 430 × 932, dark and light. The 430 frames are the 375 ones resized:
 they show what stretches (everything across, the chat down) and what stays (bars, rows, buttons, sheets). The light
-frames are the dark ones with the three collections (Website 3, YoTech brand 2027, and GizAi colour for `live`) set to
+frames are the dark ones with the three collections (Website 3, YoTech brand 2027, and `GizAi colour` for `live`) set to
 Light. Page `664:2`: https://www.figma.com/design/Q2dp2xiv8MMm90Xwj3ToCI/Giz-AI?node-id=664-2. A frame's link is the
 page's link with the frame's id, `:` written as `-`.
 
