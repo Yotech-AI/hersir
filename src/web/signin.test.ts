@@ -67,6 +67,27 @@ describe("PKCE (S256)", () => {
     expect(calls).toEqual([]);
   });
 
+  it("HT-147: Continue with Google is the same sign-in with one more query parameter, via=google; Continue with email has no via", async () => {
+    const { startSignIn } = await load();
+    await startSignIn("https://cloud.example", undefined, "email");
+    await startSignIn("https://cloud.example", undefined, "google");
+    await startSignIn("https://cloud.example");
+    expect(assigned).toHaveLength(3);
+    const [email, google, plain] = assigned.map((a) => new URL(a));
+    for (const u of [email, google, plain]) expect(`${u.origin}${u.pathname}`).toBe("https://cloud.example/oauth/authorize");
+    expect(email.searchParams.has("via")).toBe(false);
+    expect(plain.searchParams.has("via")).toBe(false);
+    expect(google.searchParams.getAll("via")).toEqual(["google"]);
+    // everything else as with email: the same keys and fixed values; state and challenge are this sign-in's own
+    const rest = (u: URL) => Object.fromEntries([...u.searchParams].filter(([k]) => k !== "via"));
+    expect(Object.keys(rest(google)).sort()).toEqual(Object.keys(rest(email)).sort());
+    for (const k of ["response_type", "client_id", "redirect_uri", "scope", "code_challenge_method"]) expect(google.searchParams.get(k), k).toBe(email.searchParams.get(k));
+    // the last sign-in started (Google's) is the one this tab waits for
+    const pending = JSON.parse(store.get("hersir-sign-in")!) as { verifier: string; state: string };
+    expect(plain.searchParams.get("state")).toBe(pending.state);
+    expect(calls).toEqual([]);
+  });
+
   it("a build without VITE_HERSIR_WEB_CLIENT_ID says so instead of signing in", async () => {
     const { startSignIn } = await load("");
     await expect(startSignIn("https://cloud.example")).rejects.toThrow("This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID).");
@@ -144,6 +165,69 @@ describe("back at /callback", () => {
     tab((url) => (url.endsWith("/oauth/token") ? { status: 200, body: { access_token: "t" } } : { status: 402, body: { message: "Hersir on your other devices needs a Hersir Cloud plan." } }));
     store.set("hersir-sign-in", JSON.stringify({ verifier: s.verifier, state: s.state, server: "https://cloud.example", redirect: "https://app.hersir.dev/callback", at: Date.now() }));
     await expect(s.m.finishSignIn(new URLSearchParams({ code: "c", state: s.state }), "1")).rejects.toThrow("Hersir on your other devices needs a Hersir Cloud plan.");
+  });
+});
+
+describe("HT-147: signing in again as the device whose sign-in ran out (A5)", () => {
+  const ACCOUNT = { id: "01a0000-acc", email: "you@example.com" };
+
+  async function startedWith(answer: (url: string, init: RequestInit) => { status: number; body: unknown }) {
+    const m = await load();
+    tab(answer);
+    await m.startSignIn("https://cloud.example");
+    const state = new URL(assigned[0]).searchParams.get("state")!;
+    return { m, state };
+  }
+
+  it("registers with its own id, name and keys, so its computers still know it, and says it is the same device", async () => {
+    const { m, state } = await startedWith((url, init) => {
+      if (url.endsWith("/oauth/token")) return { status: 200, body: { access_token: "browser-token" } };
+      if (url.endsWith("/api/v1/devices") && init.method === "POST") return { status: 201, body: { device_token: "new-token", expires_at: 1_900_000_000_000, account: ACCOUNT } };
+      return { status: 404, body: null };
+    });
+    const old = await m.register("https://cloud.example", "t0", "1", "iPhone (Safari)");
+    calls.length = 0;
+    const kept = { deviceId: old.deviceId, name: old.name, box: old.box, sign: old.sign };
+    const r = await m.finishSignIn(new URLSearchParams({ code: "c", state }), "0.30.0", kept);
+    expect(r).toMatchObject({ deviceId: old.deviceId, name: "iPhone (Safari)", token: "new-token", again: true });
+    expect(r.box).toBe(old.box);
+    expect(r.sign).toBe(old.sign);
+    const reg = calls.find((c) => c.url.endsWith("/api/v1/devices"))!;
+    const body = JSON.parse(String(reg.init.body)) as Record<string, string>;
+    expect(body).toMatchObject({ device_id: old.deviceId, name: "iPhone (Safari)", kind: "web" });
+    expect(fromB64(body.box_pub)).toEqual(new Uint8Array(old.box.pub));
+    expect(fromB64(body.sign_pub)).toEqual(new Uint8Array(old.sign.pub));
+  });
+
+  it("a device of another account (409 exists): registers as a new device, with new keys, not as the same one", async () => {
+    let posts = 0;
+    const { m, state } = await startedWith((url, init) => {
+      if (url.endsWith("/oauth/token")) return { status: 200, body: { access_token: "browser-token" } };
+      if (url.endsWith("/api/v1/devices") && init.method === "POST") {
+        posts += 1;
+        return posts === 2
+          ? { status: 409, body: { error: "exists", message: "This computer is on another Hersir Cloud account." } }
+          : { status: 201, body: { device_token: `token-${posts}`, expires_at: 1, account: ACCOUNT } };
+      }
+      return { status: 404, body: null };
+    });
+    const old = await m.register("https://cloud.example", "t0", "1", "iPhone (Safari)");
+    const r = await m.finishSignIn(new URLSearchParams({ code: "c", state }), "1", { deviceId: old.deviceId, name: old.name, box: old.box, sign: old.sign });
+    expect(posts).toBe(3);
+    expect(r.again).toBeUndefined();
+    expect(r.deviceId).not.toBe(old.deviceId);
+    expect(r.box).not.toBe(old.box);
+    expect(r.token).toBe("token-3");
+  });
+
+  it("another refusal is no reason for a new device: it says why", async () => {
+    const { m, state } = await startedWith((url) => (url.endsWith("/oauth/token")
+      ? { status: 200, body: { access_token: "t" } }
+      : { status: 402, body: { error: "plan_required", message: "Hersir on your other devices needs a Hersir Cloud plan." } }));
+    const box = { secret: {} as CryptoKey, pub: new Uint8Array(32) };
+    await expect(m.finishSignIn(new URLSearchParams({ code: "c", state }), "1", { deviceId: "0190a0a0-0000-7000-8000-000000000000", box }))
+      .rejects.toThrow("Hersir on your other devices needs a Hersir Cloud plan.");
+    expect(calls.filter((c) => c.url.endsWith("/api/v1/devices"))).toHaveLength(1);
   });
 });
 

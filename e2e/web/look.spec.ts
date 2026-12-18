@@ -87,10 +87,11 @@ async function measure(page: Page) {
   });
 }
 
-function checkLook(m: Awaited<ReturnType<typeof measure>>, theme: Theme) {
+/** `icons`: whether the page has Lucide icons to check (HT-147: A1 has none; Google's G is Google's own mark). */
+function checkLook(m: Awaited<ReturnType<typeof measure>>, theme: Theme, { icons = true } = {}) {
   expect([m.theme, m.bars, m.background]).toEqual([theme, PAGE_HEX[theme], PAGE[theme]]);
   expect.soft(m.small, "no text under 13 px").toEqual([]);
-  expect(m.icons.length).toBeGreaterThan(0);
+  if (icons) expect(m.icons.length).toBeGreaterThan(0);
   for (const icon of m.icons) {
     expect.soft([icon.name, icon.width === icon.height && [16, 18, 20, 22].includes(icon.width)], `${icon.name} is ${icon.width} × ${icon.height}`)
       .toEqual([icon.name, true]);
@@ -112,26 +113,31 @@ for (const theme of ["dark", "light"] as const) {
 
     test(`the sign-in screen in hersir.dev's look (${theme})`, async ({ page }) => {
       await page.goto(`${SIGN_IN_PWA}/`);
-      await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: "Hersir on your phone" })).toBeVisible({ timeout: 30_000 });
       const m = await measure(page);
-      checkLook(m, theme);
+      checkLook(m, theme, { icons: false });
+      // HT-147: A1's one mark is Google's G on Continue with Google, 20 × 20 in Google's own colours
+      expect(await page.locator(".web-ways button").first().locator("svg.web-google").evaluate((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height])).toEqual([20, 20]);
       for (const url of m.fontFiles) expect(new URL(url).origin).toBe(SIGN_IN_PWA);
       expect(m.bodyFont).toMatch(/^Inter,/);
       expect(m.loaded).toEqual(expect.arrayContaining(["Inter", "Geist"]));
       // Hero 34/1.14 600; Logo 20 Geist 700 beside the mark
-      const title = await page.getByRole("heading", { name: "Sign in to Hersir Cloud" }).evaluate((e) => {
+      const title = await page.getByRole("heading", { name: "Hersir on your phone" }).evaluate((e) => {
         const s = getComputedStyle(e);
         return [s.fontSize, s.fontWeight, s.fontFamily.split(",")[0]];
       });
       expect(title).toEqual(["34px", "600", "Inter"]);
       const logo = await page.locator(".web-name").evaluate((e) => { const s = getComputedStyle(e); return [s.fontSize, s.fontWeight, s.fontFamily.split(",")[0]?.replace(/"/g, "")]; });
       expect(logo).toEqual(["20px", "700", "Geist"]);
-      // the main action: a 52 px accent pill with on-accent words
-      const signIn = await page.getByRole("button", { name: "Sign in", exact: true }).evaluate((e) => {
+      // HT-147 (A1): Continue with Google, then Continue with email, two 52 px secondary pills (not the accent's fill), 16 apart
+      const ways = await page.locator(".web-ways button").evaluateAll((bs) => bs.map((e) => {
         const s = getComputedStyle(e);
-        return [Math.round(e.getBoundingClientRect().height), s.backgroundColor, s.color, Number.parseFloat(s.borderTopLeftRadius) >= 26];
-      });
-      expect(signIn).toEqual([52, ACCENT, "rgb(255, 255, 255)", true]);
+        const r = e.getBoundingClientRect();
+        return { text: e.textContent, height: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), pill: Number.parseFloat(s.borderTopLeftRadius) >= 26, bg: s.backgroundColor };
+      }));
+      expect(ways.map((w) => [w.text, w.height, w.pill])).toEqual([["Continue with Google", 52, true], ["Continue with email", 52, true]]);
+      for (const w of ways) expect(w.bg, w.text ?? "").not.toBe(ACCENT);
+      expect(ways[1].top - ways[0].bottom).toBe(16);
       await shot(page, `sign-in-${theme}`);
     });
 
@@ -197,7 +203,7 @@ for (const theme of ["dark", "light"] as const) {
 test("the theme follows the phone when it changes over, unless Dark or Light is kept", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`${SIGN_IN_PWA}/`);
-  await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Hersir on your phone" })).toBeVisible({ timeout: 30_000 });
   const now = () => page.evaluate(() => [document.documentElement.dataset.theme, document.querySelector('meta[name="theme-color"]')?.getAttribute("content")]);
   expect(await now()).toEqual(["dark", "#0f1114"]);
   await page.emulateMedia({ colorScheme: "light" });
@@ -207,7 +213,7 @@ test("the theme follows the phone when it changes over, unless Dark or Light is 
   // Light kept: the phone's dark doesn't change it, also after a reload
   await page.evaluate(() => localStorage.setItem("gizai-theme", "light"));
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Hersir on your phone" })).toBeVisible({ timeout: 30_000 });
   expect(await now()).toEqual(["light", "#ffffff"]);
   await page.emulateMedia({ colorScheme: "light" });
   await page.emulateMedia({ colorScheme: "dark" });
