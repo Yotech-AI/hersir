@@ -268,6 +268,9 @@ export const COMPUTERS_TITLE = "Computers";
 /** Switch computer's last row: pair one more computer with this phone (S3). */
 export const ADD_COMPUTER = "Add a computer";
 
+/** Switch computer's focus when it opens: the computer the chat works on, else the first. */
+const CURRENT_FIRST = [".computer-row[aria-current='true']", ".computer-row"];
+
 /** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account that this phone paired
  *  with (its name, its state as a dot and a few words, a check on the one the chat works on; a tap switches the chat to
  *  it), and Add a computer. */
@@ -275,7 +278,7 @@ export function SwitchComputer({ hosts, selected, onPick, onPair, onClose }: {
   hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
 }) {
   return (
-    <BottomSheet title={COMPUTERS_TITLE} onClose={onClose} first="[aria-current='true'], .computer-row">
+    <BottomSheet title={COMPUTERS_TITLE} onClose={onClose} first={CURRENT_FIRST}>
       <ul className="computers" aria-label={COMPUTERS_TITLE}>
         {hosts.map((h) => {
           const on = h.id === selected;

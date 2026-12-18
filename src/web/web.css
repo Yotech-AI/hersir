@@ -234,6 +234,7 @@ html.kb-open .web-app.phone .places { display: none; }
 html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--island-gap); }
 .places .place { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 72px; height: var(--tap); padding: 0 var(--pwa-space-3);
   border-radius: var(--radius-full); color: var(--text); text-decoration: none; }
+.places .place:has(.place-count) { padding: 0 6px; }
 .places .place:hover { background: var(--raised); }
 .places .place.on { background: var(--raised-2); }
 .places .place:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -243,8 +244,22 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 /* Waiting for you and the board until their own cards: centred under the top bar, as a place a phone doesn't show */
 .web-app.phone .phone-island > .phone-elsewhere { flex: 1; }
 
+/* Earlier chats (C8), one level down: the search field on raised-2 over the list, no line under it; the rows plain, the
+   title in Body and the time in Meta text-3 on the right */
+.web-app.phone .chat-archive .archive-head { border-bottom: 0; background: var(--page); }
+.web-app.phone .chat-archive .archive-head .chat-col { padding: var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-search { border: 0; background: var(--raised-2); }
+.web-app.phone .archive-search::placeholder { color: var(--text-3); }
+.web-app.phone .chat-archive .chat-scroll .chat-col { padding: 0 var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-list { gap: 0; }
+.web-app.phone .archive-row { min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field); }
+.web-app.phone .archive-row .title { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .archive-row .when { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); color: var(--text-3); }
+.web-app.phone .archive-row .snippet { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
 /* Sheets on float with yt-shadow over the scrim: the side menu (C9) from the left, Switch computer (C10) from the bottom
-   with its grabber, which drags it down to close it. */
+   with its grabber, which drags it down to close it. On float a field and a pressed row are raised (raised-2 is float's
+   own colour in dark). */
 .side-menu, .sheet { color: var(--text); background: var(--float); box-shadow: var(--yt-shadow); outline: none; }
 .side-menu { position: fixed; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: var(--pwa-space-3); width: min(calc(100vw - 71px), 360px);
   padding: calc(env(safe-area-inset-top, 0px) + var(--pwa-space-3)) var(--pwa-space-3) calc(env(safe-area-inset-bottom, 0px) + var(--pwa-space-2))
@@ -252,7 +267,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .menu-search { position: relative; display: flex; flex: none; align-items: center; }
 .menu-search .icon { position: absolute; left: var(--pwa-space-3); color: var(--text-2); pointer-events: none; }
 .web-app .menu-search .input { width: 100%; height: var(--tap); padding: 0 var(--pwa-space-3) 0 38px; border: 0; border-radius: var(--radius-field);
-  background: var(--raised-2); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+  background: var(--raised); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-app .menu-search .input::placeholder { color: var(--text-3); }
 .menu-body { flex: 1; min-height: 0; overflow: auto; }
 .menu-group + .menu-group { margin-top: var(--pwa-space-3); }
@@ -260,7 +275,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .menu-list { margin: 0; padding: 0; list-style: none; }
 .menu-row { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field);
   color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-decoration: none; }
-.menu-row:hover, .menu-row:active { background: var(--raised-2); }
+.menu-row:hover, .menu-row:active { background: var(--raised); }
 .menu-row:focus-visible, .menu-you:focus-visible, .computer-row:focus-visible, .computer-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .menu-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-row-title .id { font: var(--type-mono); letter-spacing: var(--type-mono-spacing); color: var(--text-2); }
@@ -270,8 +285,8 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .menu-note { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 .menu-you { display: flex; flex: none; align-items: center; gap: var(--pwa-space-3); min-height: 64px; padding: var(--pwa-space-3); border-top: 1px solid var(--line);
   border-radius: 0; color: var(--text); text-decoration: none; }
-.menu-you:hover, .menu-you.on { background: var(--raised-2); }
-.menu-avatar { display: inline-grid; flex: none; place-content: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--raised-2);
+.menu-you:hover, .menu-you.on { background: var(--raised); }
+.menu-avatar { display: inline-grid; flex: none; place-content: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--raised);
   color: var(--text); font: 600 14px/1 var(--font-sans); }
 .menu-you-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .menu-you .icon { flex: none; color: var(--text-3); }
@@ -287,7 +302,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .computer-row, .computer-add { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: var(--pwa-space-3) var(--pwa-space-1); border: 0;
   background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
 .computer-row { min-height: 68px; }
-.computer-row:hover, .computer-add:hover { background: var(--raised-2); }
+.computer-row:hover, .computer-add:hover { background: var(--raised); }
 .computer-row .icon { flex: none; }
 .computer-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .computer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

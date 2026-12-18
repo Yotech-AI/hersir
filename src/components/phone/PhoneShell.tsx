@@ -85,9 +85,9 @@ export function PlacesBar({ place, ask }: { place: Place; ask: boolean }) {
   );
 }
 
-/** A sheet's keys and focus: Escape closes it; it takes the focus when it opens (`first`, else the panel) and gives it back
- *  to what had it when it closes. `onClose` may be a new function on every render. */
-function useSheet(panel: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
+/** A sheet's keys and focus: Escape closes it; it takes the focus when it opens (the first of `first` it has, else the
+ *  panel) and gives it back to what had it when it closes. `onClose` may be a new function on every render. */
+function useSheet(panel: RefObject<HTMLElement | null>, onClose: () => void, first: readonly string[] = []) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -95,14 +95,16 @@ function useSheet(panel: RefObject<HTMLElement | null>, onClose: () => void, fir
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close.current(); } };
     window.addEventListener("keydown", key);
     const p = panel.current;
-    (first ? p?.querySelector<HTMLElement>(first) : null)?.focus() ?? p?.focus();
+    const to = first.map((f) => p?.querySelector<HTMLElement>(f)).find(Boolean) ?? p;
+    to?.focus();
     return () => { window.removeEventListener("keydown", key); opener?.focus?.(); };
-  }, [panel, first]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the sheet opens
+  }, []);
 }
 
 /** A sheet from the bottom on float (C10): its grabber, which drags it down to close it, and its title; a tap beside it
- *  closes it, as Escape does. `first`: what takes the focus when it opens. */
-export function BottomSheet({ title, onClose, first, children }: { title: string; onClose: () => void; first?: string; children: ReactNode }) {
+ *  closes it, as Escape does. `first`: what takes the focus when it opens, the first of them it has. */
+export function BottomSheet({ title, onClose, first, children }: { title: string; onClose: () => void; first?: readonly string[]; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   useSheet(panel, onClose, first);
   const drag = useRef<{ y: number; by: number } | null>(null);
@@ -200,12 +202,12 @@ function Found({ query, ask, onGo }: { query: string; ask: boolean; onGo: () => 
   );
 }
 
-/** The initials of `who`, an email address or a name: one or two capitals. */
+/** The initials of `who`, an email address or a name: the first letters of its first two words ("sam.jansen@…" SJ,
+ *  "iPhone (Safari)" IS), or of its one word; "?" without letters. */
 export function youInitials(who: string): string {
   const name = who.split("@")[0] ?? who;
-  const words = name.split(/[\s._-]+/).filter(Boolean);
-  const letters = (words.length > 1 ? words[0]![0]! + words[1]![0]! : (words[0] ?? "?").slice(0, 1)).toUpperCase();
-  return letters || "?";
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.slice(0, 2).map((w) => [...w][0] ?? "").join("").toUpperCase() || "?";
 }
 
 /** C9, the side menu. `you`: your name or email, at its foot; `ask`: whether the computer can be asked (its earlier chats and

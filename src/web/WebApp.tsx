@@ -27,6 +27,7 @@ import { ChatPage } from "../pages/ChatPage";
 import { HostBand, HostOffline } from "../components/HostOffline";
 import { BackButton, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
+import { watchSteps } from "../components/phone/back";
 import { ComputerTitle, MenuButton, PLACE_NAMES, PlacesBar, SideMenu, placeOf, type Place } from "../components/phone/PhoneShell";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
 import { HostChip, NoConnection, SwitchComputer } from "./screens";
@@ -83,6 +84,8 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   useEffect(() => { leaveBand(); setSheet(null); }, [route]);
   const phone = usePhoneLayout();
   useVisualViewport(phone);
+  // Back on a phone goes a step back when there is one of the web app's: counted from the first place it opens at
+  useEffect(() => { if (phone) watchSteps(); }, [phone]);
   const shown = ws.shown;
   // #/waiting is the chat at 600px and wider, where Waiting for you is at its end
   const chat = route.page === "chat" || route.page === "chats" || (route.page === "waiting" && !phone);
