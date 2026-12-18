@@ -393,3 +393,150 @@ to the member it runs for is a later step (D8).
 Waiting to start, its runs at work (a teal dot only while an agent runs), its free places, its CLIs and until when they
 are signed in, its version and when it was last seen. The status comes over Reverb's presence and one call when it
 changes, and the server keeps it in its cache, not in SQLite (3.5).
+
+### 3.4 Question 4: what it may run, its sandbox, and the limits a workspace sets
+
+**What is at stake** [I, on V sources]: a runner holds all three legs of what Simon Willison calls the lethal
+trifecta, "Access to your private data", "Exposure to untrusted content" and "The ability to externally communicate in
+a way that could be used to steal your data": the code and keys of every project it takes, cards and comments written
+by other people (and pages its agents read), and git push and the network. OWASP says of prompt injection that "it is
+unclear if there are fool-proof methods of prevention". Anthropic's own runners carry the same warning: "A self-hosted
+runner executes arbitrary, model-directed code on your infrastructure on behalf of everyone who can dispatch a session
+to its environment." So the design doesn't rely on the agent behaving: it limits what a run can reach.
+
+**What Hersir never runs because of the board** [V the code, I the rule]:
+
+1. **A shared project's setup, install and preview commands** never travel (T 3.6, item 3): a runner's admin sets them
+   per project in `runner.toml`, or the runner runs none. No member can make a runner run a command by editing a field.
+2. **A repository's own CLI settings.** Today a card's Claude Code run loads "yours, the project's shared ones and its
+   local ones" (`--setting-sources user,project,local`, `crates/gizai-agents/src/claude.rs:9, 64, 138`), with the hooks
+   and MCP servers they bring. On a runner any member could commit a `.claude/settings.json` with a hook, and Claude
+   Code's hooks "run outside the sandbox". So a runner loads only its own settings (`--setting-sources user`, with its
+   own `CLAUDE_CONFIG_DIR`), as Anthropic's runners do with `--trust-workspace false`, which ignores the repository's
+   "`permissions.allow`, hooks and access-granting `sandbox.*` keys" [V]. The same for Codex's and the ACP CLIs'
+   project settings [I].
+3. **Only what its agents do from a card's text**, inside the box below.
+
+**The sandbox, in layers** [V the quotes, I the design]:
+
+| Layer | What it does | Quotes |
+|---|---|---|
+| 1. The machine | a server or VM used only for runners, never a developer's own computer with their keys | Anthropic: "Run the runner as a dedicated user or in a container, never as your own user." GitHub: self-hosted runners "can be persistently compromised by untrusted code" |
+| 2. The service | `hersir-runner.service` under its own user, with systemd's hardening: `ProtectSystem=strict` ("the entire file system hierarchy is mounted read-only" except its state folder), `ProtectHome=` ("/home/, /root, and /run/user are made inaccessible and empty"), `PrivateTmp=`, `MemoryMax=`, `CPUQuota=`, `TasksMax=` | `systemd.exec` and `systemd.resource-control` (freedesktop.org) |
+| 3. Each run in a box | a rootless Podman container per run, removed when the run ends: only the worktree, the parts of the git folder a commit writes (as Codex's writable roots today, `kinds/codex.rs:84-105`), the run's temp folder and the CLI's program (read only) are mounted; no `~/.ssh`, no gh folder, no other worktree, no runner state; all capabilities dropped, `no-new-privileges`, a non-root user, and the run's own memory, CPU and process limits | Anthropic's secure deployment: "Mount only needed directories, prefer read-only", "Drop Linux capabilities in containers"; Podman rootless is Apache-2.0 and needs `newuidmap`, `newgidmap` and subordinate ids |
+| 4. The network | the box has no network of its own but the runner's proxy, which lets through only the hosts on the allowlist (the CLI's API, the git host, the package registries a project names) and never the cloud's metadata address `169.254.169.254`; the proxy adds an API key to the vendor's requests (3.2) | Anthropic: "Restrict to specific endpoints via proxy"; "block all egress except to your proxy". systemd's `IPAddressDeny=` filters addresses, not host names, so a host allowlist needs the proxy |
+| 5. Inside the box | the CLI in its most open mode: the box is the boundary, and nobody can answer its questions (D6) | Codex: "If the container is your intended security boundary, run Codex with `--sandbox danger-full-access`". Claude Code: "Bash sandboxing isn't a security boundary … To limit what Claude Code itself can reach, run it in a container or virtual machine." Its skip-permissions mode "refuses to start … when running as root", so the box runs as a plain user |
+
+- **Stronger boxes** where the customer wants them: gVisor (`runsc`, Apache-2.0) as Podman's runtime, which works
+  inside a VPS without KVM ("a better choice when running inside a VM"), at the cost of "reduced application
+  compatibility and higher per-system call overhead"; Firecracker or Kata (Apache-2.0) need `/dev/kvm`, which many
+  VPSes don't have [V the quotes, I the advice]. A setting in `runner.toml`, not the default.
+- **An own runner before the boxes exist** (phase R1, section 6) runs as its member's desktop runs today, under the
+  runner's own user: Claude Code with its own sandbox on and required (`sandbox.enabled`, `failIfUnavailable: true`,
+  `allowUnsandboxedCommands: false`; bubblewrap and socat on Linux), Codex in `workspace-write` (its bwrap and seccomp
+  sandbox), `acceptEdits`, and Deny at once for every question. That is the trust its member already gives their own
+  computer, and the docs say so plainly: it is not a boundary against a hostile card. **A pool never runs without the
+  box** [I].
+- **What the box doesn't fix** [V Anthropic's gaps, I]: "Within your proxy's allowlist, the agent can send data to any
+  allowed domain" (a push to the team's own git host is one such way, so only the repository's own remote is allowed,
+  not the host as a whole); a kernel bug could let a run out of a container; and the runner's own logins are on the
+  same machine. Hence layer 1, and a VM per runner for the cautious.
+
+**The limits a workspace sets** [I]: on app.hersir.dev, per runner (and a default for the pool), by an owner or admin;
+enforced by the server when it hands out a claim, and by the runner when it runs. The runner's own `runner.toml` can
+only **narrow** them, never widen them: the server can't make a runner take a project, a column or a host its admin
+didn't allow, as Buildkite's agents enforce `--allowed-repositories` and `--no-command-eval` locally [V Buildkite].
+
+| Limit | Default | Enforced by |
+|---|---|---|
+| Which shared projects it takes | none, until an admin picks them | the server (claims, `next`) and the runner |
+| Which columns, so which roles | the columns its agents work | the server (`next`) and the runner |
+| Who may send cards to it | members and up; an own runner, its member only | the server |
+| Runs at once | 2 | the runner; the server counts its claims |
+| Minutes and tool calls per run | Hersir's own, 90 and 200 (`runs.rs:22-25`) | the runner |
+| Dollars per run | $5 (Claude Code's `--max-budget-usd`, 2.3 item 8) | the runner |
+| Dollars a day, for the runner | $50, counted from its run summaries' costs | the server stops handing out claims; the runner stops starting runs |
+| Memory, CPU and processes per run | 4 GB, 2 CPUs, 1,024 processes | the runner (the box, or its systemd slice, 2.3 item 8) |
+| Hosts its runs may reach | the CLI's API, the repository's remote, npm, PyPI, crates.io | the runner's proxy (`runner.toml` only: the server never sends hosts) |
+| How long it keeps run logs | 14 days | the runner |
+
+**Installing it** [I]: Linux first, x86_64 and arm64, as a signed release's ready-made build (the release's own
+signature, as the app's, `docs/RELEASING.md`), with the systemd unit and a one-line install that checks the signature
+as hersir.dev's does (`docs/PLATFORMS.md:10, 117`). It needs git, ssh, and for boxes Podman with subordinate ids; it
+needs no WebKit, display or desktop keychain once the engine lives outside the Tauri crate (section 4, D3). The CLIs
+are installed by their vendors' own installers, on the runner, by the customer: Hersir's release doesn't ship them.
+A runner on macOS (a Mac mini in an office) could come later with the CLIs' own sandboxes (Seatbelt); Windows isn't
+planned (D7).
+
+### 3.5 Question 5: the plan and the price, against decision 0005's Team plan
+
+**What runners cost Hersir Cloud** [I, on T 3.10's and P 3.15's figures]: a runner is one more device: one Reverb
+socket, the change feed as a member's computer reads it, a claim and its renewal every 5 minutes per run, a status call
+when something changes, and its run summaries (a few KB each). No compute, storage of code or inference: those are the
+customer's.
+
+| A month, EUR, excl. VAT | 10 workspaces, 20 runners | 100 workspaces, 200 runners | 1,000 workspaces, 2,000 runners |
+|---|---|---|---|
+| Sockets | 20 more | 200 more | 2,000 more: Reverb's own server (T 3.10 has it there by then) |
+| Calls | a few a minute | a few a second | tens a second: status in the cache, not SQLite |
+| Database | run summaries: a few MB | about 100 MB a year | about 1 GB a year |
+| **Extra for Cloud Agents** | **about €0** | **about €0** | **about €10 to €20** |
+
+**What others do** [V, 3.6]: Anthropic offers its self-hosted runners on its Team and Enterprise plans; Grok Build's
+(Cursor's) pool workers need a team's service-account key: "Personal logins and other API key types can't start pool
+workers"; GitHub's and GitLab's runners come with the plans they belong to.
+
+**Options** (`PAID-FEATURES.md:53` already puts "Agent runner relay (run agents on your own server)" in Team, later,
+and in Business) [I]:
+
+- a. **Included in Team, as many runners as the workspace has paid seats** (at least 2); more on Business.
+  *Recommended.* It costs Hersir Cloud nearly nothing, it is the strongest reason for a team to pay for seats, and it
+  doesn't let a team skip seats: only members (paid seats) can send cards to a runner, and viewers can't.
+- b. **€10 a runner a month**, priced as a seat, on top of Team: more revenue per team, one more line in Stripe, and a
+  reason to put two pools' work on one big runner.
+- c. **Business only**: keeps Team simple; makes Cloud Agents a sales conversation, which the roadmap's "a server of
+  yours" doesn't suggest.
+
+**Personal users** [I]: a runner takes a *workspace's* cards. One person with a server and no team has two ways: a
+workspace of their own on Team (2 seats at least: about €20 a month), or later a headless *host* for Remote (P 3.11:
+"A Hersir running on a server later would be one more tile in the rail"), which the same program without a window
+makes possible. D7 asks whether that comes into Personal.
+
+**A lapsed plan** [I, as T 3.10 and P7]: runners of a lapsed workspace take no new cards; their runs at work finish;
+their claims, status and summaries stay readable for the 60 days of read-only, then go with the workspace's shared
+projects.
+
+### 3.6 Question 6: how others do it, and what to borrow
+
+All read 2026-12-18 (section 10).
+
+| | How it joins | Its credential | How it gets work | What its owner can limit on the machine | Their warning |
+|---|---|---|---|---|---|
+| **GitHub Actions** self-hosted runners (MIT) | `config.sh --url … --token …` with a registration token that "expires after one hour"; or a one-job JIT config | the runner's own, after registration | outbound only: "an HTTP(S) long poll that opens a connection … for 50 seconds" (GHES 3.13) | labels, groups; `--ephemeral` de-registers "after it has processed one job" | "self-hosted runners should almost never be used for public repositories" |
+| **GitLab Runner** | a runner made in the UI gets a `glrt-` token, shown "for only a short period" | that token, which renews itself before it expires | outbound polling | instance, group or project scope; "locked" project runners; protected runners run only protected branches | the shell executor has "High-security risks" |
+| **Buildkite agent** (MIT) | an agent token, "a long-lived credential", one per cluster | a session token "for the lifetime of the agent connection" | outbound | `--allowed-repositories`, `--no-command-eval`, `--no-local-hooks`, `--disconnect-after-job`; **signed pipelines**: "Agents then verify the signature before running the job" | — |
+| **Anthropic**, Claude Code's self-hosted environments (beta, Team and Enterprise) | an environment secret, then a runner token; "polls for sessions" | "an Anthropic-issued, session-scoped OAuth token" per session | outbound HTTPS only, "Anthropic never connects into your network"; a lease that "lapses after about 60 seconds" | "locks the runner to that session's owner"; `--trust-workspace false`; `--confine-repo-settings`; `--kill-session-after-min` | "executes arbitrary, model-directed code … on behalf of everyone who can dispatch a session"; egress default-deny "at your own network boundary" |
+| **Grok Build** (formerly Cursor's self-hosted cloud agents) | a worker started with a team's key | a team service-account key: "Personal logins … can't start pool workers" | "connects outbound via HTTPS"; "A pool worker process serves one agent" | labels, `repo=<owner/repo>` | "The live workspace runs as the worker's OS user" |
+| **Tailscale** auth keys (a pattern, not a runner) | a one-off key "can only be used to connect a device or server one time"; expiry 1 to 90 days | the device's own | — | tags | "Be very careful with reusable keys!" |
+
+**What to borrow** [I]:
+
+1. **A short-lived, single-use join code swapped for the runner's own token** (GitHub, GitLab, Tailscale): 3.1. Not a
+   reusable key.
+2. **Outbound only**, and a lease that lapses when the runner goes quiet (GitHub, Anthropic): T's 30-minute claim with
+   5-minute renewals already does it.
+3. **Local limits the server can't override** (Buildkite's allowed repositories and no command eval, Anthropic's
+   `--trust-workspace false`): `runner.toml` narrows, and the repository's own CLI settings aren't loaded (3.4).
+4. **One owner at a time** (Anthropic's lock, Grok Build's team key): an own runner runs only its member's cards; a pool
+   runs only on the company's key (3.2).
+5. **A box per run, gone when it ends** (GitHub's ephemeral runners, Anthropic's "ephemeral per-session containers")
+   (3.4).
+6. **Later, signed work** (Buildkite's signed pipelines): a member's Hersir signs the card it sends, and the runner
+   checks the signature against the workspace's member keys, so even a changed server couldn't hand a runner a card no
+   member sent. It needs members' keys on the server and a check of them, which T doesn't have yet: section 7, risk 4.
+
+**What Anthropic's own runners mean for Hersir** [I]: a Team or Enterprise customer of Anthropic can already run Claude
+Code's cloud sessions on their own machines. Hersir's runner is different in what it takes (a board's cards in a
+workflow with columns, QA and Coordinators, not chat sessions), which CLIs it runs (Claude Code, Codex, ACP CLIs), and
+whose plan it needs (any Claude plan for an own runner, any API key for a pool). But it means Anthropic may grow into
+this space, and that Hersir's runner should stay a thin layer around the vendors' own CLIs (section 7, risk 9).
