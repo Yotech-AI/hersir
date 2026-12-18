@@ -439,7 +439,7 @@ describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box a
   const inside = (n: FakeNode | undefined, c: string) => n?.all().filter(has(c)) ?? [];
   const labelled = (n: FakeNode | undefined, label: string) => n?.all().find((x) => x.getAttribute("aria-label") === label);
 
-  it("its box is the Chief chat's: + for files or a link and Send in its bottom row; under it the @ hint on the left and its pill on the right (HT-97)", async () => {
+  it("its box is the Chief chat's: + for files or a link, its pill and Send in its bottom row, nothing under it", async () => {
     chat.messages = [msg("m1", "user", { threadId: "c-ht", authorName: "You", bodyMd: "Export to CSV" }),
       msg("m2", "agent", { threadId: "c-ht", authorName: "HT Coordinator", bodyMd: "Done: HT-1." })];
     await draw(<CoordinatorChatBody projectKey="HT" />);
@@ -453,26 +453,20 @@ describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box a
     const order = row.all();
     const plus = labelled(row, "Add files or link an item")!;
     const send = labelled(row, "Send")!;
-    expect(plus && send).toBeTruthy();
-    expect(order.indexOf(plus)).toBeLessThan(order.indexOf(send));
-    // in the box only + and Send: no pill
-    expect(inside(boxEl, "runs-on-pill")).toEqual([]);
-    expect(row.all().filter((n) => n.nodeName === "BUTTON")).toEqual([plus, send]);
-    // under the box: the @ hint, then the pills with its own
-    const foot = inside(composer, "composer-foot")[0]!;
-    const under = foot.all();
-    const hint = inside(foot, "composer-hint")[0]!;
-    const pills = inside(foot, "composer-pills")[0]!;
+    const pills = inside(row, "composer-pills")[0]!;
     const pill = inside(pills, "runs-on-pill")[0]!;
-    expect(hint && pills && pill).toBeTruthy();
-    expect(under.indexOf(hint)).toBeLessThan(under.indexOf(pills));
+    expect(plus && send && pill).toBeTruthy();
+    // + first, then the pills, then Send
+    expect(order.indexOf(plus)).toBeLessThan(order.indexOf(pills));
+    expect(order.indexOf(pills)).toBeLessThan(order.indexOf(send));
     expect(inside(composer, "runs-on-pill")).toEqual([pill]);
+    // nothing under the box
+    expect(inside(composer, "composer-foot")).toEqual([]);
+    expect(inside(composer, "composer-hint")).toEqual([]);
     // its pill is its own: what HT's Coordinator answers on
     expect(pill.getAttribute("data-who")).toBe("HT Coordinator");
     expect(inside(pill, "runs-on-pill-btn")[0]!.getAttribute("title")).toBe("What HT Coordinator answers on. A change applies from the next message");
     expect(text(inside(pill, "runs-on-pill-text")[0])).toBe("Opus 5.5 · Max");
-    // the @ hint under the box, once
-    expect(inside(composer, "composer-hint").map(text)).toEqual(["@ links a task, project, client or agent"]);
     // what stays the Chief chat's own: the Coordinators' pill and Waiting for you
     expect(container.all().filter((n) => n.getAttribute("data-who") === "Coordinators")).toEqual([]);
     expect(all("waiting-pill")).toEqual([]);
@@ -491,9 +485,8 @@ describe("HT-71: HT's Coordinator's conversation has the Chief chat's text box a
     expect(text(one("runs-on-pill-text"))).toBe("Fable 5.2 · High");
     await click(one("runs-on-pill-btn"));
     expect(inside(one("rop-default"), "rop-name").map(text)).toEqual(["Default · Opus 5.5 · Extra high"]);
-    // its popover opens from the row under the box
-    expect(inside(one("composer-foot"), "runs-on-pop")).toHaveLength(1);
-    expect(inside(one("composer-box"), "runs-on-pop")).toEqual([]);
+    // its popover opens from the box's bottom row
+    expect(inside(one("composer-actions"), "runs-on-pop")).toHaveLength(1);
   });
 
   it("+ opens Add files and Link an item", async () => {

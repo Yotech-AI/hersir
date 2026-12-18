@@ -1,7 +1,7 @@
 // The chat's text box, one component for the Chief chat (ChatThread) and a Coordinator's conversation (CoordinatorChat,
 // HT-71), so both have the same box: HT-53's taller box, + for files or a link, HT-58's no scroll bar, HT-63's sending
-// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. HT-97: the pills sit under the box, on the right of
-// the row with the @ hint, so in the box stay only + and Stop and Send. What only one chat has comes in by props: the
+// while it answers (Stop beside Send), HT-65's pill, HT-85's draft. The pills sit in the box's bottom row, between + and
+// Stop and Send, as in Claude and T3 Code. What only one chat has comes in by props: the
 // Chief chat's Coordinators' pill (`coordinators`), Ask the Chief's typed text (`takesAsked`), the words (`words`).
 // What only a chat thread has (Stop, the queue's place) is behind props too, so a box with no thread on screen (HT-78:
 // the board's, under the board and the list) can use it: without `onStop` there is no Stop. The board's box loads this
@@ -70,8 +70,8 @@ function startText(asked: string | null, kept: string): { text: string; at: numb
 export { useFileCheck } from "../../lib/fileCheck";
 
 /** The box: files added at the top, the text, and under it a row with + on the left and Send (Stop, and Send once there
- *  is text, while it answers) on the right. Under the box (HT-97) a row with the @ hint on the left and the pills on the
- *  right: the projects' (HT-23, with `picks`), `coordinators` (HT-59: the Coordinators' pill, the Chief chat only) and
+ *  is text, while it answers) on the right, the pills just before them: the projects' (HT-23, with `picks`),
+ *  `coordinators` (HT-59: the Coordinators' pill, the Chief chat only) and
  *  `picker` (HT-65: the box's own pill with the model and effort). The text being typed and the files added are the
  *  composer's own state, so a keystroke redraws the composer and not the thread (GA-190); the thread
  *  reaches them through `box`. `onCheck`: checks files to add and answers the paths to add (on another computer's
@@ -232,9 +232,9 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   }
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width
   // (two lines of room when empty, the placeholder on the first), and at its foot a row with + on the left and Send on the
-  // right (Stop beside Send while it answers). HT-97: the pills (the projects', the Coordinators', the box's own, in that
-  // order) are under the box, small and on the right, with the @ hint on the left. HT-78: the board's box is this one too.
-  // HT-123: the Chief chat has one trigger there instead (`runsOn`).
+  // right (Stop beside Send while it answers). The pills (the projects', the Coordinators', the box's own, in that order)
+  // sit in that row before Stop and Send, as in Claude and T3 Code. HT-78: the board's box is this one too. HT-123: the
+  // Chief chat has one trigger there instead (`runsOn`).
   const pills = !!runsOn || named.length > 0 || !!coordinators || !!picker;
   return (
     <>
@@ -255,6 +255,15 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
               </>
             )}
           </Popover>
+          {pills && (
+            <div className="composer-pills">
+              {runsOn ? runsOn({ keys: named, picks: picked, onPick: pickFor }) : (<>
+                {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
+                {coordinators}
+                {picker}
+              </>)}
+            </div>
+          )}
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
@@ -262,18 +271,6 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
               title={working ? `${words.sendWorking} (Enter)` : "Send (Enter)"}><ArrowUp className="icon" /></button>
           )}
         </div>
-      </div>
-      <div className="composer-foot" onMouseDown={toText}>
-        <div className="composer-hint"><span><span className="kbd">@</span> links a task, project, client or agent</span></div>
-        {pills && (
-          <div className="composer-pills">
-            {runsOn ? runsOn({ keys: named, picks: picked, onPick: pickFor }) : (<>
-              {named.length > 0 && <ProjectPills keys={named} picks={picked} onPick={pickFor} />}
-              {coordinators}
-              {picker}
-            </>)}
-          </div>
-        )}
       </div>
     </>
   );

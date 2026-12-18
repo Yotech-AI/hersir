@@ -28,7 +28,7 @@ describe("the docs on the Coordinators' line (HT-59), the panel's Coordinators r
     const lines = section.split("\n");
     const at = lines.indexOf(COORDINATORS);
     // HT-97: under the text box, on the right; HT-123: one trigger there
-    expect(lines[at - 1]).toMatch(/^- \*\*Model and effort:\*\* one trigger under the text box, on the right, /);
+    expect(lines[at - 1]).toMatch(/^- \*\*Model and effort:\*\* one trigger in the text box, beside Send, /);
   });
 
   it("its link reaches its section", () => {

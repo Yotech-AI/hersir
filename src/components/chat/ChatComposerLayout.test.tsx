@@ -5,11 +5,10 @@
 // height, so about 112 high at the chat's 16px), and at the box's foot a row with + on the left and Send on the right; Stop
 // sits beside Send while the Chief answers (HT-63: Send, not Queue, as the message goes into that answer). The chat's box has a class of its own (composer-tall), so the
 // shared rules stay the board's and a Coordinator's. HT-65 (like T3 Code): the pill with the Chief's model and effort
-// (RunsOnPill, the picker) replaced Runs on; under the box a quiet row (28 high, 6 under it, 12, --text-3) has the @ hint,
-// no Enter or Shift Enter tips. HT-97: the pill left the box's row for that quiet row, on its right, small (24 high, 12 in
-// the hint's colour) in a group of its own (composer-pills); in the box stay only +, Stop and Send. A click in the box around the text,
-// or on the hint under it, puts the cursor in it. HT-123: in the Chief chat the pills became one trigger, "Chief · C Opus 5.5"
-// (RunsOnPanel, which the Composer gets as `runsOn`), in the same place. Rendered to HTML on the server; Composer and the
+// (RunsOnPill, the picker) replaced Runs on. As in Claude and T3 Code, the pills sit in the box's bottom row, in a group of
+// their own (composer-pills) between + and Stop and Send, 28 high in the second text colour; nothing is under the box. A
+// click in the box around the text puts the cursor in it. HT-123: in the Chief chat the pills became one trigger,
+// "Chief · C Opus 5.5" (RunsOnPanel, which the Composer gets as `runsOn`), in the same place. Rendered to HTML on the server; Composer and the
 // trigger are taken from the elements ChatThread returns when called as a function with plain stand-ins for React's hooks,
 // then rendered with the props each case needs.
 import { describe, expect, it, vi } from "vitest";
@@ -127,7 +126,7 @@ function closeOf(html: string, start: number): number {
   return -1;
 }
 
-describe("the chat's composer is one tall box, with the text across it and a row with + and Send at its foot, and a quiet row under it (GA-83, HT-53)", () => {
+describe("the chat's composer is one tall box, with the text across it and a row with +, the pills and Send at its foot (GA-83, HT-53)", () => {
   const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
   const box = at(page, '<div class="composer-box composer-tall"');
   const boxEnd = closeOf(page, box);
@@ -152,9 +151,9 @@ describe("the chat's composer is one tall box, with the text across it and a row
     // the chat's box has a class of its own: the shared one-row box (the board's, a Coordinator's) isn't in it
     expect(page).not.toContain('<div class="composer-box"');
     expect(page).not.toContain('<div class="composer-input">');
-    // no hint or other row inside the box, and no Runs on anywhere (HT-65: the pill took its place)
-    expect(page.slice(box, boxEnd)).not.toContain("composer-hint");
-    expect(page.slice(box, boxEnd)).not.toContain("composer-foot");
+    // no hint, no row under the box, and no Runs on anywhere (HT-65: the pill took its place)
+    expect(page).not.toContain("composer-hint");
+    expect(page).not.toContain("composer-foot");
     expect(page).not.toContain('aria-label="Runs on"');
   });
 
@@ -163,38 +162,30 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(placeholder).toBe("Ask the Chief. @ names a project");
   });
 
-  it("puts the @ hint on the left of a quiet row right under the box and the pills on its right: no Enter or Shift Enter tips, no Runs on (HT-65, HT-97)", () => {
-    expect(page.match(/class="composer-hint"/g)).toHaveLength(1);
-    expect(page.match(/class="composer-foot"/g)).toHaveLength(1);
+  it("puts the pills in the box's row, between + and Send, and nothing under the box (as in Claude and T3 Code)", () => {
     expect(page.match(/class="composer-pills"/g)).toHaveLength(1);
     expect(page).not.toContain("composer-row");
-    // the row is the box's next sibling: nothing between the box's end and it
-    expect(page.slice(boxEnd)).toMatch(/^<div class="composer-foot">/);
-    const foot = page.slice(boxEnd, closeOf(page, boxEnd));
-    // the hint first (on the left), then the pills' group as the row's last child (on the right)
-    expect(foot).toMatch(/^<div class="composer-foot"><div class="composer-hint"><span><span class="kbd">@<\/span> links a task, project, client or agent<\/span><\/div><div class="composer-pills">/);
-    const pills = at(foot, '<div class="composer-pills">');
-    expect(foot.slice(closeOf(foot, pills))).toBe("</div>");
-    expect(text(foot)).toBe("@ links a task, project, client or agent Chief · C Default");
-    expect(foot).not.toContain("Enter");
-    expect(foot).not.toContain('aria-label="Runs on"');
+    // the box is the composer's last element: no row under it
+    expect(page.slice(boxEnd)).toMatch(/^<\/div>/);
+    const inputEnd = closeOf(page, input);
+    const pills = at(page, '<div class="composer-pills">', input);
+    expect(pills).toBeGreaterThanOrEqual(closeOf(page, at(page, '<div class="pop-wrap">', input)));
+    expect(closeOf(page, pills)).toBeLessThan(at(page, 'aria-label="Send"', input));
+    expect(inputEnd).toBeLessThan(boxEnd);
+    expect(text(page.slice(pills, closeOf(page, pills)))).toBe("Chief · C Default");
   });
 
-  it("puts the one trigger with the Chief's line under the box, right of the @ hint, once; none in the box's row (HT-65, HT-97, HT-123)", () => {
+  it("puts the one trigger with the Chief's line in the pills, once (HT-65, HT-123)", () => {
     const inputEnd = closeOf(page, input);
     expect(page.match(/class="runs-on-trigger"/g)).toHaveLength(1);
     // HT-123: no pills any more in the Chief chat: not the Chief's, the Coordinators' or a project's
     expect(page).not.toContain("runs-on-pill");
-    expect(page.slice(input, inputEnd)).not.toContain("runs-on-trigger");
-    const foot = at(page, '<div class="composer-foot">');
-    const pills = at(page, '<div class="composer-pills">', foot);
-    const p = at(page, '<div class="runs-on-trigger"', foot);
-    expect(p).toBeGreaterThan(at(page, 'class="composer-hint"', foot));
+    const pills = at(page, '<div class="composer-pills">', input);
+    const p = at(page, '<div class="runs-on-trigger"', input);
     expect(inside(page, pills, p)).toBe(true);
-    expect(p).toBeGreaterThan(closeOf(page, tagOf(page, 'class="composer-hint"', foot)));
-    // inside the box's row stay only + and Send
+    // in the box's row: +, the trigger and Send
     expect(at(page, 'aria-label="Send"', input)).toBeLessThan(inputEnd);
-    expect(page.slice(input, inputEnd).match(/<button/g)).toHaveLength(2);
+    expect(page.slice(input, inputEnd).match(/<button/g)).toHaveLength(3);
     // HT-123: "Chief · " and the line, its title what the Chief answers on and when a change applies
     expect(page.slice(p)).toMatch(/^<div class="runs-on-trigger" data-who="chief"><button type="button" class="btn ghost runs-on-trigger-btn" title="What the Chief answers on: Claude Code · Default\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
     // the lead here names no line: the built-in Claude Code on its own model and effort
@@ -216,37 +207,31 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(html).toContain('aria-label="Remove invoice 2026.pdf"');
   });
 
-  it("puts the trigger it is given under the box, in the pills right of the @ hint, not in the box's row (HT-65, HT-97, HT-123)", () => {
+  it("puts the trigger it is given in the pills, in the box's row before Send (HT-65, HT-123)", () => {
     const html = composer();
     const row = at(html, '<div class="composer-input composer-actions"');
-    const foot = at(html, '<div class="composer-foot"');
-    expect(html.slice(row, closeOf(html, row))).not.toContain("picker-here");
-    expect(at(html, 'aria-label="Send"')).toBeLessThan(foot);
     const here = at(html, 'class="picker-here"');
-    expect(here).toBeGreaterThan(foot);
-    expect(here).toBeGreaterThan(at(html, 'class="composer-hint"', foot));
-    expect(inside(html, at(html, '<div class="composer-pills">', foot), here)).toBe(true);
+    expect(inside(html, at(html, '<div class="composer-pills">', row), here)).toBe(true);
+    expect(here).toBeLessThan(at(html, 'aria-label="Send"', row));
   });
 
-  it("without a pill has no pills' group under the box: the @ hint alone (HT-97)", () => {
+  it("without a pill has no pills' group: + and Send alone in the row", () => {
     const html = composer({ runsOn: undefined });
     expect(html).not.toContain("composer-pills");
-    const foot = at(html, '<div class="composer-foot"');
-    expect(text(html.slice(foot, closeOf(html, foot)))).toBe("@ links a task, project, client or agent");
+    const row = at(html, '<div class="composer-input composer-actions"');
+    expect(html.slice(row, closeOf(html, row)).match(/<button/g)).toHaveLength(2);
   });
 
   it("while the Chief answers: Stop and Send take Send's place in the box's row, after +, only Stop without text (HT-63)", () => {
     const typed = composerTyped("and one more thing", { working: true });
-    // HT-65: the row under the box keeps the @ hint, also while it answers; HT-97: and the pills on its right
-    expect(text(typed.slice(tagOf(typed, 'class="composer-hint"'), closeOf(typed, tagOf(typed, 'class="composer-hint"'))))).toBe("@ links a task, project, client or agent");
     const row = at(typed, '<div class="composer-input composer-actions"');
     const rowEnd = closeOf(typed, row);
     expect(at(typed, "composer-editor")).toBeLessThan(row);
     const stop = at(typed, 'class="btn stop-btn"');
     expect(stop).toBeGreaterThan(at(typed, 'aria-label="Add files or link an item"', row));
     expect(stop).toBeLessThan(rowEnd);
-    expect(typed.slice(row, rowEnd)).not.toContain("picker-here");
-    expect(at(typed, 'class="picker-here"')).toBeGreaterThan(at(typed, '<div class="composer-foot"'));
+    // the pills stay in the row, before Stop
+    expect(at(typed, 'class="picker-here"', row)).toBeLessThan(stop);
     // HT-63: the message goes into the answer under way, so the button says Send, and its tooltip when the Chief reads it
     const send = at(typed, 'aria-label="Send"');
     expect(send).toBeGreaterThan(stop);
@@ -305,13 +290,13 @@ describe("the one trigger where the pills were, under the box (HT-65, HT-97, HT-
   });
 });
 
-describe("a click in the box around the text, or on the tips under it (GA-83, HT-40)", () => {
-  // The onMouseDown of the box or of the row under it, with a stand-in for the editor and for the element clicked (its
-  // closest() answers for the selectors of the elements it is in).
-  const press = (within: string[], over: Props = {}, where: "composer-box" | "composer-foot" = "composer-box") => {
+describe("a click in the box around the text (GA-83, HT-40)", () => {
+  // The box's onMouseDown, with a stand-in for the editor and for the element clicked (its closest() answers for the
+  // selectors of the elements it is in).
+  const press = (within: string[], over: Props = {}) => {
     const focus = vi.fn();
     const els = call(Composer, { ...composerEl.props, runsOn: undefined, editor: { current: { focus } }, ...over });
-    const el = els.find((e) => typeof e.props.className === "string" && (e.props.className as string).split(" ")[0] === where)!;
+    const el = els.find((e) => typeof e.props.className === "string" && (e.props.className as string).split(" ")[0] === "composer-box")!;
     expect(el).toBeDefined();
     const preventDefault = vi.fn();
     const target = { closest: (sel: string) => (sel.split(",").some((s) => within.includes(s.trim())) ? {} : null) };
@@ -319,21 +304,17 @@ describe("a click in the box around the text, or on the tips under it (GA-83, HT
     return { focused: focus.mock.calls.length > 0, prevented: preventDefault.mock.calls.length > 0 };
   };
 
-  it("on the box's edges or on the tips in the row under it puts the cursor in the text", () => {
+  it("on the box's edges puts the cursor in the text", () => {
     expect(press([])).toEqual({ focused: true, prevented: true });
-    expect(press([], {}, "composer-foot")).toEqual({ focused: true, prevented: true });
   });
   it("in the room between + and Send, in the row at the box's foot (HT-53), puts the cursor in the text too", () => {
     expect(press([".composer-input", ".composer-actions"])).toEqual({ focused: true, prevented: true });
   });
-  it("on a control (+, Send, Stop, Runs on, a file's Remove, the + menu) or in the text itself does nothing more", () => {
+  it("on a control (+, Send, Stop, a pill, a file's Remove, the + menu or a pill's popover) or in the text itself does nothing more", () => {
     for (const within of [["button"], ["select"], ["label"], ["a"], [".md-editor"], [".pop"]]) expect(press(within)).toEqual({ focused: false, prevented: false });
-    // Runs on, in the row under the box
-    expect(press(["select"], {}, "composer-foot")).toEqual({ focused: false, prevented: false });
   });
   it("does nothing while the Team Lead is paused", () => {
     expect(press([], { disabled: true })).toEqual({ focused: false, prevented: false });
-    expect(press([], { disabled: true }, "composer-foot")).toEqual({ focused: false, prevented: false });
   });
 });
 
@@ -428,7 +409,7 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(rule(".composer-tall .composer-editor .cm-scroller").get("overflow-x")).toBe("hidden");
     const row = rule(".composer-tall > .composer-actions");
     expect(row.get("align-items")).toBe("center");
-    // the item after +'s menu (Send, or Stop then Send) goes to the right
+    // the item after +'s menu (the pills, else Send, or Stop then Send) goes to the right
     expect(rule(".composer-tall > .composer-actions > .pop-wrap + *").get("margin-left")).toBe("auto");
     // the shared row is still a flex row, so the row at the foot is too
     expect(rule(".composer-input").get("display")).toBe("flex");
@@ -465,16 +446,10 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     const page = renderToStaticMarkup(<ChatThread threadId="c1" agent={lead()} />);
     expect(page).toContain('class="btn ghost icon-only composer-plus"');
     expect(page).toContain('class="btn primary icon-only composer-send"');
-    expect(componentsCss).not.toMatch(/\n\.composer-foot \.btn/);
   });
 
-  it("keep the tips on one line: a tip that doesn't fit drops out whole instead of wrapping the row", () => {
-    const hint = rule(".composer-hint");
-    expect(hint.get("flex-wrap")).toBe("wrap");
-    expect(hint.get("overflow")).toBe("hidden");
-    expect(hint.get("height")).toBe(rule(".composer-hint > span").get("height"));
-    expect(rule(".composer-hint > span").get("white-space")).toBe("nowrap");
-    expect(hint.get("min-width")).toBe("0");
+  it("have no rules left for the row under the box or its @ hint", () => {
+    expect(componentsCss).not.toMatch(/composer-(foot|hint)\b/);
   });
 
   it("have no rules left for Runs on's select and its hidden copy (HT-65)", () => {
@@ -483,21 +458,17 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(componentsCss).not.toMatch(/\.runs-on \.select/);
   });
 
-  it("make the pill small and quiet: 12 in the hint's colour, round, 24 high, a box only on hover or while open, the caret in --text-3 (HT-65, HT-97)", () => {
+  it("make the pill quiet, as T3 Code's: 13 in --text-2, 28 high (under Send's 32), a box only on hover or while open, the caret in --text-3 (HT-65)", () => {
     expect(componentsCss).not.toMatch(/\.composer-input \.btn\.runs-on-pill-btn/);
     const btn = rule(".composer-pills .btn.runs-on-pill-btn");
-    expect(btn.get("color")).toBe(rule(".composer-hint").get("color"));
-    expect(btn.get("color")).toBe("var(--text-3)");
-    expect(btn.get("font-size")).toBe(rule(".composer-hint").get("font-size"));
-    expect(btn.get("font-size")).toBe("12px");
+    expect(btn.get("color")).toBe("var(--text-2)");
+    expect(btn.get("font-size")).toBe("13px");
     expect(btn.get("font-weight")).toBe("400");
-    expect(btn.get("height")).toBe("24px");
-    // it fits the height of the row under the box
-    expect(px(btn.get("height")!)[0]).toBeLessThanOrEqual(px(rule(".composer-foot").get("height")!)[0]!);
-    expect(btn.get("border-radius")).toBe("var(--radius-pill)");
+    expect(btn.get("height")).toBe("28px");
+    expect(px(btn.get("height")!)[0]).toBeLessThan(px(rule(".composer-input .btn.composer-send").get("height")!)[0]!);
+    expect(btn.get("border-radius")).toBe("var(--radius-l)");
     expect(btn.has("background")).toBe(false);
-    // less padding than the 32px pill had (0 8px 0 7px)
-    expect(Math.max(...px(btn.get("padding")!))).toBeLessThan(7);
+    expect(btn.get("padding")).toBe("0 8px");
     const hover = rule(".composer-pills .btn.runs-on-pill-btn:hover, .composer-pills .btn.runs-on-pill-btn.on");
     expect(hover.get("background")).toBe("var(--hover)");
     expect(hover.get("color")).toBe("var(--text)");
@@ -511,16 +482,16 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(parseFloat(letter.get("font-size")!)).toBeLessThan(12);
   });
 
-  it("put the pills on the right of the row under the box, and open their popover from that row, on its right edge, no wider than it (HT-97)", () => {
-    const foot = rule(".composer-foot");
-    expect(foot.get("position")).toBe("relative");
-    expect(foot.has("flex-wrap")).toBe(false);
+  it("put the pills on the right of the box's row, and open their popover from that row, on its right edge, no wider than it", () => {
+    const row = rule(".composer-tall > .composer-actions");
+    expect(row.get("position")).toBe("relative");
+    expect(row.has("flex-wrap")).toBe(false);
     const pills = rule(".composer-pills");
     expect(pills.get("display")).toBe("flex");
     expect(pills.get("justify-content")).toBe("flex-end");
     // the pill doesn't hold the popover: the row does, so every pill's popover has the row's width to open in
     expect(rule(".runs-on-pill").get("position")).toBe("static");
-    const pop = rule(".composer-foot .pop.runs-on-pop");
+    const pop = rule(".composer-actions .pop.runs-on-pop");
     expect(pop.get("right")).toBe("0");
     expect(pop.get("width")).toBe("min(540px, 100%)");
     // upward
@@ -530,21 +501,8 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(terminalCss.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\.runs-on-p(ill|op)\b/);
   });
 
-  it("at narrow widths let the hint give way first, then the pills' words, each with an ellipsis, and nothing wraps (HT-97)", () => {
-    // the hint takes only the room the pills leave (from 0), on one line, cut with an ellipsis
-    const hint = rule(".composer-hint");
-    expect(hint.get("flex")).toBe("1");
-    expect(hint.get("min-width")).toBe("0");
-    expect(hint.get("overflow")).toBe("hidden");
-    const words = rule(".composer-hint > span");
-    expect(words.get("text-overflow")).toBe("ellipsis");
-    expect(words.get("white-space")).toBe("nowrap");
-    expect(words.get("min-width")).toBe("0");
-    // below 80px it wraps after the empty ::before onto the hidden second line: it hides whole
-    expect(words.get("flex")).toBe("1 1 80px");
-    expect(rule(".composer-hint::before").get("content")).toBe('""');
-    expect(hint.get("height")).toBe(words.get("height"));
-    // the pills keep their size until the hint is gone, then shrink
+  it("at narrow widths let the pills' words give way, each with an ellipsis, and nothing wraps (HT-97)", () => {
+    // the pills shrink before + and Send do
     const pills = rule(".composer-pills");
     expect(pills.get("flex")).toBe("0 1 auto");
     expect(pills.get("min-width")).toBe("0");
@@ -559,19 +517,6 @@ describe("the composer's styles (GA-83, HT-40, HT-53)", () => {
     expect(who.get("white-space")).toBe("nowrap");
     expect(rule(".composer-pills .btn.runs-on-pill-btn").get("overflow")).toBe("hidden");
     expect(rule(".composer-pills .btn.runs-on-pill-btn").get("min-width")).toBe("0");
-  });
-
-  it("make the row under the box quiet: 28 high, 6 under the box, 12 in --text-3", () => {
-    const foot = rule(".composer-foot");
-    expect(foot.get("height")).toBe("28px");
-    expect(foot.get("margin-top")).toBe("6px");
-    expect(foot.get("font-size")).toBe("12px");
-    expect(foot.get("color")).toBe("var(--text-3)");
-    expect(foot.get("display")).toBe("flex");
-    expect(foot.get("justify-content")).toBe("space-between");
-    expect(rule(".composer-hint").get("font-size")).toBe("12px");
-    expect(rule(".composer-hint").get("color")).toBe("var(--text-3)");
-    expect(rule(".composer-hint").get("flex")).toBe("1");
   });
 
   it("let the pill shrink before Send does: its words cut with an ellipsis, the letter and caret kept (HT-65)", () => {

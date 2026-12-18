@@ -337,7 +337,7 @@ async function backToDefault(who: string) { await pillOf(who)!.byDefault!.pick()
 async function sendTyped(text: string) { type(text); enter(text); await settle(); }
 
 describe("a pill per project named with @ (HT-23)", () => {
-  it("shows under the box, right of the @ hint and before the Chief's pill, the project's name then what its agents run on: its own line, else the agents' line (HT-97)", async () => {
+  it("shows in the box's row, before the Chief's pill and Send, the project's name then what its agents run on: its own line, else the agents' line (HT-97)", async () => {
     await show("p-kade");
     expect(pills()).toEqual([]);
     expect(findAll(tree, classed("composer-picks"))).toEqual([]);
@@ -351,15 +351,14 @@ describe("a pill per project named with @ (HT-23)", () => {
     expect(pillText("Kade")).toBe("Kade · C Sonnet 5.5 · Low");
     // HT-97: no side of their own any more: every pill's popover opens the same way
     expect(pills().every((p) => p.changed === false && !("side" in p))).toBe(true);
-    // under the box, in the pills after the @ hint; none in the box's row with + and Send
-    const foot = findAll(tree, classed("composer-foot"))[0]!;
-    const groups = findAll(foot.props.children as ReactNode, (f) => classed("composer-hint")(f) || classed("composer-pills")(f)).map((f) => f.props.className);
-    expect(groups).toEqual(["composer-hint", "composer-pills"]);
-    const under = findAll(tree, classed("composer-pills"))[0]!;
-    expect(findAll(under.props.children as ReactNode, classed("runs-on-pill")).map((f) => f.props["data-who"])).toEqual(["website", "Kade", "chief"]);
-    expect(findAll(under.props.children as ReactNode, classed("composer-picks"))).toHaveLength(1);
+    // in the box's row, in the pills; nothing under the box
+    expect(findAll(tree, (f) => classed("composer-foot")(f) || classed("composer-hint")(f))).toEqual([]);
     const boxRow = findAll(tree, classed("composer-actions"))[0]!;
-    expect(findAll(boxRow.props.children as ReactNode, (f) => classed("runs-on-pill")(f) || classed("composer-picks")(f))).toEqual([]);
+    const inRow = findAll(boxRow.props.children as ReactNode, classed("composer-pills"));
+    expect(inRow).toHaveLength(1);
+    const group = inRow[0]!;
+    expect(findAll(group.props.children as ReactNode, classed("runs-on-pill")).map((f) => f.props["data-who"])).toEqual(["website", "Kade", "chief"]);
+    expect(findAll(group.props.children as ReactNode, classed("composer-picks"))).toHaveLength(1);
   });
 
   it("reads Fable 5.2 for a project whose agents run on Fable, and Extra high on xhigh (HT-97)", async () => {
@@ -392,13 +391,13 @@ describe("a pill per project named with @ (HT-23)", () => {
     const p = pillOf("website")!;
     expect(p.clis.map((c) => [c.id, c.problem ?? null])).toEqual([["claude_code", null], ["cc2", null], ["codex", null]]);
     expect(p.byDefault).toMatchObject({ line: OPUS_HIGH, on: true, label: "Back to the project's default" });
-    // opened: the popover upward from the row under the box, on its right edge (HT-97), its first choice the default
+    // opened: the popover upward from the box's bottom row, on its right edge, its first choice the default
     (findAll(tree, (f) => f.type === "button" && String(f.props["aria-label"] ?? "").startsWith("website: "))[0]!.props.onClick as () => void)();
     render();
     const pop = findAll(tree, classed("runs-on-pop"))[0]!;
     expect(classed("right")(pop)).toBe(true);
     expect(classed("up")(pop)).toBe(true);
-    expect(findAll(findAll(tree, classed("composer-foot"))[0]!.props.children as ReactNode, classed("runs-on-pop"))).toEqual([pop]);
+    expect(findAll(findAll(tree, classed("composer-actions"))[0]!.props.children as ReactNode, classed("runs-on-pop"))).toEqual([pop]);
     const first = findAll(pop.props.children as ReactNode, (f) => f.type === "button")[0]!;
     expect(squash(textOf(first.props.children as ReactNode))).toBe("Back to the project's default");
     expect(first.props["aria-pressed"]).toBe(true);
