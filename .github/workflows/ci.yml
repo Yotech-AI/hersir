@@ -404,6 +404,17 @@ jobs:
       - run: ${{ env.AS_USER }} cargo test --workspace --no-fail-fast
         if: steps.run.outputs.rust == 'true'
 
+      # How much of its 8 GB the container used at most, and whether the kernel killed a process for it (a linker, say):
+      # the numbers to go by when the limit needs to change.
+      - name: The container's memory peak
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "Memory peak: $(($(cat /sys/fs/cgroup/memory.peak) / 1024 / 1024)) MB of $(($(cat /sys/fs/cgroup/memory.max) / 1024 / 1024)) MB."
+          echo "Swap peak: $(($(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null || echo 0) / 1024 / 1024)) MB."
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/memory.events
+
       # The self-hosted runner's cache stays at most 20 GB: over it, target/ is emptied, and Rust and the downloads
       # (cargo's, npm's and apt's) stay. Also after a failed or cancelled run.
       - name: Keep the cache at most 20 GB
