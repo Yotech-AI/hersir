@@ -1,5 +1,6 @@
-// Hersir's app icons (GA-230): every file in src-tauri/icons again, from design/brand/'s SVGs (node design/brand/gen-brand.mjs
-// first). `npx tauri icon` renders them: the Linux and Windows master (app-icon-1024.svg) gives the PNGs and icon.ico,
+// Hersir's app icons (GA-230; since HT-130 the blue longboat H on a white badge): every file in src-tauri/icons again,
+// from design/brand/'s SVGs (node design/brand/gen-brand.mjs first), and the PWA's icons in public/. `npx tauri icon`
+// renders them: the Linux and Windows master (app-icon-1024.svg) gives the PNGs and icon.ico,
 // the macOS master (app-icon-macos-1024.svg) icon.icns. Then the 16 and 32 px images in all of them are the pixel-grid
 // cuts (app-icon-16.svg and -32.svg) instead of the master scaled down, and tray-template.png is tray-template.svg at
 // 36 px. The file names stay: tauri.conf.json's bundle list, install.sh and src-tauri/src/lib.rs name them.
@@ -121,12 +122,16 @@ function icns(file) {
 }
 writeFileSync(join(ICONS, "icon.icns"), icns(join(TMP, "mac/icon.icns")));
 
-// GA-400: the PWA's icons in public/ (its manifest's and the Home Screen's): the master at 192 and 512 px, and the tile
-// to its edges (no corners or margin: iOS and Android's maskable icons cut their own shape) at 180 and 512 px.
+// GA-400: the PWA's icons in public/ (its manifest's and the Home Screen's): the master at 192 and 512 px, and the badge
+// to its edges (no corners, edge or margin: iOS and Android's maskable icons cut their own shape) at 180 and 512 px. The
+// H stays where the master has it, well inside the maskable icon's safe zone (the middle circle, 80 % across), and the
+// white fills the whole square, so apple-touch-icon.png has no see-through pixel (HT-130).
 const PUBLIC = join(ROOT, "public");
-const fullBleed = readFileSync(join(DIR, "app-icon-1024.svg"), "utf8")
-  .replace(/<rect x="64"[^>]*\/>\n?/, '<rect width="1024" height="1024" fill="url(#hs-tile)"/>\n')
-  .replace(/<rect x="65.75"[^>]*\/>\n?/, "");
+const master = readFileSync(join(DIR, "app-icon-1024.svg"), "utf8");
+const fullBleed = master
+  .replace(/<rect x="64" [^>]*fill="(#[0-9a-f]{6})"\/>\n/, '<rect width="1024" height="1024" fill="$1"/>\n')
+  .replace(/<rect [^>]*fill="none"[^>]*\/>\n/, "");
+if (fullBleed === master || /<rect x=/.test(fullBleed)) throw new Error("app-icon-1024.svg: its badge and edge rects weren't found");
 writeFileSync(join(TMP, "full.svg"), fullBleed);
 execFileSync("npx", ["tauri", "icon", join(DIR, "app-icon-1024.svg"), "-o", join(TMP, "web"), "-p", "192", "-p", "512"], { cwd: ROOT, stdio: "ignore" });
 execFileSync("npx", ["tauri", "icon", join(TMP, "full.svg"), "-o", join(TMP, "web-full"), "-p", "180", "-p", "512"], { cwd: ROOT, stdio: "ignore" });
@@ -136,4 +141,4 @@ copyFileSync(join(TMP, "web-full/180x180.png"), join(PUBLIC, "apple-touch-icon.p
 copyFileSync(join(TMP, "web-full/512x512.png"), join(PUBLIC, "icon-maskable-512.png"));
 copyFileSync(join(DIR, "favicon.svg"), join(PUBLIC, "favicon.svg"));
 rmSync(TMP, { recursive: true, force: true });
-console.log(`wrote src-tauri/icons: ${PNGS.length + 2} PNGs, icon.ico and icon.icns (16 and 32 px: the pixel-grid cuts); public/: the PWA's icons`);
+console.log(`wrote src-tauri/icons: ${PNGS.length + 2} PNGs, icon.ico and icon.icns (16 and 32 px: the pixel-grid cuts); public/: the PWA's icons and favicon.svg`);
