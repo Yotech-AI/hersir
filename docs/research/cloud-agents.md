@@ -144,3 +144,252 @@ workspaces with shared projects whose board lives on Hersir Cloud, and members w
 claims and run summaries (a runner's fields), a program without a window (new), the keychain (a server's store),
 the run engine's start (a sandbox around each run), and app.hersir.dev (a Runners page). It doesn't touch the chat,
 Memory, the editor, the terminal or the desktop's screens beyond a card's **Send to runner** and its "Runs on".
+
+## 3. The feature
+
+### 3.0 What it should do, and the architecture
+
+**What it should do** (the card, T 3.8 and T's phase 4): a runner on a server of the customer's own takes a workspace's
+cards: it signs in and joins a workspace, gets its CLI login sealed to it, claims cards (phase 3's claims) for a member
+or for a pool, runs them with its own agents in a sandbox under limits the workspace sets, and reports run summaries.
+Out of scope: code and design.
+
+**The architecture recommended** (option B, section 4) [I]:
+
+```
+ The customer's server (a Linux VPS or a spare PC)        Hersir Cloud, cloud.hersir.dev            app.hersir.dev
+┌──────────────────────────────────────────────┐        ┌──────────────────────────────────┐      ┌────────────────────────┐
+│ hersir-runner: a service, its own user,      │ HTTPS  │ workspaces, shared projects (T)  │ API  │ Runners: add one, its  │
+│  no window                                   │  out   │ runners: join codes, tokens,     │◄─────┼─ status, Start, Pause, │
+│ a copy of the workspace's shared projects   ─┼───────►│   Start and Pause, limits,       │      │   Remove, limits       │
+│   (as a member's computer has, T 3.1)        │◄───────┼─  status (no secrets)            │      │ a card: Send to runner │
+│ its agents, from a team template             │ Reverb │ claims (device = the runner,     │      └────────────────────────┘
+│ a sealed store: CLI logins, API keys, the    │  out   │   for a member), run summaries,  │
+│   git and gh logins: never leave             │        │   the audit log                  │
+│ each run in a box: the worktree, a temp      │        └──────────────────────────────────┘
+│   folder and the CLI; network only through   │             ▲ the same claims and summaries as members' computers
+│   the runner's allowlist                     │        Ana's PC and Ben's MacBook (T phase 3): Take, Send to runner
+│ run logs, sessions, the code: stay here      │
+└──────────────────────────────────────────────┘
+```
+
+- **A runner is a member's computer without a desk** [I]: it keeps a copy of the shared projects it may take, as a
+  member's Hersir does (T 3.1), runs the same engine, and sends the same changes and run summaries. Everything T says
+  about what is shared, and what never leaves a computer, holds for it.
+- **It belongs to the workspace**, not to the person who added it, so a pool keeps working when that person leaves; an
+  own runner is tied to one member and goes when they go.
+- **It only ever connects out**: HTTPS to cloud.hersir.dev and its Reverb socket, its git host, and its CLIs' APIs.
+  Nothing connects into the customer's network, as with GitHub's and Anthropic's self-hosted runners (3.6).
+- **Hersir Cloud never holds its logins or keys**, and runs no agent: the compute and the inference are the
+  customer's, on the customer's accounts (`PAID-FEATURES.md:22, 88, 153-158`).
+
+### 3.1 Question 1: how a runner signs in and joins a workspace
+
+**Recommended: a join code made on app.hersir.dev, used once on the server, then Start on app.hersir.dev** [I; the
+pattern is GitHub's, GitLab's and Buildkite's runner tokens and Tailscale's auth keys, 3.6].
+
+1. **Add a runner** (app.hersir.dev → the workspace → Runners): an owner or admin picks a name (`build-1`) and **For
+   everyone** (the pool) or **For one member** (an own runner, for themselves or, as an admin, for someone else). The
+   server makes a join code, `HJ-` and 26 characters (128 random bits in base32 with a check character, as Remote's
+   pairing code, P 3.13), valid one hour, used once, kept only as a hash, and audited. The page shows two lines to paste
+   on the server: the install line (3.4) and `hersir-runner join HJ-…`.
+2. **On the server**, `hersir-runner join HJ-…` makes the runner's id (a UUIDv7, as a computer's) and its keys, an
+   Ed25519 and an X25519 pair as a computer has (P 3.2), in its state folder, and calls `POST /api/v1/runners/join` with
+   the code, its name, platform, version and public keys. The server checks the code, makes the runner and answers with
+   the runner's own token and its **fingerprint** (8 characters from its Ed25519 key). The runner prints: "Joined
+   Yotech as build-1. Fingerprint 4F2A-9C1B. It takes no cards until it is started on app.hersir.dev."
+3. **Start**: app.hersir.dev shows the runner as *Waiting to start*, with its name, the address it joined from and the
+   same fingerprint. The admin compares the two and presses **Start**, with the authenticator's code (T's step-up for
+   admin actions, T 3.4). So a join code that leaks gives a stranger at most a runner that waits, in plain sight.
+4. **Its token**: the runner's own, scope `runner`, valid a year and renewed in its last 30 days, as a computer's
+   (`PROTOCOL.md:117-134`); refused at once after **Remove**. It lives in the runner's sealed store (3.2).
+5. **What its token may do**: read the shared projects of its workspace that its limits name (3.4); claim cards sent to
+   it or to its pool; write only the cards it claimed (move them by their gates, comment, branch, pull request link,
+   hold, run summaries); report its status. Never invite, change roles, share or unshare a project, read the audit log or
+   see members' emails. In the sharing schema (T 5.2) this is one more writer, `runner`, beside the roles.
+6. **Pause, Start and Remove** (an owner or admin; an own runner's member may pause and start it too): **Pause** takes
+   no new cards and lets the runs at work finish; **Remove** revokes its token at once, releases its claims (its runs
+   end), sends `runner.removed`, and the runner wipes its copy of the board, keeping only its worktrees on the
+   customer's disk (as T 3.4's removal of a member). Every one of them goes in the audit log.
+
+**Why a join code and not the desktop's sign-in** [V the sign-in, I the reasons]: the desktop's sign-in needs a
+browser on the same computer (2.3, item 3), and gives a token to a *person's* device. A server has no browser, and a
+pool must outlive the person who set it up. **The other way** is the device authorization grant (RFC 8628), which
+Passport 13.12 ships and Hersir Cloud turned off (`AppServiceProvider.php:31-33`): `hersir-runner join` would print a
+short code and a link, and an admin would approve it in their browser with their password and authenticator. It needs
+no copying of a code onto the server, but the token it gives is a person's, it is open to "approve this code" phishing,
+and it needs a second step to attach the runner to a workspace. D2 (section 11) puts the two to Jefsev.
+
+**Where the runner lives on the server** [I]: as a systemd service, `hersir-runner.service`, under a user of its own
+(`hersir-runner`, no sudo, no password), its state in `/var/lib/hersir-runner` (its database, worktrees, logs and sealed
+store) and its settings in `/etc/hersir-runner/runner.toml`, which only root can change (3.4).
+
+### 3.2 Question 2: its CLI login, sealed to it, and what never leaves it
+
+**What the vendors allow** [V, read 2026-12-18, section 10]:
+
+- **Claude Code** signs in on a server in three ways. `claude setup-token` makes "a one-year OAuth token" for "CI
+  pipelines, scripts, or other environments where interactive browser login isn't available"; it "does not save the
+  token anywhere; copy it and set it as the `CLAUDE_CODE_OAUTH_TOKEN` environment variable", and "requires a Pro, Max,
+  Ultra, Team, or Enterprise plan". `claude auth login` works over SSH by copying its link into a browser elsewhere and
+  pasting the code back; on Linux the login is kept in `~/.claude/.credentials.json` with mode `0600`, and "Using Claude
+  Code doesn't extend the login". `ANTHROPIC_API_KEY` (a Console key), and Amazon Bedrock, Google Cloud's Agent Platform
+  and Microsoft Foundry, through their own variables. With several set, a cloud provider wins, then
+  `ANTHROPIC_AUTH_TOKEN`, then `ANTHROPIC_API_KEY`, then `apiKeyHelper`, then `CLAUDE_CODE_OAUTH_TOKEN`, then the stored
+  login (code.claude.com, *Authentication*).
+- **Anthropic's rules**: "developers may not collect, store, or intermediate Claude.ai credentials or session tokens —
+  sign-in to a Claude account must complete through Anthropic's own flow"; "Each end user must authenticate with their
+  own Anthropic API key, Claude subscription plan credentials, or 3P inference provider credential"; and the page "does
+  not restrict how customers provision and manage their own API keys … for example, configuring an API key in a
+  development environment, secrets manager, or machine image for use by the customer's own authorized users — provided
+  the resulting usage is billed to the key owner". Products that run Claude Code "in hosted sandboxes or other agent
+  infrastructure" must accept the Commercial Terms, keep the binary unmodified and keep every sign-in method
+  (code.claude.com, *Legal and compliance*). The Consumer Terms: "You may not share your Account login information … or
+  make your Account available to anyone else." A Team plan: "Each seat is for one named individual." And Claude Code's
+  own GitHub Actions page: "For a secret shared across repositories, authenticate with an API key … since an OAuth
+  token is tied to the subscription of the person who ran `claude setup-token`."
+- **Codex**: `codex login --with-api-key`, `codex login --device-auth` (a device code, beta, which the account or the
+  workspace's admin must turn on), and for ChatGPT Enterprise an access token "intended for trusted scripts, schedulers,
+  and private CI runners"; logins in `$CODEX_HOME/auth.json`, to be treated "like a password". OpenAI: "The right way to
+  authenticate automation is with an API key"; a ChatGPT login on a runner only when "you specifically need to run the
+  workflow as your Codex account", never "for public or open-source repositories", and "Use one `auth.json` per runner"
+  (learn.chatgpt.com, *Authentication* and *CI/CD*).
+- **Antigravity** (which replaced the Gemini CLI on 18 June 2026): `agy login --no-browser` prints a link and takes a
+  code back; it keeps its session in the OS keyring, so on a server it needs one (antigravity.google, *Install*).
+
+**So, which login a runner may use** [I, on those rules]:
+
+| Runner | Its login | Why |
+|---|---|---|
+| **An own runner** (one member's cards) | that member's own: their subscription (`claude setup-token` or `claude auth login`, `codex login --device-auth`), or their own API key | it is that person's own use of their own account, on their own server, through the vendor's own sign-in; Anthropic allows the unmodified binary "where a platform hosts Claude Code" |
+| **A pool** (anyone's cards) | only the company's own API key (Anthropic Console, OpenAI) or cloud provider (Bedrock, Agent Platform, Foundry), billed to the company | one person's subscription serving other people's cards "makes the account available to anyone else", and a Team seat "is for one named individual"; the API-key paragraph above allows exactly this |
+| A pool, later, with members' own logins | each member's own `setup-token` in a folder of its own (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), and each card run under the login of the member it runs for | allowed by the same rules, but every member must set it up on the server; Anthropic's own self-hosted runners lock to one owner for the same reason (3.6). Not in v1 (D4) |
+
+The runner enforces the rule: a pool refuses to start with a subscription login (it reads which kind it holds: an
+API key or a provider's variables, or not), and says so on app.hersir.dev: "build-1 is for everyone, so it needs your
+company's API key, not one person's Claude plan."
+
+**How the login gets onto the runner, sealed to it** [I]:
+
+1. **Through the vendor's own sign-in, on the runner itself** (the only way for a subscription login, and the
+   default): over SSH, `hersir-runner login claude` runs `claude setup-token` as the runner's user, the person opens its
+   link on their own computer and pastes the code back, and the runner keeps the token it prints in its sealed store;
+   `hersir-runner login codex` runs `codex login --device-auth` with the runner's own `CODEX_HOME`. Hersir only starts
+   the vendor's command; the sign-in completes "through Anthropic's own flow", and nothing goes through Hersir Cloud.
+2. **An API key typed on the runner**: `hersir-runner key set anthropic` reads it from standard input (never an
+   argument, so it is never in the shell's history or the process list) into the sealed store.
+3. **An API key sent from app.hersir.dev, sealed to the runner** (a convenience, not in v1, D5): the admin's browser
+   seals it to the runner's X25519 key (the one shown with the fingerprint at Start), with XChaCha20-Poly1305, the cipher
+   Hersir already uses (P 3.2); the server keeps the ciphertext at most 10 minutes, until the runner fetches it, then
+   deletes it. Never for a subscription token: that would be Hersir collecting and passing on "Claude.ai credentials or
+   session tokens".
+
+**Sealed at rest**: the runner's store is one file in its state folder, encrypted with a key that only the runner's
+service gets from systemd at start, bound to the machine's TPM2 when it has one (3.4 has systemd's own words for it).
+A copy of the disk, or a backup of the folder, doesn't open on another machine. Where systemd can't do that (a
+container), it is a file of mode `0600` owned by the runner's user, and the runner's status says so.
+
+**How a run gets it** [V the mechanism, I the rest]: only in the environment of the CLI it starts, under the names
+that CLI signs in with, which Hersir already keeps for that CLI alone (`run_env.rs:31-46`, 2.3 item 6); never in a
+file in the worktree, never in a log (the run's log goes through the same shapes as `redact.rs`). In a sandboxed run
+(3.4), an API key doesn't go into the box at all: the CLI talks to a small proxy of the runner's, outside the box, which
+adds the key to each request to the vendor, as Anthropic's own guide for hosting agents recommends ("run a proxy
+outside the agent's security boundary that injects credentials into outgoing requests"). A subscription token can't be
+used that way without Hersir standing in the middle of Anthropic's sign-in, so on an own runner it goes into the box as
+the variable, which is the same exposure it has on that member's desktop today [I].
+
+**Expiry**: a `setup-token` lasts a year, a stored Claude login ends on its own date, and Codex refreshes its own
+every few days. The runner checks each login once a day (`claude auth status`, `codex login status`) and reports only
+*signed in, until when*, never the account's email. Thirty days before a login ends, app.hersir.dev says so to the
+runner's admins and its member; a run that fails because the CLI isn't logged in (`runs.rs:1982`) holds the *runner*
+for that CLI, not the card: "build-1's Claude Code sign-in ended. Sign in again on build-1: `hersir-runner login
+claude`."
+
+**Git and GitHub on the runner** [I]: pushing needs a key with write access to each repository: `hersir-runner repo
+add <url>` makes a deploy key on the runner and prints its public half to add in the repository's settings. Opening
+pull requests needs gh's login: a fine-grained token limited to those repositories (contents and pull requests), typed
+on the runner (`gh auth login --with-token` as the runner's user). Agents never get either: the box doesn't mount the
+runner's `~/.ssh` or gh's folder, the run's environment drops every `_TOKEN` (2.3 item 6), and Hersir pushes the branch
+and opens the pull request itself after the run, as it does today (2.3 item 10).
+
+**What never leaves the runner** [I, on T 3.2 and 3.6]:
+
+| Never leaves | Where it is |
+|---|---|
+| CLI logins, API keys, the providers' credentials | the sealed store; in a run only as a variable or behind the proxy |
+| The deploy keys and gh's login | the runner user's `~/.ssh` and gh's folder, outside every box |
+| The runner's own private keys and token | the sealed store |
+| The code: clones, worktrees, branches until pushed | `/var/lib/hersir-runner` (pushes go to the team's own git host, as today) |
+| Run logs, tool calls, diffs, prompts, CLI sessions | the runner, kept 14 days (`hersir-runner log HT-12`) |
+| Its agents' instructions and settings | the runner's database, from a team template file (2.3 item 13) |
+| Its projects' setup, install and preview commands, its network allowlist | `runner.toml` |
+
+**What leaves it, as from any member's computer**: the board rows it writes (moves by gates, comments, branch, pull
+request link, holds) after the secret check, run summaries (3.3), and its status: name, platform, version, online, the
+runs at work (card, agent, for whom, since when), free places, and per CLI its name, version and *signed in until*.
+
+### 3.3 Question 3: claiming cards for a member or a pool, and reporting
+
+**How a card gets to a runner** [I]:
+
+- **Send to runner** (a member and up, on a card in Hersir or on app.hersir.dev): **build-1**, or **The pool**. It sets
+  a new shared field of the card, `runs_on` (`{ runner_id | "pool", by_member_id, at }`), and the audit log says "Ana
+  sent HT-12 to build-1". The member it runs **for** is the one who sent it.
+- **Take on build-1**: on a card, a member with an own runner sees it beside **Take** (which runs on this computer, T
+  phase 3). It is Send to runner for their own runner.
+- **A column that goes to the pool** (phase R3, an owner or admin, per shared project): "Cards here run on the pool".
+  A card moved into it gets `runs_on: pool`, for the member who moved it, or for its assignee when an agent moved it.
+- A runner never takes a card that a member took on their own computer, and a member's Take of a card sent to a runner
+  is refused until it is taken back (`sendToRunner(taskId, null)`).
+
+**The claim** (T 3.3's, with one more field) [I]: before the run, the runner calls `POST /workspaces/{ws}/claims` with
+`{ task_id, run_id, device_id, for_member_id }`. The server checks, in one transaction: the card's `runs_on` names this
+runner, or the pool and this runner is in it; the runner is started; the card's project and column are in its limits
+(3.4); `for_member_id` is the member who sent it, still a member and up; today's spend is under the runner's daily cap;
+nobody else holds the claim. Then a lease of 30 minutes, renewed every 5 minutes while the run lives, released when it
+ends (T 3.3). A second runner gets `409 claimed`.
+
+**For a pool, the server picks** [I]: rather than every free runner racing for every card, a pool runner asks
+`POST /workspaces/{ws}/runners/me/next` when it has a free place (and when Reverb rings `ws.changed`); the server gives
+it the oldest card waiting for the pool that this runner's agents and limits can take, already claimed, or `204`. One
+query, no races, and the server can be fair between members later. An own runner uses the plain claim.
+
+**Which of its agents runs it** [V the mechanism, I the rest]: the runner's agents work the columns as a member's
+computer's do (`column_agents` on its own copy, T 3.2), from the team template it imported. Its status tells the
+server which roles it has per column, so `next` gives it only cards it can run.
+
+**How the run goes**: as on any Hersir (2.3 item 1): a worktree from its own clone of the shared project's repository
+(link and main branch are shared rows, T 3.8), the card's prompt, the agent's instructions, its limits, the push at the
+end and the pull request after QA, and the card moved by its gates. Its writes go through the outbox like a member's
+computer's (T 3.1), sent with the runner's token, checked against the `runner` writer, and shown as "Frontend agent on
+build-1 for Ana" (Paperclip's responsible user, T 3.9).
+
+**When its CLI asks** [V the rule, I its use]: nobody watches a runner, so a permission question gets Deny at once,
+as for a board check today (`asks.rs:6-7, 32`), and the run goes on without it; its summary lists what was denied
+(`asks::unwatched_note`). A run that can't go on ends with `needs_decision`, and the card waits for the member it ran
+for, in gold: "build-1 needs you on HT-12". Their answer (a comment and **Continue on build-1**) sends it back to the
+same runner, which continues the run's own session. Commands a run asks someone to run (`run_for_me`, such as a
+system package) go to the runner's admins as "Run this on build-1", since only they can reach the server.
+
+**Stop**: the member it runs for, an owner or an admin presses **Stop** on the card; the server ends the claim and rings
+`claim.changed { task_id, stopped: true }`; the runner ends the run's process tree (`Tree::end`, `AGENTS.md`) and
+reports it as stopped.
+
+**What it reports** (T 3.2's run summary, the same shape from every computer, plus four fields):
+
+| Field | From a member's computer | From a runner |
+|---|---|---|
+| Agent's name and role, CLI and model, start and end, status and outcome, the summary of its result line, branch, pull request link, last commit | ✓ | ✓ |
+| The computer's name, the member | "Ana's PC", Ana | "build-1", **for** Ana |
+| Minutes and tool calls | ✓ (new for both) | ✓ |
+| Cost in dollars, when the CLI reports one | ✓ (new for both) | ✓; what the daily cap counts |
+| What its CLI was denied | — | ✓ |
+
+**What stays on the runner**: the log, tool calls and answers, the diff, screenshots, prompts and the session, 14 days
+(T9 a). A member who needs more reads the pull request, or asks the runner's admin. Streaming a run's log end to end
+to the member it runs for is a later step (D8).
+
+**Its status, for people** [I]: app.hersir.dev's Runners page shows each runner online or not, Started, Paused or
+Waiting to start, its runs at work (a teal dot only while an agent runs), its free places, its CLIs and until when they
+are signed in, its version and when it was last seen. The status comes over Reverb's presence and one call when it
+changes, and the server keeps it in its cache, not in SQLite (3.5).
