@@ -61,6 +61,8 @@ pub mod housekeeping;
 pub mod backups;
 pub mod restore;
 pub mod scope;
+// HT-135: the sharing schema: what a project shared with a Hersir Cloud workspace sends, and what stays here.
+pub mod sharing;
 pub mod templates;
 mod util;
 

@@ -77,7 +77,7 @@ describe("the manifest (Chrome's Install app)", () => {
 });
 
 // HT-130 QA: the PWA's icons are the app icon's new look, hersir.dev's blue H (#2563eb) on a white badge, made by
-// design/brand/make-icons.mjs from design/brand/app-icon-1024.svg
+// design/brand/make-icons.mjs; since HT-133 from the website's badge master, design/brand/hersir-badge.svg
 describe("the PWA's icons: the blue longboat H on a white badge (HT-130)", () => {
   const isBlue = (px: Uint8Array, i: number) => px[i * 4] === 0x25 && px[i * 4 + 1] === 0x63 && px[i * 4 + 2] === 0xeb && px[i * 4 + 3] === 255;
   // any pixel of the H or its smoothing: bluer than it is red, on the white
@@ -95,15 +95,26 @@ describe("the PWA's icons: the blue longboat H on a white badge (HT-130)", () =>
     }
   });
 
-  it("the maskable icon and the apple-touch-icon are the badge to the square's edges, white, without one see-through pixel", () => {
+  it("the maskable icon and the apple-touch-icon are white to the square's corners, without one see-through pixel", () => {
     for (const [f, size] of [["public/icon-maskable-512.png", 512], ["public/apple-touch-icon.png", 180]] as const) {
       const im = pixels(f), n = size * size;
       expect([f, im.w, im.h]).toEqual([f, size, size]);
       let seeThrough = 0, blue = 0;
       for (let i = 0; i < n; i++) { if (im.px[i * 4 + 3] !== 255) seeThrough++; if (isBlue(im.px, i)) blue++; }
       expect([f, seeThrough, blue > n * 0.03]).toEqual([f, 0, true]);
-      for (const [x, y] of [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1], [size >> 1, 0]]) expect([f, x, y, im.at(x, y)]).toEqual([f, x, y, [255, 255, 255, 255]]);
+      for (const [x, y] of [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]]) expect([f, x, y, im.at(x, y)]).toEqual([f, x, y, [255, 255, 255, 255]]);
     }
+  });
+
+  // HT-133 QA: the apple-touch-icon is the master on a white square (GW-63), so it keeps the master's edge, ink #131619 at
+  // 10 % (231 over a whole pixel on white); the maskable icon is only the master's H on white, no badge and no edge.
+  it("the apple-touch-icon shows the master's badge edge; the maskable icon has none, white along every border (HT-133)", () => {
+    const apple = pixels("public/apple-touch-icon.png");
+    expect(apple.at(90, 0)).toEqual([231, 231, 232, 255]);
+    const mask = pixels("public/icon-maskable-512.png");
+    let off = 0;
+    for (let i = 0; i < 512; i++) for (const [x, y] of [[i, 0], [i, 511], [0, i], [511, i]]) if (mask.at(x!, y!).join() !== "255,255,255,255") off++;
+    expect(off).toBe(0);
   });
 
   it("the maskable icon keeps the whole H inside its safe zone, the middle circle 80 % across", () => {

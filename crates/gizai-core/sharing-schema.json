@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "shared": {
+    "projects": {
+      "key": "id",
+      "project": "id",
+      "fields": ["name", "key", "color", "status", "goal_md", "client_id", "team_id", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "clients": {
+      "key": "id",
+      "project": "id←projects.client_id",
+      "fields": ["name"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "repos": {
+      "key": "id",
+      "project": "project_id",
+      "fields": ["project_id", "remote_url", "default_branch", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "workflow_states": {
+      "key": "id",
+      "project": "team_id←projects.team_id",
+      "fields": ["team_id", "name", "category", "sort_key", "next_state_id", "wip_limit", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "tasks": {
+      "key": "id",
+      "project": "project_id",
+      "fields": ["project_id", "identifier", "title", "description_md", "acceptance_md", "state_id", "state_category", "sort_key", "priority", "assignee_actor_id", "owner_person_id", "due_on", "estimate_hours", "hold", "hold_reason", "branch", "pr_url", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "comments": {
+      "key": "id",
+      "project": "task_id→tasks.project_id",
+      "fields": ["task_id", "author_actor_id", "body_md", "created_at", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "labels": {
+      "key": "id",
+      "project": "id←task_labels.label_id",
+      "fields": ["name", "color", "deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "task_labels": {
+      "key": "task_id,label_id",
+      "project": "task_id→tasks.project_id",
+      "fields": ["deleted_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "task_builds_on": {
+      "key": "task_id,builds_on_id",
+      "project": "task_id→tasks.project_id",
+      "fields": [],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "batches": {
+      "key": "id",
+      "project": "project_id",
+      "fields": ["project_id", "name", "branch", "qa_task_id", "merged_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "batch_cards": {
+      "key": "task_id",
+      "project": "task_id→tasks.project_id",
+      "fields": ["batch_id", "pos", "merged_at"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin", "member"] }
+    },
+    "run_summaries": {
+      "key": "run_id",
+      "project": "task_id→tasks.project_id",
+      "fields": ["task_id", "agent_name", "agent_role", "member_id", "computer_name", "cli", "model", "started_at", "ended_at", "status", "outcome", "summary", "branch", "pr_url", "last_commit"],
+      "write": { "insert": ["owner", "admin", "member"], "update": ["owner", "admin", "member"], "delete": ["owner", "admin"] }
+    }
+  },
+  "local": {
+    "actors": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "kind", "name", "handle", "title", "reports_to_id", "is_manager", "email", "avatar_file_id", "status"],
+    "agent_configs": ["actor_id", "created_at", "updated_at", "version", "adapter", "model", "instructions_md", "permission_mode", "default_cwd", "mcp_extra_json", "wakeup", "heartbeat_minutes", "max_concurrent_runs", "budget_usd_micros", "budget_period", "allowed_tools_json", "last_heartbeat_at", "chat_enabled", "effort", "board_check_minutes", "board_checked_at", "board_check_failures", "board_check_paused", "folders_json", "use_memory", "shares_memory_with", "coordinator_of", "runs_on_default"],
+    "api_tokens": ["id", "created_at", "actor_id", "token_sha256", "scopes_json", "expires_at", "revoked_at"],
+    "approvals": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "run_id", "agent_actor_id", "kind", "summary", "payload_json", "status", "decided_by_actor_id", "decided_at"],
+    "artifact_versions": ["id", "created_at", "artifact_id", "version", "entry", "sha256", "size_bytes", "note", "thumbnail_sha256", "author_actor_id", "run_id"],
+    "artifacts": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "project_id", "task_id", "title", "kind", "current_version", "allow_network", "created_by_actor_id"],
+    "batch_cards": ["created_at"],
+    "batches": ["created_at", "updated_at", "created_by"],
+    "changes": ["seq", "id", "hlc", "device_id", "actor_id", "run_id", "table_name", "row_id", "op", "diff_json", "schema_version", "pushed_at"],
+    "chat_cards": ["thread_id", "task_id", "message_id", "kind"],
+    "chat_messages": ["id", "created_at", "deleted_at", "thread_id", "role", "author_actor_id", "body_md", "run_id", "tool_name", "tool_json", "approval_id", "meta_json", "kind", "task_ids_json", "answered_at", "dismissed_at", "answers_json"],
+    "chat_queue": ["id", "created_at", "updated_at", "thread_id", "author_actor_id", "body_md", "held_at", "meta_json"],
+    "chat_search": ["body"],
+    "chat_threads": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "agent_actor_id", "title", "session_id", "cost_usd_micros", "input_tokens", "output_tokens", "kind", "task_ids_json", "answered_at", "dismissed_at", "cli", "session_cli", "outside_tool", "session_at", "session_context", "session_window", "told_day", "told_memory", "coordinator_of"],
+    "clients": ["created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "legal_name", "kind", "vat_number", "coc_number", "iban", "email", "phone", "website", "street", "postal_code", "city", "country", "currency", "vat_rate_bp", "payment_terms_days", "language", "status", "notes_md", "sort_key"],
+    "column_agents": ["state_id", "actor_id", "sort_key", "created_at"],
+    "comments": ["updated_at", "version", "created_by", "updated_by", "run_id"],
+    "contacts": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "client_id", "name", "role", "email", "phone", "is_primary", "notes_md"],
+    "devices": ["id", "created_at", "name", "is_self"],
+    "doc_links": ["source_type", "source_id", "target_type", "target_id", "kind"],
+    "doc_versions": ["id", "created_at", "doc_id", "version", "body_md", "author_actor_id", "run_id"],
+    "docs": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "project_id", "client_id", "parent_id", "title", "body_md", "mirror_path", "current_version", "sort_key", "kind", "path", "scope", "owner_actor_id"],
+    "docs_baselines": ["project_id", "commit_id", "taken_at", "entries"],
+    "docs_changes": ["task_id", "kind", "text", "updated_at"],
+    "docs_decisions": ["id", "project_id", "number", "title", "status", "context", "decision", "consequences", "alternatives", "related_files", "task_id", "supersedes", "decided_by", "created_at", "updated_at"],
+    "files": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "owner_type", "owner_id", "name", "mime", "size_bytes", "sha256", "uploaded_by_actor_id", "run_id", "caption", "width", "height"],
+    "labels": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id"],
+    "orgs": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "name", "key", "legal_name", "vat_number", "coc_number", "default_currency", "default_vat_rate_bp", "next_task_number"],
+    "pending_actions": ["id", "created_at", "updated_at", "thread_id", "run_id", "actor_id", "tool", "args_json", "outside_tool", "note_key", "status", "decided_at", "decided_by", "result_md", "told_at"],
+    "projects": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id", "number", "lead_actor_id", "starts_on", "due_on", "budget_amount_minor", "budget_currency", "budget_hours", "hourly_rate_minor", "next_task_number", "folder_path", "sort_key", "worktree_copy_json", "worktree_install", "worktree_setup", "lead_may_merge", "screenshots_json", "preview_command", "preview_start_secs", "test_runs_at_once", "dev_docs", "docs_off", "runs_on_json"],
+    "remote_devices": ["device_id", "name", "kind", "box_pub", "sign_pub", "scope", "push_on", "paired_at", "last_seen_at", "removed_at"],
+    "remote_hosts": ["host_id", "name", "box_pub", "sign_pub", "paired_at", "directory_json", "directory_at"],
+    "remote_log": ["id", "device_id", "at", "cmd", "target"],
+    "repos": ["created_at", "updated_at", "version", "created_by", "updated_by", "provider", "owner", "name", "local_path"],
+    "run_refusals": ["run_id", "refused_json"],
+    "runs": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "agent_actor_id", "task_id", "chat_thread_id", "trigger", "role_key", "outcome", "outcome_json", "base_sha", "head_sha", "nudged", "adapter", "model", "status", "cwd", "worktree_path", "branch", "session_id", "pid", "started_at", "ended_at", "exit_code", "error", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd_micros", "log_path", "summary_md", "findings_json", "memory_json", "screenshots_note"],
+    "search": ["kind", "ref_id", "org_id", "title", "body"],
+    "settings": ["key", "org_id", "value_json", "updated_at"],
+    "task_builds_on": ["created_at"],
+    "task_labels": ["created_at"],
+    "task_search": ["identifier", "title", "body", "pr"],
+    "tasks": ["created_at", "updated_at", "version", "created_by", "updated_by", "org_id", "client_id", "parent_id", "implementer_actor_id", "pinned_actor_id", "bounce_count", "fail_count", "creator_actor_id", "logged_hours", "started_at", "completed_at", "claimed_by_run_id", "lease_expires_at", "pr_state", "testing", "hold_at", "screenshots", "hold_kind", "runs_on_json"],
+    "team_members": ["team_id", "actor_id", "role_key", "is_lead", "max_concurrent_runs", "created_at", "deleted_at"],
+    "teams": ["id", "created_at", "updated_at", "deleted_at", "version", "created_by", "updated_by", "org_id", "name", "description_md", "lead_actor_id", "color", "branches_json"],
+    "workflow_states": ["created_at", "updated_at", "version", "created_by", "updated_by", "owner_role", "color", "auto"]
+  }
+}
