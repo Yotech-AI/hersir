@@ -1118,6 +1118,16 @@ span.mem-tag { cursor: default; }
 .content.project-coord { display: flex; flex-direction: column; overflow: hidden; }
 .project-coord .coord-scroll { padding: 24px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 0; }
 .project-coord .coord-composer { padding: 8px max(24px, calc((100% - 760px * var(--chat-scale, 1)) / 2)) 16px; }
+/* HT-156: the project page's Website block (ProjectWebsite): the site's icon, 32 px, or the project's dot in a 32px spot,
+   beside its name (one line, a link) and description (two lines at most) */
+.site-block { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; }
+.site-dot { flex: none; width: 10px; height: 10px; margin: 11px; border-radius: 50%; background: var(--text-3); }
+.site-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.site-text p { margin: 0; font-size: var(--fs-sm); }
+.site-name { overflow: hidden; color: var(--text); font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.site-name:hover { text-decoration: underline; }
+.site-desc { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.site-fail { color: var(--danger); }
 .docs-page > .dd-shell { flex: 1; }
 
 /* ---------- Hersir on your other computers (GA-328; GA-317's design: design/hersir-cloud.md, sheets B and C) ---------- */
