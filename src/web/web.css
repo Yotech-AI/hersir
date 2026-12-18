@@ -1,101 +1,142 @@
-/* The web app's own few rules (GA-396, GA-397): the app's styles do the rest. Its phone layout (GA-398) is in app.css, under .web-app.phone. */
+/* The web app's own few rules (GA-396, GA-397): the app's styles do the rest. Its phone layout (GA-398) is in app.css, under .web-app.phone.
+   HT-145: in hersir.dev's look (design/pwa-2/README.md, *The look*): web-tokens.css has its colours, dark and light, its type,
+   radius and spacing, and the status dot; Icon.tsx its icons. The rules below put them on the screens as they are: their
+   layout and words are later cards'. */
+@import "./web-tokens.css";
+
 html, body, #root { height: 100%; }
+html, body { background: var(--page); }
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+a { color: var(--accent-text); }
 .web-app { height: 100%; }
 .web-app .page-island > .error-banner { margin: var(--space-2, 8px); }
 .web-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 24px;
   text-align: center; color: var(--text-2); }
-.web-empty h1 { margin: 0; color: var(--text); font-size: 1.5rem; }
+.web-empty h1 { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); }
 
-/* GA-397 (GA-321 decision 12): the PWA's own screens are one island under a bar on the background, with the Hersir mark
-   and Hersir; the title in t-drawer-title, the text in t-small text-2, fields 44 high, full-width buttons, numbered steps
-   on 24 px discs on raised with a line-2 border. The phone's own status bar and home indicator are the safe areas. */
+/* ---------- icons: one 1.5px stroke, never filled, in the colour of their text ----------
+   The PWA's own draw theirs with Icon.tsx (.pwa-icon: its size and stroke inline). The parts it shares with the desktop app
+   draw lucide's icons as they are: their line is 1.5px at whatever size they are drawn, and they are 16, 20 or 22px. */
+.web-app svg.lucide:not(.pwa-icon), .web-own svg.lucide:not(.pwa-icon) { stroke-width: 1.5px; fill: none; }
+.web-app svg.lucide:not(.pwa-icon) *, .web-own svg.lucide:not(.pwa-icon) * { vector-effect: non-scaling-stroke; }
+.web-app .icon.sm { width: 16px; height: 16px; }
+.web-app .btn .icon { width: 20px; height: 20px; }
+
+/* ---------- buttons: pills. Primary is accent with on-accent; secondary the raised pill with its hairline; Deny raised
+   with danger's words; a sheet's one destructive button danger-fill; quiet ones (ghost) have no fill. Words in Label. ---------- */
+.web-app .btn, .web-own .btn { border-radius: var(--radius-full); }
+.web-app .btn.primary, .web-own .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.web-app .btn.primary:hover, .web-own .btn.primary:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+.web-app .btn.danger { border-color: var(--line); background: var(--raised); color: var(--danger); }
+.web-app .btn.danger:hover { background: var(--raised-2); }
+.web-app .ask .btn.danger { border-color: var(--danger-fill); background: var(--danger-fill); color: #ffffff; }
+.web-app .ask .btn.danger:hover { border-color: var(--danger-fill); background: color-mix(in srgb, var(--danger-fill) 88%, #000000); }
+.web-app .btn.ghost:hover, .web-own .btn.ghost:hover { background: var(--raised); }
+/* the PWA's own screens' buttons and a page's one action; the chat's blocks keep their buttons' size until their own cards
+   draw them again (a wider button squeezes a block's title) */
+.web-own .btn, .web-settings .btn, .web-app .ask .btn, .web-app.phone :is(.phone-elsewhere, .host-off-actions) .btn { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+
+/* ---------- fields: raised, radius-field, 16px so Safari doesn't zoom into one; the focus ring accent-text ---------- */
+.web-app .input, .web-app .select, .web-app .textarea, .web-own .input { border-color: var(--line); border-radius: var(--radius-field); background: var(--raised); }
+.web-app .input:focus, .web-app .select:focus, .web-app .textarea:focus, .web-own .input:focus { border-color: var(--accent-text); box-shadow: none; }
+.web-app.phone input.input, .web-app.phone textarea.input, .web-app.phone .select { font-size: 16px; }
+
+/* ---------- links in the shared parts: accent-text (the accent itself is a fill, too dark for words on page) ---------- */
+.web-app .prose a, .web-app .chat-read-only a, .web-app .link-btn, .web-app .made-foot .made-all, .web-app .tool-card a.tc-label:hover,
+.web-app .made-line .made-id:hover, .web-app .pr-num:hover, .web-app .archive-row mark, .web-app .badge.info { color: var(--accent-text); }
+.web-app .chat-msg.user .bubble .item-chip.kind-project { color: var(--accent-text); }
+
+/* GA-397 (GA-321 decision 12): the PWA's own screens are one island under a bar, with the Hersir mark and Hersir; the title,
+   the text, fields 44 high, full-width buttons, numbered steps on 24 px discs on raised. HT-145: the bar and the island are
+   on page, so the screen is one surface; the mark in accent beside Hersir in Logo; the title in Title (Hero on a sign-in
+   screen), the text in Body text-2, labels, hints and errors in Meta; the main action a 52px pill; 16 from the screen's
+   sides. The phone's own status bar and home indicator are the safe areas. */
 .web-own { display: flex; flex-direction: column; height: 100%; min-height: 100dvh;
   padding: env(safe-area-inset-top, 0px) calc(var(--island-gap) + env(safe-area-inset-right, 0px)) calc(var(--island-gap) + env(safe-area-inset-bottom, 0px)) calc(var(--island-gap) + env(safe-area-inset-left, 0px));
-  background: linear-gradient(180deg, var(--canvas-from), var(--canvas-to)); }
-.web-bar { display: flex; flex: none; align-items: center; gap: 10px; height: var(--size-touch); padding: 0 6px; color: var(--text); }
-.web-bar .web-icon-btn { margin-left: -6px; margin-right: -4px; }
-.web-name { font-size: var(--fs); font-weight: 650; }
+  background: var(--page); color: var(--text); }
+.web-bar { display: flex; flex: none; align-items: center; gap: 8px; height: var(--size-touch); padding: 0 calc(var(--pwa-side) - var(--island-gap)); color: var(--text); }
+.web-bar .web-icon-btn { margin-left: -12px; margin-right: -4px; }
+.web-name { color: var(--text); }
 .web-bar-right { margin-left: auto; }
-.web-mark { display: inline-flex; flex: none; color: var(--needs); }
+.web-mark { display: inline-flex; flex: none; color: var(--accent); }
 .web-mark svg { display: block; width: 20px; height: 20px; }
-.web-island { flex: 1; min-height: 0; overflow: auto; border-radius: var(--island-radius); background: var(--island); }
-.web-page { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; padding: 24px 20px 28px; }
-.web-page h1 { margin: 0 0 12px; color: var(--text); overflow-wrap: anywhere; }
-.web-text { margin: 0 0 18px; color: var(--text-2); font-size: 12.5px; line-height: 18px; }
-.web-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.web-island { flex: 1; min-height: 0; overflow: auto; border-radius: var(--island-radius); background: var(--page); }
+.web-page { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; padding: var(--pwa-space-5) calc(var(--pwa-side) - var(--island-gap)) var(--pwa-space-6); }
+/* Title; Hero on a sign-in screen */
+.web-page h1 { margin: 0 0 var(--pwa-space-3); color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); overflow-wrap: anywhere; }
+.web-hero .web-page h1 { margin-bottom: var(--pwa-space-2); font: var(--type-hero); letter-spacing: var(--type-hero-spacing); }
+.web-text { margin: 0 0 var(--pwa-space-5); color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-text a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .web-text:last-child { margin-bottom: 0; }
-.web-wide { width: 100%; min-height: 44px; justify-content: center; font-size: 14px; }
-.web-wide .icon { width: 16px; height: 16px; }
-.web-page .web-wide + .web-text { margin-top: 18px; }
+.web-wide { width: 100%; min-height: var(--button-l); justify-content: center; gap: var(--pwa-space-2); }
+.web-page .web-wide + .web-text { margin-top: var(--pwa-space-5); }
 .web-form { display: flex; flex-direction: column; }
-.web-label { display: block; margin: 0 0 8px; color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+.web-label { display: block; margin: 0 0 var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 /* 16 px in a phone's field, so Safari doesn't zoom in when it takes the focus */
-.web-field { height: 44px; padding: 0 12px; font-size: 16px; }
-.web-field.mono { font-size: 15px; letter-spacing: .02em; }
-.web-hint { margin: 8px 0 18px; color: var(--text-3); font-size: var(--fs-xs); line-height: 16px; }
-.web-error { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; color: var(--danger); font-size: 12.5px; line-height: 18px; }
-.web-error .icon { flex: none; width: 16px; height: 16px; margin-top: 1px; }
-.web-steps { display: flex; flex-direction: column; gap: 14px; margin: 0 0 20px; padding: 0; list-style: none; color: var(--text); font-size: 13.5px; line-height: 20px; }
-.web-steps li { display: flex; align-items: flex-start; gap: 12px; }
-.web-step { display: inline-grid; flex: none; place-content: center; width: 24px; height: 24px; margin-top: -2px; border: 1px solid var(--line-2);
-  border-radius: 50%; background: var(--raised); color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
-.web-arrow { display: inline; width: 13px; height: 13px; margin: 0 1px; vertical-align: -2px; color: var(--text-2); }
-.web-status { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line-2);
-  border-radius: var(--radius-l); background: var(--raised); color: var(--text); font-size: 12.5px; line-height: 18px; }
-.web-status .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
-.web-paired { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 14px 12px 12px; border: 1px solid var(--line-2);
-  border-radius: var(--radius-l); }
-.web-paired p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; }
-.web-paired p .icon { width: 16px; height: 16px; color: var(--success); }
-.web-icon-btn { display: inline-grid; flex: none; place-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius);
-  background: transparent; color: var(--text-2); cursor: pointer; }
-.web-icon-btn:hover { background: var(--canvas-hover); color: var(--text); }
-.web-icon-btn .icon { width: 16px; height: 16px; }
+.web-field { height: var(--tap); padding: 0 var(--pwa-space-3); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-field.mono { font-family: var(--font-mono); font-size: 16px; font-weight: 500; letter-spacing: var(--type-mono-spacing); }
+.web-hint { margin: var(--pwa-space-2) 0 var(--pwa-space-4); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-error { display: flex; align-items: flex-start; gap: var(--pwa-space-2); margin: 0 0 var(--pwa-space-4); color: var(--danger); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-error .icon { flex: none; margin-top: 1px; }
+.web-steps { display: flex; flex-direction: column; gap: var(--pwa-space-3); margin: 0 0 var(--pwa-space-5); padding: 0; list-style: none; color: var(--text);
+  font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-steps li { display: flex; align-items: flex-start; gap: var(--pwa-space-3); }
+.web-step { display: inline-grid; flex: none; place-content: center; width: 24px; height: 24px; margin-top: 0; border: 1px solid var(--line);
+  border-radius: 50%; background: var(--raised); color: var(--text); font: var(--type-meta); font-weight: 600; letter-spacing: 0; }
+/* a chevron in the text: text-3 */
+.web-arrow { display: inline; margin: 0 1px; vertical-align: -3px; color: var(--text-3); }
+.web-status { display: flex; align-items: center; gap: var(--pwa-space-3); margin: 0 0 var(--pwa-space-4); padding: var(--pwa-space-3) var(--pwa-space-4);
+  border-radius: var(--radius-block); background: var(--raised); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-status .icon { flex: none; }
+.web-paired { display: flex; flex-direction: column; gap: var(--pwa-space-3); margin-top: var(--pwa-space-4); padding: var(--pwa-space-4);
+  border-radius: var(--radius-block); background: var(--raised); }
+.web-paired p { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 0; font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-paired p b { font-weight: 600; }
+.web-icon-btn { display: inline-grid; flex: none; place-content: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-full);
+  background: transparent; color: var(--text); cursor: pointer; }
+.web-icon-btn:hover { background: var(--raised); }
 
 /* S8 No connection, in the page island */
-.web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
-.web-center .web-big-icon { width: 20px; height: 20px; color: var(--text-2); }
-.web-center-title { margin: 0; color: var(--text); font-size: 15px; line-height: 22px; font-weight: 600; }
-.web-center .web-text { max-width: 320px; margin: 0 0 6px; }
+.web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--pwa-space-3); padding: var(--pwa-space-5) var(--pwa-side); text-align: center; }
+.web-center .web-big-icon { color: var(--text-2); }
+.web-center-title { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); }
+.web-center .web-text { max-width: 320px; margin: 0 0 var(--pwa-space-2); }
 .web-center .web-wide { max-width: 360px; }
 
-/* P3: the computer chip at the top bar's left (the host's initials in a 22 px mark, a 6 px success dot while connected;
-   dashed line-2 with monitor-off on an island disc while it is off), and the switcher it opens. */
+/* P3: the computer chip at the top bar's left (the host's initials on a raised disc, the success dot while connected;
+   dashed with monitor-off while it is off), and the switcher it opens. */
 .web-side-tools { z-index: 2; }
-.web-chip { display: inline-grid; place-content: center; width: 44px; height: 44px; margin-left: -6px; padding: 0; border: 0; border-radius: var(--radius);
-  background: transparent; color: var(--text-2); cursor: pointer; }
-.web-chip:hover { background: var(--canvas-hover); }
+.web-chip { display: inline-grid; place-content: center; width: var(--tap); height: var(--tap); margin-left: -6px; padding: 0; border: 0; border-radius: var(--radius-full);
+  background: transparent; color: var(--text); cursor: pointer; }
+.web-chip:hover { background: var(--raised); }
 .web-chip-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.web-host-mark { position: relative; display: inline-grid; flex: none; place-content: center; border: 1px solid var(--line-2); border-radius: 6px;
-  background: var(--island); color: var(--text); font-size: 9.5px; font-weight: 700; letter-spacing: .02em; }
-.web-host-mark.chip { width: 22px; height: 22px; }
-.web-host-mark.row { width: 32px; height: 32px; border-radius: 8px; font-size: 11.5px; }
-.web-host-mark.off { border-style: dashed; color: var(--text-3); }
-.web-host-mark.off .icon { width: 12px; height: 12px; }
-.web-host-mark .web-dot { position: absolute; right: -3px; bottom: -3px; width: 6px; height: 6px; border: 1.5px solid var(--island); border-radius: 50%;
-  box-sizing: content-box; background: var(--success); }
-.web-host-mark .web-mark-spin { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--float); color: var(--text-2); }
+.web-host-mark { position: relative; display: inline-grid; flex: none; place-content: center; border: 1px solid var(--line); border-radius: var(--radius-full);
+  background: var(--raised); color: var(--text); font: 600 13px/1 var(--font-sans); letter-spacing: 0; }
+.web-host-mark.chip { width: 28px; height: 28px; }
+.web-host-mark.row { width: 36px; height: 36px; font-size: 14px; }
+.web-host-mark.off { border-style: dashed; border-color: var(--text-3); background: transparent; color: var(--text-3); }
+.web-host-mark .web-dot { position: absolute; right: -3px; bottom: -3px; box-sizing: content-box; border: 2px solid var(--page); }
+.web-host-mark .web-mark-spin { position: absolute; right: -6px; bottom: -6px; border-radius: 50%; background: var(--float); color: var(--text-2); }
 .web-scrim { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
 .web-menu { position: fixed; top: calc(var(--island-gap) + env(safe-area-inset-top, 0px)); bottom: calc(var(--island-gap) + env(safe-area-inset-bottom, 0px));
   left: calc(var(--island-gap) + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 2px; width: min(319px, calc(100vw - 56px));
-  padding: 6px 8px; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--island-radius); background: var(--float); box-shadow: var(--shadow-drawer); }
-.web-menu-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-left: 10px; }
-.web-group { color: var(--text-3); font-size: 11.5px; line-height: 16px; font-weight: 700; letter-spacing: .06em; }
+  padding: var(--pwa-space-2); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--float); box-shadow: var(--shadow-drawer); }
+.web-menu-head { display: flex; align-items: center; justify-content: space-between; height: var(--tap); padding-left: var(--pwa-space-3); }
+.web-group { color: var(--text-2); font: var(--type-meta); font-weight: 600; letter-spacing: var(--type-meta-spacing); }
 .web-hosts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.web-host-row, .web-nav-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 10px; border: 0; border-radius: var(--radius);
-  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.web-host-row { min-height: 56px; }
-.web-host-row:hover, .web-nav-row:hover { background: var(--hover); }
-.web-host-row.on { background: var(--selected); }
+.web-host-row, .web-nav-row { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: 0 var(--pwa-space-3); border: 0; border-radius: var(--radius-field);
+  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
+.web-host-row { min-height: 60px; }
+.web-host-row:hover, .web-nav-row:hover { background: var(--raised); }
+.web-host-row.on { background: var(--raised-2); }
 .web-host-row[data-state="offline"] .web-host-text b, .web-host-row[data-state="removed"] .web-host-text b { color: var(--text-3); }
 .web-host-text { display: flex; flex-direction: column; min-width: 0; }
-.web-host-text b { overflow: hidden; font-size: 14px; line-height: 20px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.web-host-text span { overflow: hidden; color: var(--text-2); font-size: 12.5px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.web-nav-row { min-height: 44px; color: var(--text-2); font-size: 13.5px; }
-.web-nav-row .icon { width: 16px; height: 16px; }
+.web-host-text b { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.web-host-text span { overflow: hidden; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.web-nav-row { min-height: var(--tap); }
 .web-nav-row { text-decoration: none; }
-/* GA-400: the menu's places, Chat and, at the foot, Settings; the current one on selected */
-.web-nav-row.on { background: var(--selected); color: var(--text); }
+/* GA-400: the menu's places, Chat and, at the foot, Settings; the current one on raised-2 */
+.web-nav-row.on { background: var(--raised-2); color: var(--text); }
 .web-foot { margin-top: auto; }
 
 /* GA-400: iOS draws its status bar over the page (black-translucent); the phone's layout leaves its room, and so does the
@@ -103,17 +144,84 @@ html, body, #root { height: 100%; }
 .app.web-app:not(.phone) { padding-top: env(safe-area-inset-top, 0px); }
 
 /* S5 Add to Home Screen: the steps' discs hold Safari's icons */
-.web-icon-steps .web-step .icon { width: 16px; height: 16px; color: var(--text); }
+.web-icon-steps .web-step .icon { color: var(--text); }
 .btn.ghost.web-later { color: var(--text); }
 
-/* S6, S7 Settings: NOTIFICATIONS and THIS PHONE, 10 apart, in a column as wide as the PWA's own screens */
-.web-settings { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 560px; margin: 0 auto; padding: 16px 20px 24px; }
-.web-section { display: flex; flex-direction: column; gap: 10px; }
+/* S6, S7 Settings: NOTIFICATIONS and THIS PHONE, 24 apart, in a column as wide as the PWA's own screens */
+.web-settings { display: flex; flex-direction: column; gap: var(--pwa-space-5); width: 100%; max-width: 560px; margin: 0 auto; padding: var(--pwa-space-4) calc(var(--pwa-side) - var(--island-gap)) var(--pwa-space-5); }
+.web-section { display: flex; flex-direction: column; gap: var(--pwa-space-3); }
 .web-section .web-group { margin: 0; color: var(--text-2); }
 .web-section .web-text { margin: 0; }
 .web-section .web-error { margin: 0; }
-.web-on { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 12.5px; line-height: 18px; }
-.web-on .icon { flex: none; width: 16px; height: 16px; color: var(--success); }
+.web-on { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 0; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-blocked { color: var(--text); }
-.web-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.web-two .web-wide { min-width: 0; padding: 0 10px; }
+.web-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pwa-space-2); }
+.web-two .web-wide { min-width: 0; padding: 0 var(--pwa-space-3); white-space: normal; text-align: center; }
+
+/* ---------- the phone's parts (app.css's .web-app.phone) in the look: the top bar's title in Label and its icons 22px in
+   text; the text box raised with its hairline and radius 24, Send accent with on-accent, Stop a secondary pill; your
+   messages raised bubbles with radius 16 and the Chief's in Body; blocks that ask you something raised with radius 16;
+   a command's box radius 12. ---------- */
+.web-app.phone .phone-title { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+.web-app.phone .phone-top .btn.ghost, .web-app.phone .phone-top .web-chip { color: var(--text); }
+.web-app.phone .phone-top .icon { width: 22px; height: 22px; }
+.web-app.phone .phone-top .web-chip .icon { width: 16px; height: 16px; }
+.web-app .composer-box { border-color: var(--line); border-radius: var(--radius-text-box); background: var(--raised); }
+.web-app .composer-box:focus-within { border-color: var(--line); box-shadow: none; }
+.web-app.phone .composer-box { padding: var(--pwa-space-3) var(--pwa-space-4); }
+.web-app.phone .phone-attach .btn.ghost { color: var(--text); }
+.web-app.phone .phone-composer-foot .stop-btn { border-color: var(--line); background: var(--raised); color: var(--text); }
+.web-app .chat-msg.user .bubble { border-radius: var(--radius-block); background: var(--raised); }
+.web-app.phone .chat-msg.user .bubble { padding: var(--pwa-space-2) var(--pwa-space-4); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .chat-msg.agent .prose { font-size: 16px; line-height: 1.5; letter-spacing: var(--type-body-spacing); }
+.web-app .pending-actions { border-radius: var(--radius-block); }
+.web-app.phone .pending-actions { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app .tool-card, .web-app.phone .pending-actions .pa-text, .web-app.phone .pending-actions .pa-diff { border-radius: var(--radius-field); }
+.web-app .error-banner { border-radius: var(--radius-field); }
+.web-app .toast { border-color: var(--line); border-radius: var(--radius-block); }
+.web-app .ask { border-color: var(--line); border-radius: var(--radius-block); }
+.web-app .ask h2 { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+.web-app .ask p { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .phone-elsewhere { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .phone-elsewhere .icon { color: var(--text-2); }
+
+/* What the Chief asks (AskBlock.tsx) and the blocks that wait for you: raised boxes with their hairline and radius 16, the
+   one being answered with accent-text's line; its icon in text-2, its answers' rows on page with radius 12. The accent is a
+   fill here, so it tints nothing: a card's chip is accent-text on accent-soft, the setup's icon on raised. */
+.web-app .ask-block { border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--raised); }
+.web-app .ask-block.current { border-color: var(--accent-text); box-shadow: none; }
+.web-app .ask-block.read { border-color: var(--line); background: transparent; }
+.web-app .ask-icon { color: var(--text-2); }
+.web-app .ask-row { border-color: var(--line); border-radius: var(--radius-field); background: var(--page); }
+.web-app .ask-row:hover:not(:disabled) { border-color: var(--text-3); background: var(--page); }
+.web-app .waiting-block { border-color: var(--line); border-radius: var(--radius-block); }
+.web-app .waiting-block.current { border-color: var(--accent-text); }
+.web-app :is(.item-chip, .prose a.item-chip) { background: var(--accent-soft); color: var(--accent-text); }
+.web-app :is(.item-chip, .prose a.item-chip):hover { background: var(--raised-2); color: var(--accent-text); }
+.web-app .setup-icon { background: var(--raised); color: var(--text); }
+.web-app .composer-input .btn.composer-plus { border-radius: var(--radius-full); color: var(--text); }
+.web-app .composer-input .btn.composer-plus .icon { width: 20px; height: 20px; }
+
+/* ---------- no text under 13px in the parts the PWA shares with the desktop app: their small sizes are 13 here, ids and
+   codes in Mono. A file's type on its tile grows the tile with it. ---------- */
+.web-app :is(.kbd, .badge, .state, .answer-time, .pr-sub, .pr-end .badge, .pg-cli, .composer-foot, .composer-hint, .sb-cli, .host-count, .live-tag,
+  .pri.urgent, .pop .pop-label, .runs-on-pill-once, .rop-model, .composer-pills .btn) { font-size: 13px; }
+.web-app :is(.id, .chip-id, .made-line .made-id) { font: var(--type-mono); letter-spacing: var(--type-mono-spacing); }
+.web-app.phone .pending-actions :is(.pa-text, .pa-diff) { font-size: 13px; }
+.web-app :is(.file .ext, .files.compact .file .ext) { width: auto; min-width: 32px; height: 32px; padding: 0 4px; font-size: 13px; letter-spacing: -0.02em; }
+.web-app .avatar { font-size: 13px; letter-spacing: 0; }
+.web-app .avatar:not(.lg):not(.xl) { width: 28px; height: 28px; }
+/* icons there: 16 for chevrons and small actions (the answer's Copy), 20 beside a block's words; an agent's role icon on
+   its tile (the Chief's crown above Ask Chief in an empty chat) 22, not a share of the tile */
+.web-app .answer-copy .icon { width: 16px; height: 16px; }
+.web-app .avatar .icon { width: 20px; height: 20px; }
+.web-app .avatar.xl .icon { width: 22px; height: 22px; }
+
+/* ---------- every tap target at least 44 on the phone (README, *Radius, spacing, sizes*) ----------
+   The answer's Copy: 44 square, round, centred where the 28 one was, so its row under the answer keeps its 28 and the
+   time its place. An answer the Chief offers and Your next message answers this: rows 44 high. Waiting for you's pill:
+   the README's 44-high row, its count 44 high to tap; its hairline drawn inside, so the buttons in it fill its height. */
+.web-app.phone .answer-copy { width: var(--tap); height: var(--tap); margin: 0 -8px; border-radius: var(--radius-full); }
+.web-app.phone .ask-row { min-height: var(--tap); }
+.web-app.phone .waiting-pill { height: var(--tap); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
+.web-app.phone .waiting-pill .wf-count { display: inline-flex; align-items: center; align-self: stretch; min-height: var(--tap); }

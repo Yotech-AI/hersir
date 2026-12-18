@@ -39,6 +39,7 @@ import { safeUrl } from "./push";
 import { AddToHomeScreen, NoConnection, PairStart, PairWait, SignIn, type PairingView } from "./screens";
 import { plugin } from "./shims";
 import { base64url, deviceName, finishSignIn, startSignIn } from "./signin";
+import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
 import type { SettingsModel } from "./WebSettings";
 import "../styles/fonts.css";
@@ -62,9 +63,8 @@ if (path === "/pair") {
 
 markWebApp();
 applyAppearance(document.documentElement, getAppearance());
-// the browser's bars take the theme's canvas (data-theme, not the system's)
-document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
-  getComputedStyle(document.documentElement).getPropertyValue("--canvas-from").trim() || "#0b0c0e");
+// HT-145: dark or light like the phone, unless Dark or Light was picked; the browser's bars take its page colour
+followTheme();
 registerWorker();
 // a file dropped beside a drop zone doesn't open in the tab instead of the app
 window.addEventListener("dragover", (e) => e.preventDefault());

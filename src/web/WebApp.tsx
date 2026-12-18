@@ -24,6 +24,7 @@ import { PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
 import { HostChip, HostSwitcher, NoConnection } from "./screens";
+import { Icon } from "./Icon";
 import { WebSettings, type SettingsModel } from "./WebSettings";
 
 /** Every place but the chat. */
@@ -31,7 +32,7 @@ export function OnComputer() {
   return (
     <>
       <div className="topbar"><div className="crumbs"><a href="#/chat">Chat</a></div></div>
-      <div className="content host-only"><Monitor className="icon" /><p>{ON_A_COMPUTER}</p></div>
+      <div className="content host-only"><Icon icon={Monitor} /><p>{ON_A_COMPUTER}</p></div>
     </>
   );
 }
@@ -60,7 +61,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const chip = shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setMenu(true)} />;
   const banner = note && (
     <div className="error-banner" role="alert"><span>{note}</span>
-      <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={closeNote}><X className="icon" /></button></div>
+      <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={closeNote}><Icon icon={X} /></button></div>
   );
   const noConnection = <NoConnection hosts={ws.hosts.map((h) => h.name)} onRetry={() => { void retry().catch(() => {}); }} />;
   const switcher = menu && (

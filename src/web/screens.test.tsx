@@ -49,7 +49,9 @@ describe("GA-321's screens, word for word", () => {
     const paired = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "paired" } }));
     expect(text(paired)).toContain("Paired with PC Open PC's board");
     expect(text(paired)).not.toContain("Cancel");
-    expect(paired).toContain("lucide-circle-check");
+    // HT-145: the paired state is a success dot before its words, no longer a check icon
+    expect(paired).toContain('<span class="status-dot" data-status="success" aria-hidden="true"></span><b>Paired with PC</b>');
+    expect(paired).not.toContain("lucide-circle-check");
     for (const message of ["That code has expired: show a new one on PC.", "PC didn't add this phone."]) {
       const refused = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "refused", message } }));
       expect(refused).toContain('role="alert"');

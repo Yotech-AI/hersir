@@ -130,12 +130,16 @@ describe("a darker dark mode (HT-68)", () => {
     expect(ratio(dark("st-cancelled"), dark("selected"))).toBeCloseTo(3.03, 2);
   });
 
-  it("the web app's bars take the new background: web.html, the manifest and main.ts's fallback", () => {
-    const bg = colour("dark", "canvas-from");
-    expect(read("web.html")).toContain(`<meta name="theme-color" content="${bg}" />`);
+  // HT-145 moved the web app to hersir.dev's look: its bars take the PWA's own dark page (src/web/web-tokens.css), no
+  // longer the desktop's canvas; src/web/theme.test.ts pins that. The desktop's canvas keeps its darker dark.
+  it("the web app's bars take the PWA's dark page, not the desktop's canvas (HT-145)", () => {
+    const page = /--page:\s*(#[0-9a-f]{6});/.exec(read("src/web/web-tokens.css"))?.[1];
+    expect(page).toBe("#0f1114");
+    expect(read("web.html")).toContain(`<meta name="theme-color" content="${page}" />`);
     const manifest = JSON.parse(read("public/manifest.webmanifest")) as { theme_color: string; background_color: string };
-    expect([manifest.theme_color, manifest.background_color]).toEqual([bg, bg]);
-    expect(read("src/web/main.ts")).toContain(`getPropertyValue("--canvas-from").trim() || "${bg}"`);
+    expect([manifest.theme_color, manifest.background_color]).toEqual([page, page]);
+    expect(read("src/web/main.ts")).toContain("followTheme();");
+    expect(colour("dark", "canvas-from")).toBe("#0b0c0e");
   });
 
   it("light mode is unchanged: its surfaces, text and accents keep their values", () => {
