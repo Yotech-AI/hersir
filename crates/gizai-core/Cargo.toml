@@ -26,6 +26,14 @@ calamine = "0.38"
 cfb = "0.14"
 encoding_rs = "0.8"
 codepage = "0.1"
+# A project's website (HT-155, src/site): its page's <head> and icon fetched with ureq (as gizai-cloud-client does, no proxy,
+# every address checked first); the icon decoded (PNG, ICO, JPEG, GIF, WebP) and re-encoded as a 64 × 64 PNG; an SVG icon
+# drawn by resvg without text, fonts, images or anything outside the file.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+url = "2"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "gif", "webp"] }
+resvg = { version = "0.51", default-features = false }
 
 # Local time on Windows (db.rs: local_offset_secs).
 [target.'cfg(windows)'.dependencies]

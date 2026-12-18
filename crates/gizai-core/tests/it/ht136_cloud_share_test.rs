@@ -399,6 +399,6 @@ fn migration_0034_makes_the_teams_tables_and_they_are_on_the_schemas_lists() {
     assert!(schema.table("run_summaries").is_some(), "run_summaries is shared");
     let last = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string()).max().unwrap();
-    assert_eq!(last, "0034_teams.sql");
-    assert_eq!(gizai_core::db::SCHEMA_VERSION, 34);
+    assert_eq!(last, "0035_project_website.sql", "HT-155's 0035 after it");
+    assert_eq!(gizai_core::db::SCHEMA_VERSION, 35);
 }

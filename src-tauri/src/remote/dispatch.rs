@@ -480,6 +480,8 @@ pub const HOST_ONLY: &[&str] = &[
     "cloud_start_restore", "cloud_computers", "cloud_remove_computer", "cloud_open_account", "cloud_set_name",
     // HT-136: Teams: opening a workspace downloads data to the host, sharing sends data off it
     "workspace_open", "workspace_close", "share_project", "unshare_project",
+    // HT-155: Refresh reads a project's website from the host
+    "refresh_project_site",
     // Use from other devices: this computer's own devices and hosts
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",

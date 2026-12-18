@@ -653,7 +653,9 @@ async fn every_field_the_three_tools_gave_before_is_still_there_and_unchanged() 
     let p = t.ok("get_project", json!({"project": "KADE"})).await;
     assert_eq!(keys(&p), sorted(&["project", "tasks_by_column", "time_tracking", "docs", "files"]));
     assert_eq!(keys(&p["project"]), sorted(&["id", "key", "number", "name", "client", "status", "goal_md", "repo_path", "default_branch",
-        "color", "repository", "provider", "team_lead_may_merge", "test_runs_at_once", "team"]), "{p}");
+        "color", "repository", "provider", "team_lead_may_merge", "test_runs_at_once", "team",
+        // HT-155: its website and what its page said
+        "website_url", "site"]), "{p}");
     assert_eq!((p["project"]["key"].clone(), p["project"]["name"].clone()), (json!("KADE"), json!("Kade portal")));
     // tasks per column as before: the archived card isn't in it
     assert_eq!(p["tasks_by_column"], json!({"In progress": 1}), "{p}");

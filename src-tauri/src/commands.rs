@@ -112,6 +112,8 @@ pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
         // HT-44: a new project, or one back from archived, gets its Coordinator; it follows the project to its team
         if let Ok((id, _)) = &saved {
             crate::coordinator::after_save(st, &st.you_id, id);
+            // HT-155: a new website address is read in the background; the save doesn't wait for it
+            crate::site::after_save(st, id);
         }
         saved
     }.map_err(e)).await?;
@@ -122,6 +124,14 @@ pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
         pull_soon(&st);
     }
     Ok(out)
+}
+/// HT-155: Refresh: reads the project's website again (its page's head and its icon, at most 8 seconds) and returns the
+/// project with what was read. Host only: the read goes out from this computer.
+#[tauri::command]
+pub async fn refresh_project_site<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<Project> {
+    let project = off(&st, move |st| crate::site::refresh(st, &id).map_err(e)).await?;
+    changed(&app, "projects");
+    Ok(project)
 }
 /// GA-225: what moving the project to team `team_id` would do, for the project form's question (`projects::team_move`).
 #[tauri::command]
