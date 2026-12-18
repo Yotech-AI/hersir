@@ -211,5 +211,17 @@ a { color: var(--accent-text); }
 .web-app :is(.file .ext, .files.compact .file .ext) { width: auto; min-width: 32px; height: 32px; padding: 0 4px; font-size: 13px; letter-spacing: -0.02em; }
 .web-app .avatar { font-size: 13px; letter-spacing: 0; }
 .web-app .avatar:not(.lg):not(.xl) { width: 28px; height: 28px; }
-/* icons there: 16 for chevrons and small actions (the answer's Copy), 20 beside a block's words */
+/* icons there: 16 for chevrons and small actions (the answer's Copy), 20 beside a block's words; an agent's role icon on
+   its tile (the Chief's crown above Ask Chief in an empty chat) 22, not a share of the tile */
 .web-app .answer-copy .icon { width: 16px; height: 16px; }
+.web-app .avatar .icon { width: 20px; height: 20px; }
+.web-app .avatar.xl .icon { width: 22px; height: 22px; }
+
+/* ---------- every tap target at least 44 on the phone (README, *Radius, spacing, sizes*) ----------
+   The answer's Copy: 44 square, round, centred where the 28 one was, so its row under the answer keeps its 28 and the
+   time its place. An answer the Chief offers and Your next message answers this: rows 44 high. Waiting for you's pill:
+   the README's 44-high row, its count 44 high to tap; its hairline drawn inside, so the buttons in it fill its height. */
+.web-app.phone .answer-copy { width: var(--tap); height: var(--tap); margin: 0 -8px; border-radius: var(--radius-full); }
+.web-app.phone .ask-row { min-height: var(--tap); }
+.web-app.phone .waiting-pill { height: var(--tap); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
+.web-app.phone .waiting-pill .wf-count { display: inline-flex; align-items: center; align-self: stretch; min-height: var(--tap); }
