@@ -284,10 +284,19 @@ company's API key, not one person's Claude plan."
    deletes it. Never for a subscription token: that would be Hersir collecting and passing on "Claude.ai credentials or
    session tokens".
 
-**Sealed at rest**: the runner's store is one file in its state folder, encrypted with a key that only the runner's
-service gets from systemd at start, bound to the machine's TPM2 when it has one (3.4 has systemd's own words for it).
-A copy of the disk, or a backup of the folder, doesn't open on another machine. Where systemd can't do that (a
-container), it is a file of mode `0600` owned by the runner's user, and the runner's status says so.
+**Sealed at rest** [V systemd's words, read 2026-12-18; I the design]: the runner's store is one file in its state
+folder, encrypted (XChaCha20-Poly1305) with a random store key. The install makes that key once and seals it with
+`systemd-creds encrypt`, whose default "auto" uses the TPM2 "if a TPM2 device is found and not running in a
+container", and the host's own key (`/var/lib/systemd/credential.secret`, "only accessible to the root user") when
+`/var/lib/systemd/` is on persistent media; a TPM2-sealed credential "can only be decrypted again by the local
+machine". The unit loads it with `LoadCredentialEncrypted=` (systemd 247 and later): systemd decrypts it at start and
+puts it in `$CREDENTIALS_DIRECTORY`, "placed in unswappable memory" and "only accessible to the UID associated with the
+unit … (and the superuser)". So the runner's own user can't read its store without the running service, and a copy of
+the disk or of the folder doesn't open elsewhere. `hersir-runner key set` and `login` hand what they get to the running
+service over its own socket, which writes the store. systemd itself warns that "environment variables are not suitable
+for passing secrets … to service processes": the store key never is one. Where systemd can't do this (a container, a
+system without systemd), the store key is a file of mode `0600` owned by the runner's user, and the runner's status
+says "sealed by file only".
 
 **How a run gets it** [V the mechanism, I the rest]: only in the environment of the CLI it starts, under the names
 that CLI signs in with, which Hersir already keeps for that CLI alone (`run_env.rs:31-46`, 2.3 item 6); never in a
@@ -540,3 +549,239 @@ Code's cloud sessions on their own machines. Hersir's runner is different in wha
 workflow with columns, QA and Coordinators, not chat sessions), which CLIs it runs (Claude Code, Codex, ACP CLIs), and
 whose plan it needs (any Claude plan for an own runner, any API key for a pool). But it means Anthropic may grow into
 this space, and that Hersir's runner should stay a thin layer around the vendors' own CLIs (section 7, risk 9).
+
+## 4. Options
+
+Three ways to build Cloud Agents [I; sizes in agent-days, HT and HC together, after T's phases 1 to 3].
+
+| | A. The desktop Hersir on a server, as one more computer of a member | **B. A runner without a window, joined to the workspace** (recommended) | C. Runners hosted by Hersir Cloud |
+|---|---|---|---|
+| What it is | the usual Hersir, started with `--background` in a headless compositor (as `scripts/ui-test.sh` uses `cage`), signed in as a member; it holds that member's copy and takes the cards they take on it; they manage it through Remote | `hersir-runner`: the run engine without Tauri, as a systemd service; joined by a join code; the workspace's own device; own runners and pools; a box per run; the workspace's limits (3.1 to 3.4) | Hersir Cloud runs a sandbox per card (as E2B sells them) with the customer's API key passed in; nothing to install |
+| Signing in | the desktop's, which needs a browser on that machine | a join code, then its own token | the customer's account |
+| Its CLI login | the member's own, on the server | an own runner: its member's; a pool: the company's key (3.2) | the company's key, kept by Hersir |
+| Pools | no: it is a person's computer | yes | yes |
+| Its CLI's questions | to the member's chat, through Remote: they can answer | denied at once; the run ends `needs_decision` when stuck | denied at once |
+| Sandbox | as on a desktop | a box per run and a proxy (3.4) | Hersir's |
+| On the server | WebKitGTK, GTK, a compositor, D-Bus and a Secret Service: a desktop | git, ssh, Podman | nothing |
+| "A server of yours" (the roadmap) | yes | yes | no: `PAID-FEATURES.md:158` says hosted sandboxes are "not planned" |
+| Vendor terms | as the desktop | 3.2 | Anthropic's "hosted sandboxes or other agent infrastructure", the Commercial Terms, and every customer's key on Hersir's servers |
+| Risks | a desktop on a server; a person's account; no pool; Remote's host-only list keeps setting it up off the device | moving the engine out of the Tauri crate (busy files); Podman on customers' servers | breaches, cost and liability on Hersir; against the roadmap |
+| Size | about 4 to 6 | **about 35 to 45** (section 8) | 60 or more, and a running cost |
+
+**Recommended: B.** It is the only option with pools, a sandbox fit for cards other people wrote, and nothing of a
+desktop on a server; it keeps the vendors' rules (logins made on the runner, pools on company keys) and Hersir's own
+(no inference sold, no customer's key on Hersir's servers). **A** works already once T's phase 3 is built, for one
+person who keeps a spare PC with a screen at home: that is Remote and Teams, not Cloud Agents, and section 6 lets the
+docs say so. **C** contradicts "a server of yours" and makes Hersir responsible for running strangers' code with their
+keys.
+
+## 5. The design (option B)
+
+### 5.1 The screens
+
+They use the existing components and tokens (`design/tokens.json`), in app.hersir.dev's shell from T's HT-a and HT-b:
+a status shown by colour gets its dot, teal `--live` only for an agent working now, gold `--needs` only where someone
+is needed. Plain words, sentence case. The names are fictional.
+
+**On app.hersir.dev** (workspace → Runners; owners and admins manage, every member sees):
+
+```
+ Runners                                                                    [Add a runner]
+ ● build-1   For everyone   Started             2 of 2 at work ●   Claude Code: API key          0.33.0
+ ● ana-box   For Ana        Paused              0 of 1             Claude Code: until 3 Dec 2027  0.33.0
+ ○ build-2   For everyone   Waiting to start    joined from 203.0.113.7 · 4F2A-9C1B                [Start]
+
+ Add a runner
+ Name           [build-1              ]
+ Takes cards    (•) For everyone   ( ) For one member [Ana ▾]
+                For everyone needs your company's API key, not one person's Claude or ChatGPT plan.
+                                                                        [Cancel]  [Make a join code]
+
+ On your server, as root:
+   curl -fsSL https://hersir.dev/runner.sh | sh       installs Hersir's runner and checks its signature
+   hersir-runner join HJ-7K2Q-…                       works once, for an hour
+ Then start it here. Its fingerprint shows on both sides.
+
+ build-1                                                                     [Pause]  [Remove]
+ Online · Linux x86_64 · Hersir 0.33.0 · fingerprint 4F2A-9C1B
+ At work    HT-12 Sign-in page · Frontend for Ana · 12 min ●                            [Stop]
+            HT-15 Export as CSV · Backend for Ben · 3 min ●                             [Stop]
+ Sign-ins   Claude Code 2.1.400: API key · Codex 0.180: API key
+ Today      7 runs · $12.40 of $50
+ Limits     Projects HT, GA · 2 at once · 90 minutes and 200 tool calls a run · $5 a run · $50 a day    [Change]
+```
+
+**On a card** (the desktop's card page and app.hersir.dev's, phase R1; Send to the pool in R3):
+
+```
+ HT-12  Sign-in page                                     [Take ▾]   Take on this computer
+ Assigned to Ana                                                    Take on ana-box
+                                                                    Send to build-1
+                                                                    Send to the pool
+ Runs on build-1 for Ana · Frontend agent · 12 min ●     [Stop]
+
+ ● build-1 needs you                                                (gold: the run ended needs_decision)
+   It couldn't install libvips: denied, as nobody watches build-1 (sudo apt install libvips-dev).
+   [Continue on build-1]   [Take on this computer]
+```
+
+- **A run's summary** in the card's activity reads as a member's computer's, with "on build-1 for Ana", its minutes,
+  tool calls and cost.
+- **The desktop has no runner settings**: runners are set up on the server and managed on app.hersir.dev, the one
+  place for people (Jefsev, 18 December, T 0). The desktop only sends cards, shows where they run, and stops them.
+- **What Cloud Agents needs from other design cards** [I]: app.hersir.dev's shell and workspace sidebar (T's HT-a),
+  where *Runners* is one more place; the card page on the web (T's HT-d and HT-f).
+
+### 5.2 The data
+
+**On Hersir Cloud** (HC migrations; T 5.2's tables are assumed built) [I]:
+
+```
+runners            (id UUID = the runner's device id, workspace_id, name, mode CHECK (pool|own),
+                    for_member_id NULL,                       -- an own runner's member
+                    added_by_member_id, sign_pub, box_pub, fingerprint,
+                    token_hash UNIQUE, token_expires_at, platform, app_version,
+                    state CHECK (waiting|started|paused), joined_ip, created_at, started_at, last_seen_at, removed_at)
+runner_join_codes  (id, workspace_id, code_hash UNIQUE, name, mode, for_member_id NULL, created_by_member_id,
+                    expires_at, used_at, runner_id NULL)
+runner_limits      (workspace_id, runner_id NULL,             -- NULL: the pool's default
+                    projects JSON, columns JSON NULL, senders JSON, runs_at_once, minutes, tool_calls,
+                    usd_per_run NULL, usd_per_day NULL, updated_by_member_id, updated_at)
+claims             + device_kind, + for_member_id NULL, + stop_requested_at NULL      -- T 5.2's table
+```
+
+- **A runner is not an account's device**: it is the workspace's, with a token of its own (a hash kept, as T keeps
+  invites). HC's `devices` table needs an account (`user_id`, 2.3 item 4), and a pool must outlive the member who added
+  it [I]. A `runner` middleware checks its token, as `device` checks a computer's, and `routes/channels.php` lets it
+  join `private-workspace.<ws>` and its own `private-runner.<id>`.
+- **Its status** (runs at work, free places, CLIs and their sign-ins, its roles per column) is kept in Laravel's cache
+  with a 5-minute life, written when it changes and when the runner connects, and read by the Runners page; online
+  comes from Reverb's presence. Not in SQLite (3.5).
+- **The sharing schema** (T 5.2) gets: the card's `runs_on` (`{ runner_id: string | "pool", by_member_id, at }` or
+  null), which members and up write and the runner never does; run summaries' `runner_id`, `for_member_id`, `minutes`,
+  `tool_calls`, `cost_usd_micros` and `denied` (a list of short strings); and the writer `runner`, which may write only
+  the cards it holds a claim on: their column by gates, comments, `branch`, `pr_url`, `hold` and its reason, and run
+  summaries.
+- **The audit log** (T 3.5) gets: a join code made, a runner joined, started, paused, removed; its limits changed; a
+  card sent to a runner or the pool, or taken back; a run on a runner started, stopped and ended (runner, for whom,
+  agent, CLI, outcome, cost). The joining address goes in as T's IP addresses do, cleared after 30 days.
+
+**In the app** (one migration, the next free number when HT-j is built, chained with the other cards that add one;
+`SCHEMA_VERSION` goes up) [I]: the card's `runs_on` as a column of `tasks` (`runs_on_json TEXT`), and the run
+summary's new fields in T's run summaries table. No column is dropped (A8).
+
+**On the runner** [I]: a Hersir database of its own (the same schema, through the same core), with its copy of the
+workspace's shared projects, its agents (from a team template), its runs and their logs; `runner.toml` (root's: its
+projects' commands, its narrower limits, its hosts, its box's image and runtime); and the sealed store (3.2).
+
+### 5.3 Contracts
+
+**Hersir Cloud's API** (`https://cloud.hersir.dev/api/v1`, PROTOCOL.md's error form `{ error, message }`) [I]. † needs
+`code`, the authenticator's code, as T's admin calls.
+
+| Call | Who | Body → answer | Phase |
+|---|---|---|---|
+| `POST /workspaces/{ws}/runners/join-codes` † | owner, admin | `{ name, mode: "pool" \| "own", for_member_id?, code }` → `{ join_code, expires_at }` | R1 |
+| `POST /runners/join` | anyone with a join code (no token) | `{ join_code, runner_id, name, platform, app_version, sign_pub, box_pub }` → `201 { runner: { id, name, mode, for_member_id, workspace: { id, name } }, runner_token, expires_at, fingerprint }` | R1 |
+| `POST /runners/me/token` | the runner | `{}` → `{ runner_token, expires_at }` (the old one revoked) | R1 |
+| `PUT /runners/me/status` | the runner | `{ app_version, free_places, runs: [{ task_id, run_id, agent, role, for_member_id, started_at }], clis: [{ name, kind, version, login: "api_key" \| "provider" \| "subscription" \| "none", signed_in_until }], roles: { <column_id>: [<role>] } }` → `{ state, limits }` | R1 |
+| `GET /workspaces/{ws}/runners` | every role | → `[{ id, name, mode, for_member_id, state, online, platform, app_version, fingerprint, joined_ip?, last_seen_at, status, limits, spent_today_usd }]` (`joined_ip` for owners and admins only) | R1 |
+| `POST /workspaces/{ws}/runners/{id}/start` † | owner, admin; an own runner's member | `{ code }` → the runner | R1 |
+| `POST /workspaces/{ws}/runners/{id}/pause` | owner, admin; an own runner's member | `{}` → the runner | R1 |
+| `DELETE /workspaces/{ws}/runners/{id}` † | owner, admin; an own runner's member | `{ code }` → `204` | R1 |
+| `POST /workspaces/{ws}/claims` | a member's computer (T), or a runner | `{ task_id, run_id, device_id, for_member_id? }` (`for_member_id` required from a runner) → `{ expires_at }`; `409 claimed`, `403 not_sent`, `403 outside_limits`, `402 spent_today` | R1 |
+| `DELETE /workspaces/{ws}/claims/{task_id}` | the claim's computer; also the member it runs for, an owner or an admin (`{ stop: true }`) | → `204`; rings `claim.changed { task_id, stopped }` | R1 |
+| `PUT /workspaces/{ws}/runners/{id}/limits` † | owner, admin | `{ projects, columns, senders, runs_at_once, minutes, tool_calls, usd_per_run, usd_per_day, code }` → the limits | R3 |
+| `POST /workspaces/{ws}/runners/me/next` | a pool's runner | `{ run_id }` → `200 { task_id, for_member_id, expires_at }` (claimed) or `204` | R3 |
+
+New errors: `401 code_invalid` ("This join code is wrong, used or older than an hour. Make a new one on
+app.hersir.dev."), `401 runner_removed`, `403 runner_waiting` ("build-2 waits to be started on app.hersir.dev."),
+`403 not_sent`, `403 outside_limits`, `402 spent_today` ("build-1 has spent its $50 for today."), `422
+pool_needs_api_key` (a pool's status reports a subscription login).
+
+**Reverb** [I]: on `private-workspace.<ws>` (T 5.3), which a started runner may join: `ws.changed`, `claim.changed {
+task_id, stopped? }`, `runners.changed {}`. On `private-runner.<id>`: `runner.started`, `runner.paused`,
+`runner.removed`, `limits.changed`.
+
+**The app's commands** (`src/api.ts`, Tauri commands beside T's in `src-tauri/src/cloud.rs` or `workspaces.rs`, each
+on `ALLOWED` or `HOST_ONLY` in `src-tauri/src/remote/dispatch.rs`; app.hersir.dev answers the same names from the API
+through T's cloud adapter) [I]:
+
+```ts
+type RunnerMode = "pool" | "own";
+type RunnerState = "waiting" | "started" | "paused";
+type RunnerLogin = "api_key" | "provider" | "subscription" | "none";
+type RunnerCli = { name: string; kind: string; version: string; login: RunnerLogin; signedInUntil: number | null };
+type RunnerRun = { taskId: string; runId: string; agent: string; role: string; forMemberId: string; startedAt: number };
+type RunnerLimits = { projects: string[]; columns: string[] | null; senders: "members" | string[]; runsAtOnce: number;
+                      minutes: number; toolCalls: number; usdPerRun: number | null; usdPerDay: number | null };
+type Runner = { id: string; workspaceId: string; name: string; mode: RunnerMode; forMemberId: string | null;
+                state: RunnerState; online: boolean; platform: string; appVersion: string; fingerprint: string;
+                lastSeenAt: number | null; freePlaces: number; runs: RunnerRun[]; clis: RunnerCli[];
+                limits: RunnerLimits; spentTodayUsd: number };
+type RunsOn = { runnerId: string | "pool"; byMemberId: string; at: number } | null;
+
+runners(workspaceId: string): Promise<Runner[]>                                  // ALLOWED
+sendToRunner(taskId: string, runnerId: string | "pool" | null): Promise<void>    // ALLOWED: null takes it back
+stopOnRunner(taskId: string): Promise<void>                                      // ALLOWED
+continueOnRunner(taskId: string, note: string | null): Promise<void>             // ALLOWED: sends it back with the note
+// Task gets `runsOn: RunsOn`; a run summary gets `runnerId`, `forMemberId`, `minutes`, `toolCalls`, `costUsd`, `denied`.
+// events: "runners-changed"; cards keep "rows-changed".
+// app.hersir.dev only, through the API: addRunner (join code), startRunner, pauseRunner, removeRunner, setRunnerLimits.
+```
+
+**`hersir-runner` on the server** (its own words are pinned in its docs page, `docs/features/runners.md`, and its
+test) [I]:
+
+```
+hersir-runner join <join code>       joins a workspace, once; prints the fingerprint
+hersir-runner login claude|codex     the vendor's own sign-in, as the runner's user; keeps what it gives
+hersir-runner key set <name>         an API key from standard input, into the sealed store
+hersir-runner repo add <url>         clones a shared project's repository; prints the deploy key to add
+hersir-runner team import <file>     its agents and columns from a team template (.hersir-team.json)
+hersir-runner check                  what it needs and has: git, ssh, Podman, subordinate ids, systemd's sealing, its logins
+hersir-runner status                 its state, runs at work, logins and limits
+hersir-runner log <card>             a run's log, kept 14 days
+hersir-runner serve                  runs; the systemd service starts this
+hersir-runner leave                  leaves the workspace and wipes its copy of the board
+```
+
+### 5.4 Security and privacy
+
+3.1 to 3.4 hold the detail [I]. In short: a join code once, for an hour, and a runner that waits for Start with its
+fingerprint; its own token, revoked at once by Remove; a writer that can touch only the cards it claimed; logins made
+on the runner through the vendors' own sign-in, a sealed store bound to the machine, API keys behind a proxy outside
+the box; pools only on company keys; the repository's own CLI settings never loaded; a box per run with only its
+worktree, and a network allowlist; limits the server enforces and the runner can only narrow; every step audited. What
+Hersir Cloud learns of a runner is its name, version, address at join, status and run summaries: never a login, key,
+code, log or prompt. YoTech remains the customer's processor for the board (T 3.5); a runner adds no new kind of
+personal data beyond whom a run was for.
+
+### 5.5 How it is tested
+
+- **The server (Pest)**: every call of 5.3 with its errors and each role; a join code used twice, late or for another
+  workspace; a runner that isn't started can't claim; `next` hands each card once under racing runners; limits and the
+  daily cap refuse claims; Remove refuses the next call and the channel; a runner's write outside its claimed card is
+  refused.
+- **The engine without a window**: a test program built from the new crate runs a card with the fake CLIs
+  (`crates/gizai-agents/tests/fake-claude*`, `fake-acp.cjs`) with no Tauri linked, on all three systems in CI; `cargo
+  tree` of `hersir-runner` has no `tauri`, `wry` or `webkit2gtk`.
+- **The runner (Rust, against the fake server of `crates/gizai-cloud-client`)**: join, status, a claim, a run, a
+  summary; Deny at once; a stop; an expired login holds the runner, not the card; the sealed store opens only with its
+  key (a fake credentials folder in the test, never systemd's real one); nothing in the run's environment but its CLI's
+  own login; a repository's `.claude/settings.json` with a hook is not loaded.
+- **The box (Linux CI, `#[cfg(target_os = "linux")]`)**: a fake CLI in a rootless Podman box can't read the runner's
+  store, `~/.ssh` or another worktree, can't reach a host off the allowlist, and can reach one on it; it is gone after
+  the run. Skipped with a sentence where Podman is missing; CI's Ubuntu image has it [I].
+- **Two Hersirs and a runner** on one computer, each with its own data folder and fake keychain (`docs/remote.md`, *Two
+  Hersirs on one computer*): Ana sends a card to the runner, Ben sees "Runs on build-1 for Ana", the summary reaches
+  both.
+- **The screens**: component tests from 5.3's types; Playwright on app.hersir.dev against the local server for Add a
+  runner, Start, Pause, Remove and limits; `scripts/ui-test.sh` for the card's Send to runner and "Runs on".
+
+### 5.6 What is left out
+
+Runners hosted by Hersir; Windows runners; a pool on members' own subscription logins; keys sent from app.hersir.dev
+(D5); a run's log streamed to teammates (D8); cards signed by members' keys (risk 4); a runner taking cards of several
+workspaces; scaling runners up and down by the queue (GitHub's autoscaling); a runner as a headless Remote host for one
+person (D7); the Chief's chat or a Coordinator on a runner (they stay on members' computers).
