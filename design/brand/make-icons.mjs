@@ -107,15 +107,19 @@ function legacy(png) {
 function icns(file) {
   const b = readFileSync(file), small = legacy(cut[16]), large = legacy(cut[32]);
   const swap = { is32: small.rgb, s8mk: small.mask, il32: large.rgb, l8mk: large.mask, ic11: cut[32] };
-  const parts = [];
+  const found = [];
   for (let p = 8; p < b.length;) {
     const type = b.toString("ascii", p, p + 4), len = b.readUInt32BE(p + 4);
-    const data = swap[type] ?? b.subarray(p + 8, p + len), head = Buffer.alloc(8);
-    head.write(type, 0, "ascii");
-    head.writeUInt32BE(data.length + 8, 4);
-    parts.push(head, data);
+    found.push([type, swap[type] ?? b.subarray(p + 8, p + len)]);
     p += len;
   }
+  // Tauri writes the parts in a different order on each run; sorted by type, the same icons give the same file (HT-133).
+  const parts = found.sort(([a], [z]) => (a < z ? -1 : 1)).flatMap(([type, data]) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, "ascii");
+    head.writeUInt32BE(data.length + 8, 4);
+    return [head, data];
+  });
   const head = Buffer.alloc(8);
   head.write("icns", 0, "ascii");
   head.writeUInt32BE(8 + parts.reduce((s, x) => s + x.length, 0), 4);
