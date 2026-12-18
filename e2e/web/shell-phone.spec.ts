@@ -13,6 +13,9 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
 
+/** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
+const HINT = "Message the Chief";
+
 const SIZES = [{ width: 375, height: 812 }, { width: 430, height: 932 }] as const;
 const TOUCH = 44;
 
@@ -76,7 +79,7 @@ const tokenColour = (page: Page, token: string) => page.evaluate((t) => {
 async function openChat(page: Page, at = "/") {
   await page.goto(at);
   await expect(page.locator(".app.web-app.phone")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(title(page)).toHaveText("PC");
 }
 
@@ -158,7 +161,7 @@ for (const size of SIZES) {
       // and Chat again
       await place(page, "Chat").tap();
       await expect(page).toHaveURL(/#\/chat$/);
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
     });
 
     test("the side menu (C9): Search chats and cards, the four latest earlier chats, All earlier chats and you at its foot, which opens Settings one level down", async ({ page, request }, info) => {

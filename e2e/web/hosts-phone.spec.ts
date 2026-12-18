@@ -13,6 +13,9 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
 
+/** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
+const HINT = "Message the Chief";
+
 const SIZES = [{ width: 375, height: 812 }, { width: 430, height: 932 }] as const;
 const TOUCH = 44;
 /** The chip at 600px and wider. */
@@ -64,7 +67,7 @@ const firstInTop = (page: Page) => top(page).locator(".phone-top-start").evaluat
 /** The one chat with PC's Chief (HT-10), once PC answers: ☰ at the top bar's left, PC with ⌄ (HT-146), and its message box;
  *  no New chat. */
 async function chatsList(page: Page) {
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(title(page)).toHaveText("PC");
   await expect(computer(page)).toHaveAttribute("aria-label", "PC. Switch computer");
   expect(await firstInTop(page)).toBe("Menu");
