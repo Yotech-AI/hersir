@@ -9,7 +9,7 @@ import { RefreshCw } from "lucide-react";
 import { refreshProjectSite } from "../api";
 import type { Project } from "../types";
 import { useWorkspace } from "../lib/hosts";
-import { readingSite, siteLabel } from "../lib/projectSite";
+import { readingSite, siteLabel, websiteProblem } from "../lib/projectSite";
 import { isWebApp } from "../lib/webApp";
 import { ProjectMark } from "./ProjectMark";
 
@@ -27,6 +27,9 @@ export function ProjectWebsite({ project: p, onRead }: { project: Project; onRea
   const site = p.site ?? null;
   const reading = readingSite(p);
   const description = site?.description?.trim();
+  const label = siteLabel(site, url);
+  // only an http(s) address becomes a link (the backend saves no other)
+  const link = websiteProblem(url) === null;
   const refresh = () => {
     if (busy) return;
     setBusy(true);
@@ -44,7 +47,9 @@ export function ProjectWebsite({ project: p, onRead }: { project: Project; onRea
       <div className="panel site-block">
         <ProjectMark icon={p.siteIcon} color={p.color} size={32} dot="site-dot" />
         <div className="site-text">
-          <a className="site-name" href={url} title={url} onClick={(e) => { e.preventDefault(); openUrl(url).catch(() => {}); }}>{siteLabel(site, url)}</a>
+          {link
+            ? <a className="site-name" href={url} title={url} onClick={(e) => { e.preventDefault(); openUrl(url).catch(() => {}); }}>{label}</a>
+            : <span className="site-name" title={url}>{label}</span>}
           {reading ? <p className="faint" role="status">Reading the site…</p> : description && <p className="site-desc muted" title={description}>{description}</p>}
           {!reading && site?.error && <p className="faint">{site.error}</p>}
           {err && <p className="site-fail" role="alert">{err}</p>}
