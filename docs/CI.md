@@ -53,7 +53,7 @@ gh api repos/Yotech-AI/hersir/actions/runners --jq '.runners[] | {name, status, 
 
 The last line should show `hersir`, `online`, with the labels `self-hosted`, `Linux`, `X64` and `hersir`. The token is fetched once by the command itself, and never goes in the repository or on a card. The runner updates itself when GitHub releases a new version.
 
-Your user must be in the `docker` group (`groups | grep docker`), as for Hersir Cloud's runner. The first run makes `~/actions-runner/hersir/cache` itself.
+Your user must be in the `docker` group (`groups | grep docker`), as for Hersir Cloud's runner. Make the cache folder once too, so it is yours from the start: `mkdir -p ~/actions-runner/hersir/cache`. Without it Docker makes it as root, and the first run's last step gives it to you.
 
 ## What it costs this computer
 
