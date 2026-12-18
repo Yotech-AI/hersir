@@ -13,12 +13,12 @@
 // #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
 import { memo, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleAlert, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { openFile } from "../../api";
 import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
-import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
+import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, toolKind, type Group, type ToolKind } from "../../lib/chat";
 import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
@@ -71,17 +71,23 @@ function pretty(v: unknown): string {
   return JSON.stringify(v, null, 2);
 }
 
+/** The icon of a call's row by its kind (T3 Code's work log). */
+const KIND_ICON: Record<ToolKind, typeof Eye> = {
+  read: Eye, search: Search, edit: SquarePen, agent: Bot, ask: MessageCircle, web: Globe, git: GitMerge, terminal: Terminal, other: Wrench,
+};
+
 /** Memoised on its message (GA-176): the group that holds the answer being written redraws with each streamed piece, and its
  *  tool cards needn't read their input and result again. */
 export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
   const [open, setOpen] = useState(false);
   const c = toolCard(m);
   const t = (m.tool ?? {}) as Record<string, unknown>;
+  const Kind = KIND_ICON[toolKind(m.toolName ?? "")];
   return (
     <div className={`tool-card ${c.state}`}>
       <div className="tc-row">
         <span className="tc-state" aria-hidden>{c.state === "running" ? <span className="pulse" /> : c.state === "error" ? <CircleAlert className="icon sm" />
-          : c.state === "waiting" ? <Clock className="icon sm" /> : <Check className="icon sm" />}</span>
+          : c.state === "waiting" ? <Clock className="icon sm" /> : <Kind className="icon sm" />}</span>
         <span className="tc-verb">{c.verb}</span>
         {c.label && (c.href ? <a className="tc-label" href={c.href}>{c.label}</a> : <span className="tc-label">{c.label}</span>)}
         <button className="tc-more" aria-expanded={open} aria-label={open ? "Hide details" : "Show details"} title="Details" onClick={() => setOpen((o) => !o)}>

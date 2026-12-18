@@ -19,7 +19,7 @@ function demo() {
   const msg = (role: string, at: number, m: Partial<ChatMessage> = {}): ChatMessage =>
     ({ id: `demo-${++n}`, threadId: THREAD, role, createdAt: t0 + at * MIN, ...(role === "user" ? {} : { authorId: CHIEF, authorName: "Chief" }), ...m });
   const tool = (at: number, run: string, toolName: string, input: Row, result?: unknown, isError = false) =>
-    msg("tool", at, { runId: run, toolName, tool: { id: `call-${n + 1}`, input, ...(result === undefined ? {} : { result: JSON.stringify(result), isError }) } });
+    msg("tool", at, { runId: run, toolName, tool: { id: `call-${n + 1}`, input, ...(result === undefined ? {} : { result: typeof result === "string" ? result : JSON.stringify(result), isError }) } });
   const ask = (a: Partial<ChatAsk> & Pick<ChatAsk, "kind" | "title" | "answers">): ChatAsk =>
     ({ taskIds: [], tasks: [], waiting: true, answeredAt: null, dismissedAt: null, recommended: null, closed: null, ...a });
   const messages: ChatMessage[] = [

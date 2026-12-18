@@ -712,22 +712,29 @@ label.ask-row.ask-own { cursor: text; }
 .msg-term-wait { visibility: hidden; }
 .msg-term-why { padding: 2px 0 0 9px; color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
 
-.tool-card { max-width: calc(560px * var(--chat-scale, 1)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: var(--fs-sm); }
-.tool-card .tc-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 10px; }
-.tool-card .tc-state { display: grid; place-items: center; width: 14px; flex: none; color: var(--text-3); }
+/* A call as T3 Code's work log draws it: one quiet line with no box. An icon for its kind (reading, searching, writing, an
+   agent, the web…, lib/chat's toolKind), what it did in --text-2 and what it was about; the chevron for its input and
+   result shows on hover (always on a touch screen). A run of calls sits close together. Running: the pulse; refused: the
+   danger icon and why under it. */
+.tool-card { max-width: calc(560px * var(--chat-scale, 1)); font-size: var(--fs-sm); }
+.chat-body > .tool-card + .tool-card { margin-top: -6px; }
+.tool-card .tc-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px; border-radius: var(--radius); }
+.tool-card .tc-row:hover { background: var(--hover); }
+.tool-card .tc-state { display: grid; place-items: center; width: 16px; flex: none; color: var(--text-3); }
 .tool-card .tc-verb { color: var(--text-2); white-space: nowrap; }
-.tool-card .tc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; text-decoration: none; }
+.tool-card .tc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .tool-card a.tc-label:hover { color: var(--accent); text-decoration: underline; }
-.tool-card .tc-more { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-3); cursor: pointer; flex: none; }
+.tool-card .tc-more { display: grid; place-items: center; width: 22px; height: 22px; margin-left: auto; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-3); cursor: pointer; flex: none; opacity: 0; }
+.tool-card .tc-row:hover .tc-more, .tool-card .tc-more:focus-visible, .tool-card .tc-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .tool-card .tc-more { opacity: 1; } }
 .tool-card .tc-more:hover { background: var(--hover); color: var(--text); }
 .tool-card .tc-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
-.tool-card.error { border-color: var(--danger-soft); }
 .tool-card.error .tc-state { color: var(--danger); }
-/* GA-312: a call Hersir kept for your OK (it waits under the answer). */
-.tool-card.waiting { border-color: var(--needs); }
-.tool-card.waiting .tc-state { color: var(--needs); }
-.tool-card .tc-error { padding: 0 10px 8px 32px; color: var(--danger); overflow-wrap: anywhere; }
-.tool-card .tc-detail { padding: 8px 10px 4px; border-top: 1px solid var(--line); }
+
+/* GA-312: a call Hersir kept for your OK (it waits under the answer): its clock and its line in --needs. */
+.tool-card.waiting .tc-state, .tool-card.waiting .tc-verb { color: var(--needs); }
+.tool-card .tc-error { padding: 0 8px 4px 26px; color: var(--danger); overflow-wrap: anywhere; }
+.tool-card .tc-detail { margin: 2px 0 6px 9px; padding: 4px 10px 0 15px; border-left: 1px solid var(--line-2); }
 .tool-card .tc-h { font-size: var(--fs-xs); color: var(--text-3); }
 .tool-card pre { margin: 4px 0 8px; max-height: 240px; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 

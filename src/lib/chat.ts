@@ -23,6 +23,24 @@ export function toolName(raw: string): string {
   return prefix ? raw.slice(prefix.length) : raw;
 }
 
+/** The kind of a call, for the icon its row gets (T3 Code's work log): reading, searching, writing, an agent, asking you, the
+ *  web, git, a shell, or another server's tool. */
+export type ToolKind = "read" | "search" | "edit" | "agent" | "ask" | "web" | "git" | "terminal" | "other";
+const KINDS: Record<string, ToolKind> = {
+  Read: "read", Grep: "search", Glob: "search", WebFetch: "web", WebSearch: "web", Bash: "terminal",
+  memory_search: "search", memory_list: "read", memory_read: "read",
+  start_agent_run: "agent", continue_agent_run: "agent", stop_agent_run: "agent", hand_to_coordinator: "agent",
+  ask_you: "ask", start_chat: "ask", merge_pull_request: "git", update_checkout: "git",
+};
+/** A call's kind by its tool's name: Hersir's own tools that only look (get_, list_, read_, check_, show_) read, the rest of
+ *  them write, unless they are in KINDS; another server's tool is "other". */
+export function toolKind(raw: string): ToolKind {
+  const name = toolName(raw);
+  if (KINDS[name]) return KINDS[name];
+  if (!isHersirTool(raw)) return "other";
+  return /^(get|list|read|check|show)_/.test(name) ? "read" : "edit";
+}
+
 /** Each Hersir tool's line: what it did ("Changed task") and its base form ("change task"), for a call that was refused
  *  ("Couldn't change task DU-37") or kept for your OK ("Waiting for your OK: change task DU-37"). */
 const VERBS: Record<string, [done: string, base: string]> = {

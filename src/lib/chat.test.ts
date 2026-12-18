@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolName, withSnapshot,
+import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolKind, toolName, withSnapshot,
   type DraftChange, type LiveDraft } from "./chat";
 import type { ChatMessage } from "../types";
 
@@ -41,6 +41,27 @@ describe("toolCard", () => {
   it("words Claude Code's own tools and passes unknown ones through", () => {
     expect(toolCard(tool("Read", { input: { file_path: "/srv/kade/README.md" }, result: "x", isError: false }))).toMatchObject({ verb: "Read a file", label: "README.md" });
     expect(toolCard(tool("mcp__other__thing", { input: {}, result: "x", isError: false })).verb).toBe("mcp__other__thing");
+  });
+});
+
+describe("toolKind: the icon a tool's row gets (T3 Code's work log)", () => {
+  it("reading, searching, writing, agents, asking, the web and git each have theirs; anything else the wrench", () => {
+    const kinds = Object.fromEntries([
+      "Read", "mcp__hersir__get_task", "mcp__hersir__list_projects", "mcp__hersir__check_board", "mcp__gizai__read_doc", "mcp__hersir__memory_read",
+      "Grep", "Glob", "mcp__hersir__memory_search",
+      "mcp__hersir__create_task", "mcp__hersir__update_task", "mcp__hersir__move_task", "mcp__hersir__write_doc", "mcp__hersir__memory_append",
+      "mcp__hersir__start_agent_run", "mcp__hersir__hand_to_coordinator",
+      "mcp__hersir__ask_you", "WebFetch", "WebSearch", "mcp__hersir__merge_pull_request", "mcp__linear__list_issues", "Bash",
+    ].map((n) => [n, toolKind(n)]));
+    expect(kinds).toEqual({
+      Read: "read", mcp__hersir__get_task: "read", mcp__hersir__list_projects: "read", mcp__hersir__check_board: "read", mcp__gizai__read_doc: "read",
+      mcp__hersir__memory_read: "read",
+      Grep: "search", Glob: "search", mcp__hersir__memory_search: "search",
+      mcp__hersir__create_task: "edit", mcp__hersir__update_task: "edit", mcp__hersir__move_task: "edit", mcp__hersir__write_doc: "edit",
+      mcp__hersir__memory_append: "edit",
+      mcp__hersir__start_agent_run: "agent", mcp__hersir__hand_to_coordinator: "agent",
+      mcp__hersir__ask_you: "ask", WebFetch: "web", WebSearch: "web", mcp__hersir__merge_pull_request: "git", mcp__linear__list_issues: "other", Bash: "terminal",
+    });
   });
 });
 
