@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 34;
+pub const SCHEMA_VERSION: i64 = 35;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -138,6 +138,8 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/0033_batches.sql")),
         // HT-136: Hersir Cloud Teams, phase 2: workspaces open here, shared projects, the outbox, run summaries
         M::up(include_str!("../migrations/0034_teams.sql")),
+        // HT-155: a project's website, what its page said and its icon
+        M::up(include_str!("../migrations/0035_project_website.sql")),
     ])
 }
 
