@@ -12,6 +12,7 @@ mod blob_test;
 mod chunks_test;
 mod docs_test;
 mod entitlement_test;
+mod ht136_workspaces_test;
 mod keys_test;
 mod no_plaintext_test;
 mod push_test;

@@ -810,7 +810,8 @@ fn keep_awake_follows_the_switch_and_is_on_by_default_without_a_battery() {
     for key in ["remote_on", "remote_keep_awake", "remote_last_host"] {
         assert!(gizai_core::scope::this_computer(key), "{key}");
     }
-    assert_eq!(gizai_core::scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts"]);
+    assert_eq!(gizai_core::scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts",
+        "cloud_workspaces", "cloud_projects", "cloud_members", "cloud_outbox", "cloud_audit_heads"]);
     // and they live in the settings
     assert_eq!(gizai_core::settings::get::<bool>(&pc.st.db, "remote_on").unwrap(), Some(false));
     assert_eq!(gizai_core::settings::get::<Option<bool>>(&laptop.st.db, "remote_keep_awake").unwrap(), Some(Some(true)));
