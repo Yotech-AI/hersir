@@ -39,6 +39,17 @@ export type Project = {
   docsOff?: string[];
   /** HT-22: its own line (Settings → Defaults → Per project); null or absent: Default, the agents' line. */
   runsOn?: RunsOn | null;
+  /** HT-155: its website, and what was read from it in the background after a save and on Refresh. */
+  websiteUrl?: string | null;          // http(s) only
+  site?: ProjectSite | null;           // null: never read
+  siteIcon?: string | null;            // "data:image/png;base64,…", 64 × 64, or null: show the colour dot
+};
+/** HT-155: what a project's website said when it was last read. `error` is one of: "The site didn't answer.", "The site
+ *  sent no web page.", "The site has no icon.", "The page is too big to read.", "That address isn't allowed.". */
+export type ProjectSite = {
+  title: string | null; description: string | null; siteName: string | null; imageUrl: string | null;
+  fetchedAt: number;                 // ms
+  error: string | null;              // one short line for the project page, or null
 };
 /** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
  *  model and an effort; a null model or effort is the CLI's own default. */
@@ -81,6 +92,10 @@ export type ProjectInput = {
   /** The project's team (GA-225). Left out (null): the first team for a new project, kept on an edit. Another team moves the
    *  project and all its cards there; refused while one of its cards has a run live or starting. */
   teamId?: string | null;
+  /** HT-155: its website, http:// or https:// only, else refused with "Use a website address that starts with http:// or
+   *  https://." and nothing is saved. "" removes it with what was read; left out (null): kept as it is. A new address is
+   *  read in the background: saving doesn't wait for it. */
+  websiteUrl?: string | null;
 };
 /** What moving a project to another team does, for the project form's question (GA-225). `cards`: all of them, archived
  *  ones included: they all move. */

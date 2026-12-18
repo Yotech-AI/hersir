@@ -215,9 +215,19 @@ pub(crate) fn list_projects(cx: &Cx, a: &Args) -> Result<Value, String> {
         .map(|p| json!({"id": p.id, "key": p.key, "name": p.name, "client": p.client_name, "status": p.status, "repo_path": p.repo_path,
                         "open_tasks": p.open_tasks, "done_tasks": p.done_tasks, "test_runs_at_once": p.test_runs_at_once,
                         // GA-225: the team whose board its cards are on
-                        "team": p.team_name}))
+                        "team": p.team_name,
+                        // HT-155: its website and what its page said (never its icon)
+                        "website_url": p.website_url, "site": site_json(p.site.as_ref())}))
         .collect();
     Ok(json!({"count": list.len(), "projects": list}))
+}
+
+/// HT-155: what a project's website said, for the tools: its title, description, site name and error. Never its icon's data.
+fn site_json(site: Option<&gizai_core::site::ProjectSite>) -> Value {
+    match site {
+        Some(s) => json!({"title": s.title, "description": s.description, "site_name": s.site_name, "error": s.error}),
+        None => Value::Null,
+    }
 }
 
 pub(crate) async fn get_project(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
@@ -248,6 +258,8 @@ pub(crate) async fn get_project(cx: &Cx<'_>, a: &Args) -> Result<Value, String> 
         "test_runs_at_once": p.test_runs_at_once,
         // GA-225: the team whose board its cards are on (update_project's team moves it)
         "team": p.team_name,
+        // HT-155: its website and what its page said when it was last read (null: never read); never its icon
+        "website_url": p.website_url, "site": site_json(p.site.as_ref()),
     }, "tasks_by_column": by_column, "time_tracking": time_tracking, "docs": docs, "files": files}))
 }
 
