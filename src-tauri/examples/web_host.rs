@@ -490,7 +490,8 @@ mod harness {
     pub fn main() {
         // HT-157: the Chief's chat in this harness hands a card to the Coordinator. The fake reads this; a Rust test's
         // process doesn't set it, so those tests still see the Chief call create_task and the host refuse it.
-        std::env::set_var("FAKE_HAND_CARDS", "1");
+        // SAFETY: the first line of main, before this harness starts any thread
+        unsafe { std::env::set_var("FAKE_HAND_CARDS", "1") };
         let a = args();
         // the control port first, so a second harness fails at once instead of after its setup; it answers once all is up
         let listener = TcpListener::bind(("127.0.0.1", a.control))
