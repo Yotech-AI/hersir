@@ -423,6 +423,9 @@ pub fn share_begin(db: &Db, project_id: &str, workspace_id: &str) -> Result<Shar
             let name: String = c.query_row("SELECT name FROM cloud_workspaces WHERE id = ?1", [&ws], |r| r.get(0)).optional()?.unwrap_or(ws);
             return Err(Error::Invalid(format!("{key} is shared with {name} already.")));
         }
+        // HT-139: a project without a team of its own uses the first team's columns: named, so they go up with it and a
+        // copy has them
+        c.execute(&format!("UPDATE projects SET team_id = {} WHERE id = ?1 AND team_id IS NULL", crate::projects::FIRST_TEAM), [project_id])?;
         c.execute("INSERT INTO cloud_projects(project_id, workspace_id, mode, opened_at) VALUES (?1, ?2, 'host', ?3)",
                   params![project_id, workspace_id, ids::now_ms()])?;
         let mut rows = project_rows(c, project_id)?;

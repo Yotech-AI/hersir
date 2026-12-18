@@ -700,6 +700,12 @@ pub fn open_copy(db: &Db, ws: &str, project_id: &str, rows: &BTreeMap<String, Ve
                         return Err(Error::Invalid("Pick your own agents for its columns.".into()));
                     }
                     list.push(a.clone());
+                    // on the copy's team too, with the role it has on its own
+                    if let Some(team) = &team {
+                        c.execute("INSERT OR IGNORE INTO team_members(team_id, actor_id, role_key, created_at)
+                                   SELECT ?1, ?2, COALESCE((SELECT role_key FROM team_members WHERE actor_id = ?2 AND deleted_at IS NULL
+                                                            ORDER BY created_at LIMIT 1), 'member'), ?3", params![team, a, now])?;
+                    }
                 }
                 crate::columns::write_agents(w, state, &list)?;
             }

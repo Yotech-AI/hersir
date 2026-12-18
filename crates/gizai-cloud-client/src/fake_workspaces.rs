@@ -529,7 +529,10 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             }
             let mut rows: BTreeMap<String, Vec<Value>> = BTreeMap::new();
             for ((tbl, _), r) in &w.rows {
-                if !r.deleted && (r.project_id.as_deref() == Some(*pid) || w.back_in(&schema, tbl, &r.body, pid)) {
+                // a label, a client or a column: in the project while a row of it points at it, as on a copy
+                let back = matches!(schema.table(tbl).and_then(|t| t.project_path()), Some(ProjectPath::Back { .. }));
+                let inside = if back { w.back_in(&schema, tbl, &r.body, pid) } else { r.project_id.as_deref() == Some(*pid) };
+                if !r.deleted && inside {
                     rows.entry(tbl.clone()).or_default().push(Value::Object(r.body.clone()));
                 }
             }

@@ -778,7 +778,9 @@ fn run(st: &AppState) {
             }
         };
         let mut wanted: Vec<String> = Vec::new();
-        if pull_due {
+        // signed out: nothing to read until this computer signs in again (the ring brings it then)
+        let signed_in = crate::cloud::signed(st).is_ok();
+        if pull_due && signed_in {
             last_pull = Some(Instant::now());
             wanted.extend(open.iter().map(|w| w.id.clone()));
         }
@@ -789,7 +791,7 @@ fn run(st: &AppState) {
             }
         }
         let mut pulled: Vec<String> = Vec::new();
-        for id in wanted.into_iter().filter(|id| open.iter().any(|w| &w.id == id)) {
+        for id in wanted.into_iter().filter(|id| signed_in && open.iter().any(|w| &w.id == id)) {
             if pulled.contains(&id) {
                 continue;
             }
@@ -799,7 +801,7 @@ fn run(st: &AppState) {
             pulled.push(id);
         }
         // HT-139: the daily jobs, looked at once an hour
-        if last_daily.is_none_or(|t| t.elapsed() >= DAILY_LOOK) {
+        if signed_in && last_daily.is_none_or(|t| t.elapsed() >= DAILY_LOOK) {
             last_daily = Some(Instant::now());
             daily(st, &mut daily_done);
         }
