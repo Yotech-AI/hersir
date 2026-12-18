@@ -609,3 +609,249 @@ by role:
 Chief's chat. A member without a computer assigns the card to a teammate who has one; once Cloud Agents exist, a card
 can go to a runner instead (3.8). So a project manager, a designer who reviews, or a client's lead needs only the web
 app, and the developers run the cards on their own computers.
+
+## 4. Options
+
+Three ways to build shared workspaces [I; sizes in agent-days for phases 1 to 3, HT and HC together, as in P].
+
+| | A. A team host over Remote | **B. Shared projects on Hersir Cloud, with copies** (recommended) | C. End-to-end shared projects, a key per workspace |
+|---|---|---|---|
+| What it is | the project's computer (or a headless Hersir on a server) is the team's host; other people's computers and web apps pair with it as devices, each with a role; the host runs everything and keeps the log; nothing is copied | 3.0: the server holds the true copy of each shared project's board; members' Hersirs keep copies and run the cards they took | B's flow, but every change is sealed with a workspace key that each member's devices hold (Bitwarden's model, or MLS); the server only orders ciphertext |
+| What the server reads | nothing (Noise, as Remote) | the shared board, not code, logs or secrets | ciphertext, sizes, times, who sends |
+| The board while the project's computer is off | gone: "PC is offline" for the whole team | there | there |
+| Who enforces roles | the host | the server, on every change | each member's Hersir, from a signed list of members; the server can only check who may write to the workspace at all |
+| The audit log | the host's; one computer can rewrite it | the server's, hash-chained, with heads members' Hersirs keep | built by each Hersir from signed changes; the server logs only metadata |
+| app.hersir.dev's board | through the host, while it is on | the API | the web app holds the workspace's key and decrypts in the browser |
+| Removing a member | unpair | refused at the next call | refused, plus a new workspace key for the rest; what they had stays readable to them |
+| Members take cards on their own computer | needs a new protocol in which one host's card runs on another computer | the copy, and a claim on the server | the copy, and a claim |
+| Cloud Agents later | the host is a server | a runner reads the server | a runner must hold the workspace key |
+| Libraries | none new | none new; the Laravel kit's team code as a pattern (MIT) | OpenMLS (MIT, 0.9.2; its browser target unsupported) or a key sharing of our own |
+| Risks | the team's board is one computer's uptime; pairing across accounts; Remote's allowlist turns into a permission system | the server holds a readable board (a breach is the customer's to report); the shared schema drifts between versions (7) | key distribution and recovery when the only admin loses their devices; a weaker audit log; the web app holding the key; search in the browser |
+| Size | about 25 to 35 | **about 45 to 60** | about 70 to 95 |
+
+**Recommended: B.** It is the only option that gives everything the card asks for at once: a board that is there when
+any one computer is off, roles a server enforces, an audit log the server keeps and members can check, a web board that
+needs no key, and a straight path to Cloud Agents. Its cost is decision 1's principle for this one kind of data: the
+server can read a shared project's board, never more (3.6). A is the cheapest and keeps everything end to end, and stays
+the right tool for one person's computers; it fails the team the day the host sleeps. C keeps the principle at about
+half again the work, and moves roles and the audit log onto members' computers, where an owner can't prove to anyone
+what happened.
+
+## 5. The design (option B)
+
+### 5.1 The screens
+
+They use the existing components and tokens (`design/tokens.json`, `design/README.md`'s islands on a background): a
+role is a plain chip, a status gets its dot, gold `--needs` only where you are needed (a card waiting for your
+**Take**), teal `--live` only for an agent working now (a teammate's run included). Words in sentence case; no Inbox,
+New task or New chat. The names below are fictional.
+
+**On app.hersir.dev** (phase 1 and 2):
+
+```
+ ┌──────────────────┐ ┌──────────────────────────────────────────────────────────────────┐
+ │ Yotech        ▾  │ │ Members                                              [Invite]    │
+ │  ● HT            │ │ Ana Ruiz      Owner           PC, MacBook                       │
+ │  ● GA            │ │ Ben Smit      Member ▾        MacBook                    ⋯      │
+ │  Members         │ │ cas@…         Viewer · invited, until 25 Dec            ⋯      │
+ │  Audit log       │ │                                                                  │
+ │  Plan            │ │ 2 of 5 seats used · Team, yearly                [Plan and seats] │
+ │ ──────────────── │ └──────────────────────────────────────────────────────────────────┘
+ │ Your computers   │
+ │  PC ●  Chat      │  the switcher holds workspaces and your own computers (Remote)
+ └──────────────────┘
+
+ Audit log                                                   [Last 30 days ▾] [Export CSV]
+ 18 Dec 14:02   Ana (PC)        removed a member     Ben Smit
+ 18 Dec 13:41   Ben (MacBook)   started a run        HT-12 · Frontend · Claude Code
+ 18 Dec 13:40   Ben (MacBook)   took a card          HT-12
+ Checked up to 18 Dec, 4,812 events.
+```
+
+The board and a card are the desktop's own (`Board.tsx`, the card's page), read-only in phase 2 (no drag, no buttons
+that write), with each card's assignee as a member's avatar and a teammate's running agent as a teal dot with
+"Frontend for Ben".
+
+**In the desktop app** (phase 2 and 3):
+
+```
+ Projects                     Share HT with a workspace
+  ● EUQR                       Workspace   [Yotech ▾]
+  ● GA                         Goes up: the project's name and key, its columns, cards, comments, labels
+ Yotech                          and short summaries of runs.
+  ● HT   shared                Stays here: the code, the folder and its setup commands, run logs, chats,
+                                 Memory, agents and every key.
+                                                                         [Cancel]  [Share]
+
+ Open Yotech's HT on this computer                    HT-12  Sign-in page
+ Folder   [~/code/hersir ▾]  github.com/yotech/…       Assigned to you by Ana      [Take]
+ Its columns here:                                     Your agents start it on this computer.
+   To do     → [Frontend ▾]   Testing → [QA ▾]
+   Review    → nobody                                  Taken by Ben on MacBook · Frontend · 12 min ●
+                                     [Cancel] [Open]
+```
+
+- **Settings → Hersir Cloud → Workspaces**: the account's workspaces with your role, **Open on this computer** or
+  **Close on this computer**, and a link to app.hersir.dev for the rest.
+- **A shared project** sits in the sidebar under its workspace's name; **Share with a workspace** is in a project's menu
+  (phase 2, on the computer it lives on).
+- **A card of a shared project**: the assignee picker lists the workspace's members; **Take** (gold only while the card
+  waits for you); "Taken by Ben on MacBook"; who wrote and last changed the text.
+- **The sidebar's foot**: "Offline: 3 changes wait to be sent", and the refused ones with **Try again** and **Drop**
+  (3.3).
+
+**What Teams needs from the design cards that aren't this one's** (app.hersir.dev's design and the PWA's new design)
+[I]: a shell with a sidebar for places beyond the chat, at desktop and phone widths; one switcher for workspaces and
+your own computers; the board and card at a browser's width (and the board read-only on a phone); the account pages in
+Hersir's style, as they move from cloud.hersir.dev's Livewire; and the hand-over to cloud.hersir.dev's sign-in and back.
+
+### 5.2 The data
+
+**On the server** (HC migrations) [I]:
+
+```
+workspaces          (id, name, created_by, status, read_only_until, stripe_subscription_id, created_at, deleted_at)
+workspace_members   (workspace_id, user_id, member_id UNIQUE,            -- member_id: the actor id in every copy
+                     role CHECK (owner|admin|member|viewer), name, handle, joined_at, removed_at)
+workspace_invites   (id, workspace_id, email, role, token_hash, invited_by, expires_at, accepted_at, withdrawn_at)
+workspace_devices   (workspace_id, device_id, user_id, opened_at, closed_at)   -- the computers that hold a copy
+shared_projects     (id = the app's projects.id, workspace_id, key, shared_by, next_task_number, created_at, stopped_at)
+shared_rows         (workspace_id, tbl, row_id, project_id, version, body JSON, seq, deleted_at)  -- the true copy
+ws_changes          (workspace_id, seq, id UNIQUE, device_id, member_id, agent, tbl, row_id, op, cols JSON, created_at)
+claims              (workspace_id, task_id, member_id, device_id, run_id, expires_at)
+audit_events        (workspace_id, seq, id, at, member_id, device_id, kind, target_type, target_id, details JSON,
+                     ip, hash)                                          -- ip cleared after 30 days
+audit_heads         (workspace_id, day, seq, hash, sig)
+```
+
+- **The rows are kept as JSON with the fields the sharing schema names**, so the server never needs Hersir's own schema:
+  it reads only a project id, a column id, an assignee and a version for its checks [I]. Run summaries are one more
+  shared table (`run_summaries`).
+- **`ws_changes` keeps 90 days**; a computer away longer gets `410 too_old` and downloads its projects' rows again.
+- **The sharing schema** is one JSON file in this repository (its tables, fields, which roles may write each, and a
+  version), which the core turns into its triggers and the server copies into its config; a test on each side pins the
+  version and the file's hash, so the two can't drift unseen.
+
+**In the app** (one migration, the next free number when the phase 2 card is built, after `0033_batches.sql`;
+`SCHEMA_VERSION` goes up with it) [I]:
+
+```sql
+CREATE TABLE cloud_workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, member_id TEXT NOT NULL,
+                               opened_at INTEGER NOT NULL, last_seq INTEGER NOT NULL DEFAULT 0, sharing_version INTEGER NOT NULL) STRICT;
+CREATE TABLE cloud_projects   (project_id TEXT PRIMARY KEY REFERENCES projects(id), workspace_id TEXT NOT NULL,
+                               mode TEXT NOT NULL CHECK (mode IN ('host','copy')), opened_at INTEGER NOT NULL) STRICT;
+CREATE TABLE cloud_members    (member_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES actors(id),
+                               role TEXT NOT NULL, is_you INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE cloud_outbox     (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, workspace_id TEXT NOT NULL, tbl TEXT NOT NULL,
+                               row_id TEXT NOT NULL, op TEXT NOT NULL, cols_json TEXT, base_version INTEGER,
+                               created_at INTEGER NOT NULL, sent_at INTEGER, refused_json TEXT) STRICT;
+CREATE TABLE cloud_audit_heads(workspace_id TEXT NOT NULL, day TEXT NOT NULL, seq INTEGER NOT NULL, hash TEXT NOT NULL,
+                               sig TEXT NOT NULL, PRIMARY KEY (workspace_id, day)) STRICT;
+```
+
+- These are this computer's own tables: never shared, kept across a restore as `remote_*` are (`0026_remote.sql`).
+- **The triggers** are made from the sharing schema at start, one per shared table, and add to `cloud_outbox` only for
+  rows of a project in `cloud_projects`, only the listed fields, and only while capture is on (it is off while Hersir
+  applies the server's changes). No column is dropped (A8 of the plan).
+- **Members are actors**: each member becomes a person actor with `id = member_id` on every copy, so a card's assignee
+  is the same id everywhere; `is_you` links your own, and `you_id` (`docs/remote.md`, *You on another computer*) treats
+  your local person and your member actor as you.
+
+### 5.3 Contracts
+
+**Hersir Cloud's API** (`https://cloud.hersir.dev/api/v1`, PROTOCOL.md's error form `{ error, message }`; the
+computer's token or the web app's) [I]. Admin calls marked † need `code` (the authenticator's code) in the body.
+
+| Call | Who | Body → answer | Phase |
+|---|---|---|---|
+| `GET /workspaces` | any account | → `[{ id, name, role, member_id, seats, status }]` | 1 |
+| `POST /workspaces` | any account | `{ name }` → the workspace; the caller is its owner | 1 |
+| `PATCH /workspaces/{ws}` | owner, admin | `{ name }` | 1 |
+| `DELETE /workspaces/{ws}` † | owner | `{ code }` | 1 |
+| `GET /workspaces/{ws}/members` | every role | → `[{ member_id, name, email, role, joined_at, devices: [{ name, last_seen_at }] }]` | 1 |
+| `PATCH /workspaces/{ws}/members/{member_id}` † | owner, admin (owner for owners) | `{ role, code }` | 1 |
+| `DELETE /workspaces/{ws}/members/{member_id}` † | owner, admin; or yourself (leave, no code) | `{ code, reassign_to? }` | 1 |
+| `POST /workspaces/{ws}/invites` | owner, admin | `{ email, role }` → `{ id, email, role, expires_at }` | 1 |
+| `GET /workspaces/{ws}/invites`, `DELETE /workspaces/{ws}/invites/{id}` | owner, admin | | 1 |
+| `POST /invites/accept` | the invited account | `{ token }` → the workspace | 1 |
+| `GET /workspaces/{ws}/audit?before=<seq>&limit=100` | owner, admin | → `{ events: [{ seq, at, member, device, kind, target_type, target_id, details, hash }], head: { day, seq, hash, sig } }` | 1 |
+| `POST /workspaces/{ws}/audit/export` † | owner, admin | `{ from, to, code }` → CSV | 1 |
+| `GET /workspaces/{ws}/audit/heads?since=<day>` | owner, admin | → `[{ day, seq, hash, sig }]` | 1 |
+| `POST /billing/checkout`, `POST /billing/portal` | the account; a workspace's owner with `{ workspace_id, seats }` | → `{ url }` | 1 |
+| `POST /workspaces/{ws}/devices`, `DELETE /workspaces/{ws}/devices/{device_id}` | every role | open or close the workspace on this computer | 2 |
+| `POST /workspaces/{ws}/projects` | member and up | `{ project_id, key, sharing_version, rows: { <tbl>: [ … ] } }` → `{ seq }`; `409 exists` when the key is taken in the workspace | 2 |
+| `DELETE /workspaces/{ws}/projects/{project_id}` | the sharer, owner, admin | stop sharing | 2 |
+| `GET /workspaces/{ws}/projects/{project_id}/rows` | every role | → `{ seq, rows: { <tbl>: [ … ] } }` | 2 |
+| `POST /workspaces/{ws}/changes` | phase 2: the project's own computer; phase 3: member and up | `{ device_id, sharing_version, changes: [{ id, tbl, row_id, op, cols, base_version }] }` → `{ accepted: [{ id, seq, version, identifier? }], refused: [{ id, error, message, row }] }` | 2, 3 |
+| `GET /workspaces/{ws}/changes?after=<seq>&limit=500` | every role | → `{ changes: [{ seq, id, member_id, agent, tbl, row_id, op, cols }], last_seq }`; `410 too_old` | 2 |
+| `POST /workspaces/{ws}/claims` | member and up | `{ task_id, run_id, device_id }` → `{ expires_at }`; `409 claimed` with `{ member_id, device_name, expires_at }` | 3 |
+| `PUT /workspaces/{ws}/claims/{task_id}`, `DELETE …/claims/{task_id}` | the claim's computer | renew (30 minutes), release | 3 |
+
+New errors: `403 role` ("Your role in Yotech can't do this."), `403 not_member`, `403 code_required`, `409 version`
+(the base version is old; with the row as it is now), `409 deleted`, `409 claimed` (reused; PROTOCOL.md has it unused
+since Round 2), `410 too_old`, `426 update_hersir` (a sharing version the server no longer takes; already listed as
+"later").
+
+**Reverb** [I]: `private-workspace.<ws>`, which an active member's computer or web app may join (checked in
+`routes/channels.php`, as the others are): `ws.changed { seq }`, `members.changed {}`, `claim.changed { task_id }`.
+On `private-account.<user>`: `workspaces.changed {}` and `member.removed { workspace_id }`.
+
+**The app's commands** (`src/api.ts`, Tauri commands in `src-tauri/src/cloud.rs` or a `workspaces.rs` beside it; each
+goes on `ALLOWED` or `HOST_ONLY` in `src-tauri/src/remote/dispatch.rs` as `AGENTS.md` asks) [I]:
+
+```ts
+type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
+type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
+type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
+type Member = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
+type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
+type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+
+workspaces(): Promise<Workspace[]>                                   // ALLOWED
+workspaceOpen(workspaceId: string): Promise<void>                    // HOST_ONLY: it downloads data to this computer
+workspaceClose(workspaceId: string): Promise<void>                   // HOST_ONLY
+shareProject(projectId: string, workspaceId: string): Promise<void>  // HOST_ONLY: it sends data off this computer
+unshareProject(projectId: string): Promise<void>                     // HOST_ONLY
+openSharedProject(workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>): Promise<void>  // HOST_ONLY (phase 3)
+sharedProjects(): Promise<SharedProject[]>                           // ALLOWED
+members(workspaceId: string): Promise<Member[]>                      // ALLOWED
+takeCard(taskId: string): Promise<CardClaim>                         // ALLOWED, like Run (phase 3)
+releaseCard(taskId: string): Promise<void>                           // ALLOWED (phase 3)
+cardClaim(taskId: string): Promise<CardClaim | null>                 // ALLOWED (phase 3)
+outbox(): Promise<OutboxItem[]>                                      // ALLOWED
+outboxRetry(id: string): Promise<void>; outboxDrop(id: string): Promise<void>   // ALLOWED
+// events: "workspaces-changed", "outbox-changed", "claims-changed"; rows of shared projects keep using "rows-changed"
+```
+
+### 5.4 Security and privacy
+
+3.4 to 3.7 hold the detail. In short [I]: 2FA for every member and the code again for admin actions; roles checked by
+the server on every call and every change; an allowlist of shared fields with a test, Remote's host-only fields never
+shared, and a secret check on outgoing text; no new key, and the one-person plan's keys unchanged; a hash-chained audit
+log with signed heads members keep; app.hersir.dev still only a signed release's files; a card runs only after its
+member took it, on their computer, under their permission modes. The server's privacy notice and DPA name the
+workspace's data as processed for the customer (3.5).
+
+### 5.5 How it is tested
+
+- **The server (Pest)**: every call of 5.3 with its errors and each role; a removed member refused at once; the
+  sharing schema's checks (a field not on the list, a column of another project, an assignee who isn't a member);
+  version conflicts; claims racing (two computers, one wins); the hash chain, its daily head and its checkpoint after a
+  year (fake clock); IP addresses cleared after 30 days; invites expiring.
+- **The core, without a network**: two or three copies against a fake server in `crates/gizai-cloud-client`'s fake (as
+  `fake.rs` and `fake_relay.rs` do today): random edits, moves and deletes on each, delivered with drops, duplicates,
+  reorders, an offline stretch and a server that went back; all copies end equal to the server's; nothing refused is
+  lost from the outbox's list; no row of a project that isn't shared, and no field off the list, is ever sent (a test
+  reads what the fake server got); the test that every table and column is on one of the two lists.
+- **The app**: two Hersirs with their own data folders and fake keychains (`HERSIR_DATA_DIR`, `HERSIR_FAKE_KEYCHAIN`,
+  as `docs/remote.md`, *Two Hersirs on one computer*), sharing, opening, taking (one wins), a run's summary reaching the
+  other, a removal wiping the copy; the fake CLIs only.
+- **The web app**: Playwright in Chromium and WebKit against the local server: invite and accept, roles, the audit
+  log and its export, the read-only board, then the writable one.
+
+### 5.6 What is left out
+
+Files on shared cards; shared docs and Memory; a run's log for teammates; private projects inside a workspace; guests
+per project and *Share with a client*; SSO and SCIM (Business); a workspace's own Chief (each member keeps their own,
+acting on their own cards, 6); moving a shared project back to one computer with its history (stop sharing keeps every
+copy as it is); Cloud Agents (phase 4).
