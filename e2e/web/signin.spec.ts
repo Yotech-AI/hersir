@@ -37,7 +37,9 @@ const DESKTOP_CLIENT = "01a21388-1d0c-7e76-9253-3af81455f4d0";
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 // GA-321's sentences, word for word (design/hersir-phone.md, *Every text, word for word*)
-const S1_TEXT = "See and work on your computers' projects from this phone: their boards, cards and chats. Your computers do the work.";
+// HT-147: A1, A5, S2 and A6, word for word (design/pwa-2/README.md, *Words that change*)
+const A1_TITLE = "Hersir on your phone";
+const A1_TEXT = "Chat with the Chief on your computer and answer what waits for you, from anywhere.";
 const WRONG_PASSWORD = "That email and password don't match. Check both, or reset your password at cloud.hersir.dev.";
 const WRONG_CODE = "That code didn't work. Codes change every 30 seconds: type the new one.";
 const S3_TEXT = "Hersir on your phone works with the computers that hold your projects. Pair each one once; nothing is copied to this phone.";
@@ -96,13 +98,16 @@ test.afterEach(async ({ page }) => {
   expect(problems.get(page) ?? [], "no CSP violation and no uncaught error").toEqual([]);
 });
 
-/** S1's Sign in, then the fake Hersir Cloud's pages: a wrong password and a wrong code first when `wrong`. Ends back on
- *  the PWA. Returns the authorize request's query. */
-async function signIn(page: Page, request: APIRequestContext, { wrong = false } = {}): Promise<URLSearchParams> {
+/** A1's Continue with email (or Google's, `via`), then the fake Hersir Cloud's pages: a wrong password and a wrong code
+ *  first when `wrong`. Ends back on the PWA. Returns the authorize request's query. `title`: the screen it starts on (A1,
+ *  or HT-147's A5 and A6). */
+async function signIn(page: Page, request: APIRequestContext, { wrong = false, via = "email", title = A1_TITLE }: { wrong?: boolean; via?: "email" | "google"; title?: string } = {}): Promise<URLSearchParams> {
   const who = await get<SignInInfo>(request, "/signin");
-  await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible();
-  await expect(page.getByText(S1_TEXT)).toBeVisible();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  if (title === A1_TITLE) await expect(page.getByText(A1_TEXT)).toBeVisible();
+  // HT-147: Continue with Google first, Continue with email second
+  await expect(page.locator(".web-ways button")).toHaveText(["Continue with Google", "Continue with email"]);
+  await page.getByRole("button", { name: via === "google" ? "Continue with Google" : "Continue with email", exact: true }).click();
   await page.waitForURL((u) => u.origin === CLOUD);
   const authorize = new URL(page.url());
   await expect(page.getByLabel("Email address")).toBeVisible();
@@ -135,14 +140,14 @@ async function typeCode(page: Page, code: string) {
   await page.getByRole("button", { name: "Pair", exact: true }).click();
 }
 
-/** S4 until PC adds the phone, then Open PC's board: the Chief's chat on PC. */
+/** S4 until PC adds the phone, then Open the chat (HT-147): the Chief's chat on PC. */
 async function addedByPc(page: Page, request: APIRequestContext): Promise<Added> {
   await expect(page.getByRole("heading", { name: "Pair with PC" })).toBeVisible();
   await expect(page.getByText(`Accept this phone on PC: it asks 'Add ${PHONE} to PC?' and what it may do.`)).toBeVisible();
   await expect(page.getByText(/^Waiting for PC… The code works until \d\d:\d\d\.$/)).toBeVisible();
   const added = await post<Added>(request, "/pair/add?scope=board");
   await expect(page.getByText("Paired with PC")).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Open PC's board" }).click();
+  await page.getByRole("button", { name: "Open the chat" }).click();
   await chatsOf(page, "PC");
   return added;
 }
@@ -241,7 +246,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
 
     await page.goto(`${SIGN_IN_PWA}/pair#${started.hash}`);
     // the part after # leaves the address before anything else: no request, history entry or reload carries it
-    await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: A1_TITLE })).toBeVisible();
     expect(page.url()).not.toContain(link.get("s")!);
     expect(page.url()).not.toContain("/pair");
     const q = await signIn(page, request, { wrong: true });
@@ -316,7 +321,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await page.reload();
     await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
     await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: A1_TITLE })).toHaveCount(0);
     await page.goto(`${SIGN_IN_PWA}/`);
     await chatsOf(page, "PC");
     // HT-10: the one chat, with what was said
@@ -392,13 +397,13 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.getByText(REMOVED)).toBeVisible();
   });
 
-  test("the account page removes the phone: it goes back to Sign in with GA-321's sentence and forgets its keys", async ({ page, request, browserName }) => {
+  test("the account page removes the phone: it goes back to Sign in (A1) with GA-321's sentence and forgets its keys", async ({ page, request, browserName }) => {
     test.skip(browserName !== "chromium", "a reload reads the stored keys, which Playwright's WebKit on Linux can't");
     test.setTimeout(120_000);
     const id = await signedInAndPaired(page, request);
     await post(request, `/revoke?device=${id}`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Sign in to Hersir Cloud" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: A1_TITLE })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(REMOVED_FROM_CLOUD)).toBeVisible();
     const db = await stored(page);
     expect(db).toMatchObject({ box: undefined, sign: undefined, device: null, hosts: [] });
@@ -451,7 +456,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
       host_box_pub: mac.box.toString("base64"), host_sign_pub: mac.sign.toString("base64"), mac: hostMac, both_ways: false,
     });
     await expect(page.getByText("Paired with MacBook")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Open MacBook's board" }).click();
+    await page.getByRole("button", { name: "Open the chat" }).click();
 
     // MacBook is off (what shows at first is the next test's)
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
@@ -496,7 +501,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
       mac: macOf(secret, pairing.pairing_id, [Buffer.from("host"), Buffer.from(pairing.pairing_id), Buffer.from(mac.id), Buffer.from(join!.device_id),
         mac.box, mac.sign, Buffer.from(join!.box_pub, "base64"), Buffer.from(join!.sign_pub, "base64"), Buffer.from([0])]),
     });
-    await page.getByRole("button", { name: "Open MacBook's board" }).click();
+    await page.getByRole("button", { name: "Open the chat" }).click();
     // QA round 2: a computer not reached yet shows Connecting… (no chat under it), then, after the handshake's 10 s, its
     // offline page (P12); the band (P13) is only for one that went offline while its chat was open
     await expect(page.getByRole("heading", { name: "Connecting to MacBook…" })).toBeVisible({ timeout: 5_000 });
@@ -548,7 +553,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     expect((await stored(page)).hosts.map((h) => h.name).sort()).toEqual(["MacBook", "PC"]);
 
     // back to PC's chat, then a reload: MacBook isn't opened, yet Switch computer knows it is off
-    await page.getByRole("button", { name: "Open MacBook's board" }).click();
+    await page.getByRole("button", { name: "Open the chat" }).click();
     await (await switchComputer(page, "MacBook")).getByRole("button", { name: /^PC/ }).click();
     await chatsOf(page, "PC");
     await page.reload();
@@ -605,6 +610,174 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     const fromPc = mine.slice(answered + 1).filter((r) => r.from === ready.hostId);
     expect(fromPc.length).toBeGreaterThan(0);
     expect(new Set(fromPc.map((r) => r.data.s))).toEqual(new Set([hs[1]]));
+  });
+});
+
+// ---- HT-147: Continue with Google or email, coming back (A5) and Sign out (S2, then A6) ----
+
+const A5_TITLE = "Sign in again";
+const A6_TITLE = "You signed out";
+const S2_TITLE = "Sign out of this phone?";
+
+/** Changes the stored token record of the PWA's IndexedDB `hersir` (its token or its end), as a token that ran out or that
+ *  Hersir Cloud no longer knows. */
+async function patchToken(page: Page, patch: { token?: string; expiresAt?: number }) {
+  await page.evaluate(async (p) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("hersir", 1);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("token", "readwrite");
+      const s = tx.objectStore("token");
+      const r = s.get("device");
+      r.onsuccess = () => s.put({ ...r.result, ...p }, "device");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, patch);
+}
+
+/** The device registrations the browser sent (`POST /api/v1/devices`): their ids and public keys. */
+const registrations = (sent: Sent[]) => sent.filter((s) => s.method === "POST" && s.url === `${CLOUD}/api/v1/devices`)
+  .map((s) => JSON.parse(s.body) as { device_id: string; box_pub: string; sign_pub: string; name: string });
+
+test.describe("HT-147: sign-in in the PWA", () => {
+  test("A1: Continue with Google sends the tab to /oauth/authorize with via=google and everything else as with email; the fake, which ignores via, signs in as before", async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.goto(`${SIGN_IN_PWA}/`);
+    await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(A1_TEXT)).toBeVisible();
+    // no promise of boards and cards, no No account yet line, no Sign in to Hersir Cloud
+    await expect(page.locator("main")).not.toContainText(/boards|cards|No account yet|Sign in to Hersir Cloud/);
+    await expect(page.getByText("Use the account your computer signs in with.")).toBeVisible();
+
+    // Continue with email: the authorize address, without via
+    await page.getByRole("button", { name: "Continue with email", exact: true }).click();
+    await page.waitForURL((u) => u.origin === CLOUD);
+    const email = new URL(page.url());
+    expect(email.pathname).toBe("/oauth/authorize");
+    expect(email.searchParams.has("via")).toBe(false);
+
+    // Continue with Google, from a fresh A1: the same, with via=google
+    await page.goto(`${SIGN_IN_PWA}/`);
+    const q = await signIn(page, request, { via: "google" });
+    const sent = new URL(page.url());
+    expect(sent.origin).toBe(SIGN_IN_PWA);
+    expect(q.getAll("via")).toEqual(["google"]);
+    const keys = (p: URLSearchParams) => [...p.keys()].filter((k) => k !== "via").sort();
+    expect(keys(q)).toEqual(keys(email.searchParams));
+    for (const k of ["response_type", "client_id", "redirect_uri", "scope", "code_challenge_method"]) expect(q.get(k), k).toBe(email.searchParams.get(k));
+    expect(q.get("redirect_uri")).toBe(`${SIGN_IN_PWA}/callback`);
+    expect(q.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(q.get("state")).not.toBe(email.searchParams.get("state"));
+    // signed in: S3, a phone with no computers yet
+    await expect(page.getByRole("heading", { name: "Pair with a computer" })).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("A5: a sign-in that ran out, then a token Hersir Cloud refuses (401 signed_out), keep PC; signing in again brings it back without pairing", async ({ page, request, browserName }) => {
+    test.skip(browserName !== "chromium", "a reload reads the stored keys, which Playwright's WebKit on Linux can't");
+    test.setTimeout(180_000);
+    const sent = watch(page.context());
+    const ready = await get<Ready>(request, "/ready");
+    const id = await signedInAndPaired(page, request);
+    const pairsBefore = (await get<{ hostId: string; deviceId: string }[]>(request, "/pairs")).filter((p) => p.deviceId === id);
+    expect(pairsBefore).toEqual([{ hostId: ready.hostId, deviceId: id }]);
+
+    for (const how of ["ran out", "refused"] as const) {
+      // the token's end has passed, or Hersir Cloud doesn't know the token (401 signed_out, not removed)
+      await patchToken(page, how === "ran out" ? { expiresAt: Date.now() - 60_000 } : { token: `hcd_${randomBytes(16).toString("hex")}`, expiresAt: Date.now() + 86_400_000 });
+      await page.reload();
+      await expect(page.getByRole("heading", { name: A5_TITLE, exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Your sign-in on this phone ran out. PC stays paired: sign in and it's back.")).toBeVisible();
+      await expect(page.locator(".web-kept li")).toHaveText(["PCPaired with this phone"]);
+      await expect(page.getByText(`You signed in as ${(await get<SignInInfo>(request, "/signin")).email}.`)).toBeVisible();
+      await expect(page.getByText(REMOVED_FROM_CLOUD)).toHaveCount(0);
+      // the keys and PC stay; only the token went
+      const db = await stored(page);
+      expect(db.box?.isCryptoKey, how).toBe(true);
+      expect(db.sign?.isCryptoKey, how).toBe(true);
+      expect(db.device?.deviceId, how).toBe(id);
+      expect(db.hosts, how).toEqual([{ hostId: ready.hostId, name: "PC", boxPub: 32 }]);
+
+      // signing in again: straight back to PC's chat, as the same device, without pairing
+      await signIn(page, request, { title: A5_TITLE });
+      await chatsOf(page, "PC");
+      await expect(page.getByRole("heading", { name: "Pair with a computer" })).toHaveCount(0);
+      await messageChief(page, `Back after it ${how} ${randomBytes(3).toString("hex")}`);
+      const after = await stored(page);
+      expect(after.device?.deviceId, how).toBe(id);
+      expect(after.hosts.map((h) => h.hostId), how).toEqual([ready.hostId]);
+    }
+
+    // three registrations (the first sign-in and two again), all as the same device with the same keys; no second pairing
+    const regs = registrations(sent);
+    expect(regs).toHaveLength(3);
+    expect(new Set(regs.map((r) => r.device_id))).toEqual(new Set([id]));
+    expect(new Set(regs.map((r) => r.box_pub)).size).toBe(1);
+    expect(new Set(regs.map((r) => r.sign_pub)).size).toBe(1);
+    expect(sent.filter((s) => s.method === "POST" && /\/api\/v1\/pairings\/[^/]+\/join$/.test(s.url))).toHaveLength(1);
+    expect((await get<{ hostId: string; deviceId: string }[]>(request, "/pairs")).filter((p) => p.deviceId === id)).toEqual(pairsBefore);
+    // and a reload after it: still signed in and paired
+    await page.reload();
+    await chatsOf(page, "PC");
+  });
+
+  test("S2: Sign out asks in a sheet with its grabber and the README's words; Cancel keeps everything; Sign out forgets PC and shows A6, and signing in again needs a pairing", async ({ page, request, browserName }) => {
+    test.setTimeout(150_000);
+    const sent = watch(page.context());
+    const id = await signedInAndPaired(page, request);
+
+    // Settings (no reload: WebKit can't read the stored keys back)
+    await page.evaluate(() => { location.hash = "#/settings"; });
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("Settings", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    const sheet = page.getByRole("alertdialog", { name: S2_TITLE });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator(".sheet-grabber")).toBeVisible();
+    await expect(sheet).toHaveAccessibleDescription("This phone forgets PC. To use it here again, sign in and pair it.");
+    await expect(sheet.getByRole("button")).toHaveText(["Sign out", "Cancel"]);
+    // Cancel takes the focus; Sign out is the one destructive button, in danger-fill (#dc2626) with white words
+    await expect(sheet.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    const out = sheet.getByRole("button", { name: "Sign out", exact: true });
+    expect(await out.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color])).toEqual(["rgb(220, 38, 38)", "rgb(255, 255, 255)"]);
+    expect(await sheet.getByRole("button", { name: "Cancel", exact: true }).evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe("rgb(220, 38, 38)");
+    // the old ask is gone
+    await expect(page.getByText("Sign out of Hersir Cloud on this phone?")).toHaveCount(0);
+
+    // Cancel: nothing changes
+    await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator(".phone-top .phone-title")).toHaveText("Settings");
+    // Escape cancels too
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    if (browserName === "chromium") expect((await stored(page)).hosts.map((h) => h.name)).toEqual(["PC"]);
+
+    // Sign out: A6, which names what this phone forgot
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await sheet.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("heading", { name: A6_TITLE, exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("This phone forgot PC. Sign in, then pair a computer to use it here again.")).toBeVisible();
+    await expect(page.locator(".web-ways button")).toHaveText(["Continue with Google", "Continue with email"]);
+    if (browserName === "chromium") {
+      expect(await stored(page)).toMatchObject({ box: undefined, sign: undefined, device: null, hosts: [] });
+    }
+
+    // signing in again: a new device with new keys, and Pair with a computer, not PC's chat
+    await signIn(page, request, { title: A6_TITLE });
+    await expect(page.getByRole("heading", { name: "Pair with a computer" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".web-app.phone .composer-editor")).toHaveCount(0);
+    const regs = registrations(sent);
+    expect(regs).toHaveLength(2);
+    expect(regs[0].device_id).toBe(id);
+    expect(regs[1].device_id).not.toBe(id);
+    expect(regs[1].box_pub).not.toBe(regs[0].box_pub);
+    expect(regs[1].sign_pub).not.toBe(regs[0].sign_pub);
   });
 });
 

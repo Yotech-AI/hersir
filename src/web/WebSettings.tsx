@@ -1,14 +1,16 @@
 // The PWA's Settings (GA-400; GA-321's S6 and S7, design/hersir-phone.md), #/settings: Notifications, with Allow
 // notifications (asked from the tap itself), or, once on, Notifications are on for this phone, Send a test notification
 // and Turn off notifications; and This phone, with Pair with a computer and Sign out. HT-146: their headings in sentence case.
+// HT-147: Sign out asks in a sheet from the bottom (S2), which names the computers this phone forgets; after it, A6.
 //
 // GA-321 also draws a switch for each kind of notification. A computer has one switch per phone for now
 // (`remote_push_set`, GA-399) and sends only the Chief's (asks, answered, waits for your OK), so they aren't drawn.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellOff, BellRing, LoaderCircle, LogOut, Plus } from "lucide-react";
+import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
 import { BLOCKED, UNSUPPORTED, type PushState } from "./notify";
-import { PAIR_TITLE, Problem, orList } from "./screens";
+import { PAIR_TITLE, Problem, andList, orList } from "./screens";
 import { StatusDot } from "./StatusDot";
 
 /** What Settings works with (main.ts). */
@@ -25,14 +27,11 @@ export type SettingsModel = {
   /** S5, for Safari on an iPhone outside the Home Screen. */
   install: () => void;
   pair: () => void;
+  /** Forgets this phone's sign-in and its computers, then shows A6. */
   signOut: () => Promise<void>;
 };
 
-/** "PC", "PC and MacBook", "PC, MacBook and Mini". */
-export function andList(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
+export { andList };
 
 /** This phone's line: its name · paired with PC and MacBook · signed in as its account. */
 export function phoneLine(phone: string, hosts: string[], account: string | null): string {
@@ -41,22 +40,29 @@ export function phoneLine(phone: string, hosts: string[], account: string | null
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Sign out asks first. */
-function SignOutAsk({ onCancel, onSignOut }: { onCancel: () => void; onSignOut: () => void }) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => { cancel.current?.focus(); }, []);
-  const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } };
+export const SIGN_OUT_TITLE = "Sign out of this phone?";
+
+/** S2's text: the computers this phone forgets, by name, and what it takes to use them here again. */
+export function signOutText(names: string[]): string {
+  if (names.length === 0) return "To use Hersir here again, sign in.";
+  if (names.length === 1) return `This phone forgets ${names[0]}. To use it here again, sign in and pair it.`;
+  return `This phone forgets ${andList(names)}. To use them here again, sign in and pair each one.`;
+}
+
+/** Cancel takes the focus when S2 opens: Sign out is one tap further. */
+const CANCEL_FIRST = [".web-signout-cancel"];
+
+/** S2, Sign out asks first: a sheet from the bottom with its grabber, the question, what this phone forgets, Sign out (the
+ *  one destructive button, danger-fill) and Cancel. A tap beside it, Escape or a drag down cancels. */
+function SignOutSheet({ hosts, onCancel, onSignOut }: { hosts: string[]; onCancel: () => void; onSignOut: () => void }) {
   return (
-    <div className="ask-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="ask" role="alertdialog" aria-modal="true" aria-labelledby="web-signout-q" aria-describedby="web-signout-why" onKeyDown={key}>
-        <h2 id="web-signout-q">Sign out of Hersir Cloud on this phone?</h2>
-        <p id="web-signout-why">You pair it again with each computer after you sign in.</p>
-        <div className="ask-actions">
-          <button ref={cancel} type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn danger" onClick={onSignOut}>Sign out</button>
-        </div>
+    <BottomSheet title={SIGN_OUT_TITLE} onClose={onCancel} first={CANCEL_FIRST} role="alertdialog" describedBy="web-signout-why">
+      <div className="web-signout">
+        <p id="web-signout-why">{signOutText(hosts)}</p>
+        <button type="button" className="btn danger web-wide" onClick={onSignOut}>Sign out</button>
+        <button type="button" className="btn web-wide web-signout-cancel" onClick={onCancel}>Cancel</button>
       </div>
-    </div>
+    </BottomSheet>
   );
 }
 
@@ -118,7 +124,7 @@ export function WebSettings({ model, hosts }: { model: SettingsModel; hosts: str
             {spin("out", LogOut)}Sign out</button>
         </div>
       </section>
-      {asking && <SignOutAsk onCancel={() => setAsking(false)} onSignOut={() => { setAsking(false); run("out", model.signOut); }} />}
+      {asking && <SignOutSheet hosts={hosts} onCancel={() => setAsking(false)} onSignOut={() => { setAsking(false); run("out", model.signOut); }} />}
     </div>
   );
 }

@@ -4,7 +4,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ADD_COMPUTER, COMPUTERS_TITLE, HostChip, NoConnection, PairStart, PairWait, SignIn, SwitchComputer, computerState, hostLine, orList } from "./screens";
+import {
+  ADD_COMPUTER, COMPUTERS_TITLE, HostChip, NoConnection, PairStart, PairWait, SignIn, SignInAgain, SignedOut, SwitchComputer, againText, andList, computerState, hostLine,
+  orList, signedOutText,
+} from "./screens";
+import { signOutText } from "./WebSettings";
 import type { Host } from "../types";
 
 /** The page's text: tags out, entities read, spaces as one. */
@@ -14,16 +18,49 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 const host = (h: Partial<Host> & Pick<Host, "id" | "name" | "state">): Host => ({ offlineSince: null, projects: [], inbox: 0, message: null, ...h } as Host);
 
 describe("GA-321's screens, word for word", () => {
-  it("S1 Sign in", () => {
-    const html = renderToStaticMarkup(createElement(SignIn, { onSignIn: async () => {}, cloudSite: "https://cloud.hersir.dev" }));
-    expect(text(html)).toBe("Hersir Sign in to Hersir Cloud See and work on your computers' projects from this phone: their boards, cards and chats. "
-      + "Your computers do the work. Sign in No account yet? Create one at cloud.hersir.dev , with Personal: Cloud Backup and Hersir on your other devices.");
-    expect(html).toContain("<h1 class=\"t-drawer-title\">Sign in to Hersir Cloud</h1>");
+  it("A1 Sign in (HT-147): the README's words, Continue with Google first and Continue with email second, no promise of boards and cards", () => {
+    const html = renderToStaticMarkup(createElement(SignIn, { onSignIn: async () => {} }));
+    expect(text(html)).toBe("Hersir Hersir on your phone Chat with the Chief on your computer and answer what waits for you, from anywhere. "
+      + "Continue with Google Continue with email Use the account your computer signs in with.");
+    expect(html).toContain("<h1 class=\"t-drawer-title\">Hersir on your phone</h1>");
+    // Google's button comes first, with Google's G; then email's
+    const buttons = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]));
+    expect(buttons).toEqual(["Continue with Google", "Continue with email"]);
+    expect(html.indexOf("web-google")).toBeLessThan(html.indexOf("Continue with Google"));
+    // the old promise and the No account yet line are gone
+    expect(text(html)).not.toMatch(/boards|cards|No account yet|Sign in to Hersir Cloud/);
     // why it shows again
     const again = renderToStaticMarkup(createElement(SignIn, { problem: "This device was removed from Hersir Cloud on the account page. Sign in to use it again.",
-      onSignIn: async () => {}, cloudSite: "https://cloud.hersir.dev" }));
+      onSignIn: async () => {} }));
     expect(again).toContain('role="alert"');
     expect(text(again)).toContain("This device was removed from Hersir Cloud on the account page. Sign in to use it again.");
+  });
+
+  it("A5 Sign in again (HT-147): the sign-in ran out, the computers that stay paired by name, and the two ways in", () => {
+    const html = renderToStaticMarkup(createElement(SignInAgain, { onSignIn: async () => {}, hosts: ["PC", "MacBook"], account: "you@example.com" }));
+    expect(text(html)).toBe("Hersir Sign in again Your sign-in on this phone ran out. PC and MacBook stay paired: sign in and they're back. "
+      + "PC Paired with this phone MacBook Paired with this phone Continue with Google Continue with email You signed in as you@example.com.");
+    expect(html).toContain("<h1 class=\"t-drawer-title\">Sign in again</h1>");
+    expect(againText(["PC", "MacBook"])).toBe("Your sign-in on this phone ran out. PC and MacBook stay paired: sign in and they're back.");
+    expect(againText(["PC"])).toBe("Your sign-in on this phone ran out. PC stays paired: sign in and it's back.");
+    expect(againText([])).toBe("Your sign-in on this phone ran out.");
+    // the account not known: the same line as A1's
+    const unknown = text(renderToStaticMarkup(createElement(SignInAgain, { onSignIn: async () => {}, hosts: ["PC"], account: null })));
+    expect(unknown).toContain("Continue with Google Continue with email Use the account your computer signs in with.");
+  });
+
+  it("A6 Signed out (HT-147): what this phone forgot, and the two ways in", () => {
+    const html = renderToStaticMarkup(createElement(SignedOut, { onSignIn: async () => {}, hosts: ["PC", "MacBook"] }));
+    expect(text(html)).toBe("Hersir You signed out This phone forgot PC and MacBook. Sign in, then pair a computer to use it here again. "
+      + "Continue with Google Continue with email Use the account your computer signs in with.");
+    expect(signedOutText([])).toBe("Sign in, then pair a computer to use it here again.");
+  });
+
+  it("S2 Sign out's words (HT-147): the README's, with the computers' own names", () => {
+    expect(signOutText(["PC", "MacBook"])).toBe("This phone forgets PC and MacBook. To use them here again, sign in and pair each one.");
+    expect(signOutText(["PC"])).toBe("This phone forgets PC. To use it here again, sign in and pair it.");
+    expect(signOutText([])).toBe("To use Hersir here again, sign in.");
+    expect(andList(["PC", "MacBook", "Mini"])).toBe("PC, MacBook and Mini");
   });
 
   it("S3 Pair with a computer: the three steps, the code field and its hint, Pair", () => {
@@ -47,7 +84,9 @@ describe("GA-321's screens, word for word", () => {
     expect(waiting).toBe("Hersir Pair with PC Accept this phone on PC: it asks 'Add iPhone (Safari) to PC?' and what it may do. This phone's name PC and your "
       + "account page show this name. Waiting for PC… The code works until 14:07. Cancel");
     const paired = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "paired" } }));
-    expect(text(paired)).toContain("Paired with PC Open PC's board");
+    // HT-147: Open the chat (no board to open on the phone yet)
+    expect(text(paired)).toContain("Paired with PC Open the chat");
+    expect(text(paired)).not.toContain("board");
     expect(text(paired)).not.toContain("Cancel");
     // HT-145: the paired state is a success dot before its words, no longer a check icon
     expect(paired).toContain('<span class="status-dot" data-status="success" aria-hidden="true"></span><b>Paired with PC</b>');
