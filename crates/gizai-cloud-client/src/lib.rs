@@ -13,6 +13,8 @@
 //!   pairing codes and MACs, the Noise session, Reverb's protocol, and the files between a host and a device.
 //! - `push`: a host's sealed push to a paired web device, the PWA (GA-399): the push key, the sealed body and
 //!   `POST /push`.
+//! - `workspaces`: Hersir Cloud Teams (HT-136): the account's workspaces, a workspace opened on this computer, projects
+//!   shared with it, their rows, and the changes sent and read back.
 //! - `fake`: a fake Hersir Cloud on 127.0.0.1, in memory, for tests and local runs (`cargo run -p gizai-cloud-client
 //!   --example fake-cloud`).
 //!
@@ -33,6 +35,7 @@ pub mod push;
 pub mod pusher;
 pub mod relay;
 pub mod restore;
+pub mod workspaces;
 mod util;
 
 pub use api::Api;

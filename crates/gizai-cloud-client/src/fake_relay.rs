@@ -178,7 +178,7 @@ impl RelayState {
 
     /// An event on `private-account.<account>`, to every connection there but `except`'s; to none when a test drops its
     /// kind (`drop_events`).
-    fn broadcast(&self, account: &str, event: &str, data: &Value, except: Option<&str>) {
+    pub(super) fn broadcast(&self, account: &str, event: &str, data: &Value, except: Option<&str>) {
         if self.dropped.contains(event) {
             return;
         }
@@ -187,6 +187,29 @@ impl RelayState {
         for s in self.sockets.values() {
             if s.channels.contains(&channel) && (except.is_none() || s.device.as_deref() != except) {
                 let _ = s.out.send(Out::Text(text.clone()));
+            }
+        }
+    }
+
+    /// HT-136: an event on any channel (`private-workspace.<ws>`'s `ws.changed`, `members.changed`), to every connection
+    /// that joined it; to none when a test drops its kind (`drop_events`).
+    pub(super) fn broadcast_on(&self, channel: &str, event: &str, data: &Value) {
+        if self.dropped.contains(event) {
+            return;
+        }
+        let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
+        for s in self.sockets.values() {
+            if s.channels.contains(channel) {
+                let _ = s.out.send(Out::Text(text.clone()));
+            }
+        }
+    }
+
+    /// HT-136: takes every connection of `account`'s devices out of `channel` (a member removed from a workspace).
+    pub(super) fn leave_channel(&mut self, channel: &str, devices: &[String]) {
+        for s in self.sockets.values_mut() {
+            if s.device.as_ref().is_some_and(|d| devices.contains(d)) {
+                s.channels.remove(channel);
             }
         }
     }
@@ -721,6 +744,11 @@ pub(super) fn channel_auth(shared: &Shared, r: &Request, account: &str, device: 
         let Some(d) = s.devices.iter().find(|d| d.id == device) else { return not_yours("This device isn't on the account.") };
         let info = json!({ "device_id": d.id, "name": d.name, "kind": d.kind, "remote_on": d.remote_on });
         channel_data = Some(json!({ "user_id": d.id, "user_info": info }).to_string());
+    } else if let Some(ws) = channel.strip_prefix("private-workspace.") {
+        // HT-136: a workspace's channel, for its active members' computers
+        if !super::teams::member_active(&s, ws, account) {
+            return not_yours("This computer's account isn't a member of this workspace.");
+        }
     } else if let Some((host, dev)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) {
         if device != host && device != dev {
             return not_yours("Only the host and the device of this channel can join it.");

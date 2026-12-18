@@ -14,7 +14,10 @@ use serde_json::Value;
 
 /// Each version of the file with its SHA-256. A change to the file raises `version`, writes the new hash in
 /// `sharing-schema.sha256` and adds its line here; Hersir Cloud pins the same pair.
-const VERSIONS: &[(u32, &str)] = &[(1, "1c59775a061851121d35b1ceb00cc9f6239522eb7d4b957c3cfaea7a1d807560")];
+const VERSIONS: &[(u32, &str)] = &[
+    (1, "1c59775a061851121d35b1ceb00cc9f6239522eb7d4b957c3cfaea7a1d807560"),
+    (2, "10dd160b70c208692db5914b6989fc0cf1657d72fb77bb9c215f9b0370c561a4"),
+];
 
 fn problems_of(db: &Db, schema: &SharingSchema) -> Vec<String> {
     db.read(|c| schema.database_problems(c)).unwrap()
@@ -114,13 +117,13 @@ fn a_listed_column_the_database_does_not_have_is_named() {
 }
 
 #[test]
-fn only_run_summaries_may_be_named_before_a_migration_makes_it() {
-    assert_eq!(sharing::TABLES_TO_COME, ["run_summaries"]);
+fn no_table_may_be_named_before_a_migration_makes_it() {
+    assert!(sharing::TABLES_TO_COME.is_empty(), "{:?}", sharing::TABLES_TO_COME);
     let db = Db::open_in_memory().unwrap();
     let has: i64 = db
-        .read(|c| Ok(c.query_row("SELECT count(*) FROM sqlite_master WHERE name='run_summaries'", [], |r| r.get(0))?))
+        .read(|c| Ok(c.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='run_summaries'", [], |r| r.get(0))?))
         .unwrap();
-    assert_eq!(has, 0, "no table holds run summaries yet: HT-c part 2 adds it");
+    assert_eq!(has, 1, "HT-136's 0034 makes run_summaries");
     // A shared table that isn't to come and isn't in the database is a problem.
     let mut schema = SharingSchema::load().unwrap();
     let t = schema.shared.remove("run_summaries").unwrap();
@@ -316,20 +319,20 @@ fn a_change_to_the_file_without_a_raised_version_fails() {
 #[test]
 fn the_hash_differs_after_any_change_to_the_text() {
     // A one-byte change (a field added, the version alone raised) gives another hash.
-    let raised = sharing::FILE.replacen("\"version\": 1", "\"version\": 2", 1);
+    let raised = sharing::FILE.replacen("\"version\": 2", "\"version\": 3", 1);
     assert_ne!(raised, sharing::FILE);
     assert_ne!(sharing::sha256_hex(raised.as_bytes()), sharing::pinned_sha256());
-    assert_eq!(SharingSchema::parse(&raised).unwrap().version, 2);
+    assert_eq!(SharingSchema::parse(&raised).unwrap().version, 3);
 }
 
 // (d) ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_file_has_the_contracts_shape_and_version_1() {
+fn the_file_has_the_contracts_shape_and_version_2() {
     let v: Value = serde_json::from_str(sharing::FILE).unwrap();
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();
     assert_eq!(keys(&v), ["local", "shared", "version"].map(String::from).into());
-    assert_eq!(v["version"], 1);
+    assert_eq!(v["version"], 2);
     for (table, t) in v["shared"].as_object().unwrap() {
         assert_eq!(keys(t), ["fields", "key", "project", "write"].map(String::from).into(), "shared.{table}");
         assert!(t["key"].is_string() && t["project"].is_string(), "shared.{table}");
@@ -347,7 +350,7 @@ fn the_file_has_the_contracts_shape_and_version_1() {
         assert!(cols.as_array().unwrap().iter().all(Value::is_string), "local.{table}");
     }
     let schema = SharingSchema::load().unwrap();
-    assert_eq!(schema.version, 1);
+    assert_eq!(schema.version, 2);
 }
 
 #[test]
@@ -522,5 +525,5 @@ fn reading_the_schema_adds_no_trigger_and_changes_no_row() {
     let _ = problems_of(&db, &schema);
     assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE type='trigger'"), triggers);
     assert_eq!(count("SELECT count(*) FROM changes"), changes);
-    assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name LIKE 'cloud_%'"), 0, "no cloud table yet");
+    assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE type='table' AND name LIKE 'cloud_%'"), 5, "HT-136's 0034 makes the five cloud tables");
 }

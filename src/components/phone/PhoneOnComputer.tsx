@@ -3,6 +3,7 @@
 // chat. P14's "needs a wider screen than a phone's" and "or at app.hersir.dev in a computer's browser" are left out: the
 // web app shows only the Chief's chat at every width.
 import { Monitor } from "lucide-react";
+import { Icon } from "../../web/Icon";
 import { getTask } from "../../api";
 import type { Route } from "../../router";
 import { useData } from "../../lib/useData";
@@ -25,7 +26,7 @@ export function PhoneOnComputer({ route, host }: { route: Route; host: string | 
       <PhoneTopBar left={<BackButton />} title="" />
       <div className="phone-island">
         <div className="phone-elsewhere" role="status">
-          <Monitor className="icon lg" />
+          <Icon icon={Monitor} size={22} />
           <p className="t-section">{ON_A_COMPUTER}</p>
           {/* the line waits for the card's identifier rather than say This first */}
           <span>{asking ? " " : host ? `${what} opens in Hersir on ${host}.` : `${what} opens in Hersir on your computer.`}</span>

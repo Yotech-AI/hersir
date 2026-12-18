@@ -761,6 +761,14 @@ export type CloudComputer = { id: string; name: string; platform: string; appVer
   online: boolean; this: boolean; chief: boolean };
 export type CloudSettingsChange = { on?: boolean; every?: "daily" | "manual"; onQuit?: boolean };
 
+// ---- Hersir Cloud Teams (HT-136; research 5.3, the app's commands, word for word) ----
+// A workspace on Hersir Cloud, a project shared with one (from this computer: "host"; opened here: "copy", phase 3), and
+// a change that hasn't gone to Hersir Cloud yet (refused: why, as a sentence; null while it waits).
+export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
+export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
+export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
+export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
 export type RemoteScope = "full" | "board";

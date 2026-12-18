@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-pub const SCHEMA_VERSION: i64 = 33;
+pub const SCHEMA_VERSION: i64 = 34;
 
 /// The read-only connections a database file gets for `read`: reads beside the writer and beside each other (a board
 /// check's long read doesn't hold up the window's lists).
@@ -136,6 +136,8 @@ fn migrations() -> Migrations<'static> {
         M::up_with_hook(include_str!("../migrations/0032_runs_on.sql"), crate::runs_on::upgrade),
         // HT-111: feature batches
         M::up(include_str!("../migrations/0033_batches.sql")),
+        // HT-136: Hersir Cloud Teams, phase 2: workspaces open here, shared projects, the outbox, run summaries
+        M::up(include_str!("../migrations/0034_teams.sql")),
     ])
 }
 
@@ -313,6 +315,9 @@ impl Db {
         // HT-11: rows a migration read (0029 fills chat_cards) count for no read
         MESSAGE_ROWS.with(|c| c.set(0));
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // HT-136: the capture of shared projects' changes into cloud_outbox, made from the sharing schema (TEMP triggers on
+        // this, the writer's, connection: never in the file)
+        crate::cloud_share::install_capture(&conn)?;
         let me: Option<(String, String)> = conn
             .query_row("SELECT id, name FROM devices WHERE is_self = 1 LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .ok();

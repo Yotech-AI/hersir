@@ -116,7 +116,8 @@ describe("a project's tabs (HT-80)", () => {
     expect(state.bodies).toEqual([]);
     // HT-14: no New task; Ask the Chief for a card, a quiet line before Open tasks, and no Press N
     expect(t).not.toMatch(/New task|Press N/);
-    expect(t).toContain("|Ask the Chief for a card|Open tasks|Edit|");
+    // HT-136: Share with a workspace (TEAMS_ON, which tests set) before Edit
+    expect(t).toContain("|Ask the Chief for a card|Open tasks|Share with a workspace|Edit|");
     expect(html).toContain('<button type="button" class="link">Ask the Chief for a card</button>');
   });
 
