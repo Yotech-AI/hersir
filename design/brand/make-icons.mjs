@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 
@@ -17,8 +17,9 @@ const DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(DIR, "../..");
 const ICONS = join(ROOT, "src-tauri/icons");
 const TMP = mkdtempSync(join(tmpdir(), "hersir-icons-"));
+// svg: a file in design/brand/, or a full path.
 const render = (svg, out, sizes = []) =>
-  execFileSync("npx", ["tauri", "icon", join(DIR, svg), "-o", join(TMP, out), ...sizes.flatMap((s) => ["-p", String(s)])], { cwd: ROOT, stdio: "ignore" });
+  execFileSync("npx", ["tauri", "icon", resolve(DIR, svg), "-o", join(TMP, out), ...sizes.flatMap((s) => ["-p", String(s)])], { cwd: ROOT, stdio: "ignore" });
 render("app-icon-1024.svg", "all");
 render("app-icon-macos-1024.svg", "mac");
 render("app-icon-16.svg", "cut16", [16]);
@@ -142,10 +143,9 @@ const onWhite = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="1024"
   + `<rect width="1024" height="1024" fill="${white}"/>\n${inner}</svg>\n`;
 writeFileSync(join(TMP, "apple.svg"), onWhite(body));
 writeFileSync(join(TMP, "maskable.svg"), onWhite(`${paths[0]}\n`));
-const web = (svg, out, sizes) => execFileSync("npx", ["tauri", "icon", svg, "-o", join(TMP, out), ...sizes.flatMap((s) => ["-p", String(s)])], { cwd: ROOT, stdio: "ignore" });
-web(join(DIR, "hersir-badge.svg"), "web", [192, 512]);
-web(join(TMP, "apple.svg"), "web-apple", [180]);
-web(join(TMP, "maskable.svg"), "web-maskable", [512]);
+render("hersir-badge.svg", "web", [192, 512]);
+render(join(TMP, "apple.svg"), "web-apple", [180]);
+render(join(TMP, "maskable.svg"), "web-maskable", [512]);
 copyFileSync(join(TMP, "web/192x192.png"), join(PUBLIC, "icon-192.png"));
 copyFileSync(join(TMP, "web/512x512.png"), join(PUBLIC, "icon-512.png"));
 copyFileSync(join(TMP, "web-apple/180x180.png"), join(PUBLIC, "apple-touch-icon.png"));
