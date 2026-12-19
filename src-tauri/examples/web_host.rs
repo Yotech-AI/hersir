@@ -56,7 +56,7 @@
 //! Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and `GET /teams/audit-key`. The authenticator's code
 //! for admin calls is `/signin`'s `code`.
 //!
-//! HT-138, a workspace's read-only board on app.hersir.dev: a sharing computer (a computer device of the account with that
+//! HT-138, a workspace's read-only board on app.hersir.dev: a sharing computer (a desktop device of the account with that
 //! email, the fixture's account by default, registered once and opening the workspace) does over the fake's API what
 //! Hersir on it would. `POST /teams/share?ws=&key=&name=[&email=]` shares a project (`POST …/projects`): its team's columns
 //! To do, In progress, Review and Done; KEY-1 "Sign-in page" in To do, assigned to the sharer, with a comment; KEY-2 "Board on the
@@ -66,7 +66,9 @@
 //! (`POST …/changes`), as the sharing computer's outbox would: `{ accepted, refused }`; Hersir Cloud rings `ws.changed`.
 //! `POST /teams/unshare?ws=&project=[&email=]` stops sharing it. `POST /teams/forget?ws=[&seq=]` makes the fake forget the
 //! workspace's changes up to `seq` (its newest by default), so a web app further behind gets `410 too_old` and loads the
-//! rows again. `GET /teams/feed?ws=` is the workspace's feed as the fake keeps it.
+//! rows again. `POST /teams/ring?on=false` makes Hersir Cloud's `ws.changed` go to no one (`on=true` rings again), as when
+//! it couldn't send them: a web app then catches up only when it asks. `GET /teams/feed?ws=` is the workspace's feed as the
+//! fake keeps it.
 //!
 //! To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
@@ -599,6 +601,11 @@ mod harness {
                 api.unshare_project(&ws, &project).map_err(|e| format!("It wasn't stopped: {e}"))?;
                 Ok(json!({ "unshared": project }))
             }
+            "/teams/ring" => {
+                let on = param(query, "on").ok_or("?on=true|false is needed")? != "false";
+                f.drop_events("ws.changed", !on);
+                Ok(json!({ "ring": on }))
+            }
             "/teams/forget" => {
                 let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
                 let newest = f.workspace_changes(&ws).iter().filter_map(|c| c["seq"].as_i64()).max().unwrap_or(0);
@@ -631,7 +638,7 @@ mod harness {
                 let device = uuid();
                 let registered = Api::register(f.url(), &f.browser_token(&account.id), &NewDevice {
                     device_id: device.clone(), name: "Sharing computer".into(), platform: "linux".into(), app_version: env!("CARGO_PKG_VERSION").into(),
-                    sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "computer".into(),
+                    sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "desktop".into(),
                 }).map_err(|e| format!("the sharing computer's registration: {e}"))?;
                 known.push((account.id.clone(), device.clone(), registered.device_token.clone()));
                 (device, registered.device_token)

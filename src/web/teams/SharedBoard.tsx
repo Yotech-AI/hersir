@@ -6,8 +6,8 @@
 //
 // On a phone, HT-153's screens (components/phone/PhoneBoard, PhoneCardPage) with the workspace's addresses.
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { FolderKanban, Lock } from "lucide-react";
-import { getTeam, listTasks } from "../../api";
+import { Lock } from "lucide-react";
+import { getTeam, itemId, listTasks } from "../../api";
 import { Board } from "../../components/Board";
 import { PhoneBoard, type InWorkspace } from "../../components/phone/PhoneBoard";
 import { PhoneCardPage } from "../../components/phone/PhoneCardPage";
@@ -109,9 +109,13 @@ function SharedCard({ w, id, projects }: { w: Workspace; id: string; projects: S
   // the card's project, from its key (HT-12 is HT's)
   const key = id.includes("-") ? id.slice(0, id.lastIndexOf("-")) : "";
   const p = projects.find((x) => x.key.toUpperCase() === key.toUpperCase()) ?? null;
+  // the card's own id, as the card page compares it with the runs going now
+  const card = useData(() => itemId("task", id), [id]);
   const crumbs = <><a href={wsHref(w.id)}>{w.name}</a><span className="sep">/</span>
     {p && <><a href={boardHref(w.id, p.id)}>{p.name}</a><span className="sep">/</span></>}</>;
-  return <TaskPage key={id} id={id} shared={{ crumbs, projectHref: boardHref(w.id, p?.id) }} />;
+  if (card.error && !card.data) return <Note alert>{card.error}</Note>;
+  if (!card.data) return null;
+  return <TaskPage key={card.data} id={card.data} shared={{ crumbs, projectHref: boardHref(w.id, p?.id) }} />;
 }
 
 /** On a phone: HT-153's board with the workspace's addresses. */
@@ -158,7 +162,7 @@ export function SharedProjectsSection({ w }: { w: Workspace }) {
           <div className="ws-rows">
             {list.map((p) => (
               <a key={p.id} className="ws-row tm-project" href={boardHref(w.id, p.id)} data-project={p.id}>
-                <Icon icon={FolderKanban} size={16} />
+                <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} aria-hidden="true" />
                 <div className="grow"><b>{p.name}</b><span className="mono faint">{p.key}</span></div>
               </a>
             ))}
