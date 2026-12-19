@@ -29,6 +29,10 @@
 // why in its title, with conflicts or failed checks. A card without a pull request has Open card and Send back. The rows
 // come from pullRequestsFor, asked again after each change to a card and every minute while a row's checks run. Up and
 // down step to the block once; Hide for later on it hides each of its cards.
+// HT-151: on a phone (usePhoneLayout) a permission question is the phone's block (phone/PhoneBlocks.tsx, design/pwa-2 C5):
+// who asks, the command in mono and where it runs, Allow and Always allow side by side and Deny under them, each sending
+// what the desktop's sends. The desktop's blocks stay as they are. OnPhone makes the choice: WaitingForYou and Block call
+// no hook for it, so they can still be called as plain functions.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
@@ -57,6 +61,8 @@ import { ICONS, PullRowMain, useOnCards } from "./ChatBlocks";
 import { WaitingLinks } from "./WaitingLinks";
 import { AskBlock, AskContext } from "./AskBlock";
 import { waitingAsker } from "../../lib/asks";
+import { PhonePermission } from "../phone/PhoneBlocks";
+import { usePhoneLayout } from "../phone/usePhone";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
@@ -354,6 +360,11 @@ function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: num
   );
 }
 
+/** HT-151: on a phone, what `phone` draws; else `children`, the desktop's block. */
+function OnPhone({ phone, children }: { phone: () => ReactNode; children: ReactNode }) {
+  return <>{usePhoneLayout() ? phone() : children}</>;
+}
+
 /** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
  *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
@@ -370,6 +381,11 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
       {blocks.map(({ b, i }) => (b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
+        : b.items[0]!.kind === "permission" ? (
+          <OnPhone key={b.id} phone={() => <PhonePermission w={b.items[0]!} at={i} current={i === step} />}>
+            <Block w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />
+          </OnPhone>
+        )
         : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />))}
     </section>
   );

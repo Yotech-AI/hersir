@@ -12,6 +12,9 @@
 // - the Places bar under the text box: Chat, Waiting for you (#/waiting) with its count, and Board (#/board). Waiting for
 //   you and the board are placeholders until their own cards build them; the board says to open it on a computer;
 // - the side menu (C9): Search chats and cards, the latest earlier chats, All earlier chats, and you, which opens Settings.
+// HT-151: a card's page (#/task/<id>) opens on the phone, where a card's block and its link in a chat go: its title and
+// column until card 9 builds the page (components/phone/PhoneCardPage). Its changes and screenshots still say Open this
+// on a computer.
 //
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
 // the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone).
@@ -34,6 +37,7 @@ import { ChatPage } from "../pages/ChatPage";
 import { HostBand, HostOffline } from "../components/HostOffline";
 import { BackButton, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
+import { PhoneCardPage } from "../components/phone/PhoneCardPage";
 import { watchSteps } from "../components/phone/back";
 import { ComputerTitle, MenuButton, PLACE_NAMES, PlacesBar, SideMenu, placeOf, type Place } from "../components/phone/PhoneShell";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
@@ -158,6 +162,9 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton />} title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
           : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingPlace key={session} ask={ask} />)
           : place === "board" ? atPlace("board", <BoardPlace host={shown?.name ?? null} />)
+          : route.page === "task" && route.id && !route.view && shown ? (cut && !band
+            ? <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
+            : <PhoneCardPage key={route.id} id={route.id} />)
           : !chat ? <PhoneOnComputer route={route} host={shown?.name ?? null} />
           : cut && shown && !band ? (place === "chat" ? atPlace("chat", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
             : <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>)
