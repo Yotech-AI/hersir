@@ -63,6 +63,9 @@ pub enum Kind {
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
     HostBack,
+    /// HT-148: a signed-in phone asks this computer to add it, while the window is out of sight: the window asks with the
+    /// two numbers, so under no switch.
+    PairRequest,
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
@@ -108,7 +111,7 @@ impl Switches {
             Kind::Waiting | Kind::LeadMerged => self.waiting,
             Kind::LeadAsks => self.lead_asks,
             Kind::LeadAnswered => self.lead_answered,
-            Kind::HostBack => true,
+            Kind::HostBack | Kind::PairRequest => true,
         }
     }
 
@@ -183,6 +186,8 @@ const ASKED: &str = "item:";
 /// A card in Review that is also on hold is both.
 pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     let mut items = vec![];
+    // HT-139: you here, and your member actors in the workspaces open here
+    let yous = gizai_core::cloud_copy::you_ids(db, you_id);
     for t in tasks::needs_you(db, you_id).map_err(|e| e.to_string())? {
         let route = format!("#/task/{}", t.id);
         // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you. HT-86: nor
@@ -196,7 +201,7 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
             });
         }
         // HT-83: in Review assigned to you, to no one or to an agent; HT-93: while its pull request isn't merged or closed
-        if !tasks::waits_for_you(&t, you_id) {
+        if !yous.iter().any(|y| tasks::waits_for_you(&t, y)) {
             continue;
         }
         let title = format!("{} waits for your review", t.identifier);

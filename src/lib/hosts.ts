@@ -13,6 +13,7 @@ import { useSyncExternalStore } from "react";
 import { hostSelect, hosts as readHosts, onHostsChanged, setHostRefusal } from "../api";
 import type { Host } from "../types";
 import { isReachable, offlineRefusal } from "./remote";
+import { newSession } from "./session";
 import { forgetKept } from "./share";
 
 export const HOST_PARAM = "hersir.host";
@@ -40,6 +41,7 @@ const workspaceKey = (s: State) =>
 
 function set(next: Partial<State>) {
   const before = workspaceKey(state);
+  const epoch = state.epoch;
   state = { ...state, ...next };
   // GA-421: the kept answers (lib/share.ts) are only the shown workspace's: gone before a page of the next one reads,
   // and none kept while it switches
@@ -47,6 +49,8 @@ function set(next: Partial<State>) {
   const h = shownHost(state);
   setHostRefusal(h && !isReachable(h.state) ? refusalOf(h) : null);
   for (const f of [...subs]) f();
+  // HT-150: a fresh start: what stays drawn for it (the web app's chat) reads anew
+  if (state.epoch > epoch) newSession();
 }
 
 /** The sentence a host that can't be reached refuses with. */

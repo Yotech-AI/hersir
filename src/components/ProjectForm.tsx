@@ -11,6 +11,7 @@ import {
   HEIGHT, nextSize, projectShotsFrom, projectShotsProblem, shownNumber, SIZES, START_SECS, typedNumber, WIDTH, type ShotSize, type ShotsProblem,
 } from "../lib/screenshotSettings";
 import { TEST_RUNS, testRunsProblem, testRunsToSave } from "../lib/testRunsAtOnce";
+import { WEBSITE_REFUSED, websiteProblem, websiteTyping } from "../lib/projectSite";
 import { Drawer } from "./Drawer";
 import { Field, FormSection } from "./Form";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -46,7 +47,8 @@ export const PROJECT_COLORS = ["#6f97ff", "#3fb8a0", "#e3bd3c", "#a98bfa", "#f29
 /** The form's values for project `p`, or a new project's. Preview (GA-185): Screenshots on, Desktop 1280 × 800 and Mobile
  *  390 × 844, one theme, one window's height, no Preview command (saved as "", which leaves none) and 120 seconds. Test
  *  runs at once (GA-212): empty, no limit (saved as 0, which leaves none). Team (GA-225): its own; none for a new project
- *  (the form offers the team picked on the board). */
+ *  (the form offers the team picked on the board). Website (HT-156): none for a new project, saved as "" (which leaves
+ *  none). */
 export function toProjectInput(p?: Project | null): ProjectInput {
   return {
     name: p?.name ?? "", key: p?.key ?? "", clientId: p?.clientId ?? null, status: p?.status ?? "active", goalMd: p?.goalMd ?? "",
@@ -58,6 +60,7 @@ export function toProjectInput(p?: Project | null): ProjectInput {
     devDocs: p?.devDocs ?? false, docsOff: p?.docsOff ?? [],
     screenshots: projectShotsFrom(p?.screenshots), previewCommand: p?.previewCommand ?? "", previewStartSecs: p?.previewStartSecs ?? START_SECS.default,
     teamId: p?.teamId ?? null,
+    websiteUrl: p?.websiteUrl ?? "",
   };
 }
 
@@ -167,6 +170,9 @@ export function ProjectDrawer({ id, onClose }: { id?: string; onClose: () => voi
     if (testRuns) { setErr(testRuns); focusSoon("p-test-runs"); return; }
     const problem = projectShotsProblem(v);
     if (problem) { setErr(problem.message); focusSoon(problemInput(problem)); return; }
+    // HT-156: an address that isn't http(s) with a host, as the backend refuses it; the site is read after the save
+    const site = websiteProblem(v.websiteUrl);
+    if (site) { setErr(site); focusSoon("p-website"); return; }
     setBusy(true);
     // A move to another team asks first, with what it does to the cards (GA-225).
     if (moving && !moveOk && id) {
@@ -226,6 +232,14 @@ export function ProjectDrawer({ id, onClose }: { id?: string; onClose: () => voi
           <Field label="Main branch" htmlFor="p-branch" hint="Each card's branch starts here"><input id="p-branch" className="input mono" value={v.defaultBranch ?? "main"} onChange={(e) => set("defaultBranch", e.target.value)} /></Field>
           <Field label="Merging" wide hint="On GitHub only. The Chief merges a card in Review with a merge commit once QA passed its latest commit and every check succeeded, in chat and in its board checks. Releases and deploys stay yours.">
             <label className="check"><input type="checkbox" checked={v.leadMayMerge ?? false} onChange={(e) => set("leadMayMerge", e.target.checked)} />Chief may merge</label>
+          </Field>
+        </FormSection>
+        <FormSection title="Website" text="Optional. The site's icon shows beside the project's name, its name and description on the project page.">
+          {/* HT-156: checked as you type; the site is read in the background after the save, which doesn't wait for it */}
+          <Field label="Website" htmlFor="p-website" wide hint="Hersir reads the site after you save, and again with Refresh on the project page."
+            error={websiteTyping(v.websiteUrl) ?? (err === WEBSITE_REFUSED ? websiteProblem(v.websiteUrl) : null)}>
+            <input id="p-website" className="input mono" inputMode="url" spellCheck={false} autoComplete="off" placeholder="https://example.com"
+              value={v.websiteUrl ?? ""} onChange={(e) => set("websiteUrl", e.target.value)} />
           </Field>
         </FormSection>
         <FormSection title="New worktrees" text="Each card gets its own git worktree. Before the agent starts in a new one, Hersir copies these paths, installs what is still missing, then runs the setup command.">

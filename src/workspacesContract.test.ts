@@ -4,6 +4,7 @@
 // HOST_ONLY in src-tauri/src/remote/dispatch.rs as the card marks it. And the Teams switch: src/lib/teams.ts word for word;
 // without VITE_HERSIR_TEAMS=1 (a release build) Share with a workspace and Settings → Hersir Cloud → Workspaces show
 // nothing, with it they show.
+// HT-140 QA: takeCard, releaseCard and cardClaim (CardClaim word for word, all on ALLOWED) and the claims-changed event.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,9 @@ import teamsTs from "./lib/teams.ts?raw";
 import libRs from "../src-tauri/src/lib.rs?raw";
 import dispatchRs from "../src-tauri/src/remote/dispatch.rs?raw";
 import workspacesRs from "../src-tauri/src/workspaces.rs?raw";
+import cloudCopyRs from "../crates/gizai-core/src/cloud_copy.rs?raw";
+import claimsRs from "../src-tauri/src/claims.rs?raw";
+import runsRs from "../src-tauri/src/runs.rs?raw";
 import viteConfig from "../vite.config.ts?raw";
 import appReady from "../scripts/app-ready.sh?raw";
 import tauriConf from "../src-tauri/tauri.conf.json?raw";
@@ -29,6 +33,12 @@ type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
 type OutboxItem = { id: string; what: string; at: number; refused: string | null };`;
+
+// HT-139's contract, as it is written there (\`Member\`; src/types.ts names it WorkspaceMember, beside a team's Member)
+const MEMBER_CONTRACT = `type Member = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };`;
+
+// HT-140's contract, as it is written there
+const CLAIM_CONTRACT = `type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };`;
 
 /** A type as words, without comments, `export` and the spacing. */
 const squash = (s: string) => s.replace(/\/\/.*$/gm, "").replace(/^export /gm, "").replace(/\s+/g, " ").replace(/\s*([{};:|,()])\s*/g, "$1").trim();
@@ -52,6 +62,31 @@ describe("the types (src/types.ts) are the card's contract, word for word", () =
   for (const name of ["WorkspaceRole", "Workspace", "SharedProject", "OutboxItem"])
     it(name, () => { expect(typeText(typesTs, name)).toBe(typeText(CONTRACT, name)); });
 
+  it("HT-139: WorkspaceMember is the card's Member, word for word", () => {
+    expect(typeText(typesTs, "WorkspaceMember").replace("type WorkspaceMember =", "type Member =")).toBe(typeText(MEMBER_CONTRACT, "Member"));
+  });
+
+  it("HT-139: the Rust Member sends the same fields, camelCased", () => {
+    expect(cloudCopyRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*pub struct Member \{\s*pub member_id: String,\s*pub actor_id: String,\s*pub name: String,\s*pub role: String,\s*pub is_you: bool,\s*\}/);
+    expect(workspacesRs).toMatch(/pub async fn members\(st: tauri::State<'_, AppState>, workspace_id: String\) -> R<Vec<Member>>/);
+    expect(workspacesRs).toMatch(/pub async fn open_shared_project\(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,\s*columns: BTreeMap<String, Vec<String>>\) -> R<\(\)>/);
+  });
+
+  it("HT-140: CardClaim is the card's contract, word for word", () => {
+    expect(typeText(typesTs, "CardClaim")).toBe(typeText(CLAIM_CONTRACT, "CardClaim"));
+  });
+
+  it("HT-140: the Rust CardClaim sends the same fields, camelCased, and the commands take a task id", () => {
+    expect(claimsRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*pub struct CardClaim \{\s*pub task_id: String,\s*pub member_id: String,\s*pub member_name: String,\s*pub device_name: String,\s*pub expires_at: i64,\s*pub is_yours: bool,\s*\}/);
+    expect(workspacesRs).toMatch(/pub async fn take_card\(st: tauri::State<'_, AppState>, task_id: String\) -> R<CardClaim>/);
+    expect(workspacesRs).toMatch(/pub async fn release_card\(st: tauri::State<'_, AppState>, task_id: String\) -> R<\(\)>/);
+    expect(workspacesRs).toMatch(/pub async fn card_claim\(st: tauri::State<'_, AppState>, task_id: String\) -> R<Option<CardClaim>>/);
+  });
+
+  it("HT-140: the claims-changed event carries the card's id (null: several)", () => {
+    expect(runsRs).toContain('Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),');
+  });
+
   it("the Rust side sends the same fields, camelCased", () => {
     expect(workspacesRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*pub struct Workspace \{[\s\S]*?pub id: String,[\s\S]*?pub name: String,[\s\S]*?pub role: String,[\s\S]*?pub member_id: String,[\s\S]*?pub open_here: bool,\s*\}/);
   });
@@ -69,6 +104,14 @@ describe("the commands (src/api.ts)", () => {
     ["outbox", () => api.outbox(), "outbox", undefined, "read"],
     ["outboxRetry", () => api.outboxRetry("o1"), "outbox_retry", { id: "o1" }, "write"],
     ["outboxDrop", () => api.outboxDrop("o1"), "outbox_drop", { id: "o1" }, "write"],
+    // HT-139
+    ["openSharedProject", () => api.openSharedProject("ws1", "p1", "/home/me/kade", { s1: ["a1", "a2"] }), "open_shared_project",
+      { workspaceId: "ws1", projectId: "p1", folder: "/home/me/kade", columns: { s1: ["a1", "a2"] } }, "host"],
+    ["members", () => api.members("ws1"), "members", { workspaceId: "ws1" }, "read"],
+    // HT-140: Take (a write, like Run), Release and whose a card's claim is, all on ALLOWED
+    ["takeCard", () => api.takeCard("t1"), "take_card", { taskId: "t1" }, "write"],
+    ["releaseCard", () => api.releaseCard("t1"), "release_card", { taskId: "t1" }, "write"],
+    ["cardClaim", () => api.cardClaim("t1"), "card_claim", { taskId: "t1" }, "read"],
   ];
   for (const [fn, call, cmd, args, where] of cases) {
     it(`${fn} sends ${cmd}${args ? ` with ${Object.keys(args).join(", ")}` : ""}, registered with Tauri, ${where === "host" ? "on HOST_ONLY" : `a ${where} on ALLOWED`}`, async () => {
@@ -92,6 +135,12 @@ describe("the commands (src/api.ts)", () => {
     await api.onWorkspacesChanged(() => {});
     await api.onOutboxChanged(() => {});
     expect(listened).toEqual(["workspaces-changed", "outbox-changed"]);
+  });
+
+  it("HT-140: onClaimsChanged listens to claims-changed", async () => {
+    listened.length = 0;
+    await api.onClaimsChanged(() => {});
+    expect(listened).toEqual(["claims-changed"]);
   });
 });
 

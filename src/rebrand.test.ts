@@ -106,13 +106,17 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // HT-24: the open sidebar's key is new (the sidebar starts closed) and is called hersir.sidebar.open by its card.
     // HT-62: the key of the blocks hidden for later under Waiting for you is new, and is called hersir.waiting.hidden by its card.
     // HT-85: the key of the chat text boxes' drafts is new, and is called hersir.chat.drafts by its card.
+    // HT-148: the two numbers' hash label (no storage key), byte for byte as pairing.rs `NUMBERS_LABEL` has it.
+    // HT-150: the key of what the phone keeps of the chat (its Chief and the messages that wait) is new, and is called
+    // hersir.chat.outbox, beside HT-85's hersir.chat.drafts.
     const session: Record<string, string[]> = {
       "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
       "src/lib/waiting.ts": ['"hersir.waiting.hidden"'],
       "src/lib/drafts.ts": ['"hersir.chat.drafts"'],
+      "src/components/phone/outbox.ts": ['"hersir.chat.outbox"'],
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
-      "src/web/pairing.ts": ['"hersir-pair-1"'],
+      "src/web/pairing.ts": ['"hersir-pair-1"', '"hersir-pair-numbers-1"'],
       "src/web/signin.ts": ['"hersir-sign-in"'],
       "src/web/main.ts": ['"hersir-pair"', '"hersir-home-later"', '"hersir-push-off-later"', '"hersir-open"', '`hersir-open`'],
       "src/web/push.ts": ['"hersir-push-1"'],

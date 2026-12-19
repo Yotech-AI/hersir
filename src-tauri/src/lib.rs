@@ -8,6 +8,8 @@ pub mod board;
 // HT-73: a quiet main chat shows what moved on the boards, at a beat of the Chief's heartbeat.
 pub mod board_summary;
 pub mod changes;
+// HT-140: Take and claims: only the computer that took a shared card runs it.
+pub mod claims;
 pub mod chat;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
@@ -1086,9 +1088,14 @@ pub fn run(background: bool) {
             workspaces::workspaces, workspaces::workspace_open, workspaces::workspace_close, workspaces::share_project,
             workspaces::unshare_project, workspaces::shared_projects, workspaces::outbox, workspaces::outbox_retry,
             workspaces::outbox_drop,
+            // HT-139: a shared project on this computer, and a workspace's members
+            workspaces::open_shared_project, workspaces::members,
+            // HT-140: Take and claims
+            workspaces::take_card, workspaces::release_card, workspaces::card_claim,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
-            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
+            remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,
+            remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
             remote::host_notify_when_back, remote::directory::repo_elsewhere,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,

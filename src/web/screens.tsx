@@ -1,20 +1,25 @@
-// The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip and switcher of P3; GA-397, GA-400), word for word as
-// design/hersir-phone.md has them. One island under a bar on the page with the Hersir mark and Hersir; HT-145 gives them
+// The PWA's own screens (GA-321's S1, S3, S4, S5 and S8, and the computer chip of P3; GA-397, GA-400), word for word as
+// design/hersir-phone.md has them; HT-146: Switch computer (design/pwa-2/README.md, C10) in place of P3's switcher. One island under a bar on the page with the Hersir mark and Hersir; HT-145 gives them
 // hersir.dev's look (web.css, web-tokens.css): the title in Title (Hero on S1), the text in Body text-2, fields 44 high,
 // the main action a 52 px pill full width, numbered steps on 24 px discs, icons from Icon.tsx and states as status dots.
 //
-// S1 starts signing in: Hersir Cloud asks for the email address, the password and the authenticator's code (S2) on its
-// own pages in this tab, as its CORS keeps them off this origin (PROTOCOL.md, *The PWA (Hersir web)*).
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+// HT-147 (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): A1 Sign in, A5 Coming back (the sign-in ran out,
+// the computers stay paired) and A6 Signed out, each with Continue with Google first and Continue with email second, low
+// on the screen. Both start signing in on Hersir Cloud's own pages in this tab, as its CORS keeps them off this origin
+// (PROTOCOL.md, *The PWA (Hersir web)*); Google's goes straight on to Google (signin.ts, `via=google`).
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowRight, BellRing, CircleAlert, Columns3, LoaderCircle, LogIn, MessagesSquare, MonitorOff, Plus, RefreshCw, Settings,
-  Share, SquarePlus, WifiOff, X, type LucideIcon,
+  ArrowLeft, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
+  RefreshCw, Share, SquarePlus, WifiOff, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
+import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
-import { StatusDot } from "./StatusDot";
+import { notPairedText, type NotPairedWhy } from "./pair";
+import type { SignInVia } from "./signin";
+import { StatusDot, type Status } from "./StatusDot";
 
 /** The Hersir mark, in the accent's blue (HT-145: the longboat H in yt/blue). */
 const MARK = markSvg.replace(/<title>[^<]*<\/title>/, "").replace(/fill="#[0-9a-fA-F]{6}"/g, 'fill="currentColor"')
@@ -35,10 +40,14 @@ export function WebBar({ onBack, right }: { onBack?: () => void; right?: ReactNo
   );
 }
 
-/** One of the PWA's own screens: the bar, then one island. `hero`: a sign-in screen, whose title is Hero (HT-145). */
-export function OwnScreen({ onBack, children, label, hero = false }: { onBack?: () => void; children: ReactNode; label: string; hero?: boolean }) {
+/** One of the PWA's own screens: the bar, then one island. `hero`: A1, whose title is Hero (HT-145). `low`: what it holds
+ *  sits low on the screen, in reach of a thumb (A1, A5, A6). `fill`: it fills the island, and its `web-end` part (P1's
+ *  line, P2's Cancel, P3's to P6's buttons) sits at the bottom (HT-148). */
+export function OwnScreen({ onBack, children, label, hero = false, low = false, fill = false }: {
+  onBack?: () => void; children: ReactNode; label: string; hero?: boolean; low?: boolean; fill?: boolean;
+}) {
   return (
-    <div className={`web-own${hero ? " web-hero" : ""}`}>
+    <div className={`web-own${hero ? " web-hero" : ""}${low ? " web-low" : ""}${fill ? " web-fill" : ""}`}>
       <WebBar onBack={onBack} />
       <main className="web-island" aria-label={label}><div className="web-page">{children}</div></main>
     </div>
@@ -50,115 +59,315 @@ export function Problem({ text }: { text: string | null | undefined }) {
   return <p className="web-error" role="alert"><Icon icon={CircleAlert} size={18} /><span>{text}</span></p>;
 }
 
-// ---- S1 Sign in ----
+// ---- A1 Sign in, A5 Coming back, A6 Signed out ----
 
-export const SIGN_IN_TITLE = "Sign in to Hersir Cloud";
+/** "PC", "PC and MacBook", "PC, MacBook and Mini". */
+export function andList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
-/** S1: what Hersir on this phone does, and Sign in. `problem`: why signing in has to happen (again). */
-export function SignIn({ problem, onSignIn, cloudSite }: { problem?: string | null; onSignIn: () => Promise<void>; cloudSite: string }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const go = () => {
-    setBusy(true);
-    setErr(null);
-    // the tab goes to Hersir Cloud; it stays busy until it has gone
-    onSignIn().catch((e) => { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
-  };
+export const SIGN_IN_TITLE = "Hersir on your phone";
+export const SIGN_IN_TEXT = "Chat with the Chief on your computer and answer what waits for you, from anywhere.";
+export const CONTINUE_GOOGLE = "Continue with Google";
+export const CONTINUE_EMAIL = "Continue with email";
+/** Under the two ways in, when the phone doesn't know the account yet. */
+export const SAME_ACCOUNT = "Use the account your computer signs in with.";
+export const AGAIN_TITLE = "Sign in again";
+export const SIGNED_OUT_TITLE = "You signed out";
+/** A5's and Settings' line under a computer that stays paired. */
+export const STAYS_PAIRED = "Paired with this phone";
+
+/** A5's text: the sign-in ran out, and the computers that stay paired, by name. */
+export function againText(names: string[]): string {
+  const ran = "Your sign-in on this phone ran out.";
+  if (names.length === 0) return ran;
+  if (names.length === 1) return `${ran} ${names[0]} stays paired: sign in and it's back.`;
+  return `${ran} ${andList(names)} stay paired: sign in and they're back.`;
+}
+
+/** A6's text: the computers Sign out forgot, by name. */
+export function signedOutText(names: string[]): string {
+  const then = "Sign in, then pair a computer to use it here again.";
+  return names.length ? `This phone forgot ${andList(names)}. ${then}` : then;
+}
+
+/** Google's own G, in its four colours, on Continue with Google (Google's sign-in button rules); the one mark here with
+ *  colours of its own. */
+function GoogleMark() {
   return (
-    <OwnScreen label={SIGN_IN_TITLE} hero>
-      <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
-      <p className="web-text">See and work on your computers' projects from this phone: their boards, cards and chats. Your computers do the work.</p>
+    <svg className="web-google" width="20" height="20" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
+/** The two ways in, Google first; each sends the tab to Hersir Cloud and spins until it has gone. `foot`: the line under
+ *  them. Back from Hersir Cloud with the browser's Back, the page may come back as it was: the buttons work again. */
+function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Promise<void>; problem?: string | null; foot: string }) {
+  const [busy, setBusy] = useState<SignInVia | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) setBusy(null); };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+  const go = (via: SignInVia) => {
+    if (busy) return;
+    setBusy(via);
+    setErr(null);
+    onSignIn(via).catch((e) => { setErr(e instanceof Error ? e.message : String(e)); setBusy(null); });
+  };
+  const way = (via: SignInVia, label: string, mark: ReactNode) => (
+    <button type="button" className="btn web-wide" disabled={!!busy} aria-busy={busy === via || undefined} onClick={() => go(via)}>
+      {busy === via ? <Icon icon={LoaderCircle} className="spin" /> : mark}{label}</button>
+  );
+  return (
+    <>
       <Problem text={err ?? problem} />
-      <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={go}>
-        {busy ? <Icon icon={LoaderCircle} className="spin" /> : <Icon icon={LogIn} />}Sign in</button>
-      <p className="web-text">No account yet? Create one at <a href={cloudSite} rel="noreferrer">cloud.hersir.dev</a>, with Personal: Cloud Backup and Hersir on your other devices.</p>
-    </OwnScreen>
+      <div className="web-ways">
+        {way("google", CONTINUE_GOOGLE, <GoogleMark />)}
+        {way("email", CONTINUE_EMAIL, null)}
+      </div>
+      <p className="web-foot">{foot}</p>
+    </>
   );
 }
 
-// ---- S3 Pair with a computer ----
+type SignInProps = { problem?: string | null; onSignIn: (via: SignInVia) => Promise<void> };
 
-export const PAIR_TITLE = "Pair with a computer";
-export const CODE_PLACEHOLDER = "HP-____-____-____-____-____-__";
-
-const Step = ({ n, children }: { n: number; children: ReactNode }) => (
-  <li><span className="web-step" aria-hidden="true">{n}</span><span>{children}</span></li>
-);
-const Arrow = () => <Icon icon={ArrowRight} size={16} className="web-arrow" label="then" />;
-
-/** S3: how to pair, and the code to type. `note`: why it shows (this device was removed from a computer). */
-export function PairStart({ onPair, onBack, note }: { onPair: (code: string) => Promise<void>; onBack?: () => void; note?: string | null }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!code.trim() || busy) return;
-    setBusy(true);
-    setErr(null);
-    onPair(code).catch((x) => setErr(x instanceof Error ? x.message : String(x))).finally(() => setBusy(false));
-  };
+/** A1: what Hersir on this phone is for, and the two ways in. `problem`: why signing in has to happen (again). */
+export function SignIn({ problem, onSignIn }: SignInProps) {
   return (
-    <OwnScreen label={PAIR_TITLE} onBack={onBack}>
-      <h1 className="t-drawer-title">{PAIR_TITLE}</h1>
-      <Problem text={note} />
-      <p className="web-text">Hersir on your phone works with the computers that hold your projects. Pair each one once; nothing is copied to this phone.</p>
-      <ol className="web-steps">
-        <Step n={1}>On the computer, open Hersir: Settings <Arrow /> Hersir Cloud <Arrow /> Use from other devices <Arrow /> Add a device.</Step>
-        <Step n={2}>Scan the code it shows with your phone's camera. The link opens Hersir here.</Step>
-        <Step n={3}>Or type the code it shows:</Step>
-      </ol>
-      <form className="web-form" onSubmit={submit} noValidate>
-        <label className="web-label" htmlFor="web-code">Code</label>
-        <input id="web-code" className="input mono web-field" value={code} placeholder={CODE_PLACEHOLDER} autoComplete="off" autoCapitalize="characters"
-          autoCorrect="off" spellCheck={false} inputMode="text" aria-invalid={err ? true : undefined} aria-describedby="web-code-hint"
-          onChange={(e) => { setCode(e.target.value); setErr(null); }} />
-        <p className="web-hint" id="web-code-hint">It works for 5 minutes after the computer shows it.</p>
-        <Problem text={err} />
-        <button type="submit" className="btn primary web-wide" disabled={busy || !code.trim()} aria-busy={busy || undefined}>
-          {busy && <Icon icon={LoaderCircle} className="spin" />}Pair</button>
-      </form>
+    <OwnScreen label={SIGN_IN_TITLE} hero low>
+      <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
+      <p className="web-text">{SIGN_IN_TEXT}</p>
+      <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
     </OwnScreen>
   );
 }
 
-// ---- S4 Pairing: waiting, then paired ----
+/** A5, coming back: the sign-in on this phone ran out, and its computers stay paired; signing in brings them back.
+ *  `hosts`: their names; `account`: the email address it signed in with, when known. */
+export function SignInAgain({ hosts, account, problem, onSignIn }: SignInProps & { hosts: string[]; account: string | null }) {
+  return (
+    <OwnScreen label={AGAIN_TITLE} low>
+      <h1 className="t-drawer-title">{AGAIN_TITLE}</h1>
+      <p className="web-text">{againText(hosts)}</p>
+      {hosts.length > 0 && (
+        <ul className="web-kept" aria-label={COMPUTERS_TITLE}>
+          {hosts.map((name, i) => (
+            <li key={`${i}:${name}`}>
+              <Icon icon={Monitor} />
+              <span className="web-kept-text"><span className="web-kept-name">{name}</span><span className="web-kept-line">{STAYS_PAIRED}</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <WaysIn onSignIn={onSignIn} problem={problem} foot={account ? `You signed in as ${account}.` : SAME_ACCOUNT} />
+    </OwnScreen>
+  );
+}
+
+/** A6, after Sign out: this phone forgot its computers (`hosts`, their names), and the two ways in. */
+export function SignedOut({ hosts, problem, onSignIn }: SignInProps & { hosts: string[] }) {
+  return (
+    <OwnScreen label={SIGNED_OUT_TITLE} low>
+      <h1 className="t-drawer-title">{SIGNED_OUT_TITLE}</h1>
+      <p className="web-text">{signedOutText(hosts)}</p>
+      <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
+    </OwnScreen>
+  );
+}
+
+// ---- HT-148: P1 Pick a computer, P2 Check the numbers, P3 Paired, P4 to P6 Not paired ----
+// design/pwa-2/README.md, *Sign-in and pairing, as one flow*, word for word: a signed-in phone pairs by picking one of
+// the account's computers (P1, skipped with one) and checking two numbers (P2) while the computer asks; no code to type,
+// and the phone's name isn't asked (it is made from the browser, and changed in Devices).
+
+/** Settings' button that opens P1. */
+export const PAIR_TITLE = "Pair with a computer";
+export const PICK_TITLE = "Pick a computer";
+export const PICK_TEXT = "These computers are signed in to your account. The one you pick asks to add this phone.";
+/** P1's line under the list: a computer that isn't listed isn't signed in to the account. */
+export const notListedFoot = (account: string | null) =>
+  `Not listed? Open Hersir on it and sign in with ${account || "the account this phone signed in with"}.`;
+export const NO_COMPUTERS = "No computer is signed in to your account yet.";
+export const ALL_PAIRED = "This phone is paired with every computer signed in to your account.";
+/** P2. */
+export const addOnTitle = (host: string) => `Add this phone on ${host}`;
+export const addOnText = (host: string) => `${host} asks now. Check that it shows these two numbers, then click Add there.`;
+/** P3. */
+export const addedTitle = (host: string) => `${host} added this phone`;
+export const addedText = (host: string) => `Chat with the Chief on ${host} and answer what waits for you, from here.`;
+export const OPEN_CHAT = "Open the chat";
+/** P4 to P6, and a computer with Use from other devices off. */
+export const refusedTitle = (host: string) => `${host} didn't add this phone`;
+export const noAnswerTitle = (host: string) => `${host} didn't answer`;
+export const asleepTitle = (host: string) => `${host} isn't answering`;
+export const askAgain = (host: string) => `Ask ${host} again`;
+export const PICK_ANOTHER = "Pick another computer";
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** A moment as P1 and P6 say it: its time today, else its day ("08:12", "3 Dec"). */
+export function sinceText(ms: number, now = Date.now()): string {
+  const d = new Date(ms);
+  if (d.toDateString() === new Date(now).toDateString()) return clock(ms);
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/** P2's countdown: "1:52 left". */
+export function leftText(until: number, now = Date.now()): string {
+  const s = Math.max(0, Math.ceil((until - now) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+}
+
+/** The time now, a second apart. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return now;
+}
+
+/** A computer of the account, as P1 lists it. */
+export type ComputerRow = { id: string; name: string; online: boolean; remoteOn: boolean; lastSeenAt: number | null };
+
+/** P1's line under a computer: On, Asleep since 08:12 (or Asleep), or Use from other devices off. */
+export function computerLine(c: ComputerRow, now = Date.now()): { status: Status; text: string } {
+  if (c.online && c.remoteOn) return { status: "success", text: "On" };
+  if (c.online) return { status: "off", text: "Use from other devices is off" };
+  return { status: "off", text: c.lastSeenAt ? `Asleep since ${sinceText(c.lastSeenAt, now)}` : "Asleep" };
+}
+
+/** P1: the account's computers (null while they load), each a row that asks it; the line under them. `note`: why it shows
+ *  (this phone was removed from a computer); `problem`: why the last pick didn't ask; `allPaired`: none is listed because
+ *  this phone is paired with each. */
+export function PickComputer({ computers, account, note, problem, onPick, onBack, allPaired = false }: {
+  computers: ComputerRow[] | null; account: string | null; note?: string | null; problem?: string | null;
+  onPick: (id: string) => void; onBack?: () => void; allPaired?: boolean;
+}) {
+  const now = useNow();
+  return (
+    <OwnScreen label={PICK_TITLE} onBack={onBack} fill>
+      <h1 className="t-drawer-title">{PICK_TITLE}</h1>
+      <Problem text={note} />
+      <p className="web-text">{PICK_TEXT}</p>
+      <Problem text={problem} />
+      {computers === null ? (
+        <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Looking for your computers…</span></div>
+      ) : computers.length === 0 ? <p className="web-text">{allPaired ? ALL_PAIRED : NO_COMPUTERS}</p> : (
+        <ul className="web-computers" aria-label={COMPUTERS_TITLE}>
+          {computers.map((c) => {
+            const line = computerLine(c, now);
+            return (
+              <li key={c.id}>
+                <button type="button" className="web-computer" data-online={c.online || undefined} onClick={() => onPick(c.id)}>
+                  <Icon icon={Monitor} />
+                  <span className="web-kept-text">
+                    <span className="web-kept-name">{c.name}</span>
+                    <span className="web-kept-line web-computer-line"><StatusDot status={line.status} />{line.text}</span>
+                  </span>
+                  <Icon icon={ChevronRight} size={18} className="web-computer-go" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="web-foot web-end">{notListedFoot(account)}</p>
+    </OwnScreen>
+  );
+}
+
+/** P2: the computer asks now; the two numbers it shows too, how long it waits, and Cancel. */
+export function CheckNumbers({ host, numbers, until, onCancel }: { host: string; numbers: [string, string]; until: number; onCancel: () => void }) {
+  const now = useNow();
+  return (
+    <OwnScreen label={addOnTitle(host)} fill>
+      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
+      <p className="web-text">{addOnText(host)}</p>
+      <div className="web-numbers" role="group" aria-label="The two numbers">
+        {numbers.map((n, i) => <span key={i} className="web-number">{n}</span>)}
+      </div>
+      <p className="web-waiting" role="status">Waiting for {host} · {leftText(until, now)}</p>
+      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
+    </OwnScreen>
+  );
+}
+
+/** P2 before the request is sent: the computer is being asked. */
+export function Asking({ host, onCancel }: { host: string; onCancel: () => void }) {
+  return (
+    <OwnScreen label={addOnTitle(host)} fill>
+      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
+      <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Asking {host}…</span></div>
+      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
+    </OwnScreen>
+  );
+}
+
+/** P3: the computer added this phone; Open the chat. */
+export function Paired({ host, onOpen }: { host: string; onOpen: () => void }) {
+  const opened = useRef<HTMLButtonElement>(null);
+  useEffect(() => { opened.current?.focus(); }, []);
+  return (
+    <OwnScreen label={addedTitle(host)} fill>
+      <div className="web-outcome" role="status">
+        <Icon icon={CircleCheck} size={22} className="web-outcome-icon success" />
+        <h1 className="t-drawer-title">{addedTitle(host)}</h1>
+        <p className="web-text">{addedText(host)}</p>
+      </div>
+      <button ref={opened} type="button" className="btn primary web-wide web-end" onClick={onOpen}>{OPEN_CHAT}</button>
+    </OwnScreen>
+  );
+}
+
+/** P4 (Not this phone), P5 (no answer in 2 minutes), P6 (asleep, or Hersir closed there; `lastSeenAt`) and a computer with
+ *  Use from other devices off: what happened, Ask PC again, and Pick another computer when there is another. */
+export function NotPairedScreen({ host, why, lastSeenAt, onAgain, onOther }: {
+  host: string; why: NotPairedWhy; lastSeenAt?: number | null; onAgain: () => void; onOther?: () => void;
+}) {
+  const title = why === "refused" ? refusedTitle(host) : why === "expired" ? noAnswerTitle(host) : asleepTitle(host);
+  const icon = why === "refused" ? CircleX : why === "expired" ? Hourglass : Moon;
+  return (
+    <OwnScreen label={title} fill>
+      <div className="web-outcome" role="alert">
+        <Icon icon={icon} size={22} className={`web-outcome-icon${why === "refused" ? " danger" : ""}`} />
+        <h1 className="t-drawer-title">{title}</h1>
+        <p className="web-text">{notPairedText(why, host)}</p>
+        {why === "asleep" && lastSeenAt ? <p className="web-kept-line web-computer-line"><StatusDot status="off" />Last seen at {sinceText(lastSeenAt)}</p> : null}
+      </div>
+      <div className="web-ways web-end">
+        <button type="button" className="btn primary web-wide" onClick={onAgain}>{askAgain(host)}</button>
+        {onOther && <button type="button" className="btn web-wide" onClick={onOther}>{PICK_ANOTHER}</button>}
+      </div>
+    </OwnScreen>
+  );
+}
+
+// ---- The QR link (GA-397), for a phone that wasn't signed in when it scanned it ----
 
 export type PairingView =
   | { kind: "waiting"; until: number }
   | { kind: "paired" }
   | { kind: "refused"; message: string };
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-
-/** S4: the computer's name in the title, this phone's name, Waiting for PC… with Cancel; then Paired with PC. */
-export function PairWait({ host, phone, onPhone, view, onCancel, onOpen }: {
-  host: string; phone: string; onPhone: (name: string) => void; view: PairingView; onCancel: () => void; onOpen: () => void;
-}) {
-  const [name, setName] = useState(phone);
-  const opened = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (view.kind === "paired") opened.current?.focus(); }, [view.kind]);
-  const done = () => { const n = name.trim(); if (n && n !== phone) onPhone(n); else setName(phone); };
+/** The link's pairing: the computer that showed it asks now; Waiting for PC with how long the link works, and Cancel; then
+ *  P3. HT-148: the phone's name isn't asked here. */
+export function PairWait({ host, view, onCancel, onOpen }: { host: string; view: PairingView; onCancel: () => void; onOpen: () => void }) {
+  const now = useNow();
+  if (view.kind === "paired") return <Paired host={host} onOpen={onOpen} />;
   return (
-    <OwnScreen label={`Pair with ${host}`}>
-      <h1 className="t-drawer-title">Pair with {host}</h1>
-      <p className="web-text">Accept this phone on {host}: it asks 'Add {phone} to {host}?' and what it may do.</p>
-      <label className="web-label" htmlFor="web-phone">This phone's name</label>
-      <input id="web-phone" className="input web-field" value={name} maxLength={255} autoComplete="off" disabled={view.kind === "paired"}
-        aria-describedby="web-phone-hint" onChange={(e) => setName(e.target.value)} onBlur={done}
-        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-      <p className="web-hint" id="web-phone-hint">{host} and your account page show this name.</p>
+    <OwnScreen label={addOnTitle(host)} fill>
+      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
+      <p className="web-text">{host} asks now: click Add there.</p>
       {view.kind === "refused" && <Problem text={view.message} />}
-      {view.kind === "waiting" && (
-        <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Waiting for {host}… The code works until {clock(view.until)}.</span></div>
-      )}
-      {view.kind !== "paired" && <button type="button" className="btn web-wide" onClick={onCancel}>Cancel</button>}
-      {view.kind === "paired" && (
-        <div className="web-paired" role="status">
-          <p><StatusDot status="success" /><b>Paired with {host}</b></p>
-          <button ref={opened} type="button" className="btn primary web-wide" onClick={onOpen}><Icon icon={Columns3} />Open {host}'s board</button>
-        </div>
-      )}
+      {view.kind === "waiting" && <p className="web-waiting" role="status">Waiting for {host} · {leftText(view.until, now)}</p>}
+      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
     </OwnScreen>
   );
 }
@@ -207,7 +416,40 @@ export function NoConnection({ hosts, onRetry }: { hosts: string[]; onRetry: () 
   );
 }
 
-// ---- P3 The computer chip and the switcher ----
+// ---- C6 and C7: the chat's band (HT-150) ----
+
+/** C6: the band over the chat while the phone has no network. */
+export const OFFLINE_BAND = "No connection. What is here stays, and a new message waits on this phone.";
+/** C7: the band over the chat while the computer sleeps: since when it was last seen ("14:05" today, else its day), when
+ *  that is known. */
+export const asleepBand = (host: string, since: string | null) =>
+  `${host} is asleep${since ? ` since ${since}` : ""}. The Chief answers when it wakes.`;
+/** C7's link to Switch computer. */
+export const SWITCH = "Switch";
+
+/** C6 (design/pwa-2/README.md, *The chat* 5): over the chat while the phone is offline. The chat stays under it, and a
+ *  message written meanwhile waits on the phone. */
+export function OfflineBand() {
+  return (
+    <div className="chat-band" role="status">
+      <span className="chat-band-mark"><Icon icon={WifiOff} size={18} /></span>
+      <p className="chat-band-text">{OFFLINE_BAND}</p>
+    </div>
+  );
+}
+
+/** C7: over the chat while its computer sleeps (`since`: when it was last seen). Switch opens Switch computer (C10). */
+export function AsleepBand({ host, since, onSwitch }: { host: string; since: number | null; onSwitch: () => void }) {
+  return (
+    <div className="chat-band" role="status">
+      <span className="chat-band-mark dot"><StatusDot status="off" /></span>
+      <p className="chat-band-text">{asleepBand(host, since ? sinceText(since) : null)}{" "}
+        <button type="button" className="chat-band-link" aria-haspopup="dialog" onClick={onSwitch}>{SWITCH}</button></p>
+    </div>
+  );
+}
+
+// ---- P3 The computer chip; C10 Switch computer ----
 
 const clockOf = (ms: number) => clock(ms);
 
@@ -238,57 +480,67 @@ export function HostMark({ host, size = "chip" }: { host: Host; size?: "chip" | 
   );
 }
 
-/** The computer chip: which computer the chat works on; it opens the switcher. */
+/** The computer chip, at 600 px and wider: which computer the chat works on; it opens Switch computer (C10). */
 export function HostChip({ host, onOpen }: { host: Host; onOpen: () => void }) {
   return (
     <button type="button" className="web-chip" onClick={onOpen} aria-haspopup="dialog" title={`${host.name}: ${hostLine(host, true)}`}
-      aria-label={`${host.name}: ${hostLine(host, true)}. Your computers`}>
+      aria-label={`${host.name}: ${hostLine(host, true)}. Switch computer`}>
       <HostMark host={host} /><span className="web-chip-name">{host.name}</span>
     </button>
   );
 }
 
-/** P3's menu: YOUR COMPUTERS, a row per host (a tap switches the chat to it), and Pair with a computer; then the PWA's
- *  places, Chat and, at the foot, Settings (GA-400), the current one marked. */
-export function HostSwitcher({ hosts, selected, onPick, onPair, onClose, place }: {
+/** C10's line under a computer's name in Switch computer: its state, after its dot (`status`; none while it connects, which
+ *  shows a spinner). On: success; asleep (offline), remote use off or an old Hersir: the hollow ring; removed: danger. */
+export function computerState(h: Host): { status: Status | null; text: string } {
+  switch (h.state) {
+    case "connected":
+    case "this": return { status: "success", text: "On" };
+    case "connecting": return { status: null, text: "Connecting…" };
+    case "offline": return { status: "off", text: h.offlineSince ? `Asleep since ${clockOf(h.offlineSince)}` : "Asleep" };
+    case "remote_off": return { status: "off", text: `Remote use is off on ${h.name}` };
+    case "old_version": return { status: "off", text: `Update Hersir on ${h.name}` };
+    case "removed": return { status: "danger", text: `This device was removed from ${h.name}` };
+  }
+}
+
+/** The title of Switch computer, and of the list in Devices (design/pwa-2, *Words that change*). */
+export const COMPUTERS_TITLE = "Computers";
+/** Switch computer's last row: pair one more computer with this phone (S3). */
+export const ADD_COMPUTER = "Add a computer";
+
+/** Switch computer's focus when it opens: the computer the chat works on, else the first. */
+const CURRENT_FIRST = [".computer-row[aria-current='true']", ".computer-row"];
+
+/** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account that this phone paired
+ *  with (its name, its state as a dot and a few words, a check on the one the chat works on; a tap switches the chat to
+ *  it), and Add a computer. */
+export function SwitchComputer({ hosts, selected, onPick, onPair, onClose }: {
   hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
-  /** Where the PWA is: its Chat or its Settings. */
-  place?: "chat" | "settings" | null;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", key);
-    panel.current?.querySelector<HTMLElement>("[aria-current='true'], button")?.focus();
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   return (
-    <div className="web-scrim" onClick={onClose}>
-      <div ref={panel} className="web-menu" role="dialog" aria-modal="true" aria-label="Your computers" onClick={(e) => e.stopPropagation()}>
-        <div className="web-menu-head">
-          <span className="web-group">YOUR COMPUTERS</span>
-          <button type="button" className="web-icon-btn" aria-label="Close" title="Close" onClick={onClose}><Icon icon={X} /></button>
-        </div>
-        <ul className="web-hosts">
-          {hosts.map((h) => {
-            const on = h.id === selected;
-            return (
-              <li key={h.id}>
-                <button type="button" className={`web-host-row${on ? " on" : ""}`} data-state={h.state} aria-current={on ? "true" : undefined}
-                  onClick={() => { onPick(h.id); onClose(); }}>
-                  <HostMark host={h} size="row" />
-                  <span className="web-host-text"><b>{h.name}</b><span>{hostLine(h, on)}</span></span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" className="web-nav-row" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{PAIR_TITLE}</button>
-        <a className={`web-nav-row web-place${place === "chat" ? " on" : ""}`} href="#/chat" aria-current={place === "chat" ? "page" : undefined}
-          onClick={onClose}><Icon icon={MessagesSquare} />Chat</a>
-        <a className={`web-nav-row web-foot${place === "settings" ? " on" : ""}`} href="#/settings" aria-current={place === "settings" ? "page" : undefined}
-          onClick={onClose}><Icon icon={Settings} />Settings</a>
-      </div>
-    </div>
+    <BottomSheet title={COMPUTERS_TITLE} onClose={onClose} first={CURRENT_FIRST}>
+      <ul className="computers" aria-label={COMPUTERS_TITLE}>
+        {hosts.map((h) => {
+          const on = h.id === selected;
+          const st = computerState(h);
+          return (
+            <li key={h.id}>
+              <button type="button" className={`computer-row${on ? " on" : ""}`} data-state={h.state} aria-current={on ? "true" : undefined}
+                onClick={() => { onPick(h.id); onClose(); }}>
+                <Icon icon={Monitor} />
+                <span className="computer-text">
+                  <span className="computer-name">{h.name}</span>
+                  <span className="computer-state">
+                    {st.status ? <StatusDot status={st.status} /> : <Icon icon={LoaderCircle} size={16} className="spin" />}{st.text}</span>
+                </span>
+                {on && <Icon icon={Check} className="computer-check" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button type="button" className="computer-add" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{ADD_COMPUTER}</button>
+    </BottomSheet>
   );
 }

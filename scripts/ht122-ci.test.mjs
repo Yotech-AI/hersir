@@ -513,19 +513,21 @@ describe("ci.yml: macOS after the merge, Rust only when it is needed, one result
   });
 
   it("takes main's result on a Linux runner, else runs on its own system", () => {
-    expect(test).toContain("runs-on: ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}");
+    // HT-144: ubuntu-24.04 on the self-hosted runner unless a fork's code; scripts/self-hosted-ci.test.mjs checks each case
+    expect(test).toContain("runs-on: >-\n      ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os != 'ubuntu-24.04' && matrix.os\n");
   });
 
   it("saves Rust's cache only on main", () => {
-    expect(test).toMatch(/- uses: Swatinem\/rust-cache@v2\n\s+if: steps\.run\.outputs\.rust == 'true'\n\s+with:\n\s+save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
+    // HT-144: and only on GitHub's runners; the self-hosted runner keeps target/ in its own cache folder
+    expect(test).toMatch(/- uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\.\d+\.\d+\n\s+if: steps\.run\.outputs\.rust == 'true' && runner\.environment == 'github-hosted'\n\s+with:\n\s+save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
   });
 
   it("runs npm test whenever it tests, and cargo build and cargo test only when Rust runs", () => {
-    expect(stepIf("run: npm ci")).toBe("steps.run.outputs.test == 'true'");
-    expect(stepIf("run: npm run build")).toBe("steps.run.outputs.test == 'true'");
-    expect(stepIf("run: npm test")).toBe("steps.run.outputs.test == 'true'");
-    expect(stepIf("run: cargo build --workspace")).toBe("steps.run.outputs.rust == 'true'");
-    expect(stepIf("run: cargo test --workspace --no-fail-fast")).toBe("steps.run.outputs.rust == 'true'");
+    expect(stepIf("run: ${{ env.AS_USER }} npm ci")).toBe("steps.run.outputs.test == 'true'");
+    expect(stepIf("run: ${{ env.AS_USER }} npm run build")).toBe("steps.run.outputs.test == 'true'");
+    expect(stepIf("run: ${{ env.AS_USER }} npm test")).toBe("steps.run.outputs.test == 'true'");
+    expect(stepIf("run: ${{ env.AS_USER }} cargo build --workspace")).toBe("steps.run.outputs.rust == 'true'");
+    expect(stepIf("run: ${{ env.AS_USER }} cargo test --workspace --no-fail-fast")).toBe("steps.run.outputs.rust == 'true'");
     // the job itself never skips, so its checks always report
     expect(test).not.toMatch(/^ {4}if: /m);
   });

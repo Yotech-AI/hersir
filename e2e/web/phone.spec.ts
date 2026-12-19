@@ -1,21 +1,26 @@
 // The PWA on a phone (GA-398 QA; design/hersir-phone.md, GA-321's P9, P10 and P14), in Chromium and WebKit with
 // Playwright's mobile emulation (a touch screen, isMobile, 375 × 812 and 430 × 932), against PC through the fake Hersir
 // Cloud as chat.spec.ts (playwright.config.ts starts both). Under 600px the web app shows the one chat (HT-10) full screen,
-// with the computer chip and Chat at the top: no list of chats, no New chat; Earlier chats, from the link above its first
-// message, with Back, and an earlier chat to read with Back and its title; a push about an item (#/chat?item=<id>) opens
-// the chat at that item; its message box stays above the keyboard; Take a photo, Add photos and Add files send what is
+// with ☰ and the computer's name at the top (HT-146): no list of chats, no New chat; Earlier chats, from the side menu's All
+// earlier chats, with Back, and an earlier chat to read with Back and its title; a push about an item (#/chat?item=<id>) opens
+// the chat at that item; its message box stays above the keyboard; Take a photo, Add photos and Add files (in +'s sheet, HT-149) send what is
 // picked up to PC with the message; the Chief's waiting calls have Approve and Discard full width, a held card's OK too,
 // and PC acts on each tap; a card link says Open this on a computer.; every touch target is at least 44px.
 //
 // A call that waits for your OK and a held card need an answer that used a tool from outside Hersir before them (HT-18: per
 // answer, not per chat): the fake Claude Code's FAKE_OUTSIDE makes its answer use WebSearch first. Its FAKE_REMEMBER calls
-// memory_append (kept then for your OK), and "create task <title> in KADE" creates a card (held then). web_host's
+// memory_append (kept then for your OK). "create task <title> in KADE" is handed to KADE's Coordinator, which creates
+// the card (held then, when that answer was handed on after a tool from outside Hersir). The host still refuses the
+// Chief's own create_task (HT-46). web_host's
 // `GET /pending?thread=<id>` gives a chat's kept calls and `GET /task?id=<KEY-n>` a card's hold. HT-10: `POST
 // /earlier?word=<w>` makes an earlier chat and `POST /item?word=<w>[&thread=<id>]` has the Chief ask something there.
 import { createHash, randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
+
+/** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
+const HINT = "Message the Chief";
 
 const ON_A_COMPUTER = "Open this on a computer.";
 const SIZES = [{ width: 375, height: 812 }, { width: 430, height: 932 }] as const;
@@ -63,16 +68,18 @@ const composer = (page: Page) => page.locator(".composer-editor .cm-content");
 const sendButton = (page: Page) => page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true });
 
 const backButton = (page: Page) => page.locator(".phone-top").getByRole("button", { name: "Back", exact: true });
-/** What sits at the top bar's left: the chip (its aria-label starts with PC) or Back. */
-const leftOfTop = (page: Page) => page.locator(".phone-top").evaluate((e) => e.firstElementChild?.getAttribute("aria-label") ?? e.firstElementChild?.className ?? null);
+/** What sits at the top bar's left (HT-146): Menu (☰) or Back. */
+const leftOfTop = (page: Page) => page.locator(".phone-top .phone-top-start").evaluate((e) => e.firstElementChild?.getAttribute("aria-label") ?? e.firstElementChild?.className ?? null);
+/** HT-146: the chat's title, the computer's name with ⌄. */
+const CHAT_TITLE = "PC";
 
-/** Opens the web app on the phone: the one chat (HT-10), once PC's Chief is there: the chip and Chat at the top. */
+/** Opens the web app on the phone: the one chat (HT-10), once PC's Chief is there: ☰ and PC at the top (HT-146). */
 async function openChat(page: Page, theme: "dark" | "light" = "dark") {
   await page.goto("/");
   await expect(page).toHaveURL(/#\/chat$/);
   await expect(phone(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
-  await expect(topTitle(page)).toHaveText("Chat");
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText(CHAT_TITLE);
   await setTheme(page, theme);
 }
 
@@ -183,17 +190,19 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the one chat (HT-10) in dark and light: the chip at the top bar's left and Chat; no list of chats, no New chat, no Archive; Send stays in #/chat and makes no new chat", async ({ page, request }, info) => {
+    test("the one chat (HT-10) in dark and light: ☰ at the top bar's left and PC (HT-146); no list of chats, no New chat, no Archive; Send stays in #/chat and makes no new chat", async ({ page, request }, info) => {
       await openChat(page);
       // only the phone's layout: no sidebar, no desktop topbar, no chat list island or side island
       await expect(page.locator("#sidebar, .topbar, .chat-threads, .chat-side-in")).toHaveCount(0);
-      // HT-10: the chats' list, New chat and the Archive are gone; the top bar is the chip and Chat, nothing else
+      // HT-10: the chats' list, New chat and the Archive are gone; the top bar is ☰ and PC with ⌄ (HT-146), nothing else
       await expect(page.getByRole("navigation", { name: "Chats" })).toHaveCount(0);
       await expect(page.locator(".phone-threads, .phone-th")).toHaveCount(0);
       await expect(page.getByRole("link", { name: "New chat", exact: true })).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Archive", exact: true })).toHaveCount(0);
-      expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
-      await expect(page.locator(".phone-top a, .phone-top button:not(.web-chip)")).toHaveCount(0);
+      expect(await leftOfTop(page)).toBe("Menu");
+      await expect(page.locator(".phone-top a")).toHaveCount(0);
+      await expect(page.locator(".phone-top button")).toHaveCount(2);
+      await expect(page.locator(".phone-top .phone-computer")).toHaveAccessibleName("PC. Switch computer");
       await expect(page.locator(".composer-editor")).toBeVisible();
 
       // what you write goes in the one chat: the address stays #/chat in the same step, and PC makes no new chat
@@ -205,12 +214,12 @@ for (const size of SIZES) {
       expect(await say(page, request, next), "the next message goes in the same chat").toBe(id);
       expect(await page.evaluate(() => history.length)).toBe(steps);
       expect((await control<Thread[]>(request, "/chat")).length, "no new chat on PC").toBe(chats);
-      await expect(topTitle(page)).toHaveText("Chat");
+      await expect(topTitle(page)).toHaveText(CHAT_TITLE);
       await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1);
 
-      // the frame: the top bar 44 high on the background, the island 6px from the sides, the chat full screen in it
+      // the frame: the top bar 48 high on the background (HT-146), the island 6px from the sides, the chat full screen in it
       const top = await box(page.locator(".phone-top"));
-      expect(top.height).toBe(TOUCH);
+      expect(top.height).toBe(48);
       const island = await box(page.locator(".phone-island"));
       expect(island.x).toBeCloseTo(6, 0);
       expect(island.x + island.width).toBeCloseTo(size.width - 6, 0);
@@ -232,18 +241,19 @@ for (const size of SIZES) {
       }
     });
 
-    test("Earlier chats (HT-10): the link above the first message opens them with Back, a search and without the one chat; one opens to read with Back and its title; Back and Back to the chat go to the chat", async ({ page, request }, info) => {
+    test("Earlier chats (HT-10, HT-146's C8): the side menu's All earlier chats opens them with Back, a search and without the one chat; one opens to read with Back and its title; Back and Back to the chat go to the chat", async ({ page, request }, info) => {
       const earlier = await earlierChat(request);
       await openChat(page);
-      // the quiet link above the one chat's first message, 44 high to tap
-      const link = page.locator(".chat-older").getByRole("link", { name: "Earlier chats", exact: true });
-      await link.scrollIntoViewIfNeeded();
-      expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
-      await link.tap();
+      // HT-146: the link above the one chat's first message is gone; Earlier chats are in the side menu
+      await expect(page.locator(".chat-older")).toHaveCount(0);
+      await page.locator(".phone-top").getByRole("button", { name: "Menu", exact: true }).tap();
+      const all = page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "All earlier chats", exact: true });
+      expect((await box(all)).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
+      await all.tap();
       await expect(page).toHaveURL(/#\/chats$/);
       await expect(topTitle(page)).toHaveText("Earlier chats");
       expect(await leftOfTop(page)).toBe("Back");
-      await expect(page.locator(".phone-top .web-chip")).toHaveCount(0);
+      await expect(page.locator(".phone-top .phone-computer, .places")).toHaveCount(0);
       const search = page.getByRole("searchbox", { name: "Search earlier chats" });
       await expect(search).toBeVisible();
       // the earlier chat is listed, the one you write in isn't
@@ -262,7 +272,7 @@ for (const size of SIZES) {
       await expect(page).toHaveURL(new RegExp(`#/chat/${earlier.id}$`));
       await expect(topTitle(page)).toHaveText(earlier.title);
       expect(await leftOfTop(page)).toBe("Back");
-      await expect(page.locator(".phone-top .web-chip")).toHaveCount(0);
+      await expect(page.locator(".phone-top .phone-computer, .places")).toHaveCount(0);
       await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible();
       await expect(page.locator(".chat-group.user").filter({ hasText: earlier.title })).toHaveCount(1, { timeout: 30_000 });
       await expect(page.locator(".composer-editor")).toHaveCount(0);
@@ -281,33 +291,34 @@ for (const size of SIZES) {
       await expect(topTitle(page)).toHaveText("Earlier chats");
       await backButton(page).tap();
       await expect(page).toHaveURL(/#\/chat$/);
-      await expect(topTitle(page)).toHaveText("Chat");
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible();
+      await expect(topTitle(page)).toHaveText(CHAT_TITLE);
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible();
 
       // an earlier chat opened from a link (nothing of the web app behind it): Back goes to the chat in its place
       await page.goto(`/#/chat/${earlier.id}`);
       await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible({ timeout: 30_000 });
       await backButton(page).tap();
       await expect(page).toHaveURL(/#\/chat$/);
-      await expect(topTitle(page)).toHaveText("Chat");
+      await expect(topTitle(page)).toHaveText(CHAT_TITLE);
       // and Back to the chat, in the line over it
       await page.goto(`/#/chat/${earlier.id}`);
       await expect(backToChat).toBeVisible({ timeout: 30_000 });
       await backToChat.tap();
       await expect(page).toHaveURL(/#\/chat$/);
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
-      expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(await leftOfTop(page)).toBe("Menu");
     });
 
     test("the chat full screen (P10): Enter makes a new line; Send sends both lines in one message, in the one chat, without a new step", async ({ page, request }) => {
       await openChat(page);
       // the keyboard doesn't come up by itself
       expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(false);
-      // the message box: Take a photo, Add photos, Add files and a round Send, off while the box is empty
+      // the message box (HT-149): + for photos and files, and a round Send, off while the box is empty; no row of three
       const foot = page.locator(".phone-composer-foot");
-      for (const name of ["Take a photo", "Add photos", "Add files"]) await expect(foot.getByRole("button", { name, exact: true })).toBeVisible();
+      await expect(foot.getByRole("button", { name: "Add photos or files", exact: true })).toBeVisible();
+      for (const name of ["Take a photo", "Add photos", "Add files"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
       await expect(sendButton(page)).toBeDisabled();
-      await expect(page.getByText("Message the Chief on PC…")).toBeVisible();
+      await expect(page.getByText(HINT, { exact: true })).toBeVisible();
 
       // Enter makes a new line: nothing goes
       const first = unique("First line");
@@ -326,7 +337,7 @@ for (const size of SIZES) {
       await answered(page, second);
       await expect(page).toHaveURL(/#\/chat$/);
       expect(await page.evaluate(() => history.length)).toBe(steps);
-      await expect(topTitle(page)).toHaveText("Chat");
+      await expect(topTitle(page)).toHaveText(CHAT_TITLE);
       // PC has both lines in one message
       await expect.poll(async () => (await control<Thread[]>(request, "/chat")).flatMap((t) => t.messages).find((m) => m.role === "user" && (m.text ?? "").includes(first))?.text ?? "",
         { timeout: 30_000 }).toMatch(new RegExp(`${first}\\s*\\n+\\s*${second}`));
@@ -352,9 +363,9 @@ test("a push about an item (#/chat?item=<id>, HT-7) opens the one chat at that i
   const asked = await control<{ id: string; thread: string }>(request, `/item?word=${word}`, "POST");
   await page.goto(`/#/chat?item=${asked.id}`);
   await expect(phone(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
-  await expect(topTitle(page)).toHaveText("Chat");
-  expect(await leftOfTop(page)).toMatch(/^PC: Connected/);
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText(CHAT_TITLE);
+  expect(await leftOfTop(page)).toBe("Menu");
   // at that item: what it asks is in view, and above the text box your next message answers it
   await expect(page.getByText(`Shall I go on with ${word}?`)).toBeInViewport({ timeout: 30_000 });
   const answering = page.getByRole("group", { name: "What you answer" });
@@ -380,8 +391,8 @@ test("a push about an item (#/chat?item=<id>, HT-7) opens the one chat at that i
   await expect(page.locator(".chat-group.user").filter({ hasText: earlier.title })).toHaveCount(1, { timeout: 30_000 });
   await backButton(page).tap();
   await expect(page).toHaveURL(/#\/chat$/);
-  await expect(topTitle(page)).toHaveText("Chat");
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+  await expect(topTitle(page)).toHaveText(CHAT_TITLE);
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 test("the message box stays above the keyboard: when the visible part gets shorter (iOS) or the page does (Android)", async ({ page, request }) => {
@@ -410,6 +421,10 @@ test("the message box stays above the keyboard: when the visible part gets short
   // 336px of keyboard (an iPhone's): the box ends above it, and the island's foot loses the home indicator's room
   await keyboard(336);
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("kb-open"))).toBe(true);
+  // HT-149 (C2): writing in the box with the keyboard up, the Places bar hides and Send is ready
+  await page.keyboard.insertText("Typing with the keyboard up");
+  await expect(page.locator(".places")).toBeHidden();
+  await expect(sendButton(page)).toHaveClass(/\bready\b/);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--phone-h").trim())).toBe(`${812 - 336}px`);
   await expect.poll(bottomOfBox).toBeLessThanOrEqual(812 - 336);
   expect(await bottomOfBox()).toBeGreaterThan(812 - 336 - 20);
@@ -419,10 +434,13 @@ test("the message box stays above the keyboard: when the visible part gets short
   await expect.poll(async () => (await box(phone(page))).y).toBeCloseTo(100, 0);
   // the newest message stays in view
   await expect(page.locator(".chat-group.user").last()).toBeInViewport();
-  // the keyboard goes down: the whole screen again, no kb-open
+  // the keyboard goes down: the whole screen again, no kb-open; the box ends above the Places bar again (HT-146)
   await keyboard(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("kb-open"))).toBe(false);
-  await expect.poll(bottomOfBox).toBeGreaterThan(812 - 30);
+  await expect(page.locator(".places")).toBeVisible();
+  const placesTop = (await box(page.locator(".places"))).y;
+  await expect.poll(bottomOfBox).toBeLessThanOrEqual(placesTop + 0.5);
+  expect(await bottomOfBox()).toBeGreaterThan(placesTop - 30);
   // the browser's own bars (under 120px) are not a keyboard
   await keyboard(80);
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--phone-h").trim())).toBe(`${812 - 80}px`);
@@ -456,14 +474,19 @@ test("Take a photo and Add photos take images (the camera's input with capture),
   await expect(photos).toHaveAttribute("accept", "image/*");
   expect(await photos.evaluate((e: HTMLInputElement) => e.multiple && !e.hasAttribute("capture"))).toBe(true);
   expect(await files.evaluate((e: HTMLInputElement) => e.multiple && !e.accept && !e.hasAttribute("capture"))).toBe(true);
-  // each button opens its own input (a tap on Take a photo is a click on the camera's input)
+  // HT-149: + opens a sheet with the three; each row opens its own input (a tap on Take a photo is a click on the camera's
+  // input), and the sheet closes
   for (const [name, pick] of [["Take a photo", "camera"], ["Add photos", "photos"], ["Add files", "files"]] as const) {
+    await page.locator(".phone-composer-foot").getByRole("button", { name: "Add photos or files", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "Add to this message" });
+    await expect(sheet).toBeVisible();
     const chooser = page.waitForEvent("filechooser");
-    await page.locator(".phone-composer-foot").getByRole("button", { name, exact: true }).tap();
+    await sheet.getByRole("button", { name, exact: true }).tap();
     const c = await chooser;
     expect(await c.element().getAttribute("data-pick"), name).toBe(pick);
     expect(c.isMultiple(), name).toBe(pick !== "camera");
     await c.setFiles([]);
+    await expect(sheet).toHaveCount(0);
   }
 
   // a photo from the camera and one from the library, and a text file
@@ -546,8 +569,9 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await page.locator("section.pending-actions").getByRole("button", { name: "Discard", exact: true }).tap();
   await expect.poll(async () => (await control<Kept[]>(request, `/pending?thread=${id}`)).find((k) => k.id === second!.id)?.status, { timeout: 30_000 }).toBe("discarded");
 
-  // 3. a card the Chief made here after web search in the same answer is held: its OK, full width, takes the hold off on PC
-  // (in To do, an Auto column: in Backlog no agent would start it, so it isn't held; GA-101)
+  // 3. a card the Coordinator made after the Chief handed this on, the same answer having used web search first, is held:
+  // its OK, full width, takes the hold off on PC (in To do, an Auto column: in Backlog no agent would start it, so it
+  // isn't held; GA-101). The mark travels with the hand, so the Coordinator's create_task is held too
   const title = unique("Held phone card");
   await composer(page).tap();
   await page.keyboard.insertText(`create task ${title} in KADE`);
@@ -579,6 +603,11 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   const title = unique("Phone card");
   const first = `create task ${title} in KADE`;
   await sendText(page, first);
+  // HT-149: on the phone the answer's steps fold into one line: the card made is in it, and opens with it
+  const steps = page.locator(".chat-group.agent .steps-line").filter({ hasText: title });
+  await expect(steps).toBeVisible({ timeout: 30_000 });
+  await steps.tap();
+  await expect(steps).toHaveAttribute("aria-expanded", "true");
   const link = page.locator(".chat-group.agent").getByRole("link", { name: new RegExp(`^KADE-\\d+ ${title}$`) });
   await expect(link).toBeVisible({ timeout: 30_000 });
   expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH);
@@ -594,40 +623,40 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
 
   // any other place too, with This
-  await page.goto("/#/board");
+  await page.goto("/#/projects");
   await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("This opens in Hersir on PC.", { exact: true })).toBeVisible();
+  // HT-146: the board is a place of the Places bar, its placeholder until card 9 says the board opens on PC
+  await page.goto("/#/board");
+  await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("The board opens in Hersir on PC.", { exact: true })).toBeVisible();
 });
 
-// GA-397 (merged with this): a phone without network shows S8 (No connection) instead of main's sentence with Try again,
-// in the phone's top bar and island; a computer that is off shows its offline page (P12), e2e/web/hosts-phone.spec.ts.
-test("no network shows S8 in the phone's top bar and island, with Try again; back online the chat comes back by itself", async ({ page, context, request }) => {
+// GA-397 (merged with this): a phone without network showed S8 (No connection) instead of main's sentence with Try again.
+// HT-150 (C6): once the phone kept the chat, the chat stays instead, under the band, in the phone's top bar and island; S8
+// shows only where nothing is kept (e2e/web/hosts-phone.spec.ts). A computer that is off: its offline page (P12) there.
+test("no network keeps the chat under the band (C6, HT-150) in the phone's top bar and island; back online the band goes by itself", async ({ page, context, request }) => {
   await openChat(page);
   const text = unique("Before offline");
   await say(page, request, text);
   // the phone loses its connection
   await context.setOffline(true);
-  const again = page.getByRole("button", { name: "Try again", exact: true });
-  await expect(again).toBeVisible({ timeout: 60_000 });
-  // inside the phone's frame: its top bar says Chat, S8 and Try again in the one island; no desktop topbar
+  const band = page.locator(".phone-island > .chat-band");
+  await expect(band).toHaveText("No connection. What is here stays, and a new message waits on this phone.", { timeout: 60_000 });
+  // inside the phone's frame: its top bar says PC (HT-146), the chat under the band in the one island; no desktop topbar
   await expect(phone(page)).toBeVisible();
-  await expect(topTitle(page)).toHaveText("Chat");
+  await expect(topTitle(page)).toHaveText(CHAT_TITLE);
   await expect(page.locator(".topbar")).toHaveCount(0);
-  const status = page.locator(".phone-island").getByRole("status");
-  await expect(status).toBeVisible();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  await expect(status).toContainText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.");
-  await expect(page.locator(".composer-editor")).toHaveCount(0);
-  expect((await box(again)).height).toBeGreaterThanOrEqual(TOUCH);
+  await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
+  await expect(page.locator(".composer-editor")).toBeVisible();
   expect.soft(await smallTargets(page)).toEqual([]);
-  // Try again while still offline: S8 stays
-  await again.tap();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  // back online: the phone tries again by itself, and the chat comes back where it was
+  // back online: the phone tries again by itself, and the band goes; the chat is where it was
   await context.setOffline(false);
-  await expect(again).toHaveCount(0, { timeout: 30_000 });
+  await expect(band).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
 });
 
 test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {

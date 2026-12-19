@@ -9,8 +9,10 @@
 //! - "PC", a Hersir on a data folder of its own (`--data`, emptied first; `hersir-web-e2e` in the system's temp folder by
 //!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (named
 //!   Chief, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
-//!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
-//!   remote tests' host does;
+//!   (`hersir-mcp`, built when missing). HT-157: that fake is started with `FAKE_HAND_CARDS=1`, so a "create task" in
+//!   the Chief's chat is handed to the project's Coordinator. The host still refuses the Chief's own create_task
+//!   (HT-46). The Rust tests don't set the variable. It runs its devices' calls with the real commands (Tauri's mock app),
+//!   as the remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
 //!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
 //!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
@@ -29,11 +31,18 @@
 //! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
 //! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind;
 //! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
-//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC) and `GET /pairs` (the fake's).
+//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC) and `GET /pairs` (the fake's);
+//! - HT-148: `GET /pair/request[?device=<id>]`: the signed-in phone's request PC asks about now (that phone's, with
+//!   `device`: `id`, `deviceId`, `name`, `numbers`, `expiresAt`), 404 while there is none; `GET /pair/requests`: the
+//!   fake's requests so far.
 //!
 //! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
-//! `/revoke?device=<id>` (the account page removes it). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! `/revoke?device=<id>` (the account page removes it). HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`
+//! (waits 30 s at most for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the
+//! request's 2 minutes now), `/pair/request/length?ms=<ms>` (new requests last that long, for P5 without 2 minutes' wait),
+//! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers) and
+//! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
@@ -334,7 +343,23 @@ mod harness {
     /// - `/pair/expire`: the pairing's 5 minutes end now on the fake;
     /// - `/pair/swap-host-key`: the fake puts its own key in PC's next confirmation, so the device's check fails;
     /// - `/remove?device=<id>`: PC removes that device (Settings → Your devices → Remove);
-    /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401.
+    /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401;
+    /// - HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`: waits (30 s at most) for a signed-in phone's
+    ///   request (that phone's, with `device`), then PC's Add or Not this phone on it: `{ id, deviceId, name, numbers }`;
+    /// - `/pair/request/expire[?device=<id>]`: the fake ends the request PC asks about now (its 2 minutes);
+    /// - `/pair/request/length?ms=<ms>`: new requests last that long on the fake (2 minutes to begin with);
+    /// - `/pair/request/swap-key`: the fake puts another X25519 key in the next request, so PC shows other numbers;
+    /// - `/pair/request/clear`: Not this phone on every request PC asks about, so one an earlier test left goes.
+    /// HT-148: the request PC asks about from the phone `device` (its newest), or the first that waits when `device` is
+    /// empty.
+    fn request_of(pc: &AppState, device: &str) -> Option<remote::PairRequest> {
+        let all = remote::pairing::requests(pc);
+        if device.is_empty() {
+            return all.into_iter().next();
+        }
+        all.into_iter().rev().find(|r| r.device_id.eq_ignore_ascii_case(device))
+    }
+
     fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
         let current = || remote::status(pc).pairing.ok_or_else(|| "PC shows no pairing: POST /pair/start first".to_string());
         match path {
@@ -374,6 +399,46 @@ mod harness {
             "/pair/swap-host-key" => {
                 f.replace_next_confirm_key();
                 Ok(json!({ "swapped": true }))
+            }
+            "/pair/request/answer" => {
+                let end = Instant::now() + Duration::from_secs(30);
+                let device = query.get("device").cloned().unwrap_or_default();
+                let r = loop {
+                    if let Some(r) = request_of(pc, &device) {
+                        break r;
+                    }
+                    if Instant::now() > end {
+                        return Err("no phone asked PC in 30 seconds".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                };
+                let accept = query.get("accept").is_none_or(|a| a != "false");
+                remote::pairing::answer_request(pc, &r.id, accept)?;
+                Ok(json!({ "id": r.id, "deviceId": r.device_id, "name": r.name, "numbers": r.numbers, "accepted": accept }))
+            }
+            "/pair/request/expire" => {
+                let r = request_of(pc, query.get("device").map(String::as_str).unwrap_or_default()).ok_or("PC asks about no such phone's request now")?;
+                f.expire_pairing_request(&r.id);
+                Ok(json!({ "expired": r.id }))
+            }
+            "/pair/request/length" => {
+                let ms: i64 = query.get("ms").and_then(|m| m.parse().ok()).filter(|m| *m > 0).ok_or("?ms=<milliseconds> is needed")?;
+                f.set_request_length(ms);
+                Ok(json!({ "length": ms }))
+            }
+            "/pair/request/swap-key" => {
+                f.replace_next_request_key();
+                Ok(json!({ "swapped": true }))
+            }
+            "/pair/request/clear" => {
+                // Not this phone on each, so a request an earlier test left isn't the next one's
+                let mut refused = Vec::new();
+                for r in remote::pairing::requests(pc) {
+                    // one Hersir Cloud no longer has ends too
+                    let _ = remote::pairing::answer_request(pc, &r.id, false);
+                    refused.push(r.id);
+                }
+                Ok(json!({ "refused": refused }))
             }
             // HT-10 QA: an earlier chat of yours with the Chief, titled "Earlier chat <word>", with your message and the
             // Chief's answer. The chat you write in (`main_chat`) is kept first, so this one is an earlier chat to read.
@@ -465,6 +530,14 @@ mod harness {
                 "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at, "pushOn": d.push_on,
             })).collect()),
             "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
+            // HT-148: the phone's request PC asks about now, and the fake's requests
+            "/pair/request" => match request_of(pc, &query("device")) {
+                Some(r) => serde_json::to_value(&r).unwrap_or(Value::Null),
+                None => return answer(&mut stream, "404 Not Found", &json!({ "message": "PC asks about no such phone's request now." })),
+            },
+            "/pair/requests" => Value::Array(f.pairing_requests().into_iter().map(|r| json!({
+                "id": r.id, "phone": r.phone, "host": r.host, "phoneName": r.phone_name, "expiresAt": r.expires_at, "answer": r.answer,
+            })).collect()),
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
             "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
             "/received" => json!({ "bytes": b64(&f.received()) }),
@@ -486,6 +559,10 @@ mod harness {
     }
 
     pub fn main() {
+        // HT-157: the Chief's chat in this harness hands a card to the Coordinator. The fake reads this; a Rust test's
+        // process doesn't set it, so those tests still see the Chief call create_task and the host refuse it.
+        // SAFETY: the first line of main, before this harness starts any thread
+        unsafe { std::env::set_var("FAKE_HAND_CARDS", "1") };
         let a = args();
         // the control port first, so a second harness fails at once instead of after its setup; it answers once all is up
         let listener = TcpListener::bind(("127.0.0.1", a.control))

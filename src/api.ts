@@ -550,11 +550,29 @@ export const outbox = () => invoke<T.OutboxItem[]>("outbox");
 export const outboxRetry = (id: string) => invoke<void>("outbox_retry", { id });
 /** Drop: a refused change is never sent; the row stays as it is here. */
 export const outboxDrop = (id: string) => invoke<void>("outbox_drop", { id });
+/** HT-139: opens a workspace's shared project on this computer, as a copy: `folder` is your clone of its repository,
+ *  `columns` the agents that work each of its columns (column id → agent ids). Refused while a project here has its key
+ *  (HOST_ONLY: it downloads data to this computer). */
+export const openSharedProject = (workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>) =>
+  invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns });
+/** HT-139: the workspace's members, each a person actor here (`actorId` is the member id on every copy); `isYou` marks yours. */
+export const members = (workspaceId: string) => invoke<T.WorkspaceMember[]>("members", { workspaceId });
+/** HT-140: Take: this computer claims the shared card on Hersir Cloud, and its agents may run it; only the computer that took
+ *  a card runs it. Refused with "Taken by Ana on PC" when another computer holds it, and offline (ALLOWED, like Run). */
+export const takeCard = (taskId: string) => invoke<T.CardClaim>("take_card", { taskId });
+/** HT-140: Release: this computer lets the shared card go, and its agents leave it until it is taken again. */
+export const releaseCard = (taskId: string) => invoke<void>("release_card", { taskId });
+/** HT-140: whose the shared card's claim is, as this computer knows it; null when nothing is known (or the card isn't shared). */
+export const cardClaim = (taskId: string) => invoke<T.CardClaim | null>("card_claim", { taskId });
 /** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
 export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
 /** The outbox changed: its items. */
 export const onOutboxChanged = (cb: (items: T.OutboxItem[]) => void): Promise<UnlistenFn> =>
   listen<T.OutboxItem[]>("outbox-changed", (m) => cb(m.payload));
+/** HT-140: a shared card was taken or released, or its claim changed (here or on another computer): the card's id, null for
+ *  several. Ask `cardClaim` again. */
+export const onClaimsChanged = (cb: (taskId: string | null) => void): Promise<UnlistenFn> =>
+  listen<string | null>("claims-changed", (m) => cb(m.payload));
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
@@ -566,6 +584,8 @@ export const remotePairStart = () => invoke<T.Pairing>("remote_pair_start");
 export const remotePairAnswer = (pairingId: string, add: boolean, scope: T.RemoteScope) =>
   invoke<T.RemoteStatus>("remote_pair_answer", { pairingId, add, scope });
 export const remotePairCancel = (pairingId: string) => invoke<void>("remote_pair_cancel", { pairingId });
+/** HT-148: Add (`add` true) or Not this phone on a signed-in phone's request (HOST_ONLY). */
+export const remotePairRequestAnswer = (id: string, add: boolean) => invoke<T.RemoteStatus>("remote_pair_request_answer", { id, add });
 export const remoteRemoveDevice = (id: string) => invoke<T.RemoteStatus>("remote_remove_device", { id });
 export const remoteDisconnectAll = () => invoke<void>("remote_disconnect_all");
 export const remoteDeviceLog = (id: string) => invoke<T.RemoteAction[]>("remote_device_log", { id });
@@ -580,7 +600,8 @@ export const hostNotifyWhenBack = (hostId: string, on: boolean) => invoke<void>(
 /** A1: the projects on other hosts with this repository, from the directories this computer keeps. */
 export const repoElsewhere = (repoUrl: string) => invoke<T.RepoElsewhere[]>("repo_elsewhere", { repoUrl });
 /** This computer as a host, at each change. Its `pairing` is the pairing it offers now, with `joined` once a device joins
- *  and `problem` once it ended, so Add a device can ask its question (B7). */
+ *  and `problem` once it ended, so Add a device can ask its question (B7); its `request` a signed-in phone's request,
+ *  which the window asks about by itself (HT-148). */
 export const onRemoteChanged = (cb: (s: T.RemoteStatus) => void): Promise<UnlistenFn> =>
   listen<T.RemoteStatus>("remote-changed", (m) => cb(m.payload));
 export const onHostsChanged = (cb: (h: T.Host[]) => void): Promise<UnlistenFn> =>

@@ -4,7 +4,9 @@
 // - `token`: its Hersir Cloud id, name, token and account, once signed in (`device`);
 // - `hosts`: the computers it is paired with, each with the keys pinned at pairing.
 //
-// Signing in (signin.ts) makes the keys and the token; pairing (pair.ts) adds the computers. A test build or dev server
+// Signing in (signin.ts) makes the keys and the token; pairing (pair.ts) adds the computers. HT-147: a token that ran out
+// or was refused goes on its own (`dropToken`): the keys and the computers stay, and signing in again as the same device
+// gives it a new one (`saveSignedInAgain`, A5). Only Sign out, or a device removed on the account page, forgets them all. A test build or dev server
 // started with HERSIR_WEB_FIXTURE=<file.json> carries a device that is already paired (`DeviceFixture`, vite.config.ts,
 // web mode), which the PWA stores on its first start, its secret imported as non-extractable. `npm run build:web` never
 // has one.
@@ -14,7 +16,8 @@ import type { Registered, SignKeys } from "./signin";
 /** A host this device is paired with: its Hersir Cloud id, its name and the keys pinned at pairing. */
 export type WebHost = { hostId: string; name: string; boxPub: Bytes; signPub?: Bytes; pairedAt: number };
 
-/** This device: its Hersir Cloud id and token, its key pairs, the server, and its hosts. */
+/** This device: its Hersir Cloud id and token, its key pairs, the server, and its hosts. Its token is "" once it ran out
+ *  or was refused (A5): it signs in again. */
 export type WebDevice = {
   deviceId: string; token: string; server: string; box: BoxKeys; hosts: WebHost[];
   /** Its Ed25519 pair (a test fixture's device has none). */
@@ -168,6 +171,28 @@ export async function forgetHost(hostId: string): Promise<void> {
 /** The device's new token (renewed in its last 30 days). */
 export async function saveToken(d: WebDevice): Promise<void> {
   await write((s) => { s.token.put(tokenOf(d), "device"); });
+}
+
+/** Whether the device's sign-in ran out (A5): its token was refused, or its end has passed. */
+export function lapsed(d: WebDevice, now = Date.now()): boolean {
+  return !d.token || (!!d.expiresAt && d.expiresAt <= now);
+}
+
+/** The device's token ran out or was refused: it goes, and the keys and the computers stay for signing in again (A5). */
+export async function dropToken(d: WebDevice): Promise<void> {
+  d.token = "";
+  d.expiresAt = 0;
+  await saveToken(d);
+}
+
+/** The same device signed in again (A5): its new token and account, with its id, its keys and its computers as they were.
+ *  `r.sign` is its own pair, or a new one for a test fixture's device, which had none. */
+export async function saveSignedInAgain(d: WebDevice, r: Registered): Promise<WebDevice> {
+  const again: WebDevice = {
+    ...d, token: r.token, expiresAt: r.expiresAt, server: r.server, name: r.name, account: r.account, sign: r.sign,
+  };
+  await saveDevice(again);
+  return again;
 }
 
 /** Forgets everything: signed out, or removed from Hersir Cloud. The keys go too; signing in makes new ones. */

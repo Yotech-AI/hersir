@@ -783,6 +783,10 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
+export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
+/** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
+export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
@@ -792,7 +796,11 @@ export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; 
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];                       // paired with this host
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null };                     // the pairing this host offers now: how Add a device hears that a device joined
+  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
+// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
+// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
+export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
 export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
   joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
   problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out
