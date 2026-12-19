@@ -51,8 +51,10 @@ type Selection = { col: string; ids: ReadonlySet<string>; last: string | null };
 /** A checkbox's change is done in its click (which has Shift); React wants an onChange too. */
 const noop = () => {};
 
-const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch }: {
+const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch, team }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; working?: string;
+  /** HT-142: a shared card's Teams tag: it waits for your Take (gold), or whose it is ("Taken by Ana on PC"). */
+  team?: TeamTag;
   /** GA-306, cards in Deploy and Done: the checkbox, which ticks the card (with Shift, the cards since the last one ticked). */
   onPick?: (id: string, range: boolean) => void;
   /** Ticked: the accent border and background. */
@@ -78,9 +80,9 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
   const cat = task.stateCategory;
   const merged = task.prState === "merged";
   // HT-42: one quiet line with what applies: the cards it builds on, its labels, its run, its pull request, By hand
-  const quiet = !!batch || !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review");
+  const quiet = !!batch || !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review") || !!team;
   return (
-    <div ref={setNodeRef} className={"card" + (picked ? " picked" : "") + (isDragging ? " dragging" : "")} data-card={task.identifier}
+    <div ref={setNodeRef} className={"card" + (picked ? " picked" : "") + (isDragging ? " dragging" : "") + (team?.kind === "take" ? " waits" : "")} data-card={task.identifier}
       style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
       onClick={(e) => onOpen(task.id, e)} onKeyDown={(e) => {
         if (e.key === "Enter") onOpen(task.id, e);
@@ -118,11 +120,17 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
           {cat === "review" && task.testing && pr && <span className="passed">QA passed</span>}
           {!!shots && cat === "review" && <BoardShotSign taskId={task.id} count={shots} />}
           {task.byHand && <span className="by-hand" title={byHandTip(task)}>By hand</span>}
+          {team?.kind === "take" && <span className="take-tag"><span className="d" aria-hidden="true" />{team.text}</span>}
+          {team?.kind === "taken" && <span className="who-tag">{team.text}</span>}
         </div>
       )}
     </div>
   );
 });
+
+/** HT-142: a shared card's tag on the board: "Waits for your Take" (gold, with its dot and the card's gold edge), or
+ *  "Taken by Ana on PC". */
+export type TeamTag = { kind: "take" | "taken"; text: string };
 
 /** A compact card (the Chat's Board tab): the id (with the chat icon when it is one of the chat's cards), the assignee's
  *  avatar, the title in 3 lines at most, and On hold when held. Dragged as a card on the Tasks page is. */
@@ -189,8 +197,9 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
 }
 
 function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
-  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf }: {
+  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf, teamTags }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
+  teamTags?: Map<string, TeamTag>;
   /** HT-42: the running cards' runs (task id → its CLI, model and start) and the time their minutes count to. */
   runs?: Map<string, CardRun>; now?: number;
   /** A card's title by its identifier, for the "Waits for" tooltips (GA-228). */
@@ -236,7 +245,8 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
     const badgeOf = agentBadge(t, members, run?.agentId ?? undefined);
     const who = (run?.agentId && members?.find((m) => m.actorId === run.agentId)?.name) || working.get(id) || t.assigneeName || undefined;
     return <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
-      onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch} />;
+      onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch}
+      team={teamTags?.get(id)} />;
   };
   // The note follows the column: your review, or who starts its cards (its agents when Auto, Run when Manual).
   const note = compact ? null : boardNote(state, members);
@@ -288,8 +298,10 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
 }
 
 export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
-  readOnly, runs, now, batches }: {
+  readOnly, runs, now, batches, teamTags }: {
   tasks: Task[]; states: WorkflowState[];
+  /** HT-142: the Teams tags of a shared project's cards, by task id (lib/teamTags). */
+  teamTags?: Map<string, TeamTag>;
   /** HT-112: the batches, by id (lib/batches.ts boardBatches; the same map until they change): in each lane a batch's cards
    *  sit together under its name and state. None: the board as before. */
   batches?: ReadonlyMap<string, BoardBatch>;
@@ -467,7 +479,7 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
       onDragEnd={onDragEnd}>
       <div className={compact ? "board compact" : "board"}>
         {states.map((s) => (
-          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf}
+          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf} teamTags={teamTags}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
             picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} batchOf={batchOf} />
         ))}

@@ -6,11 +6,12 @@
 // Nothing is read while TEAMS_ON is off, and on app.hersir.dev (the web board has its own, src/web/teams/cloud.ts).
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-  cardClaim, members as readMembers, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects, workspaceProjects,
+  cardClaim, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects, workspaceProjects,
   workspaces,
 } from "../api";
-import type { CardClaim, OutboxItem, SharedProject, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
-import { TEAMS_ON } from "./teams";
+import type { CardClaim, OutboxItem, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
+import type { TeamTag } from "../components/Board";
+import { mayWrite, takenTag, TEAMS_ON } from "./teams";
 import { isWebApp } from "./webApp";
 
 /** Signed out, Hersir Cloud out of reach, or fine. */
@@ -27,9 +28,11 @@ type State = {
   /** The projects each open workspace shares (Open on this computer). */
   projects: Map<string, WorkspaceProject[]>;
   claims: Map<string, CardClaim | null>;
+  /** You on this computer (`youId`), for a card assigned to you here before its change went up. */
+  you: string | null;
 };
 
-let state: State = { workspaces: null, shared: [], outbox: [], cloud: "ok", error: null, members: new Map(), projects: new Map(), claims: new Map() };
+let state: State = { workspaces: null, shared: [], outbox: [], cloud: "ok", error: null, members: new Map(), projects: new Map(), claims: new Map(), you: null };
 const listeners = new Set<() => void>();
 let started = false;
 let version = 0;
@@ -64,6 +67,7 @@ function readClaim(taskId: string) {
 function start() {
   if (started || !teamsHere()) return;
   started = true;
+  readYouId().then((you) => set({ you })).catch(() => {});
   readWorkspaces();
   readOutbox();
   onWorkspacesChanged(readWorkspaces).catch(() => {});
@@ -134,4 +138,41 @@ export function useClaims(taskIds: string[], on: boolean): Map<string, CardClaim
     for (const id of taskIds) if (!state.claims.has(id)) readClaim(id);
   }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return t.claims;
+}
+
+/** Your actor ids in a workspace: your member's, and you on this computer. */
+export function youIn(t: State, workspaceId: string): Set<string> {
+  const ids = new Set<string>();
+  if (t.you) ids.add(t.you);
+  const w = t.workspaces?.find((x) => x.id === workspaceId);
+  if (w?.memberId) ids.add(w.memberId);
+  for (const m of t.members.get(workspaceId) ?? []) if (m.isYou) ids.add(m.actorId);
+  return ids;
+}
+
+const OPEN = (t: Task) => t.stateCategory !== "done" && t.stateCategory !== "cancelled";
+
+/** HT-142: the board's Teams tags for the shared cards among `tasks` (TD18): "Waits for your Take" on an open card
+ *  assigned to you that nobody holds (only when your role writes), "Taken by Ana on PC" on one another computer holds.
+ *  Their claims are read once each. Empty with TEAMS_ON off. */
+export function useTeamTags(tasks: Task[]): Map<string, TeamTag> {
+  const t = useTeams();
+  const sharedIds = useMemo(() => {
+    if (!teamsHere()) return [];
+    const projects = new Set(t.shared.map((s) => s.projectId));
+    return tasks.filter((x) => x.projectId && projects.has(x.projectId) && OPEN(x)).map((x) => x.id);
+  }, [tasks, t.shared]);
+  const claims = useClaims(sharedIds, sharedIds.length > 0);
+  return useMemo(() => {
+    const out = new Map<string, TeamTag>();
+    for (const x of tasks) {
+      const s = x.projectId ? t.shared.find((p) => p.projectId === x.projectId) : undefined;
+      if (!s || !OPEN(x)) continue;
+      const c = claims.get(x.id);
+      if (c) { out.set(x.id, { kind: "taken", text: takenTag(c) }); continue; }
+      const w = t.workspaces?.find((y) => y.id === s.workspaceId);
+      if (c === null && mayWrite(w?.role) && x.assigneeId && youIn(t, s.workspaceId).has(x.assigneeId)) out.set(x.id, { kind: "take", text: "Waits for your Take" });
+    }
+    return out;
+  }, [tasks, t, claims]);
 }

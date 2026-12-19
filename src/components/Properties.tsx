@@ -9,7 +9,8 @@ import { cardShotsHint } from "../lib/screenshotSettings";
 import { useData } from "../lib/useData";
 import { HOLD_NAMES } from "../lib/holds";
 import { withText, withTitle } from "../lib/runs";
-import type { CardChanges, Person, Task, Team } from "../types";
+import type { CardChanges, CardClaim, Person, Task, Team, WorkspaceMember } from "../types";
+import { ASSIGN_HINT, membersOf, NOBODY_YET, roleLabel, takenValue } from "../lib/teams";
 import { PRIORITY_NAMES, PriorityIcon, StatusIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
 import { Popover } from "./Popover";
@@ -25,9 +26,16 @@ const REASON_CHARS = 60;
  *  comments" under a shortened reason. `changes`: the card's changes, counted under its branch (GA-112). `onWeb` (HT-138): a
  *  shared card on app.hersir.dev, where what only its computer has (Testing, Screenshots, Created, Updated) doesn't show and
  *  its project opens its board there. */
-export function Properties({ task, team, people, onError, onClose, onReadComments, readOnly, changes, onWeb }: {
+/** HT-142: a card of a project shared with a workspace: the workspace's name, its members (the assignee picker lists them,
+ *  never agents: an agent is one computer's own), and the card's claim (Taken by; undefined while it's read, and on
+ *  app.hersir.dev, where nothing is known of claims). */
+export type TeamsProps = { workspace: string; members: WorkspaceMember[] | null; claim?: CardClaim | null;
+  /** On app.hersir.dev: your actor id in the workspace, for Assign to me. */
+  you?: string | null };
+
+export function Properties({ task, team, people, onError, onClose, onReadComments, readOnly, changes, onWeb, teams }: {
   task: Task; team: Team; people: Person[]; onError: (msg: string) => void; onClose: () => void; onReadComments?: () => void; readOnly?: boolean;
-  changes?: CardChanges | null; onWeb?: { projectHref: string } | null;
+  changes?: CardChanges | null; onWeb?: { projectHref: string } | null; teams?: TeamsProps | null;
 }) {
   const run = (p: Promise<unknown>) => p.catch((e) => onError(String(e)));
   // The project's Screenshots switch, which Screenshots before Review follows until the card has its own (GA-185)
@@ -86,7 +94,28 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
             <NewLabel labels={team.labels} onCreated={(l) => setTaskLabels(task.id, [...task.labels.map((x) => x.id), l.id])} />
           </>),
           { flexWrap: "wrap" }))}
-        {row("Assignee", pick("Assignee", task.assigneeName ? "" : " none",
+        {teams ? row("Assignee", pick("Assignee", task.assigneeName ? "" : " none",
+          task.assigneeName ? <><Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />{task.assigneeName}</> : "Unassigned",
+          (close) => (<>
+            {/* TD23: the workspace's members; a viewer can't take cards, so isn't offered */}
+            <div className="pop-label">{membersOf(teams.workspace)}</div>
+            {(teams.members ?? []).map((m) => {
+              const viewer = m.role === "viewer";
+              return (
+                <button key={m.memberId} className="opt has-two" disabled={viewer} onClick={() => { close(); run(updateTask(task.id, { assigneeId: m.actorId })); }}>
+                  <Avatar name={m.name} size="sm" />
+                  <span className="two">{m.name}{m.isYou ? " (you)" : ""}<small>{viewer ? "Viewer: can't take cards" : roleLabel(m.role)}</small></span>
+                  {task.assigneeId === m.actorId && <Check className="icon tick" />}
+                </button>
+              );
+            })}
+            {!teams.members && <div className="pop-empty">Loading…</div>}
+            <div className="sep" />
+            <button className="opt" onClick={() => { close(); run(updateTask(task.id, { assigneeId: "" })); }}><span className="faint">Unassigned</span>{!task.assigneeId && <Check className="icon tick" />}</button>
+            <div className="sep" />
+            <p className="pop-hint">{ASSIGN_HINT}</p>
+          </>)))
+        : row("Assignee", pick("Assignee", task.assigneeName ? "" : " none",
           task.assigneeName ? <><Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />{task.assigneeName}</> : "Unassigned",
           (close) => (<>
             <button className="opt" onClick={() => { close(); run(updateTask(task.id, { assigneeId: "" })); }}>Unassigned{!task.assigneeId && <Check className="icon tick" />}</button>
@@ -95,7 +124,11 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
             {agents.length > 0 && <div className="pop-label">Agents</div>}
             {agents.map((a) => <button key={a.actorId} className="opt" onClick={() => { close(); run(updateTask(task.id, { assigneeId: a.actorId })); }}><Avatar name={a.name} kind="agent" size="sm" />{a.name}{task.assigneeId === a.actorId && <Check className="icon tick" />}</button>)}
           </>)))}
+        {teams?.you && !readOnly && task.assigneeId !== teams.you && <div className="prop-row"><span className="k" />
+          <span className="v"><button type="button" className="btn sm ghost" onClick={() => run(updateTask(task.id, { assigneeId: teams.you! }))}>Assign to me</button></span></div>}
+        {teams && teams.claim !== undefined && row("Taken by", teams.claim ? <span className="v">{takenValue(teams.claim)}</span> : <span className="v none">{NOBODY_YET}</span>)}
         {row("Project", task.projectId ? <a className="v editable" href={onWeb?.projectHref ?? href({ page: "project", id: task.projectId })}><span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a> : <span className="v none">None</span>)}
+        {teams && row("Workspace", <span className="v">{teams.workspace}</span>)}
         {/* GA-228: the cards it builds on (it waits until they are merged) and the cards that build on it */}
         <BuildsOnRows task={task} readOnly={readOnly} />
         {task.hold && row("Hold", <span className="v" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
