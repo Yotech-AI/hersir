@@ -30,7 +30,7 @@ import { PriorityIcon } from "./StatusIcon";
 import { Avatar } from "./Avatar";
 import { WorkDot } from "./WorkDot";
 import { byHandTip } from "../lib/hand";
-import { Archive, ChevronsRight, MessagesSquare, X } from "lucide-react";
+import { Archive, ChevronsRight, CloudOff, MessagesSquare, X } from "lucide-react";
 import { Popover } from "./Popover";
 import { askArchiveAll, askMoveAll } from "../lib/bulk";
 import { BoardShotSign } from "./screenshots/ShotSign";
@@ -122,15 +122,16 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
           {task.byHand && <span className="by-hand" title={byHandTip(task)}>By hand</span>}
           {team?.kind === "take" && <span className="take-tag"><span className="d" aria-hidden="true" />{team.text}</span>}
           {team?.kind === "taken" && <span className="who-tag">{team.text}</span>}
+          {team?.kind === "unsent" && <span className="who-tag"><CloudOff className="icon" aria-hidden="true" />{team.text}</span>}
         </div>
       )}
     </div>
   );
 });
 
-/** HT-142: a shared card's tag on the board: "Waits for your Take" (gold, with its dot and the card's gold edge), or
- *  "Taken by Ana on PC". */
-export type TeamTag = { kind: "take" | "taken"; text: string };
+/** HT-142: a shared card's tag on the board: "Waits for your Take" (gold, with its dot and the card's gold edge), "Taken by
+ *  Ana on PC", or "Numbered once sent" for a card made here that Hersir Cloud hasn't numbered yet (GFW-?). */
+export type TeamTag = { kind: "take" | "taken" | "unsent"; text: string };
 
 /** A compact card (the Chat's Board tab): the id (with the chat icon when it is one of the chat's cards), the assignee's
  *  avatar, the title in 3 lines at most, and On hold when held. Dragged as a card on the Tasks page is. */

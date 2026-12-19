@@ -172,6 +172,8 @@ export function useTeamTags(tasks: Task[]): Map<string, TeamTag> {
     for (const x of tasks) {
       const s = x.projectId ? t.shared.find((p) => p.projectId === x.projectId) : undefined;
       if (!s || !OPEN(x)) continue;
+      // made here, not numbered yet (HT-139's KEY-?)
+      if (/-\?\d*$/.test(x.identifier)) { out.set(x.id, { kind: "unsent", text: "Numbered once sent" }); continue; }
       const c = claims.get(x.id);
       if (c) { out.set(x.id, { kind: "taken", text: takenTag(c) }); continue; }
       const w = t.workspaces?.find((y) => y.id === s.workspaceId);
