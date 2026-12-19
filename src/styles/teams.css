@@ -23,7 +23,8 @@
 /* ---- the sidebar: a workspace's section, a project not open here, the outbox's line ---- */
 .nav-item.dim { color: var(--text-3); }
 .nav-item.dim .meta { color: var(--text-3); font-size: var(--fs-xs); }
-.side-line { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); margin: 0 8px 6px; padding: 6px 8px; border: 0;
+.outbox-wrap { display: block; }
+.side-line { display: flex; align-items: center; gap: 8px; width: 100%; margin: 8px 0 0; padding: 6px 8px; border: 0;
   border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; }
 .side-line:hover { background: var(--hover); }
 .side-line .icon { width: 14px; height: 14px; flex: none; }

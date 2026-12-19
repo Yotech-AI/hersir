@@ -66,13 +66,14 @@ export function WorkspaceSections({ route, projects, remote }: { route: Route; p
 /** The outbox's line in the sidebar's foot, and its list. Nothing while nothing waits. */
 export function OutboxLine() {
   const t = useTeams();
-  const [open, setOpen] = useState(false);
+  // where the list opens: above the line, fixed, as the sidebar clips what leaves it
+  const [open, setOpen] = useState<{ left: number; bottom: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const down = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(null); };
     window.addEventListener("mousedown", down);
     return () => window.removeEventListener("mousedown", down);
   }, [open]);
@@ -88,14 +89,17 @@ export function OutboxLine() {
   };
   return (
     <div className="pop-wrap outbox-wrap" ref={wrap}>
-      <button type="button" className={`side-line${refused ? " fail" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`side-line${refused ? " fail" : ""}`} aria-haspopup="dialog" aria-expanded={!!open} onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setOpen((o) => (o ? null : { left: Math.max(8, r.left), bottom: window.innerHeight - r.top + 6 }));
+      }}>
         {refused ? <span className="d" style={{ background: "var(--danger)" }} aria-hidden="true" />
           : t.cloud === "offline" ? <CloudOff className="icon" aria-hidden="true" /> : <CloudUpload className="icon" aria-hidden="true" />}
         <span>{line}</span>
       </button>
       {open && (
-        <div className="pop up outbox-pop" role="dialog" aria-label={OUTBOX_TITLE}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
+        <div className="pop outbox-pop" role="dialog" aria-label={OUTBOX_TITLE} style={{ position: "fixed", left: open.left, bottom: open.bottom, top: "auto" }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(null); } }}>
           <div className="pop-label">{OUTBOX_TITLE}</div>
           {items.map((i) => i.refused !== null ? (
             <div className="outbox-refused" key={i.id}>
