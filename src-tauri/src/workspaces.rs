@@ -319,7 +319,8 @@ pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: 
 }
 
 /// HT-142: the projects the workspace shares (`GET /workspaces/{ws}/projects`), each with what Open on this computer
-/// shows, from its rows (`GET …/projects/{id}/rows`); a project that stopped being shared meanwhile is left out.
+/// shows, from its rows (`GET …/projects/{id}/rows`); a project that stopped being shared meanwhile is left out. One that is
+/// on this computer already (`here`) comes with its id and key only: its rows aren't read.
 pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspaceProject>, String> {
     let signed = crate::cloud::signed(st)?;
     let listed = match signed.api.listed_projects(workspace_id) {
@@ -335,6 +336,14 @@ pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspacePro
     let live = |v: &serde_json::Value| v.get("deleted_at").is_none_or(serde_json::Value::is_null);
     let mut out = Vec::new();
     for p in listed {
+        // one on this computer already: its rows aren't read again (only the ones to open are)
+        if here.iter().any(|h| h.project_id == p.project_id) {
+            out.push(WorkspaceProject {
+                workspace_id: workspace_id.to_string(), name: p.key.clone(), color: None, repo_url: None, default_branch: None, columns: Vec::new(),
+                here: true, key_taken: None, key: p.key, project_id: p.project_id,
+            });
+            continue;
+        }
         let rows = match signed.api.project_rows(workspace_id, &p.project_id) {
             Ok(r) => r.rows,
             Err(e) if api::is(&e, "not_found") => continue,
