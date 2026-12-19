@@ -403,7 +403,8 @@ pub fn not_taken_here(identifier: &str) -> String {
 /// HT-140: refuses a call of the Chief's board check or a Coordinator (`ACTS_ON_CARDS`) that acts on a shared card this
 /// computer didn't take and that wasn't made here for you (phase 3's rules). Nothing changes.
 fn leave_others_cards(cx: &Cx, name: &str, a: &Args) -> Result<(), String> {
-    if !ACTS_ON_CARDS.contains(&name) {
+    // nothing shared here: every card is yours (and no card is looked up for it)
+    if !ACTS_ON_CARDS.contains(&name) || gizai_core::cloud_share::shared_projects(cx.db()).map_err(err)?.is_empty() {
         return Ok(());
     }
     let mut refs: Vec<String> = a.text("task").into_iter().collect();
