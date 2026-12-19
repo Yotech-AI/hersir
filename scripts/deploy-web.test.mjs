@@ -355,8 +355,8 @@ describe("Deploy app.hersir.dev: when it runs and what it may do", () => {
 
   it("checks out the tag without keeping a token, and uses only checkout and setup-node", () => {
     const uses = STEPS.filter((s) => s.uses).map((s) => s.uses);
-    expect(uses).toEqual(["actions/checkout@v4", "actions/setup-node@v4"]);
-    expect(STEPS.find((s) => s.uses === "actions/checkout@v4").with).toEqual({ ref: "refs/tags/${{ steps.tag.outputs.tag }}", "persist-credentials": "false" });
+    expect(uses).toEqual(["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0"]);
+    expect(STEPS.find((s) => s.uses === "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0").with).toEqual({ ref: "refs/tags/${{ steps.tag.outputs.tag }}", "persist-credentials": "false" });
   });
 
   it("no other workflow deploys app.hersir.dev or holds Cloudflare's secrets", () => {

@@ -327,7 +327,7 @@ describe("Release builds: the three systems and their archives (the contract)", 
   });
 
   it("keeps each archive as an artifact named like the file, replaced when the run runs again", () => {
-    const upload = (name) => builds.match(new RegExp(`- uses: actions/upload-artifact@v4\\n(?: {8}if: .*\\n)? {8}with:\\n {10}name: ${name}\\n(?: {10}.*\\n)*`))?.[0];
+    const upload = (name) => builds.match(new RegExp(`- uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4\\.6\\.2\\n(?: {8}if: .*\\n)? {8}with:\\n {10}name: ${name}\\n(?: {10}.*\\n)*`))?.[0];
     // HT-124: a built archive, or one taken from the run that built the same tree, by the same name
     expect(upload("\\$\\{\\{ steps\\.version\\.outputs\\.archive \\|\\| steps\\.reused\\.outputs\\.archive \\}\\}")).toContain("overwrite: true");
     expect(upload("SHA256SUMS")).toContain("overwrite: true");
