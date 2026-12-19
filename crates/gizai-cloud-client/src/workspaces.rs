@@ -12,6 +12,10 @@
 //!   with `id = member_id` on every copy) and `GET /workspaces/{ws}/audit/heads?since=<day>` (phase 1, owners and admins:
 //!   the audit log's signed daily heads, which this computer keeps).
 //!
+//! - HT-140 (phase 3, the contract with HC-d): `POST /workspaces/{ws}/claims` (`{ task_id, run_id, device_id }` → `{ expires_at }`;
+//!   `409 claimed` with `{ member_id, device_name, expires_at }`), and the claim's computer's `PUT …/claims/{task_id}` (renew,
+//!   30 minutes) and `DELETE …/claims/{task_id}` (release).
+//!
 //! The errors the contract adds (`403 role`, `403 not_member`, `409 version`, `409 deleted`, `410 too_old`, `422
 //! looks_secret`) come back as `Error::Server` with their code (`is`); `409 exists` and `426 update_hersir` have their
 //! own variants. `rows` and `cols` hold only the sharing schema's `shared` fields.
@@ -155,6 +159,35 @@ pub struct AuditHead {
     pub sig: String,
 }
 
+/// HT-140: whose a card's claim is, as `409 claimed` says it: the member, their computer's name and when its lease ends (Unix ms).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClaimHolder {
+    pub member_id: String,
+    pub device_name: String,
+    pub expires_at: i64,
+}
+
+/// HT-140: what a claim call got: the claim is this computer's until `expires_at` (Unix ms), or another computer holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claim {
+    Yours { expires_at: i64 },
+    Claimed(ClaimHolder),
+}
+
+/// The holder a `409 claimed` names: in the error's answer beside `error` and `message`, or under `claim`.
+fn holder_of(doc: Option<&Value>) -> ClaimHolder {
+    let Some(d) = doc else { return ClaimHolder::default() };
+    let src = d.get("claim").filter(|c| c.is_object()).unwrap_or(d);
+    serde_json::from_value(src.clone()).unwrap_or_default()
+}
+
+/// The end of a claim's lease in an answer `{ expires_at }`.
+fn expires_of(v: &Value) -> Result<i64> {
+    v.get("expires_at").and_then(Value::as_i64)
+        .ok_or_else(|| Error::Network("Hersir Cloud's answer to a claim had no expires_at".into()))
+}
+
 /// Whether `e` is Hersir Cloud's error `code` (`role`, `not_member`, `too_old`, `looks_secret`, `exists`, …).
 pub fn is(e: &Error, code: &str) -> bool {
     e.code() == Some(code)
@@ -215,6 +248,37 @@ impl Api {
     /// `GET /workspaces/{ws}/members`: the workspace's members, each with their role.
     pub fn members(&self, ws: &str) -> Result<Vec<WsMember>> {
         self.send("GET", &format!("{}/members", ws_path(ws)), None).and_then(parse)
+    }
+
+    /// HT-140: `POST /workspaces/{ws}/claims`: this computer claims the card for a run (`run_id`; None for a Take with no run
+    /// yet). Its own claim is renewed and names the run; another computer's live claim is `Claim::Claimed` (`409 claimed`).
+    pub fn claim(&self, ws: &str, task_id: &str, run_id: Option<&str>, device_id: &str) -> Result<Claim> {
+        let body = json!({ "task_id": task_id, "run_id": run_id, "device_id": device_id });
+        match self.send_keeping_error("POST", &format!("{}/claims", ws_path(ws)), Some(&body)) {
+            Ok(v) => Ok(Claim::Yours { expires_at: expires_of(&v)? }),
+            Err((e, doc)) if e.code() == Some("claimed") => Ok(Claim::Claimed(holder_of(doc.as_ref()))),
+            Err((e, _)) => Err(e),
+        }
+    }
+
+    /// HT-140: `PUT /workspaces/{ws}/claims/{task_id}`: the claim's computer renews it (30 minutes). `Claim::Claimed` when
+    /// another computer holds it now (`409 claimed`); `Error::NotFound` when it lapsed and nobody holds it.
+    pub fn renew_claim(&self, ws: &str, task_id: &str) -> Result<Claim> {
+        match self.send_keeping_error("PUT", &format!("{}/claims/{}", ws_path(ws), pct(task_id.trim())), None) {
+            Ok(v) => Ok(Claim::Yours { expires_at: expires_of(&v)? }),
+            Err((e, doc)) if e.code() == Some("claimed") => Ok(Claim::Claimed(holder_of(doc.as_ref()))),
+            Err((e, _)) => Err(e),
+        }
+    }
+
+    /// HT-140: `DELETE /workspaces/{ws}/claims/{task_id}`: the claim's computer releases it. `Some` holder when another
+    /// computer holds it now (`409 claimed`), so this one's had lapsed.
+    pub fn release_claim(&self, ws: &str, task_id: &str) -> Result<Option<ClaimHolder>> {
+        match self.send_keeping_error("DELETE", &format!("{}/claims/{}", ws_path(ws), pct(task_id.trim())), None) {
+            Ok(_) => Ok(None),
+            Err((e, doc)) if e.code() == Some("claimed") => Ok(Some(holder_of(doc.as_ref()))),
+            Err((e, _)) => Err(e),
+        }
     }
 
     /// `GET /workspaces/{ws}/audit/heads?since=<day>`: the audit log's signed daily heads from `since` (`YYYY-MM-DD`) on,

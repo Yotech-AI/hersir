@@ -24,6 +24,16 @@
 //!   after every accepted change, share and stop, and `members.changed {}`; on the account's channel,
 //!   `workspaces.changed {}` and `member.removed { workspace_id }`.
 //!
+//! - HT-140 (phase 3, HC-d's claims): `POST /workspaces/{ws}/claims` (member and up; a card of a project shared there, else
+//!   `404 not_found`): the card is the calling computer's for 30 minutes (`LEASE_MS`), its run named, unless another
+//!   computer's claim on it hasn't lapsed: `409 claimed` with `{ member_id, device_name, expires_at }` and "Taken by Ana on
+//!   PC." ("Taken by you on PC." for the same member's other computer). `PUT …/claims/{task_id}` renews it for the claim's
+//!   computer (`404 not_found` once it lapsed and nobody holds it, `409 claimed` when another computer does);
+//!   `DELETE …/claims/{task_id}` releases it (`409 claimed` for another computer's). `claim.changed { task_id }` on
+//!   `private-workspace.<ws>` when a claim is taken, changes hands or is released; the audit events `claim.taken`,
+//!   `claim.released` and `claim.lapsed` (`workspace_claim_events`). `lapse_claim`, `take_as` and `claim_of` set a test up
+//!   and show what a computer holds.
+//!
 //! Everything a computer sends to the Teams calls is kept as it came (`workspace_received`), so a test reads what left.
 use std::collections::{BTreeMap, HashMap};
 
@@ -32,7 +42,10 @@ use serde_json::{Map, Value, json};
 use gizai_core::sharing::{Op as sharing_op, ProjectPath, SharingSchema};
 
 use super::{FakeCloud, Reply, Shared, State, invalid, not_found};
-use crate::util::{hex, random};
+use crate::util::{hex, now_ms, random};
+
+/// HT-140: a claim's lease (HC-d: 30 minutes).
+pub const LEASE_MS: i64 = 30 * 60 * 1000;
 
 /// A workspace a test made (`FakeCloud::add_workspace`): its id, and the member id of the account it was made for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +90,26 @@ struct Ws {
     heads: Vec<(String, i64, String, String)>,
     /// Every Teams body computers sent, as it came: (method, path, body).
     received: Vec<(String, String, Value)>,
+    /// HT-140: the cards' claims, by task id (a lapsed one stays until it is taken again or looked at).
+    claims: BTreeMap<String, ClaimState>,
+    /// HT-140: the audit events of claims, oldest first: (kind, task id, member id).
+    claim_events: Vec<(String, String, String)>,
+}
+
+/// HT-140: a card's claim: the member, their computer and its name, the run it names, and when its lease ends.
+#[derive(Clone)]
+struct ClaimState {
+    member_id: String,
+    device: String,
+    device_name: String,
+    run_id: Option<String>,
+    expires_at: i64,
+}
+
+impl ClaimState {
+    fn live(&self, now: i64) -> bool {
+        self.expires_at > now
+    }
 }
 
 struct MemberState {
@@ -155,6 +188,17 @@ fn number_in(identifier: &str) -> Option<i64> {
 
 fn role_refused(name: &str) -> Reply {
     Reply::error(403, "role", &format!("Your role in {name} can't do this."))
+}
+
+/// HT-140: `409 claimed`, with whose the claim is: "Taken by Ana on PC." ("Taken by you on PC." for `me`, the same member).
+fn claimed(w: &Ws, c: &ClaimState, me: &str) -> Reply {
+    let who = if c.member_id == me { "you".to_string() } else {
+        w.members.iter().find(|m| m.member_id == c.member_id).map(|m| m.name.clone()).unwrap_or_else(|| "someone".into())
+    };
+    Reply::json(409, &json!({
+        "error": "claimed", "message": format!("Taken by {who} on {}.", c.device_name),
+        "member_id": c.member_id, "device_name": c.device_name, "expires_at": c.expires_at,
+    }))
 }
 
 fn not_member(name: &str) -> Reply {
@@ -246,6 +290,8 @@ impl FakeCloud {
             taken: HashMap::new(),
             heads: vec![],
             received: vec![],
+            claims: BTreeMap::new(),
+            claim_events: vec![],
         });
         s.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
         FakeWorkspace { id, member_id }
@@ -384,6 +430,44 @@ impl FakeCloud {
     pub fn workspace_devices(&self, ws: &str) -> Vec<String> {
         let s = self.state();
         s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.devices.clone()).unwrap_or_default()
+    }
+
+    /// HT-140: plays a lease that ran out: the claim on `task_id` in `ws` lapsed (its computer was offline for 30 minutes).
+    pub fn lapse_claim(&self, ws: &str, task_id: &str) {
+        if let Some(c) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws).and_then(|w| w.claims.get_mut(task_id)) {
+            c.expires_at = now_ms() - 1;
+        }
+    }
+
+    /// HT-140: plays another computer of `account_id`, called `device_name`, taking the card `task_id` of `ws` (its lease
+    /// starts now, whoever held it), as a member's Take there does; the workspace hears `claim.changed`.
+    pub fn take_as(&self, ws: &str, account_id: &str, device_name: &str, task_id: &str) {
+        let mut s = self.state();
+        let state = &mut *s;
+        let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.id == ws) else { return };
+        let Some(m) = w.member(account_id).map(|m| m.member_id.clone()) else { return };
+        w.claims.insert(task_id.to_string(), ClaimState {
+            member_id: m.clone(), device: format!("fake-{device_name}"), device_name: device_name.to_string(), run_id: None,
+            expires_at: now_ms() + LEASE_MS,
+        });
+        w.claim_events.push(("claim.taken".into(), task_id.to_string(), m));
+        state.relay.broadcast_on(&format!("private-workspace.{ws}"), "claim.changed", &json!({ "task_id": task_id }));
+    }
+
+    /// HT-140: the claim on `task_id` in `ws` as Hersir Cloud holds it, lapsed or not: `{ member_id, device_id, device_name,
+    /// run_id, expires_at, live }`.
+    pub fn claim_of(&self, ws: &str, task_id: &str) -> Option<Value> {
+        let s = self.state();
+        let c = s.teams.workspaces.iter().find(|w| w.id == ws)?.claims.get(task_id)?;
+        Some(json!({ "member_id": c.member_id, "device_id": c.device, "device_name": c.device_name, "run_id": c.run_id,
+                     "expires_at": c.expires_at, "live": c.live(now_ms()) }))
+    }
+
+    /// HT-140: the audit events of `ws`'s claims, oldest first: (`claim.taken`, `claim.released` or `claim.lapsed`, task id,
+    /// member id).
+    pub fn workspace_claim_events(&self, ws: &str) -> Vec<(String, String, String)> {
+        let s = self.state();
+        s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.claim_events.clone()).unwrap_or_default()
     }
 
     /// Every body computers sent to `ws`'s Teams calls, as it came, oldest first: (method, path under the workspace,
@@ -699,6 +783,69 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 w.changed(relay);
             }
             Reply::json(200, &json!({ "accepted": accepted, "refused": refused }))
+        }
+        // HT-140: claims (HC-d)
+        ("POST", ["claims"]) => {
+            if !writer {
+                return Some(role_refused(&w.name));
+            }
+            let Some(task_id) = body.get("task_id").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string) else {
+                return Some(invalid("task_id is needed."));
+            };
+            let run_id = body.get("run_id").and_then(Value::as_str).map(str::to_string).filter(|r| !r.is_empty());
+            let card = w.rows.get(&("tasks".to_string(), task_id.clone()))
+                .filter(|r| !r.deleted && r.project_id.as_deref().is_some_and(|p| w.project(p).is_some()));
+            if card.is_none() {
+                return Some(not_found("Hersir Cloud doesn't have this card."));
+            }
+            let now = now_ms();
+            let device_name = state.devices.iter().find(|d| d.id.eq_ignore_ascii_case(device)).map(|d| d.name.clone())
+                .unwrap_or_else(|| "a computer".into());
+            if let Some(c) = w.claims.get(&task_id) {
+                if c.live(now) && !c.device.eq_ignore_ascii_case(device) {
+                    return Some(claimed(w, c, &member_id));
+                }
+                if !c.live(now) {
+                    w.claim_events.push(("claim.lapsed".into(), task_id.clone(), c.member_id.clone()));
+                }
+            }
+            let fresh = w.claims.get(&task_id).is_none_or(|c| !c.live(now) || !c.device.eq_ignore_ascii_case(device));
+            let expires_at = now + LEASE_MS;
+            w.claims.insert(task_id.clone(), ClaimState { member_id: member_id.clone(), device: device.to_string(), device_name, run_id, expires_at });
+            if fresh {
+                w.claim_events.push(("claim.taken".into(), task_id.clone(), member_id.clone()));
+                relay.broadcast_on(&format!("private-workspace.{}", w.id), "claim.changed", &json!({ "task_id": task_id }));
+            }
+            Reply::json(200, &json!({ "expires_at": expires_at }))
+        }
+        ("PUT", ["claims", task_id]) => {
+            let now = now_ms();
+            let Some(c) = w.claims.get(*task_id).cloned() else { return Some(not_found("This card has no claim.")) };
+            if !c.live(now) {
+                return Some(not_found("This claim ran out."));
+            }
+            if !c.device.eq_ignore_ascii_case(device) {
+                return Some(claimed(w, &c, &member_id));
+            }
+            let expires_at = now + LEASE_MS;
+            if let Some(c) = w.claims.get_mut(*task_id) {
+                c.expires_at = expires_at;
+            }
+            Reply::json(200, &json!({ "expires_at": expires_at }))
+        }
+        ("DELETE", ["claims", task_id]) => {
+            let now = now_ms();
+            match w.claims.get(*task_id).cloned() {
+                Some(c) if c.live(now) && !c.device.eq_ignore_ascii_case(device) => return Some(claimed(w, &c, &member_id)),
+                Some(c) => {
+                    w.claims.remove(*task_id);
+                    let kind = if c.live(now) { "claim.released" } else { "claim.lapsed" };
+                    w.claim_events.push((kind.into(), task_id.to_string(), c.member_id));
+                    relay.broadcast_on(&format!("private-workspace.{}", w.id), "claim.changed", &json!({ "task_id": task_id }));
+                }
+                None => {}
+            }
+            Reply::empty(204)
         }
         ("GET", ["members"]) => {
             let list: Vec<Value> = w.members.iter().filter(|m| !m.removed).map(|m| json!({
