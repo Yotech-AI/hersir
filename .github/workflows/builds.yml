@@ -126,19 +126,19 @@ jobs:
 
       # No caches: each build starts clean, as on a computer that builds Hersir for the first time. No token is left in
       # the checkout for the build's own scripts.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.mode.outputs.mode == 'build'
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
       # Node.js and Rust, which the installer's check asks for.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.mode.outputs.mode == 'build'
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.mode.outputs.mode == 'build'
 
       # The version the source says, which a release's tag must say too, and the archive's name from it. The runner must
@@ -442,7 +442,7 @@ jobs:
 
       # The archive as the run's artifact, by its own name: for SHA256SUMS and the release, or for QA on a pull request.
       # Stored as it is: it is compressed already. A run that is run again replaces it.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.mode.outputs.mode != 'skip'
         with:
           name: ${{ steps.version.outputs.archive || steps.reused.outputs.archive }}
@@ -460,12 +460,12 @@ jobs:
     timeout-minutes: 20
     steps:
       # No caches, as the other builds: the packages come from package-lock.json, with npm ci as install.sh runs it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -603,7 +603,7 @@ jobs:
           node scripts/web-release.mjs check "$RUNNER_TEMP/web-check" "$VERSION" "$COMMIT"
           ls -l "$RUNNER_TEMP/web/$WEB_ZIP"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.version.outputs.zip }}
           path: ${{ runner.temp }}/web/${{ steps.version.outputs.zip }}
@@ -621,7 +621,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: hersir-*
           path: builds
@@ -644,7 +644,7 @@ jobs:
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: SHA256SUMS
           path: builds/SHA256SUMS

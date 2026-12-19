@@ -60,7 +60,7 @@ jobs:
     outputs:
       only: ${{ steps.check.outputs.only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
 
       - name: Version only?
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.version.outputs.only != 'true'
         with:
           pattern: hersir-*
@@ -145,7 +145,7 @@ jobs:
           rm -rf "$keys"
           ls -l
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: needs.version.outputs.only != 'true'
         with:
           name: fake-release
@@ -234,10 +234,10 @@ jobs:
           ${{ matrix.start }}
           if [ -n "${{ matrix.container }}" ]; then git config --global --add safe.directory "$GITHUB_WORKSPACE"; fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.version.outputs.only != 'true'
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.version.outputs.only != 'true'
         with:
           name: fake-release
@@ -501,12 +501,12 @@ jobs:
 
       # Node.js and Rust, which install.sh's check asks for when it builds. In a container, rust-toolchain installs
       # rustup first.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: needs.version.outputs.only != 'true'
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.version.outputs.only != 'true'
 
       # 3. A good signature, but this system's archive doesn't match its checksum in SHA256SUMS: one line says so, then
@@ -827,7 +827,7 @@ jobs:
         if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
         run: sudo apt-get update
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.version.outputs.only != 'true'
 
       - name: System packages, as install.sh --check names them
@@ -844,12 +844,12 @@ jobs:
           printf '\ninstall.sh --check says: %s\nRunning: %s\n' "$line" "$cmd"
           eval "$cmd" || { echo "The package line install.sh --check prints failed."; exit 1; }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: needs.version.outputs.only != 'true'
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.version.outputs.only != 'true'
 
       # Linux and macOS: the prefix, with XDG_DATA_HOME as 0.16.0's update sets it, <prefix>/share, so 0.16.0's install

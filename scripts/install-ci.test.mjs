@@ -22,6 +22,9 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "install-ci-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
+// The actions as the workflows name them: pinned by their commit's SHA, the version in a comment (HT-144).
+const SETUP_NODE = "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0";
+const RUST_TOOLCHAIN = "dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable";
 
 // The script of a workflow's step, by its name: the block under its "run: |", without its indent. With job, that job's
 // step of that name (install.yml's build, install and update jobs each have a package step, GA-252).
@@ -268,7 +271,7 @@ describe.runIf(linux)("install.yml: the packages to run a ready-made build, as i
     const run = names.indexOf(RUN_PACKAGES);
     const line = names.indexOf("The one line with the ready-made build (get.sh)");
     const lineWindows = names.indexOf("The one line with the ready-made build (get.ps1)");
-    for (const later of ["actions/setup-node@v4", "dtolnay/rust-toolchain@stable", PACKAGES]) {
+    for (const later of [SETUP_NODE, RUST_TOOLCHAIN, PACKAGES]) {
       expect(names.indexOf(later)).toBeGreaterThan(Math.max(run, line, lineWindows));
     }
     expect(Math.min(run, line, lineWindows)).toBeGreaterThan(0);
@@ -465,8 +468,8 @@ describe("install.yml: what a container gets before the package line", () => {
     const names = steps.map((s) => s.name);
     const path = names.indexOf("The container's PATH");
     expect(path).toBeGreaterThanOrEqual(0);
-    expect(path).toBeLessThan(names.indexOf("actions/setup-node@v4"));
-    expect(path).toBeLessThan(names.indexOf("dtolnay/rust-toolchain@stable"));
+    expect(path).toBeLessThan(names.indexOf(SETUP_NODE));
+    expect(path).toBeLessThan(names.indexOf(RUST_TOOLCHAIN));
     expect(path).toBeLessThan(names.indexOf(PACKAGES));
     expect(steps[path].if).toBe("needs.version.outputs.only != 'true' && matrix.container");
   });
@@ -1111,8 +1114,9 @@ describe("the runners: macos-15, as GitHub retired the image before it", () => {
     expect(text).toContain("    name: ${{ matrix.os }}\n");
     expect(text).toContain("        os: [ubuntu-24.04, macos-15, windows-latest]\n");
     // HT-122: on its own system, except when it only reads its job's result on main (Tested on main); the check keeps
-    // the system's name either way
-    expect(text).toContain("    runs-on: ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}\n");
+    // the system's name either way. HT-144: ubuntu-24.04 on the self-hosted runner hersir, unless a fork's code
+    // (scripts/self-hosted-ci.test.mjs checks which runner each case gets)
+    expect(text).toContain("    runs-on: >-\n      ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os != 'ubuntu-24.04' && matrix.os\n");
   });
 
   it("Install's macOS system runs on macos-15 itself, so its check is install on macos-15", () => {

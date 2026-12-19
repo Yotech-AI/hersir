@@ -72,7 +72,7 @@ Background, only when the card needs it:
 
 ## CI
 
-- CI runs `npm test` and `cargo test --workspace --no-fail-fast`, not `scripts/ui-test.sh`: a card's pull request on ubuntu-24.04 and windows-latest, main on macos-15 too; docs only: no cargo. Read `CI result`. A card's branch gets CI only once its pull request opens, after QA passes. A re-run tests the old merge commit: after main moves, merge main in.
+- CI runs `npm test` and `cargo test --workspace --no-fail-fast`, not `scripts/ui-test.sh`: a card's pull request on ubuntu-24.04 (Jefsev's runner `hersir`, in Docker; it waits while that PC is off: `docs/CI.md`) and windows-latest, main on macos-15 too; docs only: no cargo. Read `CI result`. A card's branch gets CI only once its pull request opens, after QA passes. A re-run tests the old merge commit: after main moves, merge main in.
 - A CI job goes in `CI result`'s `needs` (`scripts/ci-result.mjs` if it may skip) and in `docs/RELEASING.md`. A push over HTTPS that changes `.github/workflows` is refused (no workflow scope): say so in your hand-over.
 - Fail by chance (re-run it once the run is done): on macOS `builds_on_flow_test::b_starts_by_itself_once…`, `run_commits_test::a_card_run_a_previous_gizai_left_running…`, `remote_flow_test::the_commands_answer_with_5_8s_types…` and `mcp_socket_test::a_turns_token_works…`; `mcp_oauth_test::finish_gives_up_after_its_timeout…`; `release_update_test::a_zip_build_unpacks…` ("Text file busy"); `ht7_waiting_items_test::at_the_start_the_chats_the_chief_started…` (a tie within a millisecond); on Windows `cloud_flow_test::…back_up_now_puts_the_snapshot…`.
 
@@ -88,7 +88,6 @@ Background, only when the card needs it:
 - Run GUI and browser tests headless or inside `cage` with the headless backend, never on Jeffrey's screen or workspaces.
 - Never run anything against Brave or its profile.
 - Never `pkill`/`killall` or kill by process name or pattern: end only the exact PIDs you started.
-- Why: Brave quit during Chromium test runs on 2026-10-05, and Jeffrey asked for safer tests.
 - Don't suggest removing `nvidia-utils`: Hyprland depends on it on this PC. The launcher sets `__EGL_VENDOR_LIBRARY_FILENAMES` to Mesa instead.
 
 ## Keeping this file
