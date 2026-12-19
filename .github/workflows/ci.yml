@@ -176,8 +176,13 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" /cache/target "$npm_config_cache"
           apt-get update
+          apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt ca-certificates software-properties-common
+          # Git from the git-core PPA, as on GitHub's ubuntu-24.04: Ubuntu's own (2.43) says nothing when another process
+          # holds index.lock, and a test checks that Hersir's note names the lock.
+          add-apt-repository -y ppa:git-core/ppa
+          apt-get update
           apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt \
-            ca-certificates git curl wget file xz-utils zip unzip openssh-client openssl jq procps python3 \
+            git curl wget file xz-utils zip unzip openssh-client openssl jq procps python3 \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev \
             build-essential pkg-config patchelf
           apt-get autoclean -o Dir::Cache::Archives=/cache/apt

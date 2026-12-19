@@ -624,6 +624,27 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
     expect(at((s) => s.includes(`- name: ${FIRST}\n`))).toBeLessThan(at((s) => /- uses: actions\/checkout@/.test(s)));
   });
 
+  // Round 5: Ubuntu 24.04's own git (2.43) exits 1 without a word when another process holds index.lock, where GitHub's
+  // ubuntu-24.04 image has git from the git-core PPA, which names the lock (worktree_flow_test::a_held_index_keeps_the_
+  // worktree_and_loses_no_change counts on it). The container takes its git from that PPA too.
+  it("installs git from the git-core PPA in the first step on the runner, as GitHub's ubuntu-24.04 image has it", () => {
+    const lines = code(all.find((s) => s.includes(`- name: ${FIRST}\n`))).split("\n").map((l) => l.trim());
+    const ppa = lines.findIndex((l) => /^add-apt-repository -y ppa:git-core\/ppa$/.test(l));
+    expect(ppa, "add-apt-repository -y ppa:git-core/ppa").toBeGreaterThan(0);
+    // add-apt-repository is installed first, and apt reads the PPA's list before git is installed.
+    const props = lines.findIndex((l) => /^apt-get install .*\bsoftware-properties-common\b/.test(l));
+    expect(props, "software-properties-common installed").toBeGreaterThanOrEqual(0);
+    expect(props).toBeLessThan(ppa);
+    const after = lines.slice(ppa + 1);
+    const update = after.findIndex((l) => l === "apt-get update");
+    const git = after.findIndex((l, i) => /^apt-get install\b/.test(l) && /(^|\s)git(\s|$)/.test(after.slice(i, i + 4).join(" ").replace(/\\/g, " ")));
+    expect(update, "apt-get update after the PPA").toBeGreaterThanOrEqual(0);
+    expect(git, "git installed after the PPA").toBeGreaterThan(update);
+    // git is not installed before the PPA is there.
+    const before = lines.slice(0, ppa);
+    expect(before.filter((l, i) => /^apt-get install\b/.test(l) && /(^|\s)git(\s|$)/.test(before.slice(i, i + 4).join(" ").replace(/\\/g, " ")))).toEqual([]);
+  });
+
   it("runs every root step with git, get.sh or install.sh on the runner after safe.directory is set and before the chown to ci", () => {
     const first = at((s) => s.includes(`- name: ${FIRST}\n`));
     const chown = at((s) => s.includes(`- name: ${CHOWN}\n`));
