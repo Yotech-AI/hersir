@@ -142,6 +142,20 @@ test("C6: offline the chat and the draft stay under the band; a message written 
   expect(await waiting.locator(".bubble").allTextContents()).toEqual([a, c]);
   await expect(mine(page, a).locator(".msg-state")).toHaveText(WAITS_CONNECTION);
 
+  // what the third message's line says, each time it changes, from here on: once it showed Sending… it shouldn't wait again
+  await page.evaluate((t) => {
+    const log: string[] = [];
+    (window as unknown as { __lines: string[] }).__lines = log;
+    const look = () => {
+      const g = [...document.querySelectorAll(".chat-group.user")].filter((e) => e.textContent?.includes(t));
+      const now = g.map((e) => e.querySelector(".msg-state")?.textContent ?? "-").join(" | ") || "none";
+      if (log[log.length - 1] !== now) log.push(now);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, c);
+  const lines = () => page.evaluate(() => (window as unknown as { __lines: string[] }).__lines);
+
   // online again: they go by themselves, in the order written; the second never does
   await context.setOffline(false);
   await expect(band(page)).toHaveCount(0, { timeout: 30_000 });
@@ -151,9 +165,16 @@ test("C6: offline the chat and the draft stay under the band; a message written 
   await expect(mine(page, c)).toHaveCount(1);
   await expect(mine(page, a).locator(".msg-state")).toHaveCount(0, { timeout: 20_000 });
   await expect(mine(page, b)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 60_000 });
+  // the Chief is done with both (the box holds the draft, so there is no Stop to wait for)
+  await expect(page.locator(".chat-working")).toHaveCount(0, { timeout: 60_000 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("hersir.chat.outbox") ?? ""), { timeout: 30_000 }).not.toContain(mark);
+  await expect(waiting).toHaveCount(0);
   expect(await pcGot(page, mark)).toEqual([before, a, c]);
-  expect(await page.evaluate(() => localStorage.getItem("hersir.chat.outbox") ?? "")).not.toContain(mark);
+  // the third went once: after Sending… it never showed Waits for PC again
+  const seen = await lines();
+  const sent = seen.findIndex((l) => l.includes("Sending…"));
+  expect(seen.slice(sent < 0 ? seen.length : sent).filter((l) => /Waits for/.test(l)), JSON.stringify(seen)).toEqual([]);
+  await expect(composer(page)).toContainText(draft);
 });
 
 test("C7: with PC asleep the chat stays under PC is asleep since HH:MM with Switch, which opens Switch computer; a message sent then waits for PC and goes once PC answers again", async ({ page }, info) => {
