@@ -58,3 +58,19 @@ The time in C7 is when the fake Hersir Cloud last saw PC. The frames are C6 and 
 |---|---|
 | `18-c6-chat-offline-375-*.png` | C6: the chat stays under the band *No connection. What is here stays, and a new message waits on this phone.*, and a message written then has *Waits for the connection · Cancel* under it. It went by itself once the phone was online. |
 | `19-c7-chat-computer-asleep-375-*.png` | C7: PC with the hollow ring in the top bar, the band *PC is asleep since 11:23. The Chief answers when it wakes.* with **Switch** (it opens Switch computer), and a message sent then with *Waits for PC*. It went once PC answered again (the phone asks every 30 s). |
+
+## HT-151: blocks on a phone
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen, from the PWA built with the
+browser tests' fixture against `web_host` (as HT-146's). The Chief's question came from its own `ask_you` call (the fake
+Claude Code's `fake-tool-calls.json`) and the permission question from `FAKE_ASK Bash`, both through PC as in a real chat.
+No fake answer links a card, so in the harness's database the answer's words were changed to link KADE-1, KADE-1 was given
+a pull request (`#12`, Review) and `gh` was a local stand-in that says its checks passed: nothing went to GitHub. The
+fake's other replies and the `FAKE_ASK` line were reworded there as well. The frames are C4 and C5 on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `20-c4-chat-card-and-pull-request-375-*.png` | C4: under the answer, KADE-1's block (its id in mono, its column Review, its title, and *Not running* with the hollow ring: no agent works on it and QA hasn't given a verdict), then its pull request's block: #12, GitHub, its title and *Checks passed* with the success dot. |
+| `21-c5-chat-chief-asks-and-permission-375-*.png` | C5: *The Chief asks* with the needs dot, its question, **Deploy now** and **Wait for QA** side by side without numbers, and *Type your own answer*; under it *The Chief asks to run a command*, `npm test` in mono, *On PC*, **Allow** and **Always allow** side by side and **Deny** under them. Above them the desktop's block of the card to review (card 8 builds Waiting for you). |
+| `22-c5-chief-asks-answered-375-*.png` | The same question once answered: *You answered: Wait for QA*, no buttons and no dot. Allow had gone first, and the fake answered *Bash: allowed*. |
+| `23-card-page-until-b2-375-*.png` | KADE-1's block tapped: the card's page (`#/task/KADE-1`) with Back, its id, title and column, until card 9 builds it. |
