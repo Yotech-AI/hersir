@@ -90,6 +90,33 @@ pub struct Workspace {
     pub open_here: bool,
 }
 
+/// HT-142: a project a workspace shares, as **Open on this computer** shows it: its name, key and colour, its repository,
+/// its columns (to put your agents on), whether it is on this computer already (`here`: shared from here or opened here),
+/// and risk 7's sentence when a project of this computer has its key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceProject {
+    pub workspace_id: String,
+    pub project_id: String,
+    pub key: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub repo_url: Option<String>,
+    pub default_branch: Option<String>,
+    pub columns: Vec<WorkspaceColumn>,
+    pub here: bool,
+    pub key_taken: Option<String>,
+}
+
+/// A column of a shared project (`workflow_states`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceColumn {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+}
+
 /// The sender in memory: its thread, whether it was rung, and one send at a time.
 #[derive(Default)]
 pub struct Teams {
@@ -289,6 +316,58 @@ pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: 
         eprintln!("hersir: reading a workspace's changes failed: {e}");
     }
     Ok(())
+}
+
+/// HT-142: the projects the workspace shares (`GET /workspaces/{ws}/projects`), each with what Open on this computer
+/// shows, from its rows (`GET …/projects/{id}/rows`); a project that stopped being shared meanwhile is left out.
+pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspaceProject>, String> {
+    let signed = crate::cloud::signed(st)?;
+    let listed = match signed.api.listed_projects(workspace_id) {
+        Ok(l) => l,
+        Err(e) if api::is(&e, "not_member") => {
+            removed(st, workspace_id);
+            return Err(NOT_A_MEMBER.into());
+        }
+        Err(e) => return Err(crate::cloud::refused(st, e)),
+    };
+    let here = cloud_share::shared_projects(&st.db).map_err(core)?;
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let live = |v: &serde_json::Value| v.get("deleted_at").is_none_or(serde_json::Value::is_null);
+    let mut out = Vec::new();
+    for p in listed {
+        let rows = match signed.api.project_rows(workspace_id, &p.project_id) {
+            Ok(r) => r.rows,
+            Err(e) if api::is(&e, "not_found") => continue,
+            Err(e) => return Err(crate::cloud::refused(st, e)),
+        };
+        let empty = Vec::new();
+        let list = |t: &str| rows.get(t).unwrap_or(&empty);
+        let Some(project) = list("projects").iter().find(|r| text(r, "id").as_deref() == Some(p.project_id.as_str())) else { continue };
+        let key = text(project, "key").unwrap_or_else(|| p.key.clone());
+        let team = text(project, "team_id");
+        let repo = list("repos").iter().find(|r| text(r, "project_id").as_deref() == Some(p.project_id.as_str()) && live(r));
+        let mut states: Vec<&serde_json::Value> = list("workflow_states").iter()
+            .filter(|s| live(s) && (team.is_none() || text(s, "team_id") == team)).collect();
+        states.sort_by_key(|s| text(s, "sort_key").unwrap_or_default());
+        out.push(WorkspaceProject {
+            workspace_id: workspace_id.to_string(),
+            name: text(project, "name").unwrap_or_else(|| key.clone()),
+            color: text(project, "color"),
+            repo_url: repo.and_then(|r| text(r, "remote_url")),
+            default_branch: repo.and_then(|r| text(r, "default_branch")),
+            columns: states.into_iter().map(|s| WorkspaceColumn {
+                id: text(s, "id").unwrap_or_default(),
+                name: text(s, "name").unwrap_or_default(),
+                category: text(s, "category").unwrap_or_default(),
+            }).collect(),
+            here: here.iter().any(|h| h.project_id == p.project_id),
+            key_taken: cloud_copy::key_taken(&st.db, &key, &p.project_id).map_err(core)?,
+            key,
+            project_id: p.project_id,
+        });
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(out)
 }
 
 /// Reads the workspace's members from Hersir Cloud and keeps them here as actors (`cloud_copy::set_members`). True when
@@ -900,6 +979,19 @@ pub async fn outbox_drop(st: tauri::State<'_, AppState>, id: String) -> R<()> {
 pub async fn open_shared_project(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,
                                  columns: BTreeMap<String, Vec<String>>) -> R<()> {
     off(&st, move |st| open_shared(st, &workspace_id, &project_id, &folder, columns)).await
+}
+
+/// HT-142: the projects the workspace shares, for **Open on this computer**. ALLOWED: it only reads.
+#[tauri::command]
+pub async fn workspace_projects(st: tauri::State<'_, AppState>, workspace_id: String) -> R<Vec<WorkspaceProject>> {
+    off(&st, move |st| projects_of(st, &workspace_id)).await
+}
+
+/// HT-142: a shared card's description or acceptance criteria that Hersir Cloud refused because someone changed it
+/// meanwhile, with your text; None when there is none. ALLOWED: it only reads.
+#[tauri::command]
+pub async fn card_conflict(st: tauri::State<'_, AppState>, task_id: String) -> R<Option<cloud_share::CardConflict>> {
+    off(&st, move |st| cloud_share::card_conflict(&st.db, &task_id).map_err(core)).await
 }
 
 /// HT-139: the workspace's members, each a person actor here, yours marked.
