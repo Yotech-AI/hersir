@@ -43,44 +43,48 @@ const set = (next: Partial<State>) => { state = { ...state, ...next }; version++
 export const teamsHere = () => TEAMS_ON && !isWebApp();
 
 function readWorkspaces() {
-  workspaces().then((w) => {
-    set({ workspaces: w, cloud: "ok", error: null });
+  quiet(() => workspaces().then((w) => {
+    const list = w ?? [];
+    set({ workspaces: list, cloud: "ok", error: null });
     // the open workspaces' members and projects
-    for (const x of w.filter((x) => x.openHere)) { readMembersOf(x.id); readProjectsOf(x.id); }
+    for (const x of list.filter((x) => x.openHere)) { readMembersOf(x.id); readProjectsOf(x.id); }
   }).catch((e) => {
     const m = why(e);
     set({ cloud: /sign in/i.test(m) ? "signed_out" : "offline", error: m, workspaces: state.workspaces ?? [] });
-  });
-  sharedProjects().then((shared) => set({ shared })).catch(() => {});
+  }));
+  quiet(() => sharedProjects().then((shared) => set({ shared: shared ?? [] })));
 }
-function readOutbox() { outbox().then((items) => set({ outbox: items })).catch(() => {}); }
+function readOutbox() { quiet(() => outbox().then((items) => set({ outbox: items ?? [] }))); }
 function readMembersOf(ws: string) {
-  readMembers(ws).then((list) => { const m = new Map(state.members); m.set(ws, list); set({ members: m }); }).catch(() => {});
+  quiet(() => readMembers(ws).then((list) => { const m = new Map(state.members); m.set(ws, list ?? []); set({ members: m }); }));
 }
 function readProjectsOf(ws: string) {
-  workspaceProjects(ws).then((list) => { const p = new Map(state.projects); p.set(ws, list); set({ projects: p }); }).catch(() => {});
+  quiet(() => workspaceProjects(ws).then((list) => { const p = new Map(state.projects); p.set(ws, list ?? []); set({ projects: p }); }));
 }
 function readClaim(taskId: string) {
-  cardClaim(taskId).then((c) => { const m = new Map(state.claims); m.set(taskId, c); set({ claims: m }); }).catch(() => {});
+  quiet(() => cardClaim(taskId).then((c) => { const m = new Map(state.claims); m.set(taskId, c ?? null); set({ claims: m }); }));
 }
+
+/** A call that may throw before it gives its promise (a screen's test that mocks only some of api.ts). */
+const quiet = (f: () => Promise<unknown> | undefined) => { try { f()?.catch(() => {}); } catch { /* not there */ } };
 
 function start() {
   if (started || !teamsHere()) return;
   started = true;
-  readYouId().then((you) => set({ you })).catch(() => {});
+  quiet(() => readYouId().then((you) => set({ you })));
   readWorkspaces();
   readOutbox();
-  onWorkspacesChanged(readWorkspaces).catch(() => {});
-  onOutboxChanged((items) => set({ outbox: items })).catch(() => {});
-  onClaimsChanged((taskId) => {
+  quiet(() => onWorkspacesChanged(readWorkspaces));
+  quiet(() => onOutboxChanged((items) => set({ outbox: items })));
+  quiet(() => onClaimsChanged((taskId) => {
     if (taskId) { if (state.claims.has(taskId)) readClaim(taskId); return; }
     for (const id of state.claims.keys()) readClaim(id);
-  }).catch(() => {});
+  }));
   // a member joined, left or changed role: the open workspaces' members again
-  onRowsChanged((table) => {
+  quiet(() => onRowsChanged((table) => {
     if (table !== "actors") return;
     for (const w of state.workspaces ?? []) if (w.openHere) readMembersOf(w.id);
-  }).catch(() => {});
+  }));
 }
 
 /** Reads again now (Settings' Try again, and after a command that changed something). */
