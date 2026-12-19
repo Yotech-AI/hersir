@@ -907,8 +907,9 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
     assert_eq!(keys_of(&serde_json::to_value(&joined).unwrap()), ["deviceId", "kind", "name"]);
     let s = serde_json::to_value(remote::pairing::answer(&pc.st, p["pairingId"].as_str().unwrap(), true, "full").unwrap()).unwrap();
     joining.join().unwrap().unwrap();
-    // 5.8's RemoteStatus, and `pairing` beyond it
-    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "pairing", "plan", "problem", "signedIn"]);
+    // 5.8's RemoteStatus, and `pairing` and HT-148's `request` (null while no phone asks) beyond it
+    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "pairing", "plan", "problem", "request", "signedIn"]);
+    assert!(s["request"].is_null());
     assert_eq!(keys_of(&s["devices"][0]), ["connected", "id", "kind", "lastSeenAt", "name", "pairedAt", "push", "scope"]);
     assert_eq!(s["devices"][0]["scope"], "full");
     state_is(&mac, &pc.id, "connected", 30);

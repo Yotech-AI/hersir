@@ -15,7 +15,9 @@ relays them, and this page has them as they are now.
 | The fake Hersir Cloud's relay, its blobs and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
 | The switch, keep-awake, the tray, the commands and events | `src-tauri/src/remote/mod.rs` |
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
-| Pairing, `remote_devices` and `remote_hosts` | `src-tauri/src/remote/pairing.rs` |
+| Pairing, `remote_devices` and `remote_hosts`; a signed-in phone's request (HT-148) | `src-tauri/src/remote/pairing.rs` |
+| The computer's question about a phone's request: *Add iPhone to PC?* with the two numbers (HT-148) | `src/components/PairRequest.tsx` |
+| The phone's pairing: P1 to P6, the two numbers, the QR link (HT-148) | `src/web/pair.ts`, `src/web/pairing.ts`, `src/web/screens.tsx`, `src/web/main.ts` |
 | The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
 | The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
@@ -38,7 +40,71 @@ While it is on, Hersir asks the system to keep the computer awake (not its scree
 locks over D-Bus on Linux, an IOKit assertion on macOS, `SetThreadExecutionState` on Windows (the `keepawake` crate).
 `remote_keep_awake` turns that off; without it, it is on for a computer without a battery and off on a laptop.
 
+## A signed-in phone: pick a computer, check two numbers (HT-148)
+
+A phone signed in to the account pairs without a code (`design/pwa-2/README.md`, *Sign-in and pairing, as one flow*):
+
+1. **P1, Pick a computer** (`src/web/pair.ts`, `computers`): the account's computers from `GET /devices` (kind
+   `desktop`, not removed, not this phone, not paired with it yet), online first, each with *On*, *Asleep since 08:12*
+   or *Use from other devices is off*. With one, P1 is skipped. Under the list: *Not listed? Open Hersir on it and sign
+   in with you@example.com.*
+2. **P2, Add this phone on PC** (`askComputer`): the phone sends `POST /pairings/requests` with its two public keys,
+   shows the two numbers (below) and *Waiting for PC · 1:52 left*, and waits for the answer: `pairing.answered` on the
+   account's channel, and `GET /pairs` every 3 seconds for a new pair (the event is a hint, as in GA-383). A computer
+   that is online with its switch off isn't asked: P6 says so.
+3. **The computer** hears `pairing.requested` (`remote::pairing::requested`). Only while *Use from other devices* is on,
+   it reads the request (`GET /pairings/requests/{id}`), works out the two numbers from its own keys and the phone's,
+   and the window asks by itself over any page (`PairRequests` in `App.tsx`, the status's `request` in
+   `remote-changed`): **Add iPhone to PC?** with the two numbers, *Add* and **Not this phone**
+   (`remote_pair_request_answer`, on `HOST_ONLY`). With the window out of sight, a desktop notification says so. Escape
+   or a click outside is *Not this phone*. A request goes after its 2 minutes (`tick`); at most 4 wait at once, the
+   oldest first.
+4. **Add** answers `POST /pairings/requests/{id}/answer { accept: true }`, then keeps the phone in `remote_devices`
+   (kind `web`, `full`, its keys from the request) and joins its channel, as Add on a device that joined a pairing does.
+   The phone keeps the computer with the keys from `GET /devices` its numbers came from: **P3, PC added this phone**,
+   *Open the chat*.
+5. **Not this phone** answers `{ accept: false }`: **P4**, *PC didn't add this phone. Someone clicked Not this phone on
+   PC. Nothing was paired.* No answer within the 2 minutes: **P5**, *PC didn't answer. Nobody clicked Add on PC within 2
+   minutes. Nothing was paired.* A computer that isn't online (`409 offline`): **P6**, *PC isn't answering. PC is asleep,
+   or Hersir is closed there. Wake it and open Hersir, then ask again.* with *Last seen at 08:12*. Each has *Ask PC
+   again*, and *Pick another computer* when there is another.
+
+The phone's name isn't asked: it is made from the browser (`deviceName`, as at sign-in) and changed in Devices. *Add to
+Home Screen* no longer comes between pairing and the chat.
+
+**The two numbers** (`gizai_cloud_client::pairing::pairing_numbers`, `src/web/pairing.ts` `pairingNumbers`): both sides
+work them out from the four public keys of the pair it makes, each its raw 32 bytes:
+
+```
+h = SHA-256("hersir-pair-numbers-1" ‖ computer's X25519 key ‖ computer's Ed25519 key ‖ phone's X25519 key ‖ phone's Ed25519 key)
+n = (h's first 4 bytes as a big-endian number) mod 1,000,000
+the first number = n div 1,000, the second = n mod 1,000, each written with three digits ("047")
+```
+
+The phone takes the computer's keys from `GET /devices`, the computer the phone's from the request. A look-alike request
+(another device's, or one with a key put in between) shows other numbers, but for one chance in a million, so the person
+who checks them adds only this phone. What the numbers don't guard against: Hersir Cloud itself, which passes on both
+keys before the numbers show, could search about a million keys for a look-alike with the same numbers. The QR link's
+secret, which Hersir Cloud never sees, does guard against that.
+
+**PROTOCOL.md's section** (Hersir Cloud's card builds the same, word for word), `https://cloud.hersir.dev/api/v1`, errors
+as `{ error, message }`:
+
+| Call | Who | Body → answer | Errors |
+|---|---|---|---|
+| `GET /devices` (exists) | the phone | the account's devices; a computer has kind `desktop`, with `name`, `online`, `remote_on`, `last_seen_at`, `box_pub` and `sign_pub` | |
+| `POST /pairings/requests` | the phone's token | `{ host_device_id, phone_x25519_pub, phone_ed25519_pub }` (keys in base64 of 32 bytes) → `201 { id, expires_at }`, 2 minutes | `404 no_such_device` (not one of the account's computers), `409 offline` (not online), `402 plan_required`, `422 invalid` |
+| `GET /pairings/requests/{id}` | the computer asked | → `{ id, phone_device_id, phone_name, phone_x25519_pub, phone_ed25519_pub, expires_at }` | `410 expired` after `expires_at`; `404 not_found` for another computer's request or one answered |
+| `POST /pairings/requests/{id}/answer` | the computer asked | `{ accept: true \| false }` → `200 {}`; `accept` true makes the pair (computer, phone) as `POST /pairings/{id}/confirm` does | `410 expired`, `404 not_found`, `422 invalid` |
+
+Reverb, on `private-account.<user>`: `pairing.requested { id, phone_device_id, phone_name }` to the chosen computer's
+connections only, and `pairing.answered { id, accepted }` to the phone's connections only. After `expires_at` the request
+is gone.
+
 ## The code
+
+The QR link and the code are how two computers pair, and how a phone that isn't signed in yet pairs after it scans the
+link (HT-148: a signed-in phone picks the computer instead, above, and the PWA has no field to type the code any more).
 
 A host shows `HP-` and 40 characters in ten groups of four, of the recovery code's alphabet
 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`; typed O counts as 0, I and L as 1):
@@ -450,8 +516,8 @@ PWA's one-time setup*).
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
 In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-S5 (Add to Home Screen) shows at the start and after pairing until Not now (for that tab), and Allow notifications opens
-it.
+S5 (Add to Home Screen) shows at the start until Not now (for that tab), and Allow notifications opens it (HT-148: no
+longer after pairing).
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
@@ -485,7 +551,9 @@ device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`
 (`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
 (`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
-host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), give a device a push
+host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), list the phones' requests
+(`pairing_requests`, HT-148), end one's 2 minutes (`expire_pairing_request`) or make new ones shorter
+(`set_request_length`), put another X25519 key in the next request (`replace_next_request_key`), give a device a push
 subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
 bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
 no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
@@ -504,6 +572,8 @@ HERSIR_WEB_FIXTURE=/tmp/web/fixture.json npm run web      # the PWA at 127.0.0.1
 
 It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `client-m` the fake relay passed on),
 `/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
-files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
+files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked); HT-148: `/pair/request` (the
+phone's request PC asks about, with its two numbers) and `POST /pair/request/answer?accept=true|false`,
+`/pair/request/expire`, `/pair/request/length?ms=<ms>` and `/pair/request/swap-key`. `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).

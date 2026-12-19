@@ -139,6 +139,9 @@ export const ADD_DEVICE_TEXT = "Open Hersir on your other computer and choose Ad
 export const worksUntil = (at: number) => `Works until ${whenLabel(at, at)}.`;
 export const EXPIRED = "This code has expired.";
 export const joinAsk = (device: string, host: string) => `Add ${device} to ${host}?`;
+/** HT-148: a signed-in phone's request, under the two numbers, and its no. */
+export const CHECK_NUMBERS = "Check that the phone shows these two numbers.";
+export const NOT_THIS_PHONE = "Not this phone";
 /** What a device joining may do (GA-381): what you can do on the host, apart from what only the host itself does. There is no
  *  choice now: Board and chat only didn't hold (GA-375), and a limited mode comes back with the phone app. */
 export const joinText = (host: string) =>

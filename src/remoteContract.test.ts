@@ -52,7 +52,8 @@ const hosts = await import("./lib/hosts");
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-// ---- 5.8's contract, as it is written there; RemoteStatus.pairing and Pairing.problem are beyond it (GA-384), as
+// ---- 5.8's contract, as it is written there; RemoteStatus.pairing and Pairing.problem are beyond it (GA-384), and
+// RemoteStatus.request (HT-148, always sent, null while no phone asks), as
 // src-tauri/src/remote/mod.rs sends them ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
@@ -61,7 +62,8 @@ type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: 
 type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null };                     // GA-384: the pairing this host offers now
+  pairing: Pairing | null;                       // GA-384: the pairing this host offers now
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
 type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;
   joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
   problem: string | null };                      // GA-384: why it ended, a sentence
@@ -148,6 +150,11 @@ describe("RemoteStatus and Pairing (src/types.ts) are as src-tauri/src/remote/mo
     expect(modRs).toMatch(/pub struct Pairing \{[^}]*pub problem: Option<String>,/);
     expect(tsFields(inner(fields.joined))).toEqual(rustFields("Joined"));
   });
+  it("HT-148 PairRequest: each field by its serde name, the two numbers as two texts", () => {
+    expect(tsFields(tsType("PairRequest"))).toEqual(rustFields("PairRequest"));
+    expect(Object.fromEntries(objFields(tsType("PairRequest"))).numbers).toBe("[string,string]");
+    expect(modRs).toMatch(/pub struct PairRequest \{[^}]*pub numbers: \[String; 2\],/);
+  });
   it("RemoteDevice: each field by its serde name, lastSeenAt null when unset", () => {
     expect(tsFields(tsType("RemoteDevice"))).toEqual(rustFields("RemoteDevice"));
   });
@@ -161,6 +168,8 @@ describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri p
     ["remotePairStart", () => api.remotePairStart(), "remote_pair_start", undefined],
     ["remotePairAnswer", () => api.remotePairAnswer("p1", true, "board"), "remote_pair_answer", { pairingId: "p1", add: true, scope: "board" }],
     ["remotePairCancel", () => api.remotePairCancel("p1"), "remote_pair_cancel", { pairingId: "p1" }],
+    // HT-148: Add or Not this phone on a signed-in phone's request
+    ["remotePairRequestAnswer", () => api.remotePairRequestAnswer("r1", false), "remote_pair_request_answer", { id: "r1", add: false }],
     ["remoteRemoveDevice", () => api.remoteRemoveDevice("d1"), "remote_remove_device", { id: "d1" }],
     ["remoteDisconnectAll", () => api.remoteDisconnectAll(), "remote_disconnect_all", undefined],
     ["remoteDeviceLog", () => api.remoteDeviceLog("d1"), "remote_device_log", { id: "d1" }],

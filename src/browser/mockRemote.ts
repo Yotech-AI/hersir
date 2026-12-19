@@ -9,9 +9,11 @@
 // Without it, this computer is the only host (Computers has its one row), Use from other devices off. `&drop=<seconds>`
 // makes PC go offline after that long (the band). Add a device's code is joined by "iPhone (Safari)" after 4 seconds (remote-changed, with the
 // pairing in the status, as the host sends it); `&pairing=mismatch` ends it with a code that doesn't match instead. Any
-// repository is EUQR on PC in the repository note, on a device.
+// repository is EUQR on PC in the repository note, on a device. HT-148: `&pairing=request` has "iPhone" ask this computer
+// to add it 2 seconds after the start, with the numbers 047 and 518, as a signed-in phone's request (the status's
+// `request`); Add keeps it, Not this phone lets it go, and it ends after 2 minutes.
 import { emit } from "@tauri-apps/api/event";
-import type { Host, HostState, Pairing, RemoteAction, RemoteDevice, RemoteStatus } from "../types";
+import type { Host, HostState, PairRequest, Pairing, RemoteAction, RemoteDevice, RemoteStatus } from "../types";
 
 type Row = Record<string, unknown>;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -19,6 +21,7 @@ const q = new URLSearchParams(globalThis.location?.search ?? "");
 const asked = q.get("remote") ?? "";
 const drop = Number(q.get("drop") ?? "0");
 const mismatch = q.get("pairing") === "mismatch";
+const phoneAsks = q.get("pairing") === "request";
 
 const at = (h: number, m: number, daysAgo = 0) => { const d = new Date(Date.now() - daysAgo * DAY); d.setHours(h, m, 0, 0); return d.getTime(); };
 
@@ -46,7 +49,7 @@ function statusFor(state: string): RemoteStatus {
     { id: "d-mac", name: "MacBook", kind: "desktop", scope: "full", connected: true, lastSeenAt: Date.now(), pairedAt: Date.now() - 9 * DAY, push: false },
     { id: "d-iphone", name: "iPhone (Safari)", kind: "web", scope: "board", connected: false, lastSeenAt: Date.now() - 2 * HOUR, pairedAt: Date.now() - 3 * DAY, push: true },
   ];
-  const base: RemoteStatus = { on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null };
+  const base: RemoteStatus = { on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null, request: null };
   switch (state) {
     case "host": return { ...base, devices };
     case "host-empty": return base;
@@ -64,12 +67,23 @@ let st = statusFor(asked);
 let pairing: Pairing | null = null;
 let joinTimer: ReturnType<typeof setTimeout> | null = null;
 let pairings = 0;
+/** HT-148: the phone's request this computer asks about now. */
+let request: PairRequest | null = null;
 
 const hostsChanged = () => { void emit("hosts-changed", structuredClone(hosts)); return structuredClone(hosts); };
 // the status with the pairing this host offers now, as the host sends it
-const status = (): RemoteStatus => structuredClone({ ...st, pairing });
+const status = (): RemoteStatus => structuredClone({ ...st, pairing, request });
 const remoteChanged = () => { void emit("remote-changed", status()); return status(); };
 const setHost = (id: string, change: Partial<Host>) => { hosts = hosts.map((h) => (h.id === id ? { ...h, ...change } : h)); };
+
+if (phoneAsks) {
+  setTimeout(() => {
+    if (!st.on) return;
+    request = { id: "req-1", deviceId: "d-phone", name: "iPhone", numbers: ["047", "518"], expiresAt: Date.now() + 2 * MIN };
+    remoteChanged();
+    setTimeout(() => { if (request?.id === "req-1") { request = null; remoteChanged(); } }, 2 * MIN);
+  }, 2000);
+}
 
 if (drop > 0) setTimeout(() => { setHost("pc", { state: "offline", offlineSince: Date.now() }); hostsChanged(); }, drop * 1000);
 
@@ -116,6 +130,16 @@ export function remoteAnswer(cmd: string, args: Row): unknown {
       if (args.add) {
         st = { ...st, devices: [...st.devices.filter((d) => d.name !== p.joined!.name),
           { id: p.joined.deviceId, name: p.joined.name, kind: p.joined.kind, scope: args.scope === "board" ? "board" : "full", connected: true, lastSeenAt: Date.now(), pairedAt: Date.now(), push: false }] };
+      }
+      return remoteChanged();
+    }
+    case "remote_pair_request_answer": {
+      const r = request;
+      if (!r || r.id !== args.id) return Promise.reject("This phone's request has ended. Ask again on the phone.");
+      request = null;
+      if (args.add) {
+        st = { ...st, devices: [...st.devices.filter((d) => d.id !== r.deviceId),
+          { id: r.deviceId, name: r.name, kind: "web", scope: "full", connected: true, lastSeenAt: Date.now(), pairedAt: Date.now(), push: false }] };
       }
       return remoteChanged();
     }

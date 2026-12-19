@@ -8,7 +8,8 @@
 // - `/pair#p=…&h=…&s=…`: a computer's QR link (pairing.ts): the part after `#` is taken out of the address before anything
 //   else, so no request, history entry or reload carries it; while signing in first it waits in this tab's
 //   sessionStorage only;
-// - then: not signed in → A1; the sign-in ran out → A5; a pairing link → S4; no computers yet → S3; else the chat of the
+// - then: not signed in → A1; the sign-in ran out → A5; a pairing link → its pairing; no computers yet → P1, Pick a
+//   computer (HT-148: P1 is skipped with one, and P2 shows the two numbers the computer asks with); else the chat of the
 //   computer the chip shows.
 //
 // HT-147: a token that ran out or that Hersir Cloud refused (401 `signed_out`) costs no pairing: the device keeps its keys
@@ -17,7 +18,8 @@
 // with GA-321's sentence).
 //
 // GA-400: the service worker (sw.ts: the app shell offline, and the computers' sealed pushes) is registered first.
-// Safari on an iPhone outside the Home Screen shows S5 before the chat and after pairing, until Not now (for this visit).
+// Safari on an iPhone outside the Home Screen shows S5 before the chat, until Not now (for this visit); HT-148: no longer
+// between pairing and the chat.
 // Notifications (notify.ts, Settings' S6 and S7): with them on, each computer is told so (`remote_push_set`) as its session
 // comes up; one that was off when they were turned off is told when it comes back. A tap on a notification while the PWA
 // is open switches to that computer and opens the chat (the worker's `hersir-open` message).
@@ -40,11 +42,17 @@ import {
 } from "./device";
 import type { CloudError } from "./errors";
 import { fromBase64 } from "./noise";
-import { Cancelled, cloud, pair, pairedHosts, pairingEnds, rename, signedOut, whoShowed } from "./pair";
-import { readCode, readLink, type PairingOffer } from "./pairing";
+import {
+  Cancelled, NotPaired, askComputer, cloud, computers, pair, pairedHosts, pairingEnds, signedOut, whoShowed, type Asked, type Computer,
+  type NotPairedWhy,
+} from "./pair";
+import { readLink, type PairingOffer } from "./pairing";
 import { allow, inIosTab, keepStorage, pushState, registerWorker, resubscribe, testNotification, turnOff } from "./notify";
 import { safeUrl } from "./push";
-import { AddToHomeScreen, NoConnection, PairStart, PairWait, SignIn, SignInAgain, SignedOut, type PairingView } from "./screens";
+import {
+  AddToHomeScreen, Asking, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignedOut,
+  type PairingView,
+} from "./screens";
 import { plugin } from "./shims";
 import { base64url, deviceName, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
@@ -99,7 +107,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const root = createRoot(document.getElementById("root") as HTMLElement);
 
 function stashOffer(o: PairingOffer) {
-  sessionStorage.setItem(PAIR_KEY, JSON.stringify({ p: o.pairingId, h: o.hostId ?? null, n: o.hostHint ?? null, s: base64url(o.secret) }));
+  sessionStorage.setItem(PAIR_KEY, JSON.stringify({ p: o.pairingId, h: o.hostId ?? null, s: base64url(o.secret) }));
 }
 
 function takeOffer(): PairingOffer | null {
@@ -107,10 +115,10 @@ function takeOffer(): PairingOffer | null {
   sessionStorage.removeItem(PAIR_KEY);
   if (!raw) return null;
   try {
-    const o = JSON.parse(raw) as { p: string; h: string | null; n: number | null; s: string };
+    const o = JSON.parse(raw) as { p: string; h: string | null; s: string };
     const secret = fromBase64(o.s.replace(/-/g, "+").replace(/_/g, "/"));
     if (!secret || typeof o.p !== "string") return null;
-    return { pairingId: o.p, secret, ...(o.h ? { hostId: o.h } : {}), ...(typeof o.n === "number" ? { hostHint: o.n } : {}) };
+    return { pairingId: o.p, secret, ...(o.h ? { hostId: o.h } : {}) };
   } catch {
     return null;
   }
@@ -157,7 +165,7 @@ type Screen =
   | { kind: "signin"; problem: string | null }
   | { kind: "again"; problem: string | null }
   | { kind: "signedout"; hosts: string[] }
-  | { kind: "pair"; note: string | null }
+  | { kind: "pair"; note: string | null }   // P1 (HT-148); with a note (removed from a computer), P1 isn't skipped
   | { kind: "pairing"; offer: PairingOffer }
   | { kind: "app" };
 
@@ -402,11 +410,10 @@ async function renew(d: WebDevice) {
 
 // ---- the screens ----
 
-/** S4: joins the pairing, waits for the computer's Add, and keeps it. */
-function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOffer; back: () => void; opened: () => void }) {
+/** The link's pairing: joins it, waits for the computer's Add, and keeps it; then P3. */
+function Pairing({ d, offer: o, back }: { d: WebDevice; offer: PairingOffer; back: () => void }) {
   const [host, setHost] = useState<{ hostId: string | null; name: string } | null>(null);
   const [view, setView] = useState<PairingView>({ kind: "waiting", until: pairingEnds(o.pairingId) });
-  const [phone, setPhone] = useState(d.name ?? deviceName());
   const [abort] = useState(() => new AbortController());
   const [kept, setKept] = useState<WebHost | null>(null);
   useEffect(() => {
@@ -416,7 +423,8 @@ function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOf
       if (!live) return;
       setHost(who);
       try {
-        const h = await pair(d, o, phone, who, APP_VERSION, abort.signal);
+        // the phone's name is made from the browser (HT-148: it isn't asked here; Devices changes it)
+        const h = await pair(d, o, d.name ?? deviceName(), who, APP_VERSION, abort.signal);
         if (!live) return;
         setHost({ hostId: h.hostId, name: h.name });
         setKept(h);
@@ -431,20 +439,105 @@ function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOf
       }
     })();
     return () => { live = false; };
-    // the pairing runs once, with the name it starts with
+    // the pairing runs once
   }, []);
-  if (!host) return createElement(PairWait, { host: "…", phone, onPhone: () => {}, view, onCancel: () => { abort.abort(); back(); }, onOpen: () => {} });
   return createElement(PairWait, {
-    host: host.name, phone, view,
-    onPhone: (n: string) => { setPhone(n); d.name = n; void saveToken(d); rename(d, n).catch(() => {}); },
+    host: host?.name ?? "…", view,
     onCancel: () => { abort.abort(); back(); },
-    onOpen: () => {
-      opened();
-      go({ kind: "app" });
-      if (kept) void select(kept.hostId).catch(() => {});
-      location.hash = "#/chat";
-    },
+    onOpen: () => openChat(kept),
   });
+}
+
+/** P3's Open the chat: the chat of the computer that just paired. */
+function openChat(kept: WebHost | null) {
+  go({ kind: "app" });
+  if (kept) void select(kept.hostId).catch(() => {});
+  location.hash = "#/chat";
+}
+
+type Step =
+  | { kind: "pick"; problem: string | null }
+  | { kind: "asking"; c: Computer; asked: Asked | null }
+  | { kind: "paired"; host: WebHost }
+  | { kind: "failed"; c: Computer; why: NotPairedWhy };
+
+/** HT-148, pairing by picking a computer (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): P1 lists the
+ *  account's computers this phone isn't paired with, and is skipped with one (`auto`); picking one asks it (P2, with the
+ *  two numbers it shows too); Add there is P3, Not this phone P4, no answer in 2 minutes P5, a computer that isn't online
+ *  P6, each with Ask PC again and, with another computer, Pick another computer. `back`: P1's Back, with a computer
+ *  paired already. */
+function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | null; auto: boolean; back?: () => void }) {
+  const [list, setList] = useState<Computer[] | null>(null);
+  const [step, setStep] = useState<Step>({ kind: "pick", problem: null });
+  const [abort, setAbort] = useState<AbortController | null>(null);
+  const [skipped, setSkipped] = useState(false);
+  /** The account has computers, and this phone is paired with each. */
+  const [allPaired, setAllPaired] = useState(false);
+  useEffect(() => () => abort?.abort(), [abort]);
+
+  const ask = (c: Computer) => {
+    const a = new AbortController();
+    setAbort(a);
+    setStep({ kind: "asking", c, asked: null });
+    askComputer(d, c, APP_VERSION, a.signal, (asked) => { if (!a.signal.aborted) setStep({ kind: "asking", c, asked }); })
+      .then((h) => {
+        if (a.signal.aborted) return;
+        added(d, h);
+        keepStorage();
+        setStep({ kind: "paired", host: h });
+      })
+      .catch((e) => {
+        if (a.signal.aborted || e instanceof Cancelled) return;
+        if (signedOut(e)) { refused(e); return; }
+        if (e instanceof NotPaired) { setStep({ kind: "failed", c, why: e.why }); return; }
+        setStep({ kind: "pick", problem: message(e) });
+      });
+  };
+
+  // the list, each time P1 shows (a computer may have woken meanwhile); with one, P1 is skipped once
+  useEffect(() => {
+    if (step.kind !== "pick") return;
+    let live = true;
+    computers(d).then((all) => {
+      if (!live) return;
+      const mine = new Set(d.hosts.map((h) => h.hostId));
+      const open = all.filter((c) => !mine.has(c.id));
+      setList(open);
+      setAllPaired(all.length > 0 && open.length === 0);
+      if (auto && !skipped && open.length === 1) { setSkipped(true); ask(open[0]); }
+    }).catch((e) => {
+      if (!live) return;
+      if (signedOut(e)) { refused(e); return; }
+      setList([]);
+      setStep({ kind: "pick", problem: message(e) });
+    });
+    return () => { live = false; };
+    // read again when P1 shows again
+  }, [step.kind]);
+
+  const toPick = () => { abort?.abort(); setStep({ kind: "pick", problem: null }); };
+  const others = (list?.length ?? 0) > 1;
+  switch (step.kind) {
+    case "pick":
+      return createElement(PickComputer, {
+        computers: list, account: d.account?.email ?? null, note, problem: step.problem, onBack: back, allPaired,
+        onPick: (id: string) => { const c = list?.find((x) => x.id === id); if (c) ask(c); },
+      });
+    case "asking": {
+      // Cancel: back to P1 (to where P1 was skipped from, when there is somewhere to go back to)
+      const cancel = () => { if (skipped && !others && back) { abort?.abort(); back(); } else toPick(); };
+      if (!step.asked) return createElement(Asking, { host: step.c.name, onCancel: cancel });
+      return createElement(CheckNumbers, { host: step.c.name, numbers: step.asked.numbers, until: step.asked.expiresAt, onCancel: cancel });
+    }
+    case "paired":
+      return createElement(Paired, { host: step.host.name, onOpen: () => openChat(step.host) });
+    case "failed": {
+      const c = step.c;
+      return createElement(NotPairedScreen, {
+        host: c.name, why: step.why, lastSeenAt: c.lastSeenAt, onAgain: () => ask(c), onOther: others ? toPick : undefined,
+      });
+    }
+  }
 }
 
 function first(): Screen {
@@ -470,8 +563,8 @@ function Pwa() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   useEffect(() => { if (device && !lapsed(device)) { void renew(device); void resubscribe(device); } }, []);
-  // S5: Safari on an iPhone outside the Home Screen, at the start and after pairing, until Not now in this tab; and from
-  // Allow notifications there
+  // S5: Safari on an iPhone outside the Home Screen, at the start, until Not now in this tab; and from Allow notifications
+  // there (HT-148: no longer between pairing and the chat; card 10 moves it to A1)
   const later = () => sessionStorage.getItem(HOME_LATER) === "1";
   const [install, setInstall] = useState(() => inIosTab() && !later());
   const d = device;
@@ -503,16 +596,13 @@ function Pwa() {
     case "pair":
       if (!d) return null;
       if (!online) return createElement(NoConnection, { hosts: [], onRetry: () => setOnline(navigator.onLine !== false) });
-      return createElement(PairStart, {
-        note: screen.note,
-        onBack: d.hosts.length > 0 ? () => setScreen({ kind: "app" }) : undefined,
-        onPair: async (code: string) => { setScreen({ kind: "pairing", offer: readCode(code) }); },
+      return createElement(PairByPicking, {
+        d, note: screen.note, auto: !screen.note,
+        back: d.hosts.length > 0 ? () => setScreen({ kind: "app" }) : undefined,
       });
     case "pairing":
       if (!d) return null;
-      return createElement(Pairing, {
-        key: screen.offer.pairingId, d, offer: screen.offer, back: home, opened: () => { if (inIosTab() && !later()) setInstall(true); },
-      });
+      return createElement(Pairing, { key: screen.offer.pairingId, d, offer: screen.offer, back: home });
     case "app": {
       if (!d) return null;
       const c = startApp(d);

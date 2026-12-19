@@ -242,7 +242,7 @@ async function workspace(list: Host[], on?: string) {
 }
 const device = (over: Partial<RemoteDevice>): RemoteDevice => ({ id: "d-mac", name: "MacBook", kind: "desktop", scope: "full", connected: true,
   lastSeenAt: Date.now(), pairedAt: at(9, 0, 9), push: false, ...over });
-const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null, ...over });
+const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null, request: null, ...over });
 /** GA-384: the backend sends `event` with `payload`, as lib.rs's app.emit does: everyone listening hears it. */
 async function backend(event: string, payload: unknown) {
   const all = [...(h.tauri.get(event) ?? [])];
