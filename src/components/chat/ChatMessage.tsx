@@ -11,6 +11,9 @@
 // its message, with the text inside it; under a Coordinator's answer the asks of its ask_you calls (HT-81).
 // HT-84: the line of a pull request the PR check found merged (HT-83, meta.kind "merged": "HT Coordinator merged HT-61 ·
 // #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
+// HT-151: on a phone the cards an answer links are blocks under it (phone/PhoneBlocks.tsx, design/pwa-2 C4), each opening
+// the card's page, with its pull request's block after it, in the place of the pull request rows and the row of buttons
+// (which open beside the chat, which a phone hasn't got). Copy and the time stay.
 import { memo, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
@@ -35,6 +38,7 @@ import { openCoordinatorTab } from "../../lib/chatSide";
 import { ProjectMark } from "../ProjectMark";
 import { useProjectByKey } from "./useChatProject";
 import { usePhoneLayout } from "../phone/usePhone";
+import { PhoneAnswerCards } from "../phone/PhoneBlocks";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -222,8 +226,10 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
           : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
           : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
         {live}
-        {linked.length > 0 && <PullRows cards={linked} />}
-        <AnswerRow items={g.items} you={youId} />
+        {phone ? linked.length > 0 && <PhoneAnswerCards cards={linked} /> : <>
+          {linked.length > 0 && <PullRows cards={linked} />}
+          <AnswerRow items={g.items} you={youId} />
+        </>}
         {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
         {after}
       </div>

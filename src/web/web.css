@@ -446,3 +446,57 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .web-app.phone .phone-start .btn.suggestion { padding: 0 14px; border: 1px solid var(--line); background: transparent; color: var(--text); font: var(--type-meta);
   letter-spacing: var(--type-meta-spacing); }
 .web-app.phone .phone-start .btn.suggestion:active { background: var(--raised); }
+
+/* ---------- HT-151: the chat's blocks on a phone (design/pwa-2/README.md, *Blocks in the chat*, C4 and C5;
+   components/phone/PhoneBlocks.tsx) ----------
+   Each block raised with radius 16, no line, 16 from its sides and 12 from the next. Its first line in Meta text-2 with the
+   needs dot while it waits for you; text in Body. Buttons 44 high, pills in Label: an answer and Always allow outlined with
+   the hairline, Allow the primary, Deny outlined with danger's words. Two buttons side by side, else one under the other.
+   A command in Mono on raised-2 with radius 12, cut at three lines; where it runs under it in Meta. A card and a pull
+   request: their id or number in Mono text-3 and their column or host on the right in Meta text-2, the title in Body,
+   then the state with its dot. */
+.web-app.phone .phone-block { display: flex; flex-direction: column; gap: 10px; padding: 14px var(--pwa-space-4) var(--pwa-space-4); border-radius: var(--radius-block);
+  background: var(--raised); color: var(--text); }
+.web-app.phone .phone-block.current { box-shadow: inset 0 0 0 1px var(--accent-text); }
+.web-app.phone .pb-head { display: flex; align-items: center; gap: var(--pwa-space-2); min-width: 0; margin: 0; color: var(--text-2); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); line-height: 20px; }
+.web-app.phone .pb-text .prose { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .pb-text .prose > :first-child { margin-top: 0; }
+.web-app.phone .pb-text .prose > :last-child { margin-bottom: 0; }
+.web-app.phone .pb-buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pwa-space-2); }
+.web-app.phone .pb-buttons.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.web-app.phone .btn.pb-btn { justify-content: center; height: auto; min-height: var(--tap); padding: var(--pwa-space-2) var(--pwa-space-4); border-color: var(--line);
+  background: transparent; color: var(--text); font: var(--type-label); letter-spacing: var(--type-label-spacing); white-space: normal; text-align: center; }
+.web-app.phone .btn.pb-btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.web-app.phone .btn.pb-btn.pb-deny { color: var(--danger); }
+.web-app.phone .btn.pb-btn:active:not(.primary) { background: var(--raised-2); }
+.web-app.phone .btn.pb-btn.primary:active { background: var(--accent-hover); }
+/* Type your own answer, Show all, and 2 more: quiet words in accent-text, 44 high to tap without taking that room */
+.web-app.phone :is(.pb-own, .pb-more) { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--tap); margin: -10px 0; padding: 0;
+  border: 0; background: none; color: var(--accent-text); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); cursor: pointer; }
+.web-app.phone :is(.pb-own, .pb-more):disabled { opacity: .45; cursor: default; }
+.web-app.phone .pb-answered { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pb-command { display: flex; flex-direction: column; gap: var(--pwa-space-1); min-width: 0; padding: 10px var(--pwa-space-3); border-radius: var(--radius-field);
+  background: var(--raised-2); }
+.web-app.phone .pb-code { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text); font: var(--type-mono); letter-spacing: var(--type-mono-spacing);
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.web-app.phone .pb-code.open { display: block; -webkit-line-clamp: none; line-clamp: none; }
+.web-app.phone .pb-command .pb-more { margin: -12px 0 -8px; }
+.web-app.phone .pb-where { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pb-cards, .web-app.phone .pb-card-group { display: flex; flex-direction: column; gap: var(--pwa-space-3); }
+.web-app.phone .phone-block.pb-link { gap: var(--pwa-space-1); padding: var(--pwa-space-3) var(--pwa-space-4); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.web-app.phone .phone-block.pb-link:active { background: var(--raised-2); }
+.web-app.phone .phone-block.pb-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.web-app.phone .pb-top { display: flex; align-items: center; justify-content: space-between; gap: var(--pwa-space-2); min-height: 20px; }
+.web-app.phone .pb-top .id { color: var(--text-3); }
+.web-app.phone :is(.pb-column, .pb-host) { flex: none; display: inline-flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); }
+.web-app.phone :is(.pb-number, .pb-host) .icon { color: var(--text-3); }
+.web-app.phone .pb-number { display: inline-flex; align-items: center; gap: var(--pwa-space-2); min-width: 0; }
+.web-app.phone .pb-title { color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); overflow-wrap: anywhere; }
+.web-app.phone .pb-state { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
+/* HT-151: a card's page until card 9 builds it: its title in Title and its column in Meta text-2, 16 from the sides */
+.web-app.phone .phone-card-page { display: flex; flex-direction: column; gap: var(--pwa-space-2); padding: var(--pwa-space-4) var(--pwa-side); }
+.web-app.phone .pcp-title { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); overflow-wrap: anywhere; }
+.web-app.phone :is(.pcp-column, .pcp-note) { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }

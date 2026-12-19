@@ -15,38 +15,22 @@
 // - Once it no longer waits it folds to one line ("You answered: …", "You dismissed it", "Closed by HT Coordinator: …"); a
 //   click on the line opens it again, to read. It reads its state again when the chat changes (chatItem), so an ask
 //   answered elsewhere, or closed by its asker, folds by itself.
-import { createContext, memo, useContext, useState, type KeyboardEvent } from "react";
+// - HT-151: on a phone (usePhoneLayout) the phone's own block instead (phone/PhoneBlocks.tsx, design/pwa-2 C5): its answers as
+//   buttons without numbers, and once answered the answer given. What each sends is the same (useAsk.ts).
+import { memo, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
-import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
-import { go } from "../../router";
 import { askLabel } from "../../lib/chatLabels";
-import { askState, FOCUS_BOX_EVENT, foldLine, isPick, TYPE_OWN } from "../../lib/asks";
-import { blockAttr } from "../../lib/waiting";
-import { useData } from "../../lib/useData";
-import { usePending } from "../../lib/usePending";
-import type { ChatAsk, ChatItem, WaitingLink } from "../../types";
+import { foldLine, isPick, TYPE_OWN } from "../../lib/asks";
+import type { WaitingLink } from "../../types";
 import { MarkdownView } from "../MarkdownView";
+import { PhoneAsk } from "../phone/PhoneBlocks";
+import { usePhoneLayout } from "../phone/usePhone";
+import { useAsk, type AskSeed } from "./useAsk";
 import { AskLinks, WaitingLinks } from "./WaitingLinks";
 
-/** What the chat around a block gives it: `onAnswer` sends a ready answer as the answer to the ask (the main chat's, which
- *  follows the answer); without it the block sends it in the chat with the Chief itself. `place`: the place of an ask under
- *  the chat's last answer among the blocks the pill above the text box steps through, and whether the pill is at it. */
-export type AskPlaces = {
-  onAnswer?: (itemId: string, text: string) => Promise<void>;
-  place?: (itemId: string) => { at: number; current: boolean } | undefined;
-};
-export const AskContext = createContext<AskPlaces>({});
+export { AskContext, type AskPlaces, type AskSeed } from "./useAsk";
 
-/** A ready answer, sent in the chat with the Chief as the answer to the ask `id` (a Coordinator's goes on to its own thread). */
-const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
-
-/** What a block knows of its ask before chatItem answers: what the message, the call or the entry of Waiting for you said. */
-export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed">>
-  & { kind: ChatAsk["kind"] };
-
-type Read = Partial<ChatItem>;
-
-export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at, current, onHide }: {
+type AskProps = {
   /** The ask's id (its message's). */
   id: string;
   /** "The Chief asks", "HT Coordinator asks". */
@@ -60,34 +44,16 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   at?: number;
   current?: boolean;
   onHide?: () => void;
-}) {
-  const ctx = useContext(AskContext);
-  const placed = at === undefined ? ctx.place?.(id) : { at, current: !!current };
-  // its state as it is now; until it is read (or from a Hersir older than HT-81), what the block was given
-  const { data } = useData<Read | null>(() => chatItem(id).catch(() => null), [id]);
-  const a: Read & AskSeed = { ...seed, ...(data ?? {}) };
-  const state = data ? { waiting: !!data.waiting, answeredAt: data.answeredAt, dismissedAt: data.dismissedAt, closed: data.closed, answer: data.answer }
-    : { waiting: seed.waiting !== false, answeredAt: seed.answeredAt, dismissedAt: seed.dismissedAt, closed: seed.closed };
-  const waits = askState(state) === "waits";
-  const [open, setOpen] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // a row spins from its click until the ask no longer waits (or the send failed, or 30 s after it returned)
-  const pending = usePending<string>((_, v) => v !== undefined && !waits, id);
-  const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
-  const answers = a.answers ?? [];
-  const body = text ?? a.bodyMd ?? "";
+};
 
-  const send = (n: number) => {
-    const answer = answers[n];
-    if (answer === undefined || !waits || pending.busy) return;
-    setErr(null);
-    pending.act(`row:${n}`, () => (ctx.onAnswer ?? sendAnswer)(id, answer).then(() => true), fail);
-  };
-  const own = () => {
-    go({ page: "chat", item: id });
-    window.dispatchEvent(new CustomEvent(FOCUS_BOX_EVENT, { detail: id }));
-  };
-  const dismiss = () => { setErr(null); pending.act("dismiss", () => dismissItem(id).then(() => true), fail); };
+export const AskBlock = memo(function AskBlock(props: AskProps) {
+  // HT-151: the phone's look is the phone's block; the desktop's stays as it is
+  return usePhoneLayout() ? <PhoneAsk {...props} /> : <DesktopAsk {...props} />;
+});
+
+function DesktopAsk({ id, who, seed, text, links, at, current, onHide }: AskProps) {
+  const { a, state, waits, err, pending, answers, body, send, own, dismiss, placed, attr } = useAsk({ id, seed, text, at, current });
+  const [open, setOpen] = useState(false);
   // with the focus on a row, 1 to 3 send the answer with that number
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key)) return;
@@ -99,7 +65,6 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
 
   const Icon = a.kind === "approval" ? ShieldCheck : CircleHelp;
   const label = askLabel(a);
-  const attr = placed ? { [blockAttr]: placed.at } : {};
   const title = a.title?.trim();
   const cards = links ? <WaitingLinks links={links} /> : <AskLinks ask={{ taskIds: a.taskIds ?? [], tasks: a.tasks ?? [] }} />;
 
@@ -163,4 +128,4 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );
-});
+}

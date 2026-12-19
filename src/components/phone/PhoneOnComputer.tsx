@@ -1,5 +1,5 @@
-// A place the web app doesn't show, on a phone (GA-398; design/hersir-phone.md P14, GA-321): a card's link in a chat, and
-// every other address but the chat's. The web app's sentence (GA-396), word for word, what to open it in, and Back to the
+// A place the web app doesn't show, on a phone (GA-398; design/hersir-phone.md P14, GA-321): every address but the chat's.
+// HT-151: a card's page opens on the phone (PhoneCardPage); its changes and screenshots (#/task/<id>/changes) still come here. The web app's sentence (GA-396), word for word, what to open it in, and Back to the
 // chat. P14's "needs a wider screen than a phone's" and "or at app.hersir.dev in a computer's browser" are left out: the
 // web app shows only the Chief's chat at every width.
 import { Monitor } from "lucide-react";

@@ -29,6 +29,9 @@
 // why in its title, with conflicts or failed checks. A card without a pull request has Open card and Send back. The rows
 // come from pullRequestsFor, asked again after each change to a card and every minute while a row's checks run. Up and
 // down step to the block once; Hide for later on it hides each of its cards.
+// HT-151: on a phone (usePhoneLayout) a permission question is the phone's block (phone/PhoneBlocks.tsx, design/pwa-2 C5):
+// who asks, the command in mono and where it runs, Allow and Always allow side by side and Deny under them, each sending
+// what the desktop's sends. The desktop's blocks stay as they are.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
@@ -57,6 +60,8 @@ import { ICONS, PullRowMain, useOnCards } from "./ChatBlocks";
 import { WaitingLinks } from "./WaitingLinks";
 import { AskBlock, AskContext } from "./AskBlock";
 import { waitingAsker } from "../../lib/asks";
+import { PhonePermission } from "../phone/PhoneBlocks";
+import { usePhoneLayout } from "../phone/usePhone";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
@@ -362,6 +367,7 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
   skip?: ReadonlySet<string>;
 }) {
+  const phone = usePhoneLayout();
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
   if (blocks.length === 0) return null;
   return (
@@ -370,6 +376,7 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
       {blocks.map(({ b, i }) => (b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
+        : phone && b.items[0]!.kind === "permission" ? <PhonePermission key={b.id} w={b.items[0]!} at={i} current={i === step} />
         : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />))}
     </section>
   );

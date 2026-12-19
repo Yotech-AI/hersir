@@ -61,9 +61,10 @@ function useCardsNow(ids: readonly string[]): ReadonlyMap<string, Task> {
     .then((found) => new Map(found.filter((t): t is Task => !!t).map((t) => [t.id, t]))), NO_CARDS);
 }
 
-/** Agents' names by id, kept while Hersir runs: the badge of an agent at work on a card. */
+/** Agents' names by id, kept while Hersir runs: the badge of an agent at work on a card. HT-151: and the phone's card
+ *  block's working line. */
 const agentNames = new Map<string, Promise<string | null>>();
-function useAgentNames(ids: readonly string[]): ReadonlyMap<string, string> {
+export function useAgentNames(ids: readonly string[]): ReadonlyMap<string, string> {
   const key = [...new Set(ids)].sort().join(" ");
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
