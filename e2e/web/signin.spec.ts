@@ -242,7 +242,8 @@ async function chatsOf(page: Page, host = "PC", timeout = 30_000) {
 /** HT-146: Switch computer (C10), opened from the top bar's computer name with ⌄; it shows `host` as the current one. */
 async function switchComputer(page: Page, host: string) {
   await page.getByRole("button", { name: `${host}. Switch computer`, exact: true }).click();
-  const sheet = page.getByRole("dialog", { name: "Computers" });
+  // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to"
+  const sheet = page.getByRole("dialog", { name: "Switch to" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("button", { name: new RegExp(`^${host}`) })).toHaveAttribute("aria-current", "true");
   return sheet;
@@ -499,8 +500,9 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     // computer the phone isn't paired with; MacBook checks the two numbers and adds it, then is off
     const mac = await macBook(request, ready.hostId);
     const menu = await switchComputer(page, "PC");
-    await expect(menu.getByRole("heading", { name: "Computers" })).toBeVisible();
-    await expect(page.getByText(/your computers/i)).toHaveCount(0);
+    // HT-137: with Teams on, the switcher "Switch to" has its computers under Your computers (HT-134's TW01)
+    await expect(menu.getByRole("heading", { name: "Switch to" })).toBeVisible();
+    await expect(menu.getByRole("heading", { name: "Your computers" })).toBeVisible();
     await expect(menu.getByRole("button", { name: /^PC/ })).toContainText("On");
     await addedByMacBook(page, request, mac, () => menu.getByRole("button", { name: "Add a computer" }).click());
     await page.getByRole("button", { name: "Open the chat", exact: true }).click();

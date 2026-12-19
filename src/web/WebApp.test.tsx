@@ -537,11 +537,11 @@ describe("HT-137: the Teams switch on app.hersir.dev", () => {
   const yotech = { id: "w1", name: "Yotech", role: "viewer", memberId: "m1", seats: 5, status: "active" };
   afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); teamsList.now = null; });
 
-  async function webAppAt(on: string, hash: string): Promise<string> {
+  async function webAppAt(on: string, hash: string, phone = false): Promise<string> {
     vi.stubEnv("VITE_HERSIR_TEAMS", on);
     vi.resetModules();
     const { WebApp: App } = await import("./WebApp");
-    layout.phone = false;
+    layout.phone = phone;
     g.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
     g.location = g.window.location;
     ws.shown = host({ id: "h1", name: "PC", state: "connected", message: null });
@@ -589,6 +589,17 @@ describe("HT-137: the Teams switch on app.hersir.dev", () => {
       // your workspaces on Account are Teams: only with the switch
       if (on === "1") expect(account).toContain('href="#/ws/w1"');
       else expect(account).not.toContain("Yotech");
+    }
+  });
+
+  it("on a phone the account's pages are one level down: Back and their title, no Places bar (HT-129's AC1, DV1, PB1)", async () => {
+    for (const [hash, title] of [["#/account", "Account"], ["#/account/devices", "Devices"], ["#/account/plan", "Plan and billing"]]) {
+      const html = await webAppAt("", hash, true);
+      const bar = html.slice(html.indexOf('<header class="phone-top">'), html.indexOf("</header>"));
+      expect(bar, hash).toContain('aria-label="Back"');
+      expect(bar.match(/<h1 class="phone-title">([\s\S]*?)<\/h1>/)?.[1]?.replace(/<[^>]+>/g, ""), hash).toBe(title);
+      expect(html, hash).not.toContain('<nav class="places"');
+      expect(html, hash).not.toContain("data-phone-chat");
     }
   });
 });

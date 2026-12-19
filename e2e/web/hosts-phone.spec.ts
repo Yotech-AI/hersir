@@ -134,11 +134,12 @@ for (const size of SIZES) {
       for (const theme of ["dark", "light"] as const) {
         await setTheme(page, theme);
         await computer(page).tap();
-        const sheet = page.getByRole("dialog", { name: "Computers" });
+        // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to"
+        const sheet = page.getByRole("dialog", { name: "Switch to" });
         await expect(sheet).toBeVisible();
         await expect(computer(page)).toHaveAttribute("aria-expanded", "true");
-        await expect(sheet.getByRole("heading", { name: "Computers" })).toBeVisible();
-        await expect(sheet.getByText(/your computers/i)).toHaveCount(0);
+        await expect(sheet.getByRole("heading", { name: "Switch to" })).toBeVisible();
+        await expect(sheet.getByRole("heading", { name: "Your computers" })).toBeVisible();
         const pc = sheet.getByRole("button", { name: /^PC/ });
         await expect(pc).toContainText("On");
         await expect(pc).toHaveAttribute("aria-current", "true");
@@ -304,9 +305,10 @@ test("at 600px and wider the desktop's layout stays: ☰ and the chip in the sid
   await expect(sideChip).toHaveAttribute("aria-label", CONNECTED);
   await expect(page.locator(".web-side-tools").getByRole("button", { name: "Menu", exact: true })).toBeVisible();
   await sideChip.tap();
-  const sheet = page.getByRole("dialog", { name: "Computers" });
+  // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to", with its computers under Your computers
+  const sheet = page.getByRole("dialog", { name: "Switch to" });
   await expect(sheet.getByRole("button", { name: /^PC/ })).toContainText("On");
-  await expect(page.getByText(/your computers/i)).toHaveCount(0);
+  await expect(sheet.getByRole("heading", { name: "Your computers" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   // ☰ in the side tools opens the same side menu

@@ -8,8 +8,9 @@
 // No reload: Playwright's WebKit on Linux can't read the stored device back after one (signin.spec.ts), so a page is read
 // again by going to another address and back.
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { CLOUD, CONTROL } from "../../playwright.config";
+import { CLOUD, CONTROL, FIXTURE_FILE } from "../../playwright.config";
 
 type SignInInfo = { clientId: string; email: string; password: string; code: string; recoveryCode: string };
 
@@ -28,9 +29,33 @@ const me = (request: APIRequestContext) => control<SignInInfo>(request, "GET", "
 
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
+/** The workspaces this run made: the fixture's account leaves them (or deletes the ones it owns) after each test, so the
+ *  specs after this one see the account as they knew it, without workspaces. */
+const made = new Set<string>();
+
 /** A workspace on the fake: the fixture's account owns it, or `owner`'s. */
-const workspace = (request: APIRequestContext, o: { name: string; owner?: string; status?: string; seats?: string }) =>
-  control<{ id: string; memberId: string }>(request, "POST", `/teams/workspace?${q(o as Record<string, string>)}`);
+async function workspace(request: APIRequestContext, o: { name: string; owner?: string; status?: string; seats?: string }) {
+  const w = await control<{ id: string; memberId: string }>(request, "POST", `/teams/workspace?${q(o as Record<string, string>)}`);
+  made.add(w.id);
+  return w;
+}
+
+test.afterEach(async ({ request }) => {
+  if (made.size === 0) return;
+  const { code } = await me(request);
+  const f = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { token: string; server: string };
+  const headers = { Authorization: `Bearer ${f.token}`, "Content-Type": "application/json" };
+  const list = await (await request.get(`${f.server}/api/v1/workspaces`, { headers })).json() as { id: string; role: string; member_id: string }[];
+  for (const w of list.filter((x) => made.has(x.id))) {
+    const r = w.role === "owner"
+      ? await request.delete(`${f.server}/api/v1/workspaces/${w.id}`, { headers, data: { code } })
+      : await request.delete(`${f.server}/api/v1/workspaces/${w.id}/members/${w.member_id}`, { headers, data: {} });
+    expect(r.status(), `${w.id}: ${await r.text()}`).toBe(204);
+  }
+  made.clear();
+  const left = await (await request.get(`${f.server}/api/v1/workspaces`, { headers })).json() as unknown[];
+  expect(left).toEqual([]);
+});
 
 /** Opens an address of the web app without loading the page again. */
 async function go(page: Page, hash: string) {

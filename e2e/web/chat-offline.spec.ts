@@ -198,7 +198,8 @@ test("C7: with PC asleep the chat stays under PC is asleep since HH:MM with Swit
 
   // Switch opens Switch computer
   await band(page).getByRole("button", { name: "Switch", exact: true }).tap();
-  const sheet = page.getByRole("dialog", { name: "Computers" });
+  // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to"
+  const sheet = page.getByRole("dialog", { name: "Switch to" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^PC/ })).toContainText(/Asleep/);
   await page.keyboard.press("Escape");
