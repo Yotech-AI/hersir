@@ -339,14 +339,15 @@ pub fn look(st: &AppState) -> Vec<Notice> {
     // HT-154: an agent's run that asks you before a tool runs, and a card in Review that waits for your review, under the
     // phone's own switches only
     for i in &fresh {
-        let kind = if i.key.starts_with(RUN_ASKS) {
-            PushKind::AgentAsks
+        // a tap on an agent's question opens it under Waiting for you, where the phone answers it (HT-152)
+        let (kind, url) = if i.key.starts_with(RUN_ASKS) {
+            (PushKind::AgentAsks, format!("#/waiting/{}", i.key))
         } else if i.notice.kind == Kind::Waiting {
-            PushKind::Review
+            (PushKind::Review, i.notice.route.clone())
         } else {
             continue;
         };
-        crate::remote::push::send(st, kind, &i.notice.title, &i.notice.body, &i.notice.route);
+        crate::remote::push::send(st, kind, &i.notice.title, &i.notice.body, &url);
     }
     let sent: Vec<Notice> = fresh.into_iter().map(|i| i.notice).filter(|n| on.on(n.kind)).collect();
     for n in &sent {

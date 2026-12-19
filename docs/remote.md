@@ -466,8 +466,8 @@ for the first three, then `agentAsks`, `review` and `runFailed`.
 | `runFailed` | a card's run ends failed (not stopped, not timed out) | the phone's switch only (off by default); the desktop shows nothing | PC: GA-12: Backend Agent's run failed | why, about 160 characters |
 
 The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, for `leadAsks`
-`#/chat?item=<item id>`, the chat at what the Chief asked (HT-7), for `agentAsks` `#/chat?item=permission:<run>:<id>`,
-and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and each card's hold is told once. A card
+`#/chat?item=<item id>`, the chat at what the Chief asked (HT-7), for `agentAsks` `#/waiting/permission:<run>:<id>`,
+the question under Waiting for you (HT-152), and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and each card's hold is told once. A card
 on hold, the Chief's merge and *PC is back* send no pushes.
 
 **Who gets one**: each paired device of kind `web` with push on and that kind's switch on that isn't removed and isn't
