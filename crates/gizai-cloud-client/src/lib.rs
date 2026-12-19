@@ -62,7 +62,8 @@ pub enum Error {
     /// 404 `not_found`: no such thing; `ids` lists the objects the account doesn't have (`POST /objects/download`).
     #[error("{message}")]
     NotFound { message: String, ids: Vec<String> },
-    /// 409 `claimed` (not used any more).
+    /// 409 `claimed`: HT-140: a card another computer of the workspace holds the claim of (`workspaces::Api::claim` reads
+    /// whose from the answer).
     #[error("{0}")]
     Claimed(String),
     /// 409 `exists`: the device id is on another account, or the account has another backup with this name.

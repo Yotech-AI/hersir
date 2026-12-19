@@ -557,11 +557,22 @@ export const openSharedProject = (workspaceId: string, projectId: string, folder
   invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns });
 /** HT-139: the workspace's members, each a person actor here (`actorId` is the member id on every copy); `isYou` marks yours. */
 export const members = (workspaceId: string) => invoke<T.WorkspaceMember[]>("members", { workspaceId });
+/** HT-140: Take: this computer claims the shared card on Hersir Cloud, and its agents may run it; only the computer that took
+ *  a card runs it. Refused with "Taken by Ana on PC" when another computer holds it, and offline (ALLOWED, like Run). */
+export const takeCard = (taskId: string) => invoke<T.CardClaim>("take_card", { taskId });
+/** HT-140: Release: this computer lets the shared card go, and its agents leave it until it is taken again. */
+export const releaseCard = (taskId: string) => invoke<void>("release_card", { taskId });
+/** HT-140: whose the shared card's claim is, as this computer knows it; null when nothing is known (or the card isn't shared). */
+export const cardClaim = (taskId: string) => invoke<T.CardClaim | null>("card_claim", { taskId });
 /** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
 export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
 /** The outbox changed: its items. */
 export const onOutboxChanged = (cb: (items: T.OutboxItem[]) => void): Promise<UnlistenFn> =>
   listen<T.OutboxItem[]>("outbox-changed", (m) => cb(m.payload));
+/** HT-140: a shared card was taken or released, or its claim changed (here or on another computer): the card's id, null for
+ *  several. Ask `cardClaim` again. */
+export const onClaimsChanged = (cb: (taskId: string | null) => void): Promise<UnlistenFn> =>
+  listen<string | null>("claims-changed", (m) => cb(m.payload));
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
