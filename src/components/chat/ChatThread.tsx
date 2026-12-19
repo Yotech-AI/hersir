@@ -184,6 +184,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, waitBlockList.length - 1));
+  // HT-152: the block the pill is at has the accent's line; a phone has no pill, so none has it there
+  const pillAt = phone ? -1 : waitAt;
   const toWaiting = (to: number) => {
     const at = nextStep(to, 0, waitBlockList.length);
     setWaitStep(at);
@@ -536,9 +538,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     place: (id: string) => {
       if (!skipAsks.has(id)) return undefined;
       const at = blockOf(waitBlockList, id);
-      return at < 0 ? undefined : { at, current: at === waitAt };
+      return at < 0 ? undefined : { at, current: at === pillAt };
     },
-  }), [readOnly, skipAsks, waitBlockList, waitAt]);
+  }), [readOnly, skipAsks, waitBlockList, pillAt]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
   // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
   // `linkedCards`), and those linked since.
@@ -871,7 +873,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
-          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks} />
+          <WaitingForYou list={shownWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks} />
         </div>
       </div>
       {readOnly && sendError && (
