@@ -25,7 +25,7 @@
 //!   host's page and the project form's note (`repo_elsewhere`); *Tell me when PC is back* (`host_notify_when_back`).
 //! - **Pushes to the phone** (`push`, GA-399): when the Chief asks, answers or waits for your OK, a host sends each paired
 //!   web device with push on that isn't connected a push sealed with their push key (`POST /push`); the device turns it on
-//!   and off with `remote_push_set`.
+//!   and off with `remote_push_set`, and HT-154 its switches per kind with `remote_push_kinds`.
 //!
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test

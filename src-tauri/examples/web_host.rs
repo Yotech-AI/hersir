@@ -31,7 +31,8 @@
 //! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
 //! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind;
 //! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
-//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC) and `GET /pairs` (the fake's);
+//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC; HT-154: with each one's
+//!   `pushKinds`) and `GET /pairs` (the fake's);
 //! - HT-148: `GET /pair/request[?device=<id>]`: the signed-in phone's request PC asks about now (that phone's, with
 //!   `device`: `id`, `deviceId`, `name`, `numbers`, `expiresAt`), 404 while there is none; `GET /pair/requests`: the
 //!   fake's requests so far.
@@ -634,9 +635,11 @@ mod harness {
                 "clientId": fake::WEB_CLIENT_ID, "email": f.account().email, "password": fake::WEB_PASSWORD, "code": fake::WEB_CODE,
                 "recoveryCode": fake::WEB_RECOVERY_CODE,
             }),
-            // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399)
+            // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399); HT-154: pushKinds, its switches per kind
+            // (remote_push_kinds), their defaults until it set them
             "/devices" => Value::Array(remote::pairing::devices(pc).into_iter().map(|d| json!({
                 "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at, "pushOn": d.push_on,
+                "pushKinds": remote::push::kinds(pc, &d.device_id),
             })).collect()),
             "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
             // HT-148: the phone's request PC asks about now, and the fake's requests
