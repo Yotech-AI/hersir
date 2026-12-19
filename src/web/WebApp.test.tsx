@@ -371,14 +371,27 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
     expect(current(html)).toBe("waiting");
   });
 
-  it("the board (#/board, #/tasks): ☰ and Board, a placeholder that says it opens on the computer, and the Places bar with Board current", () => {
-    for (const hash of ["#/board", "#/tasks"]) {
+  // HT-153 (changed on purpose): the placeholder is gone; the board, read-only (B1, components/phone/PhoneBoard), with its
+  // own top bar: ☰ and Board until the project is read, then the project's name that opens the picker
+  it("the board (#/board, #/tasks, a project's): ☰ and Board, the read-only line, and the Places bar with Board current", () => {
+    for (const hash of ["#/board", "#/tasks", "#/board/project/p1", "#/tasks/project/p1"]) {
       const html = phoneAt(hash);
       expect(top(html), hash).toEqual({ left: "menu", title: "Board" });
       expect(current(html), hash).toBe("board");
-      expect(html).toContain(`<div class="phone-elsewhere" role="status">`);
-      expect(html).toContain(`<p class="t-section">${ON_A_COMPUTER}</p><span>The board opens in Hersir on PC.</span>`);
+      expect(html.match(/<nav class="places"/g), hash).toHaveLength(1);
+      expect(html, hash).toContain('<div class="phone-board">');
+      expect(html, hash).toContain('<p class="pbd-readonly">Read-only on the phone. Ask the Chief to move or change a card.</p>');
+      expect(html, hash).not.toContain("phone-elsewhere");
+      expect(html, hash).not.toContain("The board opens in Hersir on PC.");
     }
+  });
+
+  it("the board on a computer that is off: its offline page under ☰ and Board, with the Places bar", () => {
+    const html = phoneAt("#/board", { id: "h2", name: "MacBook", state: "offline", message: null });
+    expect(top(html)).toEqual({ left: "menu", title: "Board" });
+    expect(html).toContain(">MacBook is offline</h2>");
+    expect(html).not.toContain("pbd-readonly");
+    expect(current(html)).toBe("board");
   });
 
   it("the chat's Places bar has Chat current; one level down (an earlier chat, Earlier chats) PhoneChat leaves it out", () => {
@@ -420,7 +433,7 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
   });
 
   it("a card and every other address one level down: open it on a computer, no Places bar", () => {
-    for (const hash of ["#/task/GA-12", "#/projects", "#/board/project/p1"]) {
+    for (const hash of ["#/task/GA-12", "#/projects"]) {
       const html = phoneAt(hash);
       expect(html, hash).not.toContain("data-phone-chat");
       expect(current(html), hash).toBeNull();
