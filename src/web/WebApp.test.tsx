@@ -615,6 +615,30 @@ describe("HT-137: the Teams switch on app.hersir.dev", () => {
     }
   });
 
+  // HT-138 QA: the read-only board and card page of a workspace's shared projects are Teams places too
+  it("without it, a workspace's board and card addresses are the chat, at a computer's width and on a phone; nothing reads a shared board", async () => {
+    for (const off of ["", "0", "true"]) {
+      for (const hash of ["#/ws/w1/board", "#/ws/w1/board/p1", "#/ws/w1/card/KADE-1"]) {
+        for (const phone of [false, true]) {
+          const html = await webAppAt(off, hash, phone);
+          const at = `${off} ${hash} ${phone ? "phone" : "computer"}`;
+          expect(html, at).not.toContain("Yotech");
+          expect(html, at).not.toContain("tm-board");
+          expect(html, at).not.toContain("Reading the shared projects");
+          expect(html, at).not.toContain("Read-only for now. Cards change on the computers that share them.");
+        }
+      }
+    }
+  });
+
+  it("with it, a workspace's board address shows the board's place, at a computer's width and on a phone", async () => {
+    for (const phone of [false, true]) {
+      const html = await webAppAt("1", "#/ws/w1/board", phone);
+      expect(html, phone ? "phone" : "computer").not.toContain("data-chat-page");
+    }
+    expect(await webAppAt("1", "#/ws/w1/board")).toContain("Reading the shared projects");
+  });
+
   it("the account's pages show with and without it, with the links out to cloud.hersir.dev on Account", async () => {
     for (const on of ["1", ""]) {
       for (const [hash, title] of [["#/account", "Account"], ["#/account/devices", "Devices"], ["#/account/plan", "Plan and billing"]]) {
