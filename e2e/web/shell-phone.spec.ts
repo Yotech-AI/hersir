@@ -3,7 +3,7 @@
 // - The Places bar, 52 high under the text box: Chat, Waiting for you with its count (needs, with its dot, on needs-soft)
 //   and Board, 22 px icons without labels, each named for screen readers; the current one on a raised-2 pill. It hides
 //   while the keyboard is up (a resized viewport, as Android's keyboard does it). The board is the read-only board since
-//   HT-153 (board-phone.spec.ts); Waiting for you is its list since HT-152 (waiting-phone.spec.ts).
+//   HT-153 (readonly-board-phone.spec.ts); Waiting for you is its list since HT-152 (waiting-phone.spec.ts).
 // - The side menu (C9) from ☰: Search chats and cards, the four latest earlier chats, All earlier chats, and you at its foot,
 //   which opens Settings one level down (Back, no Places bar). A search hit opens its chat at the message, marked.
 // - Switch computer (C10): its grabber drags it down to close it; a short drag puts it back.
@@ -149,7 +149,7 @@ for (const size of SIZES) {
       await expect(page.locator(".pw-row").first()).toBeVisible();
       await expect(page.locator(".composer-editor")).toHaveCount(0);
 
-      // Board: HT-153, the board read-only, the project's name in the top bar (board-phone.spec.ts has the rest)
+      // Board: HT-153, the board read-only, the project's name in the top bar (readonly-board-phone.spec.ts has the rest)
       await place(page, "Board").tap();
       await expect(page).toHaveURL(/#\/board$/);
       await expect(title(page)).toHaveText("Kade portal");

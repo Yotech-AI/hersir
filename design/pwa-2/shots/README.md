@@ -88,3 +88,16 @@ Chief asks* without a card; `web_host` makes no permission question or card in R
 | `24-w1-waiting-list-375-*.png` | W1: ☰ and *Waiting for you*, *3 things on PC*, and a row per thing with the needs dot, *The Chief asks*, *just now* on the right and its text, the newest at the bottom. The Places bar has Waiting current with its count, 3, and the needs dot. |
 | `25-w2-waiting-one-open-375-*.png` | W2: the newest row tapped (`#/waiting/<id>`): Back and *The Chief asks* on top, no Places bar, and the question as the phone's block: *asked just now*, **Yes** and *Type your own answer*. |
 | `26-w3-waiting-answered-375-*.png` | W3: **Yes** tapped: back on the list, which no longer has it (*2 things on PC*), the count is 2, and the line *Sent to the Chief: Yes.* PC's one chat got *Yes* as the answer. |
+
+## HT-153: the board on a phone, read-only
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen, from the PWA built with the
+browser tests' fixture against `web_host` (`e2e/web/readonly-board-phone.spec.ts`). The cards are made by the fake Claude
+Code in the one chat (*create task … in KADE*), so they sit in Backlog with no agent at work, no runs and no comments:
+`web_host` starts no agent run. The live dot and *Frontend is working · 12 min*, the run rows and the comment rows are
+tested in `src/components/phone/PhoneBoard.test.tsx`. The frames are B1 and B2 on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `27-b1-board-375-*.png` | B1: ☰ and *Kade portal* with ⌄ (the project picker), the columns as tabs with their counts (*Backlog 3* current, *To do*, *In progress*, *Testing* …), the Backlog cards as rows with the id in mono and the title, and *Read-only on the phone. Ask the Chief to move or change a card.* over the Places bar, with Board current. |
+| `28-b2-card-page-375-*.png` | B2: a row tapped (`#/task/KADE-n`): Back and the card's id in mono, no Places bar; its title, Column *Backlog*, Agent *None*, Priority *None*; *Description*, *Runs* and *Comments*, each with its empty line; and at the foot the text box *Ask the Chief about KADE-n*. |

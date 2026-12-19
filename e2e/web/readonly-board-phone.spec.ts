@@ -9,6 +9,8 @@
 //   Priority, Description, Runs and Comments; nothing that writes. Back: the board again, at the same tab.
 // - The page's text box says "Ask the Chief about KADE-n"; what is typed goes to the one chat as "About KADE-n: …" and the
 //   chat opens.
+// Its name sorts it after chat-offline.spec.ts and chat.spec.ts: the cards it makes lengthen the one chat, and
+// chat-offline's reconnect test finds its first message only in a short chat (the chat draws the messages near the view).
 // The card is made by the fake Claude Code in the one chat ("create task … in KADE", as phone.spec.ts). An agent at work on
 // a card, its runs and its comments aren't made by web_host: components/phone/PhoneBoard.test.tsx has them.
 import { randomBytes } from "node:crypto";

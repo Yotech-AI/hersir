@@ -599,7 +599,7 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
 });
 
 // HT-151 (changed on purpose; design/pwa-2/README.md, *Words that change*): a card's link no longer says Open this on a
-// computer: it opens the card's page (#/task/<id>), its title and column (HT-153: board-phone.spec.ts has the rest). The card's block under an
+// computer: it opens the card's page (#/task/<id>), its title and column (HT-153: readonly-board-phone.spec.ts has the rest). The card's block under an
 // answer (C4) is in src/components/phone/PhoneBlocks.test.tsx: no fake CLI's answer links a card (hersir:task/<id>).
 test("a card link in a chat opens the card's page with its title and column, and Back to the chat", async ({ page }) => {
   await openChat(page);
