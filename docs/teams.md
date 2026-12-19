@@ -185,7 +185,13 @@ that writes, on either.
   viewer reads whose it is and "You can only view Yotech's projects.". Properties has Taken by and Workspace, and the
   assignee picker lists the workspace's members ("A card you give someone waits for their Take."). Under the title: "Written
   by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago", from the card's activity. The board tags a shared card
-  "Waits for your Take" (gold edge) or "Taken by Ana on PC".
+  "Waits for your Take" (gold edge) or "Taken by Ana on PC". A viewer's shared cards don't drag on the board, and Move
+  all and Archive leave them out; their card page writes nothing.
+- **Waiting for you** (`components/teams/AssignedToYou.tsx`): the shared cards someone assigned to you that nobody holds
+  yet, a block per workspace ("Assigned to you", "2 cards in Yotech") with Take on each, above the other blocks.
+- **Loading**: the store (`lib/useTeams.ts`) and the texts (`lib/teams.ts`) are in the start files; the sidebar's parts
+  and Waiting for you's blocks load with `import()` once they show, so the start stays under `src/startChunks.test.ts`'s
+  limit.
 - **A description someone changed while you wrote** (`components/teams/Conflict.tsx`): Hersir Cloud refused yours (`409
   version`); `cardConflict` (`ALLOWED`) gives the refused change and your text. Above the text: Hersir Cloud's sentence,
   both versions side by side, **Keep Ana's** (the refused change is dropped) and **Use mine** (your text is saved again on
