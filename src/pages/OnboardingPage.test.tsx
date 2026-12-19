@@ -632,8 +632,12 @@ type Cloud = { signedIn: boolean; email: string | null; signingIn: boolean; plan
   backup: { on: boolean; every: "daily" | "manual"; onQuit: boolean; running: { step: string; done: number; total: number } | null; last: null; next: null; lastError: null } };
 let cloud: Cloud;
 const MB = 1024 ** 2;
+/** Midday today, local time: the clock these tests run on (HT-158). The backups' times count back from it, so the
+ *  newest one (1 hour before) is today's at any hour the tests run; from the real clock it was yesterday's between 00:00
+ *  and 01:00. */
+const MIDDAY = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); return d.getTime(); })();
 const cloudBackup = (name: string, hoursAgo: number, device: string, reason: string) => ({
-  name, madeAt: Date.now() - hoursAgo * 3_600_000, device: { id: device.toLowerCase(), name: device, this: false }, reason, bytes: 38 * MB, restorable: true, problem: null });
+  name, madeAt: MIDDAY - hoursAgo * 3_600_000, device: { id: device.toLowerCase(), name: device, this: false }, reason, bytes: 38 * MB, restorable: true, problem: null });
 const CLOUD_LIST = [
   cloudBackup("hc-manual-old", 70, "work-laptop", "manual"),
   cloudBackup("hc-daily-new", 1, "PC", "daily"),
@@ -684,6 +688,14 @@ const enter = async (at: FakeNode, then: () => boolean = () => true) => {
 };
 
 describe("Restore from Hersir Cloud on the first step (GA-360)", () => {
+  // Only Date is faked, so React and `tick` keep their real timers. The clock moves on from midday at the real pace, so
+  // `until` still gives up after its 1.5 s.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(MIDDAY);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("is a strip under the first step's actions only, with the design's line and button, and reads Hersir Cloud only once opened", async () => {
     await open();
     const strip = byClass("onb-cloud");
