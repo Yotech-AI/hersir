@@ -47,13 +47,14 @@
 //! (the one you write in by default), an item that waits for you.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
-//! lapsed][&seats=<n>]` (the account owns it; active, 5 seats by default; `{ id, memberId }`), `/teams/member?ws=&email=&role=
-//! [&name=]` (an account with that email joins, made when missing: `{ memberId, accountId }`), `/teams/role?ws=&role=
-//! [&email=]` (the account's, or that email's, role), `/teams/invite?ws=&email=&role=` (sent by its first owner: `{ id,
-//! token, link }`, link `/invite#t=<token>`), `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the
-//! workspace's plan), `/teams/tamper?ws=&seq=` (that audit event changes, its hash doesn't) and `/teams/plan?status=none|
-//! active|cancelled|past_due|lapsed` (the account's Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and
-//! `GET /teams/audit-key`. The authenticator's code for admin calls is `/signin`'s `code`.
+//! lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
+//! `{ id, memberId }`), `/teams/member?ws=&email=&role=[&name=]` (an account with that email joins, made when missing:
+//! `{ memberId, accountId }`), `/teams/role?ws=&role=[&email=]` (the account's, or that email's, role),
+//! `/teams/invite?ws=&email=&role=` (sent by its first owner: `{ id, token, link }`, link `/invite#t=<token>`),
+//! `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the workspace's plan), `/teams/tamper?ws=&seq=` (that
+//! audit event changes, its hash doesn't) and `/teams/plan?status=none|active|cancelled|past_due|lapsed` (the account's
+//! Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and `GET /teams/audit-key`. The authenticator's code
+//! for admin calls is `/signin`'s `code`.
 //!
 //! To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
@@ -497,7 +498,11 @@ mod harness {
                 let name = param(query, "name").ok_or("?name=<workspace name> is needed")?;
                 let status = param(query, "status").unwrap_or_else(|| "active".into());
                 let seats = param(query, "seats").and_then(|s| s.parse().ok()).unwrap_or(5);
-                let w = f.add_workspace_with(&f.account().id, &name, &status, seats);
+                let owner = match param(query, "owner") {
+                    Some(email) => f.account_with_email(&email),
+                    None => f.account(),
+                };
+                let w = f.add_workspace_with(&owner.id, &name, &status, seats);
                 Ok(json!({ "id": w.id, "memberId": w.member_id }))
             }
             "/teams/member" => {
