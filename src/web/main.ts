@@ -101,6 +101,9 @@ const REMOVED_FROM_CLOUD = "This device was removed from Hersir Cloud on the acc
 const HOME_LATER = "hersir-home-later";
 /** GA-400: the computers that were off when notifications were turned off, told when they connect again. */
 const PUSH_OFF_LATER = "hersir-push-off-later";
+/** HT-150 (C7): how often the phone asks the computer its chat shows, while it sleeps, whether it woke (and when the PWA
+ *  shows again). Hersir Cloud tells a phone nothing about its computers' presence. */
+const WAKE_EVERY = 30_000;
 /** A device token is renewed in its last 30 days (research 3.4). */
 const RENEW_BEFORE = 30 * 24 * 60 * 60 * 1000;
 
@@ -196,6 +199,13 @@ function lastSeen(d: WebDevice, hostId: string) {
     offlineSince.set(hostId, at);
     void emit("hosts-changed", hostList());
   }).catch(() => {});
+}
+
+/** HT-150 (C7): the computer the chat shows sleeps: asked again, quietly (its band stays while it is asked), so a message
+ *  that waits for it goes once it is back. Not while the PWA is hidden or the phone offline. */
+function wakeCheck(c: Client) {
+  if (document.hidden || navigator.onLine === false || !selected) return;
+  if (c.hosts().find((h) => h.id === selected)?.state === "offline") c.connect(selected, true).catch(() => {});
 }
 
 /** Tries every computer that has no session yet, so the switcher says how each one is, the shown one first. */
@@ -397,6 +407,9 @@ function startApp(d: WebDevice): Client {
   };
   // sessions from the start: the chat's first reads find one, and the switcher knows how each computer is
   connectAll(c);
+  // HT-150: a computer asleep is asked again now and then, and when the PWA shows again
+  setInterval(() => { if (client === c) wakeCheck(c); }, WAKE_EVERY);
+  document.addEventListener("visibilitychange", () => { if (client === c) wakeCheck(c); });
   window.addEventListener("pagehide", () => c.close());
   return c;
 }
