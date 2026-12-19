@@ -91,6 +91,19 @@ Coordinator's rules are HT-e's second half (HT-140, below).
   changed after the change's base; `409 deleted` ("HT-12 was deleted by Ana."); card numbers are the server's. It
   answers `GET /workspaces/{ws}/members` and `GET …/audit/heads`; `set_member_name`, `add_audit_head` and
   `set_row_field` set a test up.
+- **Phase 1's calls for app.hersir.dev (HT-137)**, in the same fake: `POST /workspaces`, `PATCH` and `DELETE
+  /workspaces/{ws}`, `PATCH` and `DELETE …/members/{member_id}` (remove, or leave yourself; `409 last_owner`), `POST`,
+  `GET` and `DELETE …/invites` (`409 member`, `409 no_seat`) and `POST /invites/accept` (`410 invite_used`, `410
+  invite_expired`, `403 invite_account`, `409 no_seat`), `GET …/audit?before=&limit=` and `POST …/audit/export` (CSV),
+  and `POST /billing/checkout` and `/billing/portal` with Stripe's pages played by the fake. Admin calls need the
+  authenticator's code (`WEB_CODE`): `403 code_required` without it or with a wrong one. The audit log is a hash chain:
+  each event's hash is SHA-256 of the hash before it (64 zeros first) and the event's canonical JSON (keys sorted, no
+  spaces) of `seq`, `at`, `member`, `device`, `kind`, `target_type`, `target_id` and `details`; a head `{ day, seq,
+  hash, sig, key }` is signed with Ed25519 over the canonical JSON of `{ workspace, day, seq, hash }`, with a test key
+  (`AUDIT_TEST_SEED`) until HC-a's `hersir:audit-key`. `GET …/audit/heads` adds the signed head of the chain's end
+  unless a test gave the heads (`add_audit_head`). `add_workspace_with`, `join`, `invite`, `expire_invite`,
+  `set_workspace_plan` and `tamper_audit_event` set a test up; the web harness (`src-tauri/examples/web_host.rs`) has
+  them on its control port under `/teams/…`.
 
 ## Take and claims: only the computer that took a shared card runs it (phase 3, HT-140)
 

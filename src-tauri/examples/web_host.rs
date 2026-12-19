@@ -44,7 +44,18 @@
 //! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers) and
 //! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
-//! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
+//! (the one you write in by default), an item that waits for you.
+//!
+//! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
+//! lapsed][&seats=<n>]` (the account owns it; active, 5 seats by default; `{ id, memberId }`), `/teams/member?ws=&email=&role=
+//! [&name=]` (an account with that email joins, made when missing: `{ memberId, accountId }`), `/teams/role?ws=&role=
+//! [&email=]` (the account's, or that email's, role), `/teams/invite?ws=&email=&role=` (sent by its first owner: `{ id,
+//! token, link }`, link `/invite#t=<token>`), `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the
+//! workspace's plan), `/teams/tamper?ws=&seq=` (that audit event changes, its hash doesn't) and `/teams/plan?status=none|
+//! active|cancelled|past_due|lapsed` (the account's Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and
+//! `GET /teams/audit-key`. The authenticator's code for admin calls is `/signin`'s `code`.
+//!
+//! To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
 //!
@@ -481,8 +492,101 @@ mod harness {
                 f.remove_device(id, false);
                 Ok(json!({ "revoked": id }))
             }
+            // HT-137: Teams on app.hersir.dev. Each value is percent-decoded.
+            "/teams/workspace" => {
+                let name = param(query, "name").ok_or("?name=<workspace name> is needed")?;
+                let status = param(query, "status").unwrap_or_else(|| "active".into());
+                let seats = param(query, "seats").and_then(|s| s.parse().ok()).unwrap_or(5);
+                let w = f.add_workspace_with(&f.account().id, &name, &status, seats);
+                Ok(json!({ "id": w.id, "memberId": w.member_id }))
+            }
+            "/teams/member" => {
+                let (ws, email, role) = ws_email_role(query)?;
+                let account = f.account_with_email(&email);
+                let member_id = f.join(&ws, &account.id, &role, param(query, "name").as_deref());
+                if member_id.is_empty() {
+                    return Err(format!("There is no workspace {ws}."));
+                }
+                Ok(json!({ "memberId": member_id, "accountId": account.id }))
+            }
+            "/teams/role" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let role = param(query, "role").ok_or("?role=<role> is needed")?;
+                let account = match param(query, "email") {
+                    Some(email) => f.account_with_email(&email),
+                    None => f.account(),
+                };
+                f.set_role(&ws, &account.id, &role);
+                Ok(json!({ "accountId": account.id, "role": role }))
+            }
+            "/teams/invite" => {
+                let (ws, email, role) = ws_email_role(query)?;
+                let (id, token) = f.invite(&ws, &email, &role).ok_or("No such workspace, or it has no owner.")?;
+                Ok(json!({ "id": id, "token": token, "link": format!("/invite#t={token}") }))
+            }
+            "/teams/expire-invite" => {
+                let id = param(query, "id").ok_or("?id=<invite id> is needed")?;
+                f.expire_invite(&id);
+                Ok(json!({ "expired": id }))
+            }
+            "/teams/status" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let status = param(query, "status").ok_or("?status=none|active|past_due|lapsed is needed")?;
+                f.set_workspace_plan(&ws, &status, param(query, "seats").and_then(|s| s.parse().ok()));
+                Ok(json!({ "ws": ws, "status": status }))
+            }
+            "/teams/tamper" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let seq: i64 = param(query, "seq").and_then(|s| s.parse().ok()).ok_or("?seq=<event seq> is needed")?;
+                f.tamper_audit_event(&ws, seq);
+                Ok(json!({ "tampered": seq }))
+            }
+            "/teams/plan" => {
+                const DAY: i64 = 24 * 60 * 60 * 1000;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                let status = param(query, "status").unwrap_or_default();
+                let plan = match status.as_str() {
+                    "none" => fake::Plan::None,
+                    "active" => fake::Plan::Active { valid_until: None },
+                    "cancelled" => fake::Plan::Active { valid_until: Some(now + 13 * DAY) },
+                    "past_due" => fake::Plan::PastDue,
+                    "lapsed" => fake::Plan::Lapsed { valid_until: now - 18 * DAY, read_only_until: now + 42 * DAY },
+                    _ => return Err("?status=none|active|cancelled|past_due|lapsed is needed".into()),
+                };
+                f.set_plan(&f.account().id, plan);
+                Ok(json!({ "plan": status }))
+            }
             _ => Err(format!("No POST {path} here.")),
         }
+    }
+
+    /// HT-137: a control parameter, percent-decoded (`+` is a space); None when it is missing or empty.
+    fn param(query: &std::collections::HashMap<String, String>, name: &str) -> Option<String> {
+        let raw = query.get(name)?;
+        let bytes = raw.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        let hex = |at: usize| bytes.get(at..at + 2).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        while i < bytes.len() {
+            match (bytes[i], hex(i + 1)) {
+                (b'+', _) => out.push(b' '),
+                (b'%', Some(b)) => {
+                    out.push(b);
+                    i += 2;
+                }
+                (b, _) => out.push(b),
+            }
+            i += 1;
+        }
+        Some(String::from_utf8_lossy(&out).into_owned()).filter(|v| !v.is_empty())
+    }
+
+    /// HT-137: `?ws=…&email=…&role=…`, each needed.
+    fn ws_email_role(query: &std::collections::HashMap<String, String>) -> Result<(String, String, String), String> {
+        let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+        let email = param(query, "email").ok_or("?email=<email address> is needed")?;
+        let role = param(query, "role").ok_or("?role=owner|admin|member|viewer is needed")?;
+        Ok((ws, email, role))
     }
 
     /// One request on the control port: its method and path, then its answer.
@@ -546,6 +650,11 @@ mod harness {
                 "sealed": f.relay_blob_bytes(&b.id).map(|x| b64(&x)),
             })).collect()),
             "/calls" => Value::Array(f.calls().into_iter().map(|c| json!({ "method": c.method, "path": c.path, "status": c.status })).collect()),
+            // HT-137: a workspace's invites (each with its token, link and state) and its audit log as stored, and the audit
+            // key the fake signs heads with
+            "/teams/invites" => Value::Array(f.workspace_invites(&query("ws"))),
+            "/teams/audit" => Value::Array(f.workspace_audit(&query("ws"))),
+            "/teams/audit-key" => json!({ "key": f.audit_key_b64() }),
             "/chat" => chats(pc),
             "/prompts" => prompts(pc),
             "/pending" => kept_calls(pc, &query("thread")),
