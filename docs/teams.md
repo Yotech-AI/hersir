@@ -52,3 +52,42 @@ workspaces with your role, and opens or closes one on this computer. Both show o
   and the phase 2 calls with the contract's errors and Reverb events; `add_workspace`, `add_member`, `set_role`,
   `remove_member`, `set_sharing_versions`, `forget_changes` and `touch_row` set a test up, and `workspace_received`,
   `workspace_rows` and `workspace_changes` show what a computer sent.
+
+## A shared project on a member's computer (phase 3, HT-139)
+
+A member opens a workspace's shared project on their own computer, and it works there like any project, also offline.
+This is the first half of phase 3: copies and writes. Take, claims and the dispatcher's, board check's and
+Coordinator's rules come with HT-e's second half; until then a copy's cards don't start by themselves.
+
+- **Open on this computer** (`openSharedProject`, `HOST_ONLY`): the workspace opens here first if it isn't, its members
+  are read, the project's rows come down (`GET …/projects/{id}/rows`) and become a copy (`cloud_projects` mode `copy`)
+  with the member's folder (their clone of its repository) and their agents on its columns, then the changes after
+  them. A project of this computer with the same key refuses it: "You already have a project HT on this computer.
+  Rename it to open the workspace's HT here." (risk 7).
+- **Applying** (`gizai_core::cloud_copy`): Hersir Cloud's changes are read on the ring and every 30 seconds, and written
+  here with capture off, on a copy and on the computer that shared the project alike. A field with a change of this
+  computer still waiting keeps this computer's value. A row's `version` becomes the seq of its last change seen here, so
+  a change made on it says what it was based on (`base_version`); Hersir Cloud's `version` in its answer is that seq too.
+  `410 too_old` loads each shared project's rows again.
+- **Members are actors** (`members`, `ALLOWED`): each member is a person actor with `id = member_id` on every copy, read
+  when the workspace opens, at `members.changed`, at each reconnect and daily; `isYou` marks yours. A change going up
+  names your member actor where it named you on this computer, here too, so a card's assignee is the same id
+  everywhere; the Inbox counts a card assigned to your member actor as yours.
+- **Writes** go through the outbox as the sharing computer's do. A card made in a shared project, on the sharing
+  computer too, is `HT-?` until Hersir Cloud gives its number (`HT-?2`, `HT-?3` while more wait on one computer), and no
+  run starts on it before. A number Hersir Cloud gave raises the project's next number here, so the cards of a project
+  that is no longer shared go on from there; its cards still waiting get this computer's numbers then. A refused
+  change goes back to the server's row (the refusal's `row`, else the project's rows) and stays in `outbox()` with its
+  line: Hersir Cloud's own sentence for a conflict, a delete, a role or a removal, else "Not sent: … Your change is
+  kept here."; **Try again** makes a row the server never took here again.
+- **A removal** (`member.removed`, a `403 not_member` from any call, or the workspace no longer listed) wipes the
+  workspace from this computer: its copies, members, outbox and audit heads. Closing a workspace here takes its copies
+  too. Projects this computer shared stay, no longer shared.
+- **Daily**: each shared project's rows against Hersir Cloud's, row by row (the contract's rows carry no version, so
+  each row's fields are compared); when they differ, the project is loaded again from Hersir Cloud's copy. The audit
+  log's signed heads are kept for owners and admins (`cloud_audit_heads`).
+- **The fake Hersir Cloud** follows HC-d's rules: every member's computer writes, by the role's `write` lists of
+  `sharing-schema.json` (a member deletes only the cards they made); `409 version` for a long text another computer
+  changed after the change's base; `409 deleted` ("HT-12 was deleted by Ana."); card numbers are the server's. It
+  answers `GET /workspaces/{ws}/members` and `GET …/audit/heads`; `set_member_name`, `add_audit_head` and
+  `set_row_field` set a test up.

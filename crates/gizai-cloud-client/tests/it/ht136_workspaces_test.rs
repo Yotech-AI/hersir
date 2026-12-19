@@ -1,7 +1,7 @@
 // HT-136 QA: the Teams calls of HC-c's contract (`workspaces.rs`) against the fake Hersir Cloud (`fake_workspaces.rs`):
 // `GET /workspaces`, a share and `409 exists`, a row off the sharing schema, `POST` and `GET /changes` with their answers,
 // and the contract's errors: `403 role` with its sentence, `403 not_member`, `409 deleted`, `410 too_old`, `426
-// update_hersir`, `looks_secret`, and phase 2's rule that only the computer that shared a project writes it.
+// update_hersir`, `looks_secret`, and phase 3's rule (HT-139, HC-d) that every member's computer writes.
 use std::collections::BTreeMap;
 
 use gizai_cloud_client::Api;
@@ -102,10 +102,10 @@ fn changes_are_accepted_in_order_or_refused_with_the_contracts_errors() {
     let a = send(&c.api, &c.device_id, &w.id, vec![change("c6", "tasks", "t2", "update", json!({ "title": "x" }))]).unwrap();
     assert_eq!(a.refused[0].error, "deleted");
 
-    // phase 2: another computer of the same account doesn't write the project
+    // HT-139 (HC-d, phase 3): every member's computer writes, another computer of the same account too
     let (laptop, laptop_id) = computer(&c, &c.account_id());
     let a = send(&laptop, &laptop_id, &w.id, vec![change("c7", "tasks", "t1", "update", json!({ "title": "from the laptop" }))]).unwrap();
-    assert_eq!((a.accepted.len(), a.refused[0].error.as_str()), (0, "role"));
+    assert_eq!((a.accepted.len(), a.refused.len()), (1, 0), "{:?}", a.refused);
 
     // a viewer: 403 role, with the contract's sentence
     c.fake.set_role(&w.id, &c.account_id(), "viewer");

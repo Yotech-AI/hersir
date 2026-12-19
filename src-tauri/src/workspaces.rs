@@ -18,14 +18,33 @@
 //! - **Events**: `workspaces-changed` (the list, shares, roles; no payload: ask `workspaces` again) and `outbox-changed`
 //!   (with the outbox's items); the rows of shared projects keep using `rows-changed`.
 //!
+//! HT-139 (phase 3, the contract with HC-d; `gizai_core::cloud_copy`):
+//!
+//! - **Open on this computer** (`open_shared`): a member opens a workspace's shared project here with their folder and
+//!   their agents on its columns: its rows (`GET …/projects/{id}/rows`), then the feed after that point; refused while a
+//!   project here has its key (risk 7).
+//! - **Applying**: the feed (`pull`) is written here with capture off, on both a copy and the computer that shared it;
+//!   `410 too_old` loads each shared project's rows again.
+//! - **Members** (`members_of`, `sync_members`): each member is a person actor with `id = member_id`, read when a
+//!   workspace opens, at `members.changed`, at each reconnect and daily; `is_you` marks yours.
+//! - **Writes**: a copy's writes go through the outbox like the sharing computer's; a change going up names your member
+//!   actor where it named you; the answer gives a new card its number and a row its version; a refused change goes back
+//!   to the server's row and stays in the outbox with its line.
+//! - **A removal** (`removed`): at `member.removed`, a `403 not_member` from any call, or a workspace no longer listed,
+//!   its copies, members and outbox go from this computer.
+//! - **Daily** (`daily`): each shared project against the server's rows (`check_copy`; when they differ, it is loaded
+//!   again from the server's), each workspace's members, and the audit log's signed heads for owners and admins.
+//!
 //! Usable without a Tauri app (tests): everything here blocks, the commands run it off the main thread, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` as Cloud Backup's tests do.
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gizai_cloud_client::Error as CloudError;
 use gizai_cloud_client::workspaces::{self as api, ChangeOut, ChangesIn, NewSharedProject, PAGE};
+use gizai_core::cloud_copy::{self, Drift, Incoming, Member, MemberIn, OpenCopy, RollBack};
 use gizai_core::cloud_share::{self, OpenWorkspace, OutboxItem, Refusal, SharedProject};
 use gizai_core::{ids, sharing};
 use serde::{Deserialize, Serialize};
@@ -42,6 +61,17 @@ const TICK: Duration = Duration::from_secs(1);
 pub const NOT_SHARED: &str = "This project isn't shared with a workspace.";
 pub const NOT_A_MEMBER: &str = "You aren't a member of that workspace.";
 pub const NOT_HERE: &str = "This project was shared from another computer: stop sharing it there.";
+/// HT-139.
+pub const NOT_IN_WORKSPACE: &str = "This project isn't shared with that workspace.";
+pub const PICK_FOLDER: &str = "Pick the folder with your clone of its repository.";
+
+/// How often the sender looks whether a daily job is due (`daily`).
+const DAILY_LOOK: Duration = Duration::from_secs(60 * 60);
+/// The tables a shared project's rows are in, as `rows-changed` names them.
+const SHARED_TABLES: &[&str] = &[
+    "projects", "clients", "repos", "workflow_states", "tasks", "comments", "labels", "task_labels", "task_builds_on", "batches",
+    "batch_cards", "run_summaries", "actors",
+];
 
 /// A workspace of the account, as Settings → Hersir Cloud → Workspaces shows it (`Workspace`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +99,8 @@ pub struct Teams {
 struct Wake {
     /// The workspaces that rang since the sender last looked (None: all of them, a reconnect).
     rang: Vec<Option<String>>,
+    /// HT-139: the workspaces whose members changed (`members.changed`).
+    members: Vec<String>,
     stop: bool,
 }
 
@@ -101,6 +133,19 @@ pub fn outbox_changed(st: &AppState) {
     (st.notify)(Note::OutboxChanged(outbox_items(st).unwrap_or_default()));
 }
 
+/// `rows-changed` for each of these tables of shared projects.
+fn rows_changed<'a>(st: &AppState, tables: impl IntoIterator<Item = &'a str>) {
+    let mut told: Vec<&'static str> = Vec::new();
+    for t in tables {
+        if let Some(name) = SHARED_TABLES.iter().find(|n| **n == t)
+            && !told.contains(name)
+        {
+            told.push(name);
+            (st.notify)(Note::RowsChanged(name));
+        }
+    }
+}
+
 // ---- workspaces ----
 
 /// The account's workspaces (`GET /workspaces`), each with whether it is open here; the open ones' names and roles are
@@ -108,6 +153,11 @@ pub fn outbox_changed(st: &AppState) {
 pub fn list(st: &AppState) -> Result<Vec<Workspace>, String> {
     let signed = crate::cloud::signed(st)?;
     let list = signed.api.workspaces().map_err(|e| crate::cloud::refused(st, e))?;
+    let open = cloud_share::open_workspaces(&st.db).map_err(core)?;
+    // HT-139: a workspace open here that the account is no longer in: you were removed
+    for o in open.iter().filter(|o| !list.iter().any(|w| w.id == o.id)) {
+        removed(st, &o.id);
+    }
     let open = cloud_share::open_workspaces(&st.db).map_err(core)?;
     let mut moved = false;
     let out = list.into_iter().map(|w| {
@@ -141,6 +191,10 @@ pub fn open(st: &AppState, workspace_id: &str) -> Result<(), String> {
         sharing_version: sharing_version() as i64,
     }).map_err(core)?;
     crate::remote::doorbell::workspace(st, &w.id, true);
+    // HT-139: its members, as actors
+    if let Err(e) = sync_members(st, &w.id) {
+        eprintln!("hersir: reading a workspace's members failed: {e}");
+    }
     workspaces_changed(st);
     rang(st, Some(&w.id));
     Ok(())
@@ -165,18 +219,142 @@ pub fn close(st: &AppState, workspace_id: &str) -> Result<(), String> {
     crate::remote::doorbell::workspace(st, workspace_id, false);
     workspaces_changed(st);
     outbox_changed(st);
+    rows_changed(st, SHARED_TABLES.iter().copied());
     Ok(())
 }
 
-/// You were removed from a workspace (`member.removed`): it goes from this computer, and the projects this computer
-/// shared with it stay here, no longer shared.
+/// You were removed from a workspace (`member.removed`; HT-139: or any call answered `403 not_member`, or it is no longer
+/// listed): it goes from this computer with its copies, its members and its outbox ("You were removed from Yotech. Its
+/// projects are gone from this computer; your branches and worktrees stay."), and the projects this computer shared with
+/// it stay here, no longer shared.
 pub fn removed(st: &AppState, workspace_id: &str) {
-    if let Err(e) = cloud_share::forget_workspace(&st.db, workspace_id) {
-        eprintln!("hersir: forgetting a workspace you were removed from failed: {e}");
+    let name = cloud_share::open_workspaces(&st.db).ok().and_then(|l| l.into_iter().find(|w| w.id == workspace_id)).map(|w| w.name);
+    match cloud_share::forget_workspace(&st.db, workspace_id) {
+        Ok(keys) if !keys.is_empty() => eprintln!("hersir: you were removed from {}: {} went from this computer; branches and worktrees stay",
+                                                   name.as_deref().unwrap_or("a workspace"), keys.join(", ")),
+        Ok(_) => {}
+        Err(e) => eprintln!("hersir: forgetting a workspace you were removed from failed: {e}"),
     }
     crate::remote::doorbell::workspace(st, workspace_id, false);
     workspaces_changed(st);
     outbox_changed(st);
+    rows_changed(st, SHARED_TABLES.iter().copied());
+}
+
+// ---- a shared project on this computer (HT-139) ----
+
+/// Opens the workspace's shared project here (**Open on this computer**): the workspace opens here first if it isn't,
+/// its members are read, the project's rows come down and are written here as a copy with `folder` (your clone of its
+/// repository) and your agents on its columns (`columns`: column id → agent ids), then the changes after them. Refused
+/// while a project here has its key ("You already have a project HT on this computer. Rename it to open the workspace's
+/// HT here.").
+pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: &str, columns: BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    let folder = folder.trim();
+    if folder.is_empty() || !std::path::Path::new(folder).is_dir() {
+        return Err(PICK_FOLDER.into());
+    }
+    if !cloud_share::open_workspaces(&st.db).map_err(core)?.iter().any(|w| w.id == workspace_id) {
+        open(st, workspace_id)?;
+    } else if let Err(e) = sync_members(st, workspace_id) {
+        eprintln!("hersir: reading a workspace's members failed: {e}");
+    }
+    let signed = crate::cloud::signed(st)?;
+    let rows = match signed.api.project_rows(workspace_id, project_id) {
+        Ok(r) => r,
+        Err(e) if api::is(&e, "not_found") => return Err(NOT_IN_WORKSPACE.into()),
+        Err(e) if api::is(&e, "not_member") => {
+            removed(st, workspace_id);
+            return Err(NOT_A_MEMBER.into());
+        }
+        Err(e) => return Err(crate::cloud::refused(st, e)),
+    };
+    let alone = !cloud_share::shared_projects(&st.db).map_err(core)?.iter().any(|p| p.workspace_id == workspace_id);
+    cloud_copy::open_copy(&st.db, workspace_id, project_id, &rows.rows, rows.seq, &OpenCopy { folder: folder.to_string(), columns })
+        .map_err(core)?;
+    // the first project of the workspace here: its feed is read from the rows on; else the others' place stays
+    if alone {
+        cloud_share::set_last_seq(&st.db, workspace_id, rows.seq).map_err(core)?;
+    }
+    let _ = cloud_copy::set_checked(&st.db, project_id, ids::now_ms());
+    workspaces_changed(st);
+    rows_changed(st, SHARED_TABLES.iter().copied());
+    if let Err(e) = pull(st, workspace_id) {
+        eprintln!("hersir: reading a workspace's changes failed: {e}");
+    }
+    Ok(())
+}
+
+/// Reads the workspace's members from Hersir Cloud and keeps them here as actors (`cloud_copy::set_members`). True when
+/// anything changed. A removal (`403 not_member`) wipes the workspace here.
+pub fn sync_members(st: &AppState, workspace_id: &str) -> Result<bool, String> {
+    let signed = crate::cloud::signed(st)?;
+    match signed.api.members(workspace_id) {
+        Ok(list) => {
+            let list: Vec<MemberIn> = list.into_iter()
+                .map(|m| MemberIn { member_id: m.member_id, name: m.name, email: m.email, role: m.role }).collect();
+            let changed = cloud_copy::set_members(&st.db, workspace_id, &list).map_err(core)?;
+            if changed {
+                workspaces_changed(st);
+                rows_changed(st, ["actors"]);
+            }
+            Ok(changed)
+        }
+        Err(e) if api::is(&e, "not_member") => {
+            removed(st, workspace_id);
+            Ok(true)
+        }
+        Err(e) => Err(crate::cloud::refused(st, e)),
+    }
+}
+
+/// The workspace's members, each with their actor id here and whether they are you. Open here: read again from Hersir
+/// Cloud when it can be reached, else as they are here. Not open here: Hersir Cloud's list, as it is.
+pub fn members_of(st: &AppState, workspace_id: &str) -> Result<Vec<Member>, String> {
+    if cloud_share::open_workspaces(&st.db).map_err(core)?.iter().any(|w| w.id == workspace_id) {
+        if let Err(e) = sync_members(st, workspace_id) {
+            eprintln!("hersir: reading a workspace's members failed, so they are as they were here: {e}");
+        }
+        return cloud_copy::members(&st.db, workspace_id).map_err(core);
+    }
+    let signed = crate::cloud::signed(st)?;
+    let list = signed.api.workspaces().map_err(|e| crate::cloud::refused(st, e))?;
+    let Some(me) = list.into_iter().find(|w| w.id == workspace_id).map(|w| w.member_id) else { return Err(NOT_A_MEMBER.into()) };
+    let mut out: Vec<Member> = signed.api.members(workspace_id).map_err(|e| crate::cloud::refused(st, e))?.into_iter().map(|m| Member {
+        is_you: m.member_id == me, actor_id: m.member_id.clone(), member_id: m.member_id, name: m.name, role: m.role,
+    }).collect();
+    out.sort_by_key(|m| m.name.to_lowercase());
+    Ok(out)
+}
+
+/// The daily check of a shared project here (risk 5): its rows against Hersir Cloud's, after the feed was read; when
+/// they differ, the project is loaded again from Hersir Cloud's copy. What was found.
+pub fn check_copy(st: &AppState, project_id: &str) -> Result<Drift, String> {
+    let Some(p) = cloud_share::shared_with(&st.db, project_id).map_err(core)? else { return Err(NOT_SHARED.into()) };
+    pull(st, &p.workspace_id)?;
+    let signed = crate::cloud::signed(st)?;
+    let rows = match signed.api.project_rows(&p.workspace_id, project_id) {
+        Ok(r) => r,
+        Err(e) if api::is(&e, "not_member") => {
+            removed(st, &p.workspace_id);
+            return Err(NOT_A_MEMBER.into());
+        }
+        Err(e) => return Err(crate::cloud::refused(st, e)),
+    };
+    let drift = cloud_copy::check(&st.db, &p.workspace_id, project_id, &rows.rows).map_err(core)?;
+    if drift.differs() {
+        eprintln!("hersir: a shared project here differs from Hersir Cloud's copy ({} rows here, {} there, {} differ): loading it again",
+                  drift.here, drift.server, drift.rows.len());
+        load_again(st, &p.workspace_id, project_id, &rows.rows, rows.seq)?;
+    }
+    cloud_copy::set_checked(&st.db, project_id, ids::now_ms()).map_err(core)?;
+    Ok(drift)
+}
+
+/// **Load HT again from Yotech**: the shared project becomes Hersir Cloud's copy (`cloud_copy::reload`).
+fn load_again(st: &AppState, workspace_id: &str, project_id: &str, rows: &BTreeMap<String, Vec<serde_json::Value>>, seq: i64) -> Result<(), String> {
+    cloud_copy::reload(&st.db, workspace_id, project_id, rows, seq).map_err(core)?;
+    rows_changed(st, SHARED_TABLES.iter().copied());
+    Ok(())
 }
 
 // ---- sharing ----
@@ -263,8 +441,12 @@ pub fn drop_item(st: &AppState, id: &str) -> Result<(), String> {
 
 /// Sends what waits, in order, workspace by workspace: how many changes Hersir Cloud took or refused. Signed out, or
 /// nothing open: nothing goes. Hersir Cloud out of reach, a server error or `426 update_hersir`: the rest waits for the
-/// next try and the error comes back. A refusal of the whole call (`403 role`, `not_member`, `422`) refuses that page's
-/// changes with its message.
+/// next try and the error comes back. A refusal of the whole call (`403 role`, `422`) refuses that page's changes with its
+/// message; `403 not_member` is a removal (HT-139).
+///
+/// HT-139: a change names your member actor where it named you (`cloud_copy::to_members`); what Hersir Cloud took gives
+/// a new card its number and the row its version (`took`); a refused change goes back to the server's row and stays in
+/// the outbox with its line (`refusal_line`, `roll_back`).
 pub fn send_now(st: &AppState) -> Result<usize, String> {
     let _one = lock(&teams(st).sending);
     let waiting = cloud_share::workspaces_waiting(&st.db).map_err(core)?;
@@ -275,7 +457,10 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
     let version = sharing_version();
     let mut done = 0;
     let mut failure = None;
+    let mut tables: Vec<String> = Vec::new();
     'workspaces: for ws in waiting {
+        // the changes whose refusal came without the row: the project's rows are read once, after
+        let mut need_rows: BTreeMap<String, Vec<String>> = BTreeMap::new();
         loop {
             let page = cloud_share::waiting(&st.db, &ws, PAGE).map_err(core)?;
             if page.is_empty() {
@@ -295,6 +480,7 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
             if out.is_empty() {
                 continue;
             }
+            cloud_copy::to_members(&st.db, &mut out).map_err(core)?;
             let body = ChangesIn {
                 device_id: st.db.device_id().to_string(),
                 sharing_version: version,
@@ -307,23 +493,34 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                 Ok(answer) => {
                     let taken: Vec<String> = answer.accepted.iter().map(|a| a.id.clone()).collect();
                     cloud_share::sent(&st.db, &taken, ids::now_ms()).map_err(core)?;
+                    let numbers: Vec<(String, i64, Option<String>)> =
+                        answer.accepted.iter().map(|a| (a.id.clone(), a.version, a.identifier.clone())).collect();
+                    if cloud_copy::took(&st.db, &numbers).map_err(core)? > 0 {
+                        tables.push("tasks".into());
+                    }
                     for r in &answer.refused {
-                        cloud_share::refuse(&st.db, &r.id, &Refusal { error: r.error.clone(), message: r.message.clone() }).map_err(core)?;
+                        let line = cloud_copy::refusal_line(&r.error, &r.message);
+                        cloud_share::refuse(&st.db, &r.id, &Refusal { error: r.error.clone(), message: line }).map_err(core)?;
+                        roll_back(st, &r.id, &r.error, r.row.as_ref(), &mut need_rows, &mut tables);
                     }
                     let answered = taken.len() + answer.refused.len();
                     done += answered;
-                    if let Some(seq) = answer.accepted.iter().map(|a| a.seq).max() {
-                        let _ = cloud_share::set_last_seq(&st.db, &ws, seq);
-                    }
+                    // HT-139: the place in the feed stays: other members' changes before these come with the next read
                     // an answer that names none of them: the rest waits for the next try, never a loop
                     if answered == 0 {
                         continue 'workspaces;
                     }
                 }
+                Err(e) if api::is(&e, "not_member") => {
+                    removed(st, &ws);
+                    continue 'workspaces;
+                }
                 Err(e) if call_refused(&e) => {
-                    let r = Refusal { error: e.code().unwrap_or("refused").to_string(), message: e.to_string() };
+                    let error = e.code().unwrap_or("refused").to_string();
+                    let line = cloud_copy::refusal_line(&error, &e.to_string());
                     for c in &out {
-                        cloud_share::refuse(&st.db, &c.id, &r).map_err(core)?;
+                        cloud_share::refuse(&st.db, &c.id, &Refusal { error: error.clone(), message: line.clone() }).map_err(core)?;
+                        roll_back(st, &c.id, &error, None, &mut need_rows, &mut tables);
                     }
                     done += out.len();
                 }
@@ -333,14 +530,41 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                 }
             }
         }
+        for (project_id, ids) in need_rows {
+            match signed.api.project_rows(&ws, &project_id) {
+                Ok(rows) => {
+                    for id in ids {
+                        if let Err(e) = cloud_copy::roll_back_from_rows(&st.db, &id, &rows.rows) {
+                            eprintln!("hersir: putting a refused change back to Hersir Cloud's row failed: {e}");
+                        }
+                    }
+                    tables.push("tasks".into());
+                }
+                Err(e) => eprintln!("hersir: reading a shared project's rows to put refused changes back failed: {e}"),
+            }
+        }
     }
     let _ = cloud_share::prune_sent(&st.db, ids::now_ms() - cloud_share::KEEP_SENT_MS);
     if done > 0 {
         outbox_changed(st);
     }
+    if !tables.is_empty() {
+        rows_changed(st, tables.iter().map(String::as_str));
+    }
     match failure {
         Some(f) => Err(f),
         None => Ok(done),
+    }
+}
+
+/// A refused change goes back to the server's row here (`cloud_copy::roll_back`); one refused without its row waits in
+/// `need_rows` for its project's rows.
+fn roll_back(st: &AppState, id: &str, error: &str, row: Option<&serde_json::Value>, need_rows: &mut BTreeMap<String, Vec<String>>,
+             tables: &mut Vec<String>) {
+    match cloud_copy::roll_back(&st.db, id, error, row) {
+        Ok(RollBack::Done) => tables.push("tasks".into()),
+        Ok(RollBack::NeedRows { project_id }) => need_rows.entry(project_id).or_default().push(id.to_string()),
+        Err(e) => eprintln!("hersir: putting a refused change back to Hersir Cloud's row failed: {e}"),
     }
 }
 
@@ -349,39 +573,118 @@ fn call_refused(e: &CloudError) -> bool {
     matches!(e.status(), Some(403 | 404 | 409 | 410 | 422)) && !matches!(e, CloudError::SignedOut(_) | CloudError::Removed(_))
 }
 
-/// Reads the workspace's feed after the last change seen here (`GET /workspaces/{ws}/changes`). In phase 2 only this
-/// computer writes, so what comes is its own changes with their numbers: the place in the feed moves on. Away too long
-/// (`410 too_old`): the place moves to where a hosted project's rows are now.
+/// Reads the workspace's feed after the last change seen here (`GET /workspaces/{ws}/changes`) and writes it here, capture
+/// off (HT-139: other members' changes, and this computer's own with their numbers), page by page, each with the
+/// workspace's new place in the feed. Away too long (`410 too_old`): each shared project's rows are loaded again, and the
+/// feed is read on from there. `403 not_member`: a removal.
 pub fn pull(st: &AppState, workspace_id: &str) -> Result<(), String> {
     let Some(w) = cloud_share::open_workspaces(&st.db).map_err(core)?.into_iter().find(|w| w.id == workspace_id) else { return Ok(()) };
     let signed = crate::cloud::signed(st)?;
     let mut after = w.last_seq;
-    loop {
+    let mut reloaded = false;
+    let mut tables: Vec<String> = Vec::new();
+    let out = loop {
         match signed.api.changes(workspace_id, after, PAGE) {
             Ok(feed) => {
                 let last = feed.changes.last().map(|c| c.seq).unwrap_or(feed.last_seq).max(after);
-                cloud_share::set_last_seq(&st.db, workspace_id, last).map_err(core)?;
+                let incoming: Vec<Incoming> = feed.changes.iter().map(|c| Incoming {
+                    seq: c.seq, id: c.id.clone(), member_id: c.member_id.clone(), agent: c.agent.clone(), tbl: c.tbl.clone(),
+                    row_id: c.row_id.clone(), op: c.op.clone(), cols: c.cols.clone(),
+                }).collect();
+                let applied = cloud_copy::apply_changes(&st.db, workspace_id, &incoming, last).map_err(core)?;
+                tables.extend(applied.tables);
                 if feed.changes.len() < PAGE || last <= after {
-                    return Ok(());
+                    break Ok(());
                 }
                 after = last;
             }
-            Err(e) if api::is(&e, "too_old") => {
-                let hosted = cloud_share::shared_projects(&st.db).map_err(core)?.into_iter()
-                    .find(|p| p.workspace_id == workspace_id);
-                if let Some(p) = hosted {
+            Err(e) if api::is(&e, "too_old") && !reloaded => {
+                reloaded = true;
+                let projects: Vec<SharedProject> = cloud_share::shared_projects(&st.db).map_err(core)?.into_iter()
+                    .filter(|p| p.workspace_id == workspace_id).collect();
+                let mut from: Option<i64> = None;
+                for p in projects {
                     let rows = signed.api.project_rows(workspace_id, &p.project_id).map_err(|e| crate::cloud::refused(st, e))?;
-                    cloud_share::set_last_seq(&st.db, workspace_id, rows.seq).map_err(core)?;
+                    load_again(st, workspace_id, &p.project_id, &rows.rows, rows.seq)?;
+                    from = Some(from.map_or(rows.seq, |f: i64| f.min(rows.seq)));
                 }
-                return Ok(());
+                let Some(from) = from else { break Ok(()) };
+                cloud_share::set_last_seq(&st.db, workspace_id, from).map_err(core)?;
+                after = from.max(after);
             }
+            Err(e) if api::is(&e, "too_old") => break Ok(()),
             Err(e) if api::is(&e, "not_member") => {
                 removed(st, workspace_id);
-                return Ok(());
+                break Ok(());
             }
-            Err(e) => return Err(crate::cloud::refused(st, e)),
+            Err(e) => break Err(crate::cloud::refused(st, e)),
+        }
+    };
+    if !tables.is_empty() {
+        rows_changed(st, tables.iter().map(String::as_str));
+    }
+    out
+}
+
+/// HT-139: the workspace's members changed (`members.changed`): the sender reads them again.
+pub fn members_due(st: &AppState, workspace_id: &str) {
+    lock(&teams(st).wake).members.push(workspace_id.to_string());
+    teams(st).woken.notify_all();
+}
+
+/// What is due once a day (HT-139): each shared project checked against Hersir Cloud's copy (`check_copy`, at most once
+/// a day each, kept across restarts), and per workspace open here its members and, for owners and admins, the audit log's
+/// signed heads (`done` keeps when each was last read in this run).
+fn daily(st: &AppState, done: &mut HashMap<String, Instant>) {
+    let Ok(signed) = crate::cloud::signed(st) else { return };
+    let day = Duration::from_millis(cloud_copy::CHECK_EVERY_MS as u64);
+    let mut due = |key: String| -> bool {
+        if done.get(&key).is_some_and(|t| t.elapsed() < day) {
+            return false;
+        }
+        done.insert(key, Instant::now());
+        true
+    };
+    for w in cloud_share::open_workspaces(&st.db).unwrap_or_default() {
+        if due(format!("members:{}", w.id))
+            && let Err(e) = sync_members(st, &w.id)
+        {
+            eprintln!("hersir: reading a workspace's members failed: {e}");
+        }
+        if matches!(w.role.as_str(), "owner" | "admin") && due(format!("heads:{}", w.id)) {
+            let since = cloud_copy::last_head_day(&st.db, &w.id).ok().flatten();
+            match signed.api.audit_heads(&w.id, since.as_deref()) {
+                Ok(heads) => {
+                    let heads: Vec<(String, i64, String, String)> = heads.into_iter().map(|h| (h.day, h.seq, h.hash, h.sig)).collect();
+                    match cloud_copy::keep_heads(&st.db, &w.id, &heads) {
+                        Ok((_, 0)) => {}
+                        Ok((_, differ)) => eprintln!("hersir: {differ} of {}'s audit heads came back different from the ones kept here", w.name),
+                        Err(e) => eprintln!("hersir: keeping a workspace's audit heads failed: {e}"),
+                    }
+                }
+                Err(e) => eprintln!("hersir: reading a workspace's audit heads failed: {e}"),
+            }
         }
     }
+    let now = ids::now_ms();
+    for p in cloud_share::shared_projects(&st.db).unwrap_or_default() {
+        let at = cloud_copy::checked_at(&st.db, &p.project_id).ok().flatten();
+        if at.is_some_and(|a| now - a < cloud_copy::CHECK_EVERY_MS) {
+            continue;
+        }
+        if let Err(e) = check_copy(st, &p.project_id) {
+            eprintln!("hersir: the daily check of a shared project failed: {e}");
+        }
+    }
+}
+
+/// The audit heads kept here for an open workspace (owners and admins): read now (`daily`'s step, for tests).
+pub fn keep_audit_heads(st: &AppState, workspace_id: &str) -> Result<usize, String> {
+    let signed = crate::cloud::signed(st)?;
+    let since = cloud_copy::last_head_day(&st.db, workspace_id).map_err(core)?;
+    let heads = signed.api.audit_heads(workspace_id, since.as_deref()).map_err(|e| crate::cloud::refused(st, e))?;
+    let heads: Vec<(String, i64, String, String)> = heads.into_iter().map(|h| (h.day, h.seq, h.hash, h.sig)).collect();
+    Ok(cloud_copy::keep_heads(&st.db, workspace_id, &heads).map_err(core)?.0)
 }
 
 // ---- the sender's thread ----
@@ -416,21 +719,24 @@ pub fn stop(st: &AppState) {
 fn run(st: &AppState) {
     let mut seen_seq = st.db.change_seq();
     let mut last_try: Option<Instant> = None;
+    let mut last_pull: Option<Instant> = None;
+    let mut last_daily: Option<Instant> = None;
+    let mut daily_done: HashMap<String, Instant> = HashMap::new();
     let mut failed = false;
     loop {
-        let rang: Vec<Option<String>> = {
+        let (rang, members): (Vec<Option<String>>, Vec<String>) = {
             let t = teams(st);
             let mut wake = lock(&t.wake);
             if wake.stop {
                 return;
             }
-            if wake.rang.is_empty() {
+            if wake.rang.is_empty() && wake.members.is_empty() {
                 wake = t.woken.wait_timeout(wake, TICK).map(|(g, _)| g).unwrap_or_else(|p| p.into_inner().0);
             }
             if wake.stop {
                 return;
             }
-            std::mem::take(&mut wake.rang)
+            (std::mem::take(&mut wake.rang), std::mem::take(&mut wake.members))
         };
         let open = match cloud_share::open_workspaces(&st.db) {
             Ok(o) => o,
@@ -442,11 +748,25 @@ fn run(st: &AppState) {
         if open.is_empty() {
             continue;
         }
+        // HT-139: members changed, or a reconnect: they are read again
+        let mut synced: Vec<String> = Vec::new();
+        let reconnect = rang.iter().any(Option::is_none);
+        for id in members.into_iter().chain(open.iter().filter(|_| reconnect).map(|w| w.id.clone())) {
+            if synced.contains(&id) || !open.iter().any(|w| w.id == id) {
+                continue;
+            }
+            if let Err(e) = sync_members(st, &id) {
+                eprintln!("hersir: reading a workspace's members failed: {e}");
+            }
+            synced.push(id);
+        }
         let seq = st.db.change_seq();
         let wrote = seq != seen_seq;
         seen_seq = seq;
         let due = last_try.is_none_or(|t| t.elapsed() >= EVERY);
-        if !(!rang.is_empty() || due || (wrote && !failed)) {
+        // HT-139: without a ring the feed is read every 30 seconds too (research 3.1)
+        let pull_due = last_pull.is_none_or(|t| t.elapsed() >= EVERY);
+        if !(!rang.is_empty() || due || pull_due || (wrote && !failed)) {
             continue;
         }
         last_try = Some(Instant::now());
@@ -457,21 +777,33 @@ fn run(st: &AppState) {
                 true
             }
         };
-        let mut pulled: Vec<String> = Vec::new();
+        let mut wanted: Vec<String> = Vec::new();
+        // signed out: nothing to read until this computer signs in again (the ring brings it then)
+        let signed_in = crate::cloud::signed(st).is_ok();
+        if pull_due && signed_in {
+            last_pull = Some(Instant::now());
+            wanted.extend(open.iter().map(|w| w.id.clone()));
+        }
         for ws in rang {
-            let all: Vec<String> = match ws {
-                Some(id) => vec![id],
-                None => open.iter().map(|w| w.id.clone()).collect(),
-            };
-            for id in all.into_iter().filter(|id| open.iter().any(|w| &w.id == id)) {
-                if pulled.contains(&id) {
-                    continue;
-                }
-                if let Err(e) = pull(st, &id) {
-                    eprintln!("hersir: reading a workspace's changes failed: {e}");
-                }
-                pulled.push(id);
+            match ws {
+                Some(id) => wanted.push(id),
+                None => wanted.extend(open.iter().map(|w| w.id.clone())),
             }
+        }
+        let mut pulled: Vec<String> = Vec::new();
+        for id in wanted.into_iter().filter(|id| signed_in && open.iter().any(|w| &w.id == id)) {
+            if pulled.contains(&id) {
+                continue;
+            }
+            if let Err(e) = pull(st, &id) {
+                eprintln!("hersir: reading a workspace's changes failed: {e}");
+            }
+            pulled.push(id);
+        }
+        // HT-139: the daily jobs, looked at once an hour
+        if signed_in && last_daily.is_none_or(|t| t.elapsed() >= DAILY_LOOK) {
+            last_daily = Some(Instant::now());
+            daily(st, &mut daily_done);
         }
     }
 }
@@ -528,4 +860,17 @@ pub async fn outbox_retry(st: tauri::State<'_, AppState>, id: String) -> R<()> {
 #[tauri::command]
 pub async fn outbox_drop(st: tauri::State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| drop_item(st, &id)).await
+}
+
+/// HT-139: **Open on this computer** (HOST_ONLY: it downloads a workspace's project to this computer).
+#[tauri::command]
+pub async fn open_shared_project(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,
+                                 columns: BTreeMap<String, Vec<String>>) -> R<()> {
+    off(&st, move |st| open_shared(st, &workspace_id, &project_id, &folder, columns)).await
+}
+
+/// HT-139: the workspace's members, each a person actor here, yours marked.
+#[tauri::command]
+pub async fn members(st: tauri::State<'_, AppState>, workspace_id: String) -> R<Vec<Member>> {
+    off(&st, move |st| members_of(st, &workspace_id)).await
 }

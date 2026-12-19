@@ -197,6 +197,10 @@ pub fn waiting_for(db: &Db, agent_id: &str) -> Result<Vec<String>> {
                AND NOT (s.category = 'testing' AND (t.testing = 0 OR EXISTS (SELECT 1 FROM batch_cards bq WHERE bq.task_id = t.id)))
                AND NOT {waits}
                AND (p.id IS NULL OR p.status NOT IN ('archived','done','paused'))
+               -- HT-139: a shared project's copy starts no card by itself until Take and the server's claims (HT-e part 2)
+               AND NOT EXISTS (SELECT 1 FROM cloud_projects cpc WHERE cpc.project_id = t.project_id AND cpc.mode = 'copy')
+               -- HT-139: nor a shared card still waiting for Hersir Cloud's number (KEY-?: its branch is named after it)
+               AND t.identifier NOT LIKE '%-?%'
                AND (t.claimed_by_run_id IS NULL OR t.lease_expires_at IS NULL OR t.lease_expires_at < ?2
                     OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = t.claimed_by_run_id AND r.status IN ('queued','running','waiting_approval')))
                AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status = 'cancelled'

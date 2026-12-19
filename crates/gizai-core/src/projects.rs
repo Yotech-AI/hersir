@@ -148,6 +148,21 @@ pub fn get(db: &Db, id: &str) -> Result<Project> {
 }
 
 /// Unix ms → calendar year (proleptic Gregorian, UTC).
+/// A new project's number: the year and the next of that year's, `2026-004` (HT-139: a shared project's copy gets one
+/// too).
+pub(crate) fn next_number(c: &Connection, org: &str, now: i64) -> Result<String> {
+    let year = year_of(now);
+    let mut seq: i64 = c.query_row(
+        "SELECT count(*) FROM projects WHERE org_id=?1 AND number LIKE ?2", rusqlite::params![org, format!("{year}-%")],
+        |r| r.get::<_, i64>(0))? + 1;
+    let mut number = format!("{year}-{seq:03}");
+    while c.query_row("SELECT count(*) FROM projects WHERE org_id=?1 AND number=?2", [org, &number], |r| r.get::<_, i64>(0))? > 0 {
+        seq += 1;
+        number = format!("{year}-{seq:03}");
+    }
+    Ok(number)
+}
+
 pub fn year_of(ms: i64) -> i64 {
     let days = ms.div_euclid(86_400_000);
     let z = days + 719_468;
@@ -276,15 +291,7 @@ pub fn create(db: &Db, actor: &str, input: ProjectInput) -> Result<String> {
             return Err(Error::Invalid(format!("project key {key} is already used")));
         }
         let now = ids::now_ms();
-        let year = year_of(now);
-        let mut seq: i64 = c.query_row(
-            "SELECT count(*) FROM projects WHERE org_id=?1 AND number LIKE ?2", rusqlite::params![org, format!("{year}-%")],
-            |r| r.get::<_, i64>(0))? + 1;
-        let mut number = format!("{year}-{seq:03}");
-        while c.query_row("SELECT count(*) FROM projects WHERE org_id=?1 AND number=?2", [&org, &number], |r| r.get::<_, i64>(0))? > 0 {
-            seq += 1;
-            number = format!("{year}-{seq:03}");
-        }
+        let number = next_number(c, &org, now)?;
         // The team given (GA-225), else the first team.
         let team: Option<String> = match clean(&input.team_id) {
             Some(t) => Some(team_named(c, &t)?.0),

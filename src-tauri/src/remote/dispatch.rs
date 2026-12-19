@@ -415,6 +415,8 @@ remote_commands! {
     read outbox = workspaces::outbox [st] ();
     write outbox_retry = workspaces::outbox_retry [st] (id: String);
     write outbox_drop = workspaces::outbox_drop [st] (id: String);
+    // HT-139: a workspace's members, each a person actor on the host
+    read members = workspaces::members [st] (workspace_id: String);
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);
@@ -480,6 +482,8 @@ pub const HOST_ONLY: &[&str] = &[
     "cloud_start_restore", "cloud_computers", "cloud_remove_computer", "cloud_open_account", "cloud_set_name",
     // HT-136: Teams: opening a workspace downloads data to the host, sharing sends data off it
     "workspace_open", "workspace_close", "share_project", "unshare_project",
+    // HT-139: opening a workspace's shared project downloads it to the host, into one of its folders
+    "open_shared_project",
     // HT-155: Refresh reads a project's website from the host
     "refresh_project_site",
     // Use from other devices: this computer's own devices and hosts

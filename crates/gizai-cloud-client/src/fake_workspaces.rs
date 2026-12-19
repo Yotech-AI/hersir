@@ -6,10 +6,17 @@
 //!   every row's table and columns on the sharing schema's `shared`, its project the one shared, no text that looks
 //!   secret: `422 invalid` and `422 looks_secret`), `DELETE …/projects/{project_id}` (the member who shared it, an owner or
 //!   an admin) and `GET …/projects/{project_id}/rows` (every role);
-//! - `POST /workspaces/{ws}/changes` (phase 2: only the computer that shared a row's project writes it; a viewer never):
-//!   each change accepted, with its place in the feed and the row's version, or refused with `invalid`, `role`,
-//!   `looks_secret`, `version` (a base version older than one already taken for the row), `deleted` or `not_found`; a
-//!   change sent again (same id) gets its first answer;
+//! - `POST /workspaces/{ws}/changes` (HT-139, phase 3, HC-d's rules: every member's computer writes, a viewer never):
+//!   each change accepted, with its place in the feed, the row's version (the seq of its last change) and, for a new
+//!   card, its number (`identifier`, the server's: the project's key and its next number; a card made again after its
+//!   delete keeps its own), or refused with `invalid`,
+//!   `role` (a table, field or kind of change the role may not make, by `sharing-schema.json`'s `write`; a member deletes
+//!   only the cards they made), `looks_secret`, `version` (a long text, the description or the acceptance, that another
+//!   computer changed after the change's base version; with the row as it is now), `deleted` (a row deleted, or archived,
+//!   meanwhile: "HT-12 was deleted by Ana."; with the row) or `not_found`; a change sent again (same id) gets its first
+//!   answer;
+//! - `GET /workspaces/{ws}/members` (phase 1, every role) and `GET /workspaces/{ws}/audit/heads?since=<day>` (phase 1,
+//!   owners and admins: the heads a test gave with `add_audit_head`);
 //! - `GET /workspaces/{ws}/changes?after=<seq>&limit=500` (every role; `410 too_old` before `forget_changes`' seq);
 //! - `403 not_member` for a removed member or an account that never was one, `403 role` ("Your role in Yotech can't do
 //!   this."), `426 update_hersir` for a sharing version older than the oldest it takes (`set_sharing_versions`);
@@ -22,7 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 
-use gizai_core::sharing::{ProjectPath, SharingSchema};
+use gizai_core::sharing::{Op as sharing_op, ProjectPath, SharingSchema};
 
 use super::{FakeCloud, Reply, Shared, State, invalid, not_found};
 use crate::util::{hex, random};
@@ -32,6 +39,14 @@ use crate::util::{hex, random};
 pub struct FakeWorkspace {
     pub id: String,
     pub member_id: String,
+}
+
+/// What a member's change of a long text left on a row: the seq it came at, the computer and the member's name.
+#[derive(Clone)]
+struct LongChange {
+    seq: i64,
+    device: String,
+    name: String,
 }
 
 #[derive(Default)]
@@ -56,8 +71,10 @@ struct Ws {
     seq: i64,
     /// Changes up to this seq are forgotten: asking after an older one is `410 too_old`.
     forgotten: i64,
-    /// Change id → its first answer (seq, version), so one sent again is answered the same.
-    taken: HashMap<String, (i64, i64)>,
+    /// Change id → its first answer (seq, version, a new card's number), so one sent again is answered the same.
+    taken: HashMap<String, (i64, i64, Option<String>)>,
+    /// The audit log's signed daily heads a test gave: (day, seq, hash, sig).
+    heads: Vec<(String, i64, String, String)>,
     /// Every Teams body computers sent, as it came: (method, path, body).
     received: Vec<(String, String, Value)>,
 }
@@ -67,21 +84,33 @@ struct MemberState {
     member_id: String,
     role: String,
     removed: bool,
+    /// Their name, as the members list and the refusals say it (the account's email before the `@`, capitalised).
+    name: String,
+    email: String,
 }
 
 struct ProjectState {
     project_id: String,
     key: String,
+    /// The computer that shared it (phase 2's only writer; any member's computer writes since HC-d).
+    #[allow(dead_code)]
     device: String,
     member_id: String,
     stopped: bool,
+    /// The number the next card made on any copy gets (HC-d: card numbers are the server's).
+    next_number: i64,
 }
 
 struct RowState {
     project_id: Option<String>,
+    /// The seq of the row's last change.
     version: i64,
-    /// The newest base version a change of this row came with.
-    base: Option<i64>,
+    /// The last change of its long texts (the description, the acceptance) by a member, or `touch_row`.
+    long: Option<LongChange>,
+    /// The member who made it (a card a member may delete only if they made it).
+    made_by: Option<String>,
+    /// Who deleted it, for the refusal's sentence.
+    deleted_by: Option<String>,
     body: Map<String, Value>,
     deleted: bool,
 }
@@ -104,6 +133,24 @@ fn new_id() -> String {
 
 fn schema() -> SharingSchema {
     SharingSchema::load().expect("the sharing schema this build carries reads")
+}
+
+/// "ana@example.com" → "Ana".
+fn name_of_email(email: &str) -> String {
+    let local = email.split('@').next().unwrap_or(email);
+    let mut c = local.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => "Someone".into(),
+    }
+}
+
+/// The long texts: a change to one is checked against the row's version (`409 version`).
+const LONG_TEXTS: &[&str] = &["description_md", "acceptance_md"];
+
+/// The number in a card's identifier (`HT-12` → 12).
+fn number_in(identifier: &str) -> Option<i64> {
+    identifier.rsplit_once('-').and_then(|(_, n)| n.parse().ok())
 }
 
 fn role_refused(name: &str) -> Reply {
@@ -143,6 +190,15 @@ impl Ws {
         }
     }
 
+    /// Whether a row of a table `project` reaches backwards (a label, a client, a column) is in project `pid`: a row of
+    /// `pid` points at it.
+    fn back_in(&self, schema: &SharingSchema, tbl: &str, body: &Map<String, Value>, pid: &str) -> bool {
+        let Some(ProjectPath::Back { column, table, target }) = schema.table(tbl).and_then(|t| t.project_path()) else { return false };
+        let Some(mine) = body.get(column).filter(|v| !v.is_null()) else { return false };
+        self.rows.iter().any(|((t, _), r)| t == table && !r.deleted && r.body.get(target) == Some(mine)
+            && (r.project_id.as_deref() == Some(pid) || (table == "projects" && r.body.get("id").and_then(Value::as_str) == Some(pid))))
+    }
+
     fn changed(&mut self, s_relay: &super::relay::RelayState) {
         s_relay.broadcast_on(&format!("private-workspace.{}", self.id), "ws.changed", &json!({ "seq": self.seq }));
     }
@@ -173,12 +229,14 @@ impl FakeCloud {
         let mut s = self.state();
         let id = new_id();
         let member_id = new_id();
+        let email = s.accounts.iter().find(|a| a.id == account_id).map(|a| a.email.clone()).unwrap_or_default();
         s.teams.workspaces.push(Ws {
             id: id.clone(),
             name: name.to_string(),
             status: "active".into(),
             seats: 5,
-            members: vec![MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: "owner".into(), removed: false }],
+            members: vec![MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: "owner".into(), removed: false,
+                                        name: name_of_email(&email), email }],
             devices: vec![],
             projects: vec![],
             rows: BTreeMap::new(),
@@ -186,6 +244,7 @@ impl FakeCloud {
             seq: 0,
             forgotten: 0,
             taken: HashMap::new(),
+            heads: vec![],
             received: vec![],
         });
         s.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
@@ -197,8 +256,10 @@ impl FakeCloud {
     pub fn add_member(&self, ws: &str, account_id: &str, role: &str) -> String {
         let mut s = self.state();
         let member_id = new_id();
+        let email = s.accounts.iter().find(|a| a.id == account_id).map(|a| a.email.clone()).unwrap_or_default();
         let Some(w) = s.teams.workspaces.iter_mut().find(|w| w.id == ws) else { return member_id };
-        w.members.push(MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: role.to_string(), removed: false });
+        w.members.push(MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: role.to_string(), removed: false,
+                                     name: name_of_email(&email), email });
         s.relay.broadcast_on(&format!("private-workspace.{ws}"), "members.changed", &json!({}));
         s.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
         member_id
@@ -243,13 +304,44 @@ impl FakeCloud {
         }
     }
 
-    /// Plays another writer: the row's version goes up, and a change with an older base version is `409 version`.
+    /// Plays another writer ("Someone") of the row's long texts: its version goes up, and a change of a long text with an
+    /// older base version is `409 version`.
     pub fn touch_row(&self, ws: &str, tbl: &str, row_id: &str) {
+        if let Some(w) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws) {
+            let seq = w.seq + 1;
+            if let Some(r) = w.rows.get_mut(&(tbl.to_string(), row_id.to_string())) {
+                w.seq = seq;
+                r.version = seq;
+                r.long = Some(LongChange { seq, device: "touch".into(), name: "Someone".into() });
+            }
+        }
+    }
+
+    /// The member `account_id` of `ws` is called `name` from now on.
+    pub fn set_member_name(&self, ws: &str, account_id: &str, name: &str) {
+        if let Some(m) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws)
+            .and_then(|w| w.members.iter_mut().find(|m| m.account == account_id && !m.removed))
+        {
+            m.name = name.to_string();
+        }
+    }
+
+    /// The audit log of `ws` has a signed head for `day` (`YYYY-MM-DD`): `GET …/audit/heads` gives it to owners and admins.
+    pub fn add_audit_head(&self, ws: &str, day: &str, seq: i64, hash: &str, sig: &str) {
+        if let Some(w) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws) {
+            w.heads.retain(|h| h.0 != day);
+            w.heads.push((day.to_string(), seq, hash.to_string(), sig.to_string()));
+            w.heads.sort();
+        }
+    }
+
+    /// Plays a bug on the server's side for the daily check: the row's field `col` becomes `value` without a change in
+    /// the feed, so a copy that read it before drifts from it.
+    pub fn set_row_field(&self, ws: &str, tbl: &str, row_id: &str, col: &str, value: Value) {
         if let Some(r) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws)
             .and_then(|w| w.rows.get_mut(&(tbl.to_string(), row_id.to_string())))
         {
-            r.version += 1;
-            r.base = Some(i64::MAX);
+            r.body.insert(col.to_string(), value);
         }
     }
 
@@ -334,7 +426,7 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
         w.received.push((method.to_string(), format!("/{}", rest.join("/")), body.clone()));
     }
     let Some(me) = w.member(account) else { return Some(not_member(&w.name)) };
-    let (role, member_id) = (me.role.clone(), me.member_id.clone());
+    let (role, member_id, my_name) = (me.role.clone(), me.member_id.clone(), me.name.clone());
     let writer = matches!(role.as_str(), "owner" | "admin" | "member");
     let schema = schema();
     let (oldest, newest) = versions.unwrap_or((schema.version, schema.version));
@@ -401,10 +493,20 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 }
             }
             w.seq += 1;
+            let seq = w.seq;
+            let mut next_number = 1;
             for (tbl, row_id, b) in new_rows {
-                w.rows.insert((tbl, row_id), RowState { project_id: Some(project_id.clone()), version: 1, base: None, body: b, deleted: false });
+                if tbl == "tasks"
+                    && let Some(n) = b.get("identifier").and_then(Value::as_str).and_then(number_in)
+                {
+                    next_number = next_number.max(n + 1);
+                }
+                w.rows.insert((tbl, row_id), RowState {
+                    project_id: Some(project_id.clone()), version: seq, long: None, made_by: Some(member_id.clone()), deleted_by: None,
+                    body: b, deleted: false,
+                });
             }
-            w.projects.push(ProjectState { project_id, key, device: device.to_string(), member_id, stopped: false });
+            w.projects.push(ProjectState { project_id, key, device: device.to_string(), member_id, stopped: false, next_number });
             w.changed(relay);
             Reply::json(200, &json!({ "seq": w.seq }))
         }
@@ -428,7 +530,10 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             }
             let mut rows: BTreeMap<String, Vec<Value>> = BTreeMap::new();
             for ((tbl, _), r) in &w.rows {
-                if !r.deleted && r.project_id.as_deref() == Some(*pid) {
+                // a label, a client or a column: in the project while a row of it points at it, as on a copy
+                let back = matches!(schema.table(tbl).and_then(|t| t.project_path()), Some(ProjectPath::Back { .. }));
+                let inside = if back { w.back_in(&schema, tbl, &r.body, pid) } else { r.project_id.as_deref() == Some(*pid) };
+                if !r.deleted && inside {
                     rows.entry(tbl.clone()).or_default().push(Value::Object(r.body.clone()));
                 }
             }
@@ -447,10 +552,9 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             for c in changes {
                 let text = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
                 let (id, tbl, row_id, op) = (text("id"), text("tbl"), text("row_id"), text("op"));
-                let cols = c.get("cols").cloned().filter(|v| !v.is_null());
+                let mut cols = c.get("cols").cloned().filter(|v| !v.is_null());
                 let base = c.get("base_version").and_then(Value::as_i64);
-                if let Some((seq, version)) = w.taken.get(&id) {
-                    let identifier = cols.as_ref().and_then(|v| v.get("identifier")).cloned();
+                if let Some((seq, version, identifier)) = w.taken.get(&id) {
                     accepted.push(json!({ "id": id, "seq": seq, "version": version, "identifier": identifier }));
                     continue;
                 }
@@ -462,66 +566,115 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                     continue;
                 }
                 let empty = Map::new();
-                let cols_map = cols.as_ref().and_then(Value::as_object).unwrap_or(&empty);
-                if let Some(why) = off_schema(&schema, &tbl, cols_map) {
+                let cols_map = cols.as_ref().and_then(Value::as_object).unwrap_or(&empty).clone();
+                if let Some(why) = off_schema(&schema, &tbl, &cols_map) {
                     no("invalid", &why, None);
+                    continue;
+                }
+                // HC-d: the role's `write` list of the table, per kind of change
+                let kind = match op.as_str() {
+                    "insert" => sharing_op::Insert,
+                    "update" => sharing_op::Update,
+                    _ => sharing_op::Delete,
+                };
+                let may = schema.table(&tbl).zip(serde_json::from_value::<gizai_core::sharing::Role>(json!(role)).ok())
+                    .is_some_and(|(t, r)| t.may(r, kind));
+                if !may {
+                    no("role", &format!("Your role in {} can't do this.", w.name), None);
                     continue;
                 }
                 let key = (tbl.clone(), row_id.clone());
                 let stored = w.rows.get(&key);
                 let project = match (op.as_str(), stored) {
-                    ("insert", _) => w.project_of(&schema, &tbl, cols_map).or_else(|| stored.and_then(|r| r.project_id.clone())),
+                    ("insert", _) => w.project_of(&schema, &tbl, &cols_map).or_else(|| stored.and_then(|r| r.project_id.clone())),
                     (_, Some(r)) => r.project_id.clone(),
                     (_, None) => None,
                 };
+                let back = matches!(schema.table(&tbl).and_then(|t| t.project_path()), Some(ProjectPath::Back { .. }));
                 if let Some(pid) = &project {
-                    match w.project(pid) {
-                        None => {
-                            no("invalid", &format!("This row isn't in a project shared with {}.", w.name), None);
-                            continue;
-                        }
-                        Some(p) if p.device != device => {
-                            no("role", &format!("Only the computer that shared {} can change it.", p.key), None);
-                            continue;
-                        }
-                        Some(_) => {}
+                    if w.project(pid).is_none() {
+                        no("invalid", &format!("This row isn't in a project shared with {}.", w.name), None);
+                        continue;
                     }
-                } else if !w.projects.iter().any(|p| !p.stopped && p.device == device) {
-                    no("role", &format!("Your role in {} can't do this.", w.name), None);
+                } else if !(back && w.projects.iter().any(|p| !p.stopped)) && !(op != "insert" && stored.is_none()) {
+                    no("invalid", &format!("This row isn't in a project shared with {}.", w.name), None);
                     continue;
                 }
                 if cols.as_ref().is_some_and(looks_secret) {
                     no("looks_secret", "This looks like it holds a secret, so Hersir Cloud didn't take it.", None);
                     continue;
                 }
-                let row_now = stored.map(|r| Value::Object(r.body.clone()));
                 if op != "insert" && stored.is_none() {
                     no("not_found", "Hersir Cloud doesn't have this row.", None);
                     continue;
                 }
-                if op != "insert" && stored.is_some_and(|r| r.deleted) {
-                    no("deleted", "This was deleted.", row_now);
+                let row_now = stored.filter(|r| !r.deleted).map(|r| Value::Object(r.body.clone()));
+                let ident = |r: &RowState| r.body.get("identifier").and_then(Value::as_str).map(str::to_string)
+                    .unwrap_or_else(|| "This".to_string());
+                if let Some(r) = stored.filter(|r| op != "insert" && r.deleted) {
+                    let by = r.deleted_by.clone().unwrap_or_else(|| "someone".into());
+                    no("deleted", &format!("{} was deleted by {by}.", ident(r)), None);
                     continue;
                 }
-                let long_text = cols_map.contains_key("description_md") || cols_map.contains_key("acceptance_md");
+                // a row archived meanwhile (its deleted_at set): a change that doesn't restore it is refused
+                if let Some(r) = stored.filter(|r| r.body.get("deleted_at").is_some_and(|d| !d.is_null()) && !cols_map.contains_key("deleted_at")) {
+                    let by = r.deleted_by.clone().unwrap_or_else(|| "someone".into());
+                    no("deleted", &format!("{} was deleted by {by}.", ident(r)), row_now);
+                    continue;
+                }
+                // a member deletes only the cards they made
+                if op == "delete" && tbl == "tasks" && role == "member" && stored.and_then(|r| r.made_by.as_deref()) != Some(member_id.as_str()) {
+                    no("role", &format!("Your role in {} can't do this.", w.name), None);
+                    continue;
+                }
+                let long_text = LONG_TEXTS.iter().any(|k| cols_map.contains_key(*k));
                 if let (Some(b), Some(r)) = (base, stored)
                     && long_text
-                    && r.base.is_some_and(|seen| b < seen)
+                    && let Some(l) = r.long.as_ref().filter(|l| l.device != device && b < l.seq)
                 {
-                    no("version", "Someone changed this while you wrote. Yours is kept.", row_now);
+                    no("version", &format!("{} changed this while you wrote. Yours is kept.", l.name), row_now);
                     continue;
                 }
+                // HC-d: a new card's number is the server's
+                let mut identifier = None;
+                // a card made again after its delete keeps the number it had
+                let had = stored.and_then(|r| r.body.get("identifier")).and_then(Value::as_str).filter(|i| number_in(i).is_some()).map(str::to_string);
+                if op == "insert" && tbl == "tasks" && (stored.is_none() || had.is_some())
+                    && let Some(p) = project.as_ref().and_then(|pid| w.projects.iter_mut().find(|p| &p.project_id == pid && !p.stopped))
+                {
+                    let n = had.unwrap_or_else(|| {
+                        let n = format!("{}-{}", p.key, p.next_number);
+                        p.next_number += 1;
+                        n
+                    });
+                    if let Some(Value::Object(m)) = cols.as_mut() {
+                        m.insert("identifier".into(), Value::String(n.clone()));
+                    }
+                    identifier = Some(n);
+                }
+                let cols_map = cols.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
                 w.seq += 1;
                 let seq = w.seq;
                 let entry = w.rows.entry(key).or_insert_with(|| RowState {
-                    project_id: project.clone(), version: 0, base: None, body: Map::new(), deleted: false,
+                    project_id: project.clone(), version: 0, long: None, made_by: Some(member_id.clone()), deleted_by: None,
+                    body: Map::new(), deleted: false,
                 });
                 match op.as_str() {
-                    "delete" => entry.deleted = true,
+                    "delete" => {
+                        entry.deleted = true;
+                        entry.deleted_by = Some(my_name.clone());
+                    }
                     _ => {
+                        if op == "insert" && entry.deleted {
+                            entry.body.clear();
+                            entry.made_by = Some(member_id.clone());
+                        }
                         entry.deleted = false;
-                        for (k, v) in cols_map {
+                        for (k, v) in &cols_map {
                             entry.body.insert(k.clone(), v.clone());
+                        }
+                        if cols_map.get("deleted_at").is_some_and(|d| !d.is_null()) {
+                            entry.deleted_by = Some(my_name.clone());
                         }
                         if let Some(t) = schema.table(&tbl) {
                             for (k, v) in t.key_columns().iter().zip(row_id.split(',')) {
@@ -531,22 +684,36 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                         if entry.project_id.is_none() {
                             entry.project_id = project.clone();
                         }
+                        if long_text {
+                            entry.long = Some(LongChange { seq, device: device.to_string(), name: my_name.clone() });
+                        }
                     }
                 }
-                entry.version += 1;
-                if base.is_some() {
-                    entry.base = base.max(entry.base);
-                }
+                entry.version = seq;
                 let version = entry.version;
-                w.taken.insert(id.clone(), (seq, version));
+                w.taken.insert(id.clone(), (seq, version, identifier.clone()));
                 w.feed.push(FeedState { seq, id: id.clone(), member_id: member_id.clone(), tbl, row_id, op, cols: cols.clone() });
-                let identifier = cols.as_ref().and_then(|v| v.get("identifier")).cloned();
                 accepted.push(json!({ "id": id, "seq": seq, "version": version, "identifier": identifier }));
             }
             if !accepted.is_empty() {
                 w.changed(relay);
             }
             Reply::json(200, &json!({ "accepted": accepted, "refused": refused }))
+        }
+        ("GET", ["members"]) => {
+            let list: Vec<Value> = w.members.iter().filter(|m| !m.removed).map(|m| json!({
+                "member_id": m.member_id, "name": m.name, "email": m.email, "role": m.role, "joined_at": Value::Null, "devices": [],
+            })).collect();
+            Reply::json(200, &Value::Array(list))
+        }
+        ("GET", ["audit", "heads"]) => {
+            if !matches!(role.as_str(), "owner" | "admin") {
+                return Some(role_refused(&w.name));
+            }
+            let since = query.get("since").cloned().unwrap_or_default();
+            let list: Vec<Value> = w.heads.iter().filter(|h| h.0 >= since)
+                .map(|(day, seq, hash, sig)| json!({ "day": day, "seq": seq, "hash": hash, "sig": sig })).collect();
+            Reply::json(200, &Value::Array(list))
         }
         ("GET", ["changes"]) => {
             let after = query.get("after").and_then(|a| a.parse::<i64>().ok()).unwrap_or(0);

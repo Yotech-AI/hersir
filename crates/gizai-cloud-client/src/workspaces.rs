@@ -8,6 +8,9 @@
 //!   `DELETE /workspaces/{ws}/projects/{project_id}` (stop sharing) and `GET …/projects/{project_id}/rows`;
 //! - `POST /workspaces/{ws}/changes` (the outbox's changes, each accepted or refused) and
 //!   `GET /workspaces/{ws}/changes?after=<seq>&limit=500` (the feed; `410 too_old`).
+//! - HT-139 (phase 3, the contract with HC-d): `GET /workspaces/{ws}/members` (phase 1: the members, each a person actor
+//!   with `id = member_id` on every copy) and `GET /workspaces/{ws}/audit/heads?since=<day>` (phase 1, owners and admins:
+//!   the audit log's signed daily heads, which this computer keeps).
 //!
 //! The errors the contract adds (`403 role`, `403 not_member`, `409 version`, `409 deleted`, `410 too_old`, `422
 //! looks_secret`) come back as `Error::Server` with their code (`is`); `409 exists` and `426 update_hersir` have their
@@ -128,6 +131,30 @@ pub struct Feed {
     pub last_seq: i64,
 }
 
+/// A member of a workspace, as `GET /workspaces/{ws}/members` lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WsMember {
+    /// The actor id of this member on every copy.
+    pub member_id: String,
+    pub name: String,
+    pub email: String,
+    /// `owner`, `admin`, `member` or `viewer`.
+    pub role: String,
+    pub joined_at: Option<Value>,
+}
+
+/// One signed daily head of a workspace's audit log (`GET /workspaces/{ws}/audit/heads`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditHead {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub seq: i64,
+    pub hash: String,
+    pub sig: String,
+}
+
 /// Whether `e` is Hersir Cloud's error `code` (`role`, `not_member`, `too_old`, `looks_secret`, `exists`, …).
 pub fn is(e: &Error, code: &str) -> bool {
     e.code() == Some(code)
@@ -183,5 +210,17 @@ impl Api {
     /// `Error::Server` `too_old` (410) when this computer was away longer than Hersir Cloud keeps them.
     pub fn changes(&self, ws: &str, after: i64, limit: usize) -> Result<Feed> {
         self.send("GET", &format!("{}/changes?after={after}&limit={}", ws_path(ws), limit.clamp(1, PAGE)), None).and_then(parse)
+    }
+
+    /// `GET /workspaces/{ws}/members`: the workspace's members, each with their role.
+    pub fn members(&self, ws: &str) -> Result<Vec<WsMember>> {
+        self.send("GET", &format!("{}/members", ws_path(ws)), None).and_then(parse)
+    }
+
+    /// `GET /workspaces/{ws}/audit/heads?since=<day>`: the audit log's signed daily heads from `since` (`YYYY-MM-DD`) on,
+    /// or all of them. Owners and admins only (`403 role`).
+    pub fn audit_heads(&self, ws: &str, since: Option<&str>) -> Result<Vec<AuditHead>> {
+        let q = since.map(|d| format!("?since={}", pct(d.trim()))).unwrap_or_default();
+        self.send("GET", &format!("{}/audit/heads{q}", ws_path(ws)), None).and_then(parse)
     }
 }

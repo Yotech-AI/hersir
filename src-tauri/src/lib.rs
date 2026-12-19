@@ -1086,6 +1086,8 @@ pub fn run(background: bool) {
             workspaces::workspaces, workspaces::workspace_open, workspaces::workspace_close, workspaces::share_project,
             workspaces::unshare_project, workspaces::shared_projects, workspaces::outbox, workspaces::outbox_retry,
             workspaces::outbox_drop,
+            // HT-139: a shared project on this computer, and a workspace's members
+            workspaces::open_shared_project, workspaces::members,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,

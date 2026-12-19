@@ -550,6 +550,13 @@ export const outbox = () => invoke<T.OutboxItem[]>("outbox");
 export const outboxRetry = (id: string) => invoke<void>("outbox_retry", { id });
 /** Drop: a refused change is never sent; the row stays as it is here. */
 export const outboxDrop = (id: string) => invoke<void>("outbox_drop", { id });
+/** HT-139: opens a workspace's shared project on this computer, as a copy: `folder` is your clone of its repository,
+ *  `columns` the agents that work each of its columns (column id → agent ids). Refused while a project here has its key
+ *  (HOST_ONLY: it downloads data to this computer). */
+export const openSharedProject = (workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>) =>
+  invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns });
+/** HT-139: the workspace's members, each a person actor here (`actorId` is the member id on every copy); `isYou` marks yours. */
+export const members = (workspaceId: string) => invoke<T.WorkspaceMember[]>("members", { workspaceId });
 /** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
 export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
 /** The outbox changed: its items. */

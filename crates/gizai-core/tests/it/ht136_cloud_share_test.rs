@@ -307,7 +307,8 @@ fn a_refused_change_stays_in_the_outbox_with_its_reason_until_try_again_or_drop(
     let items = cloud_share::outbox(&s.db).unwrap();
     let it = items.iter().find(|i| i.id == insert.id).unwrap();
     assert_eq!(it.refused.as_deref(), Some("Someone changed this while you wrote. Yours is kept."));
-    assert_eq!(it.what, "Added KADE-1 Sign-in page");
+    // HT-139: a card made in a shared project, on the sharing computer too, has no number until Hersir Cloud's
+    assert_eq!(it.what, "Added KADE-? Sign-in page");
     assert!(cloud_share::waiting(&s.db, WS, 100).unwrap().iter().all(|c| c.id != insert.id), "a refused change doesn't go again by itself");
     // Try again takes the row as it is now
     s.db.write(None, |w| cloud_share::without_capture(w, |w| {
