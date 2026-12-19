@@ -5,9 +5,16 @@
 // Ben"; a card's assignee is a member. Under the board one line says why nothing moves here.
 //
 // On a phone, HT-153's screens (components/phone/PhoneBoard, PhoneCardPage) with the workspace's addresses.
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Lock } from "lucide-react";
-import { getTeam, itemId, listTasks } from "../../api";
+//
+// HT-142 (HT-f): writable for members and up (HC-d): cards drag between columns, Add a card makes one at the bottom of a
+// column (Hersir Cloud numbers it), and the card page edits its title, texts, priority and assignee (the workspace's members,
+// and Assign to me) and takes comments; each goes up as a change (cloud.ts) and shows on every computer from the feed. A
+// viewer's board and card stay as HT-138 drew them, with "You can only view Yotech's projects." under the board, and
+// nothing that writes.
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { Eye, Lock, Plus } from "lucide-react";
+import { getTeam, itemId, listTasks, moveTask } from "../../api";
+import { viewerLine } from "../../lib/teams";
 import { Board } from "../../components/Board";
 import { PhoneBoard, type InWorkspace } from "../../components/phone/PhoneBoard";
 import { PhoneCardPage } from "../../components/phone/PhoneCardPage";
@@ -17,7 +24,10 @@ import { useLiveRuns } from "../../lib/useLiveRuns";
 import { TaskPage } from "../../pages/TaskPage";
 import { Icon } from "../Icon";
 import type { Workspace } from "./api";
-import { READ_ONLY, cloudScope, cloudVersion, setCloudScope, sharedProjects, subscribeCloud, watchShared, type SharedProject } from "./cloud";
+import {
+  READ_ONLY, addCard, cloudScope, cloudVersion, cloudWrites, setCloudRole, setCloudScope, sharedProjects, subscribeCloud, watchShared, workspaceMembers,
+  type SharedProject,
+} from "./cloud";
 import { boardHref, cardHref, wsHref } from "./route";
 import { SHARED_NONE } from "./words";
 
@@ -30,21 +40,25 @@ export function useShared(ws: string): { list: SharedProject[] | null; error: st
 }
 
 /** Draws `children` once the cloud adapter answers for `ws`, and lets go when they leave, so their first reads already go
- *  to Hersir Cloud's rows and none of them reaches the computer. */
-export function InCloud({ ws, children }: { ws: string; children: ReactNode }) {
+ *  to Hersir Cloud's rows and none of them reaches the computer. HT-142: `w`, the workspace with your role, so the adapter
+ *  knows whether you write. */
+export function InCloud({ ws, w, children }: { ws: string; w?: Workspace; children: ReactNode }) {
   const [on, setOn] = useState(() => cloudScope() === ws);
   useLayoutEffect(() => {
+    if (w) setCloudRole(w.id, w.role, w.memberId);
     setCloudScope(ws);
     setOn(true);
     return () => setCloudScope(null);
-  }, [ws]);
+  }, [ws, w?.role, w?.memberId]); // eslint-disable-line react-hooks/exhaustive-deps
   return on ? <>{children}</> : null;
 }
 
 const noop = () => {};
 
-/** The line under the board, where the desktop has its text box. */
-const ReadOnlyLine = () => <p className="tm-board-line"><Icon icon={Lock} size={16} /><span>{READ_ONLY}</span></p>;
+/** The line under the board, where the desktop has its text box: a viewer's (HT-142), or READ_ONLY when nobody writes. */
+const ReadOnlyLine = ({ viewer }: { viewer?: string }) => (
+  <p className="tm-board-line"><Icon icon={viewer ? Eye : Lock} size={16} /><span>{viewer ? viewerLine(viewer) : READ_ONLY}</span></p>
+);
 
 /** A sentence in the page's middle: reading, an error, or no shared project yet. */
 const Note = ({ children, alert }: { children: ReactNode; alert?: boolean }) =>
@@ -66,7 +80,7 @@ export function SharedBoardPage({ w, project }: { w: Workspace; project?: string
       </>
     );
   }
-  return <InCloud ws={w.id}><BoardOf key={p.id} w={w} p={p} /></InCloud>;
+  return <InCloud ws={w.id} w={w}><BoardOf key={p.id} w={w} p={p} /></InCloud>;
 }
 
 function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
@@ -82,17 +96,51 @@ function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
     const t = list.find((x) => x.id === id);
     if (t) location.hash = cardHref(w.id, t.identifier);
   };
-  const error = tasks.error ?? team.error;
+  const [moveErr, setMoveErr] = useState<string | null>(null);
+  const writes = cloudWrites(w.id);
+  const move = (id: string, stateId: string, sortKey: string) => { setMoveErr(null); moveTask(id, stateId, sortKey).catch((e) => setMoveErr(String(e instanceof Error ? e.message : e))); };
+  const error = moveErr ?? tasks.error ?? team.error;
   return (
     <>
       <div className="topbar"><div className="crumbs"><a href={wsHref(w.id)}>{w.name}</a><span className="sep">/</span><b>{p.name}</b></div></div>
       {error && <div className="error-banner" role="alert">{error}</div>}
+      {writes && team.data && <AddCard w={w} p={p} states={team.data.states} />}
       <div className="board-wrap tm-board" data-project={p.id}>
-        {team.data && tasks.data && <Board readOnly tasks={list} states={team.data.states} onMove={noop} onOpen={open} working={working} members={members}
-          runs={runs} now={now} />}
+        {team.data && tasks.data && <Board readOnly={!writes} tasks={list} states={team.data.states} onMove={writes ? move : noop} onOpen={open} working={working}
+          members={members} runs={runs} now={now} />}
       </div>
-      <ReadOnlyLine />
+      {!writes && <ReadOnlyLine viewer={w.role === "viewer" ? w.name : undefined} />}
     </>
+  );
+}
+
+/** Add a card (HT-142): its title and its column (the first open one first); Hersir Cloud gives it its number. */
+function AddCard({ w, p, states }: { w: Workspace; p: SharedProject; states: { id: string; name: string; category: string; sortKey: string }[] }) {
+  const cols = useMemo(() => [...states].filter((s) => s.category !== "done" && s.category !== "cancelled")
+    .sort((a, b) => (a.sortKey < b.sortKey ? -1 : 1)), [states]);
+  const first = cols.find((s) => s.category !== "backlog") ?? cols[0];
+  const [title, setTitle] = useState("");
+  const [col, setCol] = useState(first?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (!col && first) setCol(first.id); }, [first, col]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !col) return;
+    setBusy(true);
+    setErr(null);
+    addCard(w.id, p.id, col, title).then(() => setTitle("")).catch((x) => setErr(String(x instanceof Error ? x.message : x))).finally(() => setBusy(false));
+  };
+  return (
+    <form className="tm-add" onSubmit={submit} aria-label="Add a card">
+      <input className="input" aria-label="Title of the new card" placeholder="Add a card: its title" value={title} disabled={busy}
+        onChange={(e) => setTitle(e.target.value)} maxLength={300} />
+      <select className="select" aria-label="Column" value={col} onChange={(e) => setCol(e.target.value)} disabled={busy}>
+        {cols.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+      <button type="submit" className="btn sm primary" disabled={busy || !title.trim() || !col}><Plus className="icon" />Add a card</button>
+      {err && <span className="error" role="alert" style={{ color: "var(--danger)", fontSize: "var(--fs-sm)" }}>{err}</span>}
+    </form>
   );
 }
 
@@ -100,7 +148,7 @@ function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
 export function SharedCardPage({ w, id }: { w: Workspace; id: string }) {
   const shared = useShared(w.id);
   return (
-    <InCloud ws={w.id}>
+    <InCloud ws={w.id} w={w}>
       <SharedCard w={w} id={id} projects={shared.list ?? []} />
     </InCloud>
   );
@@ -116,7 +164,9 @@ function SharedCard({ w, id, projects }: { w: Workspace; id: string; projects: S
     {p && <><a href={boardHref(w.id, p.id)}>{p.name}</a><span className="sep">/</span></>}</>;
   if (card.error && !card.data) return <Note alert>{card.error}</Note>;
   if (!card.data) return null;
-  return <TaskPage key={card.data} id={card.data} shared={{ crumbs, projectHref: boardHref(w.id, p?.id) }} />;
+  const writes = cloudWrites(w.id);
+  return <TaskPage key={card.data} id={card.data} shared={{ crumbs, projectHref: boardHref(w.id, p?.id), writable: writes, workspace: w.name,
+    members: workspaceMembers(w.id), you: writes ? w.memberId : null }} />;
 }
 
 /** On a phone: HT-153's board with the workspace's addresses. */

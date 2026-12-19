@@ -85,7 +85,10 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
             )}
           </div>
         </div>}
-        {row("Labels", pick("Labels", task.labels.length ? "" : " none",
+        {/* HT-142: on app.hersir.dev a member edits a shared card, but its labels stay as the computers set them */}
+        {onWeb ? row("Labels", <span className={`v${task.labels.length ? "" : " none"}`} style={{ flexWrap: "wrap" }}>
+          {task.labels.length ? task.labels.map((l) => <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>) : "No labels"}</span>)
+        : row("Labels", pick("Labels", task.labels.length ? "" : " none",
           task.labels.length ? task.labels.map((l) => <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>) : "No labels",
           () => (<>
             {team.labels.map((l) => { const on = task.labels.some((x) => x.id === l.id); return (
@@ -130,7 +133,7 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
         {row("Project", task.projectId ? <a className="v editable" href={onWeb?.projectHref ?? href({ page: "project", id: task.projectId })}><span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a> : <span className="v none">None</span>)}
         {teams && row("Workspace", <span className="v">{teams.workspace}</span>)}
         {/* GA-228: the cards it builds on (it waits until they are merged) and the cards that build on it */}
-        <BuildsOnRows task={task} readOnly={readOnly} />
+        <BuildsOnRows task={task} readOnly={readOnly || !!onWeb} />
         {task.hold && row("Hold", <span className="v" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
           {/* GA-70: the question is with the Chief, or HT-56 with its project's Coordinator by name (an agent at work, so teal), not with you yet. */}
           {task.withLead ? <span className="badge live" title={withTitle(task.withCoordinator)}>{withText(task.withCoordinator)}</span>

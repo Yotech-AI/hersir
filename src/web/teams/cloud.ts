@@ -17,13 +17,24 @@
 // this call yet. And the members' names: `GET /workspaces/{ws}/members` (phase 1).
 //
 // What changed is told to the screens as the computer tells them: `rows-changed { table }` and `runs-changed`.
+//
+// HT-142 (HT-f): the board and the card are writable for members and up (HC-d; a viewer never writes): make a card (Add a
+// card, `addCard`), edit its title, description, acceptance criteria, priority and assignee (Assign to me too), move it,
+// and comment, each as a change of `POST /workspaces/{ws}/changes` `{ device_id, sharing_version, changes: [{ id, tbl,
+// row_id, op, cols, base_version }] }`; a description's or acceptance criteria's `base_version` is the feed's place this
+// tab has, so a text someone changed meanwhile is refused (`409 version`) rather than lost. Once sent, the feed is read, so
+// the change shows here as on every computer. A refusal shows Hersir Cloud's sentence, as it is. What only a computer has
+// (labels, runs, files, archive, pull requests) stays refused with READ_ONLY.
 import { emit } from "@tauri-apps/api/event";
 import { forgetKept } from "../../lib/share";
 import { TEAMS_ON } from "../../lib/teams";
 import type { WebDevice } from "../device";
 import { CloudError } from "../errors";
-import { members as readMembers, request } from "./api";
+import { members as readMembers, request, type WorkspaceRole } from "./api";
 import * as R from "./cloudRows";
+import { keyBetween } from "../../lib/sortKey";
+import { version as SHARING_VERSION } from "../../../crates/gizai-core/sharing-schema.json";
+import type { TaskPatch, WorkspaceMember } from "../../types";
 
 /** While Reverb can't be reached, the feed is asked this often (the contract). */
 export const POLL_EVERY = 30_000;
@@ -139,7 +150,7 @@ async function load(c: Copy) {
     seq = seq === null ? r.seq : Math.min(seq, r.seq);
   }
   c.tables = tables;
-  c.members = members.map((m) => ({ memberId: m.memberId, name: m.name }));
+  c.members = members.map((m) => ({ memberId: m.memberId, name: m.name, role: m.role }));
   c.listed = listed;
   c.loaded = new Set(listed.map((p) => p.id));
   c.seq = seq ?? c.seq;
@@ -302,6 +313,20 @@ export const WRITES: ReadonlySet<string> = new Set([
   "start_by_hand", "take_card", "release_card",
 ]);
 
+/** HT-142: your role and member id in each workspace whose board shows (SharedBoard tells it): who may write. */
+const yours = new Map<string, { role: WorkspaceRole; memberId: string }>();
+export function setCloudRole(ws: string, role: WorkspaceRole, memberId: string) { yours.set(ws, { role, memberId }); }
+/** Whether you write on this workspace's boards: members and up (HC-d). */
+export const cloudWrites = (ws: string) => { const r = yours.get(ws)?.role; return r === "owner" || r === "admin" || r === "member"; };
+
+/** The workspace's members, as the card's assignee picker lists them (`isYou` from your member id). */
+export function workspaceMembers(ws: string): WorkspaceMember[] {
+  const c = copies.get(ws);
+  const me = yours.get(ws)?.memberId;
+  const roleOf = (r: unknown): WorkspaceRole => (r === "owner" || r === "admin" || r === "member" ? r : "viewer");
+  return (c?.members ?? []).map((m) => ({ memberId: m.memberId, actorId: m.memberId, name: m.name, role: roleOf(m.role), isYou: m.memberId === me }));
+}
+
 /** Whether the adapter answers `cmd` now: a workspace's board or card shows, and it is one of their reads or writes. */
 export const cloudOwns = (cmd: string) => scope !== null && (READS.has(cmd) || WRITES.has(cmd));
 
@@ -313,8 +338,88 @@ export function cloudAnswer(cmd: string, args: Record<string, unknown>): Promise
   const c = copyOf(ws);
   return open(ws).then(() => {
     if (!c.ready) throw new Error(c.error ?? READ_ONLY);
-    return answer(c, cmd, args);
+    return WRITES.has(cmd) ? write(c, cmd, args) : answer(c, cmd, args);
   });
+}
+
+// ---- the writes (HT-142) ----
+
+/** A change going up (the contract with HC-d). */
+type Out = { id: string; tbl: string; row_id: string; op: "insert" | "update" | "delete"; cols: R.Row | null; base_version: number | null };
+
+const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+
+/** The card's fields a patch changes, by the shared column they are. What isn't shared (Testing, Screenshots) isn't. */
+const FIELDS: Record<string, string> = {
+  title: "title", descriptionMd: "description_md", acceptanceMd: "acceptance_md", priority: "priority", assigneeId: "assignee_actor_id",
+  dueOn: "due_on", hold: "hold", holdReason: "hold_reason",
+};
+const LONG = new Set(["description_md", "acceptance_md"]);
+
+/** Sends the changes; then the feed is read, so they show here. The first refusal's sentence is the error. */
+async function send(c: Copy, changes: Out[]): Promise<void> {
+  const d = link?.device;
+  if (!d) throw new Error(READ_ONLY);
+  const r = await request(d, "POST", `${path(c.id)}/changes`, { device_id: d.deviceId, sharing_version: SHARING_VERSION, changes }) as
+    { accepted?: unknown; refused?: { message?: unknown }[] } | null;
+  await sync(c);
+  const refused = Array.isArray(r?.refused) ? r.refused : [];
+  if (refused.length) throw new Error(typeof refused[0]?.message === "string" && refused[0].message ? refused[0].message : READ_ONLY);
+}
+
+function write(c: Copy, cmd: string, a: Record<string, unknown>): Promise<unknown> {
+  if (!cloudWrites(c.id)) return Promise.reject(new Error(READ_ONLY));
+  const t = c.tables;
+  const card = (id: unknown) => {
+    const row = R.cardRow(t, str(id));
+    if (!row) throw new Error("This card isn't on the workspace's board.");
+    return row;
+  };
+  const one = (o: Omit<Out, "id">) => send(c, [{ id: newId(), ...o }]);
+  switch (cmd) {
+    case "update_task": {
+      const row = card(a.id);
+      const patch = (a.patch ?? {}) as TaskPatch & Record<string, unknown>;
+      const cols: R.Row = {};
+      for (const [k, v] of Object.entries(patch)) {
+        const col = FIELDS[k];
+        if (!col) continue;
+        cols[col] = (col === "assignee_actor_id" || col === "hold" || col === "hold_reason" || col === "due_on") && v === "" ? null : v;
+      }
+      if (Object.keys(cols).length === 0) return Promise.reject(new Error(READ_ONLY));
+      const long = Object.keys(cols).some((k) => LONG.has(k));
+      return one({ tbl: "tasks", row_id: str(row.id), op: "update", cols, base_version: long ? c.seq : null });
+    }
+    case "move_task": {
+      const row = card(a.id);
+      const state = t.get("workflow_states")?.get(str(a.stateId));
+      return one({ tbl: "tasks", row_id: str(row.id), op: "update", base_version: null,
+        cols: { state_id: str(a.stateId), sort_key: str(a.sortKey), ...(state ? { state_category: str(state.category) } : {}) } });
+    }
+    case "add_comment": {
+      const row = card(a.taskId);
+      const me = yours.get(c.id)?.memberId ?? null;
+      const id = newId();
+      return one({ tbl: "comments", row_id: id, op: "insert", base_version: null,
+        cols: { id, task_id: str(row.id), author_actor_id: me, body_md: str(a.bodyMd), created_at: Date.now(), deleted_at: null } }).then(() => id);
+    }
+    default: return Promise.reject(new Error(READ_ONLY));
+  }
+}
+
+/** Add a card (HT-142): a new card at the bottom of `stateId` in the shared project; Hersir Cloud gives it its number. */
+export function addCard(ws: string, projectId: string, stateId: string, title: string): Promise<void> {
+  const c = copyOf(ws);
+  if (!cloudWrites(ws)) return Promise.reject(new Error(READ_ONLY));
+  const t = c.tables;
+  const state = t.get("workflow_states")?.get(stateId);
+  const last = [...(t.get("tasks")?.values() ?? [])].filter((r) => r.project_id === projectId && r.state_id === stateId)
+    .map((r) => str(r.sort_key)).filter(Boolean).sort().pop() ?? null;
+  const id = newId();
+  return send(c, [{ id: newId(), tbl: "tasks", row_id: id, op: "insert", base_version: null, cols: {
+    id, project_id: projectId, title: title.trim(), description_md: "", acceptance_md: "", state_id: stateId,
+    state_category: state ? str(state.category) : "", sort_key: keyBetween(last, null), priority: 0, assignee_actor_id: null, deleted_at: null,
+  } }]);
 }
 
 function answer(c: Copy, cmd: string, a: Record<string, unknown>): unknown {
