@@ -104,7 +104,7 @@ function AuditLog({ d, w }: { d: WebDevice; w: Workspace }) {
   const kinds = useMemo(() => [...new Set(events.map((e) => e.kind))].sort(), [events]);
   const now = Date.now();
   const since = SPANS.find((s) => s.id === span)?.ms;
-  const list = events.filter((e) => (!since || e.at >= now - since) && (!who || (who === "cloud" ? !e.member : e.member?.member_id === who)) && (!what || e.kind === what));
+  const list = events.filter((e) => (!since || e.when >= now - since) && (!who || (who === "cloud" ? !e.member : e.member?.member_id === who)) && (!what || e.kind === what));
   const total = events.length;
 
   const failed = check && !check.ok ? check : null;
@@ -146,7 +146,7 @@ function AuditLog({ d, w }: { d: WebDevice; w: Workspace }) {
               <tbody>
                 {list.slice(0, shown).map((e) => (
                   <tr key={e.seq} data-seq={e.seq}>
-                    <td className="tm-when"><span className="muted">{whenOf(e.at)}</span></td>
+                    <td className="tm-when"><span className="muted">{whenOf(e.when)}</span></td>
                     <td>{e.member ? <span className="who"><Avatar who={e.member.name} size="sm" />{e.member.name}{e.device && <span className="faint"> · {e.device}</span>}</span>
                       : <span className="faint">Hersir Cloud</span>}</td>
                     <td>{whatOf(e)}</td>
@@ -186,7 +186,7 @@ function ExportAsk({ d, w, events, onCancel, onDone }: { d: WebDevice; w: Worksp
   const [bad, setBad] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const inRange = events?.filter((e) => { const day = iso(e.at); return day >= from && day <= to; }).length ?? null;
+  const inRange = events?.filter((e) => { const day = iso(e.when); return day >= from && day <= to; }).length ?? null;
   const go = () => {
     if (code.length !== 6 || busy) return;
     if (from > to) { setErr("From is after To."); return; }

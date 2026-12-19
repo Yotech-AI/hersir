@@ -25,8 +25,10 @@ export type Member = { memberId: string; name: string; email: string; role: Work
 export type Invite = { id: string; email: string; role: WorkspaceRole; expiresAt: number; sentAt: number | null; invitedBy: string | null };
 /** One event of the audit log: `member` null is Hersir Cloud itself. `ip` isn't part of its hash (cleared after 30 days). */
 export type AuditEvent = {
-  seq: number; at: number; member: { member_id: string; name: string } | null; device: string | null; kind: string;
+  seq: number; at: number | string; member: { member_id: string; name: string } | null; device: string | null; kind: string;
   target_type: string | null; target_id: string | null; details: Record<string, unknown> | null; hash: string; ip?: string | null;
+  /** `at` as Unix ms, for the page; the hash covers `at` as Hersir Cloud sent it. */
+  when: number;
 };
 /** A signed daily head of the audit log: `key` is the public key it is signed with (base64). */
 export type AuditHead = { day: string; seq: number; hash: string; sig: string; key?: string };
@@ -151,7 +153,7 @@ export async function audit(d: WebDevice, id: string, before?: number): Promise<
   const q = new URLSearchParams({ limit: "100", ...(before ? { before: String(before) } : {}) });
   const r = (await request(d, "GET", `${ws(id)}/audit?${q}`) ?? {}) as { events?: unknown; head?: unknown };
   const events = Array.isArray(r.events) ? r.events.filter((e): e is AuditEvent => !!e && typeof (e as AuditEvent).seq === "number") : [];
-  return { events: events.map((e) => ({ ...e, at: ms(e.at) ?? 0 })), head: toHead(r.head) };
+  return { events: events.map((e) => ({ ...e, when: ms(e.at) ?? 0 })), head: toHead(r.head) };
 }
 
 export function toHead(x: unknown): AuditHead | null {

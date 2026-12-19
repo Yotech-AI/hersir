@@ -128,7 +128,7 @@ export async function checkChain(workspace: string, events: AuditEvent[], heads:
   }
   const failed = (head: { seq: number; seen?: number } | null, why: string): Check => {
     const firstKept = kept.heads.filter((k) => !head || k.seq >= head.seq).sort((a, b) => a.seen - b.seen)[0] ?? kept.heads[0];
-    return { ok: false, brokenSince: firstKept?.seen ?? null, before: head ? at.get(head.seq)?.at ?? null : brokenAt?.at ?? null, why };
+    return { ok: false, brokenSince: firstKept?.seen ?? null, before: head ? at.get(head.seq)?.when ?? null : brokenAt?.when ?? null, why };
   };
   // the key: HC-a's built in, else the first this browser saw for the workspace
   const key = BUILT_IN || kept.key || heads.find((h) => h.key)?.key || null;
@@ -158,5 +158,5 @@ export async function checkChain(workspace: string, events: AuditEvent[], heads:
   const next = [...kept.heads, ...added].sort((a, b) => a.seq - b.seq).slice(-60);
   if (added.length || (key && key !== kept.key)) keep(workspace, { key, heads: next });
   const newest = next[next.length - 1];
-  return { ok: true, upTo: newest ? { seq: newest.seq, at: at.get(newest.seq)?.at ?? null } : null };
+  return { ok: true, upTo: newest ? { seq: newest.seq, at: at.get(newest.seq)?.when ?? null } : null };
 }
