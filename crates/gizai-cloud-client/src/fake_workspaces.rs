@@ -18,6 +18,9 @@
 //! - `GET /workspaces/{ws}/members` (phase 1, every role) and `GET /workspaces/{ws}/audit/heads?since=<day>` (phase 1,
 //!   owners and admins: the heads a test gave with `add_audit_head`);
 //! - `GET /workspaces/{ws}/changes?after=<seq>&limit=500` (every role; `410 too_old` before `forget_changes`' seq);
+//! - HT-138, for app.hersir.dev's read-only board: `GET /workspaces/{ws}/projects` (every role): the projects shared there
+//!   now, `[{ project_id, key, shared_by }]`. HC-c's contract doesn't name this call yet: without it a web app can't know
+//!   which projects' rows to read;
 //! - `403 not_member` for a removed member or an account that never was one, `403 role` ("Your role in Yotech can't do
 //!   this."), `426 update_hersir` for a sharing version older than the oldest it takes (`set_sharing_versions`);
 //! - Reverb: `private-workspace.<ws>` for its active members' computers (`/broadcasting/auth`), with `ws.changed { seq }`
@@ -1209,6 +1212,12 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             w.seq += 1;
             w.changed(relay);
             Reply::empty(204)
+        }
+        // HT-138: the projects shared with the workspace now, for app.hersir.dev's board
+        ("GET", ["projects"]) => {
+            let list: Vec<Value> = w.projects.iter().filter(|p| !p.stopped)
+                .map(|p| json!({ "project_id": p.project_id, "key": p.key, "shared_by": p.member_id })).collect();
+            Reply::json(200, &Value::Array(list))
         }
         ("GET", ["projects", pid, "rows"]) => {
             if w.project(pid).is_none() {
