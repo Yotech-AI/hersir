@@ -13,6 +13,13 @@
 //   tests find target/debug/hersir-mcp. Its script runs with bash in a scratch git repository: the build lands in the
 //   cache, git status stays clean, and the next checkout's git clean -ffdx removes only the link.
 // - One run per branch, every action pinned by its SHA, and docs/CI.md, RELEASING.md and AGENTS.md say it.
+// HT-159 QA: the job moved to yotech-ci, the Yotech-AI organisation's runner, and its cap to 6 GB.
+// - ubuntu-24.04 takes [self-hosted, linux, yotech-ci] in the same cases as before, with --cpus 4 --memory 6g; its timeout
+//   is 45 minutes, macos-15's and windows-latest's stay 90.
+// - Watch the container's memory starts after the chown to ci and before npm ci, on the runner only. Its script runs
+//   here on a made-up memory.stat: it keeps the highest anon+shmem+kernel, not the latest, with its time and processes,
+//   and The container's memory peak prints that file.
+// - docs/CI.md, RELEASING.md and AGENTS.md say yotech-ci and 6 GB.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +32,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const unix = process.platform !== "win32";
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const WORKFLOWS = readdirSync(join(ROOT, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
-const RUNNER = ["self-hosted", "linux", "hersir"];
+const RUNNER = ["self-hosted", "linux", "yotech-ci"];
 
 // ---- Child processes: every one has a time limit ----
 // This file runs in npm test on the runner too. A child that waits for ever there (round 4: unshare in the container)
@@ -381,13 +388,13 @@ describe("the check finds each kind of mistake, on made-up workflows", () => {
 
 // ---- ci.yml's test job ----
 
-describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a fork's code on GitHub's", () => {
+describe("ci.yml: ubuntu-24.04 on the runner yotech-ci in the pinned container, a fork's code on GitHub's", () => {
   const ci = read(".github/workflows/ci.yml");
   const test = jobsOf(ci).find((j) => j.id === "test");
   const where = (what, os, o) => place(test, CASES[what].github, os, o);
   const image = test.text.match(/^ {14}image: (\S+)$/m)?.[1];
 
-  it("takes the runner hersir, in the container, for a pull request from a branch here and a push to main", () => {
+  it("takes the runner yotech-ci, in the container, for a pull request from a branch here and a push to main", () => {
     for (const what of ["a pull request from a branch here", "a push to main here"]) {
       const p = where(what, "ubuntu-24.04");
       expect(p.runsOn, what).toEqual(RUNNER);
@@ -421,12 +428,10 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
     }
   });
 
-  it("pins the container by its digest, with 4 CPUs, 8 GB and CARGO_BUILD_JOBS 4", () => {
+  it("pins the container by its digest, with 4 CPUs, 6 GB and CARGO_BUILD_JOBS 4", () => {
     expect(image).toMatch(/^ubuntu:24\.04@sha256:[0-9a-f]{64}$/);
     const options = test.text.match(/^ {14}options: (.*)$/m)[1];
-    expect(options.split(/\s+/)).toEqual(expect.arrayContaining(["--cpus", "4", "--memory", "8g"]));
-    expect(options).toMatch(/--cpus 4\b/);
-    expect(options).toMatch(/--memory 8g\b/);
+    expect(options.split(/\s+/)).toEqual(["--cpus", "4", "--memory", "6g", "--init"]);
     expect(test.text).toMatch(/^ {16}CARGO_BUILD_JOBS: "4"$/m);
   });
 
@@ -444,8 +449,12 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
     expect(test.text).toContain("cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}");
   });
 
-  it("has a timeout", () => {
-    expect(test.text).toMatch(/^ {4}timeout-minutes: \d+$/m);
+  it("has a timeout: 45 minutes for ubuntu-24.04, wherever it runs, and 90 for macos-15 and windows-latest", () => {
+    const raw = test.text.match(/^ {4}timeout-minutes: (.*)$/m)?.[1];
+    expect(raw).toBeTruthy();
+    for (const [os, minutes] of [["ubuntu-24.04", 45], ["macos-15", 90], ["windows-latest", 90]]) {
+      expect(valueOf(raw, { matrix: { os } }), os).toBe(minutes);
+    }
   });
 
   it("gives the workflow's token only when it reads main's run, which happens on GitHub's runner, and keeps none in the checkout", () => {
@@ -478,6 +487,73 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
 
   it("gives _work and the cache back to the runner's user", () => {
     expect(named("Give the runner's files back to its user")).toContain('run: chown -hR "$(stat -c %u:%g "$RUNNER_TEMP")" "$(dirname "$RUNNER_TEMP")" /cache');
+  });
+
+  // HT-159: the memory the kernel couldn't drop, watched from npm ci to the job's end.
+  const watcher = steps.find((s) => s.includes("- name: Watch the container's memory\n"));
+  const scriptOf = (s) => s.slice(s.indexOf("run: |\n") + 7).split("\n").map((l) => l.slice(10)).join("\n");
+  const MB = 1024 * 1024;
+
+  it("watches the container's memory on the runner only, after the chown to ci and before npm ci, in the background", () => {
+    expect(watcher).toBeTruthy();
+    expect(watcher).toMatch(/\n {8}if: steps\.run\.outputs\.test == 'true' && runner\.environment == 'self-hosted'\n/);
+    const at = steps.indexOf(watcher);
+    expect(steps[at - 1]).toContain('chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache');
+    expect(steps[at + 1]).toContain("- run: ${{ env.AS_USER }} npm ci\n");
+    const script = scriptOf(watcher);
+    expect(script).toContain("export CGROUP=/sys/fs/cgroup OUT=/tmp/memory-kept-peak");
+    expect(script).toContain("setsid bash -c watch_memory < /dev/null > /dev/null 2>&1 &");
+  });
+
+  it.skipIf(!unix)("keeps the highest anon+shmem+kernel, not the latest and without the page cache, with its time and the biggest processes", () => {
+    const script = scriptOf(watcher);
+    const fn = script.slice(0, script.indexOf("export -f watch_memory"));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht159-memory-")));
+    try {
+      const stat = (anon) => `anon ${anon * MB}\nfile ${90000 * MB}\nkernel ${100 * MB}\nkernel_stack ${7 * MB}\nshmem ${50 * MB}\nfile_mapped ${3 * MB}\n`;
+      writeFileSync(join(dir, "memory.stat"), stat(500));
+      const r = run("bash", ["--noprofile", "--norc", "-c", `${fn}
+put() { printf '%s' "$1" > "$CGROUP/memory.stat.new" && mv "$CGROUP/memory.stat.new" "$CGROUP/memory.stat"; }
+export CGROUP="$1" OUT="$1/kept"
+watch_memory > /dev/null 2>&1 & w=$!
+sleep 1.5; put "$2"; sleep 2; put "$3"; sleep 2
+kill "$w"`, "bash", dir, stat(2000), stat(300)]);
+      expect(r.status, r.stderr).toBe(0);
+      const kept = readFileSync(join(dir, "kept"), "utf8").trimEnd().split("\n");
+      expect(kept[0]).toBe("2150");
+      expect(kept[1]).toMatch(/^\d\d:\d\d:\d\d$/);
+      expect(kept.length).toBeGreaterThanOrEqual(3);
+      expect(kept.length).toBeLessThanOrEqual(7);
+      for (const l of kept.slice(2)) expect(l).toMatch(/^ *\d+ MB \S/);
+      expect(existsSync(join(dir, "kept.new"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+   }, 20_000);
+
+  it.skipIf(!unix)("prints memory.peak against the 6 GB cap, the kept peak with its processes, swap, oom and oom_kill", () => {
+    const step = named("The container's memory peak");
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht159-peak-")));
+    try {
+      mkdirSync(join(dir, "cgroup"));
+      for (const [f, v] of [["memory.max", 6 * 1024 * MB], ["memory.peak", 6 * 1024 * MB], ["memory.swap.peak", 0], ["memory.events", "low 0\nhigh 0\nmax 812\noom 0\noom_kill 0\n"]]) {
+        writeFileSync(join(dir, "cgroup", f), String(v));
+      }
+      const script = scriptOf(step).replaceAll("/sys/fs/cgroup", join(dir, "cgroup")).replaceAll("/tmp/memory-kept-peak", join(dir, "kept"));
+      const without = run("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script]);
+      expect(without.status, without.stderr).toBe(0);
+      expect(without.stdout).toContain("Memory peak: 6144 MB of 6144 MB");
+      expect(without.stdout).not.toContain("couldn't drop");
+      writeFileSync(join(dir, "kept"), "3644\n12:34:56\n  2100 MB rustc --crate-name gizai\n   700 MB node vitest\n");
+      const r = run("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Peak of what the kernel couldn't drop (processes, tmpfs, the kernel's own), measured every second: 3644 MB of 6144 MB, at 12:34:56 UTC.");
+      expect(r.stdout).toContain("  2100 MB rustc --crate-name gizai\n   700 MB node vitest\n");
+      expect(r.stdout).toContain("Swap peak: 0 MB.");
+      expect(r.stdout).toMatch(/^oom 0\noom_kill 0$/m);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // The cap's script, with /cache in a folder here and the cap at 1 MB instead of 20 GB.
@@ -737,24 +813,31 @@ describe("one run per branch, every action pinned, and the docs", () => {
 
   it("docs/CI.md has the steps, the costs, the computer off, safety, removal and the way back", () => {
     const doc = read("docs/CI.md");
-    expect(doc).toContain("./config.sh --url https://github.com/Yotech-AI/hersir --token (gh api -X POST repos/Yotech-AI/hersir/actions/runners/registration-token --jq .token) --name hersir --labels hersir --unattended");
+    expect(doc).toContain("gh api -X PATCH orgs/Yotech-AI/actions/runner-groups/1 -F allows_public_repositories=true");
+    expect(doc).toContain("`runs-on: [self-hosted, linux, yotech-ci]`");
     expect(doc).toContain("gh api -X PUT repos/Yotech-AI/hersir/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors");
-    for (const heading of ["## Where each job runs", "## Setting it up (Jefsev, once)", "## What it costs this computer", "## While the computer is off", "## The runner's state", "## Safety", "## Removing it", "## Back to GitHub's runners"]) {
+    for (const heading of ["## Where each job runs", "## Setting it up (Jefsev, once)", "## What it costs this computer", "## While the computer is off", "## The runner's state", "## Safety", "## Removing the old runner `hersir`", "## Leaving `yotech-ci`", "## Back to GitHub's runners"]) {
       expect(doc).toContain(heading);
     }
-    expect(doc).toContain("--cpus 4 --memory 8g");
+    expect(doc).toContain("--cpus 4 --memory 6g");
+    expect(doc).not.toContain("--memory 8g");
+    expect(doc).toContain("`~/actions-runner/hersir/cache`, mounted at `/cache`");
     expect(doc).toContain("24 hours");
-    expect(doc).toContain("systemctl status actions.runner.Yotech-AI-hersir.hersir.service");
+    expect(doc).toContain("systemctl status actions.runner.Yotech-AI.yotech-ci.service");
     expect(doc).toContain("`runs-on` becomes `${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}` again");
     for (const f of ["release-builds.yml", "deploy-web.yml", "install.yml", "one-line.yml"]) expect(doc).toContain(f);
   });
 
   it("RELEASING.md links to it and AGENTS.md says it in its CI section", () => {
-    expect(read("docs/RELEASING.md")).toContain("](CI.md)");
+    const releasing = read("docs/RELEASING.md");
+    expect(releasing).toContain("](CI.md)");
+    expect(releasing).toContain("on `yotech-ci`, the Yotech-AI organisation's self-hosted runner, in a Docker container with 4 CPUs and 6 GB");
+    expect(releasing).not.toContain("runner `hersir`");
     const agents = read("AGENTS.md");
     const ciSection = agents.slice(agents.indexOf("## CI"), agents.indexOf("\n## ", agents.indexOf("## CI") + 1));
     expect(ciSection).toContain("`docs/CI.md`");
-    expect(ciSection).toContain("runner `hersir`");
+    expect(ciSection).toContain("runner `yotech-ci` on Jefsev's PC, Docker, 6 GB");
+    expect(ciSection).not.toContain("runner `hersir`");
   });
 });
 
