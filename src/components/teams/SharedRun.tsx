@@ -4,7 +4,8 @@
 //
 // - it waits for your Take (assigned to you, nobody holds it): the gold dot, "Assigned to you", which of your agents start
 //   it here, "Nobody runs it before you take it." and Take, gold: the one place gold `--needs` shows on a card (TD21);
-// - nobody holds it and it isn't yours: "Nobody has taken it", and Take, plain (TD26);
+// - nobody holds it and it isn't yours: "Nobody has taken it", and Take, plain (TD26), above the usual Agent run: a card made
+//   here for you is this computer's without a Take (HT-140), so its Run stays;
 // - Hersir Cloud can't be reached: "Take works once Hersir Cloud can be reached", Take off (TD24);
 // - taken here: the usual Agent run, with "Taken by you on PC" and Release while no run goes (TD25);
 // - taken by you on another computer: "Taken by you on MacBook", and your agents here leave it (TD28);
@@ -136,13 +137,17 @@ export function SharedRun({ task, team, of }: { task: Task; team: Team; of: Shar
       </Box>
     );
   }
+  // nobody's (TD26): Take, above the usual Agent run: a card made on this computer for you is this computer's without a
+  // Take (HT-140), so Run stays; for another card Hersir refuses Run with its sentence until it is taken
   return (
-    <Box actions={<>
-      <span className="grow faint">{runs ? `Runs ${runs}` : "No agent of yours works this column yet"}</span>
-      <button type="button" className="btn sm" disabled={busy} onClick={take}><Hand className="icon" />Take</button>
-    </>}>
-      <Claim mark={<span className="ring" aria-hidden="true" />} title={TAKE_NOBODY} line={TAKE_NOBODY_LINE} />
+    <>
+      <div className="claim shared-claim-line">
+        <span className="ring" aria-hidden="true" />
+        <div className="grow"><b>{TAKE_NOBODY}</b><span>{runs ? `${TAKE_NOBODY_LINE} Runs ${runs}.` : TAKE_NOBODY_LINE}</span></div>
+        <button type="button" className="btn sm" disabled={busy} onClick={take}><Hand className="icon" />Take</button>
+      </div>
       {error}
-    </Box>
+      <RunPanel task={task} team={team} />
+    </>
   );
 }

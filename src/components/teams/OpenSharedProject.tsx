@@ -73,8 +73,9 @@ export function OpenSharedProject({ project: p, workspace, onClose }: {
     if (!f || !repo) return;
     checkRepo(f).then((r) => {
       const theirs = repoPlace(r.github ?? r.bitbucket ?? null);
-      if (!r.isGit || theirs !== repo) setClone({ ok: false, line: notItsClone(f, theirs, repo) });
-      else setClone({ ok: true, line: cloneOf(repo, r.branch ?? p.defaultBranch) });
+      // a remote Hersir can't read (not GitHub or Bitbucket) isn't held against the folder; one that differs is
+      if (!r.isGit || (theirs !== null && theirs !== repo)) setClone({ ok: false, line: notItsClone(f, theirs, repo) });
+      else setClone({ ok: true, line: theirs ? cloneOf(repo, r.branch ?? p.defaultBranch) : `A git repository${r.branch ? `, on ${r.branch}` : ""}.` });
     }).catch((e) => setClone({ ok: false, line: why(e) }));
   };
   const browse = async () => {
