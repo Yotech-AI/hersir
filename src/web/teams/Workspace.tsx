@@ -111,8 +111,7 @@ function Overview({ d, w }: { d: WebDevice; w: Workspace }) {
             <li><span className="num">4</span><div className="body"><b>{STEPS.share[0]}</b><span>{STEPS.share[1]}</span></div></li>
           </ol>
         )}
-        {isNew && <SharedProjectsSection w={w} />}
-        {!isNew && <SharedProjectsSection w={w} />}
+        <SharedProjectsSection w={w} />
         {!isNew && (
           <div className="ws-sec"><h2>Members <a className="link" href={wsHref(w.id, "members")}>Members</a></h2>
             <div className="ws-rows">

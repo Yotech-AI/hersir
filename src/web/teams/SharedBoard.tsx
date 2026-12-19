@@ -156,7 +156,7 @@ export function SharedProjectsSection({ w }: { w: Workspace }) {
   const none = list !== null && list.length === 0;
   return (
     <div className="ws-sec">
-      <h2>Shared projects{none && <span className="faint">none yet</span>}</h2>
+      <h2>Shared projects{none && <> <span className="faint">none yet</span></>}</h2>
       {error && !list ? <p className="tm-note" role="alert">{error}</p>
         : none || !list ? <p className="faint tm-flat">{list ? SHARED_NONE : "Reading the shared projects…"}</p> : (
           <div className="ws-rows">
