@@ -536,7 +536,7 @@ html.kb-open .web-app.phone .pbd-readonly { display: none; }
    text-2 in a column of 100 and its value in text; the working line in Meta text-2 with its dot. Description, Runs and
    Comments, each a Meta text-2 heading 24 under what is above it: the description in Body text-2, a run's row in Meta text
    with its dot, a comment's who and when in Meta text-2 over its text in Body. 20 from the sides. The text box at the foot,
-   16 from the sides and the bottom, as the chat's: Send on its right. */
+   where the chat's is (12 inside the island), as the chat's: Send on its right. */
 .web-app.phone .phone-top .pcp-id { color: var(--text); }
 .web-app.phone .phone-card-page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .web-app.phone .pcp-scroll { flex: 1; min-height: 0; padding: var(--pwa-space-2) 20px var(--pwa-space-5); overflow-y: auto; overscroll-behavior: contain; }
@@ -559,7 +559,7 @@ html.kb-open .web-app.phone .pbd-readonly { display: none; }
 .web-app.phone .pcp-comments { gap: var(--pwa-space-4); }
 .web-app.phone .pcp-comment { display: flex; flex-direction: column; gap: var(--pwa-space-1); }
 .web-app.phone .pcp-comment-head { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
-.web-app.phone .pcp-ask { display: flex; flex: none; flex-direction: column; gap: var(--pwa-space-2); padding: 0 var(--pwa-side) calc(var(--pwa-side) + env(safe-area-inset-bottom)); }
+.web-app.phone .pcp-ask { display: flex; flex: none; flex-direction: column; gap: var(--pwa-space-2); padding: 0 12px calc(12px + env(safe-area-inset-bottom)); }
 html.kb-open .web-app.phone .pcp-ask { padding-bottom: var(--pwa-space-2); }
 .web-app.phone .pcp-ask .wf-error { margin: 0; }
 .web-app.phone .composer-box.pcp-box { display: flex; flex-direction: column; border: 1px solid var(--line); }
