@@ -524,6 +524,17 @@ asked for without network comes from it and says No connection (S8). The page is
 files come from the cache, and nothing from another origin passes through it. The dev server's worker keeps no shell.
 Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
 
+**The chat offline, and the computer asleep (HT-150)**: on a phone the chat stays on screen, with its draft, when the
+phone loses its network or the computer stops answering. A band under the top bar says why: *No connection. What is
+here stays, and a new message waits on this phone.* (C6), or *PC is asleep since 14:05. The Chief answers when it
+wakes.* with **Switch**, which opens Switch computer (C7; the time is when Hersir Cloud last saw it). A message written
+then waits on the phone, with *Waits for the connection · Cancel* or *Waits for PC* under it, and goes by itself, in the
+order written, once the phone is online and the computer connected again. The PWA keeps per computer, in localStorage
+`hersir.chat.outbox`, the chat you write in, its Chief (its name, state and Runs on; never its instructions) and those
+messages, so a reload keeps them; Sign out, and a computer that removed the phone, forget them. S8 and the offline page
+(P12) show only where the phone kept nothing of that computer's chat. A new session with the same computer doesn't draw
+the chat again: it keeps its messages and the place you scrolled to, and asks only for what changed since.
+
 ## Two Hersirs on one computer
 
 Each needs its own data folder and keychain, and a debug build:
