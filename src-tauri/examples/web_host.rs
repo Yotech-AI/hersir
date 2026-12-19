@@ -62,7 +62,7 @@
 //! To do, In progress, Review and Done; KEY-1 "Sign-in page" in To do, assigned to the sharer, with a comment; KEY-2 "Board on the
 //! web" in In progress, with a run going (Frontend on Claude Code, started 12 minutes ago); KEY-3 "Release notes" in Done; it
 //! answers `{ projectId, teamId, memberId, columns: { <name>: <id> }, cards: { <KEY-n>: <id> } }`.
-//! `POST /teams/change?ws=&tbl=&row=&cols=<JSON object>[&op=update|insert|delete][&agent=<name>][&email=]` sends one change
+//! `POST /teams/change?ws=&tbl=&row=&cols=<JSON object>[&op=update|insert|delete][&email=]` sends one change
 //! (`POST …/changes`), as the sharing computer's outbox would: `{ accepted, refused }`; Hersir Cloud rings `ws.changed`.
 //! `POST /teams/unshare?ws=&project=[&email=]` stops sharing it. `POST /teams/forget?ws=[&seq=]` makes the fake forget the
 //! workspace's changes up to `seq` (its newest by default), so a web app further behind gets `410 too_old` and loads the
