@@ -273,3 +273,35 @@ test("a reconnect keeps the messages and the place scrolled to; at the bottom it
   expect(await scroller.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeLessThanOrEqual(2);
   await expect(page.locator(".chat-group")).toHaveText(atEnd);
 });
+
+// HT-150 QA (the fix round): with the chat kept on the phone, a fresh load still opens a push about an item in the one chat
+// there with What you answer, and an earlier chat by its address with its title. These pass without lib/session.ts too
+// (the race it fixes shows in phone.spec.ts's item push asked in an earlier chat, which fails without it); they keep the
+// kept chat from hiding what a load reads.
+test("with the chat kept on the phone, a load while PC connects reads again once connected: a push about an item in the one chat shows What you answer, and an earlier chat gets its title", async ({ page }) => {
+  test.setTimeout(120_000);
+  const post = async <T,>(path: string): Promise<T> => {
+    const r = await page.request.post(`${CONTROL}${path}`);
+    expect(r.ok(), path).toBe(true);
+    return (await r.json()) as T;
+  };
+  await openChat(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("hersir.chat.outbox") ?? ""), { timeout: 30_000 }).not.toBe("");
+
+  // an item the Chief asks in the one chat; the push opens #/chat?item=<id> on a fresh load
+  const word = randomBytes(6).toString("hex");
+  const asked = await post<{ id: string; thread: string }>(`/item?word=${word}`);
+  await page.goto("about:blank");
+  await page.goto(`/#/chat?item=${asked.id}`);
+  await expect(page.getByText(`Shall I go on with ${word}?`)).toBeInViewport({ timeout: 30_000 });
+  await expect(page.getByRole("group", { name: "What you answer" })).toContainText(`Question ${word}`, { timeout: 30_000 });
+  await expect(page.locator(".phone-top .phone-title")).toHaveText("PC");
+
+  // an earlier chat opened by its address on a fresh load: read only, with its own title once PC answers
+  const earlier = await post<{ id: string; title: string }>(`/earlier?word=${randomBytes(6).toString("hex")}`);
+  await page.goto("about:blank");
+  await page.goto(`/#/chat/${earlier.id}`);
+  await expect(page.getByText("An earlier chat. Read only.", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".phone-top .phone-title")).toHaveText(earlier.title, { timeout: 30_000 });
+  await expect(page.locator(".composer-editor")).toHaveCount(0);
+});
