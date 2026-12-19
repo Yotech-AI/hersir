@@ -3,6 +3,8 @@
 // GA-420: the messages come in pages (lib/chatPages): a chat opens with its newest 100, showEarlier adds the 100 written
 // before the first one it holds, and a change of the chat asks only for the messages after the oldest one that can still
 // change. The last 5 chats opened keep theirs outside the page, so going back to one shows them before any answer comes.
+// HT-150: in the web app a new session with the same computer keeps what the chat holds, and asks only for what changed
+// since (the list and the place you scrolled to stay).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatLive, chatMessagesPage, chatQueue, onChatChanged, onChatEvent, onRowsChanged, pendingActions } from "../../api";
 import { whenShown } from "../../lib/windowFocus";
@@ -10,6 +12,7 @@ import { applyDraft, withSnapshot, type DraftChange, type LiveDraft } from "../.
 import { fromStatus, withStep, type LiveStep } from "../../lib/chatSteps";
 import { changesAfter, keepChat, keptChat, mergeAfter, openKept, pageOf, ROUNDS, same, upsert, withEarlier, withNewest, type ChatPages } from "../../lib/chatPages";
 import { useWorkspace } from "../../lib/hosts";
+import { isWebApp } from "../../lib/webApp";
 import type { ChatPage, ChatStatus, PendingAction, QueuedMessage } from "../../types";
 
 /** Every chat turn running right now (any thread), refreshed when one starts or ends. */
@@ -45,7 +48,10 @@ function opening(id: string | null, workspace: string): View {
 export function useChat(threadId: string | null) {
   // GA-420: the window's workspace (lib/hosts): the kept chats are its own
   const ws = useWorkspace();
-  const workspace = `${ws.selected ?? ""}#${ws.epoch}`;
+  // HT-150: in the web app a new session with the same computer (the phone back online, the computer awake again) keeps
+  // what the chat holds; on the desktop a host that is back starts its workspace afresh (App.tsx)
+  const web = isWebApp();
+  const workspace = web ? `${ws.selected ?? ""}` : `${ws.selected ?? ""}#${ws.epoch}`;
   const [view, setView] = useState<View>(() => opening(threadId, workspace));
   // Another chat: what it kept shows at once, in place of the last chat's messages before this render reaches the screen.
   let shown = view;
@@ -184,6 +190,13 @@ export function useChat(threadId: string | null) {
   // A chat opened: the last one opened of those that keep their messages (the others' of another workspace go), and what
   // changed in it since asked.
   useEffect(() => { heard.current = []; setLive(EMPTY); setStep(null); openKept(workspace, threadId); reload(); }, [threadId, workspace, reload]);
+  // HT-150: the web app's new session with the same computer: what changed since, by message id (the list stays)
+  const epoch = useRef(ws.epoch);
+  useEffect(() => {
+    if (epoch.current === ws.epoch) return;
+    epoch.current = ws.epoch;
+    if (web) reload();
+  }, [ws.epoch, web, reload]);
 
   useEffect(() => {
     let alive = true;

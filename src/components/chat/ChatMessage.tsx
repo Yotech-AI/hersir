@@ -70,16 +70,19 @@ export function UserBubble({ text, files, meta }: { text: string; files?: FileRo
 }
 
 /** HT-149: one line under a message of yours that says where it is, in Meta text-3: "Sending…" until the computer has it.
- *  The one slot for it: card 6's "Waits for the connection" and "Waits for PC" go here too. */
-export function MessageState({ text }: { text: string }) {
+ *  The one slot for it: HT-150's "Waits for the connection · Cancel" and "Waits for PC" go here too. */
+export function MessageState({ text }: { text: React.ReactNode }) {
   return <div className="msg-state" role="status">{text}</div>;
 }
 
 /** HT-149: your message on the phone the moment you send it, before the computer has it: its text in the bubble, the files
- *  added to it by name, and `state` under it (MessageState). The chat's own message takes its place once it comes. */
-export function OutgoingMessage({ text, files, state }: { text: string; files: readonly string[]; state: string | null }) {
+ *  added to it by name, and `state` under it (MessageState). The chat's own message takes its place once it comes. HT-150:
+ *  `waiting`, a message that waits on the phone (the phone offline, the computer asleep). */
+export function OutgoingMessage({ text, files, state, waiting = false }: {
+  text: string; files: readonly string[]; state: React.ReactNode; waiting?: boolean;
+}) {
   return (
-    <div className="chat-group user outgoing">
+    <div className={`chat-group user outgoing${waiting ? " waiting" : ""}`}>
       <div className="chat-msg user">
         {text.trim() && <div className="bubble"><LinkedText text={text} /></div>}
         {files.length > 0 && (

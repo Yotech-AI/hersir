@@ -56,10 +56,12 @@ export function MenuButton({ open, onOpen }: { open: boolean; onOpen: () => void
 }
 
 /** On the chat, the top bar's title: the computer the chat works on, with ⌄, which opens Switch computer. */
-export function ComputerTitle({ name, open, onOpen }: { name: string; open: boolean; onOpen: () => void }) {
+export function ComputerTitle({ name, open, onOpen, asleep = false }: { name: string; open: boolean; onOpen: () => void; asleep?: boolean }) {
   return (
     <button type="button" className="phone-computer" aria-haspopup="dialog" aria-expanded={open} aria-label={`${name}. Switch computer`}
       title="Switch computer" onClick={onOpen}>
+      {/* HT-150 (C7): a computer asleep has the hollow ring before its name */}
+      {asleep && <StatusDot status="off" />}
       <span className="phone-computer-name">{name}</span><Icon icon={ChevronDown} size={16} />
     </button>
   );

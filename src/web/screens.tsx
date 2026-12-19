@@ -416,6 +416,39 @@ export function NoConnection({ hosts, onRetry }: { hosts: string[]; onRetry: () 
   );
 }
 
+// ---- C6 and C7: the chat's band (HT-150) ----
+
+/** C6: the band over the chat while the phone has no network. */
+export const OFFLINE_BAND = "No connection. What is here stays, and a new message waits on this phone.";
+/** C7: the band over the chat while the computer sleeps: since when it was last seen ("14:05" today, else its day), when
+ *  that is known. */
+export const asleepBand = (host: string, since: string | null) =>
+  `${host} is asleep${since ? ` since ${since}` : ""}. The Chief answers when it wakes.`;
+/** C7's link to Switch computer. */
+export const SWITCH = "Switch";
+
+/** C6 (design/pwa-2/README.md, *The chat* 5): over the chat while the phone is offline. The chat stays under it, and a
+ *  message written meanwhile waits on the phone. */
+export function OfflineBand() {
+  return (
+    <div className="chat-band" role="status">
+      <span className="chat-band-mark"><Icon icon={WifiOff} size={18} /></span>
+      <p className="chat-band-text">{OFFLINE_BAND}</p>
+    </div>
+  );
+}
+
+/** C7: over the chat while its computer sleeps (`since`: when it was last seen). Switch opens Switch computer (C10). */
+export function AsleepBand({ host, since, onSwitch }: { host: string; since: number | null; onSwitch: () => void }) {
+  return (
+    <div className="chat-band" role="status">
+      <span className="chat-band-mark dot"><StatusDot status="off" /></span>
+      <p className="chat-band-text">{asleepBand(host, since ? sinceText(since) : null)}{" "}
+        <button type="button" className="chat-band-link" aria-haspopup="dialog" onClick={onSwitch}>{SWITCH}</button></p>
+    </div>
+  );
+}
+
 // ---- P3 The computer chip; C10 Switch computer ----
 
 const clockOf = (ms: number) => clock(ms);

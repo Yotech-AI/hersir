@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onRowsChanged } from "../api";
+import { onNewSession } from "./session";
 import { forgetReads, noticedAfter, noticesSoFar, peekFetch, runFetch } from "./share";
 import { tablesOf } from "./tables";
+import { isWebApp } from "./webApp";
 
 // GA-190 (research docs/research/performance.md F1, P2): a write reloads only the reads that show its table, once per
 // frame however many notices came in it, not while the window is hidden, and an answer equal to the last one keeps the
@@ -121,7 +123,11 @@ export function keep<T>(prev: unknown, next: T): T {
  *  GA-421: a read whose last answer is kept (lib/share.ts) shows it at once, in the first render after the mount and when
  *  the deps change, and is asked again all the same; its answer replaces the kept one through keep(), so an equal one
  *  draws nothing again. A reload after a write or reload() doesn't show a kept answer: the data the screen has (setData)
- *  stays until the answer comes. */
+ *  stays until the answer comes.
+ *
+ *  HT-150: in the web app a read also asks again at each new session with the computer (lib/session.ts), as a reload: the
+ *  chat stays drawn then, with its list and its place, and what it read before may be old or was refused while the
+ *  computer couldn't be asked. */
 export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { counts = true }: { counts?: boolean } = {}) {
   const [data, setData] = useState<T | null>(() => peekFetch(fetch)?.value ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -161,5 +167,6 @@ export function useData<T>(fetch: () => Promise<T>, deps: unknown[] = [], { coun
     // notice and its frame), so only a later one reloads
     if ([...changed].some((t) => (!mine || mine.has(t)) && noticedAfter(t, seen.current))) reload();
   }), [reload]);
+  useEffect(() => (isWebApp() ? onNewSession(reload) : undefined), [reload]);
   return { data, error, reload, setData };
 }

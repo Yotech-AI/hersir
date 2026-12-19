@@ -632,33 +632,29 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   await expect(page.getByText("The board opens in Hersir on PC.", { exact: true })).toBeVisible();
 });
 
-// GA-397 (merged with this): a phone without network shows S8 (No connection) instead of main's sentence with Try again,
-// in the phone's top bar and island; a computer that is off shows its offline page (P12), e2e/web/hosts-phone.spec.ts.
-test("no network shows S8 in the phone's top bar and island, with Try again; back online the chat comes back by itself", async ({ page, context, request }) => {
+// GA-397 (merged with this): a phone without network showed S8 (No connection) instead of main's sentence with Try again.
+// HT-150 (C6): once the phone kept the chat, the chat stays instead, under the band, in the phone's top bar and island; S8
+// shows only where nothing is kept (e2e/web/hosts-phone.spec.ts). A computer that is off: its offline page (P12) there.
+test("no network keeps the chat under the band (C6, HT-150) in the phone's top bar and island; back online the band goes by itself", async ({ page, context, request }) => {
   await openChat(page);
   const text = unique("Before offline");
   await say(page, request, text);
   // the phone loses its connection
   await context.setOffline(true);
-  const again = page.getByRole("button", { name: "Try again", exact: true });
-  await expect(again).toBeVisible({ timeout: 60_000 });
-  // inside the phone's frame: its top bar says PC (HT-146), S8 and Try again in the one island; no desktop topbar
+  const band = page.locator(".phone-island > .chat-band");
+  await expect(band).toHaveText("No connection. What is here stays, and a new message waits on this phone.", { timeout: 60_000 });
+  // inside the phone's frame: its top bar says PC (HT-146), the chat under the band in the one island; no desktop topbar
   await expect(phone(page)).toBeVisible();
   await expect(topTitle(page)).toHaveText(CHAT_TITLE);
   await expect(page.locator(".topbar")).toHaveCount(0);
-  const status = page.locator(".phone-island").getByRole("status");
-  await expect(status).toBeVisible();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  await expect(status).toContainText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.");
-  await expect(page.locator(".composer-editor")).toHaveCount(0);
-  expect((await box(again)).height).toBeGreaterThanOrEqual(TOUCH);
+  await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
+  await expect(page.locator(".composer-editor")).toBeVisible();
   expect.soft(await smallTargets(page)).toEqual([]);
-  // Try again while still offline: S8 stays
-  await again.tap();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  // back online: the phone tries again by itself, and the chat comes back where it was
+  // back online: the phone tries again by itself, and the band goes; the chat is where it was
   await context.setOffline(false);
-  await expect(again).toHaveCount(0, { timeout: 30_000 });
+  await expect(band).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
 });
