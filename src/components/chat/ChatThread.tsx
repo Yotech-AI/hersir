@@ -57,6 +57,7 @@ import { isWebApp } from "../../lib/webApp";
 import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
 import { StatusDot } from "../../web/StatusDot";
+import { addWaiting, dropWaiting, useKeptChat, type WaitingMessage } from "../phone/outbox";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 /** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
@@ -75,11 +76,20 @@ const LOOK_PAGE = 500;
 /** HT-149: a message sent from the phone, which the chat shows at once, before the computer has it: its text and files;
  *  `stored` once the computer said it has it (its Sending… line goes); `queued`, sent while the Chief answered, so it shows
  *  where the queue does; `seen`, the ids of your messages and the queue's when it was sent: the first new one is the one it
- *  became, which takes its place. */
-type Outgoing = { key: string; text: string; files: string[]; stored: boolean; queued: boolean; seen: ReadonlySet<string> };
+ *  became, which takes its place. HT-150: `exact`, a message that waited on the phone: the one it became has its text,
+ *  since what was written elsewhere meanwhile comes in at the same time. */
+type Outgoing = { key: string; text: string; files: string[]; stored: boolean; queued: boolean; seen: ReadonlySet<string>; exact?: boolean };
 
 /** HT-149: the line under a message on its way, until the computer has it. */
 export const SENDING = "Sending…";
+
+/** HT-150 (design/pwa-2/README.md, C6 and C7): what a message written now waits for on the phone: the phone's network
+ *  (`connection`), or the computer, asleep or connecting (`computer`). */
+export type WaitsFor = "connection" | "computer";
+/** HT-150 (C6): the line under a message written while the phone is offline, before its Cancel. */
+export const WAITS_FOR_CONNECTION = "Waits for the connection";
+/** HT-150 (C7): the line under a message written while the computer sleeps: "Waits for PC". */
+export const waitsForHost = (host: string) => `Waits for ${host}`;
 
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
@@ -105,9 +115,9 @@ function forgetCorrection(v: object) {
  *  there are earlier chats, so a link to them is above the first message. HT-28: `at`, a message the address names (a search
  *  hit, #/chat?at=<id>): the chat opens at it, loading the messages before the ones shown until it is among them, and marks
  *  it while the address names it. */
-export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false }: {
+export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false, waitsFor = null }: {
   threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string; at?: string;
-  readOnly?: boolean; earlier?: boolean;
+  readOnly?: boolean; earlier?: boolean; waitsFor?: WaitsFor | null;
 }) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
     held: holds, loaded, step } = useChat(threadId);
@@ -203,15 +213,44 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // the message one became is in the chat (or its queue): it takes the place of the one on its way, in the same render
   useLayoutEffect(() => {
     if (outbox.length === 0) return;
-    const now = [...messages.filter((m) => m.role === "user").map((m) => m.id), ...queue.map((q) => q.id)];
+    const now = [...messages.filter((m) => m.role === "user").map((m) => ({ id: m.id, text: m.bodyMd ?? "" })),
+      ...queue.map((q) => ({ id: q.id, text: q.bodyMd }))];
     const taken = new Set<string>();
     const left = outbox.filter((o) => {
-      const it = now.find((id) => !o.seen.has(id) && !taken.has(id));
+      const it = now.find((x) => !o.seen.has(x.id) && !taken.has(x.id) && (!o.exact || x.text.trim() === o.text.trim()))?.id;
       if (it) taken.add(it);
       return !it;
     });
     if (left.length !== outbox.length) setOutbox(left);
   }, [messages, queue, outbox]);
+
+  // HT-150 (C6, C7): on the phone, the messages written while the phone was offline or the computer slept wait on the phone
+  // (components/phone/outbox.ts, so a reload keeps them), after the conversation, in the order written
+  const host = ws.shown?.id ?? ws.selected ?? "";
+  const kept = useKeptChat(phone && threadId && !readOnly ? host : null);
+  const waitingHere = useMemo(() => (kept?.waiting ?? []).filter((w) => w.thread === threadId), [kept, threadId]);
+  // those on their way now show as HT-149's, with Sending…
+  const shownWaiting = useMemo(() => waitingHere.filter((w) => !outbox.some((o) => o.key === w.key)), [waitingHere, outbox]);
+  // Each time the phone and the computer are back: the messages that waited go, one at a time in the order written, once
+  // the chat's newest messages are in (the one each became then takes its place). One that couldn't go stops the others
+  // until the next time they are back.
+  const back = useRef(0);
+  const wasWaiting = useRef(waitsFor);
+  if (wasWaiting.current !== waitsFor) {
+    if (wasWaiting.current && !waitsFor) back.current++;
+    wasWaiting.current = waitsFor;
+  }
+  const failedAt = useRef(-1);
+  const flushing = useRef(false);
+  // counts the messages that went or couldn't, so the next one is looked at once the last is done
+  const [flushed, setFlushed] = useState(0);
+  useEffect(() => {
+    if (!phone || waitsFor || !threadId || !loaded || flushing.current || failedAt.current === back.current) return;
+    const w = waitingHere[0];
+    if (!w) return;
+    flushing.current = true;
+    void goWaiting(w).finally(() => { flushing.current = false; setFlushed((n) => n + 1); });
+  }, [phone, waitsFor, threadId, loaded, waitingHere, flushed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
@@ -227,7 +266,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     keepInView();
     seen.current = s.scrollHeight;
     follow.sync();
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length, outbox]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length, outbox, shownWaiting.length]);
   // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view
   // puts it at the top, with the room the column has above its first message, and stops following the end.
   // (the resize watcher below keeps the first render's function: what it reads is in refs)
@@ -345,6 +384,17 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if ((!text && added.length === 0) || busy) return;
     // HT-85: the box it was sent from; the chat may have left the page before the send is done (a big file being copied)
     const from = draftKey;
+    // HT-150 (C6, C7): the phone offline or the computer asleep: the message waits on the phone, and the box empties. An
+    // answer to a Coordinator's question goes to its own thread, so it can't wait here.
+    if (phone && waitsFor && threadId && !answering?.coordinator) {
+      addWaiting(host, { thread: threadId, text, files: added, ...(answering ? { answers: answering.id } : {}) });
+      if (ready === undefined) { clearDraft(from); setFileNote(null); }
+      setSendError(null);
+      keptAt.current = null;
+      stickMessage.current = false;
+      follow.pin();
+      return;
+    }
     // HT-149: on the phone the message shows at once, with Sending… under it, and the box empties; over the relay the
     // computer has it a round trip later. An answer to a Coordinator's question goes to its own thread, not this chat.
     const out: Outgoing | null = phone && !answering?.coordinator ? {
@@ -390,6 +440,27 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       setSendError(String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** HT-150: a message that waited on the phone goes now, as HT-149's do, with Sending… until the computer has it. */
+  const goWaiting = async (w: WaitingMessage) => {
+    if (!threadId) return;
+    const out: Outgoing = {
+      key: w.key, text: w.text, files: w.files, stored: false, queued: working, exact: true,
+      seen: new Set([...messages.filter((m) => m.role === "user").map((m) => m.id), ...queue.map((q) => q.id)]),
+    };
+    setOutbox((o) => [...o, out]);
+    try {
+      await sendChat(threadId, w.text, null, w.files, ...(w.answers ? [w.answers] : []));
+      dropWaiting(host, w.key);
+      setOutbox((o) => o.map((x) => (x.key === out.key ? { ...x, stored: true } : x)));
+      if (!working) setWorking(true);
+    } catch (e) {
+      // it waits again, and so do those after it, until the next time the phone and the computer are back
+      setOutbox((o) => o.filter((x) => x.key !== out.key));
+      failedAt.current = back.current;
+      setSendError(String(e));
     }
   };
 
@@ -715,10 +786,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
         <div className="chat-col" ref={content}>
-          {error && <div className="error-banner" role="alert">{error}</div>}
+          {/* HT-150: while the phone is offline or the computer asleep, the band says so: a read that couldn't go doesn't */}
+          {error && !waitsFor && <div className="error-banner" role="alert">{error}</div>}
           {older && <div className="chat-older"><a href={href({ page: "chats" })}>Earlier chats</a></div>}
           {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}
-          {messages.length === 0 && !working && loaded !== false && outbox.length === 0 && (readOnly ? <div className="empty"><b>No messages in this chat.</b></div> : phone ? (
+          {messages.length === 0 && !working && loaded !== false && outbox.length === 0 && shownWaiting.length === 0 && (readOnly ? <div className="empty"><b>No messages in this chat.</b></div> : phone ? (
             // HT-149 (C1): the empty chat on a phone: what the Chief is and where it works, and three questions a phone is for,
             // low, above the text box
             <div className="chat-start phone-start">
@@ -771,6 +843,13 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           {callsUnder("")}
           {queueBits}
           {sentQueued.map((o) => <OutgoingMessage key={o.key} text={o.text} files={o.files} state={o.stored ? null : SENDING} />)}
+          {/* HT-150 (C6, C7): the messages that wait on the phone, last, with what each waits for */}
+          {shownWaiting.map((w) => (
+            <OutgoingMessage key={w.key} text={w.text} files={w.files} waiting
+              state={waitsFor === "connection" ? (
+                <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
+              ) : waitsForHost(ws.shown?.name ?? "your computer")} />
+          ))}
           <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
         </div>
       </div>

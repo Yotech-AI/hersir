@@ -57,6 +57,7 @@ import { plugin } from "./shims";
 import { base64url, deviceName, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
+import { forgetOutbox } from "../components/phone/outbox";
 import type { SettingsModel } from "./WebSettings";
 import "../styles/fonts.css";
 import "../styles/tokens.css";
@@ -184,6 +185,19 @@ const hostList = (): Host[] => (client?.hosts() ?? []).map((h) => ({
   projects: [], message: h.state === "offline" && h.message === offline(h.name) ? null : h.message,
 }));
 
+/** HT-150 (C7): a computer that doesn't answer is asleep since Hersir Cloud last saw it, when that is earlier than the
+ *  moment this phone found it off (after the phone was offline itself, that is when it came back). */
+function lastSeen(d: WebDevice, hostId: string) {
+  if (navigator.onLine === false) return;
+  computers(d).then((all) => {
+    const at = all.find((c) => c.id === hostId)?.lastSeenAt;
+    const found = offlineSince.get(hostId);
+    if (!at || found === undefined || at >= found) return;
+    offlineSince.set(hostId, at);
+    void emit("hosts-changed", hostList());
+  }).catch(() => {});
+}
+
 /** Tries every computer that has no session yet, so the switcher says how each one is, the shown one first. */
 function connectAll(c: Client) {
   if (selected) c.connect(selected).catch(() => {});
@@ -202,6 +216,8 @@ function listen(c: Client, hostId: string) {
 /** Signed out by hand, or this device is no longer on Hersir Cloud: it forgets its keys and its computers, then `next`. */
 async function forget(next: Screen) {
   localStorage.removeItem(PUSH_OFF_LATER);
+  // HT-150: the chats kept on this phone, and the messages that waited there
+  forgetOutbox();
   client?.close();
   client = null;
   await forgetDevice().catch(() => {});
@@ -228,6 +244,7 @@ function refused(e: CloudError) {
 async function removedFrom(hostId: string, name: string) {
   if (!device) return;
   await forgetHost(hostId).catch(() => {});
+  forgetOutbox(hostId);
   device.hosts = device.hosts.filter((h) => h.hostId !== hostId);
   client?.dropHost(hostId, removed(name));
   listened.delete(hostId);
@@ -362,7 +379,7 @@ function startApp(d: WebDevice): Client {
   c.onChange(() => {
     for (const h of c.hosts()) {
       if (h.state === "connected") { if (!up.has(h.id)) { up.add(h.id); pushOnConnect(c, h.id); } } else up.delete(h.id);
-      if (h.state === "offline") { if (!offlineSince.has(h.id)) offlineSince.set(h.id, Date.now()); } else offlineSince.delete(h.id);
+      if (h.state === "offline") { if (!offlineSince.has(h.id)) { offlineSince.set(h.id, Date.now()); lastSeen(d, h.id); } } else offlineSince.delete(h.id);
       if (h.state === "removed") void removedFrom(h.id, h.name);
     }
     void emit("hosts-changed", hostList());
