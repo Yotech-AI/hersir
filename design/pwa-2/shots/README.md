@@ -74,3 +74,17 @@ fake's other replies and the `FAKE_ASK` line were reworded there as well. The fr
 | `21-c5-chat-chief-asks-and-permission-375-*.png` | C5: *The Chief asks* with the needs dot, its question, **Deploy now** and **Wait for QA** side by side without numbers, and *Type your own answer*; under it *The Chief asks to run a command*, `npm test` in mono, *On PC*, **Allow** and **Always allow** side by side and **Deny** under them. Above them the desktop's block of the card to review (card 8 builds Waiting for you). |
 | `22-c5-chief-asks-answered-375-*.png` | The same question once answered: *You answered: Wait for QA*, no buttons and no dot. Allow had gone first, and the fake answered *Bash: allowed*. |
 | `23-card-page-until-b2-375-*.png` | KADE-1's block tapped: the card's page (`#/task/KADE-1`) with Back, its id, title and column, until card 9 builds it. |
+
+## HT-152: Waiting for you on a phone
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen, from the PWA built with the
+browser tests' fixture against `web_host` (`e2e/web/waiting-phone.spec.ts`). The things that wait are the Chief's
+questions from `web_host`'s `POST /item` (*Shall I go on with …?*, with the ready answer **Yes**), so every row is *The
+Chief asks* without a card; `web_host` makes no permission question or card in Review (their rows and blocks are tested in
+`src/components/phone/PhoneWaiting.test.tsx`). The frames are W1 to W3 on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `24-w1-waiting-list-375-*.png` | W1: ☰ and *Waiting for you*, *3 things on PC*, and a row per thing with the needs dot, *The Chief asks*, *just now* on the right and its text, the newest at the bottom. The Places bar has Waiting current with its count, 3, and the needs dot. |
+| `25-w2-waiting-one-open-375-*.png` | W2: the newest row tapped (`#/waiting/<id>`): Back and *The Chief asks* on top, no Places bar, and the question as the phone's block: *asked just now*, **Yes** and *Type your own answer*. |
+| `26-w3-waiting-answered-375-*.png` | W3: **Yes** tapped: back on the list, which no longer has it (*2 things on PC*), the count is 2, and the line *Sent to the Chief: Yes.* PC's one chat got *Yes* as the answer. |

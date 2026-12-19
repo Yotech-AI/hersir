@@ -5,7 +5,8 @@
 //
 // The Places bar, 52 high under the text box on page: Chat, Waiting for you with its count and Board, three 22 px icons
 // without labels (open point 8), each named for screen readers; the current one on a raised-2 pill. It hides while the
-// keyboard is up (html.kb-open, usePhone's useVisualViewport).
+// keyboard is up (html.kb-open, usePhone's useVisualViewport). HT-152: Waiting's count, with the needs dot, is the only
+// one on a phone (the chat has no pill above its text box); it goes when nothing waits.
 //
 // The side menu (C9), a sheet on float from the left: Search chats and cards, the four latest earlier chats and All earlier
 // chats, and at its foot you, which opens Settings. More places can go in it later (Teams, HT-137) between the search and you.
@@ -18,6 +19,7 @@ import { listChatThreads, mainChat, search } from "../../api";
 import { href, type Route } from "../../router";
 import { useData } from "../../lib/useData";
 import { useWaiting } from "../../lib/waiting";
+import { useAnswered } from "./answered";
 import type { SearchMatch } from "../../types";
 
 /** The three places a phone moves between with the Places bar. */
@@ -33,10 +35,11 @@ const PLACES: { place: Place; route: Route; icon: LucideIcon }[] = [
 ];
 
 /** The place an address is, when it is one of the three; null for a page one level down. The board is #/board and #/tasks;
- *  the chat is the one you write in (an earlier chat, #/chat/<id>, is one level down: PhoneChat knows which that is). */
+ *  the chat is the one you write in (an earlier chat, #/chat/<id>, is one level down: PhoneChat knows which that is).
+ *  HT-152: one thing open under Waiting for you (#/waiting/<id>) is one level down. */
 export function placeOf(r: Route): Place | null {
   if (r.page === "chat" && !r.id) return "chat";
-  if (r.page === "waiting") return "waiting";
+  if (r.page === "waiting") return r.item ? null : "waiting";
   if ((r.page === "board" || r.page === "tasks") && !r.project) return "board";
   return null;
 }
@@ -67,10 +70,12 @@ export function ComputerTitle({ name, open, onOpen, asleep = false }: { name: st
   );
 }
 
-/** The Places bar. `place`: the current one. `ask`: whether the computer can be asked what waits (Waiting's count). */
+/** The Places bar. `place`: the current one. `ask`: whether the computer can be asked what waits (Waiting's count). HT-152:
+ *  what was answered on this phone a moment ago no longer counts, before the computer's list is read again. */
 export function PlacesBar({ place, ask }: { place: Place; ask: boolean }) {
   const waits = useWaiting(ask);
-  const n = ask ? waits?.length ?? 0 : 0;
+  const { gone } = useAnswered();
+  const n = ask ? (waits ?? []).filter((w) => !gone.has(w.id)).length : 0;
   return (
     <nav className="places" aria-label="Places">
       {PLACES.map((p) => {
