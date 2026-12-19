@@ -15,6 +15,7 @@ import { useMemo, useRef } from "react";
 import { href } from "../../router";
 import { askedLine, listOrder, NO_LONGER_WAITS, permissionNote, rowAgo, rowHead, rowText, sentNote, thingsOn, whoOf } from "../../lib/phoneWaiting";
 import { isChiefItem, useWaiting } from "../../lib/waiting";
+import { useClock } from "../../lib/windowFocus";
 import type { Waiting } from "../../types";
 import { StatusDot } from "../../web/StatusDot";
 import { WaitingBlock } from "../chat/WaitingForYou";
@@ -46,7 +47,8 @@ export function WaitingList({ ask, host }: { ask: boolean; host: string | null }
   const waits = useWaiting(ask);
   const { note, gone } = useAnswered();
   const list = useMemo(() => (ask && waits ? listOrder(waits.filter((w) => !gone.has(w.id))) : null), [ask, waits, gone]);
-  const now = Date.now();
+  // how long ago, again each minute while the phone shows it
+  const now = useClock(60_000);
   return (
     <div className="phone-waiting">
       <div className="pw-scroll">
