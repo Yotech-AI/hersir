@@ -377,7 +377,7 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                   onSave={(md) => updateTask(id, { acceptanceMd: md }).catch(fail)} />
                 {!shared && <section className="block">
                   <div className="block-head"><h3>Attachments</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>Screenshots, exports, specs</span></div>
-                  <FileDrop ownerType="task" ownerId={task.id} readOnly={archived} />
+                  <FileDrop ownerType="task" ownerId={task.id} readOnly={archived || viewer} />
                 </section>}
                 {team && of && !archived ? <SharedRun task={task} team={team} of={of} />
                   : team && !readOnly && !shared && <RunPanel task={task} team={team} />}

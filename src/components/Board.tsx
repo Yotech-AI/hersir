@@ -51,10 +51,12 @@ type Selection = { col: string; ids: ReadonlySet<string>; last: string | null };
 /** A checkbox's change is done in its click (which has Shift); React wants an onChange too. */
 const noop = () => {};
 
-const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch, team }: {
+const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch, team, locked }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; working?: string;
   /** HT-142: a shared card's Teams tag: it waits for your Take (gold), or whose it is ("Taken by Ana on PC"). */
   team?: TeamTag;
+  /** HT-142: a card of a project shared where your role is Viewer: it doesn't drag (and has no Archive or checkbox). */
+  locked?: boolean;
   /** GA-306, cards in Deploy and Done: the checkbox, which ticks the card (with Shift, the cards since the last one ticked). */
   onPick?: (id: string, range: boolean) => void;
   /** Ticked: the accent border and background. */
@@ -73,7 +75,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
   /** HT-112: the name of the batch it is in, first in the quiet line. */
   batch?: string;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled: locked });
   const after = waitsLine(task);
   const pr = pullRef(task.prUrl);
   const prTip = task.prUrl ? `Pull request: ${pullBadge(task.prState).text.toLowerCase()} on ${hostName(task.prUrl)}` : undefined;
@@ -198,9 +200,9 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
 }
 
 function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
-  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf, teamTags }: {
+  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf, teamTags, locked }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
-  teamTags?: Map<string, TeamTag>;
+  teamTags?: Map<string, TeamTag>; locked?: ReadonlySet<string>;
   /** HT-42: the running cards' runs (task id → its CLI, model and start) and the time their minutes count to. */
   runs?: Map<string, CardRun>; now?: number;
   /** A card's title by its identifier, for the "Waits for" tooltips (GA-228). */
@@ -221,7 +223,8 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
   const bulk = compact ? null
     : state.category === "deploy" && target && onMoveMany ? (cards: Task[]) => onMoveMany(cards, state.id, target.id)
     : state.category === "done" && onArchiveMany ? onArchiveMany : null;
-  const cardsOf = (list: string[]) => list.map((id) => byId.get(id)).filter((t): t is Task => !!t);
+  // HT-142: a viewer's shared cards (`locked`) are never among the cards Move all and Archive act on
+  const cardsOf = (list: string[]) => list.filter((id) => !locked?.has(id)).map((id) => byId.get(id)).filter((t): t is Task => !!t);
   const { setNodeRef } = useDroppable({ id: state.id });
   const [shown, setShown] = useState(CAP);
   if (rail) {
@@ -245,9 +248,10 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
     const words = run ? runWords({ ...run, model: run.model || members?.find((m) => m.actorId === run.agentId)?.model }, now ?? Date.now()) : null;
     const badgeOf = agentBadge(t, members, run?.agentId ?? undefined);
     const who = (run?.agentId && members?.find((m) => m.actorId === run.agentId)?.name) || working.get(id) || t.assigneeName || undefined;
-    return <Card key={id} task={t} onOpen={onOpen} onArchive={archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
-      onPick={bulk ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch}
-      team={teamTags?.get(id)} />;
+    const lock = !!locked?.has(id);
+    return <Card key={id} task={t} onOpen={onOpen} onArchive={lock ? undefined : archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
+      onPick={bulk && !lock ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch}
+      team={teamTags?.get(id)} locked={lock} />;
   };
   // The note follows the column: your review, or who starts its cards (its agents when Auto, Run when Manual).
   const note = compact ? null : boardNote(state, members);
@@ -266,7 +270,7 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
               {state.category === "deploy" ? `Move to ${target!.name}` : "Archive"}</button>
             <button className="btn ghost sm icon-only" aria-label="Clear selection" title="Clear selection" onClick={onClear}><X className="icon" /></button>
           </>) : (<>
-            {bulk && ids.length > 0 && (
+            {bulk && cardsOf(ids).length > 0 && (
               <MoveAll state={state} target={state.category === "deploy" ? target : undefined} cards={cardsOf(ids)} onGo={() => { bulk(cardsOf(ids)); onClear(); }} />
             )}
             {RAIL_CATEGORIES.has(state.category) && <button className="btn ghost sm" onClick={() => onToggleRail(state.id)}>Collapse</button>}
@@ -299,10 +303,13 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
 }
 
 export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
-  readOnly, runs, now, batches, teamTags }: {
+  readOnly, runs, now, batches, teamTags, locked }: {
   tasks: Task[]; states: WorkflowState[];
   /** HT-142: the Teams tags of a shared project's cards, by task id (lib/teamTags). */
   teamTags?: Map<string, TeamTag>;
+  /** HT-142: the cards of projects shared where your role is Viewer (lib/useTeams' useViewOnly): they don't drag, and
+   *  Archive, Move all and the checkboxes leave them out. */
+  locked?: ReadonlySet<string>;
   /** HT-112: the batches, by id (lib/batches.ts boardBatches; the same map until they change): in each lane a batch's cards
    *  sit together under its name and state. None: the board as before. */
   batches?: ReadonlyMap<string, BoardBatch>;
@@ -480,7 +487,7 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
       onDragEnd={onDragEnd}>
       <div className={compact ? "board compact" : "board"}>
         {states.map((s) => (
-          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf} teamTags={teamTags}
+          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf} teamTags={teamTags} locked={locked}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
             picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} batchOf={batchOf} />
         ))}
