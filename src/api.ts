@@ -20,12 +20,12 @@ const WINDOW_OWN = /^(app_info|exit_app|selftest_|tour_|set_unsaved_edits|close_
 
 // HT-138: while app.hersir.dev shows a workspace's board, Hersir Cloud answers its commands (src/web/teams/cloud.ts), not
 // the computer: they aren't refused for a computer that can't be reached.
-let answeredHere: () => boolean = () => false;
-export const setAnsweredHere = (f: (() => boolean) | null) => { answeredHere = f ?? (() => false); };
+let answeredHere: (cmd: string) => boolean = () => false;
+export const setAnsweredHere = (f: ((cmd: string) => boolean) | null) => { answeredHere = f ?? (() => false); };
 
 // Every call: in a screen's data hook, a read another hook has on its way with the same arguments is shared (GA-190).
 const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
-  hostRefusal !== null && !WINDOW_OWN.test(cmd) && !answeredHere() ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
+  hostRefusal !== null && !WINDOW_OWN.test(cmd) && !answeredHere(cmd) ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
 /** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's

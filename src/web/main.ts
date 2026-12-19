@@ -69,7 +69,7 @@ import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
 import { webPlace, wsHref } from "./teams/route";
 import { startTeams, teamsEvent } from "./teams/store";
-import { cloudAnswer, cloudAnswers, cloudChanged, cloudReconnected, startCloud } from "./teams/cloud";
+import { cloudAnswer, cloudChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
 import { setAnsweredHere } from "../api";
 import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
@@ -396,11 +396,12 @@ function startApp(d: WebDevice): Client {
         return null;
       }
       case "screenshot_bytes": return (await fileOf(await c.call(selected, cmd, a))).arrayBuffer();
-      // HT-138: while a workspace's board or card shows, Hersir Cloud's rows answer (teams/cloud.ts), never the computer
+      // HT-138: while a workspace's board or card shows, Hersir Cloud's rows answer their reads and refuse their writes
+      // (teams/cloud.ts); the rest still goes to the computer
       default: return cloudAnswer(cmd, a) ?? c.call(selected, cmd, a);
     }
   }, { shouldMockEvents: true });
-  setAnsweredHere(cloudAnswers);
+  setAnsweredHere(cloudOwns);
   for (const h of d.hosts) listen(c, h.hostId);
   const up = new Set<string>();
   c.onChange(() => {

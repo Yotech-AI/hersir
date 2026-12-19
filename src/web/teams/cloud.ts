@@ -1,8 +1,10 @@
 // HT-138 (Teams, HT-d; research 3.1, 3.7 and 3.11): the cloud adapter behind `invoke` in the web build. While app.hersir.dev
 // shows a workspace's board or one of its cards (`setCloudScope`), the board's and the card's read commands (`list_tasks`,
-// `get_task`, `get_team`, `list_comments`, `task_activity`, `list_runs`, `live_runs` …) are answered here, from the
-// workspace's rows on Hersir Cloud, so components/Board.tsx and pages/TaskPage.tsx work unchanged. Every other command is
-// refused with READ_ONLY: only the computer that shares a project writes (T3 a), and nothing here goes to your computer.
+// `get_task`, `get_team`, `list_comments`, `task_activity`, `list_runs`, `live_runs` …: READS) are answered here, from the
+// workspace's rows on Hersir Cloud, so components/Board.tsx and pages/TaskPage.tsx work unchanged, and none of them goes to
+// your computer. What would change a card, a comment, a label, a run or a pull request (WRITES) is refused with READ_ONLY:
+// only the computer that shares a project writes (T3 a). Anything else (the phone's side menu reads your computer's
+// chats) still goes to the computer.
 //
 // The contract with HC-c (word for word):
 // - `GET /workspaces/{ws}/projects/{project_id}/rows` → `{ seq, rows: { <tbl>: [ … ] } }`, every role;
@@ -27,6 +29,8 @@ import * as R from "./cloudRows";
 export const POLL_EVERY = 30_000;
 /** The feed's page. */
 export const PAGE = 500;
+/** The most changes of cards a tab keeps for their activity. */
+const SEEN_MAX = 5000;
 /** What a command that would write, or one the web board has no answer for, says. */
 export const READ_ONLY = "Read-only for now. Cards change on the computers that share them.";
 
@@ -96,9 +100,6 @@ export function setCloudScope(ws: string | null) {
 }
 
 export const cloudScope = () => scope;
-
-/** Whether the adapter answers `invoke` now. */
-export const cloudAnswers = () => scope !== null;
 
 function copyOf(ws: string): Copy {
   let c = copies.get(ws);
@@ -192,6 +193,7 @@ async function feed(c: Copy): Promise<string[]> {
       if (typeof ch?.seq !== "number" || ch.seq <= c.seq) continue;
       const before = R.applyChange(c.tables, ch);
       if (ch.tbl === "tasks") c.seen.push({ at: now, change: ch, before });
+      if (c.seen.length > SEEN_MAX) c.seen.splice(0, c.seen.length - SEEN_MAX);
       tables.add(R.eventTable(ch.tbl));
       c.seq = ch.seq;
     }
@@ -286,11 +288,28 @@ export const cloudVersion = () => version;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** The answer to `cmd` while a workspace's board shows: its rows' answer, or READ_ONLY for any other command. Undefined
- *  while no workspace's board shows: the computer answers. */
+/** The board's and the card page's reads, answered from the workspace's rows. */
+export const READS: ReadonlySet<string> = new Set([
+  "list_projects", "get_project", "get_team", "list_tasks", "get_task", "item_id", "get_builds_on", "list_comments", "task_activity", "list_runs",
+  "live_runs", "list_users", "list_files", "list_screenshots", "run_events", "run_commits", "run_changes", "list_clis", "list_batches",
+  "list_archived_tasks", "pull_requests_for", "card_changes",
+]);
+/** What the board and the card page would write with: refused on app.hersir.dev. */
+export const WRITES: ReadonlySet<string> = new Set([
+  "update_task", "move_task", "move_tasks", "set_task_labels", "add_builds_on", "remove_builds_on", "create_batch", "add_to_batch",
+  "remove_from_batch", "archive_task", "archive_tasks", "restore_task", "restore_tasks", "add_comment", "add_files", "remove_file", "save_label",
+  "remove_label", "start_run", "stop_run", "continue_run", "continue_after_run_for_me", "open_pull_request", "check_pull_request", "hand_card",
+  "start_by_hand", "take_card", "release_card",
+]);
+
+/** Whether the adapter answers `cmd` now: a workspace's board or card shows, and it is one of their reads or writes. */
+export const cloudOwns = (cmd: string) => scope !== null && (READS.has(cmd) || WRITES.has(cmd));
+
+/** The answer to `cmd` while a workspace's board shows: its rows' answer to a read, READ_ONLY to a write. Undefined for
+ *  any other command, and while no workspace's board shows: the computer answers. */
 export function cloudAnswer(cmd: string, args: Record<string, unknown>): Promise<unknown> | undefined {
   const ws = scope;
-  if (!ws) return undefined;
+  if (!ws || !cloudOwns(cmd)) return undefined;
   const c = copyOf(ws);
   return open(ws).then(() => {
     if (!c.ready) throw new Error(c.error ?? READ_ONLY);
@@ -327,8 +346,9 @@ function answer(c: Copy, cmd: string, a: Record<string, unknown>): unknown {
     case "live_runs": return R.liveRunsOf(t);
     case "list_users": return R.peopleOf(t, m);
     // not shared (research 3.2, 5.6): files, screenshots, a run's log and commits, a card's changes, the CLIs
-    case "list_files": case "list_screenshots": case "run_events": case "run_commits": case "list_clis": case "list_batches": return [];
-    case "card_changes": return null;
+    case "list_files": case "list_screenshots": case "run_events": case "run_commits": case "list_clis": case "list_batches":
+    case "list_archived_tasks": case "pull_requests_for": return [];
+    case "card_changes": case "run_changes": return null;
     default: throw new Error(READ_ONLY);
   }
 }

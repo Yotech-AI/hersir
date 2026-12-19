@@ -66,8 +66,8 @@ box. Only with `TEAMS_ON`.
   `#/ws/<id>/card/<KEY-n>`. The workspace's side, its Overview and the phone's side menu list its shared projects.
 - **The cloud adapter** (`src/web/teams/cloud.ts`, `cloudRows.ts`): while a workspace's board or card shows, the web
   build's `invoke` answers the board's and card's reads (`list_tasks`, `get_task`, `get_team`, `list_comments`,
-  `task_activity`, `list_runs`, `live_runs` …) from the workspace's rows, and refuses everything else; nothing goes to your
-  computer then. The rows come from `GET …/projects/{project_id}/rows` and stay current from `GET …/changes?after=<seq>`:
+  `task_activity`, `list_runs`, `live_runs` …) from the workspace's rows, never from your computer, and refuses what would
+  change a card, a comment, a label, a run or a pull request. The rows come from `GET …/projects/{project_id}/rows` and stay current from `GET …/changes?after=<seq>`:
   on `ws.changed`, every 30 seconds while Reverb can't be reached, and once at each reconnect; `410 too_old` loads the rows
   again.
 - **Which projects a workspace shares**: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by }]`, read again
