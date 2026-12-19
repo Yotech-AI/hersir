@@ -1,0 +1,101 @@
+/* HT-142 (HT-f): Teams on the desktop and on app.hersir.dev's writable board: the parts HT-134's design adds (its
+   TEAMS_CSS, design/teams/lib.mjs on its branch), made of the app's tokens only. The rest is the app's own classes. A few
+   (.notice, .dotw, .ws-row, .two-cols) are in src/web/teams/teams.css too, for the web's own pages: the same rules. */
+
+/* ---- a status with its 8 px dot; a hollow ring for nobody ---- */
+.dotw { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dotw .d, .claim .d { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.d.live { background: var(--live); } .d.needs { background: var(--needs); } .d.ok { background: var(--success); }
+.d.fail { background: var(--danger); } .d.off { background: none; border: 1.5px solid var(--text-3); }
+.dotw.ok { color: var(--success); } .dotw.fail { color: var(--danger); }
+.ring { display: inline-block; width: 8px; height: 8px; border: 1.5px solid var(--text-3); border-radius: 50%; flex: none; }
+
+/* ---- a notice above a part, or in a dialog ---- */
+.notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-l);
+  background: var(--raised); }
+.notice > .icon { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--text-2); }
+.notice .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notice .grow span { color: var(--text-2); font-size: var(--fs-sm); }
+.notice .acts { display: flex; gap: 6px; flex: none; align-self: center; flex-wrap: wrap; justify-content: flex-end; }
+.notice.fail { border-color: var(--danger); }
+.notice.fail > .icon { color: var(--danger); }
+
+/* ---- the sidebar: a workspace's section, a project not open here, the outbox's line ---- */
+.nav-item.dim { color: var(--text-3); }
+.nav-item.dim .meta { color: var(--text-3); font-size: var(--fs-xs); }
+.side-line { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); margin: 0 8px 6px; padding: 6px 8px; border: 0;
+  border-radius: var(--radius); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; }
+.side-line:hover { background: var(--hover); }
+.side-line .icon { width: 14px; height: 14px; flex: none; }
+.side-line.fail { color: var(--danger); }
+.side-line .d { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.outbox-pop { width: 380px; max-width: calc(100vw - 24px); }
+.outbox-pop .outbox-refused { padding: 8px; }
+.outbox-pop .outbox-refused .row-acts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.outbox-pop .outbox-wait { display: flex; flex-direction: column; padding: 6px 10px; font-size: var(--fs-sm); }
+.outbox-pop .outbox-wait small { color: var(--text-3); font-size: var(--fs-xs); }
+.outbox-pop .error { margin: 4px 10px 8px; color: var(--danger); font-size: var(--fs-sm); }
+
+/* ---- the dialogs: fields, two boxes side by side, a note ---- */
+.ask.wide { width: min(540px, 100%); }
+.ask .fld { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.ask .fld > label, .ask .fld > .lab { font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
+.ask .fld .hint, .ask .fld .error { font-size: var(--fs-xs); }
+.ask .fld .hint { color: var(--text-3); }
+.ask .fld .error { color: var(--danger); }
+.ask .fld .row { display: flex; gap: 8px; }
+.ask .fld .row .input { flex: 1; min-width: 0; }
+.ask .note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--text-2); font-size: var(--fs-sm); }
+.ask .note .icon { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--text-3); }
+.ask .notice { margin-top: 14px; }
+.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.two-cols h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 600; }
+.two-cols h4 .icon { width: 14px; height: 14px; color: var(--text-3); }
+.two-cols p { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.ws-rows { border-top: 1px solid var(--line); }
+.ws-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ws-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ws-row .grow b { font-weight: 600; }
+.ws-row .grow span { color: var(--text-2); font-size: var(--fs-sm); }
+.ws-row .select { width: 210px; }
+.ws-row label.check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.ws-row label.check.off { opacity: .45; }
+
+/* ---- a shared card: Take and Taken by, who wrote it ---- */
+.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.claim > .icon { width: 16px; height: 16px; flex: none; color: var(--text-2); }
+.claim .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.claim .grow b { font-weight: 500; }
+.claim .grow span { color: var(--text-2); font-size: var(--fs-sm); }
+.btn.take { border-color: var(--needs); color: var(--needs); background: var(--needs-soft); }
+.btn.take:disabled { border-color: var(--line-2); color: var(--text-3); background: none; }
+.run-card .run-local { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; color: var(--text-3); font-size: var(--fs-sm); }
+.run-card .run-local .icon { width: 14px; height: 14px; flex: none; }
+.wrote { color: var(--text-3); font-size: var(--fs-sm); margin: -6px 0 18px; }
+.prop-row .v .ws-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+
+/* ---- the assignee picker with the workspace's members ---- */
+.pop .opt .two { display: flex; flex-direction: column; min-width: 0; padding: 5px 0; line-height: 1.3; text-align: left; }
+.pop .opt .two small { color: var(--text-3); font-size: var(--fs-xs); white-space: normal; }
+.pop .opt.has-two { height: auto; min-height: calc(30px + var(--ui-box, 0px)); }
+.pop .pop-hint { margin: 4px 8px 6px; color: var(--text-3); font-size: var(--fs-xs); }
+
+/* ---- a board card of a shared project ---- */
+.card .who-tag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-3); }
+.card .who-tag .icon { width: 12px; height: 12px; }
+.card .live-tag { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--live); }
+.card .take-tag { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--needs); font-weight: 600; }
+.card .take-tag .d { width: 7px; height: 7px; border-radius: 50%; background: var(--needs); flex: none; }
+.card.waits { border-color: var(--needs); }
+
+/* ---- a conflict: the two versions side by side ---- */
+.conflict-block .notice { margin-bottom: 10px; }
+.conflict { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.conflict > div { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-l); padding: 10px 12px; background: var(--bg); }
+.conflict h5 { margin: 0 0 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); }
+.conflict .prose { font-size: var(--fs-sm); }
+
+/* ---- app.hersir.dev's writable board: Add a card ---- */
+.tm-add { display: flex; gap: 8px; align-items: center; padding: 8px 16px 0; }
+.tm-add .input { flex: 1; max-width: 520px; }
+.tm-add .select { width: 180px; }

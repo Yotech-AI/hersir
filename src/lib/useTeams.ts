@@ -1,0 +1,137 @@
+// HT-142 (HT-f): what the desktop's screens know of Teams, read once and kept current: the account's workspaces, the
+// projects shared from or opened on this computer, the outbox, each open workspace's members and the projects it shares,
+// and each shared card's claim. One store for the sidebar, the card page, the board and Settings, so a change is read
+// once: `workspaces-changed` reads the workspaces, the shared projects and the workspaces' projects again, `outbox-changed`
+// brings the outbox, `claims-changed` reads that card's claim again, `rows-changed` on actors reads the members again.
+// Nothing is read while TEAMS_ON is off, and on app.hersir.dev (the web board has its own, src/web/teams/cloud.ts).
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  cardClaim, members as readMembers, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects, workspaceProjects,
+  workspaces,
+} from "../api";
+import type { CardClaim, OutboxItem, SharedProject, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
+import { TEAMS_ON } from "./teams";
+import { isWebApp } from "./webApp";
+
+/** Signed out, Hersir Cloud out of reach, or fine. */
+export type CloudState = "ok" | "signed_out" | "offline";
+
+type State = {
+  /** null until first read. */
+  workspaces: Workspace[] | null;
+  shared: SharedProject[];
+  outbox: OutboxItem[];
+  cloud: CloudState;
+  error: string | null;
+  members: Map<string, WorkspaceMember[]>;
+  /** The projects each open workspace shares (Open on this computer). */
+  projects: Map<string, WorkspaceProject[]>;
+  claims: Map<string, CardClaim | null>;
+};
+
+let state: State = { workspaces: null, shared: [], outbox: [], cloud: "ok", error: null, members: new Map(), projects: new Map(), claims: new Map() };
+const listeners = new Set<() => void>();
+let started = false;
+let version = 0;
+
+const why = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+const set = (next: Partial<State>) => { state = { ...state, ...next }; version++; listeners.forEach((f) => f()); };
+/** Whether Teams shows here at all: the switch is on and this is the desktop. */
+export const teamsHere = () => TEAMS_ON && !isWebApp();
+
+function readWorkspaces() {
+  workspaces().then((w) => {
+    set({ workspaces: w, cloud: "ok", error: null });
+    // the open workspaces' members and projects
+    for (const x of w.filter((x) => x.openHere)) { readMembersOf(x.id); readProjectsOf(x.id); }
+  }).catch((e) => {
+    const m = why(e);
+    set({ cloud: /sign in/i.test(m) ? "signed_out" : "offline", error: m, workspaces: state.workspaces ?? [] });
+  });
+  sharedProjects().then((shared) => set({ shared })).catch(() => {});
+}
+function readOutbox() { outbox().then((items) => set({ outbox: items })).catch(() => {}); }
+function readMembersOf(ws: string) {
+  readMembers(ws).then((list) => { const m = new Map(state.members); m.set(ws, list); set({ members: m }); }).catch(() => {});
+}
+function readProjectsOf(ws: string) {
+  workspaceProjects(ws).then((list) => { const p = new Map(state.projects); p.set(ws, list); set({ projects: p }); }).catch(() => {});
+}
+function readClaim(taskId: string) {
+  cardClaim(taskId).then((c) => { const m = new Map(state.claims); m.set(taskId, c); set({ claims: m }); }).catch(() => {});
+}
+
+function start() {
+  if (started || !teamsHere()) return;
+  started = true;
+  readWorkspaces();
+  readOutbox();
+  onWorkspacesChanged(readWorkspaces).catch(() => {});
+  onOutboxChanged((items) => set({ outbox: items })).catch(() => {});
+  onClaimsChanged((taskId) => {
+    if (taskId) { if (state.claims.has(taskId)) readClaim(taskId); return; }
+    for (const id of state.claims.keys()) readClaim(id);
+  }).catch(() => {});
+  // a member joined, left or changed role: the open workspaces' members again
+  onRowsChanged((table) => {
+    if (table !== "actors") return;
+    for (const w of state.workspaces ?? []) if (w.openHere) readMembersOf(w.id);
+  }).catch(() => {});
+}
+
+/** Reads again now (Settings' Try again, and after a command that changed something). */
+export function refreshTeams() {
+  if (!teamsHere()) return;
+  readWorkspaces();
+  readOutbox();
+}
+/** Reads one card's claim again (after Take or Release). */
+export const refreshClaim = (taskId: string) => { if (teamsHere()) readClaim(taskId); };
+
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+const snapshot = () => version;
+
+/** The store, current. */
+export function useTeams(): State {
+  useEffect(start, []);
+  useSyncExternalStore(subscribe, snapshot, snapshot);
+  return state;
+}
+
+/** What a project is in Teams here: its workspace (with your role) and whether it is shared from here or a copy; null for
+ *  a project of this computer only, and always with TEAMS_ON off. */
+export type SharedOf = { workspace: Workspace; mode: "host" | "copy" };
+export function useSharedOf(projectId: string | null | undefined): SharedOf | null {
+  const t = useTeams();
+  return useMemo(() => {
+    if (!teamsHere() || !projectId) return null;
+    const p = t.shared.find((s) => s.projectId === projectId);
+    const w = p && t.workspaces?.find((x) => x.id === p.workspaceId);
+    return p && w ? { workspace: w, mode: p.mode } : null;
+  }, [t, projectId]);
+}
+
+/** The workspace's members (null while they're read). */
+export function useMembers(workspaceId: string | null | undefined): WorkspaceMember[] | null {
+  const t = useTeams();
+  useEffect(() => { if (workspaceId && !state.members.has(workspaceId)) readMembersOf(workspaceId); }, [workspaceId]);
+  return workspaceId ? t.members.get(workspaceId) ?? null : null;
+}
+
+/** A shared card's claim: undefined while it's read, null when nobody holds it. Read only for a shared card (`shared`). */
+export function useClaim(taskId: string, shared: boolean): CardClaim | null | undefined {
+  const t = useTeams();
+  useEffect(() => { if (shared && teamsHere()) readClaim(taskId); }, [taskId, shared]);
+  return shared ? t.claims.get(taskId) : null;
+}
+
+/** Reads the claims of these cards once (a board's shared cards), so their tags show. */
+export function useClaims(taskIds: string[], on: boolean): Map<string, CardClaim | null> {
+  const t = useTeams();
+  const key = taskIds.join(",");
+  useEffect(() => {
+    if (!on || !teamsHere()) return;
+    for (const id of taskIds) if (!state.claims.has(id)) readClaim(id);
+  }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return t.claims;
+}
