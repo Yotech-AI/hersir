@@ -149,9 +149,8 @@ pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
 
 /// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each paired web device
 /// with push on and that kind's switch on (HT-154) that isn't connected now, at most one of a kind per device every 30
-/// seconds. Nothing while *Use from
-/// other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own, signed in there; it never says
-/// anything to you. Returns the devices it goes to, before Hersir Cloud answers.
+/// seconds. Nothing while *Use from other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own,
+/// signed in there; it never says anything to you. Returns the devices it goes to, before Hersir Cloud answers.
 pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -> Vec<String> {
     if crate::runs::is_closing(st) || !is_on(st) {
         return vec![];
@@ -262,13 +261,16 @@ pub fn set_kinds(st: &AppState, caller: &Caller, args: &Value) -> Result<Value, 
     };
     let mut now = kinds(st, &id);
     if let Some(m) = asked.filter(|m| !m.is_empty()) {
-        let mut all = serde_json::to_value(now).map_err(|e| (e.to_string(), "failed".to_string()))?;
-        for (k, v) in m {
-            all[k] = v;
+        for (k, v) in &m {
+            let on = v.as_bool().unwrap_or_default();
+            match k.as_str() {
+                "chief" => now.chief = on,
+                "agentAsks" => now.agent_asks = on,
+                "review" => now.review = on,
+                _ => now.run_failed = on,
+            }
         }
-        now = serde_json::from_value(all).map_err(|e| (e.to_string(), "failed".to_string()))?;
         gizai_core::settings::set(&st.db, &kinds_key(&id), &now).map_err(|e| (e.to_string(), "failed".to_string()))?;
-        changed(st);
     }
     Ok(json!({ "on": device.push_on, "kinds": now }))
 }
