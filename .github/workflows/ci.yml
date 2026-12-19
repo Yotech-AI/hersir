@@ -20,10 +20,10 @@
 # the Scoop package (packaging/scoop), install.ps1, gizai-mcp's Cargo.toml or this workflow, Windows builds Hersir as
 # Release builds does and installs it with Scoop from a local bucket (the scoop job). It signs, releases, publishes and
 # uploads nothing.
-# The ubuntu-24.04 job runs on the self-hosted runner hersir on Jefsev's computer (HT-144, docs/CI.md), in a Docker
-# container limited to 4 CPUs and 8 GB, only for a push to this repository or a pull request from a branch in it: a
-# fork's code never runs there, so a fork's pull request gets the same checks on GitHub's ubuntu-24.04. No secret
-# reaches it. Every other job runs on GitHub's runners.
+# The ubuntu-24.04 job runs on yotech-ci, the Yotech-AI organisation's self-hosted runner on Jefsev's computer (HT-144,
+# HT-159, docs/CI.md), in a Docker container limited to 4 CPUs and 6 GB, only for a push to this repository or a pull
+# request from a branch in it: a fork's code never runs there, so a fork's pull request gets the same checks on
+# GitHub's ubuntu-24.04. No secret reaches it. Every other job runs on GitHub's runners.
 name: CI
 
 # Nothing runs on a push to production: the release's pull request into production ran it.
@@ -126,14 +126,15 @@ jobs:
         os: [ubuntu-24.04, macos-15, windows-latest]
         include:
           # The container ubuntu-24.04 runs in on the self-hosted runner (docs/CI.md): Ubuntu 24.04, pinned by digest,
-          # which its first step fills with what the job needs. --init reaps the processes a test leaves behind, as
-          # systemd does on GitHub's runner. /cache, the folder cache next to the runner, keeps Rust, cargo's downloads
+          # which its first step fills with what the job needs, limited to 4 CPUs and 6 GB as every Yotech-AI job on
+          # yotech-ci is. --init reaps the processes a test leaves behind, as systemd does on GitHub's runner. /cache,
+          # HT-144's cache folder (it stays where it was when the job moved to yotech-ci), keeps Rust, cargo's downloads
           # and target/ (in /cache/target, which the checkout's target/ links to), and npm's and apt's downloads from run
           # to run, capped at 20 GB by the job's last steps.
           - os: ubuntu-24.04
             container:
               image: ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
-              options: --cpus 4 --memory 8g --init
+              options: --cpus 4 --memory 6g --init
               volumes:
                 - /home/jefsev/actions-runner/hersir/cache:/cache
               env:
@@ -143,19 +144,22 @@ jobs:
                 npm_config_cache: /cache/npm
                 LANG: C.UTF-8
     # On its own system, except when it takes its job's result on main (Tested on main): that only reads the result, so
-    # it runs on a light Linux runner and never waits for a macOS one. ubuntu-24.04 runs on the self-hosted runner hersir
-    # on Jefsev's computer, in the container above, only for a push to this repository or a pull request from a branch
-    # in it (head.repo.full_name is this repository): a fork's code never runs there, so a fork's pull request, and a
-    # run in a fork, take GitHub's ubuntu-24.04, without the container.
+    # it runs on a light Linux runner and never waits for a macOS one. ubuntu-24.04 runs on the organisation's
+    # self-hosted runner yotech-ci on Jefsev's computer, in the container above, only for a push to this repository or a
+    # pull request from a branch in it (head.repo.full_name is this repository): a fork's code never runs there, so a
+    # fork's pull request, and a run in a fork, take GitHub's ubuntu-24.04, without the container.
     runs-on: >-
       ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os != 'ubuntu-24.04' && matrix.os
       || github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
-      && fromJSON('["self-hosted", "linux", "hersir"]') || 'ubuntu-24.04' }}
+      && fromJSON('["self-hosted", "linux", "yotech-ci"]') || 'ubuntu-24.04' }}
     container: >-
       ${{ needs.plan.outputs.main == '' && matrix.os == 'ubuntu-24.04'
       && github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
       && matrix.container || '' }}
-    timeout-minutes: 90
+    # yotech-ci runs one job at a time for every Yotech-AI repository, so a stuck ubuntu-24.04 job holds the others' CI:
+    # it stops after 45 minutes (a run takes about 16, one that builds everything again about 20). The other systems
+    # keep 90, on GitHub's runners.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 45 || 90 }}
     steps:
       # Windows' git turns LF into CRLF on checkout; the tests read scripts and text files as they are in the repository.
       # (Linux's and macOS's git keep LF.)
@@ -412,6 +416,35 @@ jobs:
         shell: bash
         run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache
 
+      # On the self-hosted runner, the most memory the kernel couldn't drop, from here to the job's end. memory.peak (The
+      # container's memory peak) counts the page cache too: the files the kernel keeps in memory, and drops first when the
+      # container reaches its cap. In a build this size that always reaches the cap, so it can't show what the build and
+      # the tests need. Every second this adds up the processes' own memory (anon), tmpfs (shmem) and the kernel's
+      # (kernel) in the container's memory.stat, and at each new peak keeps it, with the time and the five biggest
+      # processes, in /tmp/memory-kept-peak. It runs on its own, in the background, until the container stops.
+      - name: Watch the container's memory
+        if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          watch_memory() {
+            local peak=0 now
+            while sleep 1; do
+              now="$(awk '$1 == "anon" || $1 == "shmem" || $1 == "kernel" { s += $2 } END { print s + 0 }' "$CGROUP/memory.stat")"
+              if [ "$now" -gt "$peak" ]; then
+                peak="$now"
+                {
+                  echo "$((peak / 1024 / 1024))"
+                  date -u +%H:%M:%S
+                  ps -eo rss=,args= --sort=-rss | head -5 | awk '{ mb = int($1 / 1024); $1 = ""; printf "%6d MB %s\n", mb, substr($0, 2, 140) }'
+                } > "$OUT.new"
+                mv "$OUT.new" "$OUT"
+              fi
+            done
+          }
+          export -f watch_memory
+          export CGROUP=/sys/fs/cgroup OUT=/tmp/memory-kept-peak
+          setsid bash -c watch_memory < /dev/null > /dev/null 2>&1 &
+
       - run: ${{ env.AS_USER }} npm ci
         if: steps.run.outputs.test == 'true'
 
@@ -430,14 +463,21 @@ jobs:
       - run: ${{ env.AS_USER }} cargo test --workspace --no-fail-fast
         if: steps.run.outputs.rust == 'true'
 
-      # How much of its 8 GB the container used at most, and whether the kernel killed a process for it (a linker, say):
-      # the numbers to go by when the limit needs to change.
+      # How much of its 6 GB the container used at most, and whether the kernel killed a process for it (a linker, say):
+      # the numbers to go by when the limit or the jobs need to change. memory.peak counts the page cache, which the kernel
+      # drops first, so in a run this size it says the cap; the peak it couldn't drop (Watch the container's memory) is the
+      # one that must stay under the cap, with oom and oom_kill at 0 and no swap.
       - name: The container's memory peak
         if: always() && runner.environment == 'self-hosted'
         continue-on-error: true
         shell: bash
         run: |
-          echo "Memory peak: $(($(cat /sys/fs/cgroup/memory.peak) / 1024 / 1024)) MB of $(($(cat /sys/fs/cgroup/memory.max) / 1024 / 1024)) MB."
+          max="$(($(cat /sys/fs/cgroup/memory.max) / 1024 / 1024))"
+          echo "Memory peak: $(($(cat /sys/fs/cgroup/memory.peak) / 1024 / 1024)) MB of $max MB, with the page cache, which the kernel drops first at the cap."
+          if [ -f /tmp/memory-kept-peak ]; then
+            echo "Peak of what the kernel couldn't drop (processes, tmpfs, the kernel's own), measured every second: $(sed -n 1p /tmp/memory-kept-peak) MB of $max MB, at $(sed -n 2p /tmp/memory-kept-peak) UTC. The biggest processes then:"
+            tail -n +3 /tmp/memory-kept-peak
+          fi
           echo "Swap peak: $(($(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null || echo 0) / 1024 / 1024)) MB."
           grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/memory.events
 
