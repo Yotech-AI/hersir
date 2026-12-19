@@ -27,6 +27,26 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const WORKFLOWS = readdirSync(join(ROOT, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
 const RUNNER = ["self-hosted", "linux", "hersir"];
 
+// ---- Child processes: every one has a time limit ----
+// This file runs in npm test on the runner too. A child that waits for ever there (round 4: unshare in the container)
+// held the whole job until its 90-minute timeout. So each child gets a limit and a timeout fails its test by name.
+const CHILD_LIMIT_MS = 60_000;
+function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { encoding: "utf8", killSignal: "SIGKILL", ...opts, timeout: opts.timeout ?? CHILD_LIMIT_MS });
+  if (r.error?.code === "ETIMEDOUT") throw new Error(`${cmd} ${args.slice(0, 3).join(" ")}… didn't finish within ${opts.timeout ?? CHILD_LIMIT_MS} ms`);
+  if (r.error) throw r.error;
+  return r;
+}
+
+// Unprivileged user namespaces with subordinate uids (unshare --map-auto). Docker refuses them: there unshare --map-auto
+// leaves a helper waiting for ever that keeps unshare's output open, so a probe that reads the output never returns.
+// The probe tries --map-root-user first (it starts no helper), ignores the output and has a time limit.
+function canUnshareRoot(env = process.env, timeout = 10_000) {
+  if (process.platform !== "linux") return false;
+  const ok = (args) => spawnSync("unshare", [...args, "true"], { env, stdio: "ignore", killSignal: "SIGKILL", timeout }).status === 0;
+  return ok(["--map-root-user"]) && ok(["--map-auto", "--map-root-user"]);
+}
+
 // ---- GitHub's expressions: enough of them for runs-on, container: and if: ----
 
 function tokens(text) {
@@ -475,7 +495,7 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
         writeFileSync(join(dir, path), randomBytes(size));
       }
       const script = capScript().replaceAll("/cache", dir).replace("$((20 * 1024 * 1024))", "$((1024))");
-      const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { encoding: "utf8" });
+      const r = run("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script]);
       const left = Object.fromEntries(["target", ...Object.keys(files).filter((p) => !p.startsWith("target/"))].map((p) => [p, existsSync(join(dir, p))]));
       return { code: r.status, out: r.stdout + r.stderr, left };
     } finally {
@@ -537,12 +557,12 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
       mkdirSync(ws);
       const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GITHUB_WORKSPACE: ws };
       const git = (...args) => {
-        const r = spawnSync("git", ["-c", "user.name=QA", "-c", "user.email=qa@invalid", ...args], { cwd: ws, env, encoding: "utf8" });
+        const r = run("git", ["-c", "user.name=QA", "-c", "user.email=qa@invalid", ...args], { cwd: ws, env });
         expect(r.status, r.stderr).toBe(0);
         return r.stdout;
       };
       const step = () => {
-        const r = spawnSync("bash", ["--noprofile", "--norc", "-c", body.replaceAll("/cache", cache)], { env, encoding: "utf8" });
+        const r = run("bash", ["--noprofile", "--norc", "-c", body.replaceAll("/cache", cache)], { env });
         expect(r.status, r.stdout + r.stderr).toBe(0);
       };
       git("init", "-q");
@@ -625,8 +645,9 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
 
   // The first step's safe.directory lines, then Check get.sh's fetch from the checkout and git -C in it, as root in a
   // user namespace where the checkout belongs to uid 1000, as on the runner. Needs unprivileged user namespaces with
-  // subordinate uids (unshare --map-auto); skipped where they are off, as on GitHub's ubuntu-24.04 and in the container.
-  const canUnshare = unix && spawnSync("unshare", ["--map-auto", "--map-root-user", "true"]).status === 0;
+  // subordinate uids (unshare --map-auto); skipped where they are off, as on GitHub's ubuntu-24.04 and in the container
+  // (canUnshareRoot says why that probe ignores the output and has a time limit).
+  const canUnshare = canUnshareRoot();
   it.skipIf(!canUnshare)("lets root fetch from and read a checkout the runner's user owns, and git refuses it without them (unshare, Linux only)", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-safe-")));
     try {
@@ -640,7 +661,7 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
       ].join(" && ");
       // As in Check get.sh: get.sh's src_git fetch from HERSIR_REPO, then git -C in the checkout.
       const use = `git init -q "${dir}/src-$1" && git -C "${dir}/src-$1" fetch -q --depth 1 -- "$GITHUB_WORKSPACE" HEAD && git -C "$GITHUB_WORKSPACE" rev-parse HEAD`;
-      const asRoot = (script, tag) => spawnSync("unshare", ["--map-auto", "--map-root-user", "bash", "--noprofile", "--norc", "-ec", script, "bash", tag], { env, encoding: "utf8" });
+      const asRoot = (script, tag) => run("unshare", ["--map-auto", "--map-root-user", "bash", "--noprofile", "--norc", "-ec", script, "bash", tag], { env });
       const init = asRoot(setup, "setup");
       expect(init.status, init.stderr).toBe(0);
 
@@ -653,7 +674,7 @@ describe("ci.yml: ubuntu-24.04 on the runner hersir in the pinned container, a f
       expect(withLines.stdout.trim()).toMatch(/^[0-9a-f]{40}$/);
     } finally {
       // Files of uid 1000 inside the namespace are a subordinate uid here: remove them from inside it.
-      spawnSync("unshare", ["--map-auto", "--map-root-user", "rm", "-rf", dir]);
+      run("unshare", ["--map-auto", "--map-root-user", "rm", "-rf", dir]);
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -713,5 +734,63 @@ describe("one run per branch, every action pinned, and the docs", () => {
     const ciSection = agents.slice(agents.indexOf("## CI"), agents.indexOf("\n## ", agents.indexOf("## CI") + 1));
     expect(ciSection).toContain("`docs/CI.md`");
     expect(ciSection).toContain("runner `hersir`");
+  });
+});
+
+// ---- Round 4: no child process can hold npm test ----
+// On the runner npm test hung for 87 minutes in this file: in the container, the unshare probe waited for ever.
+
+describe("every child process of this file has a time limit", () => {
+  const linux = process.platform === "linux";
+
+  it("starts children only through run() and canUnshareRoot(), both with a timeout", () => {
+    const src = read("scripts/self-hosted-ci.test.mjs");
+    expect(src.match(/^import .* from "node:child_process";$/gm)).toEqual(['import { spawnSync } from "node:child_process";']);
+    const calls = src.split("\n").filter((l) => new RegExp("spawn" + "Sync\\(").test(l) && !/^\s*\/\//.test(l));
+    expect(calls).toHaveLength(2);
+    for (const l of calls) expect(l, l.trim()).toMatch(/\btimeout\b/);
+  });
+
+  it.skipIf(!unix)("fails a child that doesn't finish, naming it, instead of waiting (Unix only)", () => {
+    const t = Date.now();
+    expect(() => run("sleep", ["30"], { timeout: 300 })).toThrow(/^sleep 30… didn't finish within 300 ms$/);
+    expect(Date.now() - t).toBeLessThan(5000);
+  });
+
+  // A fake unshare on PATH that does what Docker's does with --map-auto: it fails, and a process it started keeps its
+  // output open (sleep stands in for the helper). The probe must come back at once, with false.
+  function fakeUnshare(body, probe) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-unshare-")));
+    const pids = join(dir, "pids");
+    try {
+      writeFileSync(join(dir, "unshare"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      const t = Date.now();
+      const ok = probe({ PATH: `${dir}:${process.env.PATH}`, PIDS: pids });
+      return { ok, ms: Date.now() - t };
+    } finally {
+      // End the exact processes the fake started, then the folder.
+      for (const pid of existsSync(pids) ? readFileSync(pids, "utf8").split("\n").filter(Boolean) : []) {
+        try {
+          process.kill(Number(pid), "SIGKILL");
+        } catch {}
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.skipIf(!linux)("the unshare probe returns false at once where unshare fails and leaves its output open, as in Docker (Linux only)", () => {
+    const r = fakeUnshare('sleep 30 &\necho $! >> "$PIDS"\necho "unshare: unshare failed: Operation not permitted" >&2\nexit 1', (env) => canUnshareRoot(env));
+    expect(r.ok).toBe(false);
+    expect(r.ms).toBeLessThan(5000);
+  });
+
+  it.skipIf(!linux)("the unshare probe gives up on an unshare that never finishes (Linux only)", () => {
+    const r = fakeUnshare('echo $$ >> "$PIDS"\nexec sleep 30', (env) => canUnshareRoot(env, 300));
+    expect(r.ok).toBe(false);
+    expect(r.ms).toBeLessThan(5000);
+  });
+
+  it.skipIf(!linux)("the unshare probe says yes where both forms work", () => {
+    expect(fakeUnshare("exit 0", (env) => canUnshareRoot(env)).ok).toBe(true);
   });
 });
