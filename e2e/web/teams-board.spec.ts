@@ -6,7 +6,10 @@
 // `ws.changed`. The web app is the fixture's, built with VITE_HERSIR_TEAMS=1 (playwright.config.ts).
 //
 // - a change on the sharing computer shows on the board within two seconds;
-// - nothing that writes shows, on the board or a card's page; a viewer and a member see the same board;
+// - HT-142: a viewer sees nothing that writes, on the board or a card's page, and the viewer's line under the board; a
+//   member (and an owner) sees the same board, writable: Add a card, and the card page's title, texts and comment box;
+// - HT-142: a member's Add a card, title, comment and Assign to me go to Hersir Cloud as changes (its feed has them, as
+//   every computer reads it) and show on the board and the card within two seconds;
 // - with Reverb gone (the browser's socket to it closed and refused) the board catches up within 30 seconds;
 // - after `410 too_old` the board loads the rows again.
 // The cloud adapter's own checks (every write refused, the 30-second ask only while Reverb is down, a reconnect) are
@@ -17,6 +20,8 @@ import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } 
 import { CONTROL, FIXTURE_FILE } from "../../playwright.config";
 
 const READ_ONLY = "Read-only for now. Cards change on the computers that share them.";
+/** HT-142: the line under a viewer's board (src/lib/teams.ts viewerLine). */
+const viewerLine = (ws: string) => `You can only view ${ws.endsWith("s") ? `${ws}'` : `${ws}'s`} projects.`;
 const COLUMNS = ["To do", "In progress", "Review", "Done"];
 /** The columns the desktop's board draws open: Done is a rail with its count, as on the desktop. */
 const OPEN = ["To do", "In progress", "Review"];
@@ -105,16 +110,17 @@ async function nothingWrites(page: Page) {
 }
 
 test.describe("the board at a computer's width", () => {
-  test("shows the shared project's columns and cards read-only, with the line under it; a change on the sharing computer shows within two seconds", async ({ page, request }) => {
+  test("shows the shared project's columns and cards, writable for its owner (HT-142); a change on the sharing computer shows within two seconds", async ({ page, request }) => {
     const w = await workspace(request, { name: `Board ${tag()}` });
     const k = key();
     const s = await share(request, w.id, k);
     await openBoard(page, w.id, k);
     expect(await boardText(page, k)).toEqual(["To do: #1 Sign-in page", "In progress: #2 Board on the web", "Review: ", "Done: 1"]);
-    await expect(page.locator(".tm-board-line")).toHaveText(READ_ONLY);
+    // HT-142: the owner writes: Add a card, and no read-only line
+    await expect(page.getByRole("form", { name: "Add a card" })).toBeVisible();
+    await expect(page.locator(".tm-board-line")).toHaveCount(0);
     // a teammate's agent at work: Frontend, with the teal dot
     await expect(card(page, `${k}-2`).locator(".run")).toHaveAttribute("title", /^Frontend for .+ is working$/);
-    await nothingWrites(page);
     // the side lists the shared project, current
     await expect(page.locator(".tm-side").getByRole("link", { name: `Kade ${k}` })).toHaveAttribute("aria-current", "page");
 
@@ -129,27 +135,86 @@ test.describe("the board at a computer's width", () => {
     await expect(column(page, "To do").locator(".card")).toHaveCount(0);
   });
 
-  test("a viewer and a member see the same board, and neither has a control that writes", async ({ page, request }) => {
+  test("a viewer and a member see the same board; the viewer has no control that writes and the member has (HT-142)", async ({ page, request }) => {
     const { email } = await control<{ email: string }>(request, "GET", "/signin");
     const seen: string[][] = [];
     for (const role of ["viewer", "member"]) {
       const owner = `owner-${tag()}@example.com`;
-      const w = await workspace(request, { name: `${role} ${tag()}`, owner });
+      const name = `${role} ${tag()}`;
+      const w = await workspace(request, { name, owner });
       await control(request, "POST", `/teams/member?${q({ ws: w.id, email, role })}`);
       const k = key();
       await share(request, w.id, k, { email: owner });
       await openBoard(page, w.id, k);
-      await expect(page.locator(".tm-board-line")).toHaveText(READ_ONLY);
       await expect(card(page, `${k}-2`).locator(".run")).toHaveAttribute("title", /^Frontend for .+ is working$/);
-      await nothingWrites(page);
+      if (role === "viewer") {
+        await expect(page.locator(".tm-board-line")).toHaveText(viewerLine(name));
+        await expect(page.getByRole("form", { name: "Add a card" })).toHaveCount(0);
+        await nothingWrites(page);
+      } else {
+        await expect(page.locator(".tm-board-line")).toHaveCount(0);
+        await expect(page.getByRole("form", { name: "Add a card" })).toBeVisible();
+      }
       seen.push(await boardText(page, k));
-      // a card's page, read-only too
+      // a card's page: read-only for the viewer, writable for the member
       await card(page, `${k}-1`).click();
       await expect(page).toHaveURL(new RegExp(`#/ws/${w.id}/card/${k}-1$`));
       await expect(page.locator("main").getByText("The form goes first, then the reset link.")).toBeVisible();
-      await nothingWrites(page);
+      const title = page.locator("main").getByRole("textbox", { name: "Title" });
+      if (role === "viewer") {
+        await nothingWrites(page);
+        await expect(title).toHaveAttribute("readonly", "");
+      } else {
+        await expect(title).not.toHaveAttribute("readonly", "");
+        await expect(page.locator("main").getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+      }
     }
     expect(seen[0]).toEqual(seen[1]);
+  });
+
+  test("a member's writes go to Hersir Cloud as changes and show within two seconds: Add a card, a title, a comment, Assign to me (HT-142)", async ({ page, request }) => {
+    const { email } = await control<{ email: string }>(request, "GET", "/signin");
+    const owner = `owner-${tag()}@example.com`;
+    const w = await workspace(request, { name: `Writes ${tag()}`, owner });
+    const me = await control<{ memberId: string }>(request, "POST", `/teams/member?${q({ ws: w.id, email, role: "member", name: "Jeffrey" })}`);
+    const k = key();
+    const s = await share(request, w.id, k, { email: owner });
+    const feed = async () => (await control<{ changes?: { tbl: string; row_id: string; op: string; cols: Record<string, unknown> | null }[] } |
+      { tbl: string; row_id: string; op: string; cols: Record<string, unknown> | null }[]>(request, "GET", `/teams/feed?${q({ ws: w.id })}`));
+    const changes = async () => { const f = await feed(); return Array.isArray(f) ? f : f.changes ?? []; };
+    await openBoard(page, w.id, k);
+
+    // Add a card: Hersir Cloud numbers it, and it shows in To do
+    const made = `Made on the web ${tag()}`;
+    await page.getByRole("textbox", { name: "Title of the new card" }).fill(made);
+    await page.getByRole("form", { name: "Add a card" }).getByRole("button", { name: "Add a card" }).click();
+    await expect(column(page, "To do").locator(".card .title").filter({ hasText: made })).toBeVisible({ timeout: 2_000 });
+    await expect(column(page, "To do").locator(".card").filter({ hasText: made }).locator(".id")).toHaveText(`${k}-4`);
+    expect((await changes()).some((c) => c.tbl === "tasks" && c.op === "insert" && c.cols?.title === made)).toBe(true);
+
+    // the card's page: a new title, a comment, Assign to me
+    await card(page, `${k}-1`).click();
+    const main = page.locator("main");
+    await expect(main.getByText("The form goes first, then the reset link.")).toBeVisible();
+    const title = `Sign-in page ${tag()}`;
+    await main.getByRole("textbox", { name: "Title" }).fill(title);
+    await main.getByRole("textbox", { name: "Title" }).press("Enter");
+    await expect.poll(async () => (await changes()).some((c) => c.row_id === s.cards[`${k}-1`] && c.cols?.title === title), { timeout: 2_000 }).toBe(true);
+    await expect(main.getByRole("textbox", { name: "Title" })).toHaveValue(title);
+
+    const said = `From the web ${tag()}`;
+    await main.getByRole("textbox", { name: "New comment" }).click();
+    await page.keyboard.type(said);
+    await main.getByRole("button", { name: "Comment", exact: true }).click();
+    await expect(main.getByText(said)).toBeVisible({ timeout: 2_000 });
+    const comment = (await changes()).find((c) => c.tbl === "comments" && c.cols?.body_md === said);
+    expect(comment?.cols?.author_actor_id).toBe(me.memberId);
+
+    if (await main.getByRole("button", { name: "Show properties" }).isVisible()) await main.getByRole("button", { name: "Show properties" }).click();
+    await page.getByRole("button", { name: "Assign to me" }).click();
+    await expect.poll(async () => (await changes()).some((c) => c.row_id === s.cards[`${k}-1`] && c.cols?.assignee_actor_id === me.memberId), { timeout: 2_000 })
+      .toBe(true);
+    await expect(page.locator(".props")).toContainText("Jeffrey");
   });
 
   test("a card's page shows the agent at work and its comment, and a change to the card while it is open", async ({ page, request }) => {
@@ -160,16 +225,17 @@ test.describe("the board at a computer's width", () => {
     const main = page.locator("main");
     await expect(main.getByText("Board on the web").first()).toBeVisible({ timeout: 30_000 });
     await expect(main.getByText("Live", { exact: true })).toBeVisible();
-    await nothingWrites(page);
+    // HT-142: its owner may write: the title is editable, and nothing that only a computer has (Run, Archive) shows
+    await expect(main.getByRole("button", { name: /^(Archive|Run|Continue|Take|Release|Open pull request)\b/i })).toHaveCount(0);
     await main.getByRole("tab", { name: /^Runs/ }).click();
     await expect(main.getByText(/Frontend for /).first()).toBeVisible();
     // the crumbs lead back to the board
     await expect(main.getByRole("link", { name: `Kade ${k}` }).first()).toHaveAttribute("href", `#/ws/${w.id}/board/${s.projectId}`);
     const title = `Board on the web ${tag()}`;
     await change(request, w.id, s.cards[`${k}-2`], { title });
-    // the title is the card page's read-only Title field
+    // the title is the card page's Title field, writable for its owner (HT-142)
     await expect(main.getByRole("textbox", { name: "Title" })).toHaveValue(title, { timeout: 2_000 });
-    await expect(main.getByRole("textbox", { name: "Title" })).toHaveAttribute("readonly", "");
+    await expect(main.getByRole("textbox", { name: "Title" })).not.toHaveAttribute("readonly", "");
   });
 });
 
