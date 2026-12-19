@@ -38,30 +38,34 @@ export function whoOf(w: Pick<Waiting, "id" | "kind" | "title">): string {
 /** A row's first line: who, and the card it is about: "The Chief asks · HT-129". */
 export const rowHead = (w: Pick<Waiting, "id" | "kind" | "title" | "card">): string => (w.card?.id ? `${whoOf(w)} · ${w.card.id}` : whoOf(w));
 
-/** Markdown as one plain line: no marks, links as their words, every line break a space. */
+/** Markdown as one plain line: no marks, links as their words, every line break a space. Underscores stay: they are in
+ *  names (run_for_me) far more often than they mark words. */
 export function plainLine(md: string): string {
   return md
     .replace(/```[\s\S]*?```/g, (code) => code.replace(/```\w*/g, " "))
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
-    .replace(/(\*\*|__|\*|_|~~|`)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(\*\*|\*|~~|`)(?=\S)([\s\S]*?\S)\1/g, "$2")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/** A command as one line, as written. */
+const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
+
 /** What a thing is, in a row's two lines: the question, the command ("Run npm run build:web in HT-131's worktree?"), why
- *  a card is on hold, the commands to run, or a card's title. */
+ *  a card is on hold, the commands to run, or a card's title. Commands stay as written. */
 export function rowText(w: Pick<Waiting, "kind" | "text" | "commands" | "card" | "title">): string {
   if (w.kind === "review") return w.card?.title?.trim() || w.title;
   if (w.kind === "permission") {
     if (w.commands?.length) {
-      const command = plainLine(permissionWhat(w));
+      const command = oneLine(permissionWhat(w));
       return w.card?.id ? `Run ${command} in ${w.card.id}'s worktree?` : `Run ${command}?`;
     }
     return plainLine(w.text ?? "") || w.title;
   }
-  if (w.kind === "run_for_me") return plainLine(w.text ?? "") || (w.commands ?? []).join("; ") || w.title;
+  if (w.kind === "run_for_me") return plainLine(w.text ?? "") || oneLine((w.commands ?? []).join("; ")) || w.title;
   return plainLine(w.text ?? "") || w.card?.title?.trim() || w.title;
 }
 
