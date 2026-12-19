@@ -471,8 +471,7 @@ and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and
 on hold, the Chief's merge and *PC is back* send no pushes.
 
 **Who gets one**: each paired device of kind `web` with push on and that kind's switch on that isn't removed and isn't
-connected now (a session
-here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
+connected now (a session here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
 host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
 Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
 device subscribes again), `402`, `429` and any other error never reach you; all but the 409 get a line in Hersir's log.
