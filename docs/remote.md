@@ -518,6 +518,13 @@ subscription; a computer that was off then is told when it connects again. At ea
 subscription goes to Hersir Cloud again (it drops one a push service said is gone). Signing out from Settings turns them
 off first.
 
+**N1, Notifications** (HT-154, `#/settings/notifications`, with Back): once notifications are on, Settings has a row,
+"Choose what PC sends this phone", for the computer the chip shows. N1 says "Tell me on this phone when" over four
+switches (The Chief asks something, An agent asks to run something, A card is ready for review, A run failed) and "PC
+sends these. Each computer has its own switches." It reads them with `remote_push_kinds {}` from that computer, and a
+switch sends `remote_push_kinds { "kinds": { <its name>: true | false } }` there at once; one the computer refuses (it
+is offline, or its Hersir is older) goes back, with the computer's sentence under them.
+
 **The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
 RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
 version of Hersir." at Allow notifications. So is the client id the PWA signs in with, `VITE_HERSIR_WEB_CLIENT_ID`
@@ -530,8 +537,11 @@ PWA's one-time setup*).
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
 In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-S5 (Add to Home Screen) shows at the start until Not now (for that tab), and Allow notifications opens it (HT-148: no
-longer after pairing).
+the sign-in screen's last line says "On iPhone, add Hersir to your Home Screen first." with Show me how, which opens I1
+(HT-154): a sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
+Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
+same sheet there. Nothing shows between pairing and the chat, or before the chat. Android and a computer's browser use
+their own Install, and show no line.
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
