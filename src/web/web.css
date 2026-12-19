@@ -198,15 +198,15 @@ a { color: var(--accent-text); }
 .web-switch-row { display: flex; align-items: center; gap: var(--pwa-space-3); min-height: 52px; padding: 0 var(--pwa-space-4); color: var(--text);
   font: var(--type-body); letter-spacing: var(--type-body-spacing); cursor: pointer; }
 .web-switch-row > span { flex: 1; min-width: 0; }
-.web-switch { position: relative; flex: none; width: 44px; height: 26px; margin: 0; border-radius: var(--radius-full); background: var(--raised-2);
-  appearance: none; -webkit-appearance: none; cursor: pointer; transition: background .15s; }
-.web-switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
-.web-switch:checked { background: var(--accent); }
-.web-switch:checked::before { transform: translateX(18px); }
-.web-switch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.web-switch:disabled { cursor: default; opacity: .5; }
-@media (prefers-reduced-motion: reduce) { .web-switch, .web-switch::before { transition: none; } }
+.web-switch[type="checkbox"] { display: block; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border: 0; border-radius: var(--radius-full);
+  background: var(--raised-2); box-shadow: inset 0 0 0 1px var(--line); appearance: none; -webkit-appearance: none; cursor: pointer; transition: background .15s; }
+.web-switch[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff;
+  clip-path: none; visibility: visible; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
+.web-switch[type="checkbox"]:checked, .web-switch[type="checkbox"]:checked:hover { background: var(--accent); box-shadow: none; }
+.web-switch[type="checkbox"]:checked::before { transform: translateX(18px); }
+.web-switch[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.web-switch[type="checkbox"]:disabled { cursor: default; opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .web-switch[type="checkbox"], .web-switch[type="checkbox"]::before { transition: none; } }
 .web-kinds-foot { margin: 0; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 .web-kinds-wait { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 0; color: var(--text-2); font: var(--type-meta);
   letter-spacing: var(--type-meta-spacing); }
