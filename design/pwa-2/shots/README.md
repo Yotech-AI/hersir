@@ -46,3 +46,15 @@ frames are C1 to C3 and the part Composer on Figma page `664:2`.
 | `15-sending-375-*.png` | The moment after Send: the message in its bubble with *Sending…* under it, before the computer has it. |
 | `16-steps-open-375-*.png` | The step line opened: its tool card under it, the chevron turned down. |
 | `17-plus-sheet-375-*.png` | + opens one sheet: Take a photo, Add photos and Add files. |
+
+## HT-150: offline and the computer asleep
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen, from the PWA built with the
+browser tests' fixture against `web_host` (as HT-146's). The phone goes offline with the browser's offline mode; PC
+"sleeps" as in `e2e/web/hosts-phone.spec.ts`: the phone's connection to the relay is closed and new ones are refused.
+The time in C7 is when the fake Hersir Cloud last saw PC. The frames are C6 and C7 on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `18-c6-chat-offline-375-*.png` | C6: the chat stays under the band *No connection. What is here stays, and a new message waits on this phone.*, and a message written then has *Waits for the connection · Cancel* under it. It went by itself once the phone was online. |
+| `19-c7-chat-computer-asleep-375-*.png` | C7: PC with the hollow ring in the top bar, the band *PC is asleep since 11:23. The Chief answers when it wakes.* with **Switch** (it opens Switch computer), and a message sent then with *Waits for PC*. It went once PC answered again (the phone asks every 30 s). |
