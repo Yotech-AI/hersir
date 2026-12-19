@@ -109,6 +109,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // HT-148: the two numbers' hash label (no storage key), byte for byte as pairing.rs `NUMBERS_LABEL` has it.
     // HT-150: the key of what the phone keeps of the chat (its Chief and the messages that wait) is new, and is called
     // hersir.chat.outbox, beside HT-85's hersir.chat.drafts.
+    // HT-137: two keys of app.hersir.dev's own, new with Teams: an invite's token waiting in this tab while it signs in
+    // (sessionStorage) and the audit log's heads this browser checked (localStorage, kept across restarts).
     const session: Record<string, string[]> = {
       "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
       "src/lib/waiting.ts": ['"hersir.waiting.hidden"'],
@@ -118,7 +120,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
       "src/web/pairing.ts": ['"hersir-pair-1"', '"hersir-pair-numbers-1"'],
       "src/web/signin.ts": ['"hersir-sign-in"'],
-      "src/web/main.ts": ['"hersir-pair"', '"hersir-home-later"', '"hersir-push-off-later"', '"hersir-open"', '`hersir-open`'],
+      "src/web/main.ts": ['"hersir-pair"', '"hersir-home-later"', '"hersir-push-off-later"', '"hersir-open"', '`hersir-open`', '"hersir-invite"'],
+      "src/web/teams/audit.ts": ['"hersir-audit-heads"', '`hersir-audit-heads`'],
       "src/web/push.ts": ['"hersir-push-1"'],
       "src/web/sw.ts": ['"hersir-shell-"', '"hersir-open"'],
       "src/web/notify.ts": ['"hersir-test"'],

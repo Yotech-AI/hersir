@@ -13,6 +13,7 @@ mod chunks_test;
 mod docs_test;
 mod entitlement_test;
 mod ht136_workspaces_test;
+mod ht137_web_teams_test;
 mod ht148_pair_request_test;
 mod keys_test;
 mod no_plaintext_test;

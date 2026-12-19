@@ -35,6 +35,9 @@ vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
   };
 });
 
+// HT-137 QA: the account's workspaces (teams/store.ts) as a stand-in: none read yet, as before the device signed in
+vi.mock("./teams/store", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWorkspaces: () => ({ list: null, error: null }) }));
+
 // HT-146: what waits for you, as the Places bar and the Waiting for you placeholder read it
 const waitList: { now: unknown[] | null } = { now: null };
 vi.mock("../lib/waiting", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWaiting: (on: boolean) => (on ? waitList.now : []) }));
@@ -51,9 +54,11 @@ const { WebApp } = await import("./WebApp");
 const { ON_A_COMPUTER } = await import("../lib/webApp");
 const { href } = await import("../router");
 
-const g = globalThis as unknown as { window?: unknown };
+const g = globalThis as unknown as { window?: { location: { hash: string } } & Record<string, unknown>; location?: unknown };
 const before = g.window;
-afterEach(() => { g.window = before; });
+const beforeLocation = g.location;
+// HT-137 QA: the web app reads `location` itself too (teams/route.ts), as a browser has it beside `window.location`
+afterEach(() => { g.window = before; g.location = beforeLocation; });
 
 /** A host as the web app's window lists it (main.ts hostList): no projects, no Inbox. */
 const host = (h: Host): Host => ({ offlineSince: null, projects: [], inbox: 0, ...h });
@@ -63,6 +68,7 @@ const host = (h: Host): Host => ({ offlineSince: null, projects: [], inbox: 0, .
 function at(hash: string, shown: Shown = { id: "h1", name: "PC", state: "connected", message: null },
   { hosts, online = true, went = null }: { hosts?: Host[]; online?: boolean; went?: { hostId: string; at: number } | null } = {}): string {
   g.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
+  g.location = g.window.location;
   ws.shown = shown && host(shown);
   ws.selected = shown?.id ?? null;
   ws.hosts = (hosts ?? (shown ? [shown] : [])).map(host);
@@ -368,6 +374,7 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
   it("Settings is one level down: Back and Settings, no Places bar, its headings in sentence case", () => {
     layout.phone = true;
     g.window = { location: { hash: "#/settings" }, addEventListener() {}, removeEventListener() {} };
+    g.location = g.window.location;
     ws.shown = host({ id: "h1", name: "PC", state: "connected", message: null });
     ws.selected = "h1";
     ws.hosts = [ws.shown];
