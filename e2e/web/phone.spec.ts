@@ -599,7 +599,7 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
 });
 
 // HT-151 (changed on purpose; design/pwa-2/README.md, *Words that change*): a card's link no longer says Open this on a
-// computer: it opens the card's page (#/task/<id>), its title and column until card 9 builds it. The card's block under an
+// computer: it opens the card's page (#/task/<id>), its title and column (HT-153: board-phone.spec.ts has the rest). The card's block under an
 // answer (C4) is in src/components/phone/PhoneBlocks.test.tsx: no fake CLI's answer links a card (hersir:task/<id>).
 test("a card link in a chat opens the card's page with its title and column, and Back to the chat", async ({ page }) => {
   await openChat(page);
@@ -632,10 +632,10 @@ test("a card link in a chat opens the card's page with its title and column, and
   await page.goto("/#/projects");
   await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("This opens in Hersir on PC.", { exact: true })).toBeVisible();
-  // HT-146: the board is a place of the Places bar, its placeholder until card 9 says the board opens on PC
+  // HT-146: the board is a place of the Places bar; HT-153: the board itself, read-only, no longer Open this on a computer
   await page.goto("/#/board");
-  await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("The board opens in Hersir on PC.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Read-only on the phone. Ask the Chief to move or change a card.", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toHaveCount(0);
 });
 
 // GA-397 (merged with this): a phone without network showed S8 (No connection) instead of main's sentence with Try again.

@@ -79,7 +79,7 @@ describe("the card's words, word for word", () => {
   });
 
   it("no word the plan retired", () => {
-    const all = Object.values(lib).filter((v): v is string => typeof v === "string").join(" ");
+    const all = (Object.values(lib) as unknown[]).filter((v): v is string => typeof v === "string").join(" ");
     expect(all).not.toMatch(/Inbox|New task|New chat/);
   });
 });
