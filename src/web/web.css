@@ -243,12 +243,10 @@ a { color: var(--accent-text); }
 
 /* ---------- every tap target at least 44 on the phone (README, *Radius, spacing, sizes*) ----------
    The answer's Copy: 44 square, round, centred where the 28 one was, so its row under the answer keeps its 28 and the
-   time its place. An answer the Chief offers and Your next message answers this: rows 44 high. Waiting for you's pill:
-   the README's 44-high row, its count 44 high to tap; its hairline drawn inside, so the buttons in it fill its height. */
+   time its place. An answer the Chief offers and Your next message answers this: rows 44 high. HT-152: Waiting for you has
+   no pill on a phone: its count is in the Places bar. */
 .web-app.phone .answer-copy { width: var(--tap); height: var(--tap); margin: 0 -8px; border-radius: var(--radius-full); }
 .web-app.phone .ask-row { min-height: var(--tap); }
-.web-app.phone .waiting-pill { height: var(--tap); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
-.web-app.phone .waiting-pill .wf-count { display: inline-flex; align-items: center; align-self: stretch; min-height: var(--tap); }
 
 /* ---------- HT-146: the shell (design/pwa-2/README.md, C8 to C10; components/phone/PhoneShell.tsx) ----------
    The top bar, 48 high under the phone's status bar on page: ☰ or Back on the left, the place's title in Label in the
@@ -282,7 +280,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .place-count { display: inline-flex; align-items: center; gap: var(--pwa-space-1); height: 20px; padding: 0 6px; border-radius: var(--radius-full);
   background: var(--needs-soft); color: var(--needs); font: 600 13px/20px var(--font-sans); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 
-/* Waiting for you and the board until their own cards: centred under the top bar, as a place a phone doesn't show */
+/* The board until its own card: centred under the top bar, as a place a phone doesn't show */
 .web-app.phone .phone-island > .phone-elsewhere { flex: 1; }
 
 /* Earlier chats (C8), one level down: the search field on raised-2 over the list, no line under it; the rows plain, the
@@ -500,3 +498,33 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .web-app.phone .phone-card-page { display: flex; flex-direction: column; gap: var(--pwa-space-2); padding: var(--pwa-space-4) var(--pwa-side); }
 .web-app.phone .pcp-title { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); overflow-wrap: anywhere; }
 .web-app.phone :is(.pcp-column, .pcp-note) { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
+/* ---------- HT-152: Waiting for you, a place of its own on a phone (design/pwa-2/README.md, *The chat* 9; W1 to W3;
+   components/phone/PhoneWaiting.tsx) ----------
+   W1: "3 things on PC" in Meta text-2, 20 from the sides. A row per thing, 14 from its hairline: the needs dot in the middle
+   of its first line and 12 from its words; who and which card in Meta text-2, how long ago in Meta text-3 on the right;
+   then two lines in Body. The hairline between rows starts under the words. W2: the thing's block 16 from the sides.
+   W3: the line that says what was sent, 16 from the sides and from the Places bar, on the page's opposite (text's colour)
+   with radius 12, so it reads as a passing note and not as one of the rows. */
+.web-app.phone .phone-waiting { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.web-app.phone .pw-scroll { flex: 1; min-height: 0; padding: 4px 0 var(--pwa-space-4); overflow-y: auto; overscroll-behavior: contain; }
+.web-app.phone .phone-waiting:has(.pw-note:not([hidden])) .pw-scroll { padding-bottom: 76px; }
+.web-app.phone .pw-count { margin: 0; padding: 0 20px; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); line-height: 20px; }
+.web-app.phone .pw-list { margin: 0; padding: 0; list-style: none; }
+.web-app.phone .pw-list > li { position: relative; }
+.web-app.phone .pw-list > li + li::before { content: ""; position: absolute; top: 0; left: 40px; right: 20px; height: 1px; background: var(--line); }
+.web-app.phone .pw-row { display: grid; grid-template-columns: var(--dot) minmax(0, 1fr); column-gap: var(--pwa-space-3); row-gap: var(--pwa-space-1);
+  padding: 14px 20px; color: var(--text); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.web-app.phone .pw-row:active { background: var(--raised); }
+.web-app.phone .pw-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.web-app.phone .pw-dot { grid-column: 1; grid-row: 1; align-self: center; }
+.web-app.phone .pw-head { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--pwa-space-2); min-width: 0;
+  font: var(--type-meta); letter-spacing: var(--type-meta-spacing); line-height: 20px; }
+.web-app.phone .pw-who { min-width: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.web-app.phone .pw-ago { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.web-app.phone .pw-text { grid-column: 2; display: -webkit-box; overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing);
+  overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.web-app.phone .pw-open .pw-scroll { display: flex; flex-direction: column; gap: var(--pwa-space-3); padding: var(--pwa-space-2) var(--pwa-side) var(--pwa-space-4); }
+.web-app.phone .pw-gone { margin: 0; padding: 0 4px; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pw-note { position: absolute; right: var(--pwa-side); bottom: var(--pwa-side); left: var(--pwa-side); margin: 0; padding: var(--pwa-space-3) var(--pwa-space-4);
+  border-radius: var(--radius-field); background: var(--text); color: var(--page); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); line-height: 20px; }

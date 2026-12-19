@@ -9,12 +9,15 @@
 // kept above the keyboard. HT-146 (design/pwa-2/README.md, C8 to C10) gives it its shell (components/phone/PhoneShell):
 // - the top bar: ☰ opens the side menu; the place's title in the middle, on the chat the computer's name with ⌄, which
 //   opens Switch computer (C10); a page one level down (an earlier chat, Earlier chats, a card, Settings) has Back instead;
-// - the Places bar under the text box: Chat, Waiting for you (#/waiting) with its count, and Board (#/board). Waiting for
-//   you and the board are placeholders until their own cards build them; the board says to open it on a computer;
+// - the Places bar under the text box: Chat, Waiting for you (#/waiting) with its count, and Board (#/board). The board is
+//   a placeholder until its own card builds it, which says to open it on a computer;
 // - the side menu (C9): Search chats and cards, the latest earlier chats, All earlier chats, and you, which opens Settings.
 // HT-151: a card's page (#/task/<id>) opens on the phone, where a card's block and its link in a chat go: its title and
 // column until card 9 builds the page (components/phone/PhoneCardPage). Its changes and screenshots still say Open this
 // on a computer.
+// HT-152 (design/pwa-2/README.md, *The chat* 9; W1 to W3): Waiting for you is a place of its own on a phone
+// (components/phone/PhoneWaiting): its list under ☰ and its title, and one thing open (#/waiting/<id>) one level down,
+// with Back and no Places bar. At 600px and wider #/waiting and #/waiting/<id> are the chat, at that item.
 //
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
 // the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone).
@@ -32,12 +35,12 @@ import { DrawerHost } from "../lib/drawers";
 import { leaveBand, select, startHosts, useWorkspace } from "../lib/hosts";
 import { isReachable } from "../lib/remote";
 import { ON_A_COMPUTER } from "../lib/webApp";
-import { useWaiting, waitingCount } from "../lib/waiting";
 import { ChatPage } from "../pages/ChatPage";
 import { HostBand, HostOffline } from "../components/HostOffline";
 import { BackButton, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { PhoneCardPage } from "../components/phone/PhoneCardPage";
+import { WaitingItem, WaitingList } from "../components/phone/PhoneWaiting";
 import { watchSteps } from "../components/phone/back";
 import { ComputerTitle, MenuButton, PLACE_NAMES, PlacesBar, SideMenu, placeOf, type Place } from "../components/phone/PhoneShell";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
@@ -64,20 +67,6 @@ export function BoardPlace({ host }: { host: string | null }) {
       <Icon icon={Monitor} size={22} />
       <p className="t-section">{ON_A_COMPUTER}</p>
       <span>{host ? `The board opens in Hersir on ${host}.` : "The board opens in Hersir on your computer."}</span>
-    </div>
-  );
-}
-
-/** Waiting for you, on a phone, until its own card builds its list: how many things wait, and the chat, at whose end each
- *  one waits to be answered. `ask`: whether the computer can be asked. */
-export function WaitingPlace({ ask }: { ask: boolean }) {
-  const waits = useWaiting(ask);
-  const n = ask ? waits?.length ?? null : null;
-  return (
-    <div className="phone-elsewhere" role="status">
-      {n !== null && <p className="t-section">{n === 0 ? "Nothing waits for you." : `${waitingCount(n)}.`}</p>}
-      {n !== null && <span>{n === 0 ? "When the Chief or an agent needs you, it shows in the chat." : "Answer each one at the end of the chat."}</span>}
-      {n !== null && n > 0 && <a className="btn" href="#/chat">Open the chat</a>}
     </div>
   );
 }
@@ -159,8 +148,13 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
         {banner}
         {inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
           : keepChat ? theChat
-          : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton />} title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
-          : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingPlace key={session} ask={ask} />)
+          : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton to={route.page === "waiting" ? { page: "waiting" } : undefined} />}
+            title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
+          : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingList key={session} ask={ask} host={shown?.name ?? null} />)
+          // HT-152 (W2): one thing open under Waiting for you, one level down
+          : route.page === "waiting" && route.item ? (cut && shown
+            ? <><PhoneTopBar left={<BackButton to={{ page: "waiting" }} />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
+            : <WaitingItem key={`${session}:${route.item}`} id={route.item} ask={ask} />)
           : place === "board" ? atPlace("board", <BoardPlace host={shown?.name ?? null} />)
           : route.page === "task" && route.id && !route.view && shown ? (cut && !band
             ? <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>

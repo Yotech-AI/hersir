@@ -8,6 +8,8 @@
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx). HT-62: a block hidden for later leaves the
 // end of the chat and still counts in the pill, which shows them again; an address with its item shows that one again.
+// HT-152: on a phone no pill and no Hide for later: Waiting for you is a place of its own there, with its count in the
+// Places bar (components/phone/PhoneWaiting.tsx); the blocks stay at the chat's end, where they were asked.
 // HT-39: while the Chief answers, under the last message Hersir's mark and a quiet line, with no pulse. HT-61: the line says what
 // the Chief does and for how long ("Thinking · 12 s"), and once it had more than one step the whole answer's time (StepWords).
 // HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
@@ -135,8 +137,10 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // Hidden ones are dropped only after a read that succeeded, and per workspace (another computer's has its own items).
   const ws = useWorkspace();
   const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingRead, ws.remote ? ws.shown?.id ?? null : null);
-  // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once
-  const shownWaits = useMemo(() => shownOf(waits, hiding.hidden), [waits, hiding.hidden]);
+  // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once.
+  // HT-152: on a phone nothing is hidden: it has no pill to show them again, and Waiting for you is a place of its own there.
+  const phone = usePhoneLayout();
+  const shownWaits = useMemo(() => (phone ? waits : shownOf(waits, hiding.hidden)), [phone, waits, hiding.hidden]);
   const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
@@ -171,7 +175,6 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // you sits under the messages; once the keyboard shortens the conversation, that block can fill the view. The message's
   // own answer is not such a block: Approve and Discard are in it, and the view must not scroll up over them.
   const stickMessage = useRef(false);
-  const phone = usePhoneLayout();
   const phoneOn = useRef(false);
   phoneOn.current = phone;
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
@@ -868,7 +871,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
-          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
+          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks} />
         </div>
       </div>
       {readOnly && sendError && (
@@ -888,8 +891,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
-              onShowHidden={showHidden} />
+            {/* HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you a place of its own: no pill here */}
+            {!phone && <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+              onShowHidden={showHidden} />}
             <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}

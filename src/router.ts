@@ -4,7 +4,8 @@ import { startTransition, useEffect, useState } from "react";
 export const PAGES_WITH_ID = ["task", "project", "client", "doc", "devdocs", "team", "agent", "chat"] as const;
 // chat: the one chat you write in; chat/<id>: an earlier chat, to read. chats: Earlier chats, with a search.
 // waiting: Waiting for you, one of the web app's three places on a phone (HT-146); the desktop app shows the chat there,
-// where Waiting for you is at its end.
+// where Waiting for you is at its end. HT-152: #/waiting/<item id> is one thing open there (`item`); on the desktop, the chat
+// at that item, as #/chat?item=<id>.
 // devdocs: a project's page in the sidebar's Docs section, #/devdocs/<project id>; doc is one of a project's documents.
 export const PAGES = ["chat", "chats", "waiting", "tasks", "board", "task", "projects", "project", "clients", "client", "doc", "devdocs", "team", "agent", "users", "settings", "usage", "memory", "editor", "terminal"] as const;
 export type Page = (typeof PAGES)[number];
@@ -17,6 +18,7 @@ export type Page = (typeof PAGES)[number];
  *  "overview" its Overview (HT-80); without one, the project's first tab (its Coordinator's, or Overview without one).
  *  On a project's Docs page, `docs` is the page's own address after #/devdocs/<project id>/ (src/docs/route.ts).
  *  On the chat, `item` is what the Chief asked that it opens at (HT-7): #/chat?item=<id>, what a notification links to.
+ *  HT-152: on Waiting for you, the thing open (#/waiting/<id>).
  *  HT-28: `at`, a message the chat opens at, marked (a search hit): #/chat?at=<message id> in the chat you write in,
  *  #/chat/<chat id>?at=<message id> in an earlier chat. */
 export type Route = { page: Page; id?: string; view?: "graph" | "changes" | "screenshots" | "time" | "overview"; run?: string; docs?: string; project?: string;
@@ -78,6 +80,7 @@ export function parseHash(hash: string): Route {
   }
   if (page === "usage") return (USAGE_TABS as readonly string[]).includes(parts[1] ?? "") ? { page, id: parts[1] } : { page };
   if (page === "memory") return memoryRoute(parts.slice(1));
+  if (page === "waiting") return parts[1] ? { page, item: decoded(parts[1]) } : { page };
   if (scoped(page)) return parts[1] === "project" && parts[2] ? { page, project: decodeURIComponent(parts[2]) } : { page };
   // a card's changes (GA-112): #/task/<id>/changes, and one run's: #/task/<id>/changes/run/<run id>
   if (page === "task" && parts[1] && parts[2] === "changes") {
@@ -116,6 +119,7 @@ export function href(r: Route): string {
   if (r.page === "project" && r.id && (r.view === "time" || r.view === "overview")) return `#/project/${encodeURIComponent(r.id)}/${r.view}`;
   if (r.page === "devdocs" && r.id && r.docs) return `#/devdocs/${encodeURIComponent(r.id)}/${r.docs}`;
   if (r.page === "chat" && !r.id && r.item) return `#/chat?item=${encodeURIComponent(r.item)}`;
+  if (r.page === "waiting") return `#/waiting${r.item ? "/" + encodeURIComponent(r.item) : ""}`;
   if (r.page === "chat" && r.at) return `#/chat${r.id ? "/" + encodeURIComponent(r.id) : ""}?at=${encodeURIComponent(r.at)}`;
   return `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}`;
 }

@@ -20,8 +20,9 @@ export type AskPlaces = {
 };
 export const AskContext = createContext<AskPlaces>({});
 
-/** A ready answer, sent in the chat with the Chief as the answer to the ask `id` (a Coordinator's goes on to its own thread). */
-const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
+/** A ready answer, sent in the chat with the Chief as the answer to the ask `id` (a Coordinator's goes on to its own thread).
+ *  HT-152: Waiting for you on a phone sends it so too. */
+export const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
 
 /** What a block knows of its ask before chatItem answers: what the message, the call or the entry of Waiting for you said. */
 export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed">>

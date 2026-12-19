@@ -33,6 +33,10 @@
 // who asks, the command in mono and where it runs, Allow and Always allow side by side and Deny under them, each sending
 // what the desktop's sends. The desktop's blocks stay as they are. OnPhone makes the choice: WaitingForYou and Block call
 // no hook for it, so they can still be called as plain functions.
+// HT-152 (design/pwa-2/README.md, *The chat* 9): on a phone Waiting for you is a place of its own (phone/PhoneWaiting.tsx,
+// W1 to W3), with its count in the Places bar, so the chat there has no pill above the text box (ChatThread) and no Hide
+// for later; its blocks stay in the chat where they were asked. One thing open there that has no phone block of its own (a
+// call that waits for your OK, commands to run, a hold) is this one's (WaitingBlock).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
@@ -128,7 +132,7 @@ function WaitingAsk({ w, at, current, onAnswer, onHide }: {
 }
 
 /** One block. `current`: the one up and down are at. `onHide`: Hide for later (HT-62). HT-82: not for what the Chief or a
- *  Coordinator asks (WaitingAsk). */
+ *  Coordinator asks (WaitingAsk). HT-152: also one thing open under Waiting for you on a phone (WaitingBlock). */
 function Block({ w, at, current, you, onHide }: {
   w: Waiting; at: number; current: boolean; you?: string; onHide?: (w: Waiting) => void;
 }) {
@@ -227,6 +231,12 @@ function Block({ w, at, current, you, onHide }: {
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );
+}
+
+/** HT-152: one entry's block, for one thing open under Waiting for you on a phone: a call that waits for your OK, commands
+ *  to run, or a hold, with the same buttons as at the chat's end. */
+export function WaitingBlock({ w, you }: { w: Waiting; you?: string }) {
+  return <Block w={w} at={0} current={false} you={you} />;
 }
 
 // ---------- HT-84: the cards to review ----------

@@ -11,6 +11,8 @@
 //   while an agent works on it). It opens the card's page (#/task/<id>).
 // - A pull request (C4), after its card: its number, GitHub or Bitbucket, its title and its state with a dot (merged, closed,
 //   checks, QA). It opens the pull request there.
+// HT-152: Waiting for you opens one thing as its block (phone/PhoneWaiting.tsx): its first line is then the card and when it
+// was asked (`head`), as who asks is the top bar's title, and a permission question's answer tells it (`onAnswered`).
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import { answerPermission, getTask, itemId, pullRequestsFor } from "../../api";
@@ -43,16 +45,17 @@ function StateLine({ s }: { s: BlockState }) {
 // ---------- the Chief asks ----------
 
 /** What the Chief or a Coordinator asks, on a phone. The same props as AskBlock; the links and Hide for later aren't
- *  drawn here (the question names its cards; Waiting for you is a place of its own on the phone). */
-export function PhoneAsk({ id, who, seed, text, at, current }: {
-  id: string; who: string; seed: AskSeed; text?: string; at?: number; current?: boolean;
+ *  drawn here (the question names its cards; Waiting for you is a place of its own on the phone). HT-152: `head`, its first
+ *  line in place of who asks (Waiting for you: "HT-129 · asked 5 min ago"). */
+export function PhoneAsk({ id, who, seed, text, at, current, head }: {
+  id: string; who: string; seed: AskSeed; text?: string; at?: number; current?: boolean; head?: string;
 }) {
   const { a, state, waits, err, pending, answers, body, send, own, placed, attr } = useAsk({ id, seed, text, at, current });
   const question = body.trim() ? body : a.title?.trim() ?? "";
   return (
     <section className={`phone-block pb-ask${placed?.current ? " current" : ""}${waits ? "" : " answered"}`} aria-label={a.title?.trim() || who}
       aria-current={placed?.current || undefined} {...attr}>
-      <Head who={who} waits={waits} />
+      <Head who={head ?? who} waits={waits} />
       {question && <div className="pb-text"><MarkdownView md={question} /></div>}
       {waits ? (
         <>
@@ -105,8 +108,11 @@ function Command({ text }: { text: string }) {
 }
 
 /** A question whether a tool may run, on a phone: who asks, what, where, and Allow, Always allow and Deny, each answering
- *  as the desktop's block does (answerPermission). `at`, `current`: its place among the blocks of Waiting for you. */
-export function PhonePermission({ w, at, current }: { w: Waiting; at: number; current: boolean }) {
+ *  as the desktop's block does (answerPermission). `at`, `current`: its place among the blocks of Waiting for you at the
+ *  chat's end. HT-152: `head`, its first line in place of who asks; `onAnswered`, once the answer went. */
+export function PhonePermission({ w, at, current = false, head, onAnswered }: {
+  w: Waiting; at?: number; current?: boolean; head?: string; onAnswered?: (a: PermissionAnswer) => void;
+}) {
   const host = useWorkspace().shown?.name ?? null;
   const [err, setErr] = useState<string | null>(null);
   // busy from the tap until the call returned, and a little longer: the block leaves on the next read of waiting()
@@ -114,14 +120,14 @@ export function PhonePermission({ w, at, current }: { w: Waiting; at: number; cu
   const ask = permissionOf(w);
   const answer = (a: PermissionAnswer) => {
     setErr(null);
-    pending.act(a, () => (ask ? answerPermission(ask.runId, ask.requestId, a) : Promise.reject(new Error("This question can't be answered here"))),
+    pending.act(a, () => (ask ? answerPermission(ask.runId, ask.requestId, a).then(() => { onAnswered?.(a); }) : Promise.reject(new Error("This question can't be answered here"))),
       (e) => setErr(String(e).replace(/^Error:\s*/, "")));
   };
   const what = permissionWhat(w);
   return (
-    <section className={`phone-block pb-permission${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title}
+    <section className={`phone-block pb-permission${current ? " current" : ""}`} {...(at === undefined ? {} : { [blockAttr]: at })} aria-label={w.title}
       aria-current={current || undefined}>
-      <Head who={w.title} waits />
+      <Head who={head ?? w.title} waits />
       <div className="pb-command">
         {what && <Command text={what} />}
         <p className="pb-where">{permissionWhere(w.card?.id, host)}</p>
