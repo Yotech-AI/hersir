@@ -10,8 +10,8 @@
 //   before Stripe Checkout opens, Manage billing (Stripe's portal), and after Checkout "Hersir Personal is on. Thank you.".
 //
 // The account page isn't part of Teams: it shows without the switch.
-import { useState } from "react";
-import { ExternalLink, Laptop, Monitor, Plus, Smartphone } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CreditCard, ExternalLink, Laptop, Monitor, MonitorSmartphone, Plus, Settings, Smartphone, User } from "lucide-react";
 import { Icon } from "../Icon";
 import { BottomSheet } from "../../components/phone/PhoneShell";
 import { TEAMS_ON } from "../../lib/teams";
@@ -26,11 +26,34 @@ import { refreshWorkspaces, useLoad, useWorkspaces } from "./store";
 import { accountHref, wsHref, type AccountTab } from "./route";
 import { LeaveAsk, OnlyOwnerAsk } from "./Members";
 import {
-  DEVICES_FOOT, PAYMENT_ON_STRIPE, PERSONAL, PERSONAL_CANCELLED, PERSONAL_FAILED, PERSONAL_NONE, PERSONAL_ON, ROLE_NAMES, SECURITY_FOOT,
+  BILLING_TEXT, DEVICES_FOOT, PAYMENT_ON_STRIPE, PERSONAL, PERSONAL_CANCELLED, PERSONAL_FAILED, PERSONAL_NONE, PERSONAL_ON, ROLE_NAMES, SECURITY_FOOT,
   SECURITY_HEAD, STRIPE_AFTER, UPGRADE_TITLE, personalEnded,
 } from "./words";
 
 export const TAB_NAMES: Record<AccountTab, string> = { account: "Account", devices: "Devices", plan: "Plan and billing" };
+const TABS: [AccountTab, typeof User][] = [["account", User], ["devices", MonitorSmartphone], ["plan", CreditCard]];
+
+/** At a computer's width the account's pages have a side like a workspace's (HT-132's Settings: Account, Devices, Plan and
+ *  billing), with ☰ and the computer chip on top and Settings at its foot. */
+export function AccountSide({ tab, top }: { tab: AccountTab; top: ReactNode }) {
+  return (
+    <aside className="side tm-side" aria-label="Account">
+      <div className="side-main">
+        <div className="side-top tm-side-top">{top}</div>
+        <div className="nav-section">
+          <div className="nav-label">Account</div>
+          {TABS.map(([t, icon]) => (
+            <a key={t} className={`nav-item${t === tab ? " on" : ""}`} href={accountHref(t)} aria-current={t === tab ? "page" : undefined}>
+              <Icon icon={icon} size={16} /><span>{TAB_NAMES[t]}</span></a>
+          ))}
+        </div>
+      </div>
+      <div className="side-foot"><div className="side-foot-rows">
+        <a className="nav-item" href="#/settings"><Icon icon={Settings} size={16} /><span>Settings</span></a>
+      </div></div>
+    </aside>
+  );
+}
 
 /** Where cloud.hersir.dev keeps what the app only links to (decision 0004). */
 export function securityLinks(server: string) {
@@ -56,21 +79,33 @@ export type AccountModel = {
 
 export function AccountPage({ tab, model, back }: { tab: AccountTab; model: AccountModel; back: string | null }) {
   return (
-    <div className="web-settings tm-account">
+    <div className={model.phone ? "web-settings tm-account" : "ws-col tm-account desk"}>
+      {!model.phone && <h1>{TAB_NAMES[tab]}</h1>}
       {tab === "account" ? <AccountTabPage model={model} /> : tab === "devices" ? <DevicesTab model={model} /> : <PlanTab model={model} back={back} />}
     </div>
   );
 }
 
-/** A row that links out to cloud.hersir.dev. */
-function LinkOut({ href, title, sub, danger = false }: { href: string; title: string; sub?: string; danger?: boolean }) {
+/** A row that links out to cloud.hersir.dev; at a computer's width it says where on its end (HT-132's AC1). */
+function LinkOut({ href, title, sub, end, danger = false }: { href: string; title: string; sub?: string; end: string; danger?: boolean }) {
   return (
     <a className={`tm-row tm-link${danger ? " danger" : ""}`} href={href} rel="noopener noreferrer">
       <span className="tm-row-text"><span className="tm-row-title">{title}</span>{sub && <span className="tm-row-sub">{sub}</span>}</span>
+      <span className="tm-out">{end}</span>
       <Icon icon={ExternalLink} size={16} label="Opens cloud.hersir.dev" />
     </a>
   );
 }
+
+/** What your place in a workspace gives you. */
+function seatOf(w: Workspace): string {
+  if (w.role === "viewer") return "free: viewers need no seat.";
+  if (w.status === "active" || w.status === "past_due") return "your seat includes Hersir Personal.";
+  return w.status === "lapsed" ? "its Hersir Team ended." : "no Hersir Team yet.";
+}
+
+/** Hersir Personal's text when a seat includes it and your own plan is off or ended. */
+const coveredBy = (ws: string) => `Your seat in ${ws} includes it, so you don't need a plan of your own.`;
 
 function AccountTabPage({ model }: { model: AccountModel }) {
   const { d } = model;
@@ -106,7 +141,7 @@ function AccountTabPage({ model }: { model: AccountModel }) {
             {teams.list!.map((w) => (
               <div key={w.id} className="tm-row" data-workspace={w.id}>
                 <span className="tm-row-text"><span className="tm-row-title">{w.name}</span>
-                  <span className="tm-row-sub">{ROLE_NAMES[w.role]} · {w.role === "viewer" ? "free: viewers need no seat." : "your seat includes Hersir Personal."}</span></span>
+                  <span className="tm-row-sub">{ROLE_NAMES[w.role]} · {seatOf(w)}</span></span>
                 <span className="tm-row-end">
                   <a className="btn sm" href={wsHref(w.id)}>Open</a>
                   <button type="button" className="btn ghost sm" onClick={() => setLeaving({ w, only: w.role === "owner" && (alone.data ?? []).includes(w.name) })}>Leave</button>
@@ -119,12 +154,12 @@ function AccountTabPage({ model }: { model: AccountModel }) {
       <section className="web-section" aria-labelledby="tm-security">
         <h2 id="tm-security" className="web-group">{SECURITY_HEAD}</h2>
         <div className="tm-rows">
-          <LinkOut href={links.password} title="Password" sub="Change it" />
-          <LinkOut href={links.twoStep} title="Two-step sign-in" sub="With an authenticator app" />
-          <LinkOut href={links.google} title="Google" sub="Sign in with Google" />
+          <LinkOut href={links.password} title="Password" sub="Change it" end="Change on cloud.hersir.dev" />
+          <LinkOut href={links.twoStep} title="Two-step sign-in" sub="With an authenticator app" end="Codes and recovery on cloud.hersir.dev" />
+          <LinkOut href={links.google} title="Google" sub="Sign in with Google" end="On cloud.hersir.dev" />
         </div>
         <div className="tm-rows">
-          <LinkOut href={links.delete} title="Delete account" sub={deleteSub} danger />
+          <LinkOut href={links.delete} title="Delete account" sub={deleteSub} end="Delete on cloud.hersir.dev" danger />
         </div>
         <p className="web-text">{SECURITY_FOOT}</p>
       </section>
@@ -264,11 +299,13 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
     <>
       {back === "checkout" && p?.status === "active" && <div className="notice tm-ok" role="status"><Dotw kind="ok">{PERSONAL_ON}</Dotw></div>}
       {plan.error && !p && <p className="error-line" role="alert">{plan.error}</p>}
-      {p && st && (
+      {p && st && !phone && <PlanRows p={p} st={st} hosts={hosts} seat={seat?.name ?? null} busy={busy} err={err} onManage={manage} onUpgrade={() => setUpgrading(true)} />}
+      {p && st && phone && (
         <section className="web-section tm-plan" aria-labelledby="tm-personal">
           <p className="tm-state"><Dotw kind={st.kind}>{st.text}</Dotw></p>
           <h2 id="tm-personal" className="tm-plan-name">{PERSONAL}</h2>
-          {p.status === "none" && <><p className="web-text">{PERSONAL_NONE}</p>
+          {p.status === "none" && seat && <p className="web-text">{coveredBy(seat.name)}</p>}
+          {p.status === "none" && !seat && <><p className="web-text">{PERSONAL_NONE}</p>
             <button type="button" className="btn primary web-wide" onClick={() => setUpgrading(true)}>Upgrade</button>
             <p className="web-text tm-small">{PAYMENT_ON_STRIPE}</p></>}
           {p.status === "active" && !p.validUntil && <><p className="web-text">€5 a month or €48 a year, VAT included.</p>
@@ -278,7 +315,9 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
           {p.status === "past_due" && <><p className="web-text">{PERSONAL_FAILED}</p>
             <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={manage}>Check your card</button>
             <p className="web-text tm-small">Opens Stripe's billing page.</p></>}
-          {p.status === "lapsed" && <><p className="web-text">{personalEnded(hosts.length ? andList(hosts) : "your computers")}{p.readOnlyUntil
+          {p.status === "lapsed" && seat && <><p className="web-text">{coveredBy(seat.name)}</p>
+            <div className="tm-rows">{billingRow("Invoices, on Stripe")}</div></>}
+          {p.status === "lapsed" && !seat && <><p className="web-text">{personalEnded(hosts.length ? andList(hosts) : "your computers")}{p.readOnlyUntil
             ? ` Your cloud backups can be restored until ${dayOf(p.readOnlyUntil, true)}; then they are deleted.` : ""}</p>
             <button type="button" className="btn primary web-wide" onClick={() => setUpgrading(true)}>Upgrade</button>
             <div className="tm-rows">{billingRow("Invoices, on Stripe")}</div></>}
@@ -292,15 +331,66 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
             ? ` Your own plan is paid too: cancel it on Stripe's page so you don't pay twice.` : ""}</p>
         </section>
       )}
-      {owned.map((w) => (
-        <section key={w.id} className="web-section" aria-labelledby={`tm-owned-${w.id}`}>
-          <h2 id={`tm-owned-${w.id}`} className="web-group">{w.name}</h2>
-          <p className="web-text">The workspace's plan is on its own page, for its owners.</p>
-          <a className="btn web-wide" href={wsHref(w.id, "plan")}>Plan and seats</a>
+      {owned.length > 0 && (
+        <section className="web-section" aria-labelledby="tm-owned">
+          <h2 id="tm-owned" className="web-group">Workspaces you own</h2>
+          <p className="web-text">Each workspace's plan is on its own page, for its owners.</p>
+          <div className="tm-rows">
+            {owned.map((w) => (
+              <a key={w.id} className="tm-row tm-nav" href={wsHref(w.id, "plan")} data-workspace={w.id}>
+                <span className="tm-row-text"><span className="tm-row-title">{w.name}</span><span className="tm-row-sub">{teamState(w)}</span></span>
+                <span className="tm-out">Plan and seats</span>
+              </a>
+            ))}
+          </div>
         </section>
-      ))}
+      )}
       {upgrading && <UpgradeAsk d={d} phone={phone} onCancel={() => setUpgrading(false)} />}
     </>
+  );
+}
+
+/** A workspace's Hersir Team, in a few words. */
+function teamState(w: Workspace): string {
+  const seats = `${w.seats} ${w.seats === 1 ? "seat" : "seats"}`;
+  if (w.status === "active") return `Hersir Team · ${seats}`;
+  if (w.status === "past_due") return `Hersir Team · payment failed`;
+  if (w.status === "lapsed") return "Hersir Team ended";
+  return "No plan yet";
+}
+
+/** Plan and billing at a computer's width (HT-132's PB1 to PB5): Hersir Personal's row with its state's dot on the end,
+ *  then the row that acts. */
+function PlanRows({ p, st, hosts, seat, busy, err, onManage, onUpgrade }: {
+  p: Personal; st: ReturnType<typeof planState>; hosts: string[]; seat: string | null; busy: boolean; err: string | null; onManage: () => void; onUpgrade: () => void;
+}) {
+  const cancelled = p.status === "active" && !!p.validUntil;
+  const covered = !!seat && (p.status === "none" || p.status === "lapsed");
+  const sub = covered ? coveredBy(seat!) : p.status === "none" ? PERSONAL_NONE
+    : p.status === "past_due" ? PERSONAL_FAILED
+    : p.status === "lapsed" ? `${personalEnded(hosts.length ? andList(hosts) : "your computers")}${p.readOnlyUntil
+      ? ` Your cloud backups can be restored until ${dayOf(p.readOnlyUntil, true)}; then they are deleted.` : ""}`
+    : cancelled ? PERSONAL_CANCELLED : "€5 a month or €48 a year, VAT included.";
+  const manageBtn = (label: string, primary = false) => (
+    <button type="button" className={`btn sm${primary ? " primary" : ""}`} disabled={busy} aria-busy={busy || undefined} onClick={onManage}>
+      <Icon icon={ExternalLink} size={16} />{label}</button>
+  );
+  const upgradeBtn = <button type="button" className="btn primary sm" onClick={onUpgrade}>Upgrade</button>;
+  const row = (title: string | null, text: string, end: ReactNode) => (
+    <div className="ws-row"><div className="grow">{title && <b>{title}</b>}<span>{text}</span></div><div className="end">{end}</div></div>
+  );
+  return (
+    <section className="web-section tm-plan" aria-labelledby="tm-personal">
+      <h2 id="tm-personal" className="web-group">Plan</h2>
+      <div className="ws-rows">
+        {row(PERSONAL, sub, <Dotw kind={st.kind}>{st.text}</Dotw>)}
+        {p.status === "none" && !covered && row(null, PAYMENT_ON_STRIPE, upgradeBtn)}
+        {p.status === "active" && row("Billing", cancelled ? "Renew it on Stripe's page; you come back here after." : BILLING_TEXT, manageBtn("Manage billing"))}
+        {p.status === "past_due" && row("Billing", "Check your card on Stripe's page; you come back here after.", manageBtn("Check your card", true))}
+        {p.status === "lapsed" && <>{!covered && row(null, PAYMENT_ON_STRIPE, upgradeBtn)}{row("Invoices", "On Stripe's page.", manageBtn("Manage billing"))}</>}
+      </div>
+      {err && <p className="error-line" role="alert">{err}</p>}
+    </section>
   );
 }
 
@@ -346,12 +436,17 @@ function UpgradeAsk({ d, phone, onCancel }: { d: WebDevice; phone: boolean; onCa
         </select></div>
       <label className="tm-check"><input type="checkbox" checked={business} onChange={(e) => setBusiness(e.target.checked)} />I buy for a business, with a VAT number</label>
       {err && <p className="error-line" role="alert">{err}</p>}
-      <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={go}>Continue to payment</button>
-      <p className="web-text tm-small">{STRIPE_AFTER}</p>
+      {phone && <>
+        <button type="button" className="btn primary web-wide" disabled={busy} aria-busy={busy || undefined} onClick={go}>Continue to payment</button>
+        <p className="web-text tm-small">{STRIPE_AFTER}</p></>}
     </div>
   );
   return phone ? <BottomSheet title={UPGRADE_TITLE} onClose={onCancel}>{body}</BottomSheet>
-    : <Ask title={UPGRADE_TITLE} onCancel={onCancel}>{body}<div className="ask-actions"><button type="button" className="btn ghost" onClick={onCancel}>Cancel</button></div></Ask>;
+    : <Ask title={UPGRADE_TITLE} onCancel={onCancel}>{body}
+      <p className="faint tm-ask-note">{STRIPE_AFTER}</p>
+      <div className="ask-actions">
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn primary" disabled={busy} aria-busy={busy || undefined} onClick={go}>Continue to payment</button></div></Ask>;
 }
 
 /** Settings' Account group (the phone's S1): the three pages one level down. */

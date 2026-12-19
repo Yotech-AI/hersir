@@ -46,7 +46,7 @@ import type { WebDevice } from "./device";
 import { TEAMS_ON } from "../lib/teams";
 import { useWebPlace } from "./teams/route";
 import { useWorkspaces } from "./teams/store";
-import { AccountPage, AccountRows, TAB_NAMES } from "./teams/Account";
+import { AccountPage, AccountRows, AccountSide, TAB_NAMES } from "./teams/Account";
 import { MakeAsk, WorkspacePage, WorkspaceSide, placesOf } from "./teams/Workspace";
 import { WorkspacesMenu, WsChip, switcherWorkspaces } from "./teams/Shell";
 
@@ -211,23 +211,14 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     );
   }
   if (accountPlace && accountModel) {
+    const top = <><MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />
+      {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setSheet("computers")} />}</>;
     return (
-      <div className="app side-closed web-app" style={{ "--side-tools": "88px" } as CSSProperties}>
-        <div className="side-tools web-side-tools">
-          <MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />
-          {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setSheet("computers")} />}
-        </div>
+      <div className="app web-app">
+        <AccountSide tab={accountPlace.tab} top={top} />
         <main className="main"><div className="page-island tm-island">{banner}
-          <div className="topbar"><div className="crumbs"><a href="#/settings">Settings</a><span className="sep">/</span><span>{TAB_NAMES[accountPlace.tab]}</span></div></div>
-          <div className="content tm-account-page">
-            <nav className="tm-tabs" aria-label="Account">
-              {(["account", "devices", "plan"] as const).map((t) => (
-                <a key={t} href={t === "account" ? "#/account" : `#/account/${t}`} className={`tm-tab${t === accountPlace.tab ? " on" : ""}`}
-                  aria-current={t === accountPlace.tab ? "page" : undefined}>{TAB_NAMES[t]}</a>
-              ))}
-            </nav>
-            <AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} />
-          </div>
+          <div className="topbar"><div className="crumbs"><a href="#/settings">Settings</a><span className="sep">/</span><b>{TAB_NAMES[accountPlace.tab]}</b></div></div>
+          <div className="ws-page"><AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} /></div>
         </div></main>
         {sheets}
       </div>
