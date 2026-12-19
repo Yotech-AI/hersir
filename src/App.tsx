@@ -392,7 +392,8 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
             <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} onAddComputer={() => setAddComputer(true)} />
           ) : (
           <Suspense fallback={null}>
-            {page.page === "chat" || page.page === "chats" ? <ChatPage id={page.id} item={page.item} at={page.at} archive={page.page === "chats"} youId={you} />
+            {/* #/waiting is the web app's place on a phone (HT-146): here Waiting for you is at the chat's end */}
+            {page.page === "chat" || page.page === "chats" || page.page === "waiting" ? <ChatPage id={page.id} item={page.item} at={page.at} archive={page.page === "chats"} youId={you} />
               : page.page === "tasks" || page.page === "board" ? <TasksPage key={page.page} initialView={page.page === "board" ? "board" : undefined} project={page.project} />
               : page.page === "task" && page.id ? <TaskPage key={page.id} id={page.id} view={page.view === "changes" || page.view === "screenshots" ? page.view : "card"} run={page.run} youId={you} />
               : page.page === "doc" && page.id ? <DocPage key={page.id} id={page.id} />

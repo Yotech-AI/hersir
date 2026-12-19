@@ -2,7 +2,7 @@ import type { Route } from "../router";
 import type { AppInfo } from "../types";
 
 const TITLES: Record<Route["page"], string> = {
-  chat: "Chat", chats: "Chat archive", tasks: "Tasks", board: "Board", task: "Task", projects: "Projects", project: "Project", clients: "Clients",
+  chat: "Chat", chats: "Chat archive", waiting: "Waiting for you", tasks: "Tasks", board: "Board", task: "Task", projects: "Projects", project: "Project", clients: "Clients",
   client: "Client", doc: "Doc", devdocs: "Docs", team: "Team", agent: "Agent", users: "Users", settings: "Settings", usage: "Usage", memory: "Memory", editor: "Editor", terminal: "Terminal",
 };
 

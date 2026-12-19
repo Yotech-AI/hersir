@@ -42,6 +42,9 @@ const now = () => projects;
 
 /** Hersir's projects; undefined until they are known. */
 export const useProjects = (): Project[] | undefined => useSyncExternalStore(subscribe, now, now);
+/** HT-156: the project with the key `key` (its website icon and colour for its Coordinator's tab and head); undefined
+ *  until the projects are known, and for a key no project has. */
+export const useProjectByKey = (key: string): Project | undefined => useProjects()?.find((p) => p.key === key);
 /** The projects as last known, for code outside React. */
 export const projectsNow = (): Project[] | undefined => projects;
 

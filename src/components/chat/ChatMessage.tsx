@@ -16,12 +16,12 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
 import { openFile } from "../../api";
 import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
-import { fileExt } from "../../lib/files";
+import { fileExt, fileName } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
 import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
 import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
-import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
+import { foldCardsMade, mergedParts, type AnswerPart } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
 import { AnswerRow } from "./AnswerRow";
@@ -32,6 +32,9 @@ import { BoardSummaryBlocks } from "./BoardSummaryBlock";
 import { summaryOf } from "../../lib/boardSummary";
 import { coordinatorName, useCoordinators } from "../../lib/coordinators";
 import { openCoordinatorTab } from "../../lib/chatSide";
+import { ProjectMark } from "../ProjectMark";
+import { useProjectByKey } from "./useChatProject";
+import { usePhoneLayout } from "../phone/usePhone";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -63,6 +66,33 @@ export function UserBubble({ text, files, meta }: { text: string; files?: FileRo
       {text.trim() && <div className="bubble"><LinkedText text={text} /></div>}
       <MessageFiles files={files} />
     </>
+  );
+}
+
+/** HT-149: one line under a message of yours that says where it is, in Meta text-3: "Sending…" until the computer has it.
+ *  The one slot for it: card 6's "Waits for the connection" and "Waits for PC" go here too. */
+export function MessageState({ text }: { text: string }) {
+  return <div className="msg-state" role="status">{text}</div>;
+}
+
+/** HT-149: your message on the phone the moment you send it, before the computer has it: its text in the bubble, the files
+ *  added to it by name, and `state` under it (MessageState). The chat's own message takes its place once it comes. */
+export function OutgoingMessage({ text, files, state }: { text: string; files: readonly string[]; state: string | null }) {
+  return (
+    <div className="chat-group user outgoing">
+      <div className="chat-msg user">
+        {text.trim() && <div className="bubble"><LinkedText text={text} /></div>}
+        {files.length > 0 && (
+          <ul className="files compact msg-files" aria-label="Files">
+            {files.map((p) => {
+              const name = fileName(p);
+              return <li key={p}><span className="file" title={name}><span className="ext">{fileExt(name)}</span><span className="fname"><b>{name}</b></span></span></li>;
+            })}
+          </ul>
+        )}
+        {state && <MessageState text={state} />}
+      </div>
+    </div>
   );
 }
 
@@ -177,11 +207,15 @@ function SummaryGroup({ g, live }: { g: Group; live?: React.ReactNode }) {
 function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
+  // HT-149: on the phone the steps that follow each other fold into one line you can open; the blocks stay as they are
+  const phone = usePhoneLayout();
+  const shown = useMemo(() => (phone ? foldSteps(parts, g.coordinator) : parts), [phone, parts, g.coordinator]);
   return (
     <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
       <div className="chat-body">
         {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
-        {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+        {shown.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+          : p.kind === "steps" ? <StepsLine key={p.key} steps={p.steps} />
           : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
           : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
         {live}
@@ -194,14 +228,57 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
   );
 }
 
+/** HT-149: an answer's part on the phone: as on the desktop, or the steps that follow each other, folded into one line. */
+type ShownPart = AnswerPart | { kind: "steps"; key: string; steps: ChatMessage[] };
+
+/** Whether a tool call shows as a block of its own (ToolOrBlock: a progress block, or under a Coordinator's answer the ask
+ *  it made), not as a step. */
+const isBlock = (m: ChatMessage, coordinator?: string) => !!progressOf(m) || (!!coordinator && !!askedCall(m));
+
+/** HT-149: the tool calls that follow each other, and aren't blocks, as one part of steps. */
+function foldSteps(parts: readonly AnswerPart[], coordinator?: string): ShownPart[] {
+  const out: ShownPart[] = [];
+  for (const p of parts) {
+    if (p.kind !== "message" || p.m.role !== "tool" || isBlock(p.m, coordinator)) { out.push(p); continue; }
+    const last = out[out.length - 1];
+    if (last?.kind === "steps") last.steps.push(p.m);
+    else out.push({ kind: "steps", key: p.m.id, steps: [p.m] });
+  }
+  return out;
+}
+
+/** HT-149: what a run of steps says while folded: its newest step ("Opened task HT-129"), and how many came before it
+ *  ("… and 2 more"). */
+export function stepsWords(steps: readonly ChatMessage[]): string {
+  const c = toolCard(steps[steps.length - 1]!);
+  const one = c.label ? `${c.verb} ${c.label}` : c.verb;
+  return steps.length > 1 ? `${one} and ${steps.length - 1} more` : one;
+}
+
+/** HT-149 (design/pwa-2/README.md, C3): the Chief's steps on the phone, folded into one line in Meta text-3 with a chevron,
+ *  like Claude's Thinking and ChatGPT's Thought for 5s; a tap opens them as their tool cards, and closes them again. */
+function StepsLine({ steps }: { steps: ChatMessage[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`steps-fold${open ? " open" : ""}`}>
+      <button type="button" className="steps-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        title={open ? "Hide the steps" : "Show the steps"}>
+        <span className="steps-words">{stepsWords(steps)}</span><ChevronRight className="icon sm" aria-hidden="true" />
+      </button>
+      {open && <div className="steps-list">{steps.map((m) => <ToolCard key={m.id} m={m} />)}</div>}
+    </div>
+  );
+}
+
 /** HT-48: the head over a Coordinator's answer in the main chat: its project's colour dot and "HT Coordinator". A click opens
- *  its conversation in a side panel tab. */
+ *  its conversation in a side panel tab. HT-156: the project's website icon, 16 px, in the dot's place when it has one. */
 function CoordinatorHead({ projectKey }: { projectKey: string }) {
   const color = useCoordinators()?.find((c) => c.key === projectKey)?.color;
+  const icon = useProjectByKey(projectKey)?.siteIcon;
   const name = coordinatorName(projectKey);
   return (
     <button type="button" className="coord-head" onClick={() => openCoordinatorTab(projectKey)} title={`Open ${name}'s conversation beside the chat`}>
-      <span className="coord-dot" aria-hidden style={color ? { background: color } : undefined} />{name}
+      <ProjectMark icon={icon} color={color} size={16} dot="coord-dot" />{name}
     </button>
   );
 }
