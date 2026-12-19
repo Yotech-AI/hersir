@@ -7,6 +7,7 @@
 //   computer (OpenSharedProject).
 // - The outbox's line in the foot: "2 changes wait to be sent", "Offline: 3 changes wait to be sent", or "1 change not
 //   sent" with a red dot; it opens the list, where a refused change has Try again and Drop.
+// The sidebar loads this file with import(); which projects leave Projects is lib/useTeams' useWorkspaceProjectIds.
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CloudOff, CloudUpload, RotateCcw, Trash2 } from "lucide-react";
 import { outboxDrop, outboxRetry } from "../../api";
@@ -19,12 +20,6 @@ import { Notice } from "./Notice";
 import { OpenSharedProject } from "./OpenSharedProject";
 
 const why = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
-
-/** The ids of the projects that sit under a workspace instead of under Projects. */
-export function useWorkspaceProjectIds(): Set<string> {
-  const t = useTeams();
-  return new Set(teamsHere() ? t.shared.map((s) => s.projectId) : []);
-}
 
 /** The sections, after Projects. `projects`: the window's projects (listProjects). `remote`: the window shows another
  *  computer, where Open on this computer isn't offered (it is HOST_ONLY). */

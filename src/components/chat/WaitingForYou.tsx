@@ -37,7 +37,7 @@
 // W1 to W3), with its count in the Places bar, so the chat there has no pill above the text box (ChatThread) and no Hide
 // for later; its blocks stay in the chat where they were asked. One thing open there that has no phone block of its own (a
 // call that waits for your OK, commands to run, a hold) is this one's (WaitingBlock).
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import {
@@ -58,8 +58,7 @@ import { openItem } from "../../lib/openItem";
 import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
 import type { EditorFolder, PermissionAnswer, PullRow, Waiting } from "../../types";
-import { TEAMS_ON } from "../../lib/teams";
-import { AssignedToYou } from "../teams/AssignedToYou";
+import type { WaitingTakes } from "../../lib/useTeams";
 import { BusyButton } from "../BusyButton";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
@@ -372,6 +371,9 @@ function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: num
   );
 }
 
+/** HT-142: Waiting for you's Teams blocks, in a file of their own (outside the start files). */
+const AssignedToYou = lazy(() => import("../teams/AssignedToYou").then((m) => ({ default: m.AssignedToYou })));
+
 /** HT-151: on a phone, what `phone` draws; else `children`, the desktop's block. */
 function OnPhone({ phone, children }: { phone: () => ReactNode; children: ReactNode }) {
   return <>{usePhoneLayout() ? phone() : children}</>;
@@ -381,18 +383,18 @@ function OnPhone({ phone, children }: { phone: () => ReactNode; children: ReactN
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
  *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
  *  place among the blocks (up and down go to them there) but don't show here again. */
-export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
+export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, takes }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
-  skip?: ReadonlySet<string>;
+  skip?: ReadonlySet<string>; takes?: WaitingTakes;
 }) {
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
-  // HT-142: with Teams on, the shared cards assigned to you that wait for your Take (TD30), first; their own component, so
-  // this one still calls no hook
-  if (blocks.length === 0) return TEAMS_ON ? <AssignedToYou title /> : null;
+  // HT-142: with Teams on, `takes` are the shared cards assigned to you that wait for your Take (TD30, the chat reads them
+  // with useWaitingTakes), first; their blocks load with import(). Nothing waits and none of them: nothing.
+  if (blocks.length === 0 && !takes?.length) return null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
-      {TEAMS_ON && <AssignedToYou />}
+      {!!takes?.length && <Suspense fallback={null}><AssignedToYou groups={takes} /></Suspense>}
       {blocks.map(({ b, i }) => (b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />

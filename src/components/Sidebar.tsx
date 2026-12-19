@@ -36,7 +36,7 @@ import type { Host } from "../types";
 import { HostChip } from "./HostChip";
 import { ProjectMark } from "./ProjectMark";
 import mark from "../assets/hersir-mark.svg?raw";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memorySize, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
 import type { EditorFolder, FolderGit, FolderMain, Task, TerminalSession } from "../types";
@@ -59,7 +59,11 @@ import { useChatLive } from "./chat/useChat";
 import { RestoreNotice } from "./RestoreNotice";
 import { UpdateNotice } from "./UpdateNotice";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
-import { OutboxLine, useWorkspaceProjectIds, WorkspaceSections } from "./teams/SidebarTeams";
+import { teamsHere, useWorkspaceProjectIds } from "../lib/useTeams";
+
+// HT-142: the workspaces' sections and the outbox's line, with TEAMS_ON only, in a file of their own (outside the start)
+const WorkspaceSections = lazy(() => import("./teams/SidebarTeams").then((m) => ({ default: m.WorkspaceSections })));
+const OutboxLine = lazy(() => import("./teams/SidebarTeams").then((m) => ({ default: m.OutboxLine })));
 
 type Props = {
   route: Route; youId: string; dataLabel?: string | null; dataDir?: string;
@@ -119,7 +123,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         ))}
       </div>
 
-      <WorkspaceSections route={route} projects={projects.data ?? []} remote={!!host} />
+      {teamsHere() && <Suspense fallback={null}><WorkspaceSections route={route} projects={projects.data ?? []} remote={!!host} /></Suspense>}
 
       {host ? (
         // the terminal and the editor work on the host itself (3.12): their pages say so
@@ -166,7 +170,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         <RestoreNotice />
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
         {!host && <ConnectedLine />}
-        {!host && <OutboxLine />}
+        {!host && teamsHere() && <Suspense fallback={null}><OutboxLine /></Suspense>}
         <SideFootRows route={route} />
       </div>
     </aside>

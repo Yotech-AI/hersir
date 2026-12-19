@@ -4,14 +4,15 @@
 // once: `workspaces-changed` reads the workspaces, the shared projects and the workspaces' projects again, `outbox-changed`
 // brings the outbox, `claims-changed` reads that card's claim again, `rows-changed` on actors reads the members again.
 // Nothing is read while TEAMS_ON is off, and on app.hersir.dev (the web board has its own, src/web/teams/cloud.ts).
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  cardClaim, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects, workspaceProjects,
-  workspaces,
+  cardClaim, listTasks, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects,
+  workspaceProjects, workspaces,
 } from "../api";
 import type { CardClaim, OutboxItem, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
 import type { TeamTag } from "../components/Board";
 import { mayWrite, takenTag, TEAMS_ON } from "./teams";
+import { useData } from "./useData";
 import { isWebApp } from "./webApp";
 
 /** Signed out, Hersir Cloud out of reach, or fine. */
@@ -96,14 +97,26 @@ export function refreshTeams() {
 /** Reads one card's claim again (after Take or Release). */
 export const refreshClaim = (taskId: string) => { if (teamsHere()) readClaim(taskId); };
 
-const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
-const snapshot = () => version;
-
-/** The store, current. */
+/** The store, current. A screen draws again after each change: useState and useEffect rather than useSyncExternalStore,
+ *  so the screens' tests that stand in for React's hooks (CloudSettings.test.tsx's) draw it as well. */
 export function useTeams(): State {
-  useEffect(start, []);
-  useSyncExternalStore(subscribe, snapshot, snapshot);
+  const [, setSeen] = useState(version);
+  useEffect(() => {
+    start();
+    const f = () => setSeen(version);
+    listeners.add(f);
+    // a change between the draw and now
+    f();
+    return () => { listeners.delete(f); };
+  }, []);
   return state;
+}
+
+/** HT-142: the ids of the projects that sit under a workspace in the sidebar instead of under Projects. Here, not in
+ *  components/teams/SidebarTeams (which loads with import()), as the sidebar is in the start files. */
+export function useWorkspaceProjectIds(): Set<string> {
+  const t = useTeams();
+  return new Set(teamsHere() ? t.shared.map((s) => s.projectId) : []);
 }
 
 /** What a project is in Teams here: its workspace (with your role) and whether it is shared from here or a copy; null for
@@ -181,4 +194,40 @@ export function useTeamTags(tasks: Task[]): Map<string, TeamTag> {
     }
     return out;
   }, [tasks, t, claims]);
+}
+
+/** HT-142: the cards among `tasks` of projects shared in a workspace where your role is Viewer: a viewer changes nothing,
+ *  so the board doesn't drag them. Empty with TEAMS_ON off. */
+export function useViewOnly(tasks: Task[]): ReadonlySet<string> {
+  const t = useTeams();
+  return useMemo(() => {
+    if (!teamsHere()) return new Set<string>();
+    const viewing = new Set(t.shared.filter((s) => t.workspaces?.find((w) => w.id === s.workspaceId)?.role === "viewer").map((s) => s.projectId));
+    return new Set(viewing.size === 0 ? [] : tasks.filter((x) => x.projectId && viewing.has(x.projectId)).map((x) => x.id));
+  }, [tasks, t]);
+}
+
+/** HT-142 (TD30): the shared cards someone assigned to you that nobody holds yet, by workspace, for Waiting for you
+ *  (components/teams/AssignedToYou draws them, loaded with import()). Only open cards, only where your role writes; a card
+ *  shows once its claim is read and nobody holds it. Empty with TEAMS_ON off and while nothing is shared. */
+export type WaitingTakes = { workspace: string; cards: Task[] }[];
+export function useWaitingTakes(): WaitingTakes {
+  const t = useTeams();
+  const on = teamsHere() && t.shared.length > 0;
+  const tasks = useData(() => (on ? listTasks({ openOnly: true }) : Promise.resolve([] as Task[])), [on]);
+  const mine = useMemo(() => (on ? tasks.data ?? [] : []).filter((x) => {
+    const s = x.projectId ? t.shared.find((p) => p.projectId === x.projectId) : undefined;
+    const w = s && t.workspaces?.find((y) => y.id === s.workspaceId);
+    return !!w && mayWrite(w.role) && !!x.assigneeId && youIn(t, w.id).has(x.assigneeId) && OPEN(x);
+  }), [on, tasks.data, t]);
+  const claims = useClaims(mine.map((x) => x.id), mine.length > 0);
+  return useMemo(() => {
+    const out = new Map<string, Task[]>();
+    for (const x of mine) {
+      if (claims.get(x.id) !== null) continue; // unknown yet, or someone holds it
+      const ws = t.workspaces?.find((y) => y.id === t.shared.find((p) => p.projectId === x.projectId)?.workspaceId)?.name ?? "";
+      out.set(ws, [...(out.get(ws) ?? []), x]);
+    }
+    return [...out].map(([workspace, cards]) => ({ workspace, cards }));
+  }, [mine, claims, t]);
 }
