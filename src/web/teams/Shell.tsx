@@ -1,10 +1,12 @@
 // HT-137: the web app's shell for the account and a workspace (HT-132's F1 and F2, HT-134's TW01; HT-146's on a phone): the
-// switcher's chip for a workspace, the switcher's workspaces, and the side menu's Workspaces group on a phone.
+// switcher's chip for a workspace, the switcher's workspaces, and the side menu's Workspaces group on a phone. HT-138: the
+// open workspace's shared projects there too, each opening its board.
 import { ChevronDown, Plus } from "lucide-react";
 import { Icon } from "../Icon";
 import type { SwitcherWorkspaces } from "../screens";
 import type { Workspace } from "./api";
-import { wsHref, type WsPlace } from "./route";
+import { boardHref, wsHref, type WsPlace } from "./route";
+import { useShared } from "./SharedBoard";
 import { WsMark, placesOf } from "./Workspace";
 import { ROLE_NAMES } from "./words";
 
@@ -43,6 +45,7 @@ export function WorkspacesMenu({ list, current, place, onClose, onMake }: {
               <span className="menu-row-title">{w.name}</span></a>
             {w.id === current && (
               <ul className="menu-list tm-menu-places">
+                <BoardRows w={w} onClose={onClose} />
                 {placesOf(w).filter((p) => p.place !== "overview").map((p) => (
                   <li key={p.place}><a className={`menu-row${p.place === place ? " on" : ""}`} href={wsHref(w.id, p.place)} onClick={onClose}
                     aria-current={p.place === place ? "page" : undefined}><span className="menu-row-title">{p.label}</span></a></li>
@@ -55,4 +58,12 @@ export function WorkspacesMenu({ list, current, place, onClose, onMake }: {
       <button type="button" className="menu-row menu-all" onClick={() => { onClose(); onMake(); }}><Icon icon={Plus} size={16} />Make a workspace</button>
     </section>
   );
+}
+
+/** HT-138: the open workspace's shared projects in the side menu, each opening its board. */
+function BoardRows({ w, onClose }: { w: Workspace; onClose: () => void }) {
+  const { list } = useShared(w.id);
+  return <>{(list ?? []).map((p) => (
+    <li key={p.id}><a className="menu-row" href={boardHref(w.id, p.id)} onClick={onClose} data-project={p.id}><span className="menu-row-title">{p.name}</span></a></li>
+  ))}</>;
 }

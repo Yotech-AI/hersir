@@ -1,0 +1,334 @@
+// HT-138 (Teams, HT-d; research 3.1, 3.7 and 3.11): the cloud adapter behind `invoke` in the web build. While app.hersir.dev
+// shows a workspace's board or one of its cards (`setCloudScope`), the board's and the card's read commands (`list_tasks`,
+// `get_task`, `get_team`, `list_comments`, `task_activity`, `list_runs`, `live_runs` …) are answered here, from the
+// workspace's rows on Hersir Cloud, so components/Board.tsx and pages/TaskPage.tsx work unchanged. Every other command is
+// refused with READ_ONLY: only the computer that shares a project writes (T3 a), and nothing here goes to your computer.
+//
+// The contract with HC-c (word for word):
+// - `GET /workspaces/{ws}/projects/{project_id}/rows` → `{ seq, rows: { <tbl>: [ … ] } }`, every role;
+// - `GET /workspaces/{ws}/changes?after=<seq>&limit=500` → `{ changes: [{ seq, id, member_id, agent, tbl, row_id, op, cols }],
+//   last_seq }`; `410 too_old`: the rows are loaded again;
+// - Reverb: `private-workspace.<ws>` with `ws.changed { seq }` (cloudChanged); while Reverb can't be reached, the app asks
+//   every 30 seconds (POLL_EVERY) and once at each reconnect (cloudReconnected).
+// Beside it, which projects a workspace shares: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by,
+// created_at }]`, read again with each change, as a share or a stop puts nothing in the feed. HC-c's contract doesn't name
+// this call yet. And the members' names: `GET /workspaces/{ws}/members` (phase 1).
+//
+// What changed is told to the screens as the computer tells them: `rows-changed { table }` and `runs-changed`.
+import { emit } from "@tauri-apps/api/event";
+import { forgetKept } from "../../lib/share";
+import { TEAMS_ON } from "../../lib/teams";
+import type { WebDevice } from "../device";
+import { CloudError } from "../errors";
+import { members as readMembers, request } from "./api";
+import * as R from "./cloudRows";
+
+/** While Reverb can't be reached, the feed is asked this often (the contract). */
+export const POLL_EVERY = 30_000;
+/** The feed's page. */
+export const PAGE = 500;
+/** What a command that would write, or one the web board has no answer for, says. */
+export const READ_ONLY = "Read-only for now. Cards change on the computers that share them.";
+
+/** A project the workspace shares, as its board's place lists it. */
+export type SharedProject = { id: string; key: string; name: string; color: string | null; teamId: string | null };
+
+/** What the web app knows of one workspace's shared projects. */
+type Copy = {
+  id: string;
+  tables: R.Tables;
+  members: R.WsMember[];
+  /** The projects Hersir Cloud lists as shared (null until first read). */
+  listed: { id: string; key: string }[] | null;
+  /** The projects whose rows are here. */
+  loaded: Set<string>;
+  /** The feed's place: every change up to it is in `tables`. */
+  seq: number;
+  seen: R.Seen[];
+  ready: boolean;
+  /** Its first read is on its way. */
+  loading: boolean;
+  error: string | null;
+  /** The reads and the feed, one after another. */
+  chain: Promise<void>;
+};
+
+/** The device the calls go with, and the socket's state (the web client's Reverb connection). */
+export type CloudLink = { device: WebDevice; relayUp: () => boolean; relay: () => void };
+
+let link: CloudLink | null = null;
+let scope: string | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+const copies = new Map<string, Copy>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+const tell = () => { version++; for (const f of [...listeners]) f(); };
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const path = (ws: string) => `/workspaces/${encodeURIComponent(ws)}`;
+
+/** Starts the adapter with the web app's device and socket: the feed is asked every 30 seconds while the socket is down. */
+export function startCloud(l: CloudLink) {
+  link = l;
+  if (!TEAMS_ON || timer) return;
+  timer = setInterval(poll, POLL_EVERY);
+}
+
+/** Stops it (sign out, tests). */
+export function stopCloud() {
+  if (timer) clearInterval(timer);
+  timer = null;
+  link = null;
+  scope = null;
+  copies.clear();
+  tell();
+}
+
+/** The workspace the screens show a board or card of now (null: none, the computer answers). Kept answers of reads go
+ *  when it changes, so a read of the computer never shows as the workspace's, or back. */
+export function setCloudScope(ws: string | null) {
+  const next = TEAMS_ON ? ws : null;
+  if (next === scope) return;
+  scope = next;
+  forgetKept();
+  if (next) void open(next);
+  tell();
+}
+
+export const cloudScope = () => scope;
+
+/** Whether the adapter answers `invoke` now. */
+export const cloudAnswers = () => scope !== null;
+
+function copyOf(ws: string): Copy {
+  let c = copies.get(ws);
+  if (!c) {
+    c = { id: ws, tables: new Map(), members: [], listed: null, loaded: new Set(), seq: 0, seen: [], ready: false, loading: false, error: null,
+      chain: Promise.resolve() };
+    copies.set(ws, c);
+  }
+  return c;
+}
+
+/** One step after the ones before it. */
+function queue(c: Copy, step: () => Promise<void>): Promise<void> {
+  c.chain = c.chain.then(step, step).catch((e) => { c.error = message(e); tell(); });
+  return c.chain;
+}
+
+/** The workspace's rows, read once, then kept current. */
+function open(ws: string): Promise<void> {
+  const c = copyOf(ws);
+  if (c.ready || c.loading) return c.chain;
+  c.loading = true;
+  return queue(c, () => load(c).finally(() => { c.loading = false; }));
+}
+
+/** Reads the projects, the members and every shared project's rows again (the start, and after `410 too_old`). */
+async function load(c: Copy) {
+  const d = link?.device;
+  if (!d) return;
+  const [listed, members] = await Promise.all([listProjects(d, c.id), readMembers(d, c.id)]);
+  const tables: R.Tables = new Map();
+  let seq: number | null = null;
+  for (const p of listed) {
+    const r = await rowsOf(d, c.id, p.id);
+    if (!r) continue;
+    R.addRows(tables, r.rows);
+    seq = seq === null ? r.seq : Math.min(seq, r.seq);
+  }
+  c.tables = tables;
+  c.members = members.map((m) => ({ memberId: m.memberId, name: m.name }));
+  c.listed = listed;
+  c.loaded = new Set(listed.map((p) => p.id));
+  c.seq = seq ?? c.seq;
+  c.ready = true;
+  c.error = null;
+  await feed(c);
+  changed(c, ["projects", "tasks", "comments", "workflow_states", "labels", "runs", "actors"]);
+}
+
+/** `GET …/projects`: the projects the workspace shares now. */
+async function listProjects(d: WebDevice, ws: string): Promise<{ id: string; key: string }[]> {
+  const list = await request(d, "GET", `${path(ws)}/projects`).catch((e) => {
+    // a Hersir Cloud without the call: no projects to show, not an error
+    if (e instanceof CloudError && e.status === 404 && e.code !== "not_member") return [];
+    throw e;
+  });
+  return (Array.isArray(list) ? list : []).map((p) => p as Record<string, unknown>)
+    .filter((p) => typeof p.project_id === "string").map((p) => ({ id: p.project_id as string, key: typeof p.key === "string" ? p.key : "" }));
+}
+
+/** `GET …/projects/{project_id}/rows`; null for a project that stopped being shared meanwhile. */
+async function rowsOf(d: WebDevice, ws: string, projectId: string): Promise<{ seq: number; rows: Record<string, unknown> } | null> {
+  try {
+    const r = await request(d, "GET", `${path(ws)}/projects/${encodeURIComponent(projectId)}/rows`) as { seq?: unknown; rows?: unknown } | null;
+    return { seq: typeof r?.seq === "number" ? r.seq : 0, rows: (r?.rows && typeof r.rows === "object" ? r.rows : {}) as Record<string, unknown> };
+  } catch (e) {
+    if (e instanceof CloudError && e.status === 404 && e.code !== "not_member") return null;
+    throw e;
+  }
+}
+
+/** The feed after the copy's place, page by page, applied in order; `410 too_old` loads the rows again. */
+async function feed(c: Copy): Promise<string[]> {
+  const d = link?.device;
+  if (!d) return [];
+  const tables = new Set<string>();
+  for (;;) {
+    let page: { changes?: unknown; last_seq?: unknown } | null;
+    try {
+      page = await request(d, "GET", `${path(c.id)}/changes?after=${c.seq}&limit=${PAGE}`) as typeof page;
+    } catch (e) {
+      if (e instanceof CloudError && e.status === 410) {
+        await load(c);
+        return [];
+      }
+      throw e;
+    }
+    const list = Array.isArray(page?.changes) ? page.changes as R.FeedChange[] : [];
+    const now = Date.now();
+    for (const ch of list) {
+      if (typeof ch?.seq !== "number" || ch.seq <= c.seq) continue;
+      const before = R.applyChange(c.tables, ch);
+      if (ch.tbl === "tasks") c.seen.push({ at: now, change: ch, before });
+      tables.add(R.eventTable(ch.tbl));
+      c.seq = ch.seq;
+    }
+    const last = typeof page?.last_seq === "number" ? page.last_seq : c.seq;
+    if (list.length < PAGE || last <= c.seq) { c.seq = Math.max(c.seq, last); break; }
+  }
+  return [...tables];
+}
+
+/** Catches up: the projects shared now (one shared or stopped since loads its rows, or takes them away), then the feed. */
+function sync(c: Copy): Promise<void> {
+  return queue(c, async () => {
+    const d = link?.device;
+    if (!d) return;
+    if (!c.ready) { await load(c); return; }
+    const listed = await listProjects(d, c.id);
+    const fresh = listed.filter((p) => !c.loaded.has(p.id));
+    const gone = [...c.loaded].filter((id) => !listed.some((p) => p.id === id));
+    if (gone.length) { await load(c); return; }
+    const tables = new Set<string>();
+    for (const p of fresh) {
+      const r = await rowsOf(d, c.id, p.id);
+      if (!r) continue;
+      R.addRows(c.tables, r.rows);
+      c.loaded.add(p.id);
+      ["projects", "tasks", "workflow_states"].forEach((t) => tables.add(t));
+    }
+    c.listed = listed;
+    for (const t of await feed(c)) tables.add(t);
+    c.error = null;
+    changed(c, [...tables]);
+  });
+}
+
+/** The screens that show this workspace read what changed again. */
+function changed(c: Copy, tables: string[]) {
+  tell();
+  if (scope !== c.id || tables.length === 0) return;
+  for (const table of tables) emit("rows-changed", { table }).catch(() => {});
+  if (tables.includes("runs")) emit("runs-changed", {}).catch(() => {});
+}
+
+/** Reverb's `ws.changed { seq }` on `private-workspace.<ws>`: a copy behind it catches up. */
+export function cloudChanged(ws: string, data: unknown) {
+  const c = copies.get(ws);
+  if (!c?.ready) return;
+  const seq = (data as { seq?: unknown } | null)?.seq;
+  if (typeof seq === "number" && seq <= c.seq) return;
+  void sync(c);
+}
+
+/** The socket is back: every copy asks once. */
+export function cloudReconnected() {
+  for (const c of copies.values()) if (c.ready) void sync(c);
+}
+
+/** Every 30 seconds while Reverb can't be reached: every copy asks, and the socket is tried again. */
+function poll() {
+  if (!link || link.relayUp()) return;
+  link.relay();
+  for (const c of copies.values()) if (c.ready || c.error) void sync(c);
+}
+
+/** Reads now, as the 30-second ask does (tests, and a page's Try again). */
+export function cloudSync(ws: string): Promise<void> {
+  return sync(copyOf(ws));
+}
+
+// ---- what the screens see ----
+
+/** The workspace's shared projects (null while they're read) and the error of the last read. */
+export function sharedProjects(ws: string): { list: SharedProject[] | null; error: string | null } {
+  const c = copies.get(ws);
+  if (!c || !c.ready) return { list: null, error: c?.error ?? null };
+  const list = R.projectIds(c.tables).map((id) => R.projectOf(c.tables, id)).filter((p): p is NonNullable<typeof p> => !!p)
+    .map((p) => ({ id: p.id, key: p.key, name: p.name, color: p.color ?? null, teamId: p.teamId ?? null }));
+  return { list, error: c.error };
+}
+
+/** Starts reading a workspace's projects for its side and Overview, without answering `invoke`. */
+export function watchShared(ws: string) {
+  if (TEAMS_ON && link) void open(ws);
+}
+
+export function subscribeCloud(f: () => void): () => void {
+  listeners.add(f);
+  return () => { listeners.delete(f); };
+}
+export const cloudVersion = () => version;
+
+// ---- the answers ----
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** The answer to `cmd` while a workspace's board shows: its rows' answer, or READ_ONLY for any other command. Undefined
+ *  while no workspace's board shows: the computer answers. */
+export function cloudAnswer(cmd: string, args: Record<string, unknown>): Promise<unknown> | undefined {
+  const ws = scope;
+  if (!ws) return undefined;
+  const c = copyOf(ws);
+  return open(ws).then(() => {
+    if (!c.ready) throw new Error(c.error ?? READ_ONLY);
+    return answer(c, cmd, args);
+  });
+}
+
+function answer(c: Copy, cmd: string, a: Record<string, unknown>): unknown {
+  const t = c.tables;
+  const m = c.members;
+  const card = (id: unknown) => {
+    const row = R.cardRow(t, str(id));
+    if (!row) throw new Error("This card isn't on the workspace's board.");
+    return row;
+  };
+  switch (cmd) {
+    case "list_projects": return R.projectIds(t).map((id) => R.projectOf(t, id)).filter(Boolean);
+    case "get_project": {
+      const p = R.projectOf(t, str(a.id));
+      if (!p) throw new Error("This project isn't shared with the workspace.");
+      return p;
+    }
+    case "get_team": return R.teamOf(t, m, typeof a.id === "string" ? a.id : null);
+    case "list_tasks": {
+      const f = (a.filter ?? {}) as { projectId?: unknown; openOnly?: unknown };
+      return R.tasksOf(t, m, typeof f.projectId === "string" ? f.projectId : null, f.openOnly === true);
+    }
+    case "get_task": return R.taskOf(t, m, card(a.id));
+    case "item_id": return str(card(a.key).id);
+    case "get_builds_on": return R.buildsOnOf(t, str(card(a.id).id));
+    case "list_comments": return R.commentsOf(t, m, str(card(a.taskId).id));
+    case "task_activity": return R.activityOf(t, m, c.seen, str(card(a.taskId).id));
+    case "list_runs": return R.runsOf(t, m, str(card(a.taskId).id));
+    case "live_runs": return R.liveRunsOf(t);
+    case "list_users": return R.peopleOf(t, m);
+    // not shared (research 3.2, 5.6): files, screenshots, a run's log and commits, a card's changes, the CLIs
+    case "list_files": case "list_screenshots": case "run_events": case "run_commits": case "list_clis": case "list_batches": return [];
+    case "card_changes": return null;
+    default: throw new Error(READ_ONLY);
+  }
+}

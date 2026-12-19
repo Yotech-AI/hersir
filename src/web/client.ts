@@ -176,6 +176,19 @@ export class Client {
 
   /** HT-137: Hersir Cloud's events on the other channels this device listens on (a workspace's, `private-workspace.<ws>`). */
   onChannel: (channel: string, event: string, data: unknown) => void = () => {};
+
+  /** HT-138: the connection to Reverb came up (true) or went (false). */
+  onRelay: (up: boolean) => void = () => {};
+
+  /** HT-138: whether the connection to Reverb is up now. */
+  relayUp(): boolean {
+    return !!this.reverb?.open;
+  }
+
+  /** HT-138: tries to reach Reverb when nothing else does (a workspace's board with no computer to talk to). */
+  relay() {
+    this.connectRelay().catch(() => {});
+  }
   private watched = new Set<string>();
 
   /** HT-137: listens on `channel` too (a workspace's), now and on each new relay connection. A refused one is left. */
@@ -276,8 +289,14 @@ export class Client {
       this.subscribed.clear();
       for (const l of this.links.values()) this.end(l, wentOffline(l.host.name), "offline");
       this.moved();
+      try { this.onRelay(false); } catch { /* the listener's own */ }
     };
-    this.reverbing = rv.connect().then(() => { this.reverb = rv; this.watchAccount(rv); return rv; }).finally(() => { this.reverbing = null; });
+    this.reverbing = rv.connect().then(() => {
+      this.reverb = rv;
+      this.watchAccount(rv);
+      try { this.onRelay(true); } catch { /* the listener's own */ }
+      return rv;
+    }).finally(() => { this.reverbing = null; });
     if (!this.ticker) this.ticker = setInterval(() => this.tick(), 1000);
     return this.reverbing;
   }

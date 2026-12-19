@@ -21,6 +21,10 @@
 // (components/phone/PhoneWaiting): its list under ☰ and its title, and one thing open (#/waiting/<id>) one level down,
 // with Back and no Places bar. At 600px and wider #/waiting and #/waiting/<id> are the chat, at that item.
 //
+// HT-138 (Teams, HT-d): a workspace's shared projects, read-only (teams/SharedBoard.tsx): #/ws/<id>/board[/<project id>]
+// and #/ws/<id>/card/<KEY-n>, the desktop's board and card page beside the workspace's side, and on a phone HT-153's board
+// and card page; Hersir Cloud's rows answer their reads (teams/cloud.ts). Only with TEAMS_ON.
+//
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
 // the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone).
 //
@@ -59,6 +63,7 @@ import { useWorkspaces } from "./teams/store";
 import { AccountPage, AccountRows, AccountSide, TAB_NAMES } from "./teams/Account";
 import { MakeAsk, WorkspacePage, WorkspaceSide, placesOf } from "./teams/Workspace";
 import { WorkspacesMenu, WsChip, switcherWorkspaces } from "./teams/Shell";
+import { SharedPhoneBoard, SharedPhoneCard } from "./teams/SharedBoard";
 
 /** Every place but the chat. */
 export function OnComputer() {
@@ -141,7 +146,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const settingsPage = inSettings && settings && <>{device && <AccountRows />}<WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} /></>;
   const accountModel = device && { d: device, phone, hosts: ws.hosts.map((h) => h.name), pair: onPair };
   /** A workspace's page, or why it can't show. */
-  const wsInside = wsPlace && device && (currentWs ? <WorkspacePage key={`${currentWs.id}:${wsPlace.place}`} d={device} w={currentWs} place={wsPlace.place} />
+  const wsInside = wsPlace && device && (currentWs ? <WorkspacePage key={`${currentWs.id}:${wsPlace.place}`} d={device} w={currentWs} place={wsPlace.place} item={wsPlace.item} />
     : <div className="content host-only" role="status"><p>{teams.list === null ? (teams.error ?? "Reading your workspaces…")
       : "This workspace isn't in your list any more: you left it, or were removed."}</p>{teams.list !== null && <a className="btn" href="#/chat">Open the chat</a>}</div>);
   const wsTitle = wsPlace && currentWs ? placesOf(currentWs).find((p) => p.place === wsPlace.place)?.label ?? currentWs.name : "Workspace";
@@ -170,6 +175,9 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
         {banner}
         {accountPlace && accountModel ? <><PhoneTopBar left={<BackButton />} title={TAB_NAMES[accountPlace.tab]} />
           <div className="phone-island"><div className="content"><AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} /></div></div></>
+          // HT-138 (B1, B2 for a workspace): its board and a card of it, each with its own top bar
+          : wsPlace && currentWs && wsPlace.place === "board" ? <SharedPhoneBoard key={currentWs.id} w={currentWs} project={wsPlace.item} menu={menu} />
+          : wsPlace && currentWs && wsPlace.place === "card" && wsPlace.item ? <SharedPhoneCard key={`${currentWs.id}:${wsPlace.item}`} w={currentWs} id={wsPlace.item} />
           : wsPlace ? <><PhoneTopBar left={menu} title={wsTitle} /><div className="phone-island tm-phone-ws">{wsInside}</div></>
           : inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
           : keepChat ? theChat
@@ -198,7 +206,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     const chip = <WsChip w={currentWs} open={sheet === "computers"} onOpen={() => setSheet("computers")} />;
     return (
       <div className={`app web-app${currentWs ? "" : " side-closed"}`}>
-        {currentWs && <WorkspaceSide w={currentWs} place={wsPlace.place} switcher={chip} />}
+        {currentWs && <WorkspaceSide w={currentWs} place={wsPlace.place} item={wsPlace.item} switcher={chip} />}
         {!currentWs && <div className="side-tools web-side-tools">{chip}</div>}
         <main className="main"><div className="page-island tm-island">{banner}{wsInside}</div></main>
         {sheets}

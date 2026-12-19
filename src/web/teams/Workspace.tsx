@@ -2,7 +2,8 @@
 // Audit log for owners and admins, Plan and seats for owners), the Overview (TW03 to TW05, with Rename), Plan and seats
 // (TW25 to TW30, with Delete the workspace), and Make a workspace (TW02), which the switcher opens.
 //
-// Its shared projects, their board, who works now and the latest on the boards come with phase 2 (HT-d): they aren't here.
+// HT-138 (phase 2, HT-d): its shared projects, in the side and on the Overview, each opening its board, read-only
+// (SharedBoard.tsx).
 import { useState } from "react";
 import { Check, CreditCard, ExternalLink, LayoutDashboard, Lock, Minus, Plus, ScrollText, Settings, Trash2, User, Users } from "lucide-react";
 import { Icon } from "../Icon";
@@ -13,9 +14,10 @@ import { refreshWorkspaces, useLoad, useMembersEpoch } from "./store";
 import { accountHref, wsHref, type WsPlace } from "./route";
 import { FREE_VIEWERS, InviteAsk, MembersPage, mayManage, seatsOf } from "./Members";
 import { AuditPage } from "./AuditLog";
+import { SharedBoardPage, SharedCardPage, SharedProjectsNav, SharedProjectsSection } from "./SharedBoard";
 import {
   BILLING_TEXT, CODE_DELETE, DELETE_TEXT, DELETE_WHAT, HOW_OFTEN, LEAD, MAKE_NOTE, MAKE_TEXT, MAKE_WORKSPACE, NEW_LEAD, PAYMENT_FAILED_TEXT,
-  PLAN_ENDED_TEXT, PLAN_LEAD, SEATS_TEXT, SEAT_INCLUDES, SHARED_NONE, STEPS, STRIPE_AFTER, TEAM_ON, TOTAL_TEXT, VIEWER_LEAD, paymentFailed,
+  PLAN_ENDED_TEXT, PLAN_LEAD, SEATS_TEXT, SEAT_INCLUDES, STEPS, STRIPE_AFTER, TEAM_ON, TOTAL_TEXT, VIEWER_LEAD, paymentFailed,
   planEnded,
 } from "./words";
 
@@ -37,12 +39,14 @@ export function placesOf(w: Workspace): { place: WsPlace; label: string; icon: t
 /** The workspace's letter in a square (the switcher, the invite's page). */
 export const WsMark = ({ name }: { name: string }) => <span className="ws-mark" aria-hidden="true">{initials(name).slice(0, 1)}</span>;
 
-/** The sidebar at a computer's width for a workspace (HT-132's F2): the switcher, its places, and the foot. */
-export function WorkspaceSide({ w, place, switcher }: { w: Workspace; place: WsPlace; switcher: React.ReactNode }) {
+/** The sidebar at a computer's width for a workspace (HT-132's F2): the switcher, its shared projects (HT-138), its places,
+ *  and the foot. `item`: on a board, its project's id (none: the first). */
+export function WorkspaceSide({ w, place, item, switcher }: { w: Workspace; place: WsPlace; item?: string; switcher: React.ReactNode }) {
   return (
     <aside className="side tm-side" aria-label={w.name}>
       <div className="side-main">
         <div className="side-top">{switcher}</div>
+        <SharedProjectsNav w={w} current={place === "board" ? item ?? "" : null} />
         <div className="nav-section">
           <div className="nav-label">Workspace</div>
           {placesOf(w).map((p) => (
@@ -59,8 +63,11 @@ export function WorkspaceSide({ w, place, switcher }: { w: Workspace; place: WsP
   );
 }
 
-/** A workspace's place: its page, or a sentence where the role doesn't see it. */
-export function WorkspacePage({ d, w, place }: { d: WebDevice; w: Workspace; place: WsPlace }) {
+/** A workspace's place: its page, or a sentence where the role doesn't see it. `item` (HT-138): on the board, its project's
+ *  id; on a card, its identifier. */
+export function WorkspacePage({ d, w, place, item }: { d: WebDevice; w: Workspace; place: WsPlace; item?: string }) {
+  if (place === "board") return <SharedBoardPage w={w} project={item} />;
+  if (place === "card" && item) return <SharedCardPage w={w} id={item} />;
   if (place === "members") return <MembersPage d={d} w={w} />;
   if (place === "audit") return <AuditPage d={d} w={w} />;
   if (place === "plan") return <PlanPage d={d} w={w} />;
@@ -104,7 +111,8 @@ function Overview({ d, w }: { d: WebDevice; w: Workspace }) {
             <li><span className="num">4</span><div className="body"><b>{STEPS.share[0]}</b><span>{STEPS.share[1]}</span></div></li>
           </ol>
         )}
-        {isNew && <div className="ws-sec"><h2>Shared projects <span className="faint">none yet</span></h2><p className="faint tm-flat">{SHARED_NONE}</p></div>}
+        {isNew && <SharedProjectsSection w={w} />}
+        {!isNew && <SharedProjectsSection w={w} />}
         {!isNew && (
           <div className="ws-sec"><h2>Members <a className="link" href={wsHref(w.id, "members")}>Members</a></h2>
             <div className="ws-rows">

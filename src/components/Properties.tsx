@@ -22,10 +22,12 @@ const date = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "nu
 const REASON_CHARS = 60;
 
 /** `readOnly` (an archived card): the values show, but nothing can be changed. `onReadComments`: the Hold row's "Read in
- *  comments" under a shortened reason. `changes`: the card's changes, counted under its branch (GA-112). */
-export function Properties({ task, team, people, onError, onClose, onReadComments, readOnly, changes }: {
+ *  comments" under a shortened reason. `changes`: the card's changes, counted under its branch (GA-112). `onWeb` (HT-138): a
+ *  shared card on app.hersir.dev, where what only its computer has (Testing, Screenshots, Created, Updated) doesn't show and
+ *  its project opens its board there. */
+export function Properties({ task, team, people, onError, onClose, onReadComments, readOnly, changes, onWeb }: {
   task: Task; team: Team; people: Person[]; onError: (msg: string) => void; onClose: () => void; onReadComments?: () => void; readOnly?: boolean;
-  changes?: CardChanges | null;
+  changes?: CardChanges | null; onWeb?: { projectHref: string } | null;
 }) {
   const run = (p: Promise<unknown>) => p.catch((e) => onError(String(e)));
   // The project's Screenshots switch, which Screenshots before Review follows until the card has its own (GA-185)
@@ -60,9 +62,9 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
           (close) => states.map((s) => <button key={s.id} className="opt" onClick={() => { close(); run(moveToColumn(s.id)); }}><StatusIcon category={s.category} />{s.name}{s.id === task.stateId && <Check className="icon tick" />}</button>)))}
         {row("Priority", pick("Priority", "", <><PriorityIcon priority={task.priority} />{PRIORITY_NAMES[task.priority]}</>,
           (close) => [1, 2, 3, 4, 0].map((p) => <button key={p} className="opt" onClick={() => { close(); run(updateTask(task.id, { priority: p })); }}><PriorityIcon priority={p} />{PRIORITY_NAMES[p]}{p === task.priority && <Check className="icon tick" />}</button>)))}
-        {row("Testing", <label className={`v${readOnly ? "" : " editable"} check`} title={testing ? "On: the QA Agent tests the card before Review" : "Off: the card skips Testing and goes straight to Review"}>
+        {!onWeb && row("Testing", <label className={`v${readOnly ? "" : " editable"} check`} title={testing ? "On: the QA Agent tests the card before Review" : "Off: the card skips Testing and goes straight to Review"}>
           <input type="checkbox" checked={testing} disabled={readOnly} onChange={(e) => run(updateTask(task.id, { testing: e.target.checked }))} />Test before Review</label>)}
-        <div className="prop-row prop-shots">
+        {!onWeb && <div className="prop-row prop-shots">
           <span className="k">Screenshots</span>
           <label className={`v${readOnly ? "" : " editable"} check`}>
             <input id="props-screenshots" type="checkbox" checked={ownShots ?? projectShots ?? true} disabled={readOnly} aria-describedby="props-screenshots-hint"
@@ -74,7 +76,7 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
                 onClick={() => run(updateTask(task.id, { screenshots: null }))}>{`Follow ${projectName}`}</button>
             )}
           </div>
-        </div>
+        </div>}
         {row("Labels", pick("Labels", task.labels.length ? "" : " none",
           task.labels.length ? task.labels.map((l) => <span key={l.id} className="label-pill"><span className="dot" style={{ background: l.color ?? "var(--text-3)" }} />{l.name}</span>) : "No labels",
           () => (<>
@@ -93,7 +95,7 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
             {agents.length > 0 && <div className="pop-label">Agents</div>}
             {agents.map((a) => <button key={a.actorId} className="opt" onClick={() => { close(); run(updateTask(task.id, { assigneeId: a.actorId })); }}><Avatar name={a.name} kind="agent" size="sm" />{a.name}{task.assigneeId === a.actorId && <Check className="icon tick" />}</button>)}
           </>)))}
-        {row("Project", task.projectId ? <a className="v editable" href={href({ page: "project", id: task.projectId })}><span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a> : <span className="v none">None</span>)}
+        {row("Project", task.projectId ? <a className="v editable" href={onWeb?.projectHref ?? href({ page: "project", id: task.projectId })}><span className="dot" style={{ width: 9, height: 9, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a> : <span className="v none">None</span>)}
         {/* GA-228: the cards it builds on (it waits until they are merged) and the cards that build on it */}
         <BuildsOnRows task={task} readOnly={readOnly} />
         {task.hold && row("Hold", <span className="v" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
@@ -107,9 +109,9 @@ export function Properties({ task, team, people, onError, onClose, onReadComment
         {row("Branch", task.branch ? <span className="v"><span className="id" style={{ color: "var(--text-2)", whiteSpace: "normal", wordBreak: "break-all" }}>{task.branch}</span></span> : <span className="v none">Set when an agent starts</span>)}
         {changes && changes.files.length > 0 && row("Changes", <a className="v" href={href({ page: "task", id: task.id, view: "changes" })} title="Show what this card changed">
           <Diffstat add={changes.additions} del={changes.deletions} /><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>{files(changes.files.length)}</span></a>)}
-        <div className="props-sep" />
-        {row("Created", <span className="v" title={new Date(task.createdAt).toLocaleString("en-GB")}>{date(task.createdAt)}</span>)}
-        {row("Updated", <span className="v" title={new Date(task.updatedAt).toLocaleString("en-GB")}>{relTime(task.updatedAt)}</span>)}
+        {!onWeb && <div className="props-sep" />}
+        {!onWeb && row("Created", <span className="v" title={new Date(task.createdAt).toLocaleString("en-GB")}>{date(task.createdAt)}</span>)}
+        {!onWeb && row("Updated", <span className="v" title={new Date(task.updatedAt).toLocaleString("en-GB")}>{relTime(task.updatedAt)}</span>)}
         {task.archivedAt && row("Archived", <span className="v" title={new Date(task.archivedAt).toLocaleString("en-GB")}>
           {date(task.archivedAt)}{task.archivedBy ? ` by ${task.archivedBy}` : ""}</span>)}
       </div>

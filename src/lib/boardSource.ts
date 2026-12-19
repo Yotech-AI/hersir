@@ -2,8 +2,10 @@
 // The screens (components/phone/PhoneBoard.tsx, PhoneCardPage.tsx) know only what is here: the projects, a project's
 // board (its columns with their cards) and a card's page. One source reads them from the computer, with reads the phone
 // may already make (dispatch.rs's ALLOWED: list_projects, get_team, list_tasks, get_task, item_id, list_runs, live_runs,
-// list_comments); nothing here writes. HT-138 adds a second source for a shared project, from Hersir Cloud, and picks it
-// in `sourceFor`.
+// list_comments); nothing here writes. HT-138: a project shared with a Hersir Cloud workspace has the second source, on
+// app.hersir.dev: while its board or a card of it shows there (#/ws/<id>/board, #/ws/<id>/card/<KEY-n>), the web build's
+// cloud adapter answers these same reads from the workspace's rows (src/web/teams/cloud.ts), so the phone's screens and
+// the desktop's board read a shared project without a second copy of their reads.
 import { getTask, getTeam, itemId, listComments, listProjects, listRuns, listTasks, liveRuns } from "../api";
 import type { Comment, LiveRun, Member, Project, Run, RunOutcome, Task } from "../types";
 
@@ -137,7 +139,8 @@ export const computerSource: BoardSource = {
   },
 };
 
-/** The source a project's board reads from: the computer's. HT-138: a shared project's comes from Hersir Cloud. */
+/** The source a project's board reads from: the computer's, through `invoke`. HT-138: on a workspace's board on
+ *  app.hersir.dev, Hersir Cloud answers the same calls (src/web/teams/cloud.ts). */
 export function sourceFor(_project?: BoardProject | null): BoardSource {
   return computerSource;
 }
