@@ -65,12 +65,24 @@ import "../styles/components.css";
 import "../styles/app.css";
 import "../styles/appearance.css";
 import "./web.css";
+import "./teams/teams.css";
+import { TEAMS_ON } from "../lib/teams";
+import { webPlace, wsHref } from "./teams/route";
+import { startTeams, teamsEvent } from "./teams/store";
+import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
 // ---- the address first: a pairing link's secret leaves it before anything else runs ----
 const path = location.pathname.replace(/\/+$/, "") || "/";
+/** HT-137: an invite's token (`/invite#t=<token>`), kept in this tab only while it signs in and joins. */
+const INVITE_KEY = "hersir-invite";
 let offer: PairingOffer | null = null;
 let callback: URLSearchParams | null = null;
-if (path === "/pair") {
+if (path === "/invite") {
+  // HT-137 (TW31 to TW37): the token leaves the address at once, as a pairing link's secret does; with Teams off, the chat
+  const t = new URLSearchParams(location.hash.replace(/^#/, "")).get("t");
+  if (t && TEAMS_ON) sessionStorage.setItem(INVITE_KEY, t);
+  history.replaceState(null, "", TEAMS_ON && t ? "/#/invite" : "/#/chat");
+} else if (path === "/pair") {
   offer = readLink(location.hash);
   history.replaceState(null, "", "/#/chat");
 } else if (path === "/callback") {
@@ -171,6 +183,7 @@ type Screen =
   | { kind: "signedout"; hosts: string[] }
   | { kind: "pair"; note: string | null }   // P1 (HT-148); with a note (removed from a computer), P1 isn't skipped
   | { kind: "pairing"; offer: PairingOffer }
+  | { kind: "invite" }
   | { kind: "app" };
 
 let client: Client | null = null;
@@ -400,8 +413,17 @@ function startApp(d: WebDevice): Client {
     // a computer that removed this phone: Hersir Cloud has no pair for them any more
     void checkPairs();
   };
+  // HT-137: the workspaces (Teams), and their channels' events
+  startTeams(d, {
+    onRemoved: (name) => showNote?.(`You were removed from ${name}.`),
+    watch: (id) => c.watch(`private-workspace.${id}`),
+  });
+  c.onChannel = (channel, event, data) => {
+    if (channel.startsWith("private-workspace.")) teamsEvent(event, data, channel.slice("private-workspace.".length));
+  };
   // a computer removed this phone (or the account page did): `device.removed` on the account's channel
   c.onAccount = (event, data) => {
+    teamsEvent(event, data);
     const id = (data as { id?: unknown } | null)?.id;
     if (event === "device.removed" && typeof id === "string" && device && id.toLowerCase() === device.deviceId) void checkPairs();
   };
@@ -570,12 +592,28 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
   }
 }
 
+/** HT-137: an invite waits in this tab to be joined. */
+const inviteToken = (): string | null => (TEAMS_ON ? sessionStorage.getItem(INVITE_KEY) : null);
+
+/** HT-137: the account's pages and a workspace's work without a computer. */
+const placeWithoutComputer = (): boolean => {
+  const p = webPlace(location.hash);
+  return p?.kind === "account" || (TEAMS_ON && p?.kind === "ws");
+};
+
+/** Goes on at once, once drawn. */
+function Wait({ go: on }: { go: () => void }) {
+  useEffect(() => { on(); }, []);
+  return null;
+}
+
 function first(): Screen {
   if (broken) return { kind: "broken", why: broken };
-  if (!device) return { kind: "signin", problem: signInProblem };
+  if (!device) return inviteToken() && !signInProblem ? { kind: "invite" } : { kind: "signin", problem: signInProblem };
   if (lapsed(device)) return { kind: "again", problem: signInProblem };
   if (offer) return { kind: "pairing", offer };
-  if (device.hosts.length === 0) return { kind: "pair", note: null };
+  if (inviteToken()) return { kind: "invite" };
+  if (device.hosts.length === 0 && !placeWithoutComputer()) return { kind: "pair", note: null };
   return { kind: "app" };
 }
 
@@ -630,6 +668,17 @@ function Pwa() {
         d, note: screen.note, auto: !screen.note,
         back: d.hosts.length > 0 ? () => setScreen({ kind: "app" }) : undefined,
       });
+    case "invite": {
+      const token = inviteToken();
+      const done = () => sessionStorage.removeItem(INVITE_KEY);
+      if (!d) return createElement(InviteSignedOut, { onSignIn: signIn });
+      if (!token) { location.hash = "#/chat"; return createElement(Wait, { go: home }); }
+      return createElement(InviteSignedIn, {
+        d, token, onSignIn: signIn,
+        onOpen: (w: { id: string }) => { done(); location.hash = wsHref(w.id); setScreen({ kind: "app" }); },
+        onHome: () => { done(); location.hash = "#/chat"; home(); },
+      });
+    }
     case "pairing":
       if (!d) return null;
       return createElement(Pairing, { key: screen.offer.pairingId, d, offer: screen.offer, back: home });
@@ -639,7 +688,7 @@ function Pwa() {
       if (install) return createElement(AddToHomeScreen, { onNotNow: () => { sessionStorage.setItem(HOME_LATER, "1"); setInstall(false); } });
       return createElement(WebApp, {
         retry: () => { connectAll(c); return (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)); },
-        note, closeNote: () => setNote(null), online, onPair: toPair, settings,
+        note, closeNote: () => setNote(null), online, onPair: toPair, settings, device: d,
       });
     }
   }

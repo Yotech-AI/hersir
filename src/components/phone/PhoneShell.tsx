@@ -168,7 +168,11 @@ export function youInitials(who: string): string {
 
 /** C9, the side menu. `you`: your name or email, at its foot; `ask`: whether the computer can be asked (its earlier chats and
  *  the search); `place`: Settings, when it is open. */
-export function SideMenu({ you, ask, onClose, inSettings = false }: { you: string | null; ask: boolean; onClose: () => void; inSettings?: boolean }) {
+export function SideMenu({ you, ask, onClose, inSettings = false, extra = null }: {
+  you: string | null; ask: boolean; onClose: () => void; inSettings?: boolean;
+  /** HT-137: the web app's workspaces (Teams), above the earlier chats. */
+  extra?: ReactNode;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   useSheet(panel, onClose);
   const [text, setText] = useState("");
@@ -185,6 +189,7 @@ export function SideMenu({ you, ask, onClose, inSettings = false }: { you: strin
             enterKeyHint="search" autoComplete="off" onChange={(e) => setText(e.target.value)} />
         </form>
         <div className="menu-body">
+          {!searching && extra}
           {searching ? (query ? <Found query={query} ask={ask} onGo={onClose} /> : null) : (
             <section className="menu-group" aria-labelledby="menu-earlier">
               <h3 id="menu-earlier" className="menu-head">Earlier chats</h3>

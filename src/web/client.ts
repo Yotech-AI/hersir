@@ -174,12 +174,30 @@ export class Client {
    *  this device, or the account page did. Only a device that signed in knows its account. */
   onAccount: (event: string, data: unknown) => void = () => {};
 
+  /** HT-137: Hersir Cloud's events on the other channels this device listens on (a workspace's, `private-workspace.<ws>`). */
+  onChannel: (channel: string, event: string, data: unknown) => void = () => {};
+  private watched = new Set<string>();
+
+  /** HT-137: listens on `channel` too (a workspace's), now and on each new relay connection. A refused one is left. */
+  watch(channel: string) {
+    if (this.watched.has(channel)) return;
+    this.watched.add(channel);
+    if (this.reverb?.open) this.join(this.reverb, channel);
+  }
+
+  private join(rv: Reverb, channel: string) {
+    if (this.subscribed.has(channel)) return;
+    this.subscribed.add(channel);
+    rv.subscribe(channel).catch(() => { this.subscribed.delete(channel); });
+  }
+
   private accountChannel(): string | null {
     return this.device.account?.id ? `private-account.${this.device.account.id}` : null;
   }
 
   /** Joins the account's channel on a new relay connection. */
   private watchAccount(rv: Reverb) {
+    for (const w of this.watched) this.join(rv, w);
     const ch = this.accountChannel();
     if (!ch || this.subscribed.has(ch)) return;
     this.subscribed.add(ch);
@@ -239,6 +257,10 @@ export class Client {
       const account = this.accountChannel();
       if (account && e.channel === account) {
         try { this.onAccount(e.event, e.data); } catch { /* the listener's own */ }
+        return;
+      }
+      if (e.channel && this.watched.has(e.channel)) {
+        try { this.onChannel(e.channel, e.event, e.data); } catch { /* the listener's own */ }
         return;
       }
       if (e.event !== "client-m" || !e.channel) return;
