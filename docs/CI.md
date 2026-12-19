@@ -41,18 +41,20 @@ Every action in the workflows is pinned by its commit's 40-character SHA, with i
 
 ## Setting it up (Jefsev, once)
 
-The runner `yotech-ci` is the organisation's, set up once for every Yotech-AI repository (in `~/actions-runners/yotech-ci`, as the service `actions.runner.Yotech-AI.yotech-ci.service`). Hersir needs two things of its own, in fish, one line at a time:
+The runner `yotech-ci` is the organisation's, set up once for every Yotech-AI repository (in `~/actions-runners/yotech-ci`, as the service `actions.runner.Yotech-AI.yotech-ci.service`). Hersir needs this of its own, in fish, one line at a time:
 
 ```fish
-gh api -X PATCH orgs/Yotech-AI/actions/runner-groups/1 -F allows_public_repositories=true
 gh api -X PUT repos/Yotech-AI/hersir/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+for r in scoop-bucket homebrew-tap hersir-slim Twill-AI-Assistant llmpress-skill Twill-cms-redirects Twill-cms-seo-suite; gh api -X PUT repos/Yotech-AI/$r/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors; end
+gh api -X PATCH orgs/Yotech-AI/actions/runner-groups/1 -F allows_public_repositories=true
 gh api orgs/Yotech-AI/actions/runner-groups --jq '.runner_groups[] | {name, visibility, allows_public_repositories}'
 gh api orgs/Yotech-AI/actions/runners --jq '.runners[] | {name, status, labels: [.labels[].name]}'
 ```
 
-- The first line lets the runner group `Default` (id 1), where `yotech-ci` is, take a public repository's jobs. GitHub's default is no, and Yotech-AI/hersir is public: without it the `ubuntu-24.04` job waits, *Queued*, and no runner takes it. It does that for every public Yotech-AI repository, so read Safety below first.
-- The second holds every fork's run until one of you approves it (Safety). It was already set for the runner `hersir`.
-- The third should show `Default` with `"allows_public_repositories": true`, and the last `yotech-ci`, `online`, with the labels `self-hosted`, `Linux`, `X64` and `yotech-ci`.
+- The first line holds every fork's run on Hersir until one of you approves it (Safety). It was already set for the runner `hersir`.
+- The second does the same for Yotech-AI's other public repositories, which had GitHub's default (only a first-time contributor's run waits). Add a new public repository to it.
+- The third lets the runner group `Default` (id 1), where `yotech-ci` is, take a public repository's jobs. GitHub's default is no, and Yotech-AI/hersir is public: without it the `ubuntu-24.04` job waits, *Queued*, and no runner takes it. It does that for every public Yotech-AI repository, hence the line before it (Safety).
+- The fourth should show `Default` with `"allows_public_repositories": true`, and the last `yotech-ci`, `online`, with the labels `self-hosted`, `Linux`, `X64` and `yotech-ci`.
 
 Your user must be in the `docker` group (`groups | grep docker`), as for every runner here. The cache folder, `~/actions-runner/hersir/cache`, is there from the runner `hersir`. Without it Docker makes it as root, and the first run's last step gives it to you.
 
@@ -86,7 +88,7 @@ A self-hosted runner runs whatever a workflow tells it, and what runs there can 
 - **Approve a fork's run only after reading it.** A pull request's workflows come from its own commit, so a fork could change `ci.yml` to take the runner anyway. GitHub's setting *Require approval for all external contributors* (Settings → Actions → General → Approval for running fork pull request workflows, `approval_policy=all_external_contributors`, set in the steps above) holds every fork's run until one of you approves it. Read what the pull request changes under `.github/` first, and never approve one that puts a job on `self-hosted`.
 - **No `pull_request_target` or `workflow_run`** in a workflow that can reach the runner: they run with this repository's rights on code a fork chose.
 - **No secret on the runner.** No self-hosted job uses `secrets.`; the release signing, the macOS certificate and Cloudflare's token stay in workflows that run on GitHub's runners. The checkout keeps no token (`persist-credentials: false`), and `What runs here` gets the workflow's token only on GitHub's runner, to read main's run.
-- **The organisation's runner, open to its public repositories.** `yotech-ci` is registered on the organisation, so every Yotech-AI repository's workflows can reach it, and with `allows_public_repositories` (Setting it up) the public ones' too: hersir, and also the Homebrew tap, the Scoop bucket, hersir-slim, llmpress-skill and the Twill packages. A fork's pull request to any of them could add a workflow that takes `yotech-ci`. So each public repository needs the same approval for fork pull requests as this one, or Actions turned off when it has no workflow (Settings → Actions → General). The other way: a runner group of its own for the public repositories, with only the ones you choose (a runner is in one group, so that takes a second runner). Besides the runner's own registration in its folder, nothing secret is kept on the computer for it. Another repository's job may use its own secrets on the runner, but never at the same time as Hersir's.
+- **The organisation's runner, open to its public repositories.** `yotech-ci` is registered on the organisation, so every Yotech-AI repository's workflows can reach it, and with `allows_public_repositories` (Setting it up) the public ones' too: hersir, and also the Homebrew tap, the Scoop bucket, hersir-slim, llmpress-skill and the Twill packages. A fork's pull request to any of them could add a workflow that takes `yotech-ci`. So each public repository needs the same approval for fork pull requests as this one (Setting it up), or Actions turned off when it has no workflow (Settings → Actions → General). The other way: a runner group of its own for the public repositories, with only the ones you choose (a runner is in one group, so that takes a second runner). Besides the runner's own registration in its folder, nothing secret is kept on the computer for it. Another repository's job may use its own secrets on the runner, but never at the same time as Hersir's.
 - **Every action pinned by its SHA**, so a moved tag can't change what runs.
 
 ## Updating the image and the actions
