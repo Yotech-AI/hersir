@@ -169,6 +169,28 @@ fn wake(st: &AppState, task_id: &str) {
     tauri::async_runtime::spawn(async move { crate::runs::dispatch(&st, &id).await; });
 }
 
+// ---- the rules in the prompts ----
+
+/// HT-140: the rule line of a Coordinator's prompt (its chat and its board check) for a project shared with a workspace;
+/// empty for one that isn't.
+pub fn coordinator_rule(st: &AppState, project: &gizai_core::model::Project, you: &str) -> String {
+    match cloud_share::shared_with(&st.db, &project.id) {
+        Ok(Some(_)) => format!("- {key} is shared with a workspace, so other members work its cards on their own computers. Act only on {key}'s \
+            cards this computer took (Take) or that were made here for {you} (a card you make is assigned to {you}); read the others and \
+            leave them: Hersir refuses the rest.\n", key = project.key),
+        _ => String::new(),
+    }
+}
+
+/// HT-140: the rule line of the Chief's heartbeat when a project here is shared with a workspace; empty when none is.
+pub fn chief_rule(st: &AppState, you: &str) -> String {
+    match cloud_share::shared_projects(&st.db) {
+        Ok(list) if !list.is_empty() => format!("- A project shared with a workspace has cards other members work on their own computers. Act only \
+            on its cards this computer took (Take) or that were made here for {you}; read the others and leave them: Hersir refuses the rest.\n"),
+        _ => String::new(),
+    }
+}
+
 // ---- the commands' work ----
 
 /// Whose the card's claim is, as known here: yours, another computer's (until its lease ends), or None (also for a card of a

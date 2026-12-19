@@ -785,6 +785,8 @@ export type SharedProject = { projectId: string; workspaceId: string; mode: "hos
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
 /** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
+/** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
+export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
