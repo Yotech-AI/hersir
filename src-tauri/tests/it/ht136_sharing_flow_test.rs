@@ -296,14 +296,17 @@ fn the_sender_goes_after_a_write_waits_after_a_failure_goes_on_the_ring_and_ever
     workspaces::rang(&h.st, Some(&h.ws));
     until("the ring sends it", 5, || in_cloud("Two").then_some(()));
 
-    // again, without the ring: within 30 seconds
+    // again, without the ring: within 30 seconds. HT-139: the feed is read every 30 seconds on a clock of its own,
+    // and that tick sends too, so the retry comes at the next 30-second tick, not exactly 30 seconds after the failure.
     fail();
-    let failed_at = Instant::now();
     h.card(&h.kade, "Three");
     until("the send was tried and failed again", 10, || (f.calls().iter().filter(|c| c.status == 503).count() == 2).then_some(()));
+    let failed_at = Instant::now();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!in_cloud("Three"), "after a failure a write doesn't send it at once");
     until("the 30-second fallback sends it", 45, || in_cloud("Three").then_some(()));
     let took = failed_at.elapsed();
-    assert!(took >= Duration::from_secs(25), "not before the 30 seconds: {took:?}");
+    assert!(took <= workspaces::EVERY + Duration::from_secs(5), "within the 30 seconds: {took:?}");
     assert_eq!(workspaces::EVERY, Duration::from_secs(30));
     assert!(workspaces::outbox_items(&h.st).unwrap().is_empty());
 }
