@@ -14,8 +14,9 @@ const ws: { shown: Shown; selected: string | null; epoch: number; hosts: Host[];
 vi.mock("../lib/hosts", () => ({ useWorkspace: () => ws, startHosts: () => {} }));
 vi.mock("../lib/drawers", () => ({ DrawerHost: ({ children }: { children: unknown }) => children }));
 vi.mock("../pages/ChatPage", () => ({
-  ChatPage: ({ id, archive }: { id?: string; archive?: boolean }) =>
-    createElement("section", { "data-chat-page": id ?? "", "data-archive": String(!!archive) }, "the Chat page"),
+  // HT-152 QA: and the item it opens at (#/waiting/<id> on the desktop)
+  ChatPage: ({ id, archive, item }: { id?: string; archive?: boolean; item?: string }) =>
+    createElement("section", { "data-chat-page": id ?? "", "data-archive": String(!!archive), ...(item ? { "data-item": item } : {}) }, "the Chat page"),
 }));
 // GA-397 after GA-398 (merged): under 600px the phone's layout. `layout.phone` stands for usePhoneLayout's query; the
 // phone's chats (PhoneChat) is a stand-in that shows what the window gives it (e2e/web covers its own). HT-146: ☰ (menu),
@@ -315,16 +316,43 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
   /** The Places bar's current place, or null without the bar. */
   const current = (html: string) => (html.includes('<nav class="places"') ? html.match(/<a class="place on"[^>]*data-place="(\w+)"/)?.[1] ?? "none" : null);
 
-  it("Waiting for you (#/waiting): ☰ and its title, a placeholder until card 8, and the Places bar with Waiting current", () => {
-    waitList.now = [{ id: "w1" }, { id: "w2" }];
+  // HT-152: the placeholder is gone; the list of what waits (W1) and one thing open (W2, components/phone/PhoneWaiting)
+  it("Waiting for you (#/waiting): ☰ and its title, the list of what waits on PC, and the Places bar with Waiting current", () => {
+    const since = Date.now() - 5 * 60_000;
+    waitList.now = [
+      { id: "q1", kind: "question", title: "The Chief asks", card: { id: "HT-129", title: "Design" }, text: "Deploy now?", since, links: [] },
+      { id: "review:t2", kind: "review", title: "billing has a card to review", card: { id: "HT-128", title: "Pick the icons" }, since, links: [] },
+    ];
     const html = phoneAt("#/waiting");
     expect(top(html)).toEqual({ left: "menu", title: "Waiting for you" });
     expect(current(html)).toBe("waiting");
-    expect(html).toContain('<div class="phone-elsewhere" role="status"><p class="t-section">2 waiting for you.</p><span>Answer each one at the end of the chat.</span><a class="btn" href="#/chat">Open the chat</a></div>');
+    expect(html).toContain('<p class="pw-count">2 things on PC</p>');
+    expect(html).toContain('<a class="pw-row" href="#/waiting/q1"><span class="status-dot pw-dot" data-status="needs" aria-hidden="true"></span><span class="pw-head"><span class="pw-who">The Chief asks · HT-129</span><span class="pw-ago">5 min</span></span><span class="pw-text">Deploy now?</span></a>');
+    expect(html).toContain('<span class="pw-who">Ready for your review · HT-128</span>');
     expect(html).toContain('aria-label="Waiting for you: 2"');
+    expect(html).not.toContain("phone-elsewhere");
     expect(html).not.toContain("data-phone-chat");
     waitList.now = [];
-    expect(phoneAt("#/waiting")).toContain("<p class=\"t-section\">Nothing waits for you.</p><span>When the Chief or an agent needs you, it shows in the chat.</span></div>");
+    const none = phoneAt("#/waiting");
+    expect(none).toContain('<p class="pw-count">Nothing waits for you on PC</p>');
+    expect(none).not.toContain("pw-row");
+    expect(none).not.toContain("place-count");
+  });
+
+  it("one thing open (#/waiting/<id>): Back and who asks, no Places bar; at 600px and wider the chat at that item", () => {
+    waitList.now = [{ id: "q1", kind: "question", title: "The Chief asks", card: { id: "HT-129", title: "Design" }, text: "Deploy now?",
+      answers: ["Deploy now", "Wait for QA"], since: Date.now(), links: [] }];
+    const html = phoneAt("#/waiting/q1");
+    expect(top(html)).toEqual({ left: "Back", title: "The Chief asks" });
+    expect(current(html)).toBeNull();
+    expect(html).toContain("pb-ask");
+    expect(html).toContain("HT-129 · asked just now");
+    // the desktop: the chat, at that item
+    layout.phone = false;
+    const wide = at("#/waiting/q1");
+    expect(wide).toContain('data-chat-page=""');
+    expect(wide).toContain('data-item="q1"');
+    expect(wide).not.toContain("phone-top");
   });
 
   it("Waiting for you on a computer that is off: its offline page under ☰, with the Places bar", () => {

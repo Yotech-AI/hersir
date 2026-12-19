@@ -2,8 +2,8 @@
 // Playwright's mobile emulation at 375 × 812 and 430 × 932, against PC through the fake Hersir Cloud (as phone.spec.ts).
 // - The Places bar, 52 high under the text box: Chat, Waiting for you with its count (needs, with its dot, on needs-soft)
 //   and Board, 22 px icons without labels, each named for screen readers; the current one on a raised-2 pill. It hides
-//   while the keyboard is up (a resized viewport, as Android's keyboard does it), and Waiting for you and the board are
-//   placeholders until cards 8 and 9.
+//   while the keyboard is up (a resized viewport, as Android's keyboard does it). The board is a placeholder until card 9;
+//   Waiting for you is its list since HT-152 (waiting-phone.spec.ts).
 // - The side menu (C9) from ☰: Search chats and cards, the four latest earlier chats, All earlier chats, and you at its foot,
 //   which opens Settings one level down (Back, no Places bar). A search hit opens its chat at the message, marked.
 // - Switch computer (C10): its grabber drags it down to close it; a short drag puts it back.
@@ -87,7 +87,7 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the Places bar under the text box: Chat, Waiting for you with its count and Board, 22 px icons named for screen readers, the current one on a raised-2 pill; Waiting and Board open their placeholders", async ({ page, request }, info) => {
+    test("the Places bar under the text box: Chat, Waiting for you with its count and Board, 22 px icons named for screen readers, the current one on a raised-2 pill; Waiting opens its list and Board its placeholder", async ({ page, request }, info) => {
       // something waits for you: the Chief asks in the one chat
       await control(request, `/item?word=${randomBytes(6).toString("hex")}`);
       await openChat(page);
@@ -144,12 +144,10 @@ for (const size of SIZES) {
       await expect(menuButton(page)).toBeVisible();
       await expect(place(page, /^Waiting for you/)).toHaveAttribute("aria-current", "page");
       await expect(place(page, "Chat")).not.toHaveAttribute("aria-current", "page");
-      await expect(page.locator(".phone-elsewhere")).toContainText(/\d+ waiting for you\./);
+      // HT-152: its list (waiting-phone.spec.ts), no longer a placeholder
+      await expect(page.locator(".pw-count")).toHaveText(/^\d+ things? on PC$/);
+      await expect(page.locator(".pw-row").first()).toBeVisible();
       await expect(page.locator(".composer-editor")).toHaveCount(0);
-      // its Open the chat goes to the chat, where each one waits to be answered
-      await page.getByRole("link", { name: "Open the chat", exact: true }).tap();
-      await expect(page).toHaveURL(/#\/chat$/);
-      await expect(title(page)).toHaveText("PC");
 
       // Board: its placeholder says it opens on the computer
       await place(page, "Board").tap();
