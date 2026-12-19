@@ -63,6 +63,9 @@ pub enum Kind {
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
     HostBack,
+    /// HT-148: a signed-in phone asks this computer to add it, while the window is out of sight: the window asks with the
+    /// two numbers, so under no switch.
+    PairRequest,
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
@@ -108,7 +111,7 @@ impl Switches {
             Kind::Waiting | Kind::LeadMerged => self.waiting,
             Kind::LeadAsks => self.lead_asks,
             Kind::LeadAnswered => self.lead_answered,
-            Kind::HostBack => true,
+            Kind::HostBack | Kind::PairRequest => true,
         }
     }
 

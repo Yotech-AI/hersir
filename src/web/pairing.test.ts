@@ -1,53 +1,57 @@
-// The PWA's pairing code, link and MACs (GA-397), against pairing.rs's rules worked out on their own here
-// (webcrypto.test-util.ts): the code (HP- and 40 characters: the pairing id, the secret and the host's hint, 5 bits each,
-// then Luhn mod 32), the QR link's part after # and the two MACs (HMAC-SHA256 under HKDF-SHA256, salt "hersir-pair-1",
-// info the pairing id, over length-prefixed fields). e2e/web/signin.spec.ts checks them against PC's own Rust too.
+// The PWA's pairing (GA-397, HT-148), against pairing.rs's rules worked out on their own here (webcrypto.test-util.ts):
+// the two numbers of a signed-in phone's request (HT-148; the typed code went), the QR link's part after # and the two
+// MACs (HMAC-SHA256 under HKDF-SHA256, salt "hersir-pair-1", info the pairing id, over length-prefixed fields).
 import { describe, expect, it } from "vitest";
-import { CODE_ALPHABET, deviceMac, hostHint, hostMac, hostMacMatches, readCode, readLink, type DeviceSide, type HostSide } from "./pairing";
-import { b64url, pairingCode as code, pairingMac as mac, rand, sha256, utf8 } from "./webcrypto.test-util";
+import { NUMBERS_LABEL, deviceMac, hostMac, hostMacMatches, pairingNumbers, readLink, type DeviceSide, type HostSide } from "./pairing";
+import { b64url, pairingMac as mac, rand, sha256, utf8 } from "./webcrypto.test-util";
 
-const TYPO = "That pairing code has a typing mistake: check each character and try again.";
-const LENGTH = "A pairing code has 40 characters after HP-: check it and type it again.";
+// HT-148: the same four keys give these numbers in pairing.rs too (crates/gizai-cloud-client/tests/it/ht148_pair_request_test.rs)
+const key = (b: number) => new Uint8Array(32).fill(b);
 
-describe("the typed code (S3)", () => {
-  it("reads the pairing id, the secret and the host's hint back from any code, as typed in any case, with spaces or dashes", () => {
-    for (let n = 0; n < 50; n++) {
-      const id = crypto.randomUUID();
-      const secret = rand(8);
-      const hint = n % 8;
-      const c = code(id, secret, hint);
-      expect(c).toMatch(/^HP-([0-9A-Z]{4}-){9}[0-9A-Z]{4}$/);
-      for (const typed of [c, c.toLowerCase(), c.replace(/-/g, " "), c.slice(3), c.replace(/-/g, ""), c.replace(/-/g, "‐")]) {
-        expect(readCode(typed)).toEqual({ pairingId: id, secret, hostHint: hint });
-      }
+describe("the two numbers (HT-148): a signed-in phone's request, as the computer shows them too", () => {
+  it("are SHA-256 of the label and the four keys: the first 4 bytes, big-endian, mod 1,000,000, split in two of three digits", async () => {
+    for (let n = 0; n < 30; n++) {
+      const [hb, hs, pb, ps] = [rand(32), rand(32), rand(32), rand(32)];
+      const d = await sha256(new Uint8Array([...utf8(NUMBERS_LABEL), ...hb, ...hs, ...pb, ...ps]));
+      const v = new DataView(d.buffer, d.byteOffset).getUint32(0) % 1_000_000;
+      const want = [String(Math.floor(v / 1000)).padStart(3, "0"), String(v % 1000).padStart(3, "0")];
+      const got = await pairingNumbers(hb, hs, pb, ps);
+      expect(got).toEqual(want);
+      expect(got.every((x) => /^\d{3}$/.test(x))).toBe(true);
     }
+    expect(NUMBERS_LABEL).toBe("hersir-pair-numbers-1");
   });
 
-  it("reads O as 0 and I or L as 1", () => {
-    let c = "";
-    let id = "";
-    do {
-      id = crypto.randomUUID();
-      c = code(id, new Uint8Array(8), 3);
-    } while (!/[01]/.test(c.slice(3)));
-    expect(readCode("HP-" + c.slice(3).replace(/0/g, "O").replace(/1/g, "l")).pairingId).toBe(id);
-    expect(readCode("HP-" + c.slice(3).replace(/1/g, "I")).pairingId).toBe(id);
+  it("are the same as pairing.rs's for the same keys (fixed vectors)", async () => {
+    expect(await pairingNumbers(key(1), key(2), key(3), key(4))).toEqual(["819", "509"]);
+    expect(await pairingNumbers(key(0), key(0), key(0), key(0))).toEqual(["853", "564"]);
+    // the computer's keys first: the other way round is other numbers
+    expect(await pairingNumbers(key(3), key(4), key(1), key(2))).toEqual(["609", "635"]);
   });
 
-  it("finds every single typing mistake (Luhn mod 32), and says what is wrong with a code that can't be one", () => {
-    const c = code(crypto.randomUUID(), rand(8), 5);
-    const chars = [...c.slice(3).replace(/-/g, "")];
-    for (let i = 0; i < chars.length; i++) {
-      for (const other of CODE_ALPHABET) {
-        if (other === chars[i]) continue;
-        const wrong = [...chars];
-        wrong[i] = other;
-        expect(() => readCode(wrong.join("")), `${i}: ${other}`).toThrow(TYPO);
+  it("a look-alike request (another X25519 or Ed25519 key, on either side) shows other numbers", async () => {
+    const [hb, hs, pb, ps] = [rand(32), rand(32), rand(32), rand(32)];
+    const real = (await pairingNumbers(hb, hs, pb, ps)).join(" ");
+    const others = new Set<string>();
+    for (let n = 0; n < 10; n++) {
+      for (const k of [[rand(32), hs, pb, ps], [hb, rand(32), pb, ps], [hb, hs, rand(32), ps], [hb, hs, pb, rand(32)]] as Uint8Array[][]) {
+        const got = (await pairingNumbers(k[0], k[1], k[2], k[3])).join(" ");
+        expect(got).not.toBe(real);
+        others.add(got);
       }
     }
-    expect(() => readCode("HP-1234")).toThrow(LENGTH);
-    expect(() => readCode(`${c}A`)).toThrow(LENGTH);
-    expect(() => readCode(c.slice(0, -1) + "U")).toThrow("A pairing code has only the letters and digits it was shown with, not U.");
+    expect(others.size).toBe(40);
+    // one bit of the phone's key is enough
+    const flipped = pb.slice();
+    flipped[0] ^= 1;
+    expect((await pairingNumbers(hb, hs, flipped, ps)).join(" ")).not.toBe(real);
+  });
+});
+
+describe("the typed code went (HT-148)", () => {
+  it("pairing.ts no longer reads a typed code or a host's hint", async () => {
+    const m = await import("./pairing");
+    for (const gone of ["readCode", "hostHint", "checkValue", "CODE_ALPHABET", "CODE_PREFIX", "CODE_CHARS"]) expect(gone in m, gone).toBe(false);
   });
 });
 
@@ -100,12 +104,5 @@ describe("the MACs", () => {
     expect(await hostMacMatches(secret, pairingId, host, device, changed)).toBe(false);
     expect(await hostMacMatches(secret, pairingId, host, device, await mac(secret, pairingId, hostParts(true)))).toBe(false);
     expect(await hostMacMatches(secret, pairingId, host, device, want.slice(0, 16))).toBe(false);
-  });
-
-  it("the host's hint is SHA-256 of its id's first byte, 3 lowest bits", async () => {
-    for (let n = 0; n < 20; n++) {
-      const id = crypto.randomUUID();
-      expect(await hostHint(id.toUpperCase())).toBe((await sha256(utf8(id)))[0] & 7);
-    }
   });
 });

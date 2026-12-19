@@ -1,13 +1,15 @@
 // The PWA's own screens (GA-397), word for word as GA-321 has them (design/hersir-phone.md, *Every text, word for word*):
-// S1 Sign in, S3 Pair with a computer, S4 waiting, paired and refused, S8 No connection; HT-146: C10 Switch computer in place
+// S1 Sign in, HT-148's P1 to P6 (pairing by picking a computer) and the QR link's pairing, S8 No connection; HT-146: C10 Switch computer in place
 // of P3's YOUR COMPUTERS. Rendered to markup (react-dom/server); the texts are compared without their tags.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  ADD_COMPUTER, COMPUTERS_TITLE, HostChip, NoConnection, PairStart, PairWait, SignIn, SignInAgain, SignedOut, SwitchComputer, againText, andList, computerState, hostLine,
-  orList, signedOutText,
+  ADD_COMPUTER, Asking, COMPUTERS_TITLE, CheckNumbers, HostChip, NoConnection, NotPairedScreen, OPEN_CHAT, PICK_TEXT, PICK_TITLE, PairWait, Paired,
+  PickComputer, SignIn, SignInAgain, SignedOut, SwitchComputer, addOnText, addOnTitle, addedTitle, againText, andList, computerState, hostLine, leftText,
+  orList, signedOutText, type ComputerRow,
 } from "./screens";
+import type { NotPairedWhy } from "./pair";
 import { signOutText } from "./WebSettings";
 import type { Host } from "../types";
 
@@ -63,40 +65,93 @@ describe("GA-321's screens, word for word", () => {
     expect(andList(["PC", "MacBook", "Mini"])).toBe("PC, MacBook and Mini");
   });
 
-  it("S3 Pair with a computer: the three steps, the code field and its hint, Pair", () => {
-    const html = renderToStaticMarkup(createElement(PairStart, { onPair: async () => {} }));
-    expect(text(html)).toBe("Hersir Pair with a computer Hersir on your phone works with the computers that hold your projects. Pair each one once; nothing is copied "
-      + "to this phone. 1 On the computer, open Hersir: Settings Hersir Cloud Use from other devices Add a device. 2 Scan the code it shows with your "
-      + "phone's camera. The link opens Hersir here. 3 Or type the code it shows: Code It works for 5 minutes after the computer shows it. Pair");
-    expect(html).toContain('placeholder="HP-____-____-____-____-____-__"');
-    // the arrows are Lucide's arrow-right (design/README.md), three of them
-    expect(html.match(/lucide-arrow-right/g)).toHaveLength(3);
-    // with a computer already, it has a way back; removed from one, it says so
-    const removed = renderToStaticMarkup(createElement(PairStart, { onPair: async () => {}, onBack: () => {}, note: "This device was removed from PC." }));
+  it("HT-148 P1 Pick a computer: the card's words, a row per computer with its state, the line under them; no code to type", () => {
+    const now = new Date(2026, 11, 18, 12, 0).getTime();
+    vi.setSystemTime(now);
+    const computers: ComputerRow[] = [
+      { id: "pc", name: "PC", online: true, remoteOn: true, lastSeenAt: null },
+      { id: "mac", name: "MacBook", online: true, remoteOn: false, lastSeenAt: null },
+      { id: "mini", name: "Mini", online: false, remoteOn: true, lastSeenAt: new Date(2026, 11, 18, 8, 12).getTime() },
+    ];
+    const html = renderToStaticMarkup(createElement(PickComputer, { computers, account: "you@example.com", onPick: () => {} }));
+    expect(text(html)).toBe("Hersir Pick a computer These computers are signed in to your account. The one you pick asks to add this phone. "
+      + "PC On MacBook Use from other devices is off Mini Asleep since 08:12 Not listed? Open Hersir on it and sign in with you@example.com.");
+    expect(PICK_TITLE).toBe("Pick a computer");
+    expect(PICK_TEXT).toBe("These computers are signed in to your account. The one you pick asks to add this phone.");
+    // each computer is a button that asks it, with a dot for its state (green only when it can be asked now)
+    expect(html.match(/<button type="button" class="web-computer"/g)).toHaveLength(3);
+    expect(html.match(/data-status="success"/g)).toHaveLength(1);
+    // the typed code and the phone's name are gone
+    expect(html).not.toMatch(/<input|<form|HP-_|Code|This phone's name/);
+    // loading, none signed in, all paired already, and a note (removed from a computer) with Back
+    expect(text(renderToStaticMarkup(createElement(PickComputer, { computers: null, account: null, onPick: () => {} }))))
+      .toContain("Looking for your computers…");
+    expect(text(renderToStaticMarkup(createElement(PickComputer, { computers: [], account: null, onPick: () => {} }))))
+      .toContain("No computer is signed in to your account yet. Not listed? Open Hersir on it and sign in with the account this phone signed in with.");
+    expect(text(renderToStaticMarkup(createElement(PickComputer, { computers: [], account: null, allPaired: true, onPick: () => {} }))))
+      .toContain("This phone is paired with every computer signed in to your account.");
+    const removed = renderToStaticMarkup(createElement(PickComputer, { computers, account: null, onPick: () => {}, onBack: () => {}, note: "This device was removed from PC." }));
     expect(removed).toContain('aria-label="Back"');
-    expect(text(removed)).toContain("Pair with a computer This device was removed from PC.");
+    expect(text(removed)).toContain("Pick a computer This device was removed from PC.");
+    vi.useRealTimers();
   });
 
-  it("S4 waiting, paired and refused", () => {
-    const until = new Date(2026, 11, 4, 14, 7).getTime();
-    const props = { host: "PC", phone: "iPhone (Safari)", onPhone: () => {}, onCancel: () => {}, onOpen: () => {} };
-    const waiting = text(renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "waiting", until } })));
-    expect(waiting).toBe("Hersir Pair with PC Accept this phone on PC: it asks 'Add iPhone (Safari) to PC?' and what it may do. This phone's name PC and your "
-      + "account page show this name. Waiting for PC… The code works until 14:07. Cancel");
-    const paired = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "paired" } }));
-    // HT-147: Open the chat (no board to open on the phone yet)
-    expect(text(paired)).toContain("Paired with PC Open the chat");
-    expect(text(paired)).not.toContain("board");
-    expect(text(paired)).not.toContain("Cancel");
-    // HT-145: the paired state is a success dot before its words, no longer a check icon
-    expect(paired).toContain('<span class="status-dot" data-status="success" aria-hidden="true"></span><b>Paired with PC</b>');
-    expect(paired).not.toContain("lucide-circle-check");
+  it("HT-148 P2 Add this phone on PC: the card's words, the two numbers, the time left and Cancel", () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const html = renderToStaticMarkup(createElement(CheckNumbers, { host: "PC", numbers: ["047", "912"], until: now + 112_000, onCancel: () => {} }));
+    expect(text(html)).toBe("Hersir Add this phone on PC PC asks now. Check that it shows these two numbers, then click Add there. 047 912 "
+      + "Waiting for PC · 1:52 left Cancel");
+    expect(addOnTitle("PC")).toBe("Add this phone on PC");
+    expect(addOnText("PC")).toBe("PC asks now. Check that it shows these two numbers, then click Add there.");
+    expect(html.match(/class="web-number"/g)).toHaveLength(2);
+    expect(leftText(now + 120_000, now)).toBe("2:00 left");
+    expect(leftText(now + 5_000, now)).toBe("0:05 left");
+    expect(leftText(now - 5_000, now)).toBe("0:00 left");
+    // before Hersir Cloud has the request: Asking PC…, with Cancel
+    expect(text(renderToStaticMarkup(createElement(Asking, { host: "PC", onCancel: () => {} })))).toBe("Hersir Add this phone on PC Asking PC… Cancel");
+    vi.useRealTimers();
+  });
+
+  it("HT-148 P3 PC added this phone, and Open the chat", () => {
+    const html = renderToStaticMarkup(createElement(Paired, { host: "PC", onOpen: () => {} }));
+    expect(text(html)).toBe("Hersir PC added this phone Chat with the Chief on PC and answer what waits for you, from here. Open the chat");
+    expect(addedTitle("PC")).toBe("PC added this phone");
+    expect(OPEN_CHAT).toBe("Open the chat");
+    expect(text(html)).not.toMatch(/Add to Home Screen|Cancel/);
+  });
+
+  it("HT-148 P4 to P6: what happened, Ask PC again, and Pick another computer only when there is another", () => {
+    const one = (why: NotPairedWhy, onOther?: () => void) =>
+      text(renderToStaticMarkup(createElement(NotPairedScreen, { host: "PC", why, onAgain: () => {}, onOther })));
+    expect(one("refused", () => {})).toBe("Hersir PC didn't add this phone Someone clicked Not this phone on PC. Nothing was paired. Ask PC again Pick another computer");
+    expect(one("expired")).toBe("Hersir PC didn't answer Nobody clicked Add on PC within 2 minutes. Nothing was paired. Ask PC again");
+    expect(one("asleep")).toBe("Hersir PC isn't answering PC is asleep, or Hersir is closed there. Wake it and open Hersir, then ask again. Ask PC again");
+    expect(one("remote_off")).toBe("Hersir PC isn't answering Use from other devices is off on PC. Turn it on in Hersir's Settings there, then ask again. Ask PC again");
+    const asleep = text(renderToStaticMarkup(createElement(NotPairedScreen, {
+      host: "PC", why: "asleep", lastSeenAt: new Date().setHours(8, 12, 0, 0), onAgain: () => {},
+    })));
+    expect(asleep).toContain("Last seen at 08:12");
+    const html = renderToStaticMarkup(createElement(NotPairedScreen, { host: "PC", why: "refused", onAgain: () => {} }));
+    expect(html).toContain('role="alert"');
+  });
+
+  it("the QR link's pairing (a phone that wasn't signed in): waiting, paired and refused, without the phone's name", () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const props = { host: "PC", onCancel: () => {}, onOpen: () => {} };
+    const waiting = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "waiting", until: now + 4 * 60_000 } }));
+    expect(text(waiting)).toBe("Hersir Add this phone on PC PC asks now: click Add there. Waiting for PC · 4:00 left Cancel");
+    expect(waiting).not.toMatch(/<input|This phone's name/);
+    const paired = text(renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "paired" } })));
+    expect(paired).toBe("Hersir PC added this phone Chat with the Chief on PC and answer what waits for you, from here. Open the chat");
     for (const message of ["That code has expired: show a new one on PC.", "PC didn't add this phone."]) {
       const refused = renderToStaticMarkup(createElement(PairWait, { ...props, view: { kind: "refused", message } }));
       expect(refused).toContain('role="alert"');
       expect(text(refused)).toContain(message);
       expect(text(refused)).not.toContain("Waiting for PC");
     }
+    vi.useRealTimers();
   });
 
   it("S8 No connection", () => {

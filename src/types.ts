@@ -794,7 +794,11 @@ export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; 
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];                       // paired with this host
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null };                     // the pairing this host offers now: how Add a device hears that a device joined
+  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
+// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
+// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
+export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
 export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
   joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
   problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out

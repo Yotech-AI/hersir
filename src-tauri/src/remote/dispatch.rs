@@ -488,6 +488,8 @@ pub const HOST_ONLY: &[&str] = &[
     "refresh_project_site",
     // Use from other devices: this computer's own devices and hosts
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
+    // HT-148: Add or Not this phone on a signed-in phone's request
+    "remote_pair_request_answer",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",
     "host_check_again", "host_notify_when_back", "repo_elsewhere",
     // the Docs page's server on the host's own address (127.0.0.1)
