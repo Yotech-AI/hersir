@@ -24,7 +24,11 @@
 //!   and `not_member`, `409 exists`, `version` and `deleted`, `410 too_old`, `422 looks_secret`, `426 update_hersir`),
 //!   `private-workspace.<ws>` with `ws.changed` and `members.changed`, and `workspaces.changed` and `member.removed`
 //!   on the account's channel; `add_workspace`, `add_member`, `set_role`, `remove_member` and the rest set it up, and
-//!   `workspace_received` gives every body a computer sent it.
+//!   `workspace_received` gives every body a computer sent it. HT-137 adds phase 1's calls for app.hersir.dev: making,
+//!   renaming and deleting a workspace, roles, remove and leave, invites and `POST /invites/accept`, the audit log as a
+//!   hash chain with signed heads and its CSV export, `POST /billing/checkout` and `/billing/portal` with Stripe's pages
+//!   played by the fake, and the code (`403 code_required`) for admin calls; `add_workspace_with`, `join`, `invite`,
+//!   `tamper_audit_event` and the rest set them up.
 //!
 //! Every byte it receives, R2's included, is kept (`received`), so a test can look through what left the computer.
 //! There is one account to begin with (`account`), with an active plan; `add_account` makes more. Nothing is pruned
@@ -52,7 +56,7 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 mod relay;
 #[path = "fake_workspaces.rs"]
 mod teams;
-pub use teams::FakeWorkspace;
+pub use teams::{AUDIT_TEST_SEED, FakeWorkspace};
 pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PairingRequestSent, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
@@ -706,7 +710,7 @@ impl Shared {
         // from its own port, with its token in Authorization and the presigned upload's headers
         if r.method == "OPTIONS" {
             let mut reply = Reply { status: 204, headers: vec![], body: vec![] };
-            reply.headers.push(("Access-Control-Allow-Methods".into(), "GET, POST, PUT, DELETE, OPTIONS".into()));
+            reply.headers.push(("Access-Control-Allow-Methods".into(), "GET, POST, PUT, PATCH, DELETE, OPTIONS".into()));
             let asked = r.header("access-control-request-headers").unwrap_or("authorization, content-type, accept");
             reply.headers.push(("Access-Control-Allow-Headers".into(), asked.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ',' | ' ')).collect()));
             reply.headers.push(("Access-Control-Max-Age".into(), "600".into()));
@@ -748,6 +752,8 @@ impl Shared {
                 Err(reply) => reply,
             },
             (_, p) if p.starts_with("/api/v1/") => self.api(r, &p["/api/v1".len()..]),
+            // HT-137: Stripe's Checkout and portal, played by the fake
+            ("GET", p) if p.starts_with("/billing/fake-") => teams::billing_page(self, r),
             ("PUT" | "GET", p) if p.starts_with("/r2/") => self.r2(r, &p["/r2/".len()..]),
             _ => not_found("There is nothing here."),
         }
@@ -907,7 +913,7 @@ impl Shared {
             Err(reply) => return reply,
         };
         let body = match r.method.as_str() {
-            "POST" | "PUT" | "DELETE" => match r.json() {
+            "POST" | "PUT" | "PATCH" | "DELETE" => match r.json() {
                 Ok(v) => v,
                 Err(reply) => return reply,
             },
@@ -964,6 +970,10 @@ impl Shared {
                 let snap = snap.clone();
                 Reply::of(200, &snap.json(&s.device_name(&snap.device_id)))
             }
+            // HT-137: an invite's link, and paying from app.hersir.dev
+            ("POST", ["invites", "accept"]) => teams::accept(self, &account, &device, &body),
+            ("POST", ["billing", "checkout"]) => teams::checkout(self, &account, &body, r),
+            ("POST", ["billing", "portal"]) => teams::portal(self, &account, &body, r),
             (method, parts) => match teams::api(self, method, parts, &account, &device, &body, &r.query)
                 .or_else(|| relay::api(self, method, parts, &account, &device, &body))
             {
@@ -1657,12 +1667,14 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply) {
         201 => "Created",
         204 => "No Content",
         302 => "Found",
+        303 => "See Other",
         400 => "Bad Request",
         401 => "Unauthorized",
         402 => "Payment Required",
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        410 => "Gone",
         413 => "Content Too Large",
         422 => "Unprocessable Content",
         426 => "Upgrade Required",
@@ -1675,7 +1687,7 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply) {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
     // GA-396: any origin may read its answers, as the PWA's may Hersir Cloud's (CORS); a token, never a cookie, signs in
-    head.push_str("Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After\r\n");
+    head.push_str("Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After, Content-Disposition\r\n");
     head.push_str(&format!("Content-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", reply.body.len()));
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&reply.body)).and_then(|()| stream.flush());
     let _ = stream.shutdown(std::net::Shutdown::Write);

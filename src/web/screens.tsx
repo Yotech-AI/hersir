@@ -509,20 +509,34 @@ export const COMPUTERS_TITLE = "Computers";
 /** Switch computer's last row: pair one more computer with this phone (S3). */
 export const ADD_COMPUTER = "Add a computer";
 
+/** HT-137: the switcher's title and headings with Teams (HT-134's TW01). */
+export const SWITCHER_TITLE = "Switch to";
+export const YOUR_COMPUTERS = "Your computers";
+export const WORKSPACES_HEAD = "Workspaces";
+export const MAKE_A_WORKSPACE = "Make a workspace";
+/** The switcher's workspaces: each with its role's name and a line, the one open, and what picking and Make do. */
+export type SwitcherWorkspaces = {
+  list: { id: string; name: string; role: string; line?: string }[]; current: string | null; onPick: (id: string) => void; onMake: () => void;
+};
+
 /** Switch computer's focus when it opens: the computer the chat works on, else the first. */
 const CURRENT_FIRST = [".computer-row[aria-current='true']", ".computer-row"];
 
 /** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account that this phone paired
  *  with (its name, its state as a dot and a few words, a check on the one the chat works on; a tap switches the chat to
  *  it), and Add a computer. */
-export function SwitchComputer({ hosts, selected, onPick, onPair, onClose }: {
+export function SwitchComputer({ hosts, selected, onPick, onPair, onClose, workspaces = null }: {
   hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
+  /** HT-137: with Teams, the switcher's workspaces (HT-134's TW01), and Make a workspace. A workspace open, no computer is. */
+  workspaces?: SwitcherWorkspaces | null;
 }) {
+  const inWorkspace = !!workspaces?.current;
   return (
-    <BottomSheet title={COMPUTERS_TITLE} onClose={onClose} first={CURRENT_FIRST}>
-      <ul className="computers" aria-label={COMPUTERS_TITLE}>
+    <BottomSheet title={workspaces ? SWITCHER_TITLE : COMPUTERS_TITLE} onClose={onClose} first={CURRENT_FIRST}>
+      {workspaces && <h3 className="switch-head">{YOUR_COMPUTERS}</h3>}
+      <ul className="computers" aria-label={workspaces ? YOUR_COMPUTERS : COMPUTERS_TITLE}>
         {hosts.map((h) => {
-          const on = h.id === selected;
+          const on = h.id === selected && !inWorkspace;
           const st = computerState(h);
           return (
             <li key={h.id}>
@@ -541,6 +555,31 @@ export function SwitchComputer({ hosts, selected, onPick, onPair, onClose }: {
         })}
       </ul>
       <button type="button" className="computer-add" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{ADD_COMPUTER}</button>
+      {workspaces && (
+        <>
+          <h3 className="switch-head">{WORKSPACES_HEAD}</h3>
+          <ul className="computers" aria-label={WORKSPACES_HEAD}>
+            {workspaces.list.map((w) => {
+              const on = w.id === workspaces.current;
+              return (
+                <li key={w.id}>
+                  <button type="button" className={`computer-row${on ? " on" : ""}`} aria-current={on ? "true" : undefined} data-workspace={w.id}
+                    onClick={() => { onClose(); workspaces.onPick(w.id); }}>
+                    <span className="ws-mark" aria-hidden="true">{initials(w.name).slice(0, 1)}</span>
+                    <span className="computer-text">
+                      <span className="computer-name">{w.name}</span>
+                      {w.line && <span className="computer-state">{w.line}</span>}
+                    </span>
+                    <span className="role">{w.role}</span>
+                    {on && <Icon icon={Check} className="computer-check" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" className="computer-add" onClick={() => { onClose(); workspaces.onMake(); }}><Icon icon={Plus} />{MAKE_A_WORKSPACE}</button>
+        </>
+      )}
     </BottomSheet>
   );
 }

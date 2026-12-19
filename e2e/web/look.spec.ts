@@ -158,7 +158,8 @@ for (const theme of ["dark", "light"] as const) {
       // HT-146: the top bar has no chip; the computer's state dot is in Switch computer (C10): 8 px, success, never teal
       await expect(page.locator(".phone-top .status-dot")).toHaveCount(0);
       await page.locator(".phone-top .phone-computer").tap();
-      const dot = await page.getByRole("dialog", { name: "Computers" }).locator(".computer-row .status-dot").first().evaluate((e) =>
+      // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to"
+      const dot = await page.getByRole("dialog", { name: "Switch to" }).locator(".computer-row .status-dot").first().evaluate((e) =>
         [e.clientWidth, e.clientHeight, getComputedStyle(e).backgroundColor]);
       expect(dot).toEqual([8, 8, SUCCESS[theme]]);
     });

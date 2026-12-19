@@ -34,15 +34,45 @@
 //!   `claim.released` and `claim.lapsed` (`workspace_claim_events`). `lapse_claim`, `take_as` and `claim_of` set a test up
 //!   and show what a computer holds.
 //!
+//! - HT-137 (phase 1, HC-a's and HC-b's calls, for app.hersir.dev): `POST /workspaces` (the caller is its owner; no plan,
+//!   no seats), `PATCH /workspaces/{ws}` (owner, admin: Rename), `DELETE /workspaces/{ws}` † (owner); `GET …/members`
+//!   with `joined_at` and the computers that opened it; `PATCH …/members/{member_id}` † and `DELETE …/members/{member_id}`
+//!   † (owner, admin; an owner's role and making an owner: owners only; yourself: leave, no code; `409 last_owner`);
+//!   `POST`, `GET` and `DELETE …/invites` (owner, admin; `409 member`, `409 no_seat`; an invite works once, for 7 days,
+//!   for its email's account) and `POST /invites/accept` (`410 invite_used`, `410 invite_expired`, `403 invite_account`,
+//!   `409 no_seat`); the audit log, a hash chain with signed heads (`GET …/audit?before=&limit=`, `POST …/audit/export` †
+//!   as CSV, the live head in `GET …/audit/heads`); `POST /billing/checkout` and `/billing/portal`, with Stripe's pages
+//!   played by the fake (`/billing/fake-checkout`, `/billing/fake-portal`). † needs the authenticator's code (`WEB_CODE`)
+//!   in the body: `403 code_required` without it or with a wrong one.
+//!
+//! The audit chain (HT-137; research 3.5): each event's `hash` is the lowercase hex SHA-256 of the hash before it (64
+//! zeros for the first) followed by the event's canonical JSON (`canonical`: keys sorted, no spaces) of exactly `seq`,
+//! `at`, `member`, `device`, `kind`, `target_type`, `target_id` and `details`; its `ip` isn't hashed (it is cleared after 30
+//! days). A head is `{ day, seq, hash, sig, key }`: `sig` is the base64 Ed25519 signature of the canonical JSON of
+//! `{ workspace, day, seq, hash }`, with the fake's test key (`AUDIT_TEST_SEED`; `key` its public half).
+//!
 //! Everything a computer sends to the Teams calls is kept as it came (`workspace_received`), so a test reads what left.
 use std::collections::{BTreeMap, HashMap};
 
+use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use gizai_core::sharing::{Op as sharing_op, ProjectPath, SharingSchema};
 
-use super::{FakeCloud, Reply, Shared, State, invalid, not_found};
-use crate::util::{hex, now_ms, random};
+use super::{FakeCloud, Plan, Reply, Request, Shared, State, esc, invalid, not_found, web_page};
+use crate::util::{b64, hex, now_ms, random};
+
+/// HT-137: the seed of the fake's audit key, its test stand-in for Hersir Cloud's `hersir:audit-key` (Ed25519): every head
+/// it gives is signed with it.
+pub const AUDIT_TEST_SEED: [u8; 32] = [0x41; 32];
+/// HT-137: an invite works for 7 days.
+const INVITE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// HT-137: a workspace's free viewers, at most.
+const MAX_VIEWERS: usize = 10;
+/// HT-137: the hash before a chain's first event.
+const CHAIN_START: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// HT-140: a claim's lease (HC-d: 30 minutes).
 pub const LEASE_MS: i64 = 30 * 60 * 1000;
@@ -67,6 +97,41 @@ pub(super) struct TeamsState {
     workspaces: Vec<Ws>,
     /// The sharing versions taken: `oldest` to `newest` (None: the schema this build carries, both).
     versions: Option<(u32, u32)>,
+    /// HT-137: Stripe's pages as the fake plays them, by session id.
+    billing: HashMap<String, Billing>,
+}
+
+/// HT-137: a Checkout or a portal session: whose, for which workspace (None: the account's Personal), and where the browser
+/// comes back to.
+struct Billing {
+    account: String,
+    workspace: Option<String>,
+    seats: i64,
+    interval: String,
+    origin: String,
+}
+
+/// HT-137: an invite: its email and role, the token its link carries, when it ends, who sent it, and whether it was used
+/// or withdrawn.
+#[derive(Clone)]
+struct InviteState {
+    id: String,
+    email: String,
+    role: String,
+    token: String,
+    expires_at: i64,
+    sent_at: i64,
+    invited_by: String,
+    used: bool,
+    withdrawn: bool,
+}
+
+/// HT-137: one event of the audit log: what is hashed (`seq`, `at`, `member`, `device`, `kind`, `target_type`,
+/// `target_id`, `details`), its hash, and the IP address (not hashed).
+struct AuditEvent {
+    event: Value,
+    hash: String,
+    ip: String,
 }
 
 struct Ws {
@@ -94,6 +159,10 @@ struct Ws {
     claims: BTreeMap<String, ClaimState>,
     /// HT-140: the audit events of claims, oldest first: (kind, task id, member id).
     claim_events: Vec<(String, String, String)>,
+    /// HT-137: its invites, the waiting ones and the rest.
+    invites: Vec<InviteState>,
+    /// HT-137: the audit log's chain, oldest first.
+    audit: Vec<AuditEvent>,
 }
 
 /// HT-140: a card's claim: the member, their computer and its name, the run it names, and when its lease ends.
@@ -120,6 +189,8 @@ struct MemberState {
     /// Their name, as the members list and the refusals say it (the account's email before the `@`, capitalised).
     name: String,
     email: String,
+    /// HT-137: when they joined (Unix ms).
+    joined_at: i64,
 }
 
 struct ProjectState {
@@ -205,6 +276,137 @@ fn not_member(name: &str) -> Reply {
     Reply::error(403, "not_member", &format!("You aren't a member of {name}."))
 }
 
+// ---- HT-137: the audit chain, its heads, dates and the code ----
+
+/// The canonical JSON of `v`: every object's keys sorted (byte order), no spaces, strings and numbers as serde_json writes
+/// them. The audit chain hashes it and a head's signature signs it; app.hersir.dev checks both the same way.
+pub fn canonical(v: &Value) -> String {
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            let inner: Vec<String> = keys.iter().map(|k| format!("{}:{}", Value::String((*k).clone()), canonical(&m[k.as_str()]))).collect();
+            format!("{{{}}}", inner.join(","))
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(canonical).collect::<Vec<_>>().join(",")),
+        other => other.to_string(),
+    }
+}
+
+/// An event's hash: SHA-256, in lowercase hex, of the hash before it followed by the event's canonical JSON.
+pub fn chain_hash(before: &str, event: &Value) -> String {
+    let mut h = Sha256::new();
+    h.update(before.as_bytes());
+    h.update(canonical(event).as_bytes());
+    hex(&h.finalize())
+}
+
+fn audit_key() -> SigningKey {
+    SigningKey::from_bytes(&AUDIT_TEST_SEED)
+}
+
+/// A signed head of workspace `ws`'s chain at `seq`: `{ day, seq, hash, sig, key }`.
+fn signed_head(ws: &str, day: &str, seq: i64, hash: &str) -> Value {
+    let key = audit_key();
+    let message = canonical(&json!({ "workspace": ws, "day": day, "seq": seq, "hash": hash }));
+    let sig = key.sign(message.as_bytes()).to_bytes();
+    json!({ "day": day, "seq": seq, "hash": hash, "sig": b64(&sig), "key": b64(&key.verifying_key().to_bytes()) })
+}
+
+/// (year, month, day) of a day counted from 1970-01-01 (Howard Hinnant's civil_from_days).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// The day counted from 1970-01-01 of a date (days_from_civil).
+fn days_of(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = i64::from(m);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `YYYY-MM-DD` (UTC) of a moment in Unix ms.
+fn day_text(ms: i64) -> String {
+    let (y, m, d) = civil(ms.div_euclid(DAY_MS));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// ISO 8601 in UTC, to the second: `2026-12-18T14:02:00Z`.
+fn iso(ms: i64) -> String {
+    let secs = ms.div_euclid(1000).rem_euclid(86_400);
+    format!("{}T{:02}:{:02}:{:02}Z", day_text(ms), secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// "25 December" (UTC).
+fn day_month(ms: i64) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                                "November", "December"];
+    let (_, m, d) = civil(ms.div_euclid(DAY_MS));
+    format!("{d} {}", MONTHS[(m - 1) as usize])
+}
+
+/// The day counted from 1970-01-01 of `YYYY-MM-DD`; None when it isn't one.
+fn parse_day(s: &str) -> Option<i64> {
+    let mut p = s.split('-');
+    let (y, m, d) = (p.next()?.parse::<i64>().ok()?, p.next()?.parse::<u32>().ok()?, p.next()?.parse::<u32>().ok()?);
+    if p.next().is_some() || s.len() != 10 || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let days = days_of(y, m, d);
+    (civil(days) == (y, m, d)).then_some(days)
+}
+
+/// † An admin call's authenticator code (research 3.4): `403 code_required` without one, or with a wrong one.
+fn code_refused(body: &Value) -> Option<Reply> {
+    let code: String = match body.get("code") {
+        Some(Value::String(c)) => c.chars().filter(|c| !c.is_whitespace()).collect(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    if code.is_empty() {
+        return Some(Reply::error(403, "code_required", "Type your authenticator's code to do this."));
+    }
+    (code != super::WEB_CODE)
+        .then(|| Reply::error(403, "code_required", "That code didn't work. Codes change every 30 seconds: type the one it shows now."))
+}
+
+/// "an admin", "a member".
+fn a_role(role: &str) -> String {
+    if role.starts_with(['a', 'e', 'i', 'o', 'u']) { format!("an {role}") } else { format!("a {role}") }
+}
+
+fn valid_email(e: &str) -> bool {
+    let Some((local, domain)) = e.split_once('@') else { return false };
+    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && !domain.contains('@')
+        && !e.chars().any(|c| c.is_whitespace() || c.is_control()) && e.chars().count() <= 254
+}
+
+/// A CSV field, quoted when it holds a comma, a quote or a line break.
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+}
+
+/// The workspace as `GET /workspaces` lists it for member `m`.
+fn ws_json(w: &Ws, m: &MemberState) -> Value {
+    json!({ "id": w.id, "name": w.name, "role": m.role, "member_id": m.member_id, "seats": w.seats, "status": w.status })
+}
+
+fn invite_json(i: &InviteState) -> Value {
+    json!({ "id": i.id, "email": i.email, "role": i.role, "expires_at": i.expires_at, "sent_at": i.sent_at, "invited_by": i.invited_by })
+}
+
 /// Whether `account` is an active member of workspace `ws` (Reverb's channel rule too).
 pub(super) fn member_active(s: &State, ws: &str, account: &str) -> bool {
     s.teams.workspaces.iter().any(|w| w.id == ws && w.members.iter().any(|m| m.account == account && !m.removed))
@@ -246,6 +448,68 @@ impl Ws {
     fn changed(&mut self, s_relay: &super::relay::RelayState) {
         s_relay.broadcast_on(&format!("private-workspace.{}", self.id), "ws.changed", &json!({ "seq": self.seq }));
     }
+
+    /// HT-137: the active members who use a seat (owners, admins, members).
+    fn seats_used(&self) -> usize {
+        self.members.iter().filter(|m| !m.removed && m.role != "viewer").count()
+    }
+
+    /// HT-137: the active viewers.
+    fn viewers(&self) -> usize {
+        self.members.iter().filter(|m| !m.removed && m.role == "viewer").count()
+    }
+
+    /// HT-137: the active owners.
+    fn owners(&self) -> usize {
+        self.members.iter().filter(|m| !m.removed && m.role == "owner").count()
+    }
+
+    fn member_by_id(&self, member_id: &str) -> Option<&MemberState> {
+        self.members.iter().find(|m| m.member_id == member_id && !m.removed)
+    }
+
+    /// HT-137: adds an event to the audit log's chain: `member` (member id, name; None for Hersir Cloud itself), the
+    /// calling computer's name, the kind, what it is on (type, id) and its details.
+    fn record(&mut self, member: Option<(&str, &str)>, device: Option<&str>, kind: &str, target: Option<(&str, &str)>, details: Value) {
+        let seq = self.audit.len() as i64 + 1;
+        let event = json!({
+            "seq": seq,
+            "at": now_ms(),
+            "member": member.map(|(id, name)| json!({ "member_id": id, "name": name })),
+            "device": device,
+            "kind": kind,
+            "target_type": target.map(|t| t.0),
+            "target_id": target.map(|t| t.1),
+            "details": if details.is_null() { Value::Null } else { details },
+        });
+        let before = self.audit.last().map_or(CHAIN_START, |e| e.hash.as_str()).to_string();
+        let hash = chain_hash(&before, &event);
+        self.audit.push(AuditEvent { event, hash, ip: "127.0.0.1".into() });
+    }
+
+    /// HT-137: the signed head of the chain's end now (today's day), or None while the log is empty.
+    fn live_head(&self) -> Option<Value> {
+        let last = self.audit.last()?;
+        let seq = last.event.get("seq").and_then(Value::as_i64).unwrap_or(0);
+        Some(signed_head(&self.id, &day_text(now_ms()), seq, &last.hash))
+    }
+
+    /// HT-137: every member's account hears `workspaces.changed`.
+    fn tell_members(&self, relay: &super::relay::RelayState) {
+        for m in self.members.iter().filter(|m| !m.removed) {
+            relay.broadcast(&m.account, "workspaces.changed", &json!({}), None);
+        }
+    }
+}
+
+impl AuditEvent {
+    /// As `GET …/audit` gives it: the hashed fields, its hash and its IP address.
+    fn json(&self) -> Value {
+        let mut v = self.event.clone();
+        v["hash"] = Value::String(self.hash.clone());
+        v["ip"] = Value::String(self.ip.clone());
+        v
+    }
 }
 
 /// The columns `body` has that `tbl` doesn't send; a row of a table not on `shared` names the table.
@@ -280,7 +544,7 @@ impl FakeCloud {
             status: "active".into(),
             seats: 5,
             members: vec![MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: "owner".into(), removed: false,
-                                        name: name_of_email(&email), email }],
+                                        name: name_of_email(&email), email, joined_at: now_ms() }],
             devices: vec![],
             projects: vec![],
             rows: BTreeMap::new(),
@@ -292,6 +556,8 @@ impl FakeCloud {
             received: vec![],
             claims: BTreeMap::new(),
             claim_events: vec![],
+            invites: vec![],
+            audit: vec![],
         });
         s.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
         FakeWorkspace { id, member_id }
@@ -305,7 +571,7 @@ impl FakeCloud {
         let email = s.accounts.iter().find(|a| a.id == account_id).map(|a| a.email.clone()).unwrap_or_default();
         let Some(w) = s.teams.workspaces.iter_mut().find(|w| w.id == ws) else { return member_id };
         w.members.push(MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: role.to_string(), removed: false,
-                                     name: name_of_email(&email), email });
+                                     name: name_of_email(&email), email, joined_at: now_ms() });
         s.relay.broadcast_on(&format!("private-workspace.{ws}"), "members.changed", &json!({}));
         s.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
         member_id
@@ -476,6 +742,128 @@ impl FakeCloud {
         let s = self.state();
         s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.received.clone()).unwrap_or_default()
     }
+
+    // ---- HT-137 ----
+
+    /// The audit key's public half in base64: what a head's `key` says and its `sig` checks with.
+    pub fn audit_key_b64(&self) -> String {
+        b64(&audit_key().verifying_key().to_bytes())
+    }
+
+    /// A new workspace `name` owned by `account_id`, with its plan's `status` (`none`, `active`, `past_due`, `lapsed`) and
+    /// `seats`, as `POST /workspaces` and a payment would leave it: its audit log starts with `workspace.created`.
+    pub fn add_workspace_with(&self, account_id: &str, name: &str, status: &str, seats: i64) -> FakeWorkspace {
+        let made = self.add_workspace(account_id, name);
+        let mut s = self.state();
+        if let Some(w) = s.teams.workspaces.iter_mut().find(|w| w.id == made.id) {
+            w.status = status.to_string();
+            w.seats = seats;
+            let owner = w.members[0].name.clone();
+            w.record(Some((&made.member_id, &owner)), None, "workspace.created", Some(("workspace", &made.id)), json!({ "name": name }));
+        }
+        made
+    }
+
+    /// The account with `email`, made when there is none.
+    pub fn account_with_email(&self, email: &str) -> super::Account {
+        let found = self.state().accounts.iter().find(|a| a.email.eq_ignore_ascii_case(email)).map(|a| super::Account { id: a.id.clone(), email: a.email.clone() });
+        found.unwrap_or_else(|| self.add_account(email))
+    }
+
+    /// `account_id` joins `ws` with `role` (called `name` when given), as accepting an invite does: `invite.accepted` in the
+    /// audit log, `members.changed` and `workspaces.changed`. Its member id; an active member's own when it is one already.
+    pub fn join(&self, ws: &str, account_id: &str, role: &str, name: Option<&str>) -> String {
+        let mut s = self.state();
+        let state = &mut *s;
+        let email = state.accounts.iter().find(|a| a.id == account_id).map(|a| a.email.clone()).unwrap_or_default();
+        let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.id == ws) else { return String::new() };
+        if let Some(m) = w.member(account_id) {
+            return m.member_id.clone();
+        }
+        let member_id = new_id();
+        let shown = name.map(str::to_string).unwrap_or_else(|| name_of_email(&email));
+        w.members.push(MemberState { account: account_id.to_string(), member_id: member_id.clone(), role: role.to_string(), removed: false,
+                                     name: shown.clone(), email: email.clone(), joined_at: now_ms() });
+        w.record(Some((&member_id, &shown)), None, "invite.accepted", Some(("member", &member_id)), json!({ "email": email, "role": role }));
+        state.relay.broadcast_on(&format!("private-workspace.{ws}"), "members.changed", &json!({}));
+        state.relay.broadcast(account_id, "workspaces.changed", &json!({}), None);
+        member_id
+    }
+
+    /// An invite to `email` as `role`, sent by `ws`'s first owner, as `POST …/invites` makes one (no checks): (its id, its
+    /// token). The link the email would carry is `https://app.hersir.dev/invite#t=<token>`.
+    pub fn invite(&self, ws: &str, email: &str, role: &str) -> Option<(String, String)> {
+        let mut s = self.state();
+        let state = &mut *s;
+        let w = state.teams.workspaces.iter_mut().find(|w| w.id == ws)?;
+        let owner = w.members.iter().find(|m| !m.removed && m.role == "owner").map(|m| (m.member_id.clone(), m.name.clone()))?;
+        let now = now_ms();
+        let i = InviteState {
+            id: new_id(), email: email.to_string(), role: role.to_string(), token: hex(&random::<24>().unwrap_or([9; 24])),
+            expires_at: now + INVITE_MS, sent_at: now, invited_by: owner.1.clone(), used: false, withdrawn: false,
+        };
+        w.invites.retain(|x| x.used || x.withdrawn || !x.email.eq_ignore_ascii_case(email));
+        w.invites.push(i.clone());
+        w.record(Some((&owner.0, &owner.1)), None, "invite.sent", Some(("invite", &i.id)), json!({ "email": email, "role": role }));
+        state.relay.broadcast_on(&format!("private-workspace.{ws}"), "members.changed", &json!({}));
+        Some((i.id, i.token))
+    }
+
+    /// The invite `id` (in any workspace) ran out a minute ago.
+    pub fn expire_invite(&self, id: &str) {
+        let mut s = self.state();
+        for w in s.teams.workspaces.iter_mut() {
+            for i in w.invites.iter_mut().filter(|i| i.id == id) {
+                i.expires_at = now_ms() - 60_000;
+            }
+        }
+    }
+
+    /// `ws`'s plan: its `status` (`none`, `active`, `past_due`, `lapsed`) and, when given, its seats. Its members hear
+    /// `workspaces.changed`.
+    pub fn set_workspace_plan(&self, ws: &str, status: &str, seats: Option<i64>) {
+        let mut s = self.state();
+        let state = &mut *s;
+        if let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.id == ws) {
+            w.status = status.to_string();
+            if let Some(n) = seats {
+                w.seats = n;
+            }
+            w.tell_members(&state.relay);
+        }
+    }
+
+    /// Plays a server that rewrote its history: event `seq` of `ws`'s audit log gets other details (`"tampered": true`),
+    /// and no hash changes, so a chain checked again no longer leads to the heads it signed.
+    pub fn tamper_audit_event(&self, ws: &str, seq: i64) {
+        if let Some(e) = self.state().teams.workspaces.iter_mut().find(|w| w.id == ws)
+            .and_then(|w| w.audit.iter_mut().find(|e| e.event.get("seq").and_then(Value::as_i64) == Some(seq)))
+        {
+            let mut details = e.event.get("details").and_then(Value::as_object).cloned().unwrap_or_default();
+            details.insert("tampered".into(), Value::Bool(true));
+            e.event["details"] = Value::Object(details);
+        }
+    }
+
+    /// `ws`'s invites, every one, oldest first, with its token and state (`waiting`, `used`, `withdrawn`, `expired`).
+    pub fn workspace_invites(&self, ws: &str) -> Vec<Value> {
+        let s = self.state();
+        let now = now_ms();
+        s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.invites.iter().map(|i| {
+            let state = if i.used { "used" } else if i.withdrawn { "withdrawn" } else if i.expires_at <= now { "expired" } else { "waiting" };
+            let mut v = invite_json(i);
+            v["token"] = Value::String(i.token.clone());
+            v["state"] = Value::String(state.into());
+            v["link"] = Value::String(format!("/invite#t={}", i.token));
+            v
+        }).collect()).unwrap_or_default()
+    }
+
+    /// `ws`'s audit log as stored, oldest first: each event with its hash and IP address.
+    pub fn workspace_audit(&self, ws: &str) -> Vec<Value> {
+        let s = self.state();
+        s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.audit.iter().map(AuditEvent::json).collect()).unwrap_or_default()
+    }
 }
 
 fn feed_json(f: &FeedState) -> Value {
@@ -493,14 +881,19 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
     }
     let mut s = shared.state();
     if method == "GET" && parts.len() == 1 {
-        let list: Vec<Value> = s.teams.workspaces.iter().filter_map(|w| {
-            let m = w.member(account)?;
-            Some(json!({ "id": w.id, "name": w.name, "role": m.role, "member_id": m.member_id, "seats": w.seats, "status": w.status }))
-        }).collect();
+        let list: Vec<Value> = s.teams.workspaces.iter().filter_map(|w| Some(ws_json(w, w.member(account)?))).collect();
         return Some(Reply::json(200, &Value::Array(list)));
+    }
+    // HT-137: the calling computer's name, for the audit log
+    let device_name = s.devices.iter().find(|d| d.id == device).map(|d| d.name.clone());
+    if method == "POST" && parts.len() == 1 {
+        return Some(make_workspace(&mut s, account, device_name.as_deref(), body));
     }
     let ws_id = parts.get(1)?.to_string();
     let rest: Vec<&str> = parts[2..].to_vec();
+    if method == "DELETE" && rest.is_empty() {
+        return Some(delete_workspace(&mut s, &ws_id, account, body));
+    }
     let versions = s.teams.versions;
     let state = &mut *s;
     let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.id == ws_id) else {
@@ -524,11 +917,16 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
         }
         None
     };
-    let relay = &state.relay;
+    let relay = &mut state.relay;
+    let devices = &state.devices;
+    let me_ref = Some((member_id.as_str(), my_name.as_str()));
+    let dev = device_name.as_deref();
+    let is_admin = matches!(role.as_str(), "owner" | "admin");
     Some(match (method, rest.as_slice()) {
         ("POST", ["devices"]) => {
             if !w.devices.iter().any(|d| d == device) {
                 w.devices.push(device.to_string());
+                w.record(me_ref, dev, "workspace.opened", Some(("device", device)), json!({ "name": dev }));
             }
             Reply::empty(204)
         }
@@ -536,8 +934,209 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             if !id.eq_ignore_ascii_case(device) {
                 return Some(Reply::error(403, "not_yours", "Only that computer can close the workspace there."));
             }
+            if w.devices.iter().any(|d| d.eq_ignore_ascii_case(id)) {
+                w.record(me_ref, dev, "workspace.closed", Some(("device", device)), json!({ "name": dev }));
+            }
             w.devices.retain(|d| !d.eq_ignore_ascii_case(id));
             Reply::empty(204)
+        }
+        // HT-137: Rename
+        ("PATCH", []) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let name = body.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+            if name.is_empty() || name.chars().count() > 80 {
+                return Some(invalid("A workspace's name is 1 to 80 characters."));
+            }
+            let from = std::mem::replace(&mut w.name, name.clone());
+            w.record(me_ref, dev, "workspace.renamed", Some(("workspace", &ws_id)), json!({ "from": from, "to": name }));
+            w.tell_members(relay);
+            let me = w.member(account).map(|m| ws_json(w, m)).unwrap_or(Value::Null);
+            Reply::json(200, &me)
+        }
+        // HT-137: a member's role, with the code
+        ("PATCH", ["members", mid]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let Some(target) = w.member_by_id(mid) else { return Some(not_found("There is no such member.")) };
+            let (t_role, t_account, t_name) = (target.role.clone(), target.account.clone(), target.name.clone());
+            let new_role = body.get("role").and_then(Value::as_str).unwrap_or_default().to_string();
+            if !matches!(new_role.as_str(), "owner" | "admin" | "member" | "viewer") {
+                return Some(invalid("role is owner, admin, member or viewer."));
+            }
+            if (t_role == "owner" || new_role == "owner") && role != "owner" {
+                return Some(role_refused(&w.name));
+            }
+            if t_role == "owner" && new_role != "owner" && w.owners() <= 1 {
+                return Some(Reply::error(409, "last_owner", &format!("{} needs an owner. Make another member an owner first.", w.name)));
+            }
+            if t_role == "viewer" && new_role != "viewer" && w.seats_used() as i64 >= w.seats {
+                return Some(Reply::error(409, "no_seat", &format!("{} has no free seat for a member. Add a seat in Plan and seats.", w.name)));
+            }
+            if new_role == "viewer" && t_role != "viewer" && w.viewers() >= MAX_VIEWERS {
+                return Some(Reply::error(409, "no_seat", &format!("{} has 10 viewers already: that's the most.", w.name)));
+            }
+            if let Some(r) = code_refused(body) {
+                return Some(r);
+            }
+            if let Some(m) = w.members.iter_mut().find(|m| m.member_id == *mid && !m.removed) {
+                m.role = new_role.clone();
+            }
+            w.record(me_ref, dev, "member.role_changed", Some(("member", mid)), json!({ "name": t_name, "from": t_role, "to": new_role }));
+            relay.broadcast_on(&format!("private-workspace.{}", w.id), "members.changed", &json!({}));
+            relay.broadcast(&t_account, "workspaces.changed", &json!({}), None);
+            Reply::json(200, &member_json(w.member_by_id(mid).expect("the member just changed"), w, devices))
+        }
+        // HT-137: remove a member (with the code), or leave (yourself, no code)
+        ("DELETE", ["members", mid]) => {
+            let Some(target) = w.member_by_id(mid) else { return Some(not_found("There is no such member.")) };
+            let (t_role, t_account, t_name) = (target.role.clone(), target.account.clone(), target.name.clone());
+            let leaving = t_account == account;
+            if leaving {
+                if t_role == "owner" && w.owners() <= 1 {
+                    let n = w.name.clone();
+                    return Some(Reply::error(409, "last_owner",
+                        &format!("You're {n}'s only owner. Make another member an owner first, then leave. Or delete {n}, at the end of Plan and seats.")));
+                }
+            } else {
+                if !is_admin || (t_role == "owner" && role != "owner") {
+                    return Some(role_refused(&w.name));
+                }
+                let to = body.get("reassign_to").filter(|v| !v.is_null());
+                if let Some(to) = to {
+                    let ok = to.as_str().is_some_and(|to| to != *mid && w.member_by_id(to).is_some());
+                    if !ok {
+                        return Some(invalid("reassign_to is another member's member_id."));
+                    }
+                }
+                if let Some(r) = code_refused(body) {
+                    return Some(r);
+                }
+            }
+            if let Some(m) = w.members.iter_mut().find(|m| m.member_id == *mid && !m.removed) {
+                m.removed = true;
+            }
+            if leaving {
+                w.record(me_ref, dev, "member.left", Some(("member", mid)), json!({ "name": t_name }));
+            } else {
+                let to = body.get("reassign_to").cloned().unwrap_or(Value::Null);
+                w.record(me_ref, dev, "member.removed", Some(("member", mid)), json!({ "name": t_name, "reassign_to": to }));
+            }
+            let theirs: Vec<String> = devices.iter().filter(|d| d.account == t_account).map(|d| d.id.clone()).collect();
+            w.devices.retain(|d| !theirs.contains(d));
+            let channel = format!("private-workspace.{}", w.id);
+            relay.leave_channel(&channel, &theirs);
+            relay.broadcast_on(&channel, "members.changed", &json!({}));
+            relay.broadcast(&t_account, "member.removed", &json!({ "workspace_id": w.id }), None);
+            relay.broadcast(&t_account, "workspaces.changed", &json!({}), None);
+            Reply::empty(204)
+        }
+        // HT-137: invites
+        ("POST", ["invites"]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let email = body.get("email").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+            let new_role = body.get("role").and_then(Value::as_str).unwrap_or_default().to_string();
+            if !valid_email(&email) {
+                return Some(invalid("That isn't an email address."));
+            }
+            if !matches!(new_role.as_str(), "admin" | "member" | "viewer") {
+                return Some(invalid("role is admin, member or viewer."));
+            }
+            if w.members.iter().any(|m| !m.removed && m.email.eq_ignore_ascii_case(&email)) {
+                return Some(Reply::error(409, "member", &format!("{email} is in {} already.", w.name)));
+            }
+            if new_role == "viewer" && w.viewers() >= MAX_VIEWERS {
+                return Some(Reply::error(409, "no_seat", &format!("{} has 10 viewers already: that's the most.", w.name)));
+            }
+            if new_role != "viewer" && w.seats_used() as i64 >= w.seats {
+                return Some(Reply::error(409, "no_seat",
+                    &format!("{} has no free seat for a member. Add a seat in Plan and seats, or invite them as a viewer.", w.name)));
+            }
+            let now = now_ms();
+            let i = InviteState {
+                id: new_id(), email: email.clone(), role: new_role.clone(), token: hex(&random::<24>().unwrap_or([9; 24])),
+                expires_at: now + INVITE_MS, sent_at: now, invited_by: my_name.clone(), used: false, withdrawn: false,
+            };
+            // Send again: the new invite replaces the one that waits
+            w.invites.retain(|x| x.used || x.withdrawn || !x.email.eq_ignore_ascii_case(&email));
+            w.invites.push(i.clone());
+            w.record(me_ref, dev, "invite.sent", Some(("invite", &i.id)), json!({ "email": email, "role": new_role }));
+            relay.broadcast_on(&format!("private-workspace.{}", w.id), "members.changed", &json!({}));
+            Reply::json(201, &invite_json(&i))
+        }
+        ("GET", ["invites"]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            Reply::json(200, &Value::Array(w.invites.iter().filter(|i| !i.used && !i.withdrawn).map(invite_json).collect()))
+        }
+        ("DELETE", ["invites", id]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let Some(i) = w.invites.iter_mut().find(|i| i.id == *id && !i.used && !i.withdrawn) else {
+                return Some(not_found("There is no such invite."));
+            };
+            i.withdrawn = true;
+            let email = i.email.clone();
+            w.record(me_ref, dev, "invite.withdrawn", Some(("invite", id)), json!({ "email": email }));
+            relay.broadcast_on(&format!("private-workspace.{}", w.id), "members.changed", &json!({}));
+            Reply::empty(204)
+        }
+        // HT-137: the audit log, newest first, 100 at a time, with the signed head of its end
+        ("GET", ["audit"]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let before = query.get("before").and_then(|b| b.parse::<i64>().ok()).unwrap_or(i64::MAX);
+            let limit = query.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(100).clamp(1, 100);
+            let events: Vec<Value> = w.audit.iter().rev()
+                .filter(|e| e.event.get("seq").and_then(Value::as_i64).is_some_and(|s| s < before))
+                .take(limit).map(AuditEvent::json).collect();
+            Reply::json(200, &json!({ "events": events, "head": w.live_head() }))
+        }
+        ("POST", ["audit", "export"]) => {
+            if !is_admin {
+                return Some(role_refused(&w.name));
+            }
+            let day = |k: &str| body.get(k).and_then(Value::as_str).and_then(parse_day);
+            let (Some(from), Some(to)) = (day("from"), day("to")) else {
+                return Some(invalid("from and to are dates, YYYY-MM-DD."));
+            };
+            if from > to {
+                return Some(invalid("from comes before to."));
+            }
+            if let Some(r) = code_refused(body) {
+                return Some(r);
+            }
+            let mut csv = String::from("seq,at,member,device,kind,target_type,target_id,details,ip\r\n");
+            for e in w.audit.iter() {
+                let at = e.event.get("at").and_then(Value::as_i64).unwrap_or(0);
+                if !(from..=to).contains(&at.div_euclid(DAY_MS)) {
+                    continue;
+                }
+                let text = |k: &str| e.event.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                let who = e.event.get("member").and_then(|m| m.get("name")).and_then(Value::as_str).unwrap_or("Hersir Cloud");
+                let details = e.event.get("details").filter(|d| !d.is_null()).map(|d| d.to_string()).unwrap_or_default();
+                let seq = e.event.get("seq").and_then(Value::as_i64).unwrap_or(0).to_string();
+                let row = [seq, iso(at), who.to_string(), text("device"), text("kind"), text("target_type"), text("target_id"), details, e.ip.clone()];
+                csv.push_str(&row.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(","));
+                csv.push_str("\r\n");
+            }
+            let (from_text, to_text) = (body["from"].as_str().unwrap_or_default().to_string(), body["to"].as_str().unwrap_or_default().to_string());
+            w.record(me_ref, dev, "audit.exported", Some(("audit", &ws_id)), json!({ "from": from_text, "to": to_text }));
+            Reply {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "text/csv; charset=utf-8".into()),
+                    ("Content-Disposition".into(), format!("attachment; filename=\"audit-{from_text}-to-{to_text}.csv\"")),
+                ],
+                body: csv.into_bytes(),
+            }
         }
         ("POST", ["projects"]) => {
             if !writer {
@@ -590,7 +1189,8 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                     body: b, deleted: false,
                 });
             }
-            w.projects.push(ProjectState { project_id, key, device: device.to_string(), member_id, stopped: false, next_number });
+            w.record(me_ref, dev, "project.shared", Some(("project", &project_id)), json!({ "key": key }));
+            w.projects.push(ProjectState { project_id, key, device: device.to_string(), member_id: member_id.clone(), stopped: false, next_number });
             w.changed(relay);
             Reply::json(200, &json!({ "seq": w.seq }))
         }
@@ -600,9 +1200,11 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 return Some(role_refused(&w.name));
             }
             let pid = pid.to_string();
+            let key = p.key.clone();
             for p in w.projects.iter_mut().filter(|p| p.project_id == pid) {
                 p.stopped = true;
             }
+            w.record(me_ref, dev, "project.unshared", Some(("project", &pid)), json!({ "key": key }));
             w.rows.retain(|_, r| r.project_id.as_deref() != Some(pid.as_str()));
             w.seq += 1;
             w.changed(relay);
@@ -848,9 +1450,7 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             Reply::empty(204)
         }
         ("GET", ["members"]) => {
-            let list: Vec<Value> = w.members.iter().filter(|m| !m.removed).map(|m| json!({
-                "member_id": m.member_id, "name": m.name, "email": m.email, "role": m.role, "joined_at": Value::Null, "devices": [],
-            })).collect();
+            let list: Vec<Value> = w.members.iter().filter(|m| !m.removed).map(|m| member_json(m, w, devices)).collect();
             Reply::json(200, &Value::Array(list))
         }
         ("GET", ["audit", "heads"]) => {
@@ -858,8 +1458,14 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 return Some(role_refused(&w.name));
             }
             let since = query.get("since").cloned().unwrap_or_default();
-            let list: Vec<Value> = w.heads.iter().filter(|h| h.0 >= since)
+            let mut list: Vec<Value> = w.heads.iter().filter(|h| h.0 >= since)
                 .map(|(day, seq, hash, sig)| json!({ "day": day, "seq": seq, "hash": hash, "sig": sig })).collect();
+            // HT-137: the signed head of the chain's end, unless a test gave the heads itself (`add_audit_head`)
+            if w.heads.is_empty()
+                && let Some(h) = w.live_head().filter(|h| h["day"].as_str().is_some_and(|d| d >= since.as_str()))
+            {
+                list.push(h);
+            }
             Reply::json(200, &Value::Array(list))
         }
         ("GET", ["changes"]) => {
@@ -874,4 +1480,230 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
         }
         _ => return None,
     })
+}
+
+// ---- HT-137: the calls outside one workspace's path, and Stripe's pages as the fake plays them ----
+
+/// A member as `GET …/members` lists them: with when they joined and the computers of theirs that opened the workspace.
+fn member_json(m: &MemberState, w: &Ws, devices: &[super::DeviceState]) -> Value {
+    let theirs: Vec<Value> = w.devices.iter().filter_map(|id| devices.iter().find(|d| d.id == *id && d.account == m.account))
+        .map(|d| json!({ "name": d.name, "last_seen_at": d.last_seen_at })).collect();
+    json!({ "member_id": m.member_id, "name": m.name, "email": m.email, "role": m.role, "joined_at": m.joined_at, "devices": theirs })
+}
+
+/// `POST /workspaces` `{ name }`: a workspace with no plan and no seats yet, the caller its owner.
+fn make_workspace(s: &mut State, account: &str, device_name: Option<&str>, body: &Value) -> Reply {
+    let name = body.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+    if name.is_empty() || name.chars().count() > 80 {
+        return invalid("A workspace's name is 1 to 80 characters.");
+    }
+    let email = s.accounts.iter().find(|a| a.id == account).map(|a| a.email.clone()).unwrap_or_default();
+    let (id, member_id) = (new_id(), new_id());
+    let owner = MemberState { account: account.to_string(), member_id: member_id.clone(), role: "owner".into(), removed: false,
+                              name: name_of_email(&email), email, joined_at: now_ms() };
+    let mut w = Ws {
+        id: id.clone(), name: name.clone(), status: "none".into(), seats: 0, members: vec![owner], devices: vec![], projects: vec![],
+        rows: BTreeMap::new(), feed: vec![], seq: 0, forgotten: 0, taken: HashMap::new(), heads: vec![], received: vec![],
+        claims: BTreeMap::new(), claim_events: vec![], invites: vec![], audit: vec![],
+    };
+    let owner_name = w.members[0].name.clone();
+    w.record(Some((&member_id, &owner_name)), device_name, "workspace.created", Some(("workspace", &id)), json!({ "name": name }));
+    let answer = ws_json(&w, &w.members[0]);
+    s.teams.workspaces.push(w);
+    s.relay.broadcast(account, "workspaces.changed", &json!({}), None);
+    Reply::json(201, &answer)
+}
+
+/// `DELETE /workspaces/{ws}` † `{ code }`: an owner deletes it; it is gone from every member's list.
+fn delete_workspace(s: &mut State, ws: &str, account: &str, body: &Value) -> Reply {
+    let Some(at) = s.teams.workspaces.iter().position(|w| w.id == ws) else { return not_found("There is no such workspace.") };
+    let w = &s.teams.workspaces[at];
+    let Some(me) = w.member(account) else { return not_member(&w.name) };
+    if me.role != "owner" {
+        return role_refused(&w.name);
+    }
+    if let Some(r) = code_refused(body) {
+        return r;
+    }
+    let w = s.teams.workspaces.remove(at);
+    let channel = format!("private-workspace.{}", w.id);
+    let all: Vec<String> = s.devices.iter().filter(|d| w.members.iter().any(|m| m.account == d.account)).map(|d| d.id.clone()).collect();
+    w.tell_members(&s.relay);
+    s.relay.leave_channel(&channel, &all);
+    Reply::empty(204)
+}
+
+/// A refusal of `POST /invites/accept`, with whose invite it is, so the page can say it.
+fn accept_refused(status: u16, code: &str, message: &str, w: Option<(&Ws, &InviteState)>) -> Reply {
+    let (ws, i) = (w.map(|x| x.0.name.clone()), w.map(|x| x.1));
+    Reply::json(status, &json!({
+        "error": code, "message": message, "workspace_name": ws, "inviter": i.map(|i| i.invited_by.clone()),
+        "email": i.map(|i| i.email.clone()), "role": i.map(|i| i.role.clone()), "expires_at": i.map(|i| i.expires_at),
+    }))
+}
+
+/// `POST /invites/accept` `{ token }`: the signed-in account joins the invite's workspace with its role, once, within its 7
+/// days, if it is the invite's email's account and there is a seat; an active member gets the workspace again.
+pub(super) fn accept(shared: &Shared, account: &str, device: &str, body: &Value) -> Reply {
+    let token = body.get("token").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+    if token.is_empty() {
+        return invalid("token is needed.");
+    }
+    let mut s = shared.state();
+    let state = &mut *s;
+    let my_email = state.accounts.iter().find(|a| a.id == account).map(|a| a.email.clone()).unwrap_or_default();
+    let device_name = state.devices.iter().find(|d| d.id == device).map(|d| d.name.clone());
+    let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.invites.iter().any(|i| i.token == token)) else {
+        return accept_refused(410, "invite_used", "This invite can't be found. Ask for a new one.", None);
+    };
+    let Some(at) = w.invites.iter().position(|i| i.token == token) else { return not_found("There is no such invite.") };
+    let i = w.invites[at].clone();
+    if let Some(m) = w.member(account) {
+        return Reply::json(200, &ws_json(w, m));
+    }
+    let (name, inviter) = (w.name.clone(), i.invited_by.clone());
+    if i.used || i.withdrawn {
+        let why = format!("It was used already, or {inviter} withdrew it. If you joined, {name} is in your switcher.");
+        return accept_refused(410, "invite_used", &why, Some((w, &i)));
+    }
+    if i.expires_at <= now_ms() {
+        let why = format!("Invites work for 7 days, and this one ended on {}. Ask {inviter} for a new one.", day_month(i.expires_at));
+        return accept_refused(410, "invite_expired", &why, Some((w, &i)));
+    }
+    if !i.email.eq_ignore_ascii_case(&my_email) {
+        let why = format!("It went to {}, and you're signed in as {my_email}. Sign in with the invite's address, or ask {inviter} to invite {my_email}.", i.email);
+        return accept_refused(403, "invite_account", &why, Some((w, &i)));
+    }
+    let full = if i.role == "viewer" { w.viewers() >= MAX_VIEWERS } else { w.seats_used() as i64 >= w.seats };
+    if full {
+        let why = format!("{inviter} invited you as {}, and every seat is taken. We told {inviter}; once there's a seat, this page lets you in.", a_role(&i.role));
+        return accept_refused(409, "no_seat", &why, Some((w, &i)));
+    }
+    let member_id = new_id();
+    let shown = name_of_email(&my_email);
+    w.members.push(MemberState { account: account.to_string(), member_id: member_id.clone(), role: i.role.clone(), removed: false,
+                                 name: shown.clone(), email: my_email.clone(), joined_at: now_ms() });
+    w.invites[at].used = true;
+    w.record(Some((&member_id, &shown)), device_name.as_deref(), "invite.accepted", Some(("invite", &i.id)),
+             json!({ "email": i.email, "role": i.role }));
+    state.relay.broadcast_on(&format!("private-workspace.{}", w.id), "members.changed", &json!({}));
+    state.relay.broadcast(account, "workspaces.changed", &json!({}), None);
+    let me = w.member(account).map(|m| ws_json(w, m)).unwrap_or(Value::Null);
+    Reply::json(200, &me)
+}
+
+/// Where the browser comes back to after Stripe's page: the request's `Origin`, else its `Referer`'s.
+fn origin_of(r: &Request) -> String {
+    if let Some(o) = r.header("origin").filter(|o| o.starts_with("http")) {
+        return o.trim_end_matches('/').to_string();
+    }
+    r.header("referer").and_then(|u| {
+        let (scheme, rest) = u.split_once("://")?;
+        Some(format!("{scheme}://{}", rest.split('/').next()?))
+    }).unwrap_or_default()
+}
+
+/// The workspace `body` names for billing (`workspace_id`), checked: the caller must be its owner. Ok(None) without one.
+fn billing_workspace(s: &State, account: &str, body: &Value) -> Result<Option<String>, Reply> {
+    let Some(ws) = body.get("workspace_id").filter(|v| !v.is_null()) else { return Ok(None) };
+    let Some(w) = ws.as_str().and_then(|id| s.teams.workspaces.iter().find(|w| w.id == id)) else {
+        return Err(not_found("There is no such workspace."));
+    };
+    match w.member(account) {
+        None => Err(not_member(&w.name)),
+        Some(m) if m.role != "owner" => Err(role_refused(&w.name)),
+        Some(_) => Ok(Some(w.id.clone())),
+    }
+}
+
+/// `POST /billing/checkout`: Stripe Checkout for the account's Personal plan, or with `{ workspace_id, seats }` for a
+/// workspace's Hersir Team (its owner, at least 2 seats); `interval` is `year` (the default) or `month`. → `{ url }`, the
+/// fake's own Checkout page.
+pub(super) fn checkout(shared: &Shared, account: &str, body: &Value, r: &Request) -> Reply {
+    let mut s = shared.state();
+    let ws = match billing_workspace(&s, account, body) {
+        Ok(ws) => ws,
+        Err(reply) => return reply,
+    };
+    let interval = body.get("interval").and_then(Value::as_str).unwrap_or("year").to_string();
+    if !matches!(interval.as_str(), "year" | "month") {
+        return invalid("interval is year or month.");
+    }
+    let seats = body.get("seats").and_then(Value::as_i64).unwrap_or(0);
+    if ws.is_some() && seats < 2 {
+        return invalid("At least 2 seats.");
+    }
+    let id = hex(&random::<16>().unwrap_or([3; 16]));
+    s.teams.billing.insert(id.clone(), Billing { account: account.to_string(), workspace: ws, seats, interval, origin: origin_of(r) });
+    Reply::json(200, &json!({ "url": format!("{}/billing/fake-checkout?s={id}", shared.url) }))
+}
+
+/// `POST /billing/portal` (`{ workspace_id }` for a workspace's, its owner): → `{ url }`, the fake's own portal page.
+pub(super) fn portal(shared: &Shared, account: &str, body: &Value, r: &Request) -> Reply {
+    let mut s = shared.state();
+    let ws = match billing_workspace(&s, account, body) {
+        Ok(ws) => ws,
+        Err(reply) => return reply,
+    };
+    let id = hex(&random::<16>().unwrap_or([4; 16]));
+    s.teams.billing.insert(id.clone(), Billing { account: account.to_string(), workspace: ws, seats: 0, interval: String::new(), origin: origin_of(r) });
+    Reply::json(200, &json!({ "url": format!("{}/billing/fake-portal?s={id}", shared.url) }))
+}
+
+/// Where a session's page goes back to: the account's Plan and billing, or the workspace's Plan and seats.
+fn back_to(b: &Billing, after_checkout: bool) -> String {
+    let back = if after_checkout { "?back=checkout" } else { "" };
+    match &b.workspace {
+        Some(ws) => format!("{}/#/ws/{ws}/plan{back}", b.origin),
+        None => format!("{}/#/account/plan{back}", b.origin),
+    }
+}
+
+/// Stripe's pages as the fake plays them (no sign-in, as Stripe's own): `GET /billing/fake-checkout?s=…` (Pay, or back),
+/// `GET /billing/fake-checkout/pay?s=…` (the plan is on: 303 back to app.hersir.dev) and `GET /billing/fake-portal?s=…`.
+pub(super) fn billing_page(shared: &Shared, r: &Request) -> Reply {
+    let id = r.query.get("s").cloned().unwrap_or_default();
+    let mut s = shared.state();
+    let state = &mut *s;
+    let Some(b) = state.teams.billing.get(&id) else { return not_found("There is no such Stripe session.") };
+    let what = match &b.workspace {
+        Some(ws) => {
+            let name = state.teams.workspaces.iter().find(|w| w.id == *ws).map(|w| w.name.clone()).unwrap_or_default();
+            format!("Hersir Team for {name}, {} seats, billed every {}", b.seats, b.interval)
+        }
+        None => format!("Hersir Personal, billed every {}", b.interval),
+    };
+    match r.path.as_str() {
+        "/billing/fake-checkout" => web_page(&format!(
+            "<h1>Stripe Checkout (fake)</h1><p>{}</p><p><a id=\"pay\" href=\"/billing/fake-checkout/pay?s={}\">Pay</a></p>\
+             <p><a id=\"back\" href=\"{}\">Back</a></p>",
+            esc(&what), esc(&id), esc(&back_to(b, false)),
+        )),
+        "/billing/fake-portal" => web_page(&format!(
+            "<h1>Stripe's portal (fake)</h1><p>Payment method, invoices, VAT number and cancelling.</p><p><a id=\"back\" href=\"{}\">Back</a></p>",
+            esc(&back_to(b, false)),
+        )),
+        "/billing/fake-checkout/pay" => {
+            let b = state.teams.billing.remove(&id).expect("the session was just found");
+            match &b.workspace {
+                Some(ws) => {
+                    if let Some(w) = state.teams.workspaces.iter_mut().find(|w| w.id == *ws) {
+                        w.status = "active".into();
+                        w.seats = b.seats;
+                        let who = w.member(&b.account).map(|m| (m.member_id.clone(), m.name.clone()));
+                        w.record(who.as_ref().map(|(id, n)| (id.as_str(), n.as_str())), None, "plan.changed", Some(("workspace", ws)),
+                                 json!({ "seats": b.seats, "interval": b.interval }));
+                        w.tell_members(&state.relay);
+                    }
+                }
+                None => {
+                    if let Some(a) = state.account_mut(&b.account) {
+                        a.plan = Plan::Active { valid_until: None };
+                    }
+                }
+            }
+            Reply { status: 303, headers: vec![("Location".into(), back_to(&b, true))], body: vec![] }
+        }
+        _ => not_found("There is nothing here."),
+    }
 }

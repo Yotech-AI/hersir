@@ -267,7 +267,8 @@ for (const size of SIZES) {
       await openChat(page);
       const opener = top(page).locator(".phone-computer");
       await opener.tap();
-      const sheet = page.getByRole("dialog", { name: "Computers" });
+      // HT-137: the e2e builds turn Teams on (VITE_HERSIR_TEAMS=1), so Switch computer is HT-134's switcher "Switch to"
+      const sheet = page.getByRole("dialog", { name: "Switch to" });
       await expect(sheet).toBeVisible();
       const grab = await box(page.locator(".sheet-head"));
       const x = grab.x + grab.width / 2;

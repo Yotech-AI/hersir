@@ -46,6 +46,13 @@ import type { WaitsFor } from "../components/chat/ChatThread";
 import { AsleepBand, HostChip, NoConnection, OfflineBand, SwitchComputer } from "./screens";
 import { Icon } from "./Icon";
 import { WebSettings, type SettingsModel } from "./WebSettings";
+import type { WebDevice } from "./device";
+import { TEAMS_ON } from "../lib/teams";
+import { useWebPlace } from "./teams/route";
+import { useWorkspaces } from "./teams/store";
+import { AccountPage, AccountRows, AccountSide, TAB_NAMES } from "./teams/Account";
+import { MakeAsk, WorkspacePage, WorkspaceSide, placesOf } from "./teams/Workspace";
+import { WorkspacesMenu, WsChip, switcherWorkspaces } from "./teams/Shell";
 
 /** Every place but the chat. */
 export function OnComputer() {
@@ -85,8 +92,10 @@ export function WaitingPlace({ ask }: { ask: boolean }) {
 /** `retry`: new sessions with the computers. `note`: a sentence for the web app's banner (a file that couldn't go up, a
  *  computer that removed this phone), and its way to close. `online`: whether the phone has network. `onPair`: S3.
  *  `settings`: what Settings works with (GA-400); without it #/settings is a place for a computer. */
-export function WebApp({ retry, note, closeNote, online = true, onPair = () => {}, settings = null }: {
+export function WebApp({ retry, note, closeNote, online = true, onPair = () => {}, settings = null, device = null }: {
   retry: () => Promise<void>; note: string | null; closeNote: () => void; online?: boolean; onPair?: () => void; settings?: SettingsModel | null;
+  /** HT-137: the signed-in device, for the account's and the workspaces' calls to Hersir Cloud. */
+  device?: WebDevice | null;
 }) {
   const route = useRoute();
   const ws = useWorkspace();
@@ -95,6 +104,14 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   useEffect(() => { startHosts(); }, []);
   // a page left open under the band goes on to the offline page at the next place; a sheet closes there
   useEffect(() => { leaveBand(); setSheet(null); }, [route]);
+  // HT-137: the account's pages and a workspace's (teams/route.ts), which the app's router takes for the chat
+  const webPlace = useWebPlace();
+  const teams = useWorkspaces();
+  const [making, setMaking] = useState(false);
+  const accountPlace = device && webPlace?.kind === "account" ? webPlace : null;
+  const wsPlace = device && TEAMS_ON && webPlace?.kind === "ws" ? webPlace : null;
+  const currentWs = wsPlace ? teams.list?.find((w) => w.id === wsPlace.id) ?? null : null;
+  useEffect(() => { setSheet(null); }, [webPlace?.kind, wsPlace?.id, wsPlace?.place, accountPlace?.tab]);
   const phone = usePhoneLayout();
   useVisualViewport(phone);
   // Back on a phone goes a step back when there is one of the web app's: counted from the first place it opens at
@@ -124,16 +141,29 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
       <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={closeNote}><Icon icon={X} /></button></div>
   );
   const noConnection = <NoConnection hosts={ws.hosts.map((h) => h.name)} onRetry={() => { void retry().catch(() => {}); }} />;
+  const away = !!accountPlace || !!wsPlace;
+  const teamsMenu = TEAMS_ON && device && (teams.list?.length ?? 0) > 0 ? (
+    <WorkspacesMenu list={teams.list ?? []} current={wsPlace?.id ?? null} place={wsPlace?.place ?? null} onClose={closeSheet} onMake={() => setMaking(true)} />
+  ) : null;
   const sheets = (
     <>
-      {sheet === "menu" && <SideMenu you={settings ? settings.account ?? settings.phone : null} ask={ask} inSettings={inSettings} onClose={closeSheet} />}
+      {sheet === "menu" && <SideMenu you={settings ? settings.account ?? settings.phone : null} ask={ask} inSettings={inSettings} onClose={closeSheet}
+        extra={teamsMenu} />}
       {sheet === "computers" && (
-        <SwitchComputer hosts={ws.hosts} selected={ws.selected} onPick={(id) => { if (id !== ws.selected) void select(id); }} onPair={onPair}
-          onClose={closeSheet} />
+        <SwitchComputer hosts={ws.hosts} selected={ws.selected} onPair={onPair} onClose={closeSheet}
+          onPick={(id) => { if (away) location.hash = "#/chat"; if (id !== ws.selected) void select(id); }}
+          workspaces={TEAMS_ON && device ? switcherWorkspaces(teams.list ?? [], wsPlace?.id ?? null, () => setMaking(true)) : null} />
       )}
+      {making && device && <MakeAsk d={device} onCancel={() => setMaking(false)} />}
     </>
   );
-  const settingsPage = inSettings && settings && <WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} />;
+  const settingsPage = inSettings && settings && <>{device && <AccountRows />}<WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} /></>;
+  const accountModel = device && { d: device, phone, hosts: ws.hosts.map((h) => h.name), pair: onPair };
+  /** A workspace's page, or why it can't show. */
+  const wsInside = wsPlace && device && (currentWs ? <WorkspacePage key={`${currentWs.id}:${wsPlace.place}`} d={device} w={currentWs} place={wsPlace.place} />
+    : <div className="content host-only" role="status"><p>{teams.list === null ? (teams.error ?? "Reading your workspaces…")
+      : "This workspace isn't in your list any more: you left it, or were removed."}</p>{teams.list !== null && <a className="btn" href="#/chat">Open the chat</a>}</div>);
+  const wsTitle = wsPlace && currentWs ? placesOf(currentWs).find((p) => p.place === wsPlace.place)?.label ?? currentWs.name : "Workspace";
   if (phone) {
     const menu = <MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />;
     const computer = shown && <ComputerTitle name={shown.name} open={sheet === "computers"} onOpen={() => setSheet("computers")} asleep={asleep} />;
@@ -157,7 +187,10 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     return (
       <div className="app side-closed web-app phone">
         {banner}
-        {inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
+        {accountPlace && accountModel ? <><PhoneTopBar left={<BackButton />} title={TAB_NAMES[accountPlace.tab]} />
+          <div className="phone-island"><div className="content"><AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} /></div></div></>
+          : wsPlace ? <><PhoneTopBar left={menu} title={wsTitle} /><div className="phone-island tm-phone-ws">{wsInside}</div></>
+          : inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
           : keepChat ? theChat
           : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton />} title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
           : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingPlace key={session} ask={ask} />)
@@ -169,6 +202,31 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : cut && shown && !band ? (place === "chat" ? atPlace("chat", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
             : <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>)
           : theChat || null}
+        {sheets}
+      </div>
+    );
+  }
+  if (wsPlace) {
+    const chip = <WsChip w={currentWs} open={sheet === "computers"} onOpen={() => setSheet("computers")} />;
+    return (
+      <div className={`app web-app${currentWs ? "" : " side-closed"}`}>
+        {currentWs && <WorkspaceSide w={currentWs} place={wsPlace.place} switcher={chip} />}
+        {!currentWs && <div className="side-tools web-side-tools">{chip}</div>}
+        <main className="main"><div className="page-island tm-island">{banner}{wsInside}</div></main>
+        {sheets}
+      </div>
+    );
+  }
+  if (accountPlace && accountModel) {
+    const top = <><MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />
+      {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setSheet("computers")} />}</>;
+    return (
+      <div className="app web-app">
+        <AccountSide tab={accountPlace.tab} top={top} />
+        <main className="main"><div className="page-island tm-island">{banner}
+          <div className="topbar"><div className="crumbs"><a href="#/settings">Settings</a><span className="sep">/</span><b>{TAB_NAMES[accountPlace.tab]}</b></div></div>
+          <div className="ws-page"><AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} /></div>
+        </div></main>
         {sheets}
       </div>
     );

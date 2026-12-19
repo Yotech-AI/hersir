@@ -93,8 +93,9 @@ const webCloud = (fixture: WebFixture | null): { server: string; socket?: string
 };
 
 /** GA-397: the PWA's own addresses besides `/`: Hersir Cloud sends the tab back to /callback, and a computer's QR link
- *  opens /pair. Each is the PWA's page (Cloudflare serves it for them too, as a single-page app). */
-const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair)\/?(\?|#|$)/.test(url);
+ *  opens /pair; HT-137: an invite's email links to /invite#t=<token>. Each is the PWA's page (Cloudflare serves it for
+ *  them too, as a single-page app). */
+const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair|invite)\/?(\?|#|$)/.test(url);
 
 /** GA-396: web.html with its Content-Security-Policy; the address without a page is web.html in the dev server, and the
  *  build names it index.html, as Cloudflare serves a folder's page. */

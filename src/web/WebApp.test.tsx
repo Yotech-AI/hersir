@@ -35,6 +35,12 @@ vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
   };
 });
 
+// HT-137 QA: the account's workspaces (teams/store.ts) as a stand-in: none read yet, as before the device signed in
+// (`teamsList.now`: the list a test gives)
+const teamsList: { now: unknown[] | null } = { now: null };
+vi.mock("./teams/store", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWorkspaces: () => ({ list: teamsList.now, error: null }),
+  useMembersEpoch: () => 0 }));
+
 // HT-146: what waits for you, as the Places bar and the Waiting for you placeholder read it
 const waitList: { now: unknown[] | null } = { now: null };
 vi.mock("../lib/waiting", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWaiting: (on: boolean) => (on ? waitList.now : []) }));
@@ -51,9 +57,11 @@ const { WebApp } = await import("./WebApp");
 const { ON_A_COMPUTER } = await import("../lib/webApp");
 const { href } = await import("../router");
 
-const g = globalThis as unknown as { window?: unknown };
+const g = globalThis as unknown as { window?: { location: { hash: string } } & Record<string, unknown>; location?: unknown };
 const before = g.window;
-afterEach(() => { g.window = before; });
+const beforeLocation = g.location;
+// HT-137 QA: the web app reads `location` itself too (teams/route.ts), as a browser has it beside `window.location`
+afterEach(() => { g.window = before; g.location = beforeLocation; });
 
 /** A host as the web app's window lists it (main.ts hostList): no projects, no Inbox. */
 const host = (h: Host): Host => ({ offlineSince: null, projects: [], inbox: 0, ...h });
@@ -63,6 +71,7 @@ const host = (h: Host): Host => ({ offlineSince: null, projects: [], inbox: 0, .
 function at(hash: string, shown: Shown = { id: "h1", name: "PC", state: "connected", message: null },
   { hosts, online = true, went = null }: { hosts?: Host[]; online?: boolean; went?: { hostId: string; at: number } | null } = {}): string {
   g.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
+  g.location = g.window.location;
   ws.shown = shown && host(shown);
   ws.selected = shown?.id ?? null;
   ws.hosts = (hosts ?? (shown ? [shown] : [])).map(host);
@@ -368,6 +377,7 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
   it("Settings is one level down: Back and Settings, no Places bar, its headings in sentence case", () => {
     layout.phone = true;
     g.window = { location: { hash: "#/settings" }, addEventListener() {}, removeEventListener() {} };
+    g.location = g.window.location;
     ws.shown = host({ id: "h1", name: "PC", state: "connected", message: null });
     ws.selected = "h1";
     ws.hosts = [ws.shown];
@@ -516,5 +526,80 @@ describe("HT-150: the chat offline and with the computer asleep", () => {
     // the web app's kept chats are per computer, without the epoch (useChat.ts)
     const chat: string = fs.readFileSync(new URL("../components/chat/useChat.ts", import.meta.url), "utf8");
     expect(chat).toContain('const workspace = web ? `${ws.selected ?? ""}` : `${ws.selected ?? ""}#${ws.epoch}`;');
+  });
+});
+
+// HT-137 QA: the Teams switch on app.hersir.dev (src/lib/teams.ts): a workspace's pages show only with VITE_HERSIR_TEAMS=1;
+// without it (a release's web build) #/ws/<id> is the chat, as any other address the web app doesn't know. The account's
+// pages (Account, Devices, Plan and billing) aren't Teams: they show either way.
+describe("HT-137: the Teams switch on app.hersir.dev", () => {
+  const device = { deviceId: "d1", token: "t", server: "https://cloud.hersir.dev", box: {} as never, hosts: [], account: { id: "a1", email: "sam@example.com" } };
+  const yotech = { id: "w1", name: "Yotech", role: "viewer", memberId: "m1", seats: 5, status: "active" };
+  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); teamsList.now = null; });
+
+  async function webAppAt(on: string, hash: string, phone = false): Promise<string> {
+    vi.stubEnv("VITE_HERSIR_TEAMS", on);
+    vi.resetModules();
+    const { WebApp: App } = await import("./WebApp");
+    layout.phone = phone;
+    g.window = { location: { hash }, addEventListener() {}, removeEventListener() {} };
+    g.location = g.window.location;
+    ws.shown = host({ id: "h1", name: "PC", state: "connected", message: null });
+    ws.selected = "h1";
+    ws.hosts = [ws.shown];
+    ws.went = null;
+    teamsList.now = [yotech];
+    return renderToStaticMarkup(createElement(App, { retry: async () => {}, note: null, closeNote: () => {}, online: true, device: device as never }));
+  }
+
+  it("with VITE_HERSIR_TEAMS=1 a workspace's address shows its page: its name, its places and the switcher's chip", async () => {
+    const html = await webAppAt("1", "#/ws/w1/members");
+    expect(html).not.toContain("data-chat-page");
+    expect(html).toContain("Yotech");
+    expect(html).toContain('href="#/ws/w1/members"');
+    // a viewer's places: no Audit log, no Plan and seats
+    expect(html).not.toContain('href="#/ws/w1/audit"');
+    expect(html).not.toContain('href="#/ws/w1/plan"');
+  });
+
+  it("without it (\"\", \"0\" or \"true\"), as a release's web build, the same address is the chat and nothing names a workspace", async () => {
+    for (const off of ["", "0", "true"]) {
+      for (const hash of ["#/ws/w1", "#/ws/w1/members", "#/ws/w1/audit", "#/ws/w1/plan", "#/invite"]) {
+        const html = await webAppAt(off, hash);
+        expect(html, `${off} ${hash}`).toContain("data-chat-page");
+        expect(html, `${off} ${hash}`).not.toContain("Yotech");
+        expect(html, `${off} ${hash}`).not.toContain("ws-switch");
+        expect(html, `${off} ${hash}`).not.toContain("Workspaces");
+      }
+    }
+  });
+
+  it("the account's pages show with and without it, with the links out to cloud.hersir.dev on Account", async () => {
+    for (const on of ["1", ""]) {
+      for (const [hash, title] of [["#/account", "Account"], ["#/account/devices", "Devices"], ["#/account/plan", "Plan and billing"]]) {
+        const html = await webAppAt(on, hash);
+        expect(html, `${on} ${hash}`).not.toContain("data-chat-page");
+        expect(html, `${on} ${hash}`).toContain(`<h1>${title}</h1>`);
+      }
+      const account = await webAppAt(on, "#/account");
+      expect(account).toContain("Sign-in and security, on cloud.hersir.dev");
+      for (const [link, path] of [["Password", "password"], ["Two-step sign-in", "two-factor"], ["Google", "google"], ["Delete account", "delete"]]) {
+        expect(account, `${on} ${link}`).toMatch(new RegExp(`href="https://cloud\\.hersir\\.dev/account/${path}"[^>]*>.*?${link}<`));
+      }
+      // your workspaces on Account are Teams: only with the switch
+      if (on === "1") expect(account).toContain('href="#/ws/w1"');
+      else expect(account).not.toContain("Yotech");
+    }
+  });
+
+  it("on a phone the account's pages are one level down: Back and their title, no Places bar (HT-129's AC1, DV1, PB1)", async () => {
+    for (const [hash, title] of [["#/account", "Account"], ["#/account/devices", "Devices"], ["#/account/plan", "Plan and billing"]]) {
+      const html = await webAppAt("", hash, true);
+      const bar = html.slice(html.indexOf('<header class="phone-top">'), html.indexOf("</header>"));
+      expect(bar, hash).toContain('aria-label="Back"');
+      expect(bar.match(/<h1 class="phone-title">([\s\S]*?)<\/h1>/)?.[1]?.replace(/<[^>]+>/g, ""), hash).toBe(title);
+      expect(html, hash).not.toContain('<nav class="places"');
+      expect(html, hash).not.toContain("data-phone-chat");
+    }
   });
 });
