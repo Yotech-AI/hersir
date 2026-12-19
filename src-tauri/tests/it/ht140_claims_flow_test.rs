@@ -206,6 +206,8 @@ fn two_takes_of_one_card_at_once_exactly_one_wins_and_the_other_hears_taken_by_n
 
 // ---- only the computer that took a card runs it ----
 
+// Unix only: the dispatcher is given the fake Claude Code, a shell script Windows can't start
+#[cfg(unix)]
 #[tokio::test]
 async fn only_the_computer_that_took_a_card_runs_it_and_the_others_dispatcher_queue_board_check_and_chief_leave_it() {
     let t = two();
