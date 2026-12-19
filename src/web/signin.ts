@@ -11,6 +11,14 @@
 //    is what the PWA uses from then on; the browser's token is spent.
 //
 // The client id is a build-time setting, VITE_HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8).
+//
+// HT-147: A1 has two ways in. Continue with email is the sign-in above; Continue with Google is the same sign-in with one
+// more query parameter, `via=google`, so Hersir Cloud's sign-in page goes straight on to Google (the contract with HC's
+// Google card: `GET /oauth/authorize?…&via=google` sends the browser on to Google, and after Google and the
+// authenticator's code it comes back to `/callback` as with email; Google's errors show on Hersir Cloud's pages). A Hersir
+// Cloud that doesn't know `via` ignores it and shows its own sign-in page.
+// Coming back (A5): a device whose token ran out signs in again as itself, with its own id and keys (`Kept`), so the
+// computers that pinned them at pairing take it back without pairing again.
 import { generateBoxKeys, random, toBase64, utf8, type BoxKeys, type Bytes } from "./noise";
 
 /** Hersir web's client id, built in (a public client's id isn't a secret). */
@@ -28,8 +36,15 @@ export type SignKeys = { secret: CryptoKey; pub: Bytes };
  *  secret). */
 type Pending = { verifier: string; state: string; server: string; redirect: string; at: number; after?: string };
 
-/** A sentence for a sign-in that went wrong, to show on S1. */
-export class SignInError extends Error {}
+/** A sentence for a sign-in that went wrong, to show on A1 or A5. `code`: Hersir Cloud's code for it, when it gave one. */
+export class SignInError extends Error {
+  constructor(message: string, readonly code: string | null = null) {
+    super(message);
+  }
+}
+
+/** How the sign-in starts on Hersir Cloud: its own page (email and password), or straight on to Google (`via=google`). */
+export type SignInVia = "email" | "google";
 
 const subtle = () => globalThis.crypto.subtle;
 
@@ -46,8 +61,9 @@ export async function challenge(verifier: string): Promise<string> {
 /** Where Hersir Cloud sends the tab back: this origin's /callback (https://app.hersir.dev/callback). */
 export const redirectUri = (): string => `${location.origin}/callback`;
 
-/** Starts signing in: the tab goes to Hersir Cloud's sign-in. `after`: a path to open once signed in. */
-export async function startSignIn(server: string, after?: string): Promise<void> {
+/** Starts signing in: the tab goes to Hersir Cloud's sign-in. `after`: a path to open once signed in. `via`: "google" adds
+ *  `via=google`, so Hersir Cloud goes straight on to Google; everything else is the same. */
+export async function startSignIn(server: string, after?: string, via: SignInVia = "email"): Promise<void> {
   if (!CLIENT_ID) throw new SignInError("This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID).");
   const verifier = base64url(random(32));
   const state = base64url(random(16));
@@ -62,6 +78,7 @@ export async function startSignIn(server: string, after?: string): Promise<void>
     code_challenge: await challenge(verifier),
     code_challenge_method: "S256",
   });
+  if (via === "google") q.set("via", "google");
   location.assign(`${server}/oauth/authorize?${q}`);
 }
 
@@ -127,16 +144,24 @@ export async function generateSignKeys(): Promise<SignKeys> {
   return { secret: pair.privateKey, pub: new Uint8Array(await subtle().exportKey("raw", pair.publicKey)) };
 }
 
-/** A device just registered: what device.ts keeps. */
+/** A device just registered: what device.ts keeps. `again`: it is the device that signed in before (`Kept`), with its own
+ *  id and keys, so its computers are still paired with it. */
 export type Registered = {
   deviceId: string; name: string; token: string; expiresAt: number; server: string;
-  account: { id: string; email: string }; box: BoxKeys; sign: SignKeys; after?: string;
+  account: { id: string; email: string }; box: BoxKeys; sign: SignKeys; after?: string; again?: boolean;
 };
 
-/** Registers this device with the browser's token: `POST /api/v1/devices` with `kind: "web"` and its new keys. */
-export async function register(server: string, browserToken: string, appVersion: string, name = deviceName()): Promise<Registered> {
-  const [box, sign] = await Promise.all([generateBoxKeys(), generateSignKeys()]);
-  const deviceId = uuid7();
+/** The device signing in again (A5): its id, its name and its keys, as its computers pinned them at pairing. A test
+ *  fixture's device has no Ed25519 pair: it gets a new one. */
+export type Kept = { deviceId: string; name?: string; box: BoxKeys; sign?: SignKeys };
+
+/** Registers this device with the browser's token: `POST /api/v1/devices` with `kind: "web"` and its keys: new ones, or
+ *  `kept`'s, so the same device signs in again. */
+export async function register(server: string, browserToken: string, appVersion: string, name = deviceName(), kept?: Kept): Promise<Registered> {
+  const [box, sign] = kept
+    ? [kept.box, kept.sign ?? await generateSignKeys()]
+    : await Promise.all([generateBoxKeys(), generateSignKeys()]);
+  const deviceId = kept?.deviceId ?? uuid7();
   const r = await fetch(`${server}/api/v1/devices`, {
     method: "POST",
     headers: { Authorization: `Bearer ${browserToken}`, "Content-Type": "application/json", Accept: "application/json" },
@@ -145,19 +170,24 @@ export async function register(server: string, browserToken: string, appVersion:
     cache: "no-store",
   }).catch(() => null);
   if (!r) throw new SignInError("Hersir Cloud can't be reached. Check this phone's connection and sign in again.");
-  const doc = await r.json().catch(() => null) as { device_token?: unknown; expires_at?: unknown; account?: { id?: unknown; email?: unknown }; message?: unknown } | null;
+  const doc = await r.json().catch(() => null) as {
+    device_token?: unknown; expires_at?: unknown; account?: { id?: unknown; email?: unknown }; message?: unknown; error?: unknown;
+  } | null;
   if (!r.ok || typeof doc?.device_token !== "string") {
-    throw new SignInError(typeof doc?.message === "string" && doc.message ? doc.message : "Hersir Cloud didn't add this phone. Sign in again.");
+    throw new SignInError(typeof doc?.message === "string" && doc.message ? doc.message : "Hersir Cloud didn't add this phone. Sign in again.",
+      typeof doc?.error === "string" ? doc.error : null);
   }
   return {
     deviceId, name, token: doc.device_token, expiresAt: typeof doc.expires_at === "number" ? doc.expires_at : 0, server,
-    account: { id: String(doc.account?.id ?? ""), email: String(doc.account?.email ?? "") }, box, sign,
+    account: { id: String(doc.account?.id ?? ""), email: String(doc.account?.email ?? "") }, box, sign, ...(kept ? { again: true } : {}),
   };
 }
 
 /** Finishes signing in at /callback: the state checked, the code traded, this device registered. Throws a SignInError
- *  with the sentence for S1. */
-export async function finishSignIn(params: URLSearchParams, appVersion: string): Promise<Registered> {
+ *  with the sentence for A1 or A5. `kept`: the device on this phone whose sign-in ran out (A5), which signs in again as
+ *  itself; when Hersir Cloud has it on another account (409 `exists`: the person signed in as someone else), this phone
+ *  registers as a new device instead, and its computers, which that account doesn't reach, go. */
+export async function finishSignIn(params: URLSearchParams, appVersion: string, kept?: Kept): Promise<Registered> {
   const p = takePending();
   const error = params.get("error");
   if (!p || Date.now() - p.at > SIGN_IN_MS || params.get("state") !== p.state) {
@@ -167,6 +197,11 @@ export async function finishSignIn(params: URLSearchParams, appVersion: string):
   const code = params.get("code");
   if (!code) throw new SignInError("Hersir Cloud didn't sign you in. Sign in again.");
   const browserToken = await token(p, code);
-  const reg = await register(p.server, browserToken, appVersion);
+  const reg = kept
+    ? await register(p.server, browserToken, appVersion, kept.name || deviceName(), kept).catch((e: unknown) => {
+      if (e instanceof SignInError && e.code === "exists") return register(p.server, browserToken, appVersion);
+      throw e;
+    })
+    : await register(p.server, browserToken, appVersion);
   return { ...reg, ...(p.after ? { after: p.after } : {}) };
 }

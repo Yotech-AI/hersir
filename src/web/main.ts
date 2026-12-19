@@ -8,7 +8,13 @@
 // - `/pair#p=…&h=…&s=…`: a computer's QR link (pairing.ts): the part after `#` is taken out of the address before anything
 //   else, so no request, history entry or reload carries it; while signing in first it waits in this tab's
 //   sessionStorage only;
-// - then: not signed in → S1; a pairing link → S4; no computers yet → S3; else the chat of the computer the chip shows.
+// - then: not signed in → A1; the sign-in ran out → A5; a pairing link → S4; no computers yet → S3; else the chat of the
+//   computer the chip shows.
+//
+// HT-147: a token that ran out or that Hersir Cloud refused (401 `signed_out`) costs no pairing: the device keeps its keys
+// and its computers and shows A5, and signing in again registers the same device (signin.ts, `Kept`), so they're back.
+// Only Sign out forgets them (Settings' S2, then A6), as a device removed on the account page (401 `removed`) does (A1
+// with GA-321's sentence).
 //
 // GA-400: the service worker (sw.ts: the app shell offline, and the computers' sealed pushes) is registered first.
 // Safari on an iPhone outside the Home Screen shows S5 before the chat and after pairing, until Not now (for this visit).
@@ -29,16 +35,18 @@ import { markWebApp, setFileUploader } from "../lib/webApp";
 import type { Host } from "../types";
 import { APP_VERSION, Client, WATCH, offline, removed, type BlobAnswer } from "./client";
 import {
-  DEFAULT_SERVER, forgetDevice, forgetHost, installFixture, loadDevice, saveRegistered, saveToken, type DeviceFixture, type WebDevice, type WebHost,
+  DEFAULT_SERVER, dropToken, forgetDevice, forgetHost, installFixture, lapsed, loadDevice, saveRegistered, saveSignedInAgain, saveToken,
+  type DeviceFixture, type WebDevice, type WebHost,
 } from "./device";
+import type { CloudError } from "./errors";
 import { fromBase64 } from "./noise";
 import { Cancelled, cloud, pair, pairedHosts, pairingEnds, rename, signedOut, whoShowed } from "./pair";
 import { readCode, readLink, type PairingOffer } from "./pairing";
 import { allow, inIosTab, keepStorage, pushState, registerWorker, resubscribe, testNotification, turnOff } from "./notify";
 import { safeUrl } from "./push";
-import { AddToHomeScreen, NoConnection, PairStart, PairWait, SignIn, type PairingView } from "./screens";
+import { AddToHomeScreen, NoConnection, PairStart, PairWait, SignIn, SignInAgain, SignedOut, type PairingView } from "./screens";
 import { plugin } from "./shims";
-import { base64url, deviceName, finishSignIn, startSignIn } from "./signin";
+import { base64url, deviceName, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
 import type { SettingsModel } from "./WebSettings";
@@ -114,7 +122,10 @@ let signInProblem: string | null = null;
 let broken: string | null = null;
 if (callback) {
   try {
-    device = await saveRegistered(await finishSignIn(callback, APP_VERSION), CLOUD.socket);
+    // A5: the device whose sign-in ran out signs in again as itself, and keeps its computers
+    const kept = await loadDevice().catch(() => null);
+    const reg = await finishSignIn(callback, APP_VERSION, kept ?? undefined);
+    device = kept && reg.again ? await saveSignedInAgain(kept, reg) : await saveRegistered(reg, CLOUD.socket);
     offer = takeOffer();
   } catch (e) {
     signInProblem = message(e);
@@ -137,13 +148,15 @@ if (!device && FIXTURE) {
     broken = `This browser's storage can't be used: ${message(e)}`;
   }
 }
-// a link opened before signing in waits for it in this tab
-if (!device && offer) stashOffer(offer);
+// a link opened before signing in (or in again) waits for it in this tab
+if (offer && (!device || lapsed(device))) stashOffer(offer);
 
 // ---- the app: the client and the window's commands, once there is a computer ----
 type Screen =
   | { kind: "broken"; why: string }
   | { kind: "signin"; problem: string | null }
+  | { kind: "again"; problem: string | null }
+  | { kind: "signedout"; hosts: string[] }
   | { kind: "pair"; note: string | null }
   | { kind: "pairing"; offer: PairingOffer }
   | { kind: "app" };
@@ -178,14 +191,29 @@ function listen(c: Client, hostId: string) {
   for (const event of WATCH) c.on(hostId, event, (payload) => { if (hostId === selected) void emit(event, payload); });
 }
 
-/** This device is no longer on Hersir Cloud, or its token was withdrawn: it forgets everything and signs in again. */
-async function signOut(problem: string | null) {
+/** Signed out by hand, or this device is no longer on Hersir Cloud: it forgets its keys and its computers, then `next`. */
+async function forget(next: Screen) {
   localStorage.removeItem(PUSH_OFF_LATER);
   client?.close();
   client = null;
   await forgetDevice().catch(() => {});
   device = null;
-  go({ kind: "signin", problem });
+  go(next);
+}
+
+/** The device's token ran out or was refused (A5): its session closes and the token goes; its keys and computers stay,
+ *  so signing in again brings them back. */
+async function ranOut() {
+  client?.close();
+  client = null;
+  if (device) await dropToken(device).catch(() => {});
+  go({ kind: "again", problem: null });
+}
+
+/** Hersir Cloud refused this device's token (401): removed on the account page, it forgets everything (A1 with GA-321's
+ *  sentence); otherwise its sign-in ran out (A5). */
+function refused(e: CloudError) {
+  void (e.code === "removed" ? forget({ kind: "signin", problem: REMOVED_FROM_CLOUD }) : ranOut());
 }
 
 /** A computer removed this phone: it is forgotten, and the chat goes to another one, or pairing when none is left. */
@@ -211,7 +239,7 @@ async function checkPairs() {
     const paired = await pairedHosts(d);
     for (const h of [...d.hosts]) if (!paired.has(h.hostId)) await removedFrom(h.hostId, h.name);
   } catch (e) {
-    if (signedOut(e)) void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message);
+    if (signedOut(e)) refused(e);
   }
 }
 
@@ -250,10 +278,12 @@ function pushOnConnect(c: Client, hostId: string) {
   });
 }
 
-/** Sign out, from Settings: notifications off first (where it can), then everything goes, and S1. */
+/** Sign out, from Settings' S2: notifications off first (where it can), then everything goes, and A6 names the computers
+ *  this phone forgot. */
 async function signOutByHand(d: WebDevice) {
+  const hosts = d.hosts.map((h) => h.name);
   if ((await pushState().catch(() => "off")) === "on") await turnOff(d, pushOnComputers).catch(() => {});
-  await signOut(null);
+  await forget({ kind: "signedout", hosts });
 }
 
 // a tap on a notification while the PWA is open (sw.ts): that computer, and its chat
@@ -330,7 +360,7 @@ function startApp(d: WebDevice): Client {
     void emit("hosts-changed", hostList());
   });
   c.onRefused = (hostId, e) => {
-    if (e.status === 401) { void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message); return; }
+    if (e.status === 401) { refused(e); return; }
     if (e.status !== 403 || !hostId) return;
     // a computer that removed this phone: Hersir Cloud has no pair for them any more
     void checkPairs();
@@ -366,7 +396,7 @@ async function renew(d: WebDevice) {
     d.expiresAt = typeof r.expires_at === "number" ? r.expires_at : 0;
     await saveToken(d);
   } catch (e) {
-    if (signedOut(e)) void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message);
+    if (signedOut(e)) refused(e);
   }
 }
 
@@ -396,7 +426,7 @@ function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOf
         setView({ kind: "paired" });
       } catch (e) {
         if (!live || e instanceof Cancelled) return;
-        if (signedOut(e)) { void signOut(e.code === "removed" ? REMOVED_FROM_CLOUD : e.message); return; }
+        if (signedOut(e)) { refused(e); return; }
         setView({ kind: "refused", message: message(e) });
       }
     })();
@@ -420,6 +450,7 @@ function Pairing({ d, offer: o, back, opened }: { d: WebDevice; offer: PairingOf
 function first(): Screen {
   if (broken) return { kind: "broken", why: broken };
   if (!device) return { kind: "signin", problem: signInProblem };
+  if (lapsed(device)) return { kind: "again", problem: signInProblem };
   if (offer) return { kind: "pairing", offer };
   if (device.hosts.length === 0) return { kind: "pair", note: null };
   return { kind: "app" };
@@ -438,7 +469,7 @@ function Pwa() {
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
-  useEffect(() => { if (device) { void renew(device); void resubscribe(device); } }, []);
+  useEffect(() => { if (device && !lapsed(device)) { void renew(device); void resubscribe(device); } }, []);
   // S5: Safari on an iPhone outside the Home Screen, at the start and after pairing, until Not now in this tab; and from
   // Allow notifications there
   const later = () => sessionStorage.getItem(HOME_LATER) === "1";
@@ -457,11 +488,18 @@ function Pwa() {
     signOut: () => signOutByHand(d),
   }, [d]);
   const home = () => setScreen(d && d.hosts.length > 0 ? { kind: "app" } : { kind: "pair", note: null });
+  const signIn = (via: SignInVia) => startSignIn(CLOUD.server, undefined, via);
   switch (screen.kind) {
     case "broken":
       return createElement("div", { className: "web-empty" }, createElement("h1", null, "Hersir"), createElement("p", null, screen.why));
     case "signin":
-      return createElement(SignIn, { problem: screen.problem, cloudSite: CLOUD.server, onSignIn: () => startSignIn(CLOUD.server) });
+      return createElement(SignIn, { problem: screen.problem, onSignIn: signIn });
+    case "again":
+      return createElement(SignInAgain, {
+        problem: screen.problem, onSignIn: signIn, hosts: d?.hosts.map((h) => h.name) ?? [], account: d?.account?.email || null,
+      });
+    case "signedout":
+      return createElement(SignedOut, { hosts: screen.hosts, onSignIn: signIn });
     case "pair":
       if (!d) return null;
       if (!online) return createElement(NoConnection, { hosts: [], onRetry: () => setOnline(navigator.onLine !== false) });

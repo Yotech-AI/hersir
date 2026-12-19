@@ -96,6 +96,24 @@ a { color: var(--accent-text); }
   background: transparent; color: var(--text); cursor: pointer; }
 .web-icon-btn:hover { background: var(--raised); }
 
+/* HT-147: A1, A5 and A6 sit low on the screen, in reach of a thumb: the title, the text (A5: the computers that stay
+   paired), then Continue with Google and Continue with email, two 52px secondary pills 16 apart, and a line in Meta
+   text-3 under them. Google's G keeps its own colours (Google's sign-in button rules). */
+.web-low .web-island { display: flex; flex-direction: column; }
+.web-low .web-page { flex: 1 0 auto; justify-content: flex-end; width: 100%; }
+.web-low .web-page .web-text { margin-bottom: var(--pwa-space-6); }
+.web-ways { display: flex; flex-direction: column; gap: var(--pwa-space-4); }
+.web-google { display: block; flex: none; width: 20px; height: 20px; }
+.web-foot { margin: var(--pwa-space-4) 0 0; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: center;
+  overflow-wrap: anywhere; }
+.web-kept { margin: calc(-1 * var(--pwa-space-3)) 0 var(--pwa-space-6); padding: 0; list-style: none; }
+.web-kept li { display: flex; align-items: flex-start; gap: var(--pwa-space-3); color: var(--text); }
+.web-kept li > .icon { flex: none; margin-top: calc(var(--pwa-space-3) + 2px); color: var(--text-2); }
+.web-kept-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: var(--pwa-space-3) 0; }
+.web-kept li + li .web-kept-text { border-top: 1px solid var(--line); }
+.web-kept-name { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.web-kept-line { color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
 /* S8 No connection, in the page island */
 .web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--pwa-space-3); padding: var(--pwa-space-5) var(--pwa-side); text-align: center; }
 .web-center .web-big-icon { color: var(--text-2); }
@@ -103,9 +121,11 @@ a { color: var(--accent-text); }
 .web-center .web-text { max-width: 320px; margin: 0 0 var(--pwa-space-2); }
 .web-center .web-wide { max-width: 360px; }
 
-/* P3: the computer chip at the top bar's left (the host's initials on a raised disc, the success dot while connected;
-   dashed with monitor-off while it is off), and the switcher it opens. */
-.web-side-tools { z-index: 2; }
+/* P3: the computer chip in the side tools at 600 px and wider (the host's initials on a raised disc, the success dot while
+   connected; dashed with monitor-off while it is off), which opens Switch computer; ☰ beside it opens the side menu. */
+.web-side-tools { z-index: 2; gap: var(--pwa-space-1); }
+.web-side-tools .phone-menu-btn { width: var(--tap); min-width: var(--tap); height: var(--tap); padding: 0; border-radius: var(--radius-full); color: var(--text); }
+.web-side-tools .web-chip { margin-left: 0; }
 .web-chip { display: inline-grid; place-content: center; width: var(--tap); height: var(--tap); margin-left: -6px; padding: 0; border: 0; border-radius: var(--radius-full);
   background: transparent; color: var(--text); cursor: pointer; }
 .web-chip:hover { background: var(--raised); }
@@ -118,26 +138,7 @@ a { color: var(--accent-text); }
 .web-host-mark .web-dot { position: absolute; right: -3px; bottom: -3px; box-sizing: content-box; border: 2px solid var(--page); }
 .web-host-mark .web-mark-spin { position: absolute; right: -6px; bottom: -6px; border-radius: 50%; background: var(--float); color: var(--text-2); }
 .web-scrim { position: fixed; inset: 0; z-index: 50; background: var(--scrim); }
-.web-menu { position: fixed; top: calc(var(--island-gap) + env(safe-area-inset-top, 0px)); bottom: calc(var(--island-gap) + env(safe-area-inset-bottom, 0px));
-  left: calc(var(--island-gap) + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 2px; width: min(319px, calc(100vw - 56px));
-  padding: var(--pwa-space-2); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--float); box-shadow: var(--shadow-drawer); }
-.web-menu-head { display: flex; align-items: center; justify-content: space-between; height: var(--tap); padding-left: var(--pwa-space-3); }
 .web-group { color: var(--text-2); font: var(--type-meta); font-weight: 600; letter-spacing: var(--type-meta-spacing); }
-.web-hosts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.web-host-row, .web-nav-row { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: 0 var(--pwa-space-3); border: 0; border-radius: var(--radius-field);
-  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
-.web-host-row { min-height: 60px; }
-.web-host-row:hover, .web-nav-row:hover { background: var(--raised); }
-.web-host-row.on { background: var(--raised-2); }
-.web-host-row[data-state="offline"] .web-host-text b, .web-host-row[data-state="removed"] .web-host-text b { color: var(--text-3); }
-.web-host-text { display: flex; flex-direction: column; min-width: 0; }
-.web-host-text b { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
-.web-host-text span { overflow: hidden; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-overflow: ellipsis; white-space: nowrap; }
-.web-nav-row { min-height: var(--tap); }
-.web-nav-row { text-decoration: none; }
-/* GA-400: the menu's places, Chat and, at the foot, Settings; the current one on raised-2 */
-.web-nav-row.on { background: var(--raised-2); color: var(--text); }
-.web-foot { margin-top: auto; }
 
 /* GA-400: iOS draws its status bar over the page (black-translucent); the phone's layout leaves its room, and so does the
    wider one (an iPad) */
@@ -159,18 +160,15 @@ a { color: var(--accent-text); }
 .web-two .web-wide { min-width: 0; padding: 0 var(--pwa-space-3); white-space: normal; text-align: center; }
 
 /* ---------- the phone's parts (app.css's .web-app.phone) in the look: the top bar's title in Label and its icons 22px in
-   text; the text box raised with its hairline and radius 24, Send accent with on-accent, Stop a secondary pill; your
-   messages raised bubbles with radius 16 and the Chief's in Body; blocks that ask you something raised with radius 16;
-   a command's box radius 12. ---------- */
+   text; the text box raised with its hairline and radius 24 (HT-149 draws the phone's below); your messages raised
+   bubbles with radius 16 and the Chief's in Body; blocks that ask you something raised with radius 16; a command's box
+   radius 12. ---------- */
 .web-app.phone .phone-title { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
 .web-app.phone .phone-top .btn.ghost, .web-app.phone .phone-top .web-chip { color: var(--text); }
 .web-app.phone .phone-top .icon { width: 22px; height: 22px; }
 .web-app.phone .phone-top .web-chip .icon { width: 16px; height: 16px; }
 .web-app .composer-box { border-color: var(--line); border-radius: var(--radius-text-box); background: var(--raised); }
 .web-app .composer-box:focus-within { border-color: var(--line); box-shadow: none; }
-.web-app.phone .composer-box { padding: var(--pwa-space-3) var(--pwa-space-4); }
-.web-app.phone .phone-attach .btn.ghost { color: var(--text); }
-.web-app.phone .phone-composer-foot .stop-btn { border-color: var(--line); background: var(--raised); color: var(--text); }
 .web-app .chat-msg.user .bubble { border-radius: var(--radius-block); background: var(--raised); }
 .web-app.phone .chat-msg.user .bubble { padding: var(--pwa-space-2) var(--pwa-space-4); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-app.phone .chat-msg.agent .prose { font-size: 16px; line-height: 1.5; letter-spacing: var(--type-body-spacing); }
@@ -225,3 +223,183 @@ a { color: var(--accent-text); }
 .web-app.phone .ask-row { min-height: var(--tap); }
 .web-app.phone .waiting-pill { height: var(--tap); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
 .web-app.phone .waiting-pill .wf-count { display: inline-flex; align-items: center; align-self: stretch; min-height: var(--tap); }
+
+/* ---------- HT-146: the shell (design/pwa-2/README.md, C8 to C10; components/phone/PhoneShell.tsx) ----------
+   The top bar, 48 high under the phone's status bar on page: ☰ or Back on the left, the place's title in Label in the
+   middle (on the chat the computer's name with ⌄), room for an action on the right. */
+.web-app.phone .phone-top { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); align-items: center; gap: var(--pwa-space-1);
+  height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--pwa-space-2) 0; background: var(--page); }
+.web-app.phone .phone-top-start, .web-app.phone .phone-top-end { display: flex; align-items: center; min-width: 0; }
+.web-app.phone .phone-top-end { justify-content: flex-end; }
+.web-app.phone .phone-top .phone-title { display: block; padding: 0; text-align: center; }
+.phone-computer { display: inline-flex; align-items: center; gap: var(--pwa-space-1); max-width: 100%; height: var(--tap); padding: 0 var(--pwa-space-3);
+  border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text); font: var(--type-label); letter-spacing: var(--type-label-spacing);
+  cursor: pointer; }
+.phone-computer:hover, .phone-computer[aria-expanded="true"] { background: var(--raised); }
+.phone-computer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-app.phone .phone-top .phone-computer .icon { flex: none; width: 16px; height: 16px; color: var(--text-2); }
+
+/* The Places bar, 52 high under the text box on page: three 22 px icons, 72 wide and 44 high to tap, the current one on a
+   raised-2 pill; Waiting's count in needs with its dot on needs-soft. It hides while the keyboard is up. The island above
+   it leaves the home indicator's room to it. */
+.web-app.phone .places { order: 3; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--pwa-space-6);
+  height: 52px; padding-bottom: env(safe-area-inset-bottom); background: var(--page); }
+.web-app.phone .phone-island:has(+ .places) { margin-bottom: 0; }
+html.kb-open .web-app.phone .places { display: none; }
+html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--island-gap); }
+.places .place { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 72px; height: var(--tap); padding: 0 var(--pwa-space-3);
+  border-radius: var(--radius-full); color: var(--text); text-decoration: none; }
+.places .place:has(.place-count) { padding: 0 6px; }
+.places .place:hover { background: var(--raised); }
+.places .place.on { background: var(--raised-2); }
+.places .place:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.place-count { display: inline-flex; align-items: center; gap: var(--pwa-space-1); height: 20px; padding: 0 6px; border-radius: var(--radius-full);
+  background: var(--needs-soft); color: var(--needs); font: 600 13px/20px var(--font-sans); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* Waiting for you and the board until their own cards: centred under the top bar, as a place a phone doesn't show */
+.web-app.phone .phone-island > .phone-elsewhere { flex: 1; }
+
+/* Earlier chats (C8), one level down: the search field on raised-2 over the list, no line under it; the rows plain, the
+   title in Body and the time in Meta text-3 on the right */
+.web-app.phone .chat-archive .archive-head { border-bottom: 0; background: var(--page); }
+.web-app.phone .chat-archive .archive-head .chat-col { padding: var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-search { border: 0; background: var(--raised-2); }
+.web-app.phone .archive-search::placeholder { color: var(--text-3); }
+.web-app.phone .chat-archive .chat-scroll .chat-col { padding: 0 var(--pwa-space-2) var(--pwa-space-4); }
+.web-app.phone .archive-list { gap: 0; }
+.web-app.phone .archive-row { min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field); }
+.web-app.phone .archive-row .title { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .archive-row .when { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); color: var(--text-3); }
+.web-app.phone .archive-row .snippet { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+
+/* Sheets on float with yt-shadow over the scrim: the side menu (C9) from the left, Switch computer (C10) from the bottom
+   with its grabber, which drags it down to close it. On float a field and a pressed row are raised (raised-2 is float's
+   own colour in dark). */
+.side-menu, .sheet { color: var(--text); background: var(--float); box-shadow: var(--yt-shadow); outline: none; }
+.side-menu { position: fixed; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: var(--pwa-space-3); width: min(calc(100vw - 71px), 360px);
+  padding: calc(env(safe-area-inset-top, 0px) + var(--pwa-space-3)) var(--pwa-space-3) calc(env(safe-area-inset-bottom, 0px) + var(--pwa-space-2))
+  calc(env(safe-area-inset-left, 0px) + var(--pwa-space-3)); }
+.menu-search { position: relative; display: flex; flex: none; align-items: center; }
+.menu-search .icon { position: absolute; left: var(--pwa-space-3); color: var(--text-2); pointer-events: none; }
+.web-app .menu-search .input { width: 100%; height: var(--tap); padding: 0 var(--pwa-space-3) 0 38px; border: 0; border-radius: var(--radius-field);
+  background: var(--raised); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app .menu-search .input::placeholder { color: var(--text-3); }
+.menu-body { flex: 1; min-height: 0; overflow: auto; }
+.menu-group + .menu-group { margin-top: var(--pwa-space-3); }
+.menu-head { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3) var(--pwa-space-1); color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.menu-list { margin: 0; padding: 0; list-style: none; }
+.menu-row { display: flex; flex-direction: column; justify-content: center; min-height: 48px; padding: var(--pwa-space-2) var(--pwa-space-3); border-radius: var(--radius-field);
+  color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-decoration: none; }
+.menu-row:hover, .menu-row:active { background: var(--raised); }
+.menu-row:focus-visible, .menu-you:focus-visible, .computer-row:focus-visible, .computer-add:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.menu-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-row-title .id { font: var(--type-mono); letter-spacing: var(--type-mono-spacing); color: var(--text-2); }
+.menu-row-line { min-width: 0; overflow: hidden; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-overflow: ellipsis; white-space: nowrap; }
+.menu-row mark { background: none; color: var(--accent-text); font-weight: 600; }
+.web-app .menu-row.menu-all { color: var(--accent-text); }
+.menu-note { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.menu-you { display: flex; flex: none; align-items: center; gap: var(--pwa-space-3); min-height: 64px; padding: var(--pwa-space-3); border-top: 1px solid var(--line);
+  border-radius: 0; color: var(--text); text-decoration: none; }
+.menu-you:hover, .menu-you.on { background: var(--raised); }
+.menu-avatar { display: inline-grid; flex: none; place-content: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--raised);
+  color: var(--text); font: 600 14px/1 var(--font-sans); }
+.menu-you-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.menu-you .icon { flex: none; color: var(--text-3); }
+
+.sheet-scrim { display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 560px; max-height: calc(100% - 48px); overflow: auto; padding: 0 var(--pwa-space-4) calc(env(safe-area-inset-bottom, 0px) + var(--pwa-space-4));
+  border-radius: var(--radius-block) var(--radius-block) 0 0; transition: transform .18s ease; }
+.sheet-head { display: flex; flex-direction: column; align-items: center; padding: var(--pwa-space-2) 0 var(--pwa-space-3); touch-action: none; cursor: grab; }
+.sheet-grabber { width: 36px; height: 4px; margin-bottom: var(--pwa-space-3); border-radius: var(--radius-full); background: var(--text-3); opacity: .6; }
+.sheet-title { margin: 0; color: var(--text); font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+.computers { margin: 0; padding: 0; list-style: none; }
+.computers li + li { border-top: 1px solid var(--line); }
+.computer-row, .computer-add { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; padding: var(--pwa-space-3) var(--pwa-space-1); border: 0;
+  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
+.computer-row { min-height: 68px; }
+.computer-row:hover, .computer-add:hover { background: var(--raised); }
+.computer-row .icon { flex: none; }
+.computer-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.computer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.computer-state { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.computer-check { color: var(--accent-text); }
+.computer-add { min-height: var(--tap); border-top: 1px solid var(--line); color: var(--accent-text); }
+/* S2, Sign out: the question's text centred in Body text-2, then Sign out (a sheet's one destructive button, danger-fill)
+   and Cancel, 52 high and 12 apart */
+.web-signout { display: flex; flex-direction: column; gap: var(--pwa-space-3); }
+.web-signout p { margin: 0 0 var(--pwa-space-5); color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: center; }
+.web-app .sheet .btn.danger { border-color: var(--danger-fill); background: var(--danger-fill); color: #ffffff; }
+.web-app .sheet .btn.danger:hover { border-color: var(--danger-fill); background: color-mix(in srgb, var(--danger-fill) 88%, #000000); }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
+/* a touch screen keeps :hover on what was tapped last: there the shell's rows and buttons light only while pressed, open or
+   current */
+@media (hover: none) {
+  .phone-computer:hover:not(:active):not([aria-expanded="true"]), .places .place:hover:not(:active):not(.on), .menu-row:hover:not(:active),
+  .menu-you:hover:not(:active):not(.on), .computer-row:hover:not(:active), .computer-add:hover:not(:active) { background: transparent; }
+}
+
+/* ---------- HT-149: the text box and sending on a phone (design/pwa-2/README.md, the part Composer, C1 to C3) ----------
+   The Composer: one raised box with its hairline and radius 24; the text in Body on top (its hint, Message the Chief, in
+   text-3), and under it + (36) on the left and one round button (32) on the right. Send is raised-2 with its arrow in
+   text-3 while the box is empty, accent with on-accent once there is text; while the Chief works and the box is empty a
+   square Stop takes its place, in text with a page-coloured square: no teal, which is for an agent at work. Each is 44 to
+   tap, so they reach past the row by the difference. */
+.web-app.phone .composer-box.phone-box { gap: var(--pwa-space-1); padding: var(--pwa-space-3) var(--pwa-space-2) var(--pwa-space-2) 14px; }
+.web-app.phone .phone-box .composer-editor .cm-content { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .phone-box .composer-editor .cm-placeholder { color: var(--text-3); }
+.web-app.phone .phone-composer-foot { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.web-app.phone .phone-attach { display: flex; align-items: center; }
+.phone-plus { display: inline-grid; flex: none; place-content: center; width: var(--tap); height: var(--tap); margin: -4px 0 -4px -2px; padding: 0; border: 0;
+  border-radius: var(--radius-full); background: transparent; color: var(--text); cursor: pointer; }
+.phone-plus:active, .phone-plus[aria-expanded="true"] { background: var(--raised-2); }
+.phone-plus:disabled { opacity: .45; cursor: default; }
+.web-app.phone .phone-composer-foot :is(.phone-send, .stop-btn) { display: inline-grid; flex: none; place-content: center; width: var(--tap); min-width: var(--tap);
+  height: var(--tap); min-height: var(--tap); margin: -6px -6px -6px 0; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; }
+.web-app.phone .phone-composer-foot :is(.phone-send, .stop-btn):disabled { opacity: 1; }
+.phone-disc { display: inline-grid; place-content: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--raised-2); color: var(--text-3); }
+.web-app.phone .phone-disc .icon { width: 18px; height: 18px; }
+.phone-send.ready .phone-disc { background: var(--accent); color: var(--on-accent); }
+.phone-send.ready:hover .phone-disc { background: var(--accent-hover); }
+.phone-send.ready:disabled .phone-disc { opacity: .6; }
+.stop-btn .phone-disc { background: var(--text); color: var(--page); }
+.phone-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.phone-send:focus-visible, .stop-btn:focus-visible, .phone-plus:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+/* the round buttons show their own pressed look, not the browser's square flash */
+.phone-composer-foot :is(.phone-plus, .phone-send, .stop-btn), .attach-row, .steps-line { -webkit-tap-highlight-color: transparent; }
+
+/* + opens one sheet: Take a photo, Add photos and Add files, rows in Body with their 20 px icon, hairlines between them */
+.attach-rows { margin: 0; padding: 0; list-style: none; }
+.attach-rows li + li { border-top: 1px solid var(--line); }
+.attach-row { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; min-height: 52px; padding: var(--pwa-space-3) var(--pwa-space-1); border: 0;
+  background: transparent; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: left; cursor: pointer; }
+.attach-row:hover, .attach-row:active { background: var(--raised); }
+.attach-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+
+/* Your message on its way: its bubble, and under it one line in Meta text-3 (Sending… until the computer has it) */
+.web-app.phone .msg-state { margin-top: var(--pwa-space-1); color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: right; }
+
+/* The answer: Body across the screen; the steps that follow each other one line in Meta text-3 with a 16 px chevron, 44 to
+   tap, which opens them as their cards; the status line in Meta text-2 with the live dot */
+.web-app.phone .chat-group.agent .chat-body { gap: 10px; }
+/* the answer being written stays as wide as the screen: a wide code block or table in it scrolls in its own box */
+.web-app.phone .chat-msg.agent.draft > :not(.caret) { min-width: 0; }
+.web-app.phone .steps-line { display: inline-flex; align-items: center; gap: var(--pwa-space-1); max-width: 100%; min-height: var(--tap); margin: -12px 0;
+  padding: 0; border: 0; background: none; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: left; cursor: pointer; }
+.web-app.phone .steps-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-app.phone .steps-line .icon { flex: none; width: 16px; height: 16px; transition: transform .15s ease; }
+.web-app.phone .steps-fold.open .steps-line .icon { transform: rotate(90deg); }
+.web-app.phone .steps-list { display: flex; flex-direction: column; gap: 6px; margin-top: var(--pwa-space-3); }
+.web-app.phone .chat-working.phone-working { gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+@media (prefers-reduced-motion: reduce) { .web-app.phone .steps-line .icon { transition: none; } }
+
+/* C1, the empty chat: Ask the Chief in Title and its line in Body text-2, centred in the room above; the three questions
+   as outlined pills in Meta, centred and low, above the text box */
+.web-app.phone .chat-scroll > .chat-col:has(> .phone-start) { display: flex; flex-direction: column; min-height: 100%; }
+.web-app.phone .chat-start.phone-start { flex: 1 0 auto; align-items: stretch; gap: var(--pwa-space-4); padding: 0 4px; }
+.phone-start-words { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--pwa-space-2); text-align: center; }
+.web-app.phone .phone-start h2 { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); }
+.web-app.phone .phone-start p { margin: 0; color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-app.phone .phone-start .suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--pwa-space-2); }
+.web-app.phone .phone-start .btn.suggestion { padding: 0 14px; border: 1px solid var(--line); background: transparent; color: var(--text); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .phone-start .btn.suggestion:active { background: var(--raised); }
