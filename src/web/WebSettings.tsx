@@ -28,9 +28,9 @@ export type SettingsModel = {
   allow: () => Promise<PushState>;
   turnOff: () => Promise<PushState>;
   test: () => Promise<void>;
-  /** HT-154 (N1): the switches per kind the computer the chip shows has for this phone; with `set`, it changes those it
-   *  names there first. */
-  kinds: (set?: Partial<PushKinds>) => Promise<PushKinds>;
+  /** HT-154 (N1): the switches per kind the computer `hostId` has for this phone; with `set`, it changes those it names
+   *  there first. */
+  kinds: (hostId: string, set?: Partial<PushKinds>) => Promise<PushKinds>;
   pair: () => void;
   /** Forgets this phone's sign-in and its computers, then shows A6. */
   signOut: () => Promise<void>;
@@ -165,7 +165,7 @@ export function NotificationKinds({ kinds: ask, host, hostId }: { kinds: Setting
     live.current = true;
     setKinds(null);
     setErr(null);
-    ask().then((k) => { if (live.current) setKinds(k); }, (e) => { if (live.current) setErr(message(e)); });
+    ask(hostId).then((k) => { if (live.current) setKinds(k); }, (e) => { if (live.current) setErr(message(e)); });
     return () => { live.current = false; };
     // read again for another computer; `ask` is the model's and doesn't change what it reads
   }, [hostId]);
@@ -175,7 +175,7 @@ export function NotificationKinds({ kinds: ask, host, hostId }: { kinds: Setting
     setKinds({ ...kinds, [name]: on });
     setBusy(true);
     setErr(null);
-    ask({ [name]: on }).then((k) => { if (live.current) setKinds(k); }, (e) => { if (live.current) { setKinds(before); setErr(message(e)); } })
+    ask(hostId, { [name]: on }).then((k) => { if (live.current) setKinds(k); }, (e) => { if (live.current) { setKinds(before); setErr(message(e)); } })
       .finally(() => { if (live.current) setBusy(false); });
   };
   return (

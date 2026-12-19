@@ -327,12 +327,12 @@ function pushOnConnect(c: Client, hostId: string) {
   });
 }
 
-/** HT-154 (N1): the switches per kind the computer the chip shows has for this phone; with `set`, those it names change
- *  there first. A computer that can't be reached, or whose Hersir is older, refuses with its sentence. */
-async function pushKinds(set?: Partial<PushKinds>): Promise<PushKinds> {
+/** HT-154 (N1): the switches per kind a computer has for this phone; with `set`, those it names change there first. A
+ *  computer that can't be reached, or whose Hersir is older, refuses with its sentence. */
+async function pushKinds(hostId: string, set?: Partial<PushKinds>): Promise<PushKinds> {
   const c = client;
-  if (!c || !selected) throw new Error("Pair with a computer first.");
-  return kindsOf(await c.call(selected, "remote_push_kinds", set ? { kinds: set } : {}));
+  if (!c) throw new Error("Pair with a computer first.");
+  return kindsOf(await c.call(hostId, "remote_push_kinds", set ? { kinds: set } : {}));
 }
 
 /** Sign out, from Settings' S2: notifications off first (where it can), then everything goes, and A6 names the computers
