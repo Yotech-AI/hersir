@@ -25,6 +25,9 @@ import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { CLOUD, CONTROL, SIGN_IN_PWA } from "../../playwright.config";
 
+/** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
+const HINT = "Message the Chief";
+
 type SignInInfo = { clientId: string; email: string; password: string; code: string; recoveryCode: string };
 type Ready = { cloud: string; hostId: string; deviceId: string; fixture: string };
 type Started = { pairingId: string; qr: string; code: string; expiresAt: number; hash: string };
@@ -247,7 +250,7 @@ async function switchComputer(page: Page, host: string) {
 
 /** `text` with Send in the one chat (Enter is a new line on the phone), and the Chief's answer; the address stays #/chat. */
 async function messageChief(page: Page, text: string, timeout = 30_000) {
-  await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout });
+  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout });
   await page.locator(".composer-editor .cm-content").click();
   await page.keyboard.type(text);
   await page.locator(".phone-composer-foot").getByRole("button", { name: "Send", exact: true }).click();
@@ -398,7 +401,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     // after a reload the phone is still signed in and paired, and the chat opens, with what was said
     await page.reload();
     await expect(page.locator(".chat-group.user").filter({ hasText: text })).toHaveCount(1, { timeout: 30_000 });
-    await expect(page.getByText("Message the Chief on PC…")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: A1_TITLE })).toHaveCount(0);
     await page.goto(`${SIGN_IN_PWA}/`);
     await chatsOf(page, "PC");
@@ -516,7 +519,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await menu.getByRole("button", { name: /^MacBook/ }).click();
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 40_000 });
     await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
-    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    await expect(page.getByText(HINT, { exact: true })).toHaveCount(0);
     // in the phone's frame: MacBook's name in the top bar, ☰ at its left, the page in the island
     await expect(page.locator(".phone-top .phone-title")).toHaveText("MacBook");
     await expect(page.locator(".phone-island").getByRole("heading", { name: "MacBook is offline" })).toBeVisible();
@@ -533,7 +536,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     // QA round 2: a computer not reached yet shows Connecting… (no chat under it), then, after the handshake's 10 s, its
     // offline page (P12); the band (P13) is only for one that went offline while its chat was open
     await expect(page.getByRole("heading", { name: "Connecting to MacBook…" })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    await expect(page.getByText(HINT, { exact: true })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "MacBook is offline" })).toBeVisible({ timeout: 20_000 });
     // in the phone's frame (GA-398 merged): ☰ and MacBook's name with ⌄ in the top bar (HT-146), P12 in the island, no desktop bar
     await expect(page.locator(".phone-top .phone-computer")).toHaveAttribute("aria-label", "MacBook. Switch computer");
@@ -541,7 +544,7 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await expect(page.locator(".phone-island .host-off")).toBeVisible();
     await expect(page.locator(".topbar")).toHaveCount(0);
     await expect(page.getByText("MacBook went offline at")).toHaveCount(0);
-    await expect(page.getByText("Message the Chief on")).toHaveCount(0);
+    await expect(page.getByText(HINT, { exact: true })).toHaveCount(0);
     await expect(page.getByText("Error: MacBook is offline.")).toHaveCount(0);
     // GA-321 P12: the title, then 3.11's text (src/lib/remote.ts offlineText), as GA-317's offline page has it; not the title again
     const text = page.locator(".host-off-text");

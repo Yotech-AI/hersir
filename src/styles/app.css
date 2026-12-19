@@ -1297,18 +1297,12 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .chat-start { padding-top: 4vh; }
   .web-app.phone .chat-banner { flex-wrap: wrap; }
   .web-app.phone .chat-banner.answering .answering-ready .btn { min-height: var(--size-touch); }
-  /* the message box: a line above, the text in a raised box (line-2, radius 10), under it Take a photo, Add photos and Add
-     files, and a round Send in accent */
-  .web-app.phone .chat-composer { flex: none; border-top: 1px solid var(--line); background: none; }
-  .web-app.phone .chat-composer .chat-col { display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 8px; }
-  .web-app.phone .composer-box { padding: 12px; border-radius: var(--radius-l); }
+  /* HT-149: the message box, one rounded box 12 from the island's sides with no line above it: the text, and under it + on
+     the left and one round Send (or Stop) on the right (web.css draws them) */
+  .web-app.phone .chat-composer { flex: none; border-top: 0; background: none; }
+  .web-app.phone .chat-composer .chat-col { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
   .web-app.phone .composer-editor .cm-editor { max-height: 30vh; }
   .web-app.phone .composer-editor .cm-content { min-height: 0; }
-  .web-app.phone .phone-composer-foot { display: flex; align-items: center; gap: 8px; }
-  .web-app.phone .phone-attach { display: flex; flex: 1; align-items: center; min-width: 0; }
-  .web-app.phone .phone-pick { position: relative; display: flex; }
-  .web-app.phone .phone-send { border-radius: 50%; }
-  .web-app.phone .phone-composer-foot .stop-btn { border-color: var(--live); background: transparent; color: var(--live); }
   /* the Chief's waiting calls: a raised box with Waiting for your OK, the sentence, the call on side, then Approve and
      Discard full width, stacked, so a thumb can't hit the wrong one; a held card's OK the same; Approve all over them */
   .web-app.phone .pending-actions { max-width: none; gap: 10px; padding: 12px 14px; border-color: var(--line); background: var(--raised); font-size: 12.5px; }
