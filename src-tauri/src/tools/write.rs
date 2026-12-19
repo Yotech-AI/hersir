@@ -501,6 +501,10 @@ pub(crate) async fn create_task(cx: &Cx<'_>, a: &Args) -> Result<Value, String> 
     let label_ids = match a.list("labels") { Some(l) => resolve::labels(&team, &l)?, None => vec![] };
     let assignee_id = match a.opt("assignee") {
         Some(n) if !n.eq_ignore_ascii_case("none") => Some(resolve::assignee(cx, &n)?),
+        // HT-140: a card the Chief or a Coordinator makes in a shared project from your request is assigned to you, so it is
+        // taken here at once (`claims::after_sent`) and no other member's computer runs it
+        None if gizai_core::cloud_share::shared_with(cx.db(), &p.id).map_err(err)?.is_some()
+            && gizai_core::team::agent(cx.db(), cx.actor).is_ok() => Some(cx.st.you_id.clone()),
         _ => None,
     };
     // GA-228: the cards it builds on, set in the same write, so no agent takes it before it waits for them.

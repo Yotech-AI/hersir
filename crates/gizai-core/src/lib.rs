@@ -67,6 +67,8 @@ pub mod sharing;
 pub mod cloud_share;
 // HT-139: a shared project on a member's computer: opening it, applying Hersir Cloud's rows and changes, members.
 pub mod cloud_copy;
+// HT-140: Take and claims: what this computer knows of a shared card's claim, and whose a shared card is here.
+pub mod cloud_claims;
 pub mod templates;
 // HT-155: a project's website: its address checked, its page's head and icon read safely, the icon kept as a 64 × 64 PNG.
 pub mod site;

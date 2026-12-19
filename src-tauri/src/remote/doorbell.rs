@@ -103,7 +103,8 @@ pub(crate) fn workspace(st: &AppState, workspace_id: &str, join: bool) {
     st.remote.moved.notify_all();
 }
 
-/// HT-136: a workspace's channel: `private-workspace.<ws>`, where Hersir Cloud rings `ws.changed` and `members.changed`.
+/// HT-136: a workspace's channel: `private-workspace.<ws>`, where Hersir Cloud rings `ws.changed` and `members.changed`
+/// (HT-140: and `claim.changed`).
 pub fn workspace_channel(workspace_id: &str) -> String {
     format!("private-workspace.{workspace_id}")
 }
@@ -377,6 +378,15 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
         "ws.changed" => {
             if let Some(ws) = ch.strip_prefix("private-workspace.") {
                 crate::workspaces::rang(st, Some(ws));
+            }
+        }
+        // HT-140: a card's claim changed (taken, released, lapsed): another computer's known here is forgotten, one this
+        // computer holds is checked at once
+        "claim.changed" => {
+            if ch.starts_with("private-workspace.")
+                && let Some(task) = e.data.get("task_id").and_then(Value::as_str)
+            {
+                crate::claims::claim_changed(st, task);
             }
         }
         // HT-139: a workspace's members changed: they are read again (members as actors)

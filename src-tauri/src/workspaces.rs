@@ -35,6 +35,10 @@
 //! - **Daily** (`daily`): each shared project against the server's rows (`check_copy`; when they differ, it is loaded
 //!   again from the server's), each workspace's members, and the audit log's signed heads for owners and admins.
 //!
+//! HT-140 (phase 3, Take and claims; `crate::claims`): `take_card`, `release_card` and `card_claim`; the sender renews the
+//! claims of live runs every 5 minutes, at once after a reconnect and after a `claim.changed` for a card this computer
+//! holds (`claims_due`), and takes a card you assigned to yourself here once Hersir Cloud took that change.
+//!
 //! Usable without a Tauri app (tests): everything here blocks, the commands run it off the main thread, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` as Cloud Backup's tests do.
 use std::collections::{BTreeMap, HashMap};
@@ -50,6 +54,7 @@ use gizai_core::{ids, sharing};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::claims::CardClaim;
 use crate::runs::Note;
 
 /// How often the outbox goes without the ring, and how long it waits after a send that failed.
@@ -101,6 +106,8 @@ struct Wake {
     rang: Vec<Option<String>>,
     /// HT-139: the workspaces whose members changed (`members.changed`).
     members: Vec<String>,
+    /// HT-140: the cards this computer holds a claim of whose claim changed (`claim.changed`): checked at once.
+    claims: Vec<String>,
     stop: bool,
 }
 
@@ -458,6 +465,8 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
     let mut done = 0;
     let mut failure = None;
     let mut tables: Vec<String> = Vec::new();
+    // HT-140: the cards' changes Hersir Cloud took, by workspace: a card assigned here to you is taken then
+    let mut took_cards: Vec<(String, Vec<(String, String, String, Option<serde_json::Value>)>)> = Vec::new();
     'workspaces: for ws in waiting {
         // the changes whose refusal came without the row: the project's rows are read once, after
         let mut need_rows: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -493,6 +502,12 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                 Ok(answer) => {
                     let taken: Vec<String> = answer.accepted.iter().map(|a| a.id.clone()).collect();
                     cloud_share::sent(&st.db, &taken, ids::now_ms()).map_err(core)?;
+                    let cards: Vec<(String, String, String, Option<serde_json::Value>)> = out.iter()
+                        .filter(|c| c.tbl == "tasks" && taken.contains(&c.id))
+                        .map(|c| (c.tbl.clone(), c.row_id.clone(), c.op.clone(), c.cols.clone())).collect();
+                    if !cards.is_empty() {
+                        took_cards.push((ws.clone(), cards));
+                    }
                     let numbers: Vec<(String, i64, Option<String>)> =
                         answer.accepted.iter().map(|a| (a.id.clone(), a.version, a.identifier.clone())).collect();
                     if cloud_copy::took(&st.db, &numbers).map_err(core)? > 0 {
@@ -547,6 +562,9 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
     let _ = cloud_share::prune_sent(&st.db, ids::now_ms() - cloud_share::KEEP_SENT_MS);
     if done > 0 {
         outbox_changed(st);
+    }
+    for (ws, cards) in &took_cards {
+        crate::claims::after_sent(st, ws, cards);
     }
     if !tables.is_empty() {
         rows_changed(st, tables.iter().map(String::as_str));
@@ -624,6 +642,13 @@ pub fn pull(st: &AppState, workspace_id: &str) -> Result<(), String> {
         rows_changed(st, tables.iter().map(String::as_str));
     }
     out
+}
+
+/// HT-140: the claim of a card this computer holds changed (`claim.changed`): the sender checks it at once
+/// (`claims::renew_due`).
+pub fn claims_due(st: &AppState, task_id: &str) {
+    lock(&teams(st).wake).claims.push(task_id.to_string());
+    teams(st).woken.notify_all();
 }
 
 /// HT-139: the workspace's members changed (`members.changed`): the sender reads them again.
@@ -723,20 +748,21 @@ fn run(st: &AppState) {
     let mut last_daily: Option<Instant> = None;
     let mut daily_done: HashMap<String, Instant> = HashMap::new();
     let mut failed = false;
+    let mut last_renew: Option<Instant> = None;
     loop {
-        let (rang, members): (Vec<Option<String>>, Vec<String>) = {
+        let (rang, members, claims): (Vec<Option<String>>, Vec<String>, Vec<String>) = {
             let t = teams(st);
             let mut wake = lock(&t.wake);
             if wake.stop {
                 return;
             }
-            if wake.rang.is_empty() && wake.members.is_empty() {
+            if wake.rang.is_empty() && wake.members.is_empty() && wake.claims.is_empty() {
                 wake = t.woken.wait_timeout(wake, TICK).map(|(g, _)| g).unwrap_or_else(|p| p.into_inner().0);
             }
             if wake.stop {
                 return;
             }
-            (std::mem::take(&mut wake.rang), std::mem::take(&mut wake.members))
+            (std::mem::take(&mut wake.rang), std::mem::take(&mut wake.members), std::mem::take(&mut wake.claims))
         };
         let open = match cloud_share::open_workspaces(&st.db) {
             Ok(o) => o,
@@ -748,9 +774,16 @@ fn run(st: &AppState) {
         if open.is_empty() {
             continue;
         }
+        // HT-140: the claims of live runs: renewed every 5 minutes and after a reconnect, a claim that changed at once
+        let reconnect = rang.iter().any(Option::is_none);
+        if reconnect || last_renew.is_none_or(|t| t.elapsed() >= crate::claims::RENEW_EVERY) {
+            last_renew = Some(Instant::now());
+            crate::claims::renew_due(st, None);
+        } else if !claims.is_empty() {
+            crate::claims::renew_due(st, Some(&claims));
+        }
         // HT-139: members changed, or a reconnect: they are read again
         let mut synced: Vec<String> = Vec::new();
-        let reconnect = rang.iter().any(Option::is_none);
         for id in members.into_iter().chain(open.iter().filter(|_| reconnect).map(|w| w.id.clone())) {
             if synced.contains(&id) || !open.iter().any(|w| w.id == id) {
                 continue;
@@ -873,4 +906,23 @@ pub async fn open_shared_project(st: tauri::State<'_, AppState>, workspace_id: S
 #[tauri::command]
 pub async fn members(st: tauri::State<'_, AppState>, workspace_id: String) -> R<Vec<Member>> {
     off(&st, move |st| members_of(st, &workspace_id)).await
+}
+
+/// HT-140: **Take**: this computer claims the shared card on Hersir Cloud, and its agents may run it ("Taken by Ana on PC"
+/// when another computer holds it). ALLOWED, like Run.
+#[tauri::command]
+pub async fn take_card(st: tauri::State<'_, AppState>, task_id: String) -> R<CardClaim> {
+    off(&st, move |st| crate::claims::take(st, &task_id)).await
+}
+
+/// HT-140: **Release**: this computer lets the shared card go, and its agents leave it. ALLOWED.
+#[tauri::command]
+pub async fn release_card(st: tauri::State<'_, AppState>, task_id: String) -> R<()> {
+    off(&st, move |st| crate::claims::release(st, &task_id)).await
+}
+
+/// HT-140: whose the shared card's claim is, as this computer knows it; None when nothing is known. ALLOWED.
+#[tauri::command]
+pub async fn card_claim(st: tauri::State<'_, AppState>, task_id: String) -> R<Option<CardClaim>> {
+    off(&st, move |st| crate::claims::card_claim(st, &task_id)).await
 }

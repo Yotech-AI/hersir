@@ -500,6 +500,15 @@ pub fn check(db: &Db, cx: &Context) -> Result<Vec<Finding>> {
             }
         }
         out.extend(may_merge(c, cx)?);
+        // HT-140: a card of a shared project that isn't this computer's (another member's, or assigned to you from elsewhere and
+        // not taken here) is no finding: the board check, the Coordinator and the heartbeat read it, and leave it
+        let mut kept = Vec::with_capacity(out.len());
+        for f in out {
+            if crate::cloud_claims::mine_in(c, &f.task_id)? {
+                kept.push(f);
+            }
+        }
+        let mut out = kept;
         let order = |k: &str| match k { "answered" => 0, "held" => 1, "stopped" => 2, _ => 3 };
         out.sort_by_key(|f| order(&f.kind));
         Ok(out)
