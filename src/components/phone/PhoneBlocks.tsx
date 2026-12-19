@@ -50,7 +50,7 @@ export function PhoneAsk({ id, who, seed, text, at, current }: {
   const { a, state, waits, err, pending, answers, body, send, own, placed, attr } = useAsk({ id, seed, text, at, current });
   const question = body.trim() ? body : a.title?.trim() ?? "";
   return (
-    <section className={`phone-block pb-ask${placed?.current ? " current" : ""}${waits ? "" : " answered"}`} aria-label={who}
+    <section className={`phone-block pb-ask${placed?.current ? " current" : ""}${waits ? "" : " answered"}`} aria-label={a.title?.trim() || who}
       aria-current={placed?.current || undefined} {...attr}>
       <Head who={who} waits={waits} />
       {question && <div className="pb-text"><MarkdownView md={question} /></div>}
