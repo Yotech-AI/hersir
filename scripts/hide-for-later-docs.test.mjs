@@ -35,7 +35,9 @@ describe("the Chief's doc on Hide for later (HT-62)", () => {
 
   it("matches what the notifications open: the Chief's questions and an agent run's question the chat at the item, a card its page", () => {
     expect(notifications).toContain('title: format!("The Chief asks: {}", i.ask.title), body, route: format!("#/chat?item={}", i.id)');
-    expect(notifications).toContain('let key = format!("permission:{}:{}", a.run_id, a.ask.request_id);');
+    // HT-154: the key's start is a constant, which the phone's agentAsks push opens under Waiting for you
+    expect(notifications).toContain('const RUN_ASKS: &str = "permission:";');
+    expect(notifications).toContain('let key = format!("{RUN_ASKS}{}:{}", a.run_id, a.ask.request_id);');
     expect(notifications).toContain('route: format!("#/chat?item={key}"),');
     expect(notifications).toContain('let route = format!("#/task/{}", t.id);');
   });
