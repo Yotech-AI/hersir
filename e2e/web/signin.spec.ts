@@ -490,7 +490,6 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     await chatsOf(page, "PC");
   });
 
-
   test("two computers: MacBook adds the phone from Add a computer, then is off; Switch computer changes whose chat shows, and picking MacBook shows its offline page", async ({ page, request }) => {
     test.setTimeout(150_000);
     const ready = await get<Ready>(request, "/ready");

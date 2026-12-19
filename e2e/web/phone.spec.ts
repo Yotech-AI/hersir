@@ -658,27 +658,6 @@ test("no network keeps the chat under the band (C6, HT-150) in the phone's top b
   await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
 });
-  await expect(again).toBeVisible({ timeout: 60_000 });
-  // inside the phone's frame: its top bar says PC (HT-146), S8 and Try again in the one island; no desktop topbar
-  await expect(phone(page)).toBeVisible();
-  await expect(topTitle(page)).toHaveText(CHAT_TITLE);
-  await expect(page.locator(".topbar")).toHaveCount(0);
-  const status = page.locator(".phone-island").getByRole("status");
-  await expect(status).toBeVisible();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  await expect(status).toContainText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.");
-  await expect(page.locator(".composer-editor")).toHaveCount(0);
-  expect((await box(again)).height).toBeGreaterThanOrEqual(TOUCH);
-  expect.soft(await smallTargets(page)).toEqual([]);
-  // Try again while still offline: S8 stays
-  await again.tap();
-  await expect(status.getByRole("heading", { name: "No connection" })).toBeVisible();
-  // back online: the phone tries again by itself, and the chat comes back where it was
-  await context.setOffline(false);
-  await expect(again).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
-});
 
 test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 812 });
