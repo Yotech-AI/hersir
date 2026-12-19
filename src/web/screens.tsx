@@ -7,10 +7,15 @@
 // the computers stay paired) and A6 Signed out, each with Continue with Google first and Continue with email second, low
 // on the screen. Both start signing in on Hersir Cloud's own pages in this tab, as its CORS keeps them off this origin
 // (PROTOCOL.md, *The PWA (Hersir web)*); Google's goes straight on to Google (signin.ts, `via=google`).
+//
+// HT-154 (design/pwa-2/README.md, *Sign-in and pairing* 7; I1, A1): in Safari on an iPhone outside the Home Screen, A1's
+// last line, On iPhone, add Hersir to your Home Screen first, with Show me how, opens I1 (Add Hersir to your Home Screen,
+// a sheet from the bottom) before anything is stored; nothing between pairing and the chat any more. Android and a
+// computer's browser have their own Install: no line there.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, BellRing, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
-  RefreshCw, Share, SquarePlus, WifiOff, type LucideIcon,
+  ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
+  RefreshCw, Share, Smartphone, SquarePlus, WifiOff, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
@@ -139,13 +144,24 @@ function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Pro
 
 type SignInProps = { problem?: string | null; onSignIn: (via: SignInVia) => Promise<void> };
 
-/** A1: what Hersir on this phone is for, and the two ways in. `problem`: why signing in has to happen (again). */
-export function SignIn({ problem, onSignIn }: SignInProps) {
+/** A1's last line in Safari on an iPhone outside the Home Screen (HT-154), and its link, which opens I1. */
+export const HOME_SCREEN_FIRST = "On iPhone, add Hersir to your Home Screen first.";
+export const SHOW_ME_HOW = "Show me how";
+
+/** A1: what Hersir on this phone is for, and the two ways in. `problem`: why signing in has to happen (again). `install`:
+ *  Safari on an iPhone outside the Home Screen (`notify.ts` `inIosTab`), where the last line opens I1 (HT-154). */
+export function SignIn({ problem, onSignIn, install = false }: SignInProps & { install?: boolean }) {
+  const [how, setHow] = useState(false);
   return (
     <OwnScreen label={SIGN_IN_TITLE} hero low>
       <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
       <p className="web-text">{SIGN_IN_TEXT}</p>
       <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
+      {install && (
+        <p className="web-foot web-install">{HOME_SCREEN_FIRST}{" "}
+          <button type="button" className="web-link" aria-haspopup="dialog" onClick={() => setHow(true)}>{SHOW_ME_HOW}</button></p>
+      )}
+      {how && <AddToHomeScreen onClose={() => setHow(false)} />}
     </OwnScreen>
   );
 }
@@ -372,27 +388,35 @@ export function PairWait({ host, view, onCancel, onOpen }: { host: string; view:
   );
 }
 
-// ---- S5 Add to Home Screen ----
+// ---- I1 Add to Home Screen (HT-154; was S5) ----
 
 export const HOME_SCREEN_TITLE = "Add Hersir to your Home Screen";
+export const HOME_SCREEN_TEXT = "On iPhone, notifications only come to Hersir on the Home Screen.";
+/** I1's three steps, each with Safari's icon for it. */
+export const HOME_SCREEN_STEPS: [LucideIcon, string][] = [
+  [Share, "Tap Share in Safari's bar"],
+  [SquarePlus, "Tap Add to Home Screen"],
+  [Smartphone, "Open Hersir there and sign in"],
+];
+export const GOT_IT = "Got it";
 
-const IconStep = ({ icon: Shape, children }: { icon: LucideIcon; children: ReactNode }) => (
-  <li><span className="web-step" aria-hidden="true"><Icon icon={Shape} size={16} /></span><span>{children}</span></li>
-);
+/** Got it takes the focus when I1 opens. */
+const GOT_IT_FIRST = [".web-home-ok"];
 
-/** S5: in Safari on an iPhone, outside the Home Screen, where no web app gets notifications; three taps, and Not now. */
-export function AddToHomeScreen({ onNotNow }: { onNotNow: () => void }) {
+/** I1: in Safari on an iPhone, outside the Home Screen, where no web app gets notifications: a sheet from the bottom with
+ *  its grabber, the title, why, three steps and Got it. A tap beside it, Escape or a drag down closes it too. From A1's
+ *  last line, and from Allow notifications in Settings there. */
+export function AddToHomeScreen({ onClose }: { onClose: () => void }) {
   return (
-    <OwnScreen label={HOME_SCREEN_TITLE}>
-      <h1 className="t-drawer-title">{HOME_SCREEN_TITLE}</h1>
-      <p className="web-text">On iPhone, Hersir can notify you only when it opens from your Home Screen. It takes three taps.</p>
-      <ol className="web-steps web-icon-steps">
-        <IconStep icon={Share}>Tap Share in Safari's toolbar.</IconStep>
-        <IconStep icon={SquarePlus}>Choose Add to Home Screen, then Add.</IconStep>
-        <IconStep icon={BellRing}>Open Hersir from your Home Screen, then allow notifications in its Settings.</IconStep>
-      </ol>
-      <button type="button" className="btn ghost web-wide web-later" onClick={onNotNow}>Not now</button>
-    </OwnScreen>
+    <BottomSheet title={HOME_SCREEN_TITLE} onClose={onClose} first={GOT_IT_FIRST} describedBy="web-home-why">
+      <div className="web-home">
+        <p id="web-home-why">{HOME_SCREEN_TEXT}</p>
+        <ol className="web-home-steps">
+          {HOME_SCREEN_STEPS.map(([shape, text]) => <li key={text}><Icon icon={shape} />{text}</li>)}
+        </ol>
+        <button type="button" className="btn web-wide web-home-ok" onClick={onClose}>{GOT_IT}</button>
+      </div>
+    </BottomSheet>
   );
 }
 

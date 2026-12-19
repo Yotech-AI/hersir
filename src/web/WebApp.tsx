@@ -22,7 +22,9 @@
 // with Back and no Places bar. At 600px and wider #/waiting and #/waiting/<id> are the chat, at that item.
 //
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
-// the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone).
+// the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone). HT-154: N1, Settings →
+// Notifications (#/settings/notifications, with Back to Settings): the switches per kind the computer the chip shows has
+// for this phone.
 //
 // HT-150 (design/pwa-2/README.md, *The chat* 5 and 6; C6 and C7): on a phone the chat stays while the phone is offline (the
 // band No connection over it) or its computer sleeps (the band with Switch) or connects, once the phone has kept the chat
@@ -51,7 +53,7 @@ import { useKeptChat } from "../components/phone/outbox";
 import type { WaitsFor } from "../components/chat/ChatThread";
 import { AsleepBand, HostChip, NoConnection, OfflineBand, SwitchComputer } from "./screens";
 import { Icon } from "./Icon";
-import { WebSettings, type SettingsModel } from "./WebSettings";
+import { NotificationKinds, WebSettings, type SettingsModel } from "./WebSettings";
 import type { WebDevice } from "./device";
 import { TEAMS_ON } from "../lib/teams";
 import { useWebPlace } from "./teams/route";
@@ -138,7 +140,11 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
       {making && device && <MakeAsk d={device} onCancel={() => setMaking(false)} />}
     </>
   );
-  const settingsPage = inSettings && settings && <>{device && <AccountRows />}<WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} /></>;
+  // HT-154: N1, one level down from Settings, for the computer the chip shows
+  const kindsPage = inSettings && settings && route.id === "notifications" && shown
+    ? <NotificationKinds key={shown.id} kinds={settings.kinds} host={shown.name} hostId={shown.id} /> : null;
+  const settingsPage = inSettings && settings && (kindsPage
+    || <>{device && <AccountRows />}<WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} host={shown?.name ?? null} /></>);
   const accountModel = device && { d: device, phone, hosts: ws.hosts.map((h) => h.name), pair: onPair };
   /** A workspace's page, or why it can't show. */
   const wsInside = wsPlace && device && (currentWs ? <WorkspacePage key={`${currentWs.id}:${wsPlace.place}`} d={device} w={currentWs} place={wsPlace.place} />
@@ -171,7 +177,8 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
         {accountPlace && accountModel ? <><PhoneTopBar left={<BackButton />} title={TAB_NAMES[accountPlace.tab]} />
           <div className="phone-island"><div className="content"><AccountPage tab={accountPlace.tab} model={accountModel} back={accountPlace.back} /></div></div></>
           : wsPlace ? <><PhoneTopBar left={menu} title={wsTitle} /><div className="phone-island tm-phone-ws">{wsInside}</div></>
-          : inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
+          : inSettings ? <><PhoneTopBar left={<BackButton to={kindsPage ? { page: "settings" } : undefined} />} title={kindsPage ? "Notifications" : "Settings"} />
+            <div className="phone-island"><div className="content">{settingsPage}</div></div></>
           : keepChat ? theChat
           : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton to={route.page === "waiting" ? { page: "waiting" } : undefined} />}
             title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
@@ -229,7 +236,8 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
         <div className={`page-island${gone ? " host-gone" : ""}`} inert={gone ? true : undefined}>
           {banner}
           {!online ? noConnection
-            : inSettings ? <><div className="topbar"><div className="crumbs"><a href="#/chat">Chat</a><span className="sep">/</span><span>Settings</span></div></div>
+            : inSettings ? <><div className="topbar"><div className="crumbs"><a href="#/chat">Chat</a><span className="sep">/</span>
+              {kindsPage ? <><a href="#/settings">Settings</a><span className="sep">/</span><span>Notifications</span></> : <span>Settings</span>}</div></div>
               <div className="content">{settingsPage}</div></>
             : !chat ? <OnComputer />
             : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />

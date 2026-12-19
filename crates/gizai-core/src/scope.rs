@@ -79,8 +79,9 @@ pub const THIS_COMPUTER_TABLES: &[&str] = &[
     "cloud_workspaces", "cloud_projects", "cloud_members", "cloud_outbox", "cloud_audit_heads",
 ];
 
-/// Every app-wide setting whose key starts with one of these is this computer's too: the desktop notifications' switches.
-pub const THIS_COMPUTER_PREFIXES: &[&str] = &["notify_"];
+/// Every app-wide setting whose key starts with one of these is this computer's too: the desktop notifications' switches,
+/// and the switches per kind of push that each paired phone set here (HT-154, `remote_push_kinds:<device id>`).
+pub const THIS_COMPUTER_PREFIXES: &[&str] = &["notify_", "remote_push_kinds:"];
 
 /// The snapshot this computer's data came back from, its computer, its last change and the before-restore snapshot
 /// (GA-218, docs/backup-format.md): where a sync knows this computer's data starts.

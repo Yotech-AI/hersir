@@ -119,6 +119,7 @@ mod ht139_shared_copy_flow_test;
 // HT-140: Take and claims on shared cards, with two Hersirs on the fake Hersir Cloud
 mod ht140_claims_flow_test;
 mod ht148_pair_request_flow_test;
+mod ht154_push_kinds_test;
 mod ht155_site_flow_test;
 mod lead_merge_test;
 mod limits_flow_test;

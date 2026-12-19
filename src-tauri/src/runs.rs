@@ -2095,6 +2095,10 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         eprintln!("hersir: saving what run {run_id} was refused failed: {e}");
     }
     let _ = core_runs::finish(&st.db, run_id, status, verdict.as_ref(), cost, input, output, error.as_deref());
+    // HT-154: a phone whose switch "A run failed" is on hears it (also one that couldn't start working: it needs you too)
+    if status == "failed" {
+        crate::notifications::run_failed(st, task_id, &agent_name, error.as_deref());
+    }
     // HT-11: what of its input came from the prompt cache (part of it), as its result line says
     if let Some(RunEvent::Result { input_tokens, cache_read_tokens, .. }) = &result && *cache_read_tokens > 0 {
         let _ = core_runs::set_cache_reads(&st.db, run_id, crate::chat::cache_share(input, *cache_read_tokens, *input_tokens));

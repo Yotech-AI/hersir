@@ -24,7 +24,7 @@ relays them, and this page has them as they are now.
 | The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
 | Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
 | The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
-| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
+| Pushes to the phone: who gets one, `remote_push_set` (GA-399), `remote_push_kinds` (HT-154) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
 | A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
 | The phone's side of pushes: the service worker, Allow notifications, installing (GA-400) | `src/web/sw.ts`, `src/web/push.ts`, `src/web/notify.ts`, `src/web/WebSettings.tsx`, `public/` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
@@ -242,7 +242,7 @@ allowlist is research 3.12's groups *as they are* and *need a change*, plus `pro
 `docs_index`, `docs_source` and `docs_commit`, `cloud_status` (read-only on a device's Settings) and `you_id` (*You on
 another computer*): the `remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. Beyond the
 window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload`,
-`remote_file` and `remote_push_set` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
+`remote_file`, `remote_push_set` and `remote_push_kinds` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
 and a kind:
 
 | Kind | When | Sentence (PC is the host's name, MacBook the device's) |
@@ -433,8 +433,8 @@ back already when it is asked is told about at once. `on: false` takes the reque
 
 ## Pushes to the phone (GA-399)
 
-A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, so the phone shows
-it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
+A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, and (HT-154) when an
+agent asks to run something, a card is ready for review or a run failed, so the phone shows it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
 the device's push service (`POST /push`, PROTOCOL.md's *Web Push*) and can't read them. The PWA's service worker opens
 it and shows the title and body; a tap opens `url` on that host.
 
@@ -443,21 +443,35 @@ any device may call (any scope), sets `remote_devices.push_on` for the calling d
 that is removed gets "This device was removed from PC." (`refused`); without a boolean `on`, "remote_push_set needs
 "on": true or false." (`failed`). The PWA subscribes with Hersir Cloud itself (`PUT /devices/me/push`).
 
-**What sends one**: only the Chief's chats, from the same places as the desktop's notifications
-(`src-tauri/src/notifications.rs`):
+**Its switches per kind** (HT-154, the PWA's N1): under `push_on`, the master switch, each device has four switches on
+each computer, for that device only. The session command `remote_push_kinds {}` → `{ "on": <push_on>, "kinds": {
+"chief": true, "agentAsks": true, "review": true, "runFailed": false } }` reads them (those are the defaults, until the
+device sets them); `remote_push_kinds { "kinds": { "runFailed": true } }` sets the ones it names first, and the others
+keep what they were. Any device may call it (any scope). A removed device gets "This device was removed from PC."
+(`refused`); a name it doesn't know or a value that isn't a boolean, "remote_push_kinds takes "kinds" with true or false
+for chief, agentAsks, review or runFailed." (`failed`), and nothing changes. They are kept in the host's settings table
+as `remote_push_kinds:<device id>`, this computer's own setting (`scope.rs`): no column for them.
+
+**What sends one**: the Chief's chats, agents' questions, cards in Review and failed runs, from the same places as the
+desktop's notifications (`src-tauri/src/notifications.rs`). Each goes only to a device whose switch for it is on: `chief`
+for the first three, then `agentAsks`, `review` and `runFailed`.
 
 | `kind` | When | Under | Title (PC is the host's name) | Body |
 |---|---|---|---|---|
 | `leadAsks` | the Chief asks you something in your chat with it, a question or an approval (as under Waiting for you) | Settings → Notifications, *The Chief asks you something in the chat* | PC: The Chief asks: *what it asks* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
 | `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
 | `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
+| `agentAsks` | an agent's run asks you before a tool runs (HT-19, as under Waiting for you) | the phone's switch only | PC: SITE-44: Backend Agent asks to run a command | what it asks to run, about 160 characters |
+| `review` | a card lands in Review and waits for your review (HT-83, HT-93: as the desktop's) | the phone's switch only | PC: GA-12 waits for your review | the card's title |
+| `runFailed` | a card's run ends failed (not stopped, not timed out) | the phone's switch only (off by default); the desktop shows nothing | PC: GA-12: Backend Agent's run failed | why, about 160 characters |
 
-The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, and for
-`leadAsks` `#/chat?item=<item id>`, the chat at what the Chief asked (HT-7). What it asks, each call and each card's hold
-is told once. Cards, the board and Waiting for you send no pushes, and neither does *PC is back*.
+The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, for `leadAsks`
+`#/chat?item=<item id>`, the chat at what the Chief asked (HT-7), for `agentAsks` `#/waiting/permission:<run>:<id>`,
+the question under Waiting for you (HT-152), and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and each card's hold is told once. A card
+on hold, the Chief's merge and *PC is back* send no pushes.
 
-**Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
-here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
+**Who gets one**: each paired device of kind `web` with push on and that kind's switch on that isn't removed and isn't
+connected now (a session here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
 host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
 Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
 device subscribes again), `402`, `429` and any other error never reach you; all but the 409 get a line in Hersir's log.
@@ -473,7 +487,7 @@ for each push and never stores or sends it.
 
 ```
 "HP1" (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON) with its 16-byte tag at the end, no associated data
-JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>" | "#/chat?item=<id>", "host": "<host id>" }
+JSON: { "kind": "leadAsks" | "leadAnswered" | "approval" | "agentAsks" | "review" | "runFailed", "title", "body", "url", "host": "<host id>" }
 ```
 
 The JSON is UTF-8, its fields in that order. A push whose text would make it larger has its body cut, then its title,
@@ -504,6 +518,13 @@ subscription; a computer that was off then is told when it connects again. At ea
 subscription goes to Hersir Cloud again (it drops one a push service said is gone). Signing out from Settings turns them
 off first.
 
+**N1, Notifications** (HT-154, `#/settings/notifications`, with Back): once notifications are on, Settings has a row,
+"Choose what PC sends this phone", for the computer the chip shows. N1 says "Tell me on this phone when" over four
+switches (The Chief asks something, An agent asks to run something, A card is ready for review, A run failed) and "PC
+sends these. Each computer has its own switches." It reads them with `remote_push_kinds {}` from that computer, and a
+switch sends `remote_push_kinds { "kinds": { <its name>: true | false } }` there at once; one the computer refuses (it
+is offline, or its Hersir is older) goes back, with the computer's sentence under them.
+
 **The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
 RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
 version of Hersir." at Allow notifications. So is the client id the PWA signs in with, `VITE_HERSIR_WEB_CLIENT_ID`
@@ -516,8 +537,11 @@ PWA's one-time setup*).
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
 In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-S5 (Add to Home Screen) shows at the start until Not now (for that tab), and Allow notifications opens it (HT-148: no
-longer after pairing).
+the sign-in screen's last line says "On iPhone, add Hersir to your Home Screen first." with Show me how, which opens I1
+(HT-154): a sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
+Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
+same sheet there. Nothing shows between pairing and the chat, or before the chat. Android and a computer's browser use
+their own Install, and show no line.
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
