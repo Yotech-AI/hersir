@@ -52,6 +52,7 @@ import { FOLLOW_NEAR, useFollow } from "./useFollow";
 import { JumpToLatest } from "./JumpToLatest";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { useWorkspace } from "../../lib/hosts";
+import { onNewSession } from "../../lib/session";
 import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
 import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
@@ -252,8 +253,15 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     void goWaiting(w).finally(() => { flushing.current = false; setFlushed((n) => n + 1); });
   }, [phone, waitsFor, threadId, loaded, waitingHere, flushed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The CLIs are asked once per chat page: finding their programs asks your login shell.
-  useEffect(() => { let alive = true; loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
+  // The CLIs are asked once per chat page: finding their programs asks your login shell. HT-150: in the web app again at a
+  // new session with the computer, for the chat stays drawn then; one asked while it connected was refused.
+  useEffect(() => {
+    let alive = true;
+    const ask = () => { loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis((was) => was ?? [])); };
+    ask();
+    const stop = isWebApp() ? onNewSession(ask) : null;
+    return () => { alive = false; stop?.(); };
+  }, []);
   useEffect(() => { setSendError(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)

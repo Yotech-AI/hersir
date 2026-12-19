@@ -533,7 +533,9 @@ order written, once the phone is online and the computer connected again. The PW
 `hersir.chat.outbox`, the chat you write in, its Chief (its name, state and Runs on; never its instructions) and those
 messages, so a reload keeps them; Sign out, and a computer that removed the phone, forget them. S8 and the offline page
 (P12) show only where the phone kept nothing of that computer's chat. A new session with the same computer doesn't draw
-the chat again: it keeps its messages and the place you scrolled to, and asks only for what changed since.
+the chat again: it keeps its messages and the place you scrolled to, and asks only for what changed since. The rest of
+what the chat shows (what waits, the chat a push names) is asked again then, so a page opened while the computer was
+still connecting shows the chat the push named once it answers.
 
 ## Two Hersirs on one computer
 

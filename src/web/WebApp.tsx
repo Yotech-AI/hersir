@@ -20,7 +20,8 @@
 // band No connection over it) or its computer sleeps (the band with Switch) or connects, once the phone has kept the chat
 // (components/phone/outbox.ts); a message written then waits on the phone and goes by itself once both are back. S8 and
 // the offline page (P12) show only where nothing is kept. A new session doesn't draw the chat again: it keeps its list and
-// its place, and takes what changed (no epoch in DrawerHost's key; components/chat/useChat.ts).
+// its place, and takes what changed (no epoch in DrawerHost's key; components/chat/useChat.ts); its other reads ask again
+// (lib/session.ts), so a push's chat opened while the computer connected is found once it answers.
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Monitor, X } from "lucide-react";
 import { useRoute } from "../router";
