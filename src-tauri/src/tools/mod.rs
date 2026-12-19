@@ -389,6 +389,44 @@ pub const MEMORY_IS_THE_CHIEFS: &str = "Memory is the Chief's: what the agents n
 const NOT_IN_A_CHECK: [&str; 9] = ["attach_file", "create_agent", "update_agent", "set_agent_status", "add_column", "set_column",
     "archive_tasks", "restore_tasks", SET_TEAM_RULES];
 
+/// HT-140: the tools that act on cards (named by `task`, `tasks` or `cards`): from the Chief's board check or a Coordinator,
+/// only on a shared card this computer took, or that was made here for you (`cloud_claims::mine`); they read the rest.
+const ACTS_ON_CARDS: [&str; 12] = ["update_task", "move_task", "comment_on_task", "start_agent_run", "continue_agent_run", "stop_agent_run",
+    "merge_pull_request", "archive_tasks", "restore_tasks", "create_batch", "add_to_batch", "remove_from_batch"];
+
+/// HT-140: why the Chief's board check or a Coordinator may not act on the shared card `identifier`, word for word.
+pub fn not_taken_here(identifier: &str) -> String {
+    format!("{identifier} is a shared card this computer hasn't taken: read it, and leave it. It is acted on here only once it is \
+        taken here (Take), or when it was made here for the user. Nothing changed.")
+}
+
+/// HT-140: refuses a call of the Chief's board check or a Coordinator (`ACTS_ON_CARDS`) that acts on a shared card this
+/// computer didn't take and that wasn't made here for you (phase 3's rules). Nothing changes.
+fn leave_others_cards(cx: &Cx, name: &str, a: &Args) -> Result<(), String> {
+    if !ACTS_ON_CARDS.contains(&name) {
+        return Ok(());
+    }
+    let mut refs: Vec<String> = a.text("task").into_iter().collect();
+    refs.extend(a.texts("tasks"));
+    refs.extend(a.texts("cards"));
+    for r in refs.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
+        // a card that isn't found is answered by the tool itself
+        let Ok(t) = resolve::task(cx, r) else { continue };
+        if !gizai_core::cloud_claims::mine(cx.db(), &t.id).map_err(err)? {
+            return Err(not_taken_here(&t.identifier));
+        }
+    }
+    // every Done card of a shared project at once would take other members' cards too
+    if name == "archive_tasks" && a.flag("all_done") == Some(true)
+        && let Some(p) = a.text("project")
+        && let Ok(p) = resolve::project(cx, &p)
+        && gizai_core::cloud_share::shared_with(cx.db(), &p.id).map_err(err)?.is_some()
+    {
+        return Err(format!("{} is shared with a workspace: archive its cards one by one, only those this computer took. Nothing changed.", p.key));
+    }
+    Ok(())
+}
+
 /// HT-72: whether a call with the board check `check` (and no project of a Coordinator's) comes from a turn of the Chief's heartbeat
 /// (`gizai_core::heartbeat::is_heartbeat_run`): then it has the Chief's own tools (`CHIEF_TOOLS`) with hand_to_coordinator, and a
 /// check's rules. A Coordinator's board check names its project, and a token for a check that is no such run keeps what it had.
@@ -519,6 +557,12 @@ async fn call_scoped(st: &AppState, actor: &str, thread: Option<&str>, check: Op
     if let Some(p) = &project {
         let cx = Cx { st, actor, thread, check, from, approved, desktop };
         coordinated::check(&cx, p, name, &a)?;
+    }
+    // HT-140: the Chief's board check and a Coordinator (its turns, board checks and looks at questions) act only on shared
+    // cards this computer took, or that were made here for you; they read the rest
+    if check.is_some() || project.is_some() {
+        let cx = Cx { st, actor, thread, check, from, approved, desktop };
+        leave_others_cards(&cx, name, &a)?;
     }
     if check.is_some() && NOT_IN_A_CHECK.contains(&name) {
         return Err(match name {

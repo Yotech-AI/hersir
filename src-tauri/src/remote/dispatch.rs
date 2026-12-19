@@ -417,6 +417,10 @@ remote_commands! {
     write outbox_drop = workspaces::outbox_drop [st] (id: String);
     // HT-139: a workspace's members, each a person actor on the host
     read members = workspaces::members [st] (workspace_id: String);
+    // HT-140: Take (like Run), Release and whose a shared card's claim is, on the host
+    write take_card = workspaces::take_card [st] (task_id: String);
+    write release_card = workspaces::release_card [st] (task_id: String);
+    read card_claim = workspaces::card_claim [st] (task_id: String);
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);

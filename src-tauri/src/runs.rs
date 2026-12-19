@@ -79,6 +79,9 @@ pub enum Note {
     /// HT-136: what waits to go to Hersir Cloud changed: sent, refused, tried again or dropped (see `workspaces`): the
     /// `outbox-changed` event, with the outbox's items.
     OutboxChanged(Vec<gizai_core::cloud_share::OutboxItem>),
+    /// HT-140: a shared card was taken or released here, another computer holds one, a run's claim was renewed, released or
+    /// lost (see `claims`): the `claims-changed` event, with the card's id (null: several).
+    ClaimsChanged(Option<String>),
 }
 
 impl Note {
@@ -111,6 +114,7 @@ impl Note {
             Note::Forwarded { name, payload } => (name.clone().into(), payload.clone()),
             Note::WorkspacesChanged => ("workspaces-changed".into(), Value::Null),
             Note::OutboxChanged(items) => ("outbox-changed".into(), value(to_value(items))),
+            Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),
         }
     }
 }
@@ -718,6 +722,16 @@ pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> R
 }
 
 /// An agent works on the card now: a live run, or a run still getting its worktree ready. (One lock at a time.)
+/// HT-140: the live run on the card here, if one is.
+pub(crate) fn live_run_on(st: &AppState, task_id: &str) -> Option<String> {
+    st.runs.live.lock().unwrap().iter().find(|(_, l)| l.task_id == task_id).map(|(id, _)| id.clone())
+}
+
+/// HT-140: whether the run is live here.
+pub(crate) fn is_live(st: &AppState, run_id: &str) -> bool {
+    st.runs.live.lock().unwrap().contains_key(run_id)
+}
+
 pub fn working_on(st: &AppState, task_id: &str) -> bool {
     let starting = st.runs.starting.lock().unwrap().contains_key(task_id);
     starting || st.runs.live.lock().unwrap().values().any(|l| l.task_id == task_id)
@@ -1395,6 +1409,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(tx) = checked.take() {
         let _ = tx.send(());
     }
+    // HT-140: a shared card starts only on the computer that took it, once Hersir Cloud gave it the claim (offline, or taken
+    // by another computer: it doesn't start, and only waits)
+    let shared = {
+        let (st2, id) = (st.clone(), task_id.to_string());
+        tokio::task::spawn_blocking(move || crate::claims::before_run(&st2, &id)).await.map_err(|e| StartError::Other(e.to_string()))?
+            .map_err(StartError::Wait)?
+    };
     // With a link (GitHub, Bitbucket or another git URL), a card starts from the main branch just fetched from it, and
     // a card that already has a branch hears how far that main has moved on.
     // HT-111: a card of a batch, and the batch's QA card, start from the batch's feature branch just fetched
@@ -1464,6 +1485,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         core_runs::create_with_trigger(&st.db, &agent_id, task_id, &role, db_trigger, &session, &wt_path, &wt_path, &wt.branch, &log)
     }.map_err(|e| StartError::Other(e.to_string()))?;
+    // HT-140: the shared card's claim names the run now
+    if let Some(card) = shared {
+        let (st2, rid) = (st.clone(), run_id.clone());
+        let _ = tokio::task::spawn_blocking(move || crate::claims::run_started(&st2, &card, &rid)).await;
+    }
     // The note of whoever continued it goes on the card as their comment, now that the run is recorded: a start that
     // didn't get this far leaves no comment behind.
     if let Some(n) = resume.as_ref().and_then(|r| r.note.as_ref()) {
@@ -2150,6 +2176,11 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     (st.notify)(Note::RowsChanged("tasks"));
     (st.notify)(Note::RowsChanged("comments"));
     (st.notify)(Note::RunsChanged);
+    // HT-140: a shared card's claim is released as its run ends; the card stays taken here, so its next run claims it again
+    if !quit {
+        let (st2, task, rid) = (st.clone(), task_id.to_string(), run_id.to_string());
+        let _ = tokio::task::spawn_blocking(move || crate::claims::run_ended(&st2, &task, &rid)).await;
+    }
     // A slot is free and the card may now belong to another agent (Testing → QA): agents take their next cards. A card
     // that was stopped or stayed put isn't restarted (`workflow::waiting_for`). Gizai's nudge goes first, so the queue
     // doesn't start the card afresh meanwhile.
@@ -2324,7 +2355,7 @@ pub const LEARNED_NOT_KEPT: &str = "What this run learned isn't kept: Memory is 
 repository's AGENTS.md.";
 
 /// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
-fn note_run(st: &AppState, run_id: &str, text: &str) {
+pub(crate) fn note_run(st: &AppState, run_id: &str, text: &str) {
     if let Ok(run) = core_runs::get(&st.db, run_id) {
         use std::io::Write;
         let added = std::fs::OpenOptions::new().create(true).append(true).open(&run.log_path)
