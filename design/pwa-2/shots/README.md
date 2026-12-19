@@ -101,3 +101,16 @@ tested in `src/components/phone/PhoneBoard.test.tsx`. The frames are B1 and B2 o
 |---|---|
 | `27-b1-board-375-*.png` | B1: ☰ and *Kade portal* with ⌄ (the project picker), the columns as tabs with their counts (*Backlog 3* current, *To do*, *In progress*, *Testing* …), the Backlog cards as rows with the id in mono and the title, and *Read-only on the phone. Ask the Chief to move or change a card.* over the Places bar, with Board current. |
 | `28-b2-card-page-375-*.png` | B2: a row tapped (`#/task/KADE-n`): Back and the card's id in mono, no Places bar; its title, Column *Backlog*, Agent *None*, Priority *None*; *Description*, *Runs* and *Comments*, each with its empty line; and at the foot the text box *Ask the Chief about KADE-n*. |
+
+## HT-154: install and notifications
+
+At 375 × 812 (at 2×), dark and light, in Playwright's headless Chromium with a touch screen and an iPhone's Safari user
+agent (`navigator.standalone` false for A1 and I1, true for N1), from the PWAs the browser tests build against `web_host`
+(`e2e/web/notifications.spec.ts`, which also takes them at 430 px into its results folder). The frames are I1, N1 and
+A1 on Figma page `664:2`.
+
+| File | What it shows |
+|---|---|
+| `29-a1-install-line-375-*.png` | A1 in Safari's tab on an iPhone: under *Use the account your computer signs in with.* the last line *On iPhone, add Hersir to your Home Screen first.* and the link **Show me how**. Android and a computer's browser don't have the line. |
+| `30-i1-add-to-home-screen-375-*.png` | I1: **Show me how** tapped, a sheet from the bottom over A1 with its grabber, *Add Hersir to your Home Screen*, *On iPhone, notifications only come to Hersir on the Home Screen.*, the three steps with their icons (Share, square-plus, phone) and **Got it**. Nothing is stored yet. |
+| `31-n1-notifications-375-*.png` | N1 (`#/settings/notifications`, from Settings' *Choose what PC sends this phone* once notifications are on): Back and *Notifications*, *Tell me on this phone when*, the four switches as PC has them for this phone (on, on, on, off) and *PC sends these. Each computer has its own switches.* |
