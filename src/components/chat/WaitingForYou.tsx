@@ -58,6 +58,8 @@ import { openItem } from "../../lib/openItem";
 import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
 import type { EditorFolder, PermissionAnswer, PullRow, Waiting } from "../../types";
+import { TEAMS_ON } from "../../lib/teams";
+import { AssignedToYou } from "../teams/AssignedToYou";
 import { BusyButton } from "../BusyButton";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
@@ -384,10 +386,13 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
   skip?: ReadonlySet<string>;
 }) {
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
-  if (blocks.length === 0) return null;
+  // HT-142: with Teams on, the shared cards assigned to you that wait for your Take (TD30), first; their own component, so
+  // this one still calls no hook
+  if (blocks.length === 0) return TEAMS_ON ? <AssignedToYou title /> : null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
+      {TEAMS_ON && <AssignedToYou />}
       {blocks.map(({ b, i }) => (b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
