@@ -34,13 +34,14 @@ const PLACES: { place: Place; route: Route; icon: LucideIcon }[] = [
   { place: "board", route: { page: "board" }, icon: SquareKanban },
 ];
 
-/** The place an address is, when it is one of the three; null for a page one level down. The board is #/board and #/tasks;
- *  the chat is the one you write in (an earlier chat, #/chat/<id>, is one level down: PhoneChat knows which that is).
- *  HT-152: one thing open under Waiting for you (#/waiting/<id>) is one level down. */
+/** The place an address is, when it is one of the three; null for a page one level down. The board is #/board and #/tasks,
+ *  and HT-153 a project's (#/board/project/<id>, as the board's project picker names it); the chat is the one you write in
+ *  (an earlier chat, #/chat/<id>, is one level down: PhoneChat knows which that is). HT-152: one thing open under Waiting for
+ *  you (#/waiting/<id>) is one level down. */
 export function placeOf(r: Route): Place | null {
   if (r.page === "chat" && !r.id) return "chat";
   if (r.page === "waiting") return r.item ? null : "waiting";
-  if ((r.page === "board" || r.page === "tasks") && !r.project) return "board";
+  if (r.page === "board" || r.page === "tasks") return "board";
   return null;
 }
 

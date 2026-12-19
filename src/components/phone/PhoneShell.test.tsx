@@ -75,7 +75,10 @@ describe("the places (placeOf)", () => {
     expect(of("#/waiting")).toBe("waiting");
     expect(of("#/board")).toBe("board");
     expect(of("#/tasks")).toBe("board");
-    for (const hash of ["#/chat/c9", "#/chats", "#/settings", "#/task/GA-12", "#/board/project/p1", "#/tasks/project/p1", "#/projects"]) {
+    // HT-153 (changed on purpose): a project's board, as the board's project picker names it, is the Board place too
+    expect(of("#/board/project/p1")).toBe("board");
+    expect(of("#/tasks/project/p1")).toBe("board");
+    for (const hash of ["#/chat/c9", "#/chats", "#/settings", "#/task/GA-12", "#/projects"]) {
       expect(of(hash), hash).toBeNull();
     }
   });

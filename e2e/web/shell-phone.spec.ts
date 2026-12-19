@@ -2,8 +2,8 @@
 // Playwright's mobile emulation at 375 × 812 and 430 × 932, against PC through the fake Hersir Cloud (as phone.spec.ts).
 // - The Places bar, 52 high under the text box: Chat, Waiting for you with its count (needs, with its dot, on needs-soft)
 //   and Board, 22 px icons without labels, each named for screen readers; the current one on a raised-2 pill. It hides
-//   while the keyboard is up (a resized viewport, as Android's keyboard does it). The board is a placeholder until card 9;
-//   Waiting for you is its list since HT-152 (waiting-phone.spec.ts).
+//   while the keyboard is up (a resized viewport, as Android's keyboard does it). The board is the read-only board since
+//   HT-153 (readonly-board-phone.spec.ts); Waiting for you is its list since HT-152 (waiting-phone.spec.ts).
 // - The side menu (C9) from ☰: Search chats and cards, the four latest earlier chats, All earlier chats, and you at its foot,
 //   which opens Settings one level down (Back, no Places bar). A search hit opens its chat at the message, marked.
 // - Switch computer (C10): its grabber drags it down to close it; a short drag puts it back.
@@ -87,7 +87,7 @@ for (const size of SIZES) {
   test.describe(`${size.width} × ${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("the Places bar under the text box: Chat, Waiting for you with its count and Board, 22 px icons named for screen readers, the current one on a raised-2 pill; Waiting opens its list and Board its placeholder", async ({ page, request }, info) => {
+    test("the Places bar under the text box: Chat, Waiting for you with its count and Board, 22 px icons named for screen readers, the current one on a raised-2 pill; Waiting opens its list and Board the board", async ({ page, request }, info) => {
       // something waits for you: the Chief asks in the one chat
       await control(request, `/item?word=${randomBytes(6).toString("hex")}`);
       await openChat(page);
@@ -149,12 +149,13 @@ for (const size of SIZES) {
       await expect(page.locator(".pw-row").first()).toBeVisible();
       await expect(page.locator(".composer-editor")).toHaveCount(0);
 
-      // Board: its placeholder says it opens on the computer
+      // Board: HT-153, the board read-only, the project's name in the top bar (readonly-board-phone.spec.ts has the rest)
       await place(page, "Board").tap();
       await expect(page).toHaveURL(/#\/board$/);
-      await expect(title(page)).toHaveText("Board");
+      await expect(title(page)).toHaveText("Kade portal");
       await expect(place(page, "Board")).toHaveAttribute("aria-current", "page");
-      await expect(page.getByText("The board opens in Hersir on PC.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Read-only on the phone. Ask the Chief to move or change a card.", { exact: true })).toBeVisible();
+      await expect(page.getByText("The board opens in Hersir on PC.", { exact: true })).toHaveCount(0);
 
       // and Chat again
       await place(page, "Chat").tap();

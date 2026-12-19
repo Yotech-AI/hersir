@@ -9,12 +9,14 @@
 // kept above the keyboard. HT-146 (design/pwa-2/README.md, C8 to C10) gives it its shell (components/phone/PhoneShell):
 // - the top bar: ☰ opens the side menu; the place's title in the middle, on the chat the computer's name with ⌄, which
 //   opens Switch computer (C10); a page one level down (an earlier chat, Earlier chats, a card, Settings) has Back instead;
-// - the Places bar under the text box: Chat, Waiting for you (#/waiting) with its count, and Board (#/board). The board is
-//   a placeholder until its own card builds it, which says to open it on a computer;
+// - the Places bar under the text box: Chat, Waiting for you (#/waiting) with its count, and Board (#/board);
 // - the side menu (C9): Search chats and cards, the latest earlier chats, All earlier chats, and you, which opens Settings.
-// HT-151: a card's page (#/task/<id>) opens on the phone, where a card's block and its link in a chat go: its title and
-// column until card 9 builds the page (components/phone/PhoneCardPage). Its changes and screenshots still say Open this
-// on a computer.
+// HT-151: a card's page (#/task/<id>) opens on the phone, where a card's block and its link in a chat go
+// (components/phone/PhoneCardPage). Its changes and screenshots still say Open this on a computer.
+// HT-153 (design/pwa-2/README.md, *The desktop app on the web*, step 1; B1, B2): the board on a phone, read-only
+// (components/phone/PhoneBoard): the project picker in its top bar, a project's columns as tabs and its cards as rows
+// (#/board, #/board/project/<id>); a card's page with its text, runs and comments, and a text box that asks the Chief about
+// the card in the chat. Both read through lib/boardSource. At 600px and wider the board still opens on the computer.
 // HT-152 (design/pwa-2/README.md, *The chat* 9; W1 to W3): Waiting for you is a place of its own on a phone
 // (components/phone/PhoneWaiting): its list under ☰ and its title, and one thing open (#/waiting/<id>) one level down,
 // with Back and no Places bar. At 600px and wider #/waiting and #/waiting/<id> are the chat, at that item.
@@ -40,6 +42,7 @@ import { HostBand, HostOffline } from "../components/HostOffline";
 import { BackButton, PhoneChat, PhoneTopBar } from "../components/phone/PhoneChat";
 import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { PhoneCardPage } from "../components/phone/PhoneCardPage";
+import { PhoneBoard } from "../components/phone/PhoneBoard";
 import { WaitingItem, WaitingList } from "../components/phone/PhoneWaiting";
 import { watchSteps } from "../components/phone/back";
 import { ComputerTitle, MenuButton, PLACE_NAMES, PlacesBar, SideMenu, placeOf, type Place } from "../components/phone/PhoneShell";
@@ -64,17 +67,6 @@ export function OnComputer() {
       <div className="topbar"><div className="crumbs"><a href="#/chat">Chat</a></div></div>
       <div className="content host-only"><Icon icon={Monitor} /><p>{ON_A_COMPUTER}</p></div>
     </>
-  );
-}
-
-/** The board, on a phone, until its own card builds it: it opens on the computer. `host`: the computer's name. */
-export function BoardPlace({ host }: { host: string | null }) {
-  return (
-    <div className="phone-elsewhere" role="status">
-      <Icon icon={Monitor} size={22} />
-      <p className="t-section">{ON_A_COMPUTER}</p>
-      <span>{host ? `The board opens in Hersir on ${host}.` : "The board opens in Hersir on your computer."}</span>
-    </div>
   );
 }
 
@@ -188,7 +180,9 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : route.page === "waiting" && route.item ? (cut && shown
             ? <><PhoneTopBar left={<BackButton to={{ page: "waiting" }} />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
             : <WaitingItem key={`${session}:${route.item}`} id={route.item} ask={ask} />)
-          : place === "board" ? atPlace("board", <BoardPlace host={shown?.name ?? null} />)
+          // HT-153 (B1): the board, read-only, with its own top bar (the project picker)
+          : place === "board" ? (cut && shown ? atPlace("board", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
+            : <PhoneBoard project={route.project} ask={ask} host={shown?.name ?? null} menu={menu} places={places("board")} />)
           : route.page === "task" && route.id && !route.view && shown ? (cut && !band
             ? <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
             : <PhoneCardPage key={route.id} id={route.id} />)

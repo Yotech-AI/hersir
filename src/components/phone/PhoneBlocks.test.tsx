@@ -9,7 +9,7 @@
 // - A card (C4): its id in mono, its column, its title and its state with a dot (live while an agent works on it); it links
 //   to the card's page (#/task/<id>), not "Open this on a computer". A pull request (C4): its number, title and state with
 //   a dot; it opens on GitHub in a new tab.
-// - The card's page (#/task/<id>): its title and column until card 9 builds the page.
+// - The card's page (#/task/<id>): its title and column (HT-153 built the rest: PhoneBoard.test.tsx).
 // React itself renders (react-dom/client) into a small stand-in DOM, as in pages/TasksWorkDotLive.test.tsx. The api is
 // faked: each call is kept and answers what the test says; the Markdown is drawn as plain text.
 import { act } from "react";
@@ -350,9 +350,13 @@ describe("a card's and a pull request's block, on a phone (C4)", () => {
     expect(dots(box)).toEqual(["live", "off", "off"]);
   });
 
-  it("the card's page shows its title and column (until card 9 builds it)", async () => {
+  // HT-153: card 9 built the page (B2); its runs, comments and live runs are read too (PhoneBoard.test.tsx has the rest)
+  it("the card's page shows its title and column", async () => {
     h.answers.itemId = () => "t1";
     h.answers.getTask = () => task();
+    h.answers.listRuns = () => [];
+    h.answers.listComments = () => [];
+    h.answers.liveRuns = () => [];
     const box = await draw(<PhoneCardPage id="HT-131" />);
     expect(h.calls.find(([k]) => k === "itemId")?.[1]).toEqual(["task", "HT-131"]);
     expect(find(box, (n) => has(n, "pcp-title"))[0]!.textContent).toBe("Add the phone's blocks");
