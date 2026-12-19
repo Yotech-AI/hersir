@@ -137,6 +137,8 @@ fn registered() -> BTreeSet<String> {
         rest = &rest[close..];
     }
     plain.push_str(rest);
+    // without `//` comments, whose words may hold a comma (HT-139's)
+    let plain: String = plain.lines().map(|l| l.split_once("//").map_or(l, |(code, _)| code)).collect::<Vec<_>>().join("\n");
     plain.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| s.rsplit("::").next().unwrap().to_string()).collect()
 }
 

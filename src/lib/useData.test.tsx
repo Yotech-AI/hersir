@@ -654,3 +654,61 @@ describe("a read asked between a notice and its frame (GA-424)", () => {
     expect(calls("list_tasks")).toBe(1);
   });
 });
+
+// HT-150 QA (the fix round): the PWA keeps the chat drawn across a new session with the computer (lib/hosts.ts's epoch),
+// so every read asks again then (lib/session.ts), as a reload: the data it shows stays until the answer comes, and a read
+// refused while the computer connected gets its answer. The desktop app doesn't listen. These come last in the file: the
+// web app's mark (lib/webApp.ts) can't be taken back.
+describe("HT-150: a new session with the computer", () => {
+  it("in the desktop app: no read asks again", async () => {
+    const { newSession } = await import("./session");
+    await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    await act(async () => { newSession(); });
+    await settle();
+    expect(calls("list_tasks")).toBe(1);
+  });
+
+  it("in the web app: each mounted read asks again once, and what it shows stays until the answer comes", async () => {
+    const { newSession } = await import("./session");
+    const { markWebApp } = await import("./webApp");
+    markWebApp();
+    const seen = await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    expect((seen.data as T[]).map((t) => t.id)).toEqual(["a", "b", "c"]);
+    h.hold = true;
+    tasks = [...tasks, { id: "d", title: "D", labels: [] }];
+    await act(async () => { newSession(); });
+    await settle();
+    expect(calls("list_tasks")).toBe(2);
+    // nothing blanks while it asks
+    expect((seen.data as T[]).map((t) => t.id)).toEqual(["a", "b", "c"]);
+    await act(async () => { h.calls[h.calls.length - 1].answer(tasksAnswer()); });
+    await settle();
+    expect((seen.data as T[]).map((t) => t.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("in the web app: a read refused while the computer connected gets its answer at the new session", async () => {
+    const { newSession } = await import("./session");
+    h.answers.list_tasks = () => { throw new Error("PC is connecting."); };
+    const seen = await mount(() => api.listTasks());
+    expect(seen.data).toBeNull();
+    expect(seen.error).toContain("PC is connecting.");
+    h.answers.list_tasks = tasksAnswer;
+    await act(async () => { newSession(); });
+    await settle();
+    expect(seen.error).toBeNull();
+    expect((seen.data as T[]).map((t) => t.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("in the web app: an unmounted read no longer asks", async () => {
+    const { newSession } = await import("./session");
+    await mount(() => api.listTasks());
+    expect(calls("list_tasks")).toBe(1);
+    await act(async () => { for (const r of roots) r.root.unmount(); });
+    roots = [];
+    await act(async () => { newSession(); });
+    await settle();
+    expect(calls("list_tasks")).toBe(1);
+  });
+});

@@ -15,6 +15,13 @@
 //
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
 // the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone).
+//
+// HT-150 (design/pwa-2/README.md, *The chat* 5 and 6; C6 and C7): on a phone the chat stays while the phone is offline (the
+// band No connection over it) or its computer sleeps (the band with Switch) or connects, once the phone has kept the chat
+// (components/phone/outbox.ts); a message written then waits on the phone and goes by itself once both are back. S8 and
+// the offline page (P12) show only where nothing is kept. A new session doesn't draw the chat again: it keeps its list and
+// its place, and takes what changed (no epoch in DrawerHost's key; components/chat/useChat.ts); its other reads ask again
+// (lib/session.ts), so a push's chat opened while the computer connected is found once it answers.
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Monitor, X } from "lucide-react";
 import { useRoute } from "../router";
@@ -30,7 +37,9 @@ import { PhoneOnComputer } from "../components/phone/PhoneOnComputer";
 import { watchSteps } from "../components/phone/back";
 import { ComputerTitle, MenuButton, PLACE_NAMES, PlacesBar, SideMenu, placeOf, type Place } from "../components/phone/PhoneShell";
 import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone";
-import { HostChip, NoConnection, SwitchComputer } from "./screens";
+import { useKeptChat } from "../components/phone/outbox";
+import type { WaitsFor } from "../components/chat/ChatThread";
+import { AsleepBand, HostChip, NoConnection, OfflineBand, SwitchComputer } from "./screens";
 import { Icon } from "./Icon";
 import { WebSettings, type SettingsModel } from "./WebSettings";
 
@@ -96,6 +105,15 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   // the computer can be asked: what waits, its earlier chats, the search
   const ask = !!shown && online && !cut;
   const session = `${ws.selected ?? ""}:${ws.epoch}`;
+  // HT-150: the chat is drawn again only for another computer, not for a new session with the same one
+  const chatKey = ws.selected ?? "";
+  // HT-150 (C6, C7): what the phone kept of this computer's chat; with it the chat stays while the phone is offline or the
+  // computer sleeps or connects, and a message written then waits on the phone
+  const kept = useKeptChat(shown?.id ?? ws.selected);
+  const asleep = online && shown?.state === "offline";
+  const keepChat = phone && route.page === "chat" && !inSettings && !!shown && !!kept?.thread && !!kept.agent
+    && (!online || asleep || shown.state === "connecting");
+  const waitsFor: WaitsFor | null = !keepChat ? null : !online ? "connection" : "computer";
   const closeSheet = () => setSheet(null);
   const banner = note && (
     <div className="error-banner" role="alert"><span>{note}</span>
@@ -114,7 +132,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const settingsPage = inSettings && settings && <WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} />;
   if (phone) {
     const menu = <MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />;
-    const computer = shown && <ComputerTitle name={shown.name} open={sheet === "computers"} onOpen={() => setSheet("computers")} />;
+    const computer = shown && <ComputerTitle name={shown.name} open={sheet === "computers"} onOpen={() => setSheet("computers")} asleep={asleep} />;
     // the place this address is; a new session asks the computer what waits anew
     const place: Place | null = placeOf(route);
     const places = (p: Place) => <PlacesBar key={session} place={p} ask={ask} />;
@@ -123,22 +141,27 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
       <><PhoneTopBar left={menu} title={p === "chat" ? computer || PLACE_NAMES.chat : PLACE_NAMES[p]} />
         <div className="phone-island">{inside}</div>{places(p)}</>
     );
+    // the chat, the same element in each branch that draws it, so it keeps its list, its place and its draft
+    const notice = !keepChat || !shown ? null : !online ? <OfflineBand />
+      : asleep ? <AsleepBand host={shown.name} since={shown.offlineSince ?? null} onSwitch={() => setSheet("computers")} /> : null;
+    const theChat = shown && (
+      <DrawerHost key={chatKey}>
+        <PhoneChat id={route.id} item={route.item} at={route.at} archive={route.page === "chats"} menu={menu} computer={computer} places={places("chat")}
+          band={!keepChat && gone && band ? <HostBand host={shown} at={band.at} /> : null} notice={notice} waitsFor={waitsFor} />
+      </DrawerHost>
+    );
     return (
       <div className="app side-closed web-app phone">
         {banner}
         {inSettings ? <><PhoneTopBar left={<BackButton />} title="Settings" /><div className="phone-island"><div className="content">{settingsPage}</div></div></>
+          : keepChat ? theChat
           : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton />} title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
           : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingPlace key={session} ask={ask} />)
           : place === "board" ? atPlace("board", <BoardPlace host={shown?.name ?? null} />)
           : !chat ? <PhoneOnComputer route={route} host={shown?.name ?? null} />
           : cut && shown && !band ? (place === "chat" ? atPlace("chat", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
             : <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>)
-          : !shown ? null
-          // a new session draws the chat again, so it reads everything from the computer anew
-          : <DrawerHost key={session}>
-            <PhoneChat id={route.id} item={route.item} at={route.at} archive={route.page === "chats"} menu={menu} computer={computer} places={places("chat")}
-              band={gone && band ? <HostBand host={shown} at={band.at} /> : null} />
-          </DrawerHost>}
+          : theChat || null}
         {sheets}
       </div>
     );
@@ -158,8 +181,8 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
             : !chat ? <OnComputer />
             : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />
             : !shown ? null
-            // a new session draws the chat again, so it reads everything from the computer anew
-            : <DrawerHost key={session}><ChatPage id={route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}
+            // HT-150: a new session keeps the chat, which takes what changed since
+            : <DrawerHost key={chatKey}><ChatPage id={route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}
         </div></main>
       {sheets}
     </div>

@@ -403,6 +403,23 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 
 /* Your message on its way: its bubble, and under it one line in Meta text-3 (Sending… until the computer has it) */
 .web-app.phone .msg-state { margin-top: var(--pwa-space-1); color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: right; }
+/* HT-150 (C6): a message that waits for the connection: Cancel after the line, in accent-text, 44 high to tap */
+.web-app.phone .msg-state-cancel { display: inline-flex; align-items: center; min-height: var(--tap); margin: -12px 0; padding: 0; border: 0;
+  background: none; color: var(--accent-text); font: inherit; letter-spacing: inherit; cursor: pointer; }
+.web-app.phone .msg-state-cancel:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+
+/* HT-150 (C6, C7): the chat's band under the top bar, 16 from the screen's sides: a notice on raised with radius 12, its
+   18 px icon (wifi-off) or the asleep ring in text-2, and its words in Meta text; C7's Switch in accent-text. The chat
+   under it stays as it was. */
+.web-app.phone .chat-band { display: flex; align-items: flex-start; gap: 10px; flex: none; margin: 0 var(--pwa-side) var(--pwa-space-1);
+  padding: var(--pwa-space-3) 14px; border-radius: var(--radius-field); background: var(--raised); color: var(--text); }
+.web-app.phone .chat-band-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 20px; color: var(--text-2); }
+.web-app.phone .chat-band-mark .icon { width: 18px; height: 18px; }
+.web-app.phone .chat-band-text { min-width: 0; margin: 0; font: var(--type-meta); letter-spacing: var(--type-meta-spacing); line-height: 20px; }
+/* inline in the words; its padding (inside a negative margin) makes it 44 high to tap without moving the lines */
+.web-app.phone .chat-band-link { display: inline; margin: -12px -4px; padding: 12px 4px; border: 0; background: none; color: var(--accent-text);
+  font: inherit; letter-spacing: inherit; cursor: pointer; }
+.web-app.phone .chat-band-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
 
 /* The answer: Body across the screen; the steps that follow each other one line in Meta text-3 with a 16 px chevron, 44 to
    tap, which opens them as their cards; the status line in Meta text-2 with the live dot */

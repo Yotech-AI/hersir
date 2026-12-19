@@ -184,7 +184,9 @@ for (const size of SIZES) {
       await chatsList(page);
     });
 
-    test("PC goes offline while its chat is open: the band (P13) at the island's top, the chat under it at 50 % taking no taps; going on shows its offline page (P12) in the island; Check again brings the chat back", async ({ page }, info) => {
+    // HT-150 (C7): the phone keeps the chat it showed, so a computer that goes offline while its chat is open no longer gets
+    // P13's band and P12 on the phone: the chat stays, writable, under the asleep band at the island's top
+    test("PC goes offline while its chat is open (HT-150, C7): the chat stays, writable, under the asleep band at the island's top; going on and back keeps it; once PC is back the band goes", async ({ page }, info) => {
       test.setTimeout(120_000);
       const link = await relay(page);
       await page.goto("/");
@@ -194,86 +196,101 @@ for (const size of SIZES) {
       await setTheme(page, size.width === 375 ? "dark" : "light");
 
       await link.cut();
-      const band = page.locator(".phone-island > .host-band");
+      const band = page.locator(".phone-island > .chat-band");
       await expect(band).toBeVisible({ timeout: 20_000 });
-      await expect(band).toHaveText(/^PC went offline at \d\d:\d\d\. What you see may be out of date; changes can't be sent\.$/);
+      await expect(band).toHaveText(/^PC is asleep since \d\d:\d\d\. The Chief answers when it wakes\. Switch$/);
       await expect(band).toHaveAttribute("role", "status");
       // the band is the island's first element, inside it
-      expect(await page.locator(".phone-island").evaluate((e) => e.firstElementChild?.classList.contains("host-band"))).toBe(true);
+      expect(await page.locator(".phone-island").evaluate((e) => e.firstElementChild?.classList.contains("chat-band"))).toBe(true);
       const island = await box(page.locator(".phone-island"));
       const b = await box(band);
       expect(b.y).toBeGreaterThanOrEqual(island.y);
       expect(b.x).toBeGreaterThanOrEqual(island.x);
       expect(b.x + b.width).toBeLessThanOrEqual(island.x + island.width + 0.5);
-      // the chat stays, at 50 %, and takes no taps (inert)
+      // Switch is a 44px target
+      expect((await box(band.getByRole("button", { name: "Switch", exact: true }))).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
+      // the chat stays as it was: not dimmed, not inert, no P13 band, no offline page
       const under = page.locator(".phone-island > .phone-page");
-      await expect(under).toHaveClass(/host-gone/);
-      await expect(under).toHaveCSS("opacity", "0.5");
-      expect(await under.evaluate((e) => (e as HTMLElement).inert)).toBe(true);
+      await expect(under).not.toHaveClass(/host-gone/);
+      expect(await under.evaluate((e) => (e as HTMLElement).inert)).toBe(false);
       await expect(under.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
-      // the top bar has only ☰ and PC ⌄, which stay on (pins and More are gone, HT-9; Back to a list, HT-10; HT-146)
+      await expect(page.locator(".host-band")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "PC is offline" })).toHaveCount(0);
+      // ☰ and PC ⌄ with the hollow ring
       await expect(top(page).getByRole("button")).toHaveCount(2);
       expect(await firstInTop(page)).toBe("Menu");
-      // the message box under the band takes no tap: no keyboard. (Playwright's roles still list an inert element, so it is
-      // tapped where it is drawn, as a finger would.)
-      const cb0 = await box(under.locator(".composer-editor"));
-      await page.touchscreen.tap(cb0.x + cb0.width / 2, cb0.y + cb0.height / 2);
-      await page.waitForTimeout(500);
-      expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(false);
-      // no offline page while the band shows
-      await expect(page.getByRole("heading", { name: "PC is offline" })).toHaveCount(0);
-      await page.screenshot({ path: info.outputPath(`p13-${size.width}.png`) });
+      await expect(computer(page).locator(".status-dot[data-status='off']")).toHaveCount(1);
+      // the box takes a tap: the keyboard opens
+      await page.locator(".composer-editor .cm-content").tap();
+      expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(true);
+      await page.screenshot({ path: info.outputPath(`c7-${size.width}.png`) });
 
-      // going on: Settings from you at the side menu's foot (HT-146), then Back: the offline page (P12) in the island, under
-      // the phone's top bar with ☰ and PC's name
+      // going on: Settings from the side menu, then Back: the chat under the band again, not the offline page (P12)
       await menuButton(page).tap();
       await page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: /Settings and account/ }).tap();
       await expect(title(page)).toHaveText("Settings");
       await back(page).tap();
-      await expect(page.getByRole("heading", { name: "PC is offline" })).toBeVisible({ timeout: 20_000 });
-      await expect(band).toHaveCount(0);
-      await expect(title(page)).toHaveText("PC");
-      await expect(computer(page)).toHaveAttribute("aria-label", "PC. Switch computer");
-      expect(await firstInTop(page)).toBe("Menu");
-      await expect(page.locator(".places")).toBeVisible();
-      await expect(page.locator(".topbar")).toHaveCount(0);
-      await expect(page.locator(".phone-island .host-off")).toBeVisible();
-      const check = page.getByRole("button", { name: "Check again", exact: true });
-      await expect(check).toBeVisible();
-      await expect(page.getByText("Tell me when PC is back")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
-      await expect(page.locator(".composer-editor")).toHaveCount(0);
-      // Check again full width in the page, a 44px target
-      const cb = await box(check);
-      const page12 = await box(page.locator(".phone-island .host-off"));
-      expect(cb.height).toBeGreaterThanOrEqual(TOUCH - 0.5);
-      expect(cb.width).toBeGreaterThan(page12.width - 60);
-      await page.screenshot({ path: info.outputPath(`p12-${size.width}.png`) });
-
-      // PC can be reached again: Check again brings its chat back
-      link.mend();
-      await check.tap();
-      await chatsList(page);
+      await expect(band).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(".chat-group.user").filter({ hasText: text })).toBeVisible();
       await expect(page.getByRole("heading", { name: "PC is offline" })).toHaveCount(0);
+      await expect(page.locator(".places")).toBeVisible();
+
+      // PC can be reached again: the PWA shown again asks at once, and the band goes
+      link.mend();
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(band).toHaveCount(0, { timeout: 45_000 });
+      await chatsList(page);
     });
 
-    test("no network: S8 in the phone's island, under the top bar with ☰ and PC, the Places bar under it; the chats come back with the network", async ({ page, context }, info) => {
+    // HT-150 (C6): with the chat kept, no network keeps the chat under its band; S8 shows only where nothing is kept (here,
+    // a phone that never reached PC, which shows P12 and then S8)
+    test("no network (HT-150): the chat kept stays under the band (C6) in the phone's island, under the top bar with ☰ and PC, the Places bar under it; with nothing kept S8; the chats come back with the network", async ({ page, context }, info) => {
+      test.setTimeout(120_000);
       await page.goto("/");
       await chatsList(page);
       await setTheme(page, size.width === 375 ? "light" : "dark");
       await context.setOffline(true);
-      await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator(".phone-island").getByText(S8_TEXT)).toBeVisible();
-      await expect(page.locator(".phone-island").getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+      const band = page.locator(".phone-island > .chat-band");
+      await expect(band).toHaveText("No connection. What is here stays, and a new message waits on this phone.", { timeout: 20_000 });
+      expect(await page.locator(".phone-island").evaluate((e) => e.firstElementChild?.classList.contains("chat-band"))).toBe(true);
+      await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0);
+      await expect(page.locator(".composer-editor")).toBeVisible();
       await expect(title(page)).toHaveText("PC");
       expect(await firstInTop(page)).toBe("Menu");
       await expect(page.locator(".places")).toBeVisible();
-      await expect(page.locator(".topbar, .composer-editor")).toHaveCount(0);
-      expect((await box(page.locator(".phone-island").getByRole("button", { name: "Try again", exact: true }))).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
-      await page.screenshot({ path: info.outputPath(`s8-${size.width}.png`) });
+      await expect(page.locator(".topbar")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(`c6-${size.width}.png`) });
       await context.setOffline(false);
-      await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0, { timeout: 20_000 });
+      await expect(band).toHaveCount(0, { timeout: 20_000 });
       await chatsList(page);
+
+      // nothing kept: a new phone (an empty localStorage) that never reached PC, then no network: S8
+      const fresh = await context.browser()!.newContext({ baseURL: info.project.use.baseURL, viewport: size, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      try {
+        const p2 = await fresh.newPage();
+        const link2 = await relay(p2);
+        await link2.cut();
+        await p2.goto("/");
+        // nothing kept: PC's offline page (P12), not a chat under a band
+        await expect(p2.getByRole("heading", { name: "PC is offline" })).toBeVisible({ timeout: 30_000 });
+        await expect(p2.locator(".chat-band, .composer-editor")).toHaveCount(0);
+        await fresh.setOffline(true);
+        await expect(p2.getByRole("heading", { name: "No connection" })).toBeVisible({ timeout: 20_000 });
+        await expect(p2.locator(".phone-island").getByText(S8_TEXT)).toBeVisible();
+        await expect(p2.locator(".phone-island").getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+        await expect(p2.locator(".web-app.phone .phone-top .phone-title")).toHaveText("PC");
+        await expect(p2.locator(".places")).toBeVisible();
+        await expect(p2.locator(".topbar, .composer-editor, .chat-band")).toHaveCount(0);
+        expect((await box(p2.locator(".phone-island").getByRole("button", { name: "Try again", exact: true }))).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
+        await p2.screenshot({ path: info.outputPath(`s8-${size.width}.png`) });
+        // the network and PC back: the chat comes
+        link2.mend();
+        await fresh.setOffline(false);
+        await expect(p2.getByRole("heading", { name: "No connection" })).toHaveCount(0, { timeout: 20_000 });
+        await expect(p2.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
+      } finally {
+        await fresh.close();
+      }
     });
   });
 }

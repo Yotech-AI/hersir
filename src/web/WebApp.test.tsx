@@ -26,16 +26,26 @@ vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
   const real = await importOriginal<typeof import("../components/phone/PhoneChat")>();
   return {
     ...real,
-    PhoneChat: ({ id, archive, at, menu, computer, places, band }: { id?: string; archive?: boolean; at?: string; menu?: unknown; computer?: unknown; places?: unknown; band?: unknown }) =>
-      createElement("section", { "data-phone-chat": id ?? "", "data-archive": String(!!archive), "data-at": at ?? "" },
+    // HT-150 QA: and the band of C6 or C7 (`notice`) and what a message written now waits for (`waitsFor`)
+    PhoneChat: ({ id, archive, at, menu, computer, places, band, notice, waitsFor }: { id?: string; archive?: boolean; at?: string; menu?: unknown; computer?: unknown; places?: unknown; band?: unknown; notice?: unknown; waitsFor?: string | null }) =>
+      createElement("section", { "data-phone-chat": id ?? "", "data-archive": String(!!archive), "data-at": at ?? "", "data-waits": waitsFor ?? "" },
         createElement("div", { "data-menu": "" }, menu as never), createElement("div", { "data-computer": "" }, computer as never),
-        createElement("div", { "data-places": "" }, places as never), createElement("div", { "data-band": "" }, band as never)),
+        createElement("div", { "data-places": "" }, places as never), createElement("div", { "data-band": "" }, band as never),
+        createElement("div", { "data-notice": "" }, notice as never)),
   };
 });
 
 // HT-146: what waits for you, as the Places bar and the Waiting for you placeholder read it
 const waitList: { now: unknown[] | null } = { now: null };
 vi.mock("../lib/waiting", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWaiting: (on: boolean) => (on ? waitList.now : []) }));
+
+// HT-150 QA: localStorage for what the phone keeps of the chat (components/phone/outbox.ts); empty unless a test keeps one
+const store = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, v); },
+  removeItem: (k: string) => { store.delete(k); },
+});
 
 const { WebApp } = await import("./WebApp");
 const { ON_A_COMPUTER } = await import("../lib/webApp");
@@ -377,5 +387,134 @@ describe("HT-146: the phone's places, their top bar and the Places bar", () => {
       expect(html, hash).not.toContain("data-phone-chat");
       expect(current(html), hash).toBeNull();
     }
+  });
+});
+
+// HT-150 QA (design/pwa-2/README.md, *The chat* 5 and 6; C6 and C7): on a phone, once it kept this computer's chat
+// (outbox.ts: the chat's id and its Chief), the chat stays when the phone goes offline (C6: the band No connection…, a
+// message written then waits for the connection) or the computer sleeps (C7: the band PC is asleep since 14:05… with Switch,
+// which opens Switch computer; a message waits for PC) or is connecting again (no band; a message waits for PC). S8 and
+// P12 show only where nothing is kept. The bands' words are the card's, word for word.
+const outbox = await import("../components/phone/outbox");
+const { OFFLINE_BAND, asleepBand, SWITCH, AsleepBand, OfflineBand } = await import("./screens");
+describe("HT-150: the chat offline and with the computer asleep", () => {
+  const chief = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "chief", status: "active", isLead: true, chatEnabled: true } as never;
+  const keep = (hostId = "h1") => outbox.rememberChat(hostId, "t1", chief);
+  afterEach(() => { layout.phone = false; store.clear(); outbox.resetOutbox(); });
+  const phoneAt = (...args: Parameters<typeof at>) => { layout.phone = true; return at(...args); };
+  const after = (html: string, marker: string) => html.slice(html.indexOf(marker));
+  const TWO = { hosts: [{ id: "h1", name: "PC", state: "connected", message: null }, { id: "h2", name: "MacBook", state: "connected", message: null }] };
+
+  it("the words are the card's, word for word", () => {
+    expect(OFFLINE_BAND).toBe("No connection. What is here stays, and a new message waits on this phone.");
+    expect(asleepBand("PC", "14:05")).toBe("PC is asleep since 14:05. The Chief answers when it wakes.");
+    expect(SWITCH).toBe("Switch");
+    const off = renderToStaticMarkup(createElement(OfflineBand));
+    expect(off).toMatch(/^<div class="chat-band" role="status"><span class="chat-band-mark">[\s\S]*<\/span><p class="chat-band-text">No connection\. What is here stays, and a new message waits on this phone\.<\/p><\/div>$/);
+    const since = new Date().setHours(14, 5, 0, 0);
+    const asleep = renderToStaticMarkup(createElement(AsleepBand, { host: "PC", since, onSwitch: () => {} })).replace(/<!-- -->/g, "");
+    expect(asleep).toContain("PC is asleep since 14:05. The Chief answers when it wakes. <button");
+    expect(asleep).toMatch(/<button type="button" class="chat-band-link" aria-haspopup="dialog">Switch<\/button>/);
+  });
+
+  it("C6: the phone offline with the chat kept: the chat stays under the band, a message waits for the connection; no S8", () => {
+    keep();
+    const html = phoneAt("#/chat", undefined, { online: false, ...TWO });
+    expect(html).toContain('data-phone-chat=""');
+    expect(html).toContain('data-waits="connection"');
+    expect(after(html, "data-notice")).toMatch(/^data-notice=""><div class="chat-band" role="status">/);
+    expect(html).toContain(OFFLINE_BAND);
+    expect(html).not.toContain(">No connection</h2>");
+    expect(html).not.toContain("Try again");
+    // the phone's frame stays: ☰, PC ⌄ and the Places bar
+    expect(after(html, "data-menu")).toMatch(/^data-menu=""><button[^>]*aria-label="Menu"/);
+    expect(after(html, "data-computer")).toMatch(/^data-computer=""><button type="button" class="phone-computer"/);
+    expect(after(html, "data-places")).toMatch(/^data-places=""><nav class="places"/);
+    // no P13 band over it
+    expect(after(html, "data-band")).toMatch(/^data-band=""><\/div>/);
+  });
+
+  it("the full-screen No connection (S8) shows only where nothing is kept: of another computer, or nothing at all", () => {
+    expect(phoneAt("#/chat", undefined, { online: false, ...TWO })).toContain(">No connection</h2>");
+    keep("h2");
+    const html = phoneAt("#/chat", undefined, { online: false, ...TWO });
+    expect(html).toContain(">No connection</h2>");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("C6 is the chat's: Waiting for you and the board offline keep S8 under their own top bar", () => {
+    keep();
+    for (const hash of ["#/waiting", "#/board"]) {
+      const html = phoneAt(hash, undefined, { online: false, ...TWO });
+      expect(html, hash).toContain(">No connection</h2>");
+      expect(html, hash).not.toContain(OFFLINE_BAND);
+    }
+  });
+
+  it("C7: the computer asleep with the chat kept: the chat stays under PC is asleep since <time>… with Switch; a message waits for PC; PC has the hollow ring", () => {
+    keep();
+    const since = new Date().setHours(14, 5, 0, 0);
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "offline", message: null, offlineSince: since });
+    expect(html).toContain('data-phone-chat=""');
+    expect(html).toContain('data-waits="computer"');
+    expect(after(html, "data-notice").replace(/<!-- -->/g, "")).toMatch(/^data-notice=""><div class="chat-band" role="status"><span class="chat-band-mark dot">[\s\S]*?<p class="chat-band-text">PC is asleep since 14:05\. The Chief answers when it wakes\. <button type="button" class="chat-band-link" aria-haspopup="dialog">Switch<\/button><\/p>/);
+    // no P12, no P13 band
+    expect(html).not.toContain(">PC is offline</h2>");
+    expect(html).not.toContain("Check again");
+    expect(after(html, "data-band")).toMatch(/^data-band=""><\/div>/);
+    // the top bar's PC ⌄ has the hollow ring (StatusDot off) before its name
+    expect(after(html, "data-computer")).toMatch(/^data-computer=""><button type="button" class="phone-computer"[^>]*><span class="status-dot" data-status="off"[^>]*><\/span><span class="phone-computer-name">PC<\/span>/);
+  });
+
+  it("C7 while PC went offline with its chat open (P13's case): the asleep band, not P13's", () => {
+    keep();
+    const at0 = new Date().setHours(9, 12, 0, 0);
+    const html = phoneAt("#/chat/t1", { id: "h1", name: "PC", state: "offline", message: null, offlineSince: at0 }, { went: { hostId: "h1", at: at0 } });
+    expect(html).toContain('data-phone-chat="t1"');
+    expect(html).toContain("PC is asleep since 09:12. The Chief answers when it wakes.");
+    expect(html).not.toContain("went offline at");
+    expect(html).not.toContain("host-band");
+  });
+
+  it("the computer connecting again with the chat kept: the chat, no band, a message waits for PC; no Connecting to PC… page", () => {
+    keep();
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "connecting", message: null });
+    expect(html).toContain('data-waits="computer"');
+    expect(after(html, "data-notice")).toMatch(/^data-notice=""><\/div>/);
+    expect(html).not.toContain(">Connecting to PC…</h2>");
+  });
+
+  it("with nothing kept, a computer asleep still shows its offline page (P12), and connected there is no band and nothing waits", () => {
+    expect(phoneAt("#/chat", { id: "h1", name: "PC", state: "offline", message: null })).toContain(">PC is offline</h2>");
+    keep();
+    const html = phoneAt("#/chat");
+    expect(html).toContain('data-waits=""');
+    expect(after(html, "data-notice")).toMatch(/^data-notice=""><\/div>/);
+    expect(after(html, "data-computer")).not.toMatch(/^data-computer=""><button[^>]*><span class="status-dot"/);
+  });
+
+  it("a computer that removed the phone: its own page, not the kept chat", () => {
+    keep();
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "removed", message: "This device was removed from PC." });
+    expect(html).toContain(">This device was removed from PC</h2>");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("at 600px and wider nothing changes: no network is S8", () => {
+    keep();
+    const html = at("#/chat", undefined, { online: false, ...TWO });
+    expect(html).toContain(">No connection</h2>");
+    expect(html).not.toContain(OFFLINE_BAND);
+  });
+
+  it("a new session with the same computer doesn't draw the chat again: DrawerHost's key has no epoch, on the phone and the desktop", async () => {
+    const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const src: string = fs.readFileSync(new URL("./WebApp.tsx", import.meta.url), "utf8");
+    expect(src).toContain('const chatKey = ws.selected ?? "";');
+    const keys = [...src.matchAll(/<DrawerHost key=\{([^}]+)\}>/g)].map((m) => m[1]);
+    expect(keys).toEqual(["chatKey", "chatKey"]);
+    // the web app's kept chats are per computer, without the epoch (useChat.ts)
+    const chat: string = fs.readFileSync(new URL("../components/chat/useChat.ts", import.meta.url), "utf8");
+    expect(chat).toContain('const workspace = web ? `${ws.selected ?? ""}` : `${ws.selected ?? ""}#${ws.epoch}`;');
   });
 });

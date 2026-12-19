@@ -472,19 +472,21 @@ test.describe("signing in and pairing the phone (GA-397)", () => {
     expect(db).toMatchObject({ box: undefined, sign: undefined, device: null, hosts: [] });
   });
 
-  test("no network shows S8, and the chat comes back with it", async ({ page, context, baseURL }) => {
+  // HT-150 (C6): the phone kept PC's chat, so no network keeps it under the band instead of S8 (S8 is for a phone that
+  // kept nothing: hosts-phone.spec.ts)
+  test("no network keeps the chat under the band (C6), and the band goes with the network back", async ({ page, context, baseURL }) => {
     // the fixture's phone, already paired with PC
     await page.goto(baseURL!);
     await chatsOf(page, "PC");
     await context.setOffline(true);
-    await expect(page.getByRole("heading", { name: "No connection" })).toBeVisible();
+    const band = page.locator(".phone-island > .chat-band");
+    await expect(band).toHaveText("No connection. What is here stays, and a new message waits on this phone.", { timeout: 20_000 });
     // in the phone's island, under its top bar with ☰ and PC (HT-146)
-    await expect(page.locator(".phone-island").getByRole("heading", { name: "No connection" })).toBeVisible();
     await expect(page.locator(".phone-top .phone-title")).toHaveText("PC");
-    await expect(page.getByText("This phone is offline, so Hersir can't reach PC. It tries again as soon as the phone is back online.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-    await context.setOffline(false);
     await expect(page.getByRole("heading", { name: "No connection" })).toHaveCount(0);
+    await expect(page.locator(".composer-editor")).toBeVisible();
+    await context.setOffline(false);
+    await expect(band).toHaveCount(0, { timeout: 20_000 });
     await chatsOf(page, "PC");
   });
 

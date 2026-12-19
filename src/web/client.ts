@@ -1,7 +1,9 @@
 // The PWA's client (research 5.8, *The PWA's client*; GA-396): the device's sessions with its hosts, through Hersir Cloud's
 // relay (Reverb, reverb.ts), end to end encrypted (noise.ts). Card 3 and later screens rely on it:
 //
-// - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`);
+// - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`); HT-150:
+//   `connect(hostId, true)` asks a host that is offline again without showing it as connecting meanwhile (the phone's
+//   check whether a computer asleep woke, main.ts), so the chat's band doesn't come and go;
 // - `call(hostId, cmd, args)`: one of the host's commands, as the app's `invoke` sends it; its answer, or the host's
 //   sentence as an Error. An answer over the session's 1 MiB comes as a blob and is read here;
 // - `on(hostId, event, f)`: the host's events (`watch`);
@@ -260,14 +262,17 @@ export class Client {
 
   // ---- sessions ----
 
-  /** A session with a host: started unless one runs, or waits for the one starting. */
-  connect(hostId: string): Promise<void> {
+  /** A session with a host: started unless one runs, or waits for the one starting. `quiet` (HT-150): a host that is
+   *  offline stays so until its session is up, instead of connecting meanwhile. */
+  connect(hostId: string, quiet = false): Promise<void> {
     const l = this.link(hostId);
     if (l.session) return Promise.resolve();
     if (l.connecting) return l.connecting;
-    l.state = "connecting";
-    l.message = null;
-    this.moved();
+    if (!quiet || l.state !== "offline") {
+      l.state = "connecting";
+      l.message = null;
+      this.moved();
+    }
     l.connecting = this.start(l).finally(() => { l.connecting = null; });
     return l.connecting;
   }
