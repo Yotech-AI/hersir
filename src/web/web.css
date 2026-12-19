@@ -280,7 +280,7 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .place-count { display: inline-flex; align-items: center; gap: var(--pwa-space-1); height: 20px; padding: 0 6px; border-radius: var(--radius-full);
   background: var(--needs-soft); color: var(--needs); font: 600 13px/20px var(--font-sans); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 
-/* The board until its own card: centred under the top bar, as a place a phone doesn't show */
+/* A place a phone doesn't show: centred under the top bar */
 .web-app.phone .phone-island > .phone-elsewhere { flex: 1; }
 
 /* Earlier chats (C8), one level down: the search field on raised-2 over the list, no line under it; the rows plain, the
@@ -494,10 +494,80 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .web-app.phone .pb-title { color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); overflow-wrap: anywhere; }
 .web-app.phone .pb-state { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 
-/* HT-151: a card's page until card 9 builds it: its title in Title and its column in Meta text-2, 16 from the sides */
-.web-app.phone .phone-card-page { display: flex; flex-direction: column; gap: var(--pwa-space-2); padding: var(--pwa-space-4) var(--pwa-side); }
-.web-app.phone .pcp-title { margin: 0; color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); overflow-wrap: anywhere; }
-.web-app.phone :is(.pcp-column, .pcp-note) { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+/* ---------- HT-153: the board on a phone, read-only (design/pwa-2/README.md, *The screens* → "The board is read-only
+   first"; B1, B2; components/phone/PhoneBoard.tsx, PhoneCardPage.tsx) ----------
+   B1: the columns as tabs in one row that scrolls sideways, 20 from the sides: each 44 high to tap, its name in Meta text
+   and its count in text-3, the current one on a raised-2 pill. A card's row, 14 from its hairline: the id in Mono text-3,
+   the title in Body (two lines at most), and a line in Meta text-2 with its dot. The hairline between rows starts at the
+   words. Under the rows the read-only line in Meta text-2, centred, over the Places bar. */
+.web-app.phone .phone-board { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.web-app.phone .pbd-tabs { display: flex; flex: none; gap: 2px; padding: 0 var(--pwa-space-3); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.web-app.phone .pbd-tabs::-webkit-scrollbar { display: none; }
+.web-app.phone .pbd-tab { display: inline-flex; flex: none; align-items: center; height: var(--tap); padding: 0; border: 0; background: none; color: var(--text);
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.web-app.phone .pbd-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--pwa-space-3); border-radius: var(--radius-full);
+  font: var(--type-meta); letter-spacing: var(--type-meta-spacing); white-space: nowrap; }
+.web-app.phone .pbd-tab:hover .pbd-pill { background: var(--raised); }
+.web-app.phone .pbd-tab.on .pbd-pill { background: var(--raised-2); }
+.web-app.phone .pbd-tab:focus-visible { outline: none; }
+.web-app.phone .pbd-tab:focus-visible .pbd-pill { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.web-app.phone .pbd-count { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.web-app.phone .pbd-tab.on .pbd-count { color: var(--text-2); }
+.web-app.phone .pbd-scroll { flex: 1; min-height: 0; padding: var(--pwa-space-1) 0 var(--pwa-space-4); overflow-y: auto; overscroll-behavior: contain; }
+.web-app.phone .pbd-list { margin: 0; padding: 0; list-style: none; }
+.web-app.phone .pbd-list > li { position: relative; }
+.web-app.phone .pbd-list > li + li::before { content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 1px; background: var(--line); }
+.web-app.phone .pbd-row { display: flex; flex-direction: column; gap: 2px; padding: 14px 20px; color: var(--text); text-decoration: none;
+  -webkit-tap-highlight-color: transparent; }
+.web-app.phone .pbd-row:active { background: var(--raised); }
+.web-app.phone .pbd-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.web-app.phone .pbd-row .id { align-self: flex-start; color: var(--text-3); }
+.web-app.phone .pbd-title { display: -webkit-box; overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); overflow-wrap: anywhere;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.web-app.phone :is(.pbd-state, .pcp-state) { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 2px 0 0; color: var(--text-2); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); }
+.web-app.phone :is(.pbd-note, .pcp-note) { margin: 0; padding: var(--pwa-space-3) 20px; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pbd-readonly { flex: none; margin: 0; padding: var(--pwa-space-2) 24px var(--pwa-space-3); color: var(--text-2); font: var(--type-meta);
+  letter-spacing: var(--type-meta-spacing); text-align: center; }
+html.kb-open .web-app.phone .pbd-readonly { display: none; }
+.web-app.phone .pbd-projects .computer-row { min-height: 60px; }
+
+/* B2: the id in the top bar in Mono text. The card's title in Title; Column, Agent and Priority in Meta, the label in
+   text-2 in a column of 100 and its value in text; the working line in Meta text-2 with its dot. Description, Runs and
+   Comments, each a Meta text-2 heading 24 under what is above it: the description in Body text-2, a run's row in Meta text
+   with its dot, a comment's who and when in Meta text-2 over its text in Body. 20 from the sides. The text box at the foot,
+   16 from the sides and the bottom, as the chat's: Send on its right. */
+.web-app.phone .phone-top .pcp-id { color: var(--text); }
+.web-app.phone .phone-card-page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.web-app.phone .pcp-scroll { flex: 1; min-height: 0; padding: var(--pwa-space-2) 20px var(--pwa-space-5); overflow-y: auto; overscroll-behavior: contain; }
+.web-app.phone .pcp-scroll > .pcp-note { padding: 0; }
+.web-app.phone .pcp-title { margin: 0 0 var(--pwa-space-3); color: var(--text); font: var(--type-title); letter-spacing: var(--type-title-spacing); overflow-wrap: anywhere; }
+.web-app.phone .pcp-props { display: flex; flex-direction: column; gap: 6px; margin: 0; font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pcp-prop { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: baseline; }
+.web-app.phone .pcp-prop dt { color: var(--text-2); }
+.web-app.phone .pcp-prop dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.web-app.phone .pcp-state { margin-top: var(--pwa-space-3); }
+.web-app.phone .pcp-section { display: flex; flex-direction: column; gap: var(--pwa-space-3); margin-top: var(--pwa-space-5); }
+.web-app.phone .pcp-head { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pcp-none { margin: 0; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pcp-text { min-width: 0; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); overflow-wrap: anywhere; }
+.web-app.phone .pcp-text.pcp-description { color: var(--text-2); }
+.web-app.phone .pcp-text .prose { font-size: 16px; line-height: 1.5; color: inherit; }
+.web-app.phone :is(.pcp-runs, .pcp-comments) { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.web-app.phone .pcp-runs { gap: var(--pwa-space-2); }
+.web-app.phone .pcp-run { display: flex; align-items: center; gap: var(--pwa-space-2); color: var(--text); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pcp-comments { gap: var(--pwa-space-4); }
+.web-app.phone .pcp-comment { display: flex; flex-direction: column; gap: var(--pwa-space-1); }
+.web-app.phone .pcp-comment-head { margin: 0; color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .pcp-ask { display: flex; flex: none; flex-direction: column; gap: var(--pwa-space-2); padding: 0 var(--pwa-side) calc(var(--pwa-side) + env(safe-area-inset-bottom)); }
+html.kb-open .web-app.phone .pcp-ask { padding-bottom: var(--pwa-space-2); }
+.web-app.phone .pcp-ask .wf-error { margin: 0; }
+.web-app.phone .composer-box.pcp-box { display: flex; flex-direction: column; border: 1px solid var(--line); }
+.web-app.phone .pcp-field { display: block; width: 100%; min-height: 24px; margin: 0; padding: 2px 4px 0 2px; border: 0; outline: none; background: none; color: var(--text);
+  font: var(--type-body); letter-spacing: var(--type-body-spacing); line-height: 24px; resize: none; overflow-y: auto; }
+.web-app.phone .pcp-field::placeholder { color: var(--text-3); }
+.web-app.phone .pcp-field:disabled { opacity: .6; }
+.web-app.phone .pcp-foot { justify-content: flex-end; }
 
 /* ---------- HT-152: Waiting for you, a place of its own on a phone (design/pwa-2/README.md, *The chat* 9; W1 to W3;
    components/phone/PhoneWaiting.tsx) ----------
