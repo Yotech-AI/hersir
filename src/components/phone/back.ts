@@ -24,13 +24,14 @@ export function watchSteps(): void {
 }
 
 /** The address becomes `r` in this same step (a new chat once it has its id): Back then skips what it was. */
-export function replaceRoute(r: Route): void {
-  history.replaceState({ phoneDepth: depth }, "", href(r));
+export function replaceRoute(r: Route | string): void {
+  // HT-138: an address of the web app's own (a workspace's board, src/web/teams/route.ts) as it is
+  history.replaceState({ phoneDepth: depth }, "", typeof r === "string" ? r : href(r));
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 /** Back: the step before, when it is the web app's; else `to`, in place of this step. */
-export function goBack(to: Route): void {
+export function goBack(to: Route | string): void {
   if (watching && depth > 0) history.back();
   else replaceRoute(to);
 }

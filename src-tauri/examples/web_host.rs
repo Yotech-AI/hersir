@@ -57,6 +57,20 @@
 //! Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and `GET /teams/audit-key`. The authenticator's code
 //! for admin calls is `/signin`'s `code`.
 //!
+//! HT-138, a workspace's read-only board on app.hersir.dev: a sharing computer (a desktop device of the account with that
+//! email, the fixture's account by default, registered once and opening the workspace) does over the fake's API what
+//! Hersir on it would. `POST /teams/share?ws=&key=&name=[&email=]` shares a project (`POST …/projects`): its team's columns
+//! To do, In progress, Review and Done; KEY-1 "Sign-in page" in To do, assigned to the sharer, with a comment; KEY-2 "Board on the
+//! web" in In progress, with a run going (Frontend on Claude Code, started 12 minutes ago); KEY-3 "Release notes" in Done; it
+//! answers `{ projectId, teamId, memberId, columns: { <name>: <id> }, cards: { <KEY-n>: <id> } }`.
+//! `POST /teams/change?ws=&tbl=&row=&cols=<JSON object>[&op=update|insert|delete][&email=]` sends one change
+//! (`POST …/changes`), as the sharing computer's outbox would: `{ accepted, refused }`; Hersir Cloud rings `ws.changed`.
+//! `POST /teams/unshare?ws=&project=[&email=]` stops sharing it. `POST /teams/forget?ws=[&seq=]` makes the fake forget the
+//! workspace's changes up to `seq` (its newest by default), so a web app further behind gets `410 too_old` and loads the
+//! rows again. `POST /teams/ring?on=false` makes Hersir Cloud's `ws.changed` go to no one (`on=true` rings again), as when
+//! it couldn't send them: a web app then catches up only when it asks. `GET /teams/feed?ws=` is the workspace's feed as the
+//! fake keeps it.
+//!
 //! To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
@@ -91,6 +105,7 @@ mod harness {
     use gizai_cloud_client::keys::DeviceKeys;
     use gizai_cloud_client::pairing::{self as codes, DeviceSide, HostSide};
     use gizai_cloud_client::relay::Join;
+    use gizai_cloud_client::workspaces::{ChangeOut, ChangesIn, NewSharedProject};
     use gizai_core::model::{AgentInput, ProjectInput};
     use gizai_lib::cloud::{self, Config};
     use gizai_lib::remote::{self, RemoteChange, dispatch, events};
@@ -562,8 +577,119 @@ mod harness {
                 f.set_plan(&f.account().id, plan);
                 Ok(json!({ "plan": status }))
             }
+            // HT-138: the sharing computer
+            "/teams/share" => share(f, query),
+            "/teams/change" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let tbl = param(query, "tbl").ok_or("?tbl=<shared table> is needed")?;
+                let row = param(query, "row").ok_or("?row=<row id> is needed")?;
+                let op = param(query, "op").unwrap_or_else(|| "update".into());
+                let cols: Option<Value> = match param(query, "cols") {
+                    Some(c) => Some(serde_json::from_str(&c).map_err(|e| format!("?cols isn't JSON: {e}"))?),
+                    None if op == "delete" => None,
+                    None => return Err("?cols=<JSON object> is needed".into()),
+                };
+                let (api, device) = sharer(f, query, &ws)?;
+                let change = ChangeOut { id: uuid(), tbl, row_id: row, op, cols, base_version: None };
+                let answer = api.send_changes(&ws, &ChangesIn { device_id: device, sharing_version: sharing_version(), changes: vec![change] })
+                    .map_err(|e| format!("The change wasn't sent: {e}"))?;
+                Ok(serde_json::to_value(&answer).unwrap_or(Value::Null))
+            }
+            "/teams/unshare" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let project = param(query, "project").ok_or("?project=<project id> is needed")?;
+                let (api, _) = sharer(f, query, &ws)?;
+                api.unshare_project(&ws, &project).map_err(|e| format!("It wasn't stopped: {e}"))?;
+                Ok(json!({ "unshared": project }))
+            }
+            "/teams/ring" => {
+                let on = param(query, "on").ok_or("?on=true|false is needed")? != "false";
+                f.drop_events("ws.changed", !on);
+                Ok(json!({ "ring": on }))
+            }
+            "/teams/forget" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let newest = f.workspace_changes(&ws).iter().filter_map(|c| c["seq"].as_i64()).max().unwrap_or(0);
+                let seq = param(query, "seq").and_then(|s| s.parse().ok()).unwrap_or(newest);
+                f.forget_changes(&ws, seq);
+                Ok(json!({ "forgotten": seq }))
+            }
             _ => Err(format!("No POST {path} here.")),
         }
+    }
+
+    /// HT-138: `sharing-schema.json`'s version, which the sharing computer's calls carry.
+    fn sharing_version() -> u32 {
+        gizai_core::sharing::SharingSchema::load().map(|s| s.version).unwrap_or(0)
+    }
+
+    /// HT-138: the sharing computer of the account with `?email=` (the fixture's account without it): a computer device
+    /// registered once, which opens workspace `ws` here. Its API, and its device id.
+    fn sharer(f: &FakeCloud, query: &std::collections::HashMap<String, String>, ws: &str) -> Result<(Api, String), String> {
+        static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+        let account = match param(query, "email") {
+            Some(email) => f.account_with_email(&email),
+            None => f.account(),
+        };
+        let mut known = SHARERS.lock().unwrap_or_else(|e| e.into_inner());
+        let (device, token) = match known.iter().find(|(a, _, _)| *a == account.id) {
+            Some((_, d, t)) => (d.clone(), t.clone()),
+            None => {
+                let keys = DeviceKeys::generate().map_err(|e| format!("the sharing computer's keys: {e}"))?;
+                let device = uuid();
+                let registered = Api::register(f.url(), &f.browser_token(&account.id), &NewDevice {
+                    device_id: device.clone(), name: "Sharing computer".into(), platform: "linux".into(), app_version: env!("CARGO_PKG_VERSION").into(),
+                    sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "desktop".into(),
+                }).map_err(|e| format!("the sharing computer's registration: {e}"))?;
+                known.push((account.id.clone(), device.clone(), registered.device_token.clone()));
+                (device, registered.device_token)
+            }
+        };
+        drop(known);
+        let api = Api::new(f.url(), &token).map_err(|e| format!("the sharing computer's API: {e}"))?;
+        api.open_workspace(ws, &device).map_err(|e| format!("The sharing computer can't open {ws}: {e}"))?;
+        Ok((api, device))
+    }
+
+    /// HT-138: `POST /teams/share`: a project with its columns and three cards, shared with the workspace.
+    fn share(f: &FakeCloud, query: &std::collections::HashMap<String, String>) -> Result<Value, String> {
+        let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+        let key = param(query, "key").ok_or("?key=<project key> is needed")?.to_uppercase();
+        let name = param(query, "name").unwrap_or_else(|| format!("Project {key}"));
+        let (api, _) = sharer(f, query, &ws)?;
+        let me = api.workspaces().map_err(|e| format!("The sharing computer's workspaces: {e}"))?
+            .into_iter().find(|w| w.id == ws).ok_or("The sharing computer's account isn't a member of that workspace.")?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let (project, team) = (uuid(), uuid());
+        let columns: Vec<(&str, &str, String)> = [("To do", "ready"), ("In progress", "in_progress"), ("Review", "review"), ("Done", "done")]
+            .into_iter().map(|(n, c)| (n, c, uuid())).collect();
+        let col = |n: &str| columns.iter().find(|c| c.0 == n).map(|c| c.2.clone()).unwrap_or_default();
+        let cards: Vec<(String, String, &str, &str)> = [("Sign-in page", "To do"), ("Board on the web", "In progress"), ("Release notes", "Done")]
+            .into_iter().enumerate().map(|(i, (t, c))| (format!("{key}-{}", i + 1), uuid(), t, c)).collect();
+        let mut rows = std::collections::BTreeMap::new();
+        rows.insert("projects".to_string(), vec![json!({ "id": project, "name": name, "key": key, "color": "#3b82f6", "status": "active", "team_id": team })]);
+        rows.insert("workflow_states".to_string(), columns.iter().enumerate().map(|(i, (n, c, id))| json!({
+            "id": id, "team_id": team, "name": n, "category": c, "sort_key": format!("a{i}"),
+            "next_state_id": columns.get(i + 1).map(|x| x.2.clone()),
+        })).collect());
+        rows.insert("tasks".to_string(), cards.iter().enumerate().map(|(i, (ident, id, title, c))| json!({
+            "id": id, "project_id": project, "identifier": ident, "title": title, "description_md": format!("What {title} needs."),
+            "state_id": col(c), "state_category": columns.iter().find(|x| x.0 == *c).map(|x| x.1), "sort_key": format!("a{i}"), "priority": 2,
+            "assignee_actor_id": if i == 0 { Value::String(me.member_id.clone()) } else { Value::Null },
+        })).collect());
+        rows.insert("comments".to_string(), vec![json!({
+            "id": uuid(), "task_id": cards[0].1, "author_actor_id": me.member_id, "body_md": "The form goes first, then the reset link.", "created_at": now - 60 * 60_000,
+        })]);
+        rows.insert("run_summaries".to_string(), vec![json!({
+            "run_id": uuid(), "task_id": cards[1].1, "agent_name": "Frontend", "agent_role": "frontend", "member_id": me.member_id,
+            "computer_name": "Sharing computer", "cli": "claude_code", "model": null, "started_at": now - 12 * 60_000, "ended_at": null,
+            "status": "running", "outcome": null, "summary": null, "branch": format!("hersir/{}", cards[1].0.to_lowercase()),
+        })]);
+        api.share_project(&ws, &NewSharedProject { project_id: project.clone(), key: key.clone(), sharing_version: sharing_version(), rows })
+            .map_err(|e| format!("{key} wasn't shared: {e}"))?;
+        let columns: serde_json::Map<String, Value> = columns.iter().map(|(n, _, id)| (n.to_string(), json!(id))).collect();
+        let cards: serde_json::Map<String, Value> = cards.iter().map(|(ident, id, _, _)| (ident.clone(), json!(id))).collect();
+        Ok(json!({ "projectId": project, "teamId": team, "memberId": me.member_id, "columns": columns, "cards": cards }))
     }
 
     /// HT-137: a control parameter, percent-decoded (`+` is a space); None when it is missing or empty.
@@ -663,6 +789,8 @@ mod harness {
             "/teams/invites" => Value::Array(f.workspace_invites(&query("ws"))),
             "/teams/audit" => Value::Array(f.workspace_audit(&query("ws"))),
             "/teams/audit-key" => json!({ "key": f.audit_key_b64() }),
+            // HT-138: the workspace's change feed
+            "/teams/feed" => Value::Array(f.workspace_changes(&query("ws"))),
             "/chat" => chats(pc),
             "/prompts" => prompts(pc),
             "/pending" => kept_calls(pc, &query("thread")),

@@ -53,6 +53,30 @@ workspaces with your role, and opens or closes one on this computer. Both show o
   `remove_member`, `set_sharing_versions`, `forget_changes` and `touch_row` set a test up, and `workspace_received`,
   `workspace_rows` and `workspace_changes` show what a computer sent.
 
+## The read-only board on app.hersir.dev (phase 2, HT-138)
+
+Every member and viewer sees a workspace's shared projects on app.hersir.dev, read-only, the same for every role: the
+desktop's own board (`components/Board.tsx`, `readOnly`) and card page (`pages/TaskPage.tsx`, `shared`), with members as
+assignees, run summaries (a teammate's agent at work is the teal dot with "Frontend for Ben") and the card's activity (its
+comments, and what changed on it while the page was open). Nothing that writes shows; under the board: "Read-only for now.
+Cards change on the computers that share them." On a phone, HT-153's board and card page show the same, without the text
+box. Only with `TEAMS_ON`.
+
+- **The addresses** (`src/web/teams/route.ts`): `#/ws/<id>/board`, `#/ws/<id>/board/<project id>` and
+  `#/ws/<id>/card/<KEY-n>`. The workspace's side, its Overview and the phone's side menu list its shared projects.
+- **The cloud adapter** (`src/web/teams/cloud.ts`, `cloudRows.ts`): while a workspace's board or card shows, the web
+  build's `invoke` answers the board's and card's reads (`list_tasks`, `get_task`, `get_team`, `list_comments`,
+  `task_activity`, `list_runs`, `live_runs` …) from the workspace's rows, never from your computer, and refuses what would
+  change a card, a comment, a label, a run or a pull request. The rows come from `GET …/projects/{project_id}/rows` and stay current from `GET …/changes?after=<seq>`:
+  on `ws.changed`, every 30 seconds while Reverb can't be reached, and once at each reconnect; `410 too_old` loads the rows
+  again.
+- **Which projects a workspace shares**: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by }]`, read again
+  with each change (a share or a stop puts nothing in the feed). HC-c's contract doesn't name this call yet; without it
+  the board shows no projects.
+- **The fake Hersir Cloud** answers that call. The web harness (`src-tauri/examples/web_host.rs`) plays the sharing
+  computer on its control port: `/teams/share`, `/teams/change`, `/teams/unshare`, `/teams/forget`, `/teams/ring` and
+  `GET /teams/feed`.
+
 ## A shared project on a member's computer (phase 3, HT-139)
 
 A member opens a workspace's shared project on their own computer, and it works there like any project, also offline.

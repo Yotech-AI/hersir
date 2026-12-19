@@ -72,6 +72,8 @@ import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
 import { webPlace, wsHref } from "./teams/route";
 import { startTeams, teamsEvent } from "./teams/store";
+import { cloudAnswer, cloudChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
+import { setAnsweredHere } from "../api";
 import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
 // ---- the address first: a pairing link's secret leaves it before anything else runs ----
@@ -403,9 +405,12 @@ function startApp(d: WebDevice): Client {
         return null;
       }
       case "screenshot_bytes": return (await fileOf(await c.call(selected, cmd, a))).arrayBuffer();
-      default: return c.call(selected, cmd, a);
+      // HT-138: while a workspace's board or card shows, Hersir Cloud's rows answer their reads and refuse their writes
+      // (teams/cloud.ts); the rest still goes to the computer
+      default: return cloudAnswer(cmd, a) ?? c.call(selected, cmd, a);
     }
   }, { shouldMockEvents: true });
+  setAnsweredHere(cloudOwns);
   for (const h of d.hosts) listen(c, h.hostId);
   const up = new Set<string>();
   c.onChange(() => {
@@ -428,8 +433,17 @@ function startApp(d: WebDevice): Client {
     watch: (id) => c.watch(`private-workspace.${id}`),
   });
   c.onChannel = (channel, event, data) => {
-    if (channel.startsWith("private-workspace.")) teamsEvent(event, data, channel.slice("private-workspace.".length));
+    if (!channel.startsWith("private-workspace.")) return;
+    const ws = channel.slice("private-workspace.".length);
+    teamsEvent(event, data, ws);
+    // HT-138: a shared project changed; the board catches up
+    if (event === "ws.changed") cloudChanged(ws, data);
   };
+  // HT-138: the shared boards on app.hersir.dev, kept current from each workspace's feed: on the ring, every 30 seconds
+  // while Reverb can't be reached, and once at each reconnect
+  startCloud({ device: d, relayUp: () => c.relayUp(), relay: () => c.relay() });
+  c.onRelay = (up) => { if (up) cloudReconnected(); };
+  if (TEAMS_ON) c.relay();
   // a computer removed this phone (or the account page did): `device.removed` on the account's channel
   c.onAccount = (event, data) => {
     teamsEvent(event, data);

@@ -6,13 +6,16 @@
 // - #/ws/<id>, #/ws/<id>/members, #/ws/<id>/audit, #/ws/<id>/plan: a workspace's Overview, Members, Audit log, and Plan and
 //   seats (HT-134's TW03 to TW30), only with TEAMS_ON;
 // - #/invite: an invite's page; its token came in /invite#t=<token> and left the address at once (main.ts).
+// - HT-138: #/ws/<id>/board (its first shared project's) and #/ws/<id>/board/<project id>: a shared project's board,
+//   read-only; #/ws/<id>/card/<KEY-n>: one of its cards. Only with TEAMS_ON.
 import { useEffect, useState } from "react";
 
 export type AccountTab = "account" | "devices" | "plan";
-export type WsPlace = "overview" | "members" | "audit" | "plan";
+export type WsPlace = "overview" | "members" | "audit" | "plan" | "board" | "card";
 export type WebPlace =
   | { kind: "account"; tab: AccountTab; back: string | null }
-  | { kind: "ws"; id: string; place: WsPlace; back: string | null }
+  /** `item`: on the board, its project's id (none: the first); on a card, the card's identifier. */
+  | { kind: "ws"; id: string; place: WsPlace; back: string | null; item?: string }
   | { kind: "invite" };
 
 const decoded = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -27,6 +30,9 @@ export function webPlace(hash: string): WebPlace | null {
   }
   if (parts[0] === "ws" && parts[1]) {
     const p = parts[2];
+    if ((p === "board" || p === "card") && (p === "board" || parts[3])) {
+      return { kind: "ws", id: decoded(parts[1]), place: p, back, ...(parts[3] ? { item: decoded(parts[3]) } : {}) };
+    }
     const place: WsPlace = p === "members" || p === "audit" || p === "plan" ? p : "overview";
     return { kind: "ws", id: decoded(parts[1]), place, back };
   }
@@ -37,6 +43,10 @@ export function webPlace(hash: string): WebPlace | null {
 export const accountHref = (tab: AccountTab = "account") => (tab === "account" ? "#/account" : `#/account/${tab}`);
 export const wsHref = (id: string, place: WsPlace = "overview") =>
   `#/ws/${encodeURIComponent(id)}${place === "overview" ? "" : `/${place}`}`;
+/** HT-138: a shared project's board (none: the first one's). */
+export const boardHref = (ws: string, projectId?: string | null) => `${wsHref(ws, "board")}${projectId ? `/${encodeURIComponent(projectId)}` : ""}`;
+/** HT-138: a shared card's page, by its identifier (HT-12). */
+export const cardHref = (ws: string, identifier: string) => `${wsHref(ws, "card")}/${encodeURIComponent(identifier)}`;
 
 /** The web place the address is now, if it is one. */
 export function useWebPlace(): WebPlace | null {

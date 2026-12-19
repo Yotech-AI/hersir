@@ -224,3 +224,14 @@ button.tm-row:hover, a.tm-row:hover { background: var(--hover); }
   .inv-col { margin-top: 32px; }
   .inv-col .rows > div { flex-direction: column; gap: 2px; }
 }
+
+/* HT-138: a workspace's shared projects (SharedBoard.tsx): the side's projects with their colour dot, the board, the line under
+   it, and the Overview's project rows */
+.tm-side .nav-item .dot, .tm-project .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 0 4px; }
+.tm-board { flex: 1; min-height: 0; }
+.tm-board-line { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--text-2);
+  font-size: var(--fs-sm); }
+.tm-board-line .icon { flex: none; }
+a.ws-row.tm-project { color: inherit; text-decoration: none; }
+a.ws-row.tm-project:hover b { text-decoration: underline; }
+a.ws-row.tm-project .grow { flex-direction: row; align-items: baseline; gap: 10px; }

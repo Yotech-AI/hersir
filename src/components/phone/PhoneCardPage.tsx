@@ -11,6 +11,8 @@
 //   first ("About HT-131: …"), and the chat opens.
 // Nothing here writes on the card: no Move to, no comment field, no Run or Stop; changes, screenshots and Open in editor stay
 // on the desktop. What it shows comes from lib/boardSource (getCard).
+// HT-138: `board`, a card of a Hersir Cloud workspace's shared project on app.hersir.dev (#/ws/<id>/card/<KEY-n>): Back goes
+// to that board, and there is no text box, as the Chief belongs to a computer.
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { mainChat, sendChat } from "../../api";
@@ -125,14 +127,14 @@ function Card({ c, now }: { c: CardPage; now: number }) {
   );
 }
 
-/** `id`: the card's identifier or its internal id. */
-export function PhoneCardPage({ id }: { id: string }) {
+/** `id`: the card's identifier or its internal id. `board` (HT-138): a shared card's project's board on app.hersir.dev. */
+export function PhoneCardPage({ id, board }: { id: string; board?: (projectId: string | null) => string }) {
   const card = useData(() => getCard(id), [id]);
   const c = card.data;
   // how long ago, again each minute while the phone shows it
   const now = useClock(60_000);
   // Back without a step of the web app's behind it (a link from a notification): the card's project's board
-  const back: Route = c?.projectId ? { page: "board", project: c.projectId } : { page: "board" };
+  const back: Route | string = board ? board(c?.projectId ?? null) : c?.projectId ? { page: "board", project: c.projectId } : { page: "board" };
   const title = c?.identifier ?? (IDENTIFIER.test(id) ? id.toUpperCase() : "");
   return (
     <>
@@ -142,7 +144,7 @@ export function PhoneCardPage({ id }: { id: string }) {
           <div className="pcp-scroll">
             {card.error ? <p className="pcp-note" role="alert">{card.error}</p> : c && <Card c={c} now={now} />}
           </div>
-          {c && <AskAbout key={c.identifier} identifier={c.identifier} />}
+          {c && !board && <AskAbout key={c.identifier} identifier={c.identifier} />}
         </div>
       </div>
     </>

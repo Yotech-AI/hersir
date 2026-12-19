@@ -43,7 +43,7 @@ export function PhoneTopBar({ left, title, children }: { left?: ReactNode; title
 
 /** Back, to the step before when it is the web app's, else to the chat. HT-152: `to`, where it goes else (one thing open
  *  under Waiting for you: Waiting for you). */
-export function BackButton({ to = { page: "chat" } }: { to?: Route }) {
+export function BackButton({ to = { page: "chat" } }: { to?: Route | string }) {
   return (
     <button type="button" className="btn ghost icon-only" aria-label="Back" title="Back" onClick={() => goBack(to)}>
       <Icon icon={ChevronLeft} size={22} /></button>
