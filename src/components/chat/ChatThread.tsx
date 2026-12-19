@@ -57,7 +57,7 @@ import { isWebApp } from "../../lib/webApp";
 import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
 import { StatusDot } from "../../web/StatusDot";
-import { addWaiting, dropWaiting, useKeptChat, type WaitingMessage } from "../phone/outbox";
+import { addWaiting, dropWaiting, lostConnection, useKeptChat, type WaitingMessage } from "../phone/outbox";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 /** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
@@ -457,9 +457,19 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       setOutbox((o) => o.map((x) => (x.key === out.key ? { ...x, stored: true } : x)));
       if (!working) setWorking(true);
     } catch (e) {
-      // it waits again, and so do those after it, until the next time the phone and the computer are back
       setOutbox((o) => o.filter((x) => x.key !== out.key));
-      failedAt.current = back.current;
+      if (lostConnection(e, ws.shown?.name ?? "")) {
+        // the phone or the computer went again: it waits again, and so do those after it, until they are back
+        failedAt.current = back.current;
+        return;
+      }
+      // the computer refused it: it waits no more, and its text goes back to the box, above what is typed there
+      dropWaiting(host, w.key);
+      const b = box.current;
+      if (b) {
+        const typed = b.text().trim();
+        b.restore(typed ? `${w.text}\n${typed}` : w.text, addPaths(w.files, b.files()));
+      }
       setSendError(String(e));
     }
   };

@@ -142,6 +142,15 @@ export function forgetOutbox(host?: string) {
   put(next);
 }
 
+/** Whether a send failed because the phone or the computer went (the computer's sentences as web/client.ts and
+ *  lib/remote.ts say them: "PC is offline.", "PC went offline before it answered. …"), not because the computer refused
+ *  it. */
+export function lostConnection(e: unknown, host: string): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const m = e instanceof Error ? e.message : String(e);
+  return !!host && (m === `${host} is offline.` || m.startsWith(`${host} went offline before it answered`));
+}
+
 /** Tests: what was read from localStorage is read again. */
 export function resetOutbox() { memory = null; }
 
