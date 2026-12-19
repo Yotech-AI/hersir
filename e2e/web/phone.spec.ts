@@ -598,7 +598,10 @@ test("Approve and Discard on the Chief's waiting calls are full width, stacked, 
   await expect.poll(async () => (await control<{ hold: string | null }>(request, `/task?id=${identifier}`)).hold ?? null, { timeout: 30_000 }).toBeNull();
 });
 
-test("a card link in a chat says Open this on a computer., with Back to the chat", async ({ page }) => {
+// HT-151 (changed on purpose; design/pwa-2/README.md, *Words that change*): a card's link no longer says Open this on a
+// computer: it opens the card's page (#/task/<id>), its title and column until card 9 builds it. The card's block under an
+// answer (C4) is in src/components/phone/PhoneBlocks.test.tsx: no fake CLI's answer links a card (hersir:task/<id>).
+test("a card link in a chat opens the card's page with its title and column, and Back to the chat", async ({ page }) => {
   await openChat(page);
   const title = unique("Phone card");
   const first = `create task ${title} in KADE`;
@@ -613,14 +616,17 @@ test("a card link in a chat says Open this on a computer., with Back to the chat
   expect((await box(link)).height).toBeGreaterThanOrEqual(TOUCH);
   const identifier = (await link.textContent())!.trim().split(" ")[0];
   await link.tap();
-  await expect(page.getByText(ON_A_COMPUTER, { exact: true })).toBeVisible();
-  await expect(page.getByText(`${identifier} opens in Hersir on PC.`, { exact: true })).toBeVisible();
-  await expect(page.locator(".composer-editor")).toHaveCount(0);
-  await expect(page.locator(".phone-top").getByRole("button", { name: "Back", exact: true })).toBeVisible();
-  expect.soft(await smallTargets(page)).toEqual([]);
-  await page.getByRole("link", { name: "Back to the chat" }).tap();
-  await expect(page).toHaveURL(/#\/chat$/);
+  await expect(page).toHaveURL(/#\/task\//);
+  await expect(page.locator(".pcp-title")).toHaveText(title, { timeout: 30_000 });
+  await expect(page.locator(".pcp-column")).not.toBeEmpty();
+  await expect(page.locator(".phone-top")).toContainText(identifier);
   await expect(page.getByText(ON_A_COMPUTER)).toHaveCount(0);
+  await expect(page.locator(".composer-editor")).toHaveCount(0);
+  const back = page.locator(".phone-top").getByRole("button", { name: "Back", exact: true });
+  await expect(back).toBeVisible();
+  expect.soft(await smallTargets(page)).toEqual([]);
+  await back.tap();
+  await expect(page).toHaveURL(/#\/chat$/);
 
   // any other place too, with This
   await page.goto("/#/projects");
