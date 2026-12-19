@@ -24,7 +24,8 @@ import { SHARED_NONE } from "./words";
 /** The workspace's shared projects (null while they're first read), read once its pages show. */
 export function useShared(ws: string): { list: SharedProject[] | null; error: string | null } {
   useEffect(() => { watchShared(ws); }, [ws]);
-  const v = useSyncExternalStore(subscribeCloud, cloudVersion);
+  // the third: the same version when the page is drawn to text (a test's renderToStaticMarkup), which React requires
+  const v = useSyncExternalStore(subscribeCloud, cloudVersion, cloudVersion);
   return useMemo(() => sharedProjects(ws), [ws, v]);
 }
 
