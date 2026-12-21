@@ -60,7 +60,7 @@ describe("what the Chief asks you", () => {
     expect(commandsRs).toContain("pub async fn waiting_items(st: State<'_, AppState>) -> R<Vec<gizai_core::chat::ChatItem>>");
     expect(commandsRs).toContain("pub async fn dismiss_item(st: State<'_, AppState>, id: String) -> R<()>");
     // HT-23 adds `picks` after it
-    expect(commandsRs).toMatch(/pub async fn send_chat\([^)]*answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>\) -> R<String>/);
+    expect(commandsRs).toMatch(/pub async fn send_chat\([^)]*from_device: Option<gizai_core::chat::SentFrom>, answers_item: Option<String>,\s+picks: Option<Vec<gizai_core::runs_on::Pick>>\) -> R<String>/);
   });
 
   it("another device may call them, and send_chat takes the item from one", () => {
