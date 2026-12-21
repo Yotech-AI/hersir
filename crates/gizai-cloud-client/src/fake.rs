@@ -16,8 +16,11 @@
 //!   and Web Push (GA-399): a device's subscription (`PUT`/`DELETE /devices/me/push`, or `set_push_subscription`) and a
 //!   host's `POST /push`, whose sealed bodies it keeps (`pushes`) instead of sending them to a push service;
 //! - the OAuth calls `gizai_agents::oauth` makes: the two metadata documents, `/oauth/authorize`, which sends the
-//!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser), and
-//!   `/oauth/token` (PKCE S256 checked).
+//!   browser straight back to its loopback `redirect_uri` with a code (no sign-in page: `browse` plays the browser) for
+//!   the account `login_hint` names by its email (made when there is none, HT-160), else the one `sign_in_as` picked,
+//!   and `/oauth/token` (PKCE S256 checked).
+//! - HT-160: a control endpoint for scripts (`control::serve`, `fake-cloud --control`): accounts, a workspace and its
+//!   members, roles and names, a refusal of the next call, and what the fake holds (claims, the feed, what it received).
 //!
 //! - Teams (HT-136, `fake_workspaces.rs`): `GET /workspaces`, a workspace opened and closed on a computer, projects
 //!   shared and stopped, their rows, `POST` and `GET /workspaces/{ws}/changes`, with the contract's errors (`403 role`
@@ -56,6 +59,9 @@ use crate::util::{b64, hex, now_ms, random, unb64, unpct};
 mod relay;
 #[path = "fake_workspaces.rs"]
 mod teams;
+/// HT-160: the control endpoint a script sets the fake up with (`fake-cloud --control`).
+#[path = "fake_control.rs"]
+pub mod control;
 pub use teams::{AUDIT_TEST_SEED, FakeWorkspace};
 pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PairingRequestSent, PushSent, RelayBlob, Relayed, Tamper};
 
@@ -117,6 +123,8 @@ pub struct Failure {
     pub retry_after: Option<u64>,
     /// The error's `ids`.
     pub ids: Vec<String>,
+    /// HT-160: only a call of this account's computers (by its device token) gets it; None: any call.
+    account: Option<String>,
 }
 
 impl Failure {
@@ -129,6 +137,7 @@ impl Failure {
             message: message.to_string(),
             retry_after: None,
             ids: vec![],
+            account: None,
         }
     }
 
@@ -139,6 +148,12 @@ impl Failure {
 
     pub fn ids(mut self, ids: &[&str]) -> Failure {
         self.ids = ids.iter().map(|s| s.to_string()).collect();
+        self
+    }
+
+    /// HT-160: only a call made with a device token of `account_id` matches (one Hersir's call, when two share the fake).
+    pub fn for_account(mut self, account_id: &str) -> Failure {
+        self.account = Some(account_id.to_string());
         self
     }
 }
@@ -349,7 +364,8 @@ impl FakeCloud {
         Account { id, email: email.to_string() }
     }
 
-    /// The account `/oauth/authorize` signs in from now on (the first one to begin with).
+    /// The account `/oauth/authorize` signs in from now on (the first one to begin with), unless the request has a
+    /// `login_hint` (HT-160).
     pub fn sign_in_as(&self, account_id: &str) {
         self.state().signing_in = account_id.to_string();
     }
@@ -456,6 +472,11 @@ impl FakeCloud {
     /// An account's sealed key, as `GET /keys` gives it.
     pub fn key(&self, account_id: &str) -> Option<KeyRecord> {
         self.state().account(account_id).and_then(|a| a.key.clone())
+    }
+
+    /// HT-160: every account, in the order they were made.
+    pub fn accounts(&self) -> Vec<Account> {
+        self.state().accounts.iter().map(|a| Account { id: a.id.clone(), email: a.email.clone() }).collect()
     }
 
     /// An account's devices, as `GET /devices` lists them (`this` false).
@@ -762,7 +783,12 @@ impl Shared {
     /// The first failure asked for that matches the request: taken, so it answers once.
     fn failure(&self, r: &Request) -> Option<Failure> {
         let mut s = self.state();
+        // the account of the call's device token, for a failure only one account's computers get (`for_account`)
+        let caller = r.bearer().and_then(|t| s.device_tokens.get(t)).map(|t| t.account.clone());
         let at = s.failures.iter().position(|f| {
+            if f.account.as_ref().is_some_and(|a| caller.as_ref() != Some(a)) {
+                return false;
+            }
             let path = if f.path.starts_with("/api/") || f.path.starts_with("/r2/") || f.path.starts_with("/oauth/") || f.path.starts_with("/.well-known/") {
                 f.path.clone()
             } else {
@@ -847,9 +873,22 @@ impl Shared {
             let raw: Vec<String> = q.iter().map(|(k, v)| format!("{}={}", crate::util::pct(k), crate::util::pct(v))).collect();
             return web_page(&login_page(&raw.join("&"), "", None));
         }
+        // HT-160: `login_hint` (an email) picks the account, made when there is none, so two Hersirs signing in to one fake
+        // at once each get their own: a debug build's sign-in without a browser (HERSIR_CLOUD_SIGN_IN_AS) sends it
         let mut s = self.state();
+        let hinted = match get("login_hint").trim() {
+            "" => None,
+            email => Some(match s.accounts.iter().find(|a| a.email.eq_ignore_ascii_case(email)) {
+                Some(a) => a.id.clone(),
+                None => {
+                    let id = (s.accounts.len() + 1).to_string();
+                    s.accounts.push(AccountState::new(&id, email));
+                    id
+                }
+            }),
+        };
         let code = token("hcc");
-        let account = signed.unwrap_or_else(|| s.signing_in.clone());
+        let account = signed.or(hinted).unwrap_or_else(|| s.signing_in.clone());
         s.codes.insert(code.clone(), Code {
             account,
             client_id: get("client_id").to_string(),
