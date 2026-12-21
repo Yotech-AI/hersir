@@ -1279,6 +1279,12 @@ pub async fn start_worktree_removal(st: State<'_, AppState>, task_ids: Vec<Strin
 pub async fn worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
     Ok(crate::worktrees::removal(&st))
 }
+/// HT-162: Stop on Settings → Data's removal: it ends after the worktree it is on, never in the middle of one; returns the
+/// removal as it is now (`stopped` true while it runs), null before the first. One that already ended stays as it was.
+#[tauri::command]
+pub async fn cancel_worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
+    Ok(crate::worktrees::cancel_removal(&st))
+}
 
 // ---- updates (Settings → Updates, the notice above Company) ----
 #[tauri::command]
