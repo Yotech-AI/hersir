@@ -768,6 +768,14 @@ impl Args {
         };
         Some(items.into_iter().filter(|s| !s.is_empty()).collect())
     }
+    /// Chief questions: a value as it is; a string that holds a JSON list or object (a CLI that writes them so) as that JSON.
+    pub fn json(&self, k: &str) -> Option<Value> {
+        match self.0.get(k)? {
+            Value::Null => None,
+            Value::String(s) => Some(serde_json::from_str::<Value>(s).ok().filter(|v| v.is_array() || v.is_object()).unwrap_or_else(|| Value::String(s.clone()))),
+            v => Some(v.clone()),
+        }
+    }
     /// HT-7: a list of texts, each as it is, its commas too: a JSON array (also one written in a string), or one string on its
     /// own. Empty when absent.
     pub fn texts(&self, k: &str) -> Vec<String> {
@@ -787,13 +795,27 @@ impl Args {
     }
 }
 
+/// Chief questions: one ready answer of ask_you, in its schema: its label, and a line under it and a preview.
+fn answer_item() -> Value {
+    json!({"type": "object", "required": ["label"], "properties": {
+        "label": {"type": "string", "description": "A few words (at most 80 characters), like \"Use CSV\": its row shows them, and a click sends them as written"},
+        "description": {"type": "string", "description": "Optional: one short line under it on what picking it means (at most 160 characters)"},
+        "preview": {"type": "string", "description": "Optional: Markdown the user sees beside the answers while looking at this one, like a code snippet or a sketch of a layout (at most 2,000 characters)"}}})
+}
+
 /// A JSON Schema for a tool's arguments. Each property: (name, type, description); type is string,
-/// integer, number, boolean, string[] or `enum:a|b|c`.
+/// integer, number, boolean, string[] or `enum:a|b|c`, or ask_you's answer[] and question[] (Chief questions).
 fn schema(props: &[(&str, &str, &str)], required: &[&str]) -> Value {
     let mut p = Map::new();
     for (name, ty, desc) in props {
         let v = match *ty {
             "string[]" => json!({"type": "array", "items": {"type": "string"}, "description": desc}),
+            "answer[]" => json!({"type": "array", "items": answer_item(), "description": desc}),
+            "question[]" => json!({"type": "array", "description": desc, "items": {"type": "object", "required": ["question", "answers"], "properties": {
+                "question": {"type": "string", "description": "The question, one sentence (at most 200 characters)"},
+                "answers": {"type": "array", "items": answer_item(), "description": "Two or three ready answers"},
+                "recommended": {"type": "integer", "description": "Optional: which of its answers you recommend, 1 for the first"},
+                "multiple": {"type": "boolean", "description": "Optional: true when the user may pick more than one of its answers"}}}}),
             t if t.starts_with("enum:") => json!({"type": "string", "enum": t[5..].split('|').collect::<Vec<_>>(), "description": desc}),
             t => json!({"type": t, "description": desc}),
         };
@@ -876,8 +898,10 @@ pub fn catalog() -> Vec<ToolDef> {
         tool("ask_you", "Asks the user something in the chat, where it waits for them until they answer or dismiss it: a question, or an approval you need, about one or more cards. Cards that need the same decision go in one. One waits per card: when you ask again about the same cards in a later run, it takes the earlier one's place. You hear the answer in the chat, with the cards as they are then. Returns a link to it, and the ask's id (item.id). start_chat is its other name. Put everything you need from the user here, not in your answer's text. An ask may be about no card (tasks empty): it takes no other's place.",
              &[("title", "string", "A short title, like \"GA-12: pick the export format\""), ("kind", "enum:question|approval", "question, or approval for something you want to do"),
                ("tasks", "string[]", "Optional: the identifiers of the cards it is about, like GA-12; leave it out or empty for an ask about no card"), ("body_md", "string", "Your message (Markdown): what you found, what you recommend and what you need"),
-               ("answers", "string[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it"),
-               ("recommended", "integer", "Optional: which ready answer is your recommendation, 1 for the first. The user sees it marked as recommended.")],
+               ("answers", "answer[]", "Optional: up to three ready answers, each a few words (at most 80 characters), like \"Use CSV\" or \"Wait until Monday\". The user sends one with a click, as you wrote it. Each may have a description, one short line under it on what it means, and a preview the user sees beside the answers"),
+               ("recommended", "integer", "Optional: which ready answer is your recommendation, 1 for the first. The user sees it marked as recommended."),
+               ("multiple", "boolean", "Optional: true when the user may pick more than one of the ready answers; you hear the ones picked, separated by commas"),
+               ("questions", "question[]", "Optional, instead of answers, recommended and multiple: two to four questions asked together, each with its question, its answers and optionally recommended and multiple. The user answers them one after the other and sends them in one message, each answer on its own line after its question")],
              &["title", "kind", "body_md"]),
         // HT-81: wherever ask_you is offered
         tool(CLOSE_ASK, "Closes an ask of yours that still waits for the user and no longer matters, with why: the chat shows it closed, with your reason. Only the one who asked closes it.",

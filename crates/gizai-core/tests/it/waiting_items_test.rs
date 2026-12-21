@@ -45,7 +45,7 @@ fn setup() -> T {
 /// A question about `cards`, asked by `run`.
 fn question(title: &str, cards: &[&String], run: Option<&str>) -> NewItem {
     NewItem { title: title.into(), kind: "question".into(), task_ids: cards.iter().map(|c| c.to_string()).collect(),
-              body_md: format!("{title} I recommend the first."), answers: vec![], run_id: run.map(str::to_string), recommended: None }
+              body_md: format!("{title} I recommend the first."), answers: vec![], run_id: run.map(str::to_string), recommended: None, questions: vec![] }
 }
 
 impl T {
@@ -151,7 +151,7 @@ fn an_item_is_the_chiefs_message_with_its_title_kind_cards_and_ready_answers() {
     let run = t.check();
     let asked = t.ask(NewItem { title: "Pick the export format".into(), kind: "approval".into(), task_ids: vec![t.cards[1].clone(), t.cards[0].clone()],
         body_md: "  The agent asks **CSV or JSON**.\n\nI recommend JSON.  ".into(), answers: vec!["Use CSV, now".into(), " Wait\n until  Monday ".into(), "".into(), "Use CSV, now".into()],
-        run_id: Some(run.clone()), recommended: None });
+        run_id: Some(run.clone()), recommended: None, questions: vec![] });
     let m = chat::message(&t.db, &asked.id).unwrap();
     assert_eq!((m.role.as_str(), m.author_id.as_deref(), m.thread_id.as_str(), m.run_id.as_deref()), ("agent", Some(t.lead.as_str()), t.main.as_str(), Some(run.as_str())));
     assert_eq!(m.body_md.as_deref(), Some("The agent asks **CSV or JSON**.\n\nI recommend JSON."));

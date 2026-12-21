@@ -871,7 +871,15 @@ export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: s
   recommended?: number | null;
   /** HT-81: the one who asked closed it with close_ask, as it no longer mattered: `by`, its name ("HT Coordinator"), and why.
    *  It has `dismissedAt` then too; one you dismissed has null here. */
-  closed?: { by: string; reason: string } | null };
+  closed?: { by: string; reason: string } | null;
+  /** Chief questions: what it asks when that is more than plain answers (a line under them, a preview, several picks, several
+   *  questions); none for a plain ask, which `answers` and `recommended` say (they are its first question's). */
+  questions?: AskQuestion[] };
+/** Chief questions: one question of an ask. `question`: its words, "" in an ask with one question (its title and text ask it);
+ *  its ready answers; the one recommended, 1 for the first; and whether you may pick more than one. */
+export type AskQuestion = { question: string; answers: AskAnswer[]; recommended?: number | null; multiple?: boolean };
+/** Chief questions: one ready answer: `label`, what its row shows and sends; a line under it; Markdown shown beside the answers. */
+export type AskAnswer = { label: string; description?: string; preview?: string };
 /** HT-25: one project's chip in the chat's status bar (statusBar). `asks`: something of the project waits for your answer;
  *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
  *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
@@ -1058,6 +1066,7 @@ export type Waiting = {
   text?: string;          // the question, or why the card is on hold
   answers?: string[];     // ready answers, at most three
   recommended?: number | null;  // HT-81: question, approval: the ready answer marked as recommended, 1 for the first
+  questions?: AskQuestion[];    // Chief questions: question, approval: when it asks more than plain answers
   commands?: string[];    // run_for_me
   pullRequest?: PullRequest;
   screenshots?: number;

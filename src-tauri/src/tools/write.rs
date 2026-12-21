@@ -1,6 +1,7 @@
 //! Tools that change things. Each one returns `{ok, …, link}` so the chat can show a card that opens the item,
 //! and tells open screens what changed. Updates merge: only the fields given change.
 use gizai_core::model::*;
+use gizai_core::chat::{Answer, Question};
 use gizai_core::{clients, comments, docs, files, projects, tasks, team, users};
 use serde_json::{Value, json};
 
@@ -1004,11 +1005,28 @@ pub(crate) async fn continue_run(cx: &Cx<'_>, a: &Args) -> Result<Value, String>
 /// Hersir counts per answer, and the user's answer to it starts a new one. HT-81: it may be about no card (`tasks` left out or
 /// empty), and then takes no other's place; `recommended` marks one of the ready answers (1 for the first), and one that names
 /// none of them is refused, with nothing asked (`gizai_core::chat::add_item`).
+/// Chief questions (tickets/chief-questions.md): with a line under its answers or a preview, `multiple`, or `questions`, the
+/// ask is kept as its questions (`NewItem::questions`); a plain one as before. `questions` beside `answers`, `recommended` or
+/// `multiple: true` is refused, with nothing asked.
 pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let title = a.req("title")?;
     let kind = a.req("kind")?.to_lowercase();
     let body_md = a.req("body_md")?;
     let recommended = a.int("recommended")?;
+    let answers = answers_of(a.json("answers"))?;
+    let questions = questions_of(a.json("questions"))?;
+    let multiple = a.flag("multiple") == Some(true);
+    let said = |t: &Option<String>| t.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let (answers, recommended, questions) = if !questions.is_empty() {
+        if !answers.is_empty() || recommended.is_some() || multiple {
+            return Err("give questions, or answers with recommended and multiple: not both. Nothing was asked.".into());
+        }
+        (vec![], None, questions)
+    } else if multiple || answers.iter().any(|x| said(&x.description) || said(&x.preview)) {
+        (vec![], None, vec![Question { question: String::new(), answers, recommended, multiple }])
+    } else {
+        (answers.into_iter().map(|x| x.label).collect(), recommended, vec![])
+    };
     let mut task_ids = vec![];
     for r in &a.list("tasks").unwrap_or_default() {
         let t = resolve::task(cx, r)?;
@@ -1016,8 +1034,7 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
             task_ids.push(t.id);
         }
     }
-    let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers: a.texts("answers"), run_id: cx.run().map(str::to_string),
-                                          recommended };
+    let new = gizai_core::chat::NewItem { title, kind, task_ids, body_md, answers, run_id: cx.run().map(str::to_string), recommended, questions };
     // HT-44: a Coordinator asks in its own thread: its turns post nothing in the main chat (HT-45 hands that on). HT-47: so does
     // its board check, which runs in that thread (its token names no chat, the check's run does)
     let check_thread = match cx.check {
@@ -1036,11 +1053,54 @@ pub(crate) async fn ask_you(cx: &Cx<'_>, a: &Args) -> Result<Value, String> {
     let mut v = json!({"ok": true, "done": "asked in the chat, where it waits for the user", "link": to,
               "item": {"id": item.id, "title": item.ask.title, "kind": item.ask.kind, "tasks": item.ask.tasks, "answers": item.ask.answers,
                        "recommended": item.ask.recommended}});
+    if !item.ask.questions.is_empty() {
+        v["item"]["questions"] = json!(item.ask.questions);
+    }
     if !asked.replaced.is_empty() {
         let before: Vec<Value> = asked.replaced.iter().map(|i| json!({"title": i.ask.title, "kind": i.ask.kind, "tasks": i.ask.tasks})).collect();
         v["took_the_place_of"] = json!(before);
     }
     Ok(v)
+}
+
+/// Chief questions: ask_you's ready answers, each a string (its label) or an object with its label, description and preview.
+fn answers_of(v: Option<Value>) -> Result<Vec<Answer>, String> {
+    let items = match v {
+        None => return Ok(vec![]),
+        Some(Value::Array(items)) => items,
+        Some(Value::String(s)) => vec![Value::String(s)],
+        Some(_) => return Err("answers is a list of ready answers. Nothing was asked.".into()),
+    };
+    items.into_iter().map(|x| match x {
+        Value::String(label) => Ok(Answer { label, ..Default::default() }),
+        Value::Number(n) => Ok(Answer { label: n.to_string(), ..Default::default() }),
+        Value::Object(o) => {
+            let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+            let label = text("label").filter(|l| !l.trim().is_empty())
+                .ok_or("each ready answer needs its label: a few words, like \"Use CSV\". Nothing was asked.")?;
+            Ok(Answer { label, description: text("description"), preview: text("preview") })
+        }
+        _ => Err("a ready answer is a string, or an object with its label. Nothing was asked.".into()),
+    }).collect()
+}
+
+/// Chief questions: ask_you's questions, each with its question, answers (`answers_of`), recommended and multiple.
+fn questions_of(v: Option<Value>) -> Result<Vec<Question>, String> {
+    let items = match v {
+        None => return Ok(vec![]),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err("questions is a list of questions. Nothing was asked.".into()),
+    };
+    items.into_iter().map(|q| {
+        let Value::Object(o) = q else { return Err("each question is an object with its question and answers. Nothing was asked.".into()) };
+        let recommended = match o.get("recommended") {
+            Some(Value::Number(n)) => n.as_i64(),
+            Some(Value::String(s)) => s.trim().parse().ok(),
+            _ => None,
+        };
+        Ok(Question { question: o.get("question").and_then(Value::as_str).unwrap_or_default().to_string(), answers: answers_of(o.get("answers").cloned())?,
+                      recommended, multiple: o.get("multiple").and_then(Value::as_bool).unwrap_or(false) })
+    }).collect()
 }
 
 /// HT-81: close_ask: the one who asked (`cx.actor`, the Chief or a Coordinator) closes an ask of its own that still waits for
