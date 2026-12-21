@@ -283,6 +283,16 @@
 #     "reads plain text only: …", which it says in place of its models when picked; Esc closes it. Settings → Coding CLIs shows
 #     both forms with their letters and my-agent's can't lines; Settings → Defaults offers the Chief and the Coordinators my-agent,
 #     not aider. No Gemini, Inbox, New task or New chat.
+# 34. Teams (HT-160), on scripts/teams-cage.sh: a fake Hersir Cloud (its control endpoint sets up the workspace Yotech with
+#     Ana, its owner, Ben, a member, and Vera, a viewer) and two Hersirs, each in a headless cage of its own on the debug
+#     build target/debug/hersir-teams (a release build never reads HERSIR_CLOUD_URL or HERSIR_FAKE_KEYCHAIN): PC, on a
+#     copy of the demo data, as Ana, and Laptop, on new data, as Ben. Each signs in with Settings → Hersir Cloud's Sign in,
+#     without a browser (HERSIR_CLOUD_SIGN_IN_AS). (a) sharing: PC shares a project with the workspace, and it shows under
+#     Yotech in PC's sidebar; (b) Laptop opens it with Open on this computer, and it shows in Laptop's sidebar with PC's
+#     cards; (c) Laptop takes a card, and PC shows "Taken by Ben on Laptop" within a few seconds; (d) the fake refuses one
+#     of Laptop's changes (Ben made a viewer), and Laptop's outbox line shows the refusal with Try again and Drop. Only the
+#     PIDs the helper started are ended, also after a failing step. docs/teams.md → Teams in the UI test says how a later
+#     Teams card adds its steps.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail

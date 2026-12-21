@@ -573,7 +573,10 @@ HERSIR_DATA_DIR=/tmp/mac HERSIR_FAKE_KEYCHAIN=/tmp/mac.keychain HERSIR_CLOUD_URL
   HERSIR_CLOUD_ENTITLEMENT_KEY=<printed> npm run tauri dev
 ```
 
-The fake's Reverb is on its own port (`ws://127.0.0.1:8787/app/<key>`). Against Hersir Cloud run locally (`php artisan
+The fake's Reverb is on its own port (`ws://127.0.0.1:8787/app/<key>`). A debug build with
+`HERSIR_CLOUD_SIGN_IN_AS=<email>` too signs in without a browser, as that email's account (HT-160): the headless UI
+test's Teams steps start two Hersirs that way (`scripts/teams-cage.sh`, docs/teams.md → Teams in the UI test), with
+`fake-cloud --control 0` to set up workspaces and members from a script. Against Hersir Cloud run locally (`php artisan
 serve`, `php artisan reverb:start`), a debug build also reads `HERSIR_CLOUD_REVERB_URL` (such as `http://127.0.0.1:8080`)
 and `HERSIR_CLOUD_REVERB_KEY` (its `REVERB_APP_KEY`). Tests do the same in one program: `test_state` for each Hersir,
 `cloud::Cloud::set_config` at the fake, a sign-in, then `remote::start`; `remote::Remote::hold_for_tests` (which
