@@ -675,6 +675,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    window high (then it scrolls); a chevron folds it to its head. Its own answer is a text field in the last row. */
 .chat-composer .ask-sheet { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; box-shadow: 0 -12px 32px -16px rgb(0 0 0 / 60%); animation: ask-sheet-up .2s ease-out; }
 [data-theme="light"] .chat-composer .ask-sheet { box-shadow: 0 -4px 16px -8px rgb(0 0 0 / 12%); }
+/* a long question: only its text scrolls, so the head and the answers stay in sight */
+.chat-composer .ask-sheet > * { flex: none; }
+.chat-composer .ask-sheet > .ask-text { flex: 0 1 auto; min-height: 60px; overflow-y: auto; }
 @keyframes ask-sheet-up { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .chat-composer .ask-sheet { animation: none; } }
 .ask-more { flex: none; align-self: center; color: var(--text-3); font-size: 12px; white-space: nowrap; }

@@ -673,6 +673,12 @@ describe("the look (components.css)", () => {
     expect(decl(".ask-icon").get("color")).toBe("var(--text-2)");
   });
 
+  it("in the sheet only the question's text scrolls: the head and the answers stay in sight, the sheet at most half the window", () => {
+    expect(pick(decl(".chat-composer .ask-sheet"), "max-height", "overflow-y")).toEqual({ "max-height": "50vh", "overflow-y": "auto" });
+    expect(decl(".chat-composer .ask-sheet > *").get("flex")).toBe("none");
+    expect(pick(decl(".chat-composer .ask-sheet > .ask-text"), "flex", "min-height", "overflow-y")).toEqual({ flex: "0 1 auto", "min-height": "60px", "overflow-y": "auto" });
+  });
+
   it("only today's tokens: every var() the block's rules use is in tokens.css", () => {
     const used = new Set(rules(css).filter((r) => BLOCK.test(r.selector)).flatMap((r) => [...r.decl.values()].flatMap((v) => [...v.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!))));
     expect(used.size).toBeGreaterThan(5);
