@@ -1,44 +1,40 @@
 // GA-325 QA: Hersir on your other computers (src-tauri/src/remote/), two Hersirs in one test, each with its own data
-// folder and keychain (`test_state`), signed in to GA-358's fake Hersir Cloud, whose relay and Reverb (fake_relay.rs) carry
-// pairing and the sessions. "PC" is the host, "MacBook" the device.
+// folder and keychain (`test_state`), signed in to the same account of GA-358's fake Hersir Cloud, whose relay and Reverb
+// (fake_relay.rs) carry the sessions. "PC" is the host, "MacBook" the device. HT-176: nothing pairs them, the account is
+// the trust.
 //
-// - Pairing: the host shows the device with its scope and the device shows the host connected; two desktops pair both
-//   ways, and each then uses the other.
-// - Refusals with their sentences: the switch off, an expired code, a device's key or the host's key replaced on the
-//   way (a MAC that doesn't match), a pairing joined twice, a removed device.
-// - What ends a session (a relay that tampers): a changed byte either way, a replayed frame, two swapped frames, a
-//   removed device, the switch turned off; and a session older than 12 hours. A call after it starts a new session.
+// - Connecting: with no step in between, the host shows the device (with everything) and the device shows the host
+//   connected; two desktops of the account use each other.
+// - What ends a session (a relay that tampers): a changed byte either way, a replayed frame, two swapped frames, Remove
+//   from account (which signs the device out of Hersir Cloud), the switch turned off; and a session older than 12 hours.
+//   A call after it starts a new session.
 // - A host that goes off: shown offline within a minute, quitting, losing its connection, or going silent; a call then
 //   gets "PC is offline." at once and nothing is queued for when it is back.
-// - Keep-awake follows the switch, on by default without a battery; the switch tells Hersir Cloud; the tray's item turns
-//   it the other way; the contract's JSON and the events `remote-changed` and `hosts-changed`.
+// - Keep-awake follows the switch, which is on by default (HT-176), on by default without a battery; the switch tells
+//   Hersir Cloud; the tray's item turns it the other way; the contract's JSON and the events `remote-changed` and
+//   `hosts-changed`.
 // - GA-380 QA: a frame whose `p` or `of` the relay changed ends the session either way, and GA-375's lost `stop_run`
-//   (glued to the deflated call before it) ends it too; Remove while Hersir Cloud can't be reached ends the session at
-//   once, says "Removed here. Hersir Cloud is told as soon as it can be reached.", and tells it once the doorbell is back.
-// - GA-383 QA: a host's waiting pairing asks Hersir Cloud every 3 seconds (`GET /pairings/{id}`, counted in the fake's
-//   calls), finds a device whose pairing.joined the fake dropped, and stops asking at a device found, Cancel on the
-//   question, a new code, Cancel, the switch turned off, quitting, and when the pairing runs out.
+//   (glued to the deflated call before it) ends it too. HT-176: Remove from account while Hersir Cloud can't be reached
+//   is refused with "Hersir Cloud couldn't be reached." and changes nothing.
 // - GA-388 QA: the glued stop_run test's branch for a fast PC, taken every time: stop_run sent after PC's bye starts a
 //   session whose handshake takes the relay's second change, answers "PC is offline.", and Check again brings PC back.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use gizai_cloud_client::fake::{self, FakeCloud, Tamper};
 use gizai_lib::cloud::{self, Config};
 use gizai_lib::remote::{self, Host, RemoteChange, RemoteStatus};
 use gizai_lib::{AppState, runs};
 use serde_json::{Value, json};
 
-const TURN_ON_FIRST: &str = "Turn on Use from other devices first.";
-const EXPIRED: &str = "That code has expired: show a new one on PC.";
-const REMOVED: &str = "This device was removed from PC.";
 const OFFLINE: &str = "PC is offline.";
 const REMOTE_OFF: &str = "Remote use is off on PC.";
 const WENT_OFFLINE: &str = "PC went offline before it answered. Check on PC whether it was done.";
 const UNKNOWN: &str = "Update Hersir on PC to do this from here.";
-const DEVICE_MISMATCH: &str = "A device joined with a code that doesn't match. Show a new code and try again.";
-const HOST_MISMATCH: &str = "PC's answer doesn't match the code: show a new one on PC and try again.";
+const UNREACHABLE: &str = "Hersir Cloud couldn't be reached.";
 
 type Heard = Arc<Mutex<Vec<(&'static str, Value)>>>;
 
@@ -138,30 +134,26 @@ fn connected_device(h: &Hersir, id: &str) -> remote::RemoteDevice {
     until("the host shows the device connected", 30, || remote::status(&h.st).devices.into_iter().find(|d| d.id == id && d.connected))
 }
 
-/// PC with its switch on offers a pairing; MacBook types the code; PC adds it with `scope`. Returns what `host_pair` returned.
-fn pair(pc: &Hersir, mac: &Hersir, scope: &str) -> Vec<Host> {
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    let joined = until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    assert_eq!((joined.device_id.as_str(), joined.name.as_str(), joined.kind.as_str()), (mac.id.as_str(), "MacBook", "desktop"));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, scope).unwrap();
-    joining.join().unwrap().expect("MacBook paired")
+/// HT-176: nothing pairs them. PC keeps MacBook as a device and MacBook keeps PC as a host from Hersir Cloud's list, and
+/// MacBook starts its session with PC by itself. MacBook's hosts once it shows PC connected and PC shows it connected.
+fn connect(pc: &Hersir, mac: &Hersir) -> Vec<Host> {
+    state_is(mac, &pc.id, "connected", 30);
+    connected_device(pc, &mac.id);
+    remote::host_list(&mac.st)
 }
 
-/// PC (switch on) and MacBook, both connected to the fake's Reverb, paired with everything, and their session up.
-fn paired(f: &FakeCloud) -> (Hersir, Hersir) {
+/// PC (switch on) and MacBook (switch off), signed in to the same account and connected to the fake's Reverb, their
+/// session up.
+fn same_account(f: &FakeCloud) -> (Hersir, Hersir) {
     let pc = hersir(f, "PC", false);
     let mac = hersir(f, "MacBook", true);
     set(&pc, Some(true), None).unwrap();
+    set(&mac, Some(false), None).unwrap();
     start(&pc, f);
     start(&mac, f);
-    pair(&pc, &mac, "full");
-    state_is(&mac, &pc.id, "connected", 30);
-    connected_device(&pc, &mac.id);
+    connect(&pc, &mac);
     // GA-374: at a session's start MacBook reads PC's directory (`remote_directory`). The tests below count or drop the
-    // frames that come after pairing, so they start once PC has answered that read (a sealed frame of PC's).
+    // frames that come after it, so they start once PC has answered that read (a sealed frame of PC's).
     let ch = remote::doorbell::channel(&pc.id, &mac.id);
     until("PC answers MacBook's directory read", 30, || {
         f.relayed().iter().any(|r| r.channel.eq_ignore_ascii_case(&ch) && r.from == pc.id && r.data["n"].as_u64().is_some_and(|n| n > 0))
@@ -192,39 +184,42 @@ fn a_new_session_follows(f: &FakeCloud, pc: &Hersir, mac: &Hersir, before: &Hash
     connected_device(pc, &mac.id);
 }
 
-// ---- pairing ----
+// ---- connecting: the same account, no pairing (HT-176) ----
 
 #[test]
-fn two_hersirs_pair_through_the_relay_the_host_shows_the_devices_scope_and_the_device_shows_the_host_connected() {
+fn two_hersirs_of_one_account_connect_with_no_pairing_the_host_shows_the_device_and_the_device_shows_the_host_connected() {
     let f = FakeCloud::start().unwrap();
     let pc = hersir(&f, "PC", false);
     let mac = hersir(&f, "MacBook", true);
     assert_ne!(pc.id, mac.id);
-    let on = set(&pc, Some(true), None).unwrap();
+    // on by default (HT-176): nothing to turn on, nothing to pair
+    let on = remote::status(&pc.st);
     assert!(on.on && on.signed_in && on.plan && on.problem.is_none(), "{on:?}");
+    set(&mac, Some(false), None).unwrap();
     start(&pc, &f);
     start(&mac, &f);
 
-    let hosts = pair(&pc, &mac, "board");
-    // MacBook: this computer first, then PC, connected (or connecting a moment longer)
+    let hosts = connect(&pc, &mac);
+    // MacBook: this computer first, then PC, connected
     assert_eq!(hosts[0].state, "this");
     assert_eq!(hosts[0].id, mac.id);
-    assert_eq!((hosts[1].id.as_str(), hosts[1].name.as_str()), (pc.id.as_str(), "PC"));
-    assert!(matches!(hosts[1].state.as_str(), "connected" | "connecting"), "{:?}", hosts[1]);
-    let shown = state_is(&mac, &pc.id, "connected", 30);
-    assert_eq!(shown.message, None);
-    assert_eq!(shown.offline_since, None);
+    assert_eq!((hosts[1].id.as_str(), hosts[1].name.as_str(), hosts[1].state.as_str()), (pc.id.as_str(), "PC", "connected"));
+    assert_eq!(hosts[1].message, None);
+    assert_eq!(hosts[1].offline_since, None);
 
-    // PC: MacBook with what it may do, connected, and when it was last seen
+    // PC: MacBook with everything (the same account), connected and online, and when it was last seen
     let d = connected_device(&pc, &mac.id);
-    assert_eq!((d.name.as_str(), d.kind.as_str(), d.scope.as_str()), ("MacBook", "desktop", "board"));
-    assert!(d.last_seen_at.is_some() && d.paired_at > 0 && !d.push);
-    let row = remote::pairing::device(&pc.st, &mac.id).unwrap();
-    assert_eq!(row.box_pub.len(), 32, "MacBook's key pinned at pairing");
-    assert!(remote::status(&pc.st).pairing.is_none(), "the pairing is done");
-    // the relay has the pair, both ways (two desktops)
-    let pairs = f.pairs();
-    assert!(pairs.contains(&(pc.id.clone(), mac.id.clone())) && pairs.contains(&(mac.id.clone(), pc.id.clone())), "{pairs:?}");
+    assert_eq!((d.name.as_str(), d.kind.as_str(), d.scope.as_str()), ("MacBook", "desktop", "full"));
+    assert!(d.online && d.last_seen_at.is_some() && d.paired_at > 0 && !d.push, "{d:?}");
+    // with the keys Hersir Cloud lists for MacBook, both ways
+    let listed = |id: &str| f.devices(&f.account().id).into_iter().find(|x| x.id == id).unwrap();
+    let row = remote::account::device(&pc.st, &mac.id).unwrap();
+    assert_eq!((STANDARD.encode(&row.box_pub), STANDARD.encode(&row.sign_pub)), (listed(&mac.id).box_pub, listed(&mac.id).sign_pub));
+    let h = remote::account::host(&mac.st, &pc.id).unwrap();
+    assert_eq!((STANDARD.encode(&h.box_pub), STANDARD.encode(&h.sign_pub)), (listed(&pc.id).box_pub, listed(&pc.id).sign_pub));
+    // no pairing call reached Hersir Cloud
+    let paths: Vec<String> = f.calls().into_iter().map(|c| c.path).collect();
+    assert!(!paths.iter().any(|p| p.contains("/pair")), "{paths:?}");
 
     // a call goes through the session and PC answers it
     assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
@@ -239,13 +234,13 @@ fn two_hersirs_pair_through_the_relay_the_host_shows_the_devices_scope_and_the_d
 }
 
 #[test]
-fn two_desktops_pair_both_ways_and_each_uses_the_other() {
+fn two_desktops_of_one_account_use_each_other() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     // MacBook keeps PC as a device of its own, with everything; PC keeps MacBook as a host
-    let back = remote::pairing::device(&mac.st, &pc.id).expect("PC is MacBook's device too");
+    let back = remote::account::device(&mac.st, &pc.id).expect("PC is MacBook's device too");
     assert_eq!((back.name.as_str(), back.scope.as_str(), back.removed_at), ("PC", "full", None));
-    assert!(remote::pairing::host(&pc.st, &mac.id).is_some(), "MacBook is one of PC's hosts");
+    assert!(remote::account::host(&pc.st, &mac.id).is_some(), "MacBook is one of PC's hosts");
     assert_eq!(host(&pc, &mac.id).name, "MacBook");
     // MacBook's switch is off: PC sees it so
     assert_eq!(state_is(&pc, &mac.id, "remote_off", 30).message.as_deref(), Some("Remote use is off on MacBook."));
@@ -261,7 +256,7 @@ fn two_desktops_pair_both_ways_and_each_uses_the_other() {
 #[test]
 fn a_device_that_turns_its_own_switch_on_or_off_keeps_using_its_host() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     for on in [true, false] {
         // MacBook's own switch: it joins presence again with remote_on changed, and PC sees it leave and come back
         set(&mac, Some(on), None).unwrap();
@@ -278,255 +273,9 @@ fn a_device_that_turns_its_own_switch_on_or_off_keeps_using_its_host() {
 }
 
 #[test]
-fn pairing_needs_the_switch_on_and_an_expired_code_is_refused_with_the_hosts_name() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    start(&pc, &f);
-    start(&mac, &f);
-    assert_eq!(remote::pairing::start(&pc.st).unwrap_err(), TURN_ON_FIRST);
-    set(&pc, Some(true), None).unwrap();
-    let p = remote::pairing::start(&pc.st).unwrap();
-    assert!(p.code.starts_with("HP-") && p.code.len() == 3 + 40 + 9, "{}", p.code);
-    assert!(p.qr.starts_with("https://app.hersir.dev/pair#p=") && p.qr.contains(&pc.id), "{}", p.qr);
-    assert!(p.expires_at > gizai_core::ids::now_ms() + 4 * 60 * 1000, "about 5 minutes");
-    assert_eq!(p.joined, None);
-
-    f.expire_pairing(&p.pairing_id);
-    assert_eq!(remote::pairing::pair(&mac.st, &p.code, None).unwrap_err(), EXPIRED);
-    assert!(remote::pairing::hosts(&mac.st).is_empty());
-    assert!(f.pairs().is_empty());
-    // PC shows it ran out once its 5 minutes are over too
-    // (the fake's clock ended it; PC's own counts from expires_at, so a new code is what it offers)
-    let again = remote::pairing::start(&pc.st).unwrap();
-    assert_ne!(again.pairing_id, p.pairing_id);
-    // the switch off after Add a device: Add is refused too
-    set(&pc, Some(false), None).unwrap();
-    assert_eq!(remote::pairing::answer(&pc.st, &again.pairing_id, true, "full").unwrap_err(), TURN_ON_FIRST);
-    assert!(remote::status(&pc.st).pairing.is_none(), "turning it off ends the pairing it offered");
-}
-
-#[test]
-fn a_pairing_the_host_cancels_can_no_longer_be_joined() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    start(&mac, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    // a new Add a device replaces the code that waits
-    let q = remote::pairing::start(&pc.st).unwrap();
-    assert_eq!(remote::status(&pc.st).pairing.map(|x| x.pairing_id), Some(q.pairing_id.clone()));
-    assert_eq!(remote::pairing::pair(&mac.st, &p.code, None).unwrap_err(), EXPIRED, "the first code was cancelled");
-    // Cancel (remote_pair_cancel) on PC
-    remote::pairing::cancel(&pc.st, &q.pairing_id).unwrap();
-    assert!(remote::status(&pc.st).pairing.is_none());
-    assert_eq!(remote::pairing::pair(&mac.st, &q.code, None).unwrap_err(), EXPIRED);
-    assert!(remote::pairing::hosts(&mac.st).is_empty() && remote::status(&pc.st).devices.is_empty() && f.pairs().is_empty());
-}
-
-#[test]
-fn a_device_key_replaced_on_the_way_ends_the_pairing_on_the_host() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    start(&mac, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    f.replace_next_join_key();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    let shown = until("PC finds the device's MAC wrong", 30, || remote::status(&pc.st).pairing.filter(|p| p.problem.is_some()));
-    assert_eq!(shown.problem.as_deref(), Some(DEVICE_MISMATCH));
-    assert_eq!(shown.joined, None, "PC never asks to add it");
-    assert!(remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").is_err(), "and can't add it");
-    assert!(remote::status(&pc.st).devices.is_empty());
-    assert!(f.pairs().is_empty(), "no pair was made");
-    // MacBook waits for an answer that won't come: Cancel ends it
-    std::thread::sleep(Duration::from_millis(500));
-    remote::pairing::cancel(&mac.st, "").unwrap();
-    let e = joining.join().unwrap().unwrap_err();
-    assert_eq!(e, "The pairing was cancelled.");
-    assert!(remote::pairing::hosts(&mac.st).is_empty());
-}
-
-#[test]
-fn a_host_key_replaced_on_the_way_is_refused_on_the_device_and_the_pair_goes_again() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    start(&mac, &f);
-    f.replace_next_confirm_key();
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").unwrap();
-    assert_eq!(joining.join().unwrap().unwrap_err(), HOST_MISMATCH);
-    assert!(remote::pairing::hosts(&mac.st).is_empty(), "MacBook keeps no host");
-    assert!(remote::pairing::devices(&mac.st).is_empty(), "nor PC as its device");
-    assert!(f.pairs().is_empty(), "the pairs the server made go again: {:?}", f.pairs());
-    // PC hears the pair went, and no longer lists MacBook
-    until("PC drops MacBook", 30, || remote::status(&pc.st).devices.is_empty().then_some(()));
-}
-
-#[test]
-fn a_pairing_cant_be_joined_twice() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    let other = hersir(&f, "Laptop", true);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    start(&mac, &f);
-    start(&other, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    // another computer with the same code, while PC asks whether to add MacBook
-    assert_eq!(remote::pairing::pair(&other.st, &p.code, None).unwrap_err(), EXPIRED);
-    assert_eq!(remote::status(&pc.st).pairing.and_then(|p| p.joined).map(|j| j.device_id), Some(mac.id.clone()), "still MacBook");
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").unwrap();
-    joining.join().unwrap().unwrap();
-    // and after it is done, by anyone
-    assert_eq!(remote::pairing::pair(&other.st, &p.code, None).unwrap_err(), EXPIRED);
-    assert_eq!(remote::status(&pc.st).devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["MacBook"]);
-    assert!(remote::pairing::hosts(&other.st).is_empty());
-}
-
-// ---- GA-383: the host asks about its waiting pairing itself ----
-// (the log line, and the pairing.joined lost while the connection to Reverb was away: remote_pairing_asking_test.rs)
-
-/// How often PC asked Hersir Cloud whether a device joined pairing `id` (`GET /pairings/{id}`), and how many of those
-/// found one (200; a 404 is nobody yet).
-fn asked(f: &FakeCloud, id: &str) -> (usize, usize) {
-    let end = format!("/pairings/{}", id.to_ascii_lowercase());
-    let calls: Vec<_> = f.calls().into_iter().filter(|c| c.method == "GET" && c.path.to_ascii_lowercase().ends_with(&end)).collect();
-    (calls.len(), calls.iter().filter(|c| c.status == 200).count())
-}
-
-/// Waits until PC asked about pairing `id` at least `n` times.
-fn asks(f: &FakeCloud, id: &str, n: usize) {
-    until(&format!("PC asks about its pairing {n} times"), 15, || (asked(f, id).0 >= n).then_some(()));
-}
-
-/// Once the pairing `id` ended: how often PC asked about it by then (a moment later, so a read under way is counted).
-fn when_ended(f: &FakeCloud, id: &str) -> (String, usize) {
-    std::thread::sleep(Duration::from_millis(300));
-    (id.to_string(), asked(f, id).0)
-}
-
-/// Long enough for two more asks, had the asking gone on.
-fn two_asks_later() {
-    std::thread::sleep(remote::pairing::ASK_EVERY * 2 + Duration::from_secs(1));
-}
-
-#[test]
-fn ga383_a_waiting_pairing_asks_every_3_seconds_and_stops_at_a_new_code_cancel_the_switch_turned_off_and_quit() {
-    let f = FakeCloud::start().unwrap();
-    let pc = hersir(&f, "PC", false);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    assert_eq!(remote::pairing::ASK_EVERY, Duration::from_secs(3));
-
-    // nobody joins: PC asks every 3 seconds, and Hersir Cloud answers 404 each time
-    let began = Instant::now();
-    let p1 = remote::pairing::start(&pc.st).unwrap();
-    asks(&f, &p1.pairing_id, 2);
-    let took = began.elapsed();
-    assert!(took >= Duration::from_millis(5_500) && took < Duration::from_secs(10), "two asks after {took:?}: every 3 s");
-    assert_eq!(asked(&f, &p1.pairing_id).1, 0, "nobody joined");
-    assert!(remote::status(&pc.st).pairing.is_some_and(|p| p.joined.is_none() && p.problem.is_none()), "a 404 keeps it waiting");
-
-    let mut ended = Vec::new();
-    // a new code: the first one's asking stops
-    let p2 = remote::pairing::start(&pc.st).unwrap();
-    ended.push(when_ended(&f, &p1.pairing_id));
-    asks(&f, &p2.pairing_id, 1);
-    // Cancel (remote_pair_cancel)
-    remote::pairing::cancel(&pc.st, &p2.pairing_id).unwrap();
-    ended.push(when_ended(&f, &p2.pairing_id));
-    // the switch turned off
-    let p3 = remote::pairing::start(&pc.st).unwrap();
-    asks(&f, &p3.pairing_id, 1);
-    set(&pc, Some(false), None).unwrap();
-    ended.push(when_ended(&f, &p3.pairing_id));
-    // Hersir quits
-    set(&pc, Some(true), None).unwrap();
-    let p4 = remote::pairing::start(&pc.st).unwrap();
-    asks(&f, &p4.pairing_id, 1);
-    remote::stop(&pc.st);
-    assert!(remote::status(&pc.st).pairing.is_none(), "quitting lets go of the pairing");
-    ended.push(when_ended(&f, &p4.pairing_id));
-
-    two_asks_later();
-    for (why, (id, n)) in ["a new code", "Cancel", "the switch turned off", "quit"].into_iter().zip(ended) {
-        assert_eq!(asked(&f, &id).0, n, "PC still asks about a pairing ended by {why}");
-    }
-}
-
-#[test]
-fn ga383_the_asking_stops_when_the_pairing_runs_out() {
-    let f = FakeCloud::start().unwrap();
-    f.set_pairing_length(4_000);
-    let pc = hersir(&f, "PC", false);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    assert!(p.expires_at <= gizai_core::ids::now_ms() + 4_000, "the host's clock sees the shorter pairing too");
-    asks(&f, &p.pairing_id, 1);
-    let shown = until("PC shows the code ran out", 10, || remote::status(&pc.st).pairing.filter(|x| x.problem.is_some()));
-    assert_eq!(shown.problem.as_deref(), Some("This code has expired."));
-    let (id, n) = when_ended(&f, &p.pairing_id);
-    two_asks_later();
-    assert_eq!(asked(&f, &id).0, n, "PC still asks about a pairing that ran out");
-}
-
-#[test]
-fn ga383_with_pairing_joined_dropped_the_asking_finds_the_device_stops_and_cancel_on_the_question_pairs_nothing() {
-    let f = FakeCloud::start().unwrap();
-    f.drop_events("pairing.joined", true);
-    let pc = hersir(&f, "PC", false);
-    let mac = hersir(&f, "MacBook", true);
-    set(&pc, Some(true), None).unwrap();
-    start(&pc, &f);
-    start(&mac, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    let joined = until("PC finds MacBook by asking", 10, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    assert_eq!((joined.device_id.as_str(), joined.name.as_str()), (mac.id.as_str(), "MacBook"));
-    // the device is read once, and then the asking stops, before PC's answer
-    let (n, found) = asked(&f, &p.pairing_id);
-    assert_eq!(found, 1, "PC read MacBook once");
-    two_asks_later();
-    assert_eq!(asked(&f, &p.pairing_id).0, n, "PC still asks once it found the device");
-    // Cancel on the question: nothing is paired, and PC doesn't ask again
-    remote::pairing::answer(&pc.st, &p.pairing_id, false, "full").unwrap();
-    assert!(remote::status(&pc.st).pairing.is_none());
-    two_asks_later();
-    assert_eq!(asked(&f, &p.pairing_id).0, n, "PC asks again after Cancel");
-    assert!(remote::status(&pc.st).devices.is_empty() && f.pairs().is_empty());
-    // MacBook waits for an answer that won't come: its own Cancel ends it
-    remote::pairing::cancel(&mac.st, "").unwrap();
-    assert_eq!(joining.join().unwrap().unwrap_err(), "The pairing was cancelled.");
-}
-
-// ---- what ends a session ----
-
-#[test]
 fn a_changed_byte_from_the_device_ends_the_session_and_the_next_call_starts_a_new_one() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     f.tamper_next(Some(&mac.id), Tamper::FlipByte);
     assert_eq!(call(&mac, &pc).unwrap_err(), WENT_OFFLINE, "PC ends the session: the call isn't answered");
@@ -536,7 +285,7 @@ fn a_changed_byte_from_the_device_ends_the_session_and_the_next_call_starts_a_ne
 #[test]
 fn a_changed_byte_from_the_host_ends_the_session_and_the_next_call_starts_a_new_one() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     f.tamper_next(Some(&pc.id), Tamper::FlipByte);
     let e = call(&mac, &pc).unwrap_err();
@@ -549,7 +298,7 @@ fn a_changed_byte_from_the_host_ends_the_session_and_the_next_call_starts_a_new_
 #[test]
 fn a_replayed_frame_ends_the_session() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     f.tamper_next(Some(&mac.id), Tamper::Replay);
     // the first copy may be answered before the second ends the session
@@ -561,7 +310,7 @@ fn a_replayed_frame_ends_the_session() {
 #[test]
 fn two_swapped_frames_end_the_session() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     f.tamper_next(Some(&mac.id), Tamper::Swap);
     let calls: Vec<_> = (0..2).map(|i| {
@@ -577,28 +326,44 @@ fn two_swapped_frames_end_the_session() {
 }
 
 #[test]
-fn removing_the_device_ends_its_session_and_its_calls_are_refused() {
+fn remove_from_account_signs_the_device_out_ends_its_session_at_once_and_it_cant_start_another() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
-    let s = remote::pairing::remove_device(&pc.st, &mac.id).unwrap();
+    let (pc, mac) = same_account(&f);
+    let s = remote::account::remove(&pc.st, &mac.id).unwrap();
+    // PC: no longer listed, kept as removed, and its session ended at once
     assert!(s.devices.is_empty(), "{s:?}");
-    assert!(remote::pairing::device(&pc.st, &mac.id).unwrap().removed_at.is_some());
-    assert!(!f.pairs().contains(&(pc.id.clone(), mac.id.clone())));
-    let shown = state_is(&mac, &pc.id, "removed", 30);
-    assert_eq!(shown.message.as_deref(), Some(REMOVED));
+    assert!(remote::account::device(&pc.st, &mac.id).unwrap().removed_at.is_some());
+    // Hersir Cloud removed it from the account (DELETE /devices/{id}), so MacBook is signed out of it
+    assert!(f.devices(&f.account().id).into_iter().find(|d| d.id == mac.id).unwrap().revoked_at.is_some());
+    let deleted = f.calls().into_iter().any(|c| c.method == "DELETE" && c.path.ends_with(&format!("/devices/{}", mac.id)) && c.status == 204);
+    assert!(deleted, "DELETE /devices/{{id}}");
+    until("MacBook is signed out of Hersir Cloud", 30, || (!cloud::status(&mac.st).signed_in).then_some(()));
+    until("MacBook no longer shows PC connected", 30, || (host(&mac, &pc.id).state != "connected").then_some(()));
+    // its calls are refused at once, and nothing reaches PC
+    let sent = f.relayed().len();
     let t = Instant::now();
-    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
+    assert!(call(&mac, &pc).is_err());
     assert!(t.elapsed() < Duration::from_secs(1), "at once: {:?}", t.elapsed());
     // Check again doesn't bring it back
-    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "removed");
-    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
+    assert_ne!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "connected");
+    assert!(call(&mac, &pc).is_err());
+    assert_eq!(f.relayed().len(), sent, "nothing went to the relay");
     assert!(remote::status(&pc.st).devices.is_empty());
+    // a reconcile on PC doesn't bring it back either: Hersir Cloud lists it as removed
+    remote::doorbell::reconcile(&pc.st);
+    assert!(remote::status(&pc.st).devices.is_empty());
+
+    // Remove from account refuses this computer itself and an empty id, and sends nothing
+    let before = f.calls().len();
+    assert_eq!(remote::account::remove(&pc.st, &pc.id).unwrap_err(), "This is this computer: sign out of Hersir Cloud instead.");
+    assert_eq!(remote::account::remove(&pc.st, " ").unwrap_err(), "Which device? Its id is missing.");
+    assert_eq!(f.calls().len(), before);
 }
 
 #[test]
 fn turning_the_switch_off_ends_the_session_and_says_so_on_the_device() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let s = set(&pc, Some(false), None).unwrap();
     assert!(!s.on);
     assert!(!s.devices.iter().any(|d| d.connected), "{s:?}");
@@ -615,7 +380,7 @@ fn turning_the_switch_off_ends_the_session_and_says_so_on_the_device() {
 #[test]
 fn a_session_older_than_twelve_hours_ends_and_a_new_one_starts() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     remote::noise::age_sessions(&mac.st, Duration::from_secs(12 * 60 * 60));
     until("MacBook starts a new session", 30, || (sessions_started(&f, &mac).len() > before.len()).then_some(()));
@@ -637,7 +402,7 @@ fn refused_at_once(f: &FakeCloud, pc: &Hersir, mac: &Hersir) {
 #[test]
 fn a_host_that_quits_shows_offline_and_a_call_is_refused_at_once_with_nothing_queued() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let t = Instant::now();
     remote::stop(&pc.st);
     let shown = state_is(&mac, &pc.id, "offline", 60);
@@ -647,13 +412,16 @@ fn a_host_that_quits_shows_offline_and_a_call_is_refused_at_once_with_nothing_qu
     refused_at_once(&f, &pc, &mac);
     refused_at_once(&f, &pc, &mac);
 
-    // PC comes back: the refused calls were never sent, and a new call works at once
+    // PC comes back: the refused calls were never sent, and a new call works at once. HT-176: a host that comes back is
+    // connected at once (no pause after its bye), so MacBook's new session is its handshake (n 0) and the directory call
+    // every new session sends (n 1); the two refused calls would have been n 2 and 3.
     let mark = f.relayed().len();
     remote::start(&pc.st);
     until("PC is back", 30, || (f.online(&pc.id) && host(&mac, &pc.id).state != "offline").then_some(()));
     std::thread::sleep(Duration::from_secs(2));
     let after: Vec<_> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).collect();
-    assert!(after.iter().all(|r| r.data["n"] == 0), "at most a new handshake from MacBook, no call: {after:?}");
+    assert!(after.iter().all(|r| r.data["n"] == 0 || r.data["n"] == 1), "a new handshake and its directory call from MacBook, no refused call: {after:?}");
+    assert!(after.iter().filter(|r| r.data["n"] == 1).count() <= 1, "one directory call: {after:?}");
     assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
     assert_eq!(state_is(&mac, &pc.id, "connected", 5).offline_since, None);
 }
@@ -661,7 +429,7 @@ fn a_host_that_quits_shows_offline_and_a_call_is_refused_at_once_with_nothing_qu
 #[test]
 fn a_host_that_loses_its_connection_shows_offline_within_a_minute() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let t = Instant::now();
     // no bye: its doorbell just stops, as when the power goes
     remote::doorbell::stop(&pc.st);
@@ -675,7 +443,7 @@ fn a_host_that_loses_its_connection_shows_offline_within_a_minute() {
 #[test]
 fn a_host_that_goes_silent_without_leaving_presence_shows_offline_within_a_minute() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     // PC's next frame (its answer to MacBook's probe) never arrives: Reverb still has it in presence
     f.tamper_next(Some(&pc.id), Tamper::Drop);
     let t = Instant::now();
@@ -703,7 +471,7 @@ fn not_connected_on(pc: &Hersir, mac: &Hersir) {
 #[test]
 fn a_device_that_quits_says_bye_and_its_host_ends_the_session_without_waiting() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let mark = f.relayed().len();
     let t = Instant::now();
     remote::stop(&mac.st);
@@ -730,7 +498,7 @@ fn a_device_that_quits_says_bye_and_its_host_ends_the_session_without_waiting() 
 #[test]
 fn a_device_that_loses_its_connection_shows_not_connected_at_once_and_its_session_ends_after_the_grace() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let mark = f.relayed().len();
     let t = Instant::now();
     // no bye: MacBook's doorbell just stops, as when its network goes
@@ -760,7 +528,7 @@ fn a_device_that_loses_its_connection_shows_not_connected_at_once_and_its_sessio
 #[test]
 fn a_device_back_within_the_grace_keeps_the_session_it_started_when_it_came_back() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let t = Instant::now();
     remote::doorbell::stop(&mac.st);
     not_connected_on(&pc, &mac);
@@ -785,11 +553,15 @@ fn keep_awake_follows_the_switch_and_is_on_by_default_without_a_battery() {
     let f = FakeCloud::start().unwrap();
     let pc = hersir(&f, "PC", false);
     let laptop = hersir(&f, "MacBook", true);
-    // nothing asked of the system in tests, and nothing held while the switch is off
-    assert!(!pc.st.remote.awake_held() && !laptop.st.remote.awake_held());
     assert!(remote::status(&pc.st).keep_awake, "a computer without a battery keeps itself awake by default");
     assert!(!remote::status(&laptop.st).keep_awake, "a laptop doesn't");
-    assert!(!remote::is_on(&pc.st), "the switch is off by default");
+    // HT-176: the switch is on by default, so a computer without a battery is kept awake as soon as it is signed in
+    assert!(remote::is_on(&pc.st) && remote::is_on(&laptop.st), "the switch is on by default");
+    assert_eq!(gizai_core::settings::get::<bool>(&pc.st.db, "remote_on").unwrap(), None, "nothing saved: on is the default");
+    assert!(pc.st.remote.awake_held(), "on and signed in: kept awake");
+    assert!(!laptop.st.remote.awake_held(), "a laptop isn't kept awake by default");
+    set(&pc, Some(false), None).unwrap();
+    assert!(!pc.st.remote.awake_held(), "off: not kept awake");
 
     assert!(set(&pc, Some(true), None).unwrap().on);
     assert!(pc.st.remote.awake_held(), "on: kept awake");
@@ -801,7 +573,7 @@ fn keep_awake_follows_the_switch_and_is_on_by_default_without_a_battery() {
     assert!(!pc.st.remote.awake_held(), "the switch off lets go");
     assert!(remote::status(&pc.st).keep_awake, "the setting stays");
 
-    set(&laptop, Some(true), None).unwrap();
+    assert!(set(&laptop, Some(true), None).unwrap().on);
     assert!(!laptop.st.remote.awake_held(), "a laptop isn't kept awake by default");
     let s = set(&laptop, None, Some(true)).unwrap();
     assert!(s.keep_awake && laptop.st.remote.awake_held(), "unless it is asked to");
@@ -826,21 +598,24 @@ fn the_switch_tells_hersir_cloud_and_needs_a_sign_in() {
     let f = FakeCloud::start().unwrap();
     let pc = hersir(&f, "PC", false);
     let remote_on = || f.devices(&f.account().id).into_iter().find(|d| d.id == pc.id).unwrap().remote_on;
-    assert!(!remote_on());
+    // HT-176: on by default; Hersir Cloud hears it once the doorbell connects (signing in sets it off there)
+    assert!(remote::is_on(&pc.st));
+    start(&pc, &f);
+    until("Hersir Cloud hears the switch is on", 30, || remote_on().then_some(()));
+    set(&pc, Some(false), None).unwrap();
+    assert!(!remote_on(), "PUT /devices/me remote_on false");
     set(&pc, Some(true), None).unwrap();
     assert!(remote_on(), "PUT /devices/me remote_on true");
-    set(&pc, Some(false), None).unwrap();
-    assert!(!remote_on());
 
-    // signed out: the switch can't go on, and the status says why
+    // signed out: on by default all the same, the status says why it can't be used; off works, on again needs a sign-in
     let dir = tempfile::tempdir().unwrap();
     let out = gizai_lib::test_state(dir.path());
     let s = remote::status(&out);
-    assert!(!s.on && !s.signed_in && !s.plan);
+    assert!(s.on && !s.signed_in && !s.plan, "{s:?}");
     assert_eq!(s.problem.as_ref().map(|p| p.kind.as_str()), Some("signed_out"));
+    assert!(!remote::set(&out, RemoteChange { on: Some(false), keep_awake: None }).unwrap().on);
     assert!(remote::set(&out, RemoteChange { on: Some(true), keep_awake: None }).is_err());
     assert!(!remote::is_on(&out));
-    assert!(remote::pairing::start(&out).is_err());
 }
 
 /// The last `remote-changed` heard: whether it said the switch is on.
@@ -857,16 +632,18 @@ fn the_trays_item_turns_the_switch_the_other_way_and_a_refused_click_still_says_
     let pc = hersir(&f, "PC", false);
     let remote_on = || f.devices(&f.account().id).into_iter().find(|d| d.id == pc.id).unwrap().remote_on;
 
+    // HT-176: on by default, so the first click turns it off
+    assert!(remote::is_on(&pc.st));
     remote::tray_clicked(&pc.st);
-    until("the tray's click turns the switch on", 30, || remote::is_on(&pc.st).then_some(()));
+    until("the tray's click turns the switch off", 30, || (!remote::is_on(&pc.st)).then_some(()));
+    until("the window hears it off", 30, || (last_said_on(&pc.heard) == Some(false)).then_some(()));
+    assert!(!remote_on() && !pc.st.remote.awake_held());
+
+    remote::tray_clicked(&pc.st);
+    until("a second click turns it on", 30, || remote::is_on(&pc.st).then_some(()));
     until("the window hears it on", 30, || (last_said_on(&pc.heard) == Some(true)).then_some(()));
     assert!(remote_on(), "Hersir Cloud hears it too");
     assert!(pc.st.remote.awake_held(), "PC is kept awake");
-
-    remote::tray_clicked(&pc.st);
-    until("a second click turns it off", 30, || (!remote::is_on(&pc.st)).then_some(()));
-    until("the window hears it off", 30, || (last_said_on(&pc.heard) == Some(false)).then_some(()));
-    assert!(!remote_on() && !pc.st.remote.awake_held());
 
     // signed out: the click can't turn it on, and the window still hears that it is off
     let dir = tempfile::tempdir().unwrap();
@@ -878,6 +655,9 @@ fn the_trays_item_turns_the_switch_the_other_way_and_a_refused_click_still_says_
             h.lock().unwrap().push(("remote-changed", serde_json::to_value(&s).unwrap()));
         }
     });
+    // (on by default: a click turns it off, which needs no sign-in)
+    remote::set(&out, RemoteChange { on: Some(false), keep_awake: None }).unwrap();
+    heard.lock().unwrap().clear();
     remote::tray_clicked(&out);
     until("the refused click says the switch is off", 30, || (last_said_on(&heard) == Some(false)).then_some(()));
     assert!(!remote::is_on(&out) && !out.remote.awake_held());
@@ -897,20 +677,12 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
     set(&pc, Some(true), None).unwrap();
     start(&pc, &f);
     start(&mac, &f);
-    let p = serde_json::to_value(remote::pairing::start(&pc.st).unwrap()).unwrap();
-    // 5.8's Pairing, and `problem` beyond it
-    assert_eq!(keys_of(&p), ["code", "expiresAt", "joined", "pairingId", "problem", "qr"]);
-    let code = p["code"].as_str().unwrap().to_string();
-    let st = mac.st.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    let joined = until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    assert_eq!(keys_of(&serde_json::to_value(&joined).unwrap()), ["deviceId", "kind", "name"]);
-    let s = serde_json::to_value(remote::pairing::answer(&pc.st, p["pairingId"].as_str().unwrap(), true, "full").unwrap()).unwrap();
-    joining.join().unwrap().unwrap();
-    // 5.8's RemoteStatus, and `pairing` and HT-148's `request` (null while no phone asks) beyond it
-    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "pairing", "plan", "problem", "request", "signedIn"]);
-    assert!(s["request"].is_null());
-    assert_eq!(keys_of(&s["devices"][0]), ["connected", "id", "kind", "lastSeenAt", "name", "pairedAt", "push", "scope"]);
+    // HT-176: the same account, no pairing: PC lists MacBook by itself
+    connected_device(&pc, &mac.id);
+    let s = serde_json::to_value(remote::status(&pc.st)).unwrap();
+    // 5.8's RemoteStatus: no `pairing` or HT-148's `request` any more
+    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "plan", "problem", "signedIn"]);
+    assert_eq!(keys_of(&s["devices"][0]), ["connected", "id", "kind", "lastSeenAt", "name", "online", "pairedAt", "push", "scope"]);
     assert_eq!(s["devices"][0]["scope"], "full");
     state_is(&mac, &pc.id, "connected", 30);
     let hosts = serde_json::to_value(remote::host_list(&mac.st)).unwrap();
@@ -924,7 +696,8 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
     let pc_heard = pc.heard.lock().unwrap().clone();
     assert!(pc_heard.iter().any(|(e, v)| *e == "remote-changed" && v["devices"].as_array().is_some_and(|d| d.iter().any(|d| d["id"] == mac.id.as_str()))),
             "PC's window hears MacBook was added");
-    assert!(pc_heard.iter().any(|(e, v)| *e == "remote-changed" && v["pairing"]["joined"]["name"] == "MacBook"), "and that it joined");
+    assert!(pc_heard.iter().all(|(e, v)| *e != "remote-changed" || (v.get("pairing").is_none() && v.get("request").is_none())),
+            "and nothing about pairing");
     let mac_heard = mac.heard.lock().unwrap().clone();
     assert!(mac_heard.iter().any(|(e, v)| *e == "hosts-changed"
         && v.as_array().is_some_and(|h| h.iter().any(|h| h["id"] == pc.id.as_str() && h["state"] == "connected"))),
@@ -938,10 +711,13 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
 
     // the commands are the app's, and the window can call them
     let lib = include_str!("../../src/lib.rs");
-    for c in ["remote::remote_status", "remote::remote_set", "remote::remote_pair_start", "remote::remote_pair_answer",
-              "remote::remote_pair_cancel", "remote::remote_remove_device", "remote::remote_disconnect_all", "remote::hosts",
-              "remote::host_pair", "remote::host_check_again"] {
+    for c in ["remote::remote_status", "remote::remote_set", "remote::remote_remove_device", "remote::remote_disconnect_all",
+              "remote::hosts", "remote::host_check_again"] {
         assert!(lib.contains(c), "{c} isn't in the invoke handler");
+    }
+    // HT-176: pairing's commands are gone
+    for c in ["remote_pair_start", "remote_pair_answer", "remote_pair_cancel", "remote_pair_request_answer", "host_pair"] {
+        assert!(!lib.contains(&format!("remote::{c}")), "{c} is still in the invoke handler");
     }
     // GA-373: the window's event for each note is `Note::event` (runs.rs), which the window's notifier emits as it is
     let runs_rs = include_str!("../../src/runs.rs");
@@ -960,27 +736,23 @@ fn command_args(src: &str, name: &str) -> Vec<String> {
 
 #[test]
 fn the_commands_take_5_8s_argument_names_as_the_window_sends_them() {
-    // Tauri hands the window's camelCase names to the commands' snake_case arguments: 5.8's
-    // remoteSet(s), remotePairAnswer(pairingId, add, scope), remotePairCancel(pairingId), remoteRemoveDevice(id),
-    // hostPair(code) and hostCheckAgain(hostId), as GA-328's src/api.ts sends them
+    // Tauri hands the window's camelCase names to the commands' snake_case arguments: 5.8's remoteSet(s),
+    // remoteRemoveDevice(id) and hostCheckAgain(hostId), as GA-328's src/api.ts sends them (HT-176: pairing's are gone)
     let src = include_str!("../../src/remote/mod.rs");
-    let want: [(&str, &[&str]); 10] = [
+    let want: [(&str, &[&str]); 6] = [
         ("remote_status", &[]),
         ("remote_set", &["s"]),
-        ("remote_pair_start", &[]),
-        ("remote_pair_answer", &["pairing_id", "add", "scope"]),
-        ("remote_pair_cancel", &["pairing_id"]),
         ("remote_remove_device", &["id"]),
         ("remote_disconnect_all", &[]),
         ("hosts", &[]),
-        ("host_pair", &["code", "host_id"]),
         ("host_check_again", &["host_id"]),
     ];
     for (name, args) in want {
         assert_eq!(command_args(src, name), args, "{name}'s arguments");
     }
-    // host_pair's hostId is beyond 5.8, so the window may leave it out
-    assert!(src.contains("code: String, host_id: Option<String>"), "host_pair's hostId is optional");
+    for gone in ["remote_pair_start", "remote_pair_answer", "remote_pair_cancel", "remote_pair_request_answer", "host_pair"] {
+        assert!(!src.contains(&format!("pub async fn {gone}(")), "{gone} is still a command");
+    }
     // remote_set's s: { on?, keepAwake? }, each one optional
     let s: RemoteChange = serde_json::from_value(json!({ "on": true, "keepAwake": false })).unwrap();
     assert_eq!(s, RemoteChange { on: Some(true), keep_awake: Some(false) });
@@ -994,7 +766,7 @@ fn the_commands_take_5_8s_argument_names_as_the_window_sends_them() {
 #[test]
 fn a_frame_whose_p_or_of_the_relay_changed_ends_the_session_and_the_next_call_starts_a_new_one() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     // MacBook's call says it is the first part of two
     let before = sessions_started(&f, &mac);
     f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
@@ -1015,7 +787,7 @@ fn a_stop_run_glued_to_the_deflated_call_before_it_ends_the_session_instead_of_v
     // GA-375's lost stop_run: a deflated call and then stop_run, passed on as p 0 of 2 and p 1 of 2, so PC read one
     // message (the first) and stop_run was gone without a word. Now PC ends the session at the first frame.
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     let mark = f.relayed().len();
     f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
@@ -1080,7 +852,7 @@ fn a_stop_run_sent_after_pcs_bye_takes_the_relays_second_change_on_its_own_hands
     // first session before stop_run went, so stop_run starts a new session and the relay's second change (p 1 of 2) hits
     // that handshake. Here stop_run goes once the deflated call has failed, so this branch is taken every time.
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
+    let (pc, mac) = same_account(&f);
     let before = sessions_started(&f, &mac);
     let mark = f.relayed().len();
     f.tamper_next(Some(&mac.id), Tamper::Part { p: 0, of: 2 });
@@ -1115,62 +887,19 @@ fn call_cmd(mac: &Hersir, pc: &Hersir, cmd: &str, args: Value) -> Result<Value, 
 }
 
 #[test]
-fn remove_device_while_hersir_cloud_cant_be_reached_ends_the_session_at_once_and_tells_it_once_it_can() {
+fn remove_from_account_while_hersir_cloud_cant_be_reached_is_refused_and_changes_nothing() {
     let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
-    assert!(f.pairs().contains(&(pc.id.clone(), mac.id.clone())));
-    f.fail_next(fake::Failure::new("DELETE", "/pairs", 503, "", "Hersir Cloud is down."));
-    let t = Instant::now();
-    let e = remote::pairing::remove_device(&pc.st, &mac.id).unwrap_err();
-    assert_eq!(e, "Removed here. Hersir Cloud is told as soon as it can be reached.");
-    assert_eq!(remote::pairing::REMOVED_HERE, e);
-    assert!(t.elapsed() < Duration::from_secs(5), "at once: {:?}", t.elapsed());
-    // here: marked removed, listed nowhere, its session ended, and kept to tell Hersir Cloud
-    assert!(remote::pairing::device(&pc.st, &mac.id).unwrap().removed_at.is_some());
-    assert!(remote::status(&pc.st).devices.is_empty());
-    assert_eq!(remote::pairing::unpair_pending(&pc.st), vec![mac.id.clone()]);
-    assert!(f.pairs().contains(&(pc.id.clone(), mac.id.clone())), "Hersir Cloud wasn't told yet");
-    // MacBook heard bye removed: its calls are refused at once, and Check again doesn't bring it back
-    let shown = state_is(&mac, &pc.id, "removed", 30);
-    assert_eq!(shown.message.as_deref(), Some(REMOVED));
-    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
-    // Check again on MacBook while Hersir Cloud still has the pair: MacBook tries again (its reconcile reads the pair),
-    // but PC no longer takes its key, so nothing is answered and no session starts
-    let again = remote::noise::check_again(&mac.st, &pc.id).unwrap();
-    assert_ne!(again.state, "connected", "{again:?}");
-    let e = call(&mac, &pc).unwrap_err();
-    assert_ne!(e, UNKNOWN, "PC never answers MacBook");
-    assert!(remote::status(&pc.st).devices.is_empty(), "no session on PC");
-    // Hersir Cloud can be reached again: the doorbell connects again and tells it
-    f.disconnect(&pc.id);
-    until("Hersir Cloud removed the pair", 60, || (!f.pairs().contains(&(pc.id.clone(), mac.id.clone()))).then_some(()));
-    until("PC no longer keeps it", 10, || remote::pairing::unpair_pending(&pc.st).is_empty().then_some(()));
-    // and MacBook shows it removed for good
-    assert_eq!(remote::noise::check_again(&mac.st, &pc.id).unwrap().state, "removed");
-    assert_eq!(call(&mac, &pc).unwrap_err(), REMOVED);
-    assert!(remote::status(&pc.st).devices.is_empty());
-}
-
-#[test]
-fn remove_device_with_hersir_cloud_reachable_says_nothing_more_and_keeps_nothing_to_tell() {
-    let f = FakeCloud::start().unwrap();
-    let (pc, mac) = paired(&f);
-    let s = remote::pairing::remove_device(&pc.st, &mac.id).unwrap();
-    assert!(s.devices.is_empty());
-    assert!(remote::pairing::unpair_pending(&pc.st).is_empty());
-    assert!(!f.pairs().contains(&(pc.id.clone(), mac.id.clone())));
-    // a refusal that won't pass by itself (not a network or server error) is said as it is and isn't kept
-    let other = hersir(&f, "Laptop", true);
-    start(&other, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let (st, code) = (other.st.clone(), p.code.clone());
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears Laptop join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "board").unwrap();
-    joining.join().unwrap().expect("Laptop paired");
-    f.fail_next(fake::Failure::new("DELETE", "/pairs", 403, "forbidden", "That pair isn't yours."));
-    let e = remote::pairing::remove_device(&pc.st, &other.id).unwrap_err();
-    assert_ne!(e, remote::pairing::REMOVED_HERE);
-    assert!(remote::pairing::device(&pc.st, &other.id).unwrap().removed_at.is_some(), "removed here all the same");
-    assert!(remote::pairing::unpair_pending(&pc.st).is_empty());
+    let (pc, mac) = same_account(&f);
+    // HT-176: removing signs the device out of the account, so only Hersir Cloud can do it: nothing is removed here first
+    f.fail_next(fake::Failure::new("DELETE", &format!("/devices/{}", mac.id), 503, "", "Hersir Cloud is down."));
+    assert_eq!(remote::account::remove(&pc.st, &mac.id).unwrap_err(), UNREACHABLE);
+    // a refusal that isn't the network's is said as it is, and changes nothing either
+    f.fail_next(fake::Failure::new("DELETE", &format!("/devices/{}", mac.id), 403, "not_yours", "This device is another account's."));
+    assert_eq!(remote::account::remove(&pc.st, &mac.id).unwrap_err(), "This device is another account's.");
+    // MacBook is still the account's, listed and connected on PC, signed in, and its calls are answered
+    assert!(remote::account::device(&pc.st, &mac.id).unwrap().removed_at.is_none());
+    assert!(f.devices(&f.account().id).into_iter().find(|d| d.id == mac.id).unwrap().revoked_at.is_none());
+    connected_device(&pc, &mac.id);
+    assert!(cloud::status(&mac.st).signed_in);
+    assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
 }

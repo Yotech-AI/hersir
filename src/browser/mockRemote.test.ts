@@ -1,9 +1,9 @@
-// GA-384 QA: browser mode's Add a device sends what the host sends. A device that joins comes in remote-changed, the
-// status with the pairing again (`joined` set), never in remote-pairing, which nothing in the backend sends; with
-// `&pairing=mismatch` in the address the pairing ends with the backend's sentence for a code that doesn't match instead.
+// HT-176: browser mode's Use from other devices has no pairing. Its devices are the account's devices, as GET /devices
+// lists them (with online), Remove from account takes one off the list, the switch is on by default, and a computer
+// signed out of Hersir Cloud keeps the switch on and says so. Nothing answers the pairing commands any more.
 // The module reads the address once, when it loads, so each test loads it again for its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Pairing, RemoteStatus } from "../types";
+import type { RemoteStatus } from "../types";
 
 const h = vi.hoisted(() => ({ emitted: [] as [string, unknown][] }));
 vi.mock("@tauri-apps/api/event", () => ({ emit: (name: string, payload: unknown) => { h.emitted.push([name, payload]); return Promise.resolve(); } }));
@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: (name: string, payload: unknown)
 async function load(search: string) {
   vi.resetModules();
   vi.stubGlobal("location", { search });
-  return (await import("./mockRemote")).remoteAnswer;
+  return await import("./mockRemote");
 }
 const changes = () => h.emitted.filter(([n]) => n === "remote-changed").map(([, p]) => p as RemoteStatus);
 const lastChange = () => changes().at(-1)!;
@@ -20,43 +20,58 @@ const lastChange = () => changes().at(-1)!;
 beforeEach(() => { h.emitted.length = 0; vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-describe("browser mode's Add a device sends the join as the host does: remote-changed with the pairing (GA-384)", () => {
-  it("the code, then iPhone (Safari) joining after 4 seconds, each in remote-changed's status, by the same pairingId", async () => {
-    const answer = await load("?remote=host");
-    const p = await answer("remote_pair_start", {}) as Pairing;
-    expect(p).toMatchObject({ joined: null, problem: null });
-    expect(lastChange().pairing).toEqual(p);
-    // the status as the backend serialises it: every field there, pairing and HT-148's request included
-    expect(Object.keys(lastChange()).sort()).toEqual(["devices", "keepAwake", "on", "pairing", "plan", "problem", "request", "signedIn"]);
-    vi.advanceTimersByTime(3999);
-    expect(lastChange().pairing!.joined).toBeNull();
-    vi.advanceTimersByTime(1);
-    expect(lastChange().pairing).toEqual({ ...p, joined: { deviceId: expect.stringMatching(/^d-/), name: "iPhone (Safari)", kind: "web" }, problem: null });
-    expect((await answer("remote_status", {}) as RemoteStatus).pairing!.joined!.name).toBe("iPhone (Safari)");
-    // nothing sends remote-pairing, here either
-    expect(h.emitted.map(([n]) => n)).not.toContain("remote-pairing");
-    // Add: the device is listed, and the pairing is over
-    const after = await answer("remote_pair_answer", { pairingId: p.pairingId, add: true, scope: "full" }) as RemoteStatus;
-    expect(after.pairing).toBeNull();
-    expect(after.devices.map((d) => [d.name, d.scope, d.connected])).toContainEqual(["iPhone (Safari)", "full", true]);
-    expect(lastChange().pairing).toBeNull();
+describe("browser mode's Use from other devices: the account's devices, no pairing (HT-176)", () => {
+  it("the status as the backend serialises it: no pairing and no request, each device with online", async () => {
+    const { remoteAnswer } = await load("?remote=host");
+    const s = await remoteAnswer("remote_status", {}) as RemoteStatus;
+    expect(Object.keys(s).sort()).toEqual(["devices", "keepAwake", "on", "plan", "problem", "signedIn"]);
+    expect(s.devices.map((d) => d.name)).toEqual(["MacBook", "iPhone (Safari)", "Laptop"]);
+    for (const d of s.devices) {
+      expect(Object.keys(d).sort()).toEqual(["connected", "id", "kind", "lastSeenAt", "name", "online", "pairedAt", "push", "scope"]);
+    }
+    // Laptop is on (in presence) without a session to this computer
+    expect(s.devices.find((d) => d.name === "Laptop")).toMatchObject({ online: true, connected: false });
   });
 
-  it("&pairing=mismatch: after 4 seconds the pairing ends with the backend's sentence for a code that doesn't match", async () => {
-    const answer = await load("?remote=host&pairing=mismatch");
-    const p = await answer("remote_pair_start", {}) as Pairing;
-    vi.advanceTimersByTime(4000);
-    expect(lastChange().pairing).toEqual({ ...p, joined: null, problem: "A device joined with a code that doesn't match. Show a new code and try again." });
+  it("on by default: without ?remote= the switch is on, with no other devices and no problem", async () => {
+    const { remoteAnswer } = await load("");
+    expect(await remoteAnswer("remote_status", {})).toMatchObject({ on: true, signedIn: true, devices: [], problem: null });
+  });
+
+  it("the switch still turns it off, and on again", async () => {
+    const { remoteAnswer } = await load("?remote=host");
+    expect(await remoteAnswer("remote_set", { s: { on: false } })).toMatchObject({ on: false });
+    expect(lastChange().on).toBe(false);
+    expect(lastChange().devices.every((d) => !d.connected)).toBe(true);
+    expect(await remoteAnswer("remote_set", { s: { on: true } })).toMatchObject({ on: true });
+  });
+
+  it("Remove from account takes the device off the list, in remote-changed too", async () => {
+    const { remoteAnswer } = await load("?remote=host");
+    const after = await remoteAnswer("remote_remove_device", { id: "d-iphone" }) as RemoteStatus;
+    expect(after.devices.map((d) => d.name)).toEqual(["MacBook", "Laptop"]);
+    expect(lastChange().devices.map((d) => d.id)).not.toContain("d-iphone");
+  });
+
+  it("signed out of Hersir Cloud: the switch stays on, the problem says signed_out, and turning it on asks to sign in", async () => {
+    const { remoteAnswer } = await load("?remote=signed-out");
+    const s = await remoteAnswer("remote_status", {}) as RemoteStatus;
+    expect(s).toMatchObject({ on: true, signedIn: false, problem: { kind: "signed_out" } });
+    await expect(remoteAnswer("remote_set", { s: { on: true } })).rejects.toBe(s.problem!.message);
+  });
+
+  it("the pairing commands are gone: none of them has an answer, and nothing sends remote-pairing", async () => {
+    const { remoteAnswer } = await load("?remote=host");
+    for (const cmd of ["remote_pair_start", "remote_pair_answer", "remote_pair_cancel", "remote_pair_request_answer", "host_pair"]) {
+      expect(remoteAnswer(cmd, {}), cmd).toBeUndefined();
+    }
+    vi.advanceTimersByTime(10_000);
     expect(h.emitted.map(([n]) => n)).not.toContain("remote-pairing");
   });
 
-  it("Cancel ends the pairing: remote-changed without it, and no join comes later", async () => {
-    const answer = await load("?remote=host");
-    const p = await answer("remote_pair_start", {}) as Pairing;
-    await answer("remote_pair_cancel", { pairingId: p.pairingId });
-    expect(lastChange().pairing).toBeNull();
-    const before = h.emitted.length;
-    vi.advanceTimersByTime(5000);
-    expect(h.emitted).toHaveLength(before);
+  it("a computer the account doesn't list is never connected to: Check again says it isn't signed in to the account", async () => {
+    const { remoteAnswer } = await load("?remote=device");
+    await expect(remoteAnswer("host_check_again", { hostId: "not-a-computer-of-the-account" }))
+      .rejects.toBe("That computer isn't signed in to your Hersir Cloud account.");
   });
 });

@@ -1,11 +1,12 @@
-//! Remote's sessions (GA-325; PROTOCOL.md, *The session*): this computer as a host, with a session per paired device, and
-//! as a device, with a session per host. The cryptography and the frames are `gizai_cloud_client::noise`'s; this is who
+//! Remote's sessions (GA-325; PROTOCOL.md, *The session*): this computer as a host, with a session per device of the
+//! account, and as a device, with a session per host. The cryptography and the frames are `gizai_cloud_client::noise`'s; this is who
 //! talks to whom, when, and what ends a session.
 //!
-//! - **A device starts**: when a paired host is online with its switch on (presence), after pairing, on *Check again*
-//!   and on a call. A handshake that gets no answer in 10 seconds shows the host as offline; it is tried again when
-//!   presence moves, on *Check again* or on the next call. A host answers only a device it paired (its pinned key) while
-//!   its switch is on. Either side talks only to a Hersir of `MIN_VERSION` (0.22.0) or later: an older host, or a host
+//! - **A device starts**: when a computer of the account is online with its switch on (presence), when Hersir Cloud
+//!   lists a new one (HT-176, `account::refresh`), on *Check again* and on a call. A handshake that gets no answer in 10
+//!   seconds shows the host as offline; it is tried again when presence moves, on *Check again* or on the next call. A
+//!   host answers only a device of its account that isn't removed, with the key Hersir Cloud lists for it, while its
+//!   switch is on. Either side talks only to a Hersir of `MIN_VERSION` (0.22.0) or later: an older host, or a host
 //!   whose `min_device` this one is older than, shows "Update Hersir on PC to use it from here."; a host keeps no session
 //!   for an older device, which reads `min_device` in its answer and says so itself (GA-386).
 //! - **A session ends** on a frame that is changed, replayed, out of order or doesn't open; after 12 hours; when the
@@ -24,7 +25,7 @@ use gizai_cloud_client::noise::{BLOB_SALT, DeviceHandshake, Frame, HostHandshake
 use serde_json::{Value, json};
 
 use super::doorbell::{self, Out};
-use super::{Caller, MIN_VERSION, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, pairing, this_version, version};
+use super::{Caller, MIN_VERSION, account, app_string, app_version, changed, events, hosts_changed, is_on, lock, now, this_version, version};
 use crate::AppState;
 
 /// How long a device waits for a host's answer to its handshake.
@@ -130,7 +131,7 @@ pub(crate) fn json_len(message: &Value) -> Option<usize> {
 }
 
 fn host_name(st: &AppState, host_id: &str) -> String {
-    pairing::host(st, host_id).map(|h| h.name).unwrap_or_else(|| "the other computer".into())
+    account::host(st, host_id).map(|h| h.name).unwrap_or_else(|| "the other computer".into())
 }
 
 fn box_secret(st: &AppState) -> Option<zeroize::Zeroizing<[u8; 32]>> {
@@ -145,7 +146,7 @@ fn key32(b: &[u8]) -> Option<[u8; 32]> {
 
 /// A frame from a device on `private-remote.<this computer>.<device>`.
 pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
-    let Some(dev) = pairing::device(st, device_id).filter(|d| d.removed_at.is_none()) else { return };
+    let Some(dev) = account::device(st, device_id).filter(|d| d.removed_at.is_none()) else { return };
     if !is_on(st) {
         return;
     }
@@ -209,7 +210,7 @@ pub(crate) fn host_frame(st: &AppState, device_id: &str, frame: &Frame) {
         }
         // a new session watches nothing until the device says so
         events::watch(st, device_id, &[]);
-        pairing::touch(st, device_id);
+        account::touch(st, device_id);
         st.remote.moved.notify_all();
         changed(st);
         return;
@@ -313,6 +314,19 @@ pub(crate) fn end_hosted(st: &AppState, device_id: &str, why: Option<&str>) {
     st.remote.moved.notify_all();
 }
 
+/// HT-176: a host left the account (`account::gone`): this computer's session with it ends, and its calls on their way
+/// fail with `why`.
+pub(crate) fn forget_host(st: &AppState, host_id: &str, why: &str) {
+    {
+        let mut live = lock(&st.remote.live);
+        if let Some(ds) = live.device_sessions.get_mut(host_id) {
+            ds.end(why);
+        }
+        live.marks.remove(host_id);
+    }
+    st.remote.moved.notify_all();
+}
+
 /// Ends every device's session on this host (*Disconnect*, the switch off, quitting).
 pub(crate) fn end_all_hosted(st: &AppState, why: &str) {
     let ids: Vec<String> = lock(&st.remote.live).host_sessions.keys().cloned().collect();
@@ -344,7 +358,7 @@ pub(crate) fn bye_to_hosts(st: &AppState) -> bool {
 /// Starts a session with a host, unless one runs or waits, or the host can't take one now. Only `force` (a call, *Check
 /// again*) starts one during the pause after a failure or a `bye`.
 pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
-    let Some(h) = pairing::host(st, host_id) else { return };
+    let Some(h) = account::host(st, host_id) else { return };
     let Some(hbox) = key32(&h.box_pub) else { return };
     {
         let live = lock(&st.remote.live);
@@ -376,9 +390,19 @@ pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     doorbell::send(&mut live, &channel, vec![first]);
 }
 
-/// Presence moved, a pairing ended or a mark went: every paired host that is online with its switch on gets a session.
+/// A host joined presence after it had left it (it quit and started again, or signed out and in again): the pause after
+/// its `bye` (`quit`: 60 seconds) or a failure is over, so `presence_moved` starts a session with it at once. A host that
+/// is still there keeps its pause (*Disconnect*).
+pub(crate) fn came_back(live: &mut super::Live, host_id: &str) {
+    if let Some(ds) = live.device_sessions.get_mut(host_id) {
+        ds.retry_at = None;
+    }
+}
+
+/// Presence moved, the account's devices changed or a mark went: every host that is online with its switch on gets a
+/// session.
 pub(crate) fn presence_moved(st: &AppState) {
-    let hosts = pairing::hosts(st);
+    let hosts = account::hosts(st);
     {
         let mut live = lock(&st.remote.live);
         for h in &hosts {
@@ -549,7 +573,8 @@ fn backoff(failures: u32) -> Duration {
     Duration::from_secs(5u64.saturating_mul(1 << failures.min(6).saturating_sub(1)).min(300))
 }
 
-/// Joining a session's channel was refused: the host's switch is off, the pair is gone, or there is no plan.
+/// Joining a session's channel was refused: the host's switch is off, it or this device left the account, or there is no
+/// plan.
 pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
     let me = st.db.device_id().to_string();
     let Some((host, device)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) else { return };
@@ -560,7 +585,8 @@ pub(crate) fn refused(st: &AppState, channel: &str, e: &CloudError) {
     let message = e.to_string();
     let why = match e {
         CloudError::NotYours(m) if m.contains("turned off") => "remote_off",
-        CloudError::NotYours(m) if m.contains("not paired") => "removed",
+        // HT-176: the host or this device is no longer the account's (Hersir Cloud's own words, or an older one's)
+        CloudError::NotYours(m) if m.contains("not paired") || m.contains("removed") || m.contains("not on this account") => "removed",
         CloudError::PlanRequired(_) => "offline",
         _ => "offline",
     };
@@ -628,7 +654,7 @@ pub(crate) fn tick(st: &AppState) {
             doorbell::send(&mut live, &doorbell::channel(&host, &me), frames);
         }
         for host in gone {
-            let name = pairing::host(st, &host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
+            let name = account::host(st, &host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
             if let Some(ds) = live.device_sessions.get_mut(&host) {
                 ds.end(&super::went_offline(&name));
             }
@@ -645,7 +671,7 @@ pub(crate) fn tick(st: &AppState) {
     };
     for id in &left {
         // with a `bye`, should the device be there after all: it starts a new session when it needs one
-        let name = pairing::device(st, id).map(|d| d.name).unwrap_or_else(|| "A device".into());
+        let name = account::device(st, id).map(|d| d.name).unwrap_or_else(|| "A device".into());
         eprintln!("hersir: {name}'s session ended: it left {} seconds ago and isn't back", AWAY_GRACE.as_secs());
         end_hosted(st, id, Some("quit"));
         moved = true;
@@ -656,7 +682,7 @@ pub(crate) fn tick(st: &AppState) {
         changed(st);
     }
     if retry {
-        let hosts = pairing::hosts(st);
+        let hosts = account::hosts(st);
         for h in hosts {
             connect(st, &h.host_id, false);
         }
@@ -721,7 +747,7 @@ pub fn call_measured(st: &AppState, host_id: &str, cmd: &str, args: &Value, limi
 /// this device, has its switch off or runs an older Hersir; a host that is online gets up to 10 seconds to start one.
 pub(crate) fn session_up(st: &AppState, host_id: &str) -> Result<(), String> {
     let host_id = host_id.trim().to_ascii_lowercase();
-    let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
+    let Some(h) = account::host_now(st, &host_id) else { return Err(account::NOT_ACCOUNTS.into()) };
     {
         let live = lock(&st.remote.live);
         let (state, message) = super::host_state(&live, &host_id, &h.name);
@@ -760,7 +786,7 @@ pub(crate) fn device_blob_key(st: &AppState, host_id: &str, blob_id: &str, salt:
 pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit: Duration) -> Result<Answer, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
     session_up(st, &host_id)?;
-    let Some(h) = pairing::host(st, &host_id) else { return Err("That computer isn't paired with this one.".into()) };
+    let Some(h) = account::host(st, &host_id) else { return Err(account::NOT_ACCOUNTS.into()) };
     let me = st.db.device_id().to_string();
     let id = {
         let mut live = lock(&st.remote.live);
@@ -797,12 +823,12 @@ pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit:
 }
 
 /// *Check again* (`host_check_again`): asks Hersir Cloud whether the host is online (`GET /devices`), forgets why it
-/// couldn't be used, reads the pairs again with that list (so the paired computers take their names from it at once,
-/// GA-386), and starts a session; the host as it is after at most 10 seconds.
+/// couldn't be used, keeps the account's devices from that list (`account::refresh_with`, so the computers take their
+/// names from it at once, GA-386), and starts a session; the host as it is after at most 10 seconds.
 pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
-    if pairing::host(st, &host_id).is_none() {
-        return Err("That computer isn't paired with this one.".into());
+    if account::host_now(st, &host_id).is_none() {
+        return Err(account::NOT_ACCOUNTS.into());
     }
     let mut listed = None;
     if let Ok(s) = crate::cloud::signed(st) {
@@ -839,11 +865,16 @@ pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> 
             ds.retry_at = None;
         }
     }
-    doorbell::reconcile_with(st, listed);
+    match listed {
+        Some(all) => account::refresh_with(st, &all),
+        None => {
+            account::refresh(st);
+        }
+    }
     connect(st, &host_id, true);
     super::wait_until(st, HANDSHAKE_LIMIT, |live| live.device_sessions.get(&host_id).is_none_or(|d| d.pending.is_none()));
     hosts_changed(st);
-    super::host_list(st).into_iter().find(|h| h.id == host_id).ok_or_else(|| "That computer isn't paired with this one.".into())
+    super::host_list(st).into_iter().find(|h| h.id == host_id).ok_or_else(|| account::NOT_ACCOUNTS.into())
 }
 
 /// Tests: every session of this computer as if it started `by` earlier (a session's 12 hours).

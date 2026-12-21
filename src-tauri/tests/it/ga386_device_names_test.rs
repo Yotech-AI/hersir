@@ -8,10 +8,10 @@
 //! - Signed out, the rename is kept here and reaches Hersir Cloud at the next sign-in.
 //! - After an update, the next start tells Hersir Cloud the new version and the name (`PUT /devices/me`), and a start with
 //!   nothing changed sends no `PUT`.
-//! - Two paired computers: the other one's new name shows after its next reconcile (the 5 minutes' one,
+//! - Two computers of one account (HT-176: nothing pairs them): the other one's new name shows after its next reconcile (the 5 minutes' one,
 //!   `doorbell::reconcile`), both ways (`remote_hosts` and `remote_devices`), and at once after Check again.
 //! - `MIN_VERSION` is 0.22.0: a device or a host whose app string says 0.21.0 gets "Update Hersir on PC to use it from
-//!   here."; two Hersirs of 0.22.0 pair and talk.
+//!   here."; two Hersirs of 0.22.0 talk.
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -137,19 +137,15 @@ fn start(h: &Hersir, f: &FakeCloud) {
     until("the doorbell connects", 30, || (h.st.remote.connected() && f.online(&h.id)).then_some(()));
 }
 
-/// PC (switch on) offers a pairing; MacBook types the code; PC adds it with everything.
+/// HT-176: nothing pairs them: PC keeps MacBook as a device and MacBook keeps PC as a host, from Hersir Cloud's list.
 fn pair(pc: &Hersir, mac: &Hersir) {
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").unwrap();
-    joining.join().unwrap().expect("MacBook paired");
+    until("PC and MacBook keep each other", 30, || {
+        (remote::account::device(&pc.st, &mac.id).is_some() && remote::account::host(&mac.st, &pc.id).is_some()).then_some(())
+    });
 }
 
-/// PC and MacBook signed in, each saying it runs `pc_version` and `mac_version` in its sessions, the doorbells
-/// connected, PC's switch on, and paired.
+/// PC and MacBook signed in to the same account, each saying it runs `pc_version` and `mac_version` in its sessions, the
+/// doorbells connected, PC's switch on and MacBook's off.
 fn paired(f: &FakeCloud, pc_version: &str, mac_version: &str) -> (Hersir, Hersir) {
     let pc = hersir(f, "PC", true);
     let mac = hersir(f, "MacBook", true);
@@ -158,6 +154,7 @@ fn paired(f: &FakeCloud, pc_version: &str, mac_version: &str) -> (Hersir, Hersir
     pc.st.remote.set_battery(false);
     mac.st.remote.set_battery(true);
     remote::set(&pc.st, RemoteChange { on: Some(true), keep_awake: None }).unwrap();
+    remote::set(&mac.st, RemoteChange { on: Some(false), keep_awake: None }).unwrap();
     start(&pc, f);
     start(&mac, f);
     pair(&pc, &mac);
@@ -312,9 +309,9 @@ fn after_an_update_the_next_start_tells_hersir_cloud_the_version_and_name_and_a_
 // ---- Your other computers see the new name ----
 
 #[test]
-fn a_paired_computer_shows_the_others_new_name_after_its_next_reconcile_both_ways_and_at_once_after_check_again() {
+fn a_computer_of_the_account_shows_the_others_new_name_after_its_next_reconcile_both_ways_and_at_once_after_check_again() {
     let f = FakeCloud::start().unwrap();
-    // two Hersirs of 0.22.0, the oldest this one talks to: they pair and talk as before
+    // two Hersirs of 0.22.0, the oldest this one talks to: they talk as before
     let (pc, mac) = paired(&f, "0.22.0", "0.22.0");
     state_is(&mac, &pc.id, "connected", 30);
     until("PC shows MacBook connected", 30, || Some(device(&pc, &mac.id)).filter(|d| d.connected));
@@ -330,12 +327,12 @@ fn a_paired_computer_shows_the_others_new_name_after_its_next_reconcile_both_way
     mac.heard.lock().unwrap().clear();
     remote::doorbell::reconcile(&mac.st);
     assert_eq!(host(&mac, &pc.id).name, "Gaming PC", "the 5 minutes' reconcile took the new name");
-    assert_eq!(remote::pairing::host(&mac.st, &pc.id).unwrap().name, "Gaming PC", "remote_hosts has it");
+    assert_eq!(remote::account::host(&mac.st, &pc.id).unwrap().name, "Gaming PC", "remote_hosts has it");
     let heard = mac.heard.lock().unwrap().clone();
     let rail = heard.iter().rev().find(|(e, _)| e == "hosts-changed").unwrap_or_else(|| panic!("MacBook's rail hears it: {heard:?}"));
     assert!(rail.1.as_array().unwrap().iter().any(|h| h["id"] == pc.id.as_str() && h["name"] == "Gaming PC"), "{:?}", rail.1);
-    // MacBook keeps PC as a device too (two desktops pair both ways): that row took the name as well
-    assert_eq!(remote::pairing::device(&mac.st, &pc.id).unwrap().name, "Gaming PC", "remote_devices has it");
+    // MacBook keeps PC as a device too (every desktop of the account is both): that row took the name as well
+    assert_eq!(remote::account::device(&mac.st, &pc.id).unwrap().name, "Gaming PC", "remote_devices has it");
     // still connected, and talking
     assert_eq!(host(&mac, &pc.id).state, "connected");
 
@@ -345,7 +342,7 @@ fn a_paired_computer_shows_the_others_new_name_after_its_next_reconcile_both_way
     pc.heard.lock().unwrap().clear();
     remote::doorbell::reconcile(&pc.st);
     assert_eq!(device(&pc, &mac.id).name, "MacBook Air");
-    assert_eq!(remote::pairing::device(&pc.st, &mac.id).unwrap().name, "MacBook Air");
+    assert_eq!(remote::account::device(&pc.st, &mac.id).unwrap().name, "MacBook Air");
     assert_eq!(host(&pc, &mac.id).name, "MacBook Air", "PC's own rail has MacBook as a host too");
     let heard = pc.heard.lock().unwrap().clone();
     let shown = heard.iter().rev().find(|(e, _)| e == "remote-changed").unwrap_or_else(|| panic!("PC's window hears it: {heard:?}"));

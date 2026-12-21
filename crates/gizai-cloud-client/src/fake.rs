@@ -7,10 +7,11 @@
 //!   with `fail_next`;
 //! - presigned URLs that point to itself (`/r2/…`): a `PUT` must carry the header its upload URL gave;
 //! - its own entitlement key pair (`entitlement_key`), signing `GET /me/entitlements` as the server does;
-//! - the relay (`fake_relay.rs`, GA-325): pairings, pairs, `POST /broadcasting/auth` with the channel rules, and Reverb
-//!   (the Pusher protocol over a WebSocket at `/app/<key>`, on the same port) with presence, the account's events and
+//! - the relay (`fake_relay.rs`, GA-325; HT-176: any two devices of one account, no pairs): `POST /broadcasting/auth`
+//!   with the channel rules, and Reverb (the Pusher protocol over a WebSocket at `/app/<key>`, on the same port) with
+//!   presence, the account's events (`device.added` at each sign-in, `device.removed` at each removal or sign-out) and
 //!   `client-m`, which a test can tamper with (`tamper_next`), a device's connections it can close (`disconnect`), and
-//!   the server's events of a name it can drop (`drop_events`, such as `pairing.joined`);
+//!   the server's events of a name it can drop (`drop_events`, such as `device.added`);
 //!   and the relay's blobs (GA-374): `POST /relay/blobs`, `…/sent` (with R2's size checked), `…/download` and `DELETE`,
 //!   in R2 under `b/<account>/<blob id>` (`relay_blobs`, `relay_blob_bytes`, `expire_relay_blob`);
 //!   and Web Push (GA-399): a device's subscription (`PUT`/`DELETE /devices/me/push`, or `set_push_subscription`) and a
@@ -63,7 +64,7 @@ mod teams;
 #[path = "fake_control.rs"]
 pub mod control;
 pub use teams::{AUDIT_TEST_SEED, FakeWorkspace};
-pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PairingRequestSent, PushSent, RelayBlob, Relayed, Tamper};
+pub use relay::{DAILY_BLOBS, DAILY_PUSHES, MAX_BLOB, MAX_PUSH, PushSent, RelayBlob, Relayed, Tamper};
 
 /// The quota of an account: 10 GB.
 pub const QUOTA: i64 = 10_000_000_000;
@@ -206,7 +207,7 @@ struct State {
     calls: Vec<Call>,
     uploads: Vec<String>,
     quota: i64,
-    /// The relay: pairings, pairs and Reverb's connections (`relay`).
+    /// The relay: Reverb's connections, the blobs and the pushes (`relay`).
     relay: relay::RelayState,
     /// HT-136: workspaces, their members and computers, shared projects, their rows and the change feed (`teams`).
     teams: teams::TeamsState,
@@ -417,6 +418,16 @@ impl FakeCloud {
             }
             let (account, id) = (d.account.clone(), d.id.clone());
             s.relay.device_removed(&account, &id);
+        }
+    }
+
+    /// HT-176: a device's token ran out (its computer was off past it, or Hersir Cloud ended it): every call with it gets
+    /// `401 signed_out` from then on, until it signs in again. Its connection to Reverb stays as it is: Reverb checks a
+    /// token only when a channel is joined.
+    pub fn expire_token(&self, device_id: &str) {
+        let id = device_id.to_ascii_lowercase();
+        for t in self.state().device_tokens.values_mut().filter(|t| t.device_id == id) {
+            t.expires_at = 0;
         }
     }
 
@@ -1138,6 +1149,8 @@ impl Shared {
         let device_token = token_for(&mut s, &account, &device_id);
         let expires_at = s.device_tokens[&device_token].expires_at;
         let email = s.account(&account).map(|a| a.email.clone()).unwrap_or_default();
+        // HT-176: the account's other devices trust it at once
+        s.relay.device_added(&account, &device_id);
         Reply::json(201, &json!({ "account": { "id": account, "email": email }, "device_token": device_token, "expires_at": expires_at }))
     }
 

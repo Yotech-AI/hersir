@@ -1,13 +1,13 @@
 // GA-328 QA: the screens of Hersir on your other computers against GA-317's design (design/hersir-cloud.md, sheet B on a
 // host and sheet C on a device, "Every text, word for word") and 5.8's commands, which are mocked here: each state shows
-// from RemoteStatus, Host, Pairing and RepoElsewhere, and each control sends its command with its arguments. The texts are
+// from RemoteStatus, Host and RepoElsewhere, and each control sends its command with its arguments. The texts are
 // the design's, typed out here rather than taken from src/lib/remote.ts, so a changed word fails. React itself renders
 // (react-dom/client) into a small stand-in DOM, as in pages/TasksSearchKeep.test.tsx; clicks, typing and keys go through
 // React's own listeners. The window's workspace is the real store (lib/hosts.ts) on the mocked commands. Dark and light:
 // the styles GA-328 adds use only the theme's variables, each set in both themes (as CloudSettings.test.tsx checks sheet A).
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CloudComputer, Host, Pairing, RemoteAction, RemoteDevice, RemoteStatus, RepoElsewhere } from "../types";
+import type { Host, RemoteAction, RemoteDevice, RemoteStatus, RepoElsewhere } from "../types";
 
 // ---- a stand-in DOM, as much of it as React DOM uses ----
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -91,7 +91,7 @@ const win = { document: doc, event: undefined, HTMLIFrameElement: class {}, devi
 Object.assign(doc, { body, documentElement: body, activeElement: body, defaultView: win, hidden: false });
 vi.stubGlobal("window", win);
 vi.stubGlobal("document", doc);
-// "this Mac" in Add a computer and the repository note
+// "this Mac" in the repository note
 vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh)" });
 // the window's address (lib/hosts.ts puts ?hersir.host beside the route)
 const loc = { pathname: "/", search: "", hash: "#/tasks" };
@@ -163,9 +163,7 @@ const hosts = await import("../lib/hosts");
 const { ComputersSettings } = await import("./ComputersSettings");
 const { HostChip } = await import("./HostChip");
 const { HostOffline, HostBand, HostOnly, ChangeOnHost } = await import("./HostOffline");
-const { AddComputer } = await import("./AddComputer");
 const { RemoteSettings } = await import("./RemoteSettings");
-const { PairDialog } = await import("./PairDialog");
 const { RepoElsewhereNote } = await import("./ProjectForm");
 const { editorElsewhere, terminalElsewhere } = await import("../lib/remote");
 // Vitest hands a .css file back empty, even with ?raw, so the styles are read from disk (as CloudSettings.test.tsx does);
@@ -204,11 +202,6 @@ async function click(n: FakeNode) {
   act(() => { fire(n, "click"); });
   await settle();
 }
-async function typeInto(n: FakeNode, value: string) {
-  act(() => { n.type = n.getAttribute("type") ?? "text"; n.value = value; fire(n, "input"); });
-  await settle();
-}
-async function key(n: FakeNode, k: string) { act(() => { fire(n, "keydown", { key: k }); }); await settle(); }
 /** The checkbox in the label that says `words`. */
 const checkbox = (words: string) => {
   const l = container.all().find((n) => n.nodeName === "LABEL" && text(n) === words);
@@ -240,9 +233,10 @@ async function workspace(list: Host[], on?: string) {
   if (on) { await act(async () => { await hosts.select(on); }); }
   h.calls.length = 0;
 }
+/** HT-176: online (in Hersir Cloud's presence) follows connected unless the test says otherwise. */
 const device = (over: Partial<RemoteDevice>): RemoteDevice => ({ id: "d-mac", name: "MacBook", kind: "desktop", scope: "full", connected: true,
-  lastSeenAt: Date.now(), pairedAt: at(9, 0, 9), push: false, ...over });
-const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, pairing: null, request: null, ...over });
+  lastSeenAt: Date.now(), pairedAt: at(9, 0, 9), push: false, ...over, online: over.online ?? over.connected ?? true });
+const status = (over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null, ...over });
 /** GA-384: the backend sends `event` with `payload`, as lib.rs's app.emit does: everyone listening hears it. */
 async function backend(event: string, payload: unknown) {
   const all = [...(h.tauri.get(event) ?? [])];
@@ -261,7 +255,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
   // on the host: this computer is PC
   const onPc = () => workspace([{ ...mac(), name: "PC" }]);
 
-  it("B1 · off: the section's words, the switch off, Keep PC awake and Add a device disabled", async () => {
+  it("B1 · off: the section's words, the switch off, Keep PC awake disabled; no Add a device (HT-176)", async () => {
     await onPc();
     h.answers.remoteStatus = status({ on: false });
     await mount(<RemoteSettings />);
@@ -274,7 +268,7 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(shown()).toContain("Through Hersir Cloud, end to end encrypted. PC must stay on.");
     expect(isDisabled(checkbox("Keep PC awake while this is on"))).toBe(true);
     expect(shown()).toContain("On by default without a battery. Hersir can't wake a computer that sleeps.");
-    expect(isDisabled(button("Add a device"))).toBe(true);
+    expect(buttons("Add a device")).toHaveLength(0);
   });
 
   it("B1 → B2 · the switch saves at once (remote_set) and shows what the host answers: on, no devices yet", async () => {
@@ -285,27 +279,26 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     await click(checkbox("Use PC's projects from my other computers and my phone"));
     expect(calls("remoteSet")).toEqual([[{ on: true }]]);
     expect(checkbox("Use PC's projects from my other computers and my phone").checked).toBe(true);
-    expect(shown()).toContain("No devices yet. Add your MacBook or your phone: each one joins with a code PC shows.");
-    expect(isDisabled(button("Add a device"))).toBe(false);
+    expect(shown()).toContain("No other devices yet. Sign in to Hersir Cloud on your other computer, or open app.hersir.dev on your phone, and it shows here to use PC.");
     expect(isDisabled(checkbox("Keep PC awake while this is on"))).toBe(false);
   });
 
-  it("B3 · devices connected and not: kind, connected now or when last seen, what each may do, Last actions and Remove…", async () => {
+  it("B3 · devices connected and not: kind, connected now or when last seen, Board and chat only for one kept so, Last actions and Remove from account…", async () => {
     await onPc();
     h.answers.remoteStatus = status({ devices: [device({}), device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", scope: "board", connected: false, lastSeenAt: at(7, 5) })] });
     await mount(<RemoteSettings />);
     const rows = labelled("Your devices")[0].all().filter((n) => n.nodeName === "LI");
     expect(rows.map((r) => text(r).replace(/Last actions.*$/, "").trim())).toEqual([
-      "MacBook · desktop · connected now · Everything",
-      "iPhone (Safari) · phone · today 07:05 · Board and chat only",
+      "MacBook · desktop · connected now",
+      "iPhone (Safari) · phone · last seen today 07:05 · Board and chat only",
     ]);
     // a success dot with the words, for the connected one only (decision 2: not teal)
     expect(rows.map((r) => r.all().some((n) => cls(n).includes("remote-dot")))).toEqual([true, false]);
     expect(lucide(rows[0])).toContain("lucide-laptop");
     expect(lucide(rows[1])).toContain("lucide-smartphone");
     expect(labelled("MacBook's last actions")).toHaveLength(1);
-    expect(labelled("Remove MacBook…")).toHaveLength(1);
-    expect(text(labelled("Remove iPhone (Safari)…")[0])).toBe("Remove…");
+    expect(labelled("Remove MacBook from your account…")).toHaveLength(1);
+    expect(text(labelled("Remove iPhone (Safari) from your account…")[0])).toBe("Remove from account…");
   });
 
   it("B4 · can't be turned on: signed out and no plan disable the switch with the reason as its hint; unreachable is a warning line", async () => {
@@ -318,7 +311,9 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
       await mount(<RemoteSettings />);
       expect(isDisabled(checkbox("Use PC's projects from my other computers and my phone"))).toBe(disabled);
       expect(shown()).toContain(problem.message);
-      expect(byClass("warning")).toHaveLength(0);
+      expect(byClass("warning").filter((n) => !cls(n).includes("remote-signed-out"))).toHaveLength(0);
+      // HT-176: signed out also says so, with Sign in, whatever the switch says
+      expect(byClass("remote-signed-out")).toHaveLength(problem.kind === "signed_out" ? 1 : 0);
       await act(async () => { root!.unmount(); }); root = null;
     }
     await onPc();
@@ -353,99 +348,84 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     await mount(<RemoteSettings />);
     act(() => { h.events.get("onRemoteChanged")!(status({ devices: [device({})] })); });
     await settle();
-    expect(shown()).toContain("MacBook · desktop · connected now · Everything");
+    expect(shown()).toContain("MacBook · desktop · connected now");
   });
 
-  it("B6 · Add a device: the ask with the QR code, the HP- code, the line and how long it works; Cancel ends the pairing", async () => {
+  // HT-176: the devices are the account's own; nothing pairs them, so there is no Add a device, no QR code and no code to type
+  it("HT-176 · no pairing: no Add a device, no QR code and no code to type, with the switch off or on", async () => {
+    for (const on of [false, true]) {
+      await onPc();
+      h.answers.remoteStatus = status({ on, devices: [device({})] });
+      await mount(<RemoteSettings />);
+      expect(buttons("Add a device")).toHaveLength(0);
+      expect(labelled("Pairing code")).toHaveLength(0);
+      expect(byClass("qr")).toHaveLength(0);
+      expect(shown()).not.toMatch(/HP-|pairing|Pair /i);
+      await act(async () => { root!.unmount(); }); root = null;
+    }
+  });
+
+  it("HT-176 · Your devices: each device of the account with its kind, then connected now, online or when it was last seen", async () => {
     await onPc();
-    h.answers.remoteStatus = status();
-    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#p=pair-1&h=pc&s=abc", code: "HP-7K2Q-M4XD-9TRP", expiresAt: at(23, 59), joined: null, problem: null };
-    h.answers.remotePairStart = p;
-    h.answers.remotePairCancel = null;
+    h.answers.remoteStatus = status({ devices: [
+      device({}),
+      device({ id: "d-laptop", name: "Laptop", connected: false, online: true, lastSeenAt: at(7, 0) }),
+      device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", connected: false, online: false, lastSeenAt: at(7, 5) }),
+      device({ id: "d-studio", name: "Studio", connected: false, online: false, lastSeenAt: null }),
+    ] });
     await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    expect(calls("remotePairStart")).toEqual([[]]);
-    const ask = container.all().find((n) => n.getAttribute("role") === "dialog")!;
-    expect(text(ask.all().find((n) => n.nodeName === "H2")!)).toBe("Add a device to PC");
-    expect(text(ask)).toContain("Open Hersir on your other computer and choose Add a computer, or scan this with your phone's camera. It works for 5 minutes.");
-    expect(text(ask)).toContain("Or type this code");
-    expect(text(labelled("Pairing code")[0])).toBe("HP-7K2Q-M4XD-9TRP");
-    expect(text(ask)).toContain("Works until 23:59.");
-    const qr = labelled("QR code to pair with PC")[0];
-    expect(qr.getAttribute("data-qr")).toBe(p.qr);
-    expect(qr.all().some((n) => n.nodeName === "path" && (n.getAttribute("d") ?? "").length > 100)).toBe(true);
-    await click(button("Cancel"));
-    expect(container.all().some((n) => n.getAttribute("role") === "dialog")).toBe(false);
-    expect(calls("remotePairCancel")).toEqual([["pair-1"]]);
+    expect(shown()).toContain("Every device signed in to your Hersir Cloud account. Remove one to sign it out.");
+    const rows = labelled("Your devices")[0].all().filter((n) => n.nodeName === "LI");
+    expect(rows.map((r) => text(r).replace(/Last actions.*$/, "").trim())).toEqual([
+      "MacBook · desktop · connected now",
+      "Laptop · desktop · online",
+      "iPhone (Safari) · phone · last seen today 07:05",
+      "Studio · desktop · not seen yet",
+    ]);
+    // the dot is a session with this computer now, not being online
+    expect(rows.map((r) => r.all().some((n) => cls(n).includes("remote-dot")))).toEqual([true, false, false, false]);
+    for (const r of rows) expect(r.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Last actions", "Remove from account…"]);
   });
 
-  it("B6 · an expired code says so and Show a new code asks for another", async () => {
+  it("HT-176 · a device signed in or removed elsewhere comes and goes with remote-changed, without a restart", async () => {
     await onPc();
-    h.answers.remoteStatus = status();
-    let n = 0;
-    h.answers.remotePairStart = () => ({ pairingId: `pair-${++n}`, qr: "https://app.hersir.dev/pair#x", code: `HP-${n}`, expiresAt: n === 1 ? Date.now() - 1000 : Date.now() + 300_000, joined: null, problem: null });
+    h.answers.remoteStatus = status({ devices: [device({})] });
     await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    expect(shown()).toContain("This code has expired.");
-    expect(labelled("Pairing code")).toHaveLength(0);
-    await click(button("Show a new code"));
-    expect(calls("remotePairStart")).toHaveLength(2);
-    expect(text(labelled("Pairing code")[0])).toBe("HP-2");
+    const iphone = device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", connected: false, online: true });
+    // device.added: the backend reads GET /devices again and sends the status
+    await backend("remote-changed", status({ devices: [device({}), iphone] }));
+    expect(labelled("Remove iPhone (Safari) from your account…")).toHaveLength(1);
+    expect(shown()).toContain("iPhone (Safari) · phone · online");
+    // device.removed: MacBook is gone from the list
+    await backend("remote-changed", status({ devices: [iphone] }));
+    expect(labelled("Remove MacBook from your account…")).toHaveLength(0);
+    expect(labelled("Remove iPhone (Safari) from your account…")).toHaveLength(1);
   });
 
-  it("B6 · a refusal from Hersir Cloud shows its sentence", async () => {
+  // HT-176: a computer whose Hersir Cloud token ran out (or that signed out) says so, with Sign in; the switch keeps its place
+  it("HT-176 · signed out of Hersir Cloud with the switch on: Signed out of Hersir Cloud with Sign in, and the switch stays on", async () => {
     await onPc();
-    h.answers.remoteStatus = status();
-    h.answers.remotePairStart = () => { throw "Turn on Use from other devices first."; };
+    const problem = { kind: "signed_out", message: "Sign in to Hersir Cloud first: Hersir Cloud above." } as const;
+    h.answers.remoteStatus = status({ signedIn: false, plan: false, problem });
+    h.answers.cloudSignIn = null;
     await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    expect(container.all().filter((n) => n.getAttribute("role") === "alert").map(text)).toEqual(["Turn on Use from other devices first."]);
-  });
-
-  // GA-381 (GA-375's #2): Board and chat only didn't hold, so pairing offers no What it may do choice: a new device is
-  // full, and the dialog says what it can do, with the host's name, word for word.
-  // GA-384: the host sends no remote-pairing; a device that joins comes in remote-changed, the status with the pairing again,
-  // `joined` set. Sent here by that name, through api.ts's own listen, to everyone listening.
-  it("B7 · a device joining (remote-changed): the question and what it can do, with no choice; Add answers remote_pair_answer with full", async () => {
-    await onPc();
-    h.answers.remoteStatus = status();
-    const p: Pairing = { pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: Date.now() + 300_000, joined: null, problem: null };
-    h.answers.remotePairStart = p;
-    const joined = device({ id: "d-new", name: "iPhone (Safari)", kind: "web", scope: "full" });
-    h.answers.remotePairAnswer = () => status({ devices: [joined] });
-    await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    // another pairing's is not this one's
-    await backend("remote-changed", status({ pairing: { ...p, pairingId: "other", joined: { deviceId: "x", name: "Someone", kind: "web" } } }));
-    expect(shown()).not.toContain("Add Someone to PC?");
-    await backend("remote-changed", status({ pairing: { ...p, joined: { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" } } }));
-    expect(shown()).toContain("Add iPhone (Safari) to PC?");
-    const ask = container.all().find((n) => n.getAttribute("role") === "dialog")!;
-    expect(ask.all().filter((n) => n.nodeName === "P").map(text)).toContain(
-      "This device can do what you can do on PC, apart from what only PC itself does: the terminal, the editor, folders, accounts, backups and updates.");
-    // no choice: no What it may do, no Board and chat only, nothing to pick
-    expect(text(ask)).not.toContain("What it may do");
-    expect(text(ask)).not.toContain("Board and chat only");
-    expect(text(ask)).not.toContain("Everything above");
-    expect(ask.all().filter((n) => n.nodeName === "INPUT" || n.nodeName === "SELECT" || n.getAttribute("role") === "radiogroup")).toEqual([]);
-    expect(ask.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Cancel", "Add"]);
-    await click(button("Add"));
-    expect(calls("remotePairAnswer")).toEqual([["pair-1", true, "full"]]);
-    // the dialog closes, the device is listed, and the answered pairing isn't cancelled
-    expect(container.all().some((n) => n.getAttribute("role") === "dialog")).toBe(false);
-    expect(shown()).toContain("iPhone (Safari) · phone · connected now · Everything");
-    expect(calls("remotePairCancel")).toEqual([]);
-  });
-
-  it("B7 · the sentence names the host the device joins, as the question does", async () => {
-    await onPc();
-    h.answers.remoteStatus = status();
-    h.answers.remotePairStart = { pairingId: "pair-2", qr: "https://app.hersir.dev/pair#x", code: "HP-2", expiresAt: Date.now() + 300_000,
-      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" }, problem: null } satisfies Pairing;
-    await mount(<PairDialog host="Studio" onDone={() => {}} />);
-    expect(shown()).toContain("Add Laptop to Studio?");
-    expect(shown()).toContain("This device can do what you can do on Studio, apart from what only Studio itself does: the terminal, the editor, folders, accounts, backups and updates.");
-    expect(shown()).not.toContain("PC");
+    const use = checkbox("Use PC's projects from my other computers and my phone");
+    expect(use.checked).toBe(true);
+    expect(isDisabled(use)).toBe(false);
+    const line = byClass("remote-signed-out");
+    expect(line).toHaveLength(1);
+    expect(line[0].getAttribute("role")).toBe("status");
+    expect(cls(line[0])).toContain("warning");
+    expect(text(line[0].all().find((n) => n.nodeName === "SPAN")!)).toBe("Signed out of Hersir Cloud");
+    expect(lucide(line[0])[0]).toBe("lucide-triangle-alert");
+    const signIn = line[0].all().filter((n) => n.nodeName === "BUTTON");
+    expect(signIn.map(text)).toEqual(["Sign in"]);
+    await click(signIn[0]);
+    expect(calls("cloudSignIn")).toEqual([[]]);
+    // signed in again: remote-changed has no problem, and the line goes
+    await backend("remote-changed", status());
+    expect(byClass("remote-signed-out")).toHaveLength(0);
+    expect(shown()).not.toContain("Signed out of Hersir Cloud");
   });
 
   it("B3 · the device list offers no way to change what a device may do (GA-381)", async () => {
@@ -456,134 +436,8 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(rows).toHaveLength(2);
     for (const r of rows) {
       expect(r.all().filter((n) => n.nodeName === "INPUT" || n.nodeName === "SELECT" || n.getAttribute("role") === "radiogroup" || n.getAttribute("role") === "menu")).toEqual([]);
-      expect(r.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Last actions", "Remove…"]);
+      expect(r.all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Last actions", "Remove from account…"]);
     }
-  });
-
-  it("B7 · Cancel on the question says no (remote_pair_answer with add false)", async () => {
-    await onPc();
-    h.answers.remoteStatus = status();
-    const p: Pairing = { pairingId: "pair-9", qr: "https://app.hersir.dev/pair#x", code: "HP-9", expiresAt: Date.now() + 300_000,
-      joined: { deviceId: "d-x", name: "Laptop", kind: "desktop" }, problem: null };
-    h.answers.remotePairStart = p;
-    h.answers.remotePairAnswer = () => status();
-    await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    expect(shown()).toContain("Add Laptop to PC?");
-    await click(button("Cancel"));
-    expect(calls("remotePairAnswer")).toEqual([["pair-9", false, "full"]]);
-  });
-
-  // ---- GA-384: Add a device reads the pairing from remote-changed, sent by that name with the status as the backend sends it ----
-  const waiting = (over: Partial<Pairing> = {}): Pairing => ({ pairingId: "pair-1", qr: "https://app.hersir.dev/pair#x", code: "HP-1",
-    expiresAt: Date.now() + 300_000, joined: null, problem: null, ...over });
-  const iphone: Pairing["joined"] = { deviceId: "d-new", name: "iPhone (Safari)", kind: "web" };
-  const dialog = () => container.all().filter((n) => n.getAttribute("role") === "dialog");
-  /** The sentence of a pairing that ended, beside its Show a new code (one, in the dialog). */
-  const ended = () => {
-    const box = byClass("pair-expired");
-    expect(box).toHaveLength(1);
-    expect(dialog()[0].contains(box[0])).toBe(true);
-    expect(box[0].all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Show a new code"]);
-    return box[0].all().filter((n) => n.nodeName === "SPAN").map(text);
-  };
-  const askingFor = async (first: Pairing) => {
-    await onPc();
-    h.answers.remoteStatus = status();
-    h.answers.remotePairCancel = null;
-    h.answers.remotePairStart = first;
-    await mount(<RemoteSettings />);
-    await click(button("Add a device"));
-    expect(text(labelled("Pairing code")[0])).toBe(first.code);
-  };
-
-  it("GA-384 · B7 · Cancel on a device that joined (remote-changed) says no: remote_pair_answer with add false", async () => {
-    await askingFor(waiting());
-    h.answers.remotePairAnswer = () => status();
-    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
-    expect(text(dialog()[0].all().find((n) => n.nodeName === "H2")!)).toBe("Add iPhone (Safari) to PC?");
-    expect(dialog()[0].all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(["Cancel", "Add"]);
-    await click(button("Cancel"));
-    expect(calls("remotePairAnswer")).toEqual([["pair-1", false, "full"]]);
-    expect(dialog()).toHaveLength(0);
-    expect(calls("remotePairCancel")).toEqual([]);
-  });
-
-  it("GA-384 · a remote-changed with another pairing, or none, changes nothing in the dialog: the code stays", async () => {
-    await askingFor(waiting());
-    const theCode = () => {
-      expect(dialog()).toHaveLength(1);
-      expect(text(dialog()[0].all().find((n) => n.nodeName === "H2")!)).toBe("Add a device to PC");
-      expect(text(labelled("Pairing code")[0])).toBe("HP-1");
-      expect(buttons("Show a new code")).toHaveLength(0);
-      expect(buttons("Add")).toHaveLength(0);
-    };
-    // no pairing: a device connecting elsewhere (the settings behind the dialog follow it)
-    await backend("remote-changed", status({ devices: [device({})] }));
-    theCode();
-    expect(shown()).toContain("MacBook · desktop · connected now · Everything");
-    // another pairing, joined or ended
-    await backend("remote-changed", status({ pairing: waiting({ pairingId: "pair-0", code: "HP-0", joined: { deviceId: "x", name: "Someone", kind: "web" } }) }));
-    theCode();
-    expect(shown()).not.toContain("Someone");
-    await backend("remote-changed", status({ pairing: waiting({ pairingId: "pair-0", problem: "A device joined with a code that doesn't match. Show a new code and try again." }) }));
-    theCode();
-    expect(shown()).not.toContain("doesn't match");
-    // its own pairing still waiting
-    await backend("remote-changed", status({ pairing: waiting() }));
-    theCode();
-    expect(calls("remotePairAnswer")).toEqual([]);
-  });
-
-  it("GA-384 · a pairing problem the backend sends shows its sentence, and Show a new code asks for another", async () => {
-    await askingFor(waiting());
-    h.answers.remotePairStart = waiting({ pairingId: "pair-2", code: "HP-2" });
-    // pairing::DEVICE_MISMATCH, word for word
-    await backend("remote-changed", status({ pairing: waiting({ problem: "A device joined with a code that doesn't match. Show a new code and try again." }) }));
-    expect(ended()).toEqual(["A device joined with a code that doesn't match. Show a new code and try again."]);
-    expect(labelled("Pairing code")).toHaveLength(0);
-    expect(labelled("QR code to pair with PC")).toHaveLength(0);
-    expect(buttons("Add")).toHaveLength(0);
-    await click(button("Show a new code"));
-    expect(calls("remotePairStart")).toHaveLength(2);
-    expect(text(labelled("Pairing code")[0])).toBe("HP-2");
-    expect(shown()).not.toContain("doesn't match");
-    // the old pairing's later news is not the new one's
-    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
-    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
-    expect(text(labelled("Pairing code")[0])).toBe("HP-2");
-  });
-
-  it("GA-384 · a code that ran out after a device joined: its sentence takes the question's place, and nothing is answered", async () => {
-    await askingFor(waiting());
-    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
-    expect(shown()).toContain("Add iPhone (Safari) to PC?");
-    // pairing::tick sets CODE_EXPIRED once the 5 minutes are over, joined or not
-    await backend("remote-changed", status({ pairing: waiting({ joined: iphone, problem: "This code has expired." }) }));
-    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
-    expect(ended()).toEqual(["This code has expired."]);
-    expect(buttons("Add")).toHaveLength(0);
-    expect(calls("remotePairAnswer")).toEqual([]);
-  });
-
-  it("GA-384 · while it asks for a new code, the old pairing's join is not taken", async () => {
-    await askingFor(waiting());
-    await backend("remote-changed", status({ pairing: waiting({ problem: "This code has expired." }) }));
-    h.answers.remotePairStart = () => new Promise(() => {});
-    await click(button("Show a new code"));
-    expect(shown()).toContain("Asking Hersir Cloud for a code…");
-    await backend("remote-changed", status({ pairing: waiting({ joined: iphone }) }));
-    expect(shown()).toContain("Asking Hersir Cloud for a code…");
-    expect(shown()).not.toContain("Add iPhone (Safari) to PC?");
-  });
-
-  it("GA-384 · the pairing's id in another case is the same pairing (the backend keeps it lowercase)", async () => {
-    await askingFor(waiting({ pairingId: "0193B0C4-PAIR" }));
-    h.answers.remotePairAnswer = () => status();
-    await backend("remote-changed", status({ pairing: waiting({ pairingId: "0193b0c4-pair", joined: iphone }) }));
-    expect(shown()).toContain("Add iPhone (Safari) to PC?");
-    await click(button("Add"));
-    expect(calls("remotePairAnswer")).toEqual([["0193b0c4-pair", true, "full"]]);
   });
 
   it("B8 · Last actions: newest first, each in words with its card or chat; another command by its own name", async () => {
@@ -619,20 +473,33 @@ describe("sheet B · Use from other devices, on a host (RemoteSettings, Settings
     expect(shown()).toContain("Nothing yet.");
   });
 
-  it("B9 · Remove… asks, and Remove sends remote_remove_device and shows what is left", async () => {
+  it("B9 · Remove from account… asks, and Remove from account sends remote_remove_device and shows what is left (HT-176)", async () => {
     await onPc();
     h.answers.remoteStatus = status({ devices: [device({}), device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", connected: false, lastSeenAt: at(7, 5) })] });
     h.answers.remoteRemoveDevice = () => status({ devices: [device({ id: "d-iphone", name: "iPhone (Safari)", kind: "web", connected: false, lastSeenAt: at(7, 5) })] });
     await mount(<RemoteSettings />);
-    await click(labelled("Remove MacBook…")[0]);
+    await click(labelled("Remove MacBook from your account…")[0]);
     const ask = container.all().find((n) => n.getAttribute("role") === "alertdialog")!;
-    expect(text(ask)).toContain("Remove MacBook?");
-    expect(text(ask)).toContain("It is disconnected and signed out of Hersir Cloud at once, and can no longer use PC.");
+    expect(text(ask)).toContain("Remove MacBook from your account?");
+    expect(text(ask)).toContain("It is signed out of Hersir Cloud and disconnected at once, and can no longer use PC or your other devices until it signs in again.");
     expect(calls("remoteRemoveDevice")).toEqual([]);
-    await click(ask.all().find((n) => n.nodeName === "BUTTON" && text(n) === "Remove")!);
+    await click(ask.all().find((n) => n.nodeName === "BUTTON" && text(n) === "Remove from account")!);
     expect(calls("remoteRemoveDevice")).toEqual([["d-mac"]]);
-    expect(labelled("Remove MacBook…")).toHaveLength(0);
-    expect(labelled("Remove iPhone (Safari)…")).toHaveLength(1);
+    expect(labelled("Remove MacBook from your account…")).toHaveLength(0);
+    expect(labelled("Remove iPhone (Safari) from your account…")).toHaveLength(1);
+  });
+
+  it("HT-176 · Remove from account while Hersir Cloud can't be reached: its sentence, and the device stays listed", async () => {
+    await onPc();
+    h.answers.remoteStatus = status({ devices: [device({})] });
+    h.answers.remoteRemoveDevice = () => { throw "Hersir Cloud couldn't be reached."; };
+    await mount(<RemoteSettings />);
+    await click(labelled("Remove MacBook from your account…")[0]);
+    const ask = container.all().find((n) => n.getAttribute("role") === "alertdialog")!;
+    await click(ask.all().find((n) => n.nodeName === "BUTTON" && text(n) === "Remove from account")!);
+    expect(calls("remoteRemoveDevice")).toEqual([["d-mac"]]);
+    expect(shown()).toContain("Hersir Cloud couldn't be reached.");
+    expect(labelled("Remove MacBook from your account…")).toHaveLength(1);
   });
 
   it("a Hersir without Remote (remote_status unknown) shows nothing; another failure says it can't be shown", async () => {
@@ -661,7 +528,7 @@ describe("HT-43 · Settings → Hersir Cloud → Computers (ComputersSettings), 
   function Probe() { seen = hosts.useWorkspace(); return null; }
   const rowOf = (name: string) => { const r = rows().filter((x) => text(part(x, "host-row-name")!) === name); expect(r, name).toHaveLength(1); return r[0]; };
 
-  it("the section Computers, its line, a row per computer in the hosts' order (this computer first), Add a computer under them", async () => {
+  it("the section Computers, its line, a row per computer in the hosts' order (this computer first), and no Add a computer (HT-176)", async () => {
     await workspace([mac(), pc(), laptop()]);
     await mount(<ComputersSettings />);
     const section = container.all().find((n) => n.nodeName === "SECTION")!;
@@ -671,10 +538,8 @@ describe("HT-43 · Settings → Hersir Cloud → Computers (ComputersSettings), 
     const list = labelled("Computers")[0];
     expect(list.nodeName).toBe("UL");
     expect(rows().map(words)).toEqual([["MacBook", "This computer"], ["PC", "Connected"], ["Laptop", "Offline since yesterday 18:40"]]);
-    // Add a computer comes after the rows
-    const add = button("Add a computer");
-    const all = container.all();
-    expect(all.indexOf(add)).toBeGreaterThan(all.indexOf(rows()[2]));
+    // HT-176: every computer of the account is listed by itself; nothing pairs them
+    expect(buttons("Add a computer")).toHaveLength(0);
   });
 
   it("the mark: a monitor for this computer, the initials for another; dashed (.off) while it can't be used", async () => {
@@ -771,24 +636,20 @@ describe("HT-43 · Settings → Hersir Cloud → Computers (ComputersSettings), 
     expect(count("Studio")).toBeUndefined();
   });
 
-  it("Add a computer under the rows opens the Add a computer dialog; Close closes it", async () => {
+  it("HT-176 · no Add a computer and no dialog: Computers doesn't ask Hersir Cloud for computers to pair", async () => {
     await workspace([mac(), pc()]);
-    h.answers.cloudComputers = [];
     await mount(<ComputersSettings />);
-    expect(container.all().some((n) => n.nodeName === "H2" && text(n) === "Add a computer")).toBe(false);
-    await click(button("Add a computer"));
-    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Add a computer");
-    expect(calls("cloudComputers")).toHaveLength(1);
-    await click(button("Close"));
+    expect(buttons("Add a computer")).toHaveLength(0);
     expect(container.all().some((n) => n.nodeName === "H2")).toBe(false);
+    expect(calls("cloudComputers")).toEqual([]);
   });
 
-  it("with Remote and no other computer: this computer's row alone (Shown now) and Add a computer", async () => {
+  it("with Remote and no other computer: this computer's row alone (Shown now), and no Add a computer (HT-176)", async () => {
     await workspace([mac()]);
     await mount(<ComputersSettings />);
     expect(rows().map(words)).toEqual([["MacBook", "This computer"]]);
     expect(text(part(rows()[0], "host-row-do")!)).toBe("Shown now");
-    expect(buttons("Add a computer")).toHaveLength(1);
+    expect(buttons("Add a computer")).toHaveLength(0);
   });
 
   it("a Hersir without Remote (no hosts command): no Computers section", async () => {
@@ -940,11 +801,12 @@ describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)
       [{ state: "connecting" }, "Connecting to PC…", "Hersir is reaching PC through Hersir Cloud. After 10 seconds without an answer, PC shows as offline.", [], "lucide-loader-circle"],
       [{ state: "remote_off" }, "Remote use is off on PC", "Turn it on in Hersir on PC: Settings → Hersir Cloud → Use from other devices", ["Check again"], "lucide-unplug"],
       [{ state: "old_version" }, "PC runs an older Hersir", "Update Hersir on PC to use it from here", ["Check again"], "lucide-circle-arrow-up"],
-      [{ state: "removed" }, "This device was removed from PC", "Pair it again from PC's Settings → Hersir Cloud", ["Add a computer"], "lucide-link2-off"],
+      // HT-176: removed from the account, this computer signs in again; the desktop has no Add a computer
+      [{ state: "removed" }, "This device was removed from PC", "Sign in to Hersir Cloud here again to use PC: Settings → Hersir Cloud", ["Check again"], "lucide-link2-off"],
     ];
     for (const [over, title, sentence, actions, icon] of cases) {
       h.answers.remoteStatus = status();
-      await page(pc(over), undefined, () => {});
+      await page(pc(over));
       expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe(title);
       expect(text(byClass("host-off-text")[0])).toBe(sentence);
       expect(byClass("host-off-actions")[0].all().filter((n) => n.nodeName === "BUTTON").map(text)).toEqual(actions);
@@ -964,7 +826,7 @@ describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)
     expect(cls(byClass("host-off-head")[0].all().find((n) => n.nodeName === "svg")!)).not.toContain("needs");
   });
 
-  it("C3 · removed: Add a computer opens Add a computer", async () => {
+  it("C3 · removed, in the web app (its own pairing, onAddComputer): Add a computer opens it", async () => {
     h.answers.remoteStatus = status();
     let opened = 0;
     await page(pc({ state: "removed" }), undefined, () => opened++);
@@ -1004,84 +866,6 @@ describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)
     const lock = byClass("host-lock")[0];
     expect(text(lock)).toBe("Change this on PC");
     expect(lucide(lock)).toEqual(["lucide-lock"]);
-  });
-});
-
-// =====================================================================================================================
-describe("sheet C · Add a computer (C5)", () => {
-  const computers = (): CloudComputer[] => [
-    { id: "this", name: "MacBook", platform: "macos", appVersion: "0.22.0", lastSeenAt: Date.now(), online: true, this: true, chief: false },
-    { id: "pc", name: "PC", platform: "linux", appVersion: "0.22.0", lastSeenAt: Date.now(), online: true, this: false, chief: true },
-    { id: "studio", name: "Studio", platform: "linux", appVersion: "0.22.0", lastSeenAt: Date.now(), online: true, this: false, chief: false },
-    { id: "old", name: "Old laptop", platform: "windows", appVersion: "0.21.0", lastSeenAt: at(18, 40, 1), online: false, this: false, chief: false },
-  ];
-
-  it("lists the account's computers this one doesn't use yet, Pair disabled while one is offline; the phone line; Close", async () => {
-    await workspace([mac(), pc()]);
-    h.answers.cloudComputers = computers();
-    let closed = 0;
-    await mount(<AddComputer onClose={() => closed++} />);
-    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Add a computer");
-    expect(shown()).toContain("Your computers on Hersir Cloud that this Mac doesn't use yet. Pair one with the code it shows.");
-    const rows = labelled("Your computers on Hersir Cloud")[0].childNodes;
-    expect(rows.map((r) => text(r).replace(/Pair$/, ""))).toEqual(["Studio · online · not paired", "Old laptop · offline since yesterday 18:40 · not paired"]);
-    const pairs = rows.map((r) => r.all().find((n) => n.nodeName === "BUTTON")!);
-    expect(pairs.map(isDisabled)).toEqual([false, true]);
-    expect(pairs[1].getAttribute("title")).toBe("Old laptop is offline");
-    expect(shown()).toContain("To add your phone, open app.hersir.dev on it.");
-    await click(button("Close"));
-    expect(closed).toBe(1);
-  });
-
-  it("Pair asks for the code, host_pair pairs, Computers gets the new host (HT-43: the rail did) and the window switches to it", async () => {
-    await workspace([mac(), pc()]);
-    h.answers.cloudComputers = computers();
-    const studio: Host = { id: "studio", name: "Studio", state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] };
-    h.answers.hostPair = () => [mac(), pc(), studio];
-    let closed = 0;
-    await mount(<><ComputersSettings /><AddComputer onClose={() => closed++} /></>);
-    await click(labelled("Your computers on Hersir Cloud")[0].childNodes[0].all().find((n) => n.nodeName === "BUTTON")!);
-    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Pair with Studio");
-    expect(shown()).toContain("Type the code Studio shows in Settings → Hersir Cloud → Use from other devices → Add a device.");
-    expect(isDisabled(button("Pair"))).toBe(true);
-    const input = labelled("Pairing code")[0];
-    expect(input.getAttribute("placeholder")).toBe("HP-");
-    await typeInto(input, "  HP-7K2Q-M4XD  ");
-    expect(isDisabled(button("Pair"))).toBe(false);
-    await click(button("Pair"));
-    expect(calls("hostPair")).toEqual([["HP-7K2Q-M4XD"]]);
-    expect(calls("hostSelect")).toEqual([["studio"]]);
-    // Computers has Studio, last, shown now
-    const rows = labelled("Computers")[0].childNodes;
-    expect(rows.map((r) => text(r.all().find((n) => cls(n).includes("host-row-name"))!))).toEqual(["MacBook", "PC", "Studio"]);
-    expect(rows.map((r) => r.getAttribute("aria-current"))).toEqual([null, null, "true"]);
-    expect(loc.search).toBe("?hersir.host=studio");
-    expect(closed).toBe(1);
-  });
-
-  it("a code that is refused shows the sentence and stays; Back goes to the list", async () => {
-    await workspace([mac(), pc()]);
-    h.answers.cloudComputers = computers();
-    h.answers.hostPair = () => { throw "That code has expired: show a new one on PC."; };
-    await mount(<AddComputer onClose={() => {}} />);
-    await click(labelled("Your computers on Hersir Cloud")[0].childNodes[0].all().find((n) => n.nodeName === "BUTTON")!);
-    await typeInto(labelled("Pairing code")[0], "HP-OLD");
-    await key(labelled("Pairing code")[0], "Enter");
-    expect(calls("hostPair")).toEqual([["HP-OLD"]]);
-    expect(container.all().filter((n) => n.getAttribute("role") === "alert").map(text)).toEqual(["That code has expired: show a new one on PC."]);
-    expect(labelled("Pairing code")[0].getAttribute("aria-invalid")).toBe("true");
-    await click(button("Back"));
-    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("Add a computer");
-  });
-
-  it("every computer paired already says so; Escape closes", async () => {
-    await workspace([mac(), pc()]);
-    h.answers.cloudComputers = computers().slice(0, 2);
-    let closed = 0;
-    await mount(<AddComputer onClose={() => closed++} />);
-    expect(shown()).toContain("Every computer on your account is paired already.");
-    await key(container.all().find((n) => n.getAttribute("role") === "dialog")!, "Escape");
-    expect(closed).toBe(1);
   });
 });
 
@@ -1143,10 +927,10 @@ describe("dark and light (GA-317's sheets B and C: 386:576 and 387:659 dark, 389
     return alias ? value(theme, alias[1]!) : v;
   };
 
-  it("uses no colour of its own but the QR code's white square (on white in both themes, decision 8)", () => {
+  it("uses no colour of its own (HT-176: the QR code's white square went with pairing)", () => {
     const own = remoteCss().replace(/\/\*[\s\S]*?\*\//g, "").match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g);
-    expect(own).toEqual(["#fff"]);
-    expect(remoteCss()).toMatch(/\.qr \{[^}]*width: 216px; height: 216px; border-radius: 6px; background: #fff;/);
+    expect(own).toBeNull();
+    expect(remoteCss()).not.toMatch(/\.qr \{|\.pair-/);
   });
 
   it("every variable it uses is set for dark and for light, and the surfaces and text change with the theme", () => {

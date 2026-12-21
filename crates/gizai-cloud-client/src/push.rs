@@ -1,13 +1,13 @@
-//! A push to a paired web device, the PWA (GA-399; research 3.14 and 5.8; PROTOCOL.md, *Web Push*): what a host seals
-//! for the device and posts to `POST /push`. Hersir Cloud hands the sealed bytes to the device's push service as they are
+//! A push to a web device of the account, the PWA (GA-399; research 3.14 and 5.8; PROTOCOL.md, *Web Push*): what a host
+//! seals for the device and posts to `POST /push`. Hersir Cloud hands the sealed bytes to the device's push service as they are
 //! and can't read them; the PWA's service worker opens them with its side of the push key.
 //!
 //! - **The push key** (`key`): `HKDF-SHA256(salt = none, ikm = X25519(this side's box secret, the other side's box
 //!   key), info = "hersir-push-1" ‖ host id ‖ device id)`, 32 bytes. The ids are the devices' Hersir Cloud ids as text,
 //!   in lowercase, with nothing between them. As for `noise.rs`'s blob keys (`"hersir-blob" ‖ blob id ‖ salt`), HKDF's
 //!   salt is left out, which RFC 5869 makes 32 zero bytes. The host uses its own box secret and the device's `box_pub`
-//!   pinned at pairing; the device its own box secret and the host's `box_pub`: X25519 gives both the same secret. A key
-//!   that makes the all-zero secret (a low-order point) is refused. The key is never stored or sent: the host derives it
+//!   as `GET /devices` lists it; the device its own box secret and the host's `box_pub`: X25519 gives both the same
+//!   secret. A key that makes the all-zero secret (a low-order point) is refused. The key is never stored or sent: the host derives it
 //!   for each push and it is wiped after (`Zeroizing`).
 //! - **The sealed body** (`seal`): `"HP1"` (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON),
 //!   with no associated data and the 16-byte tag at the end, as WebCrypto's `encrypt` gives it. The JSON is

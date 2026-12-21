@@ -71,8 +71,8 @@ const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: nu
 const pc = (over: Partial<Host> = {}): Host => ({ id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 3, message: null,
   projects: [{ id: "p-euqr", key: "EUQR", name: "EU QR", color: "#6f97ff", repoUrl: null }, { id: "p-ga", key: "GA", name: "Giz AI", color: null, repoUrl: null }], ...over });
 const on = (list: Host[], selected: string) => { state.ws = { hosts: list, selected, switching: false, epoch: 1, went: null, error: null }; };
-const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, lastSeenAt: 1, pairedAt: 1, push: false });
-const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, pairing: null, request: null, ...over });
+const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, online: connected, lastSeenAt: 1, pairedAt: 1, push: false });
+const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, ...over });
 
 const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };

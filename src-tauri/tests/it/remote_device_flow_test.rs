@@ -1,5 +1,6 @@
-//! GA-373 QA: Hersir on your other computers (2 of 4), end to end. Two Hersirs in one test, paired as in GA-325 through
-//! the fake Hersir Cloud's relay; "PC" is the host, "MacBook" the device. PC runs MacBook's calls as the app does
+//! GA-373 QA: Hersir on your other computers (2 of 4), end to end. Two Hersirs in one test, signed in to the same account
+//! of the fake Hersir Cloud, which trusts them both (HT-176: nothing pairs them), through its relay; "PC" is the host,
+//! "MacBook" the device. PC runs MacBook's calls as the app does
 //! (`dispatch::handler(dispatch::tauri_runner(app))` over Tauri's mock app, so the real commands run), and its notifier is
 //! wrapped in `remote::events::tap`, as `open_data` wraps the app's.
 //!
@@ -108,21 +109,18 @@ fn host_state(h: &Hersir, id: &str) -> String {
     remote::host_list(&h.st).into_iter().find(|x| x.id == id).map(|x| x.state).unwrap_or_default()
 }
 
-/// PC (switch on, hosting) and MacBook paired with `scope`, their session up.
+/// PC (switch on, hosting) and MacBook, signed in to the same account (MacBook kept with `scope` on PC), their session up.
+/// MacBook's own switch is off.
 fn paired(f: &FakeCloud, scope: &str) -> (Hersir, Hersir) {
     let mut pc = hersir(f, "PC", false);
     let mac = hersir(f, "MacBook", true);
     hosting(&mut pc);
     remote::set(&pc.st, RemoteChange { on: Some(true), keep_awake: None }).unwrap();
+    remote::set(&mac.st, RemoteChange { on: Some(false), keep_awake: None }).unwrap();
+    crate::remote_account::keep_as(&pc.st, &mac.id, scope);
     start(&pc, f);
     start(&mac, f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, scope).unwrap();
-    joining.join().unwrap().expect("MacBook paired");
+    // HT-176: nothing pairs them: the same account, and MacBook starts its session with PC by itself
     until("MacBook shows PC connected", 30, || (host_state(&mac, &pc.id) == "connected").then_some(()));
     until("PC shows MacBook connected", 30, || remote::status(&pc.st).devices.into_iter().find(|d| d.id == mac.id && d.connected));
     (pc, mac)
@@ -520,7 +518,7 @@ fn the_windows_commands_go_to_the_host_it_shows_and_its_own_stay_here() {
     // the window's own stay here: MacBook's own switch is off, PC's is on
     for cmd in ["app_info", "exit_app", "selftest_report", "tour_steps", "set_unsaved_edits", "close_answer", "glass_support",
                 "onboarding_pending", "finish_onboarding", "skip_onboarding", "dismiss_unexpected_end", "remote_status", "remote_set",
-                "hosts", "host_select", "host_pair", "repo_elsewhere", "cloud_computers", "cloud_open_account"] {
+                "hosts", "host_select", "repo_elsewhere", "cloud_computers", "cloud_open_account"] {
         assert!(forward::window_own(cmd), "{cmd}");
         assert_eq!(forward::destination(&mac.st, cmd), None, "{cmd}");
     }
@@ -544,7 +542,8 @@ fn the_windows_commands_go_to_the_host_it_shows_and_its_own_stay_here() {
     assert_eq!(invoke(&w, "local_probe", json!({})), Ok(json!("ran on this computer")));
     let logs = invoke(&w, "get_logs_info", json!({})).unwrap();
     assert!(under(&logs_folder(&logs), mac.dir.path()), "{logs}");
-    assert_eq!(invoke(&w, "host_select", json!({ "hostId": "not-a-paired-computer" })), Err(json!("That computer isn't paired with this one.")));
+    assert_eq!(invoke(&w, "host_select", json!({ "hostId": "not-a-computer-of-the-account" })),
+               Err(json!("That computer isn't signed in to your Hersir Cloud account.")));
 }
 
 #[test]

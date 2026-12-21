@@ -855,7 +855,8 @@ describe("Settings → Hersir Cloud starts with Computers (HT-43)", () => {
       expect(all(cloud)).toEqual(["Computers", "Hersir Cloud", "Use from other devices"]);
       expect(cloud).toContain('<section class="form-section" id="computers">');
       expect(rowsOf(cloud)).toEqual(["MacBook This computer Shown now", "PC PC Connected 2 Show"]);
-      expect(text(cloud)).toContain("Add a computer");
+      // HT-176: the account's computers are listed by themselves; nothing pairs them
+      expect(text(cloud)).not.toContain("Add a computer");
       // the other tabs have no Computers
       for (const p of panels(render("cloud")).filter((x) => x.label !== "Hersir Cloud")) expect(p.html).not.toContain('id="computers"');
     } finally { hostsStore.resetHosts(); }

@@ -1,23 +1,25 @@
-# Hersir on your other computers: the connection, pairing, the session, what a device may do, and files
+# Hersir on your other computers: the account's devices, the session, what a device may do, and files
 
-A project lives on its **host**, the computer that made it. Another computer's Hersir (a **device**) pairs with that host
-and sends the host's own commands through Hersir Cloud, end to end encrypted; the host runs them as if they were clicked
-there. Nothing is copied to the device. The server's side is Hersir Cloud's `PROTOCOL.md`, *The relay*; the plan is
-`docs/research/hersir-cloud-personal.md`, 3.11 to 3.13, 3.15 and 5.8. This page is what the server leaves to the apps,
-as GA-325, GA-373 and GA-374 built it and GA-380 made it safer (GA-375's security check): what the PWA (the web client)
-has to do the same way. PROTOCOL.md still describes the frame and the blob key from before GA-380; the server only
-relays them, and this page has them as they are now.
+A project lives on its **host**, the computer that made it. Another device signed in to the same Hersir Cloud account (a
+**device**: another computer's Hersir, or the PWA at app.hersir.dev) sends the host's own commands through Hersir Cloud,
+end to end encrypted; the host runs them as if they were clicked there. Nothing is copied to the device. **The same
+account is the trust** (HT-176): every device signed in to your Hersir Cloud account (its sign-in is the check) is
+connected to the others at once. Nothing pairs them: no QR code, no `HP-` code, no *Add … to PC?* question. The
+server's side is Hersir Cloud's `PROTOCOL.md`, *The relay*; the plan is `docs/research/hersir-cloud-personal.md`, 3.11 to
+3.13, 3.15 and 5.8. This page is what the server leaves to the apps, as GA-325, GA-373 and GA-374 built it, GA-380 made it
+safer (GA-375's security check) and HT-176 made it the account's: what the PWA (the web client) has to do the same way.
+PROTOCOL.md still describes the frame and the blob key from before GA-380; the server only relays them, and this page has
+them as they are now.
 
 | Part | Where |
 |---|---|
-| The relay's calls, the `HP-` code and the MACs, the Noise session and its frames, the Pusher-protocol client | `crates/gizai-cloud-client/src/{relay,pairing,noise,pusher}.rs` |
+| The relay's calls, the Noise session and its frames, the Pusher-protocol client | `crates/gizai-cloud-client/src/{relay,noise,pusher}.rs` |
 | A blob: its sealing, upload and download | `crates/gizai-cloud-client/src/blob.rs` |
-| The fake Hersir Cloud's relay, its blobs and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
+| The fake Hersir Cloud's relay, its blobs and Reverb, `device.added` and `device.removed` | `crates/gizai-cloud-client/src/fake_relay.rs` |
 | The switch, keep-awake, the tray, the commands and events | `src-tauri/src/remote/mod.rs` |
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
-| Pairing, `remote_devices` and `remote_hosts`; a signed-in phone's request (HT-148) | `src-tauri/src/remote/pairing.rs` |
-| The computer's question about a phone's request: *Add iPhone to PC?* with the two numbers (HT-148) | `src/components/PairRequest.tsx` |
-| The phone's pairing: P1 to P6, the two numbers, the QR link (HT-148) | `src/web/pair.ts`, `src/web/pairing.ts`, `src/web/screens.tsx`, `src/web/main.ts` |
+| The account's devices: `remote_devices` and `remote_hosts` from `GET /devices`, Remove from account (HT-176) | `src-tauri/src/remote/account.rs` |
+| Settings → Use from other devices: the switch and the account's devices | `src/components/RemoteSettings.tsx` |
 | The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
 | The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
@@ -31,113 +33,59 @@ relays them, and this page has them as they are now.
 
 ## The switch
 
-*Use from other devices* is a this-computer setting, `remote_on`, off by default. Turning it on needs a Hersir Cloud
-sign-in and tells the server (`PUT /devices/me { remote_on: true }`, again after each sign-in, which sets it off there).
-Only while it is on does a host join its devices' channels and answer their sessions. Off: each session ends with
-`{ "t": "bye", "why": "remote_off" }`. The tray menu has the switch too: *Remote use: on · Turn off*.
+*Use from other devices* is a this-computer setting, `remote_on`, **on by default** (HT-176): on unless it was turned off
+on this computer, also for a computer that had never set it before the update. Turning it off is how you keep a computer
+to itself. Hersir Cloud hears it (`PUT /devices/me { remote_on }`). Each sign-in sets it off there, so each time the
+doorbell connects it reads the account's devices and tells it again when Hersir Cloud's differs, before it joins presence;
+a connect with nothing changed sends nothing (GA-386). Only while it is on does a host join its devices' channels and
+answer their sessions. Off: each session ends with `{ "t": "bye", "why": "remote_off" }`. The tray menu has the switch
+too: *Remote use: on · Turn off*.
 
-While it is on, Hersir asks the system to keep the computer awake (not its screen): systemd-inhibit's idle and sleep
-locks over D-Bus on Linux, an IOKit assertion on macOS, `SetThreadExecutionState` on Windows (the `keepawake` crate).
-`remote_keep_awake` turns that off; without it, it is on for a computer without a battery and off on a laptop.
+While it is on and this computer is signed in to Hersir Cloud, Hersir asks the system to keep the computer awake (not its
+screen): systemd-inhibit's idle and sleep locks over D-Bus on Linux, an IOKit assertion on macOS,
+`SetThreadExecutionState` on Windows (the `keepawake` crate). `remote_keep_awake` turns that off; without it, it is on for
+a computer without a battery and off on a laptop. A computer that isn't signed in can't be reached, so it isn't kept awake
+for it.
 
-## A signed-in phone: pick a computer, check two numbers (HT-148)
+## The account's devices (HT-176)
 
-A phone signed in to the account pairs without a code (`design/pwa-2/README.md`, *Sign-in and pairing, as one flow*):
+Every device of the account is trusted by every computer of it. A computer keeps them in two tables
+(`src-tauri/src/remote/account.rs`, schema 26, no migration: A8):
 
-1. **P1, Pick a computer** (`src/web/pair.ts`, `computers`): the account's computers from `GET /devices` (kind
-   `desktop`, not removed, not this phone, not paired with it yet), online first, each with *On*, *Asleep since 08:12*
-   or *Use from other devices is off*. With one, P1 is skipped. Under the list: *Not listed? Open Hersir on it and sign
-   in with you@example.com.*
-2. **P2, Add this phone on PC** (`askComputer`): the phone sends `POST /pairings/requests` with its two public keys,
-   shows the two numbers (below) and *Waiting for PC · 1:52 left*, and waits for the answer: `pairing.answered` on the
-   account's channel, and `GET /pairs` every 3 seconds for a new pair (the event is a hint, as in GA-383). A computer
-   that is online with its switch off isn't asked: P6 says so.
-3. **The computer** hears `pairing.requested` (`remote::pairing::requested`). Only while *Use from other devices* is on,
-   it reads the request (`GET /pairings/requests/{id}`), works out the two numbers from its own keys and the phone's,
-   and the window asks by itself over any page (`PairRequests` in `App.tsx`, the status's `request` in
-   `remote-changed`): **Add iPhone to PC?** with the two numbers, *Add* and **Not this phone**
-   (`remote_pair_request_answer`, on `HOST_ONLY`). With the window out of sight, a desktop notification says so. Escape
-   or a click outside is *Not this phone*. A request goes after its 2 minutes (`tick`); at most 4 wait at once, the
-   oldest first.
-4. **Add** answers `POST /pairings/requests/{id}/answer { accept: true }`, then keeps the phone in `remote_devices`
-   (kind `web`, `full`, its keys from the request) and joins its channel, as Add on a device that joined a pairing does.
-   The phone keeps the computer with the keys from `GET /devices` its numbers came from: **P3, PC added this phone**,
-   *Open the chat*.
-5. **Not this phone** answers `{ accept: false }`: **P4**, *PC didn't add this phone. Someone clicked Not this phone on
-   PC. Nothing was paired.* No answer within the 2 minutes: **P5**, *PC didn't answer. Nobody clicked Add on PC within 2
-   minutes. Nothing was paired.* A computer that isn't online (`409 offline`): **P6**, *PC isn't answering. PC is asleep,
-   or Hersir is closed there. Wake it and open Hersir, then ask again.* with *Last seen at 08:12*. Each has *Ask PC
-   again*, and *Pick another computer* when there is another.
+- **`remote_devices`** (this computer as a host): every other device of the account that isn't removed, desktop or web,
+  with its name and the keys Hersir Cloud lists. A session from one of them is answered (Noise KK with that key) while the
+  switch is on. A device kept as `board` before GA-381 keeps it; every other one is `full`.
+- **`remote_hosts`** (this computer as a device): every other `desktop` of the account. The rail and Settings →
+  Computers show them, and a session starts with each that is online with its switch on.
 
-The phone's name isn't asked: it is made from the browser (`deviceName`, as at sign-in) and changed in Devices. *Add to
-Home Screen* no longer comes between pairing and the chat.
+Both are filled from `GET /devices` (`account::refresh`): each time the doorbell connects (so at each start, before the
+sessions' channels and presence are joined), on `device.added` and `device.removed`, when a device joins presence that
+isn't known here yet (its `device.added` was lost), every 5 minutes, and on *Check again*. A device that is gone from the
+list, or listed as removed, is gone here at once: as a host's device its session ends with `bye` `removed`, it is marked
+removed (`removed_at`: its key no longer opens a session) and its channel is left; as a host it leaves the list, and a call
+on its way to it fails with "PC is no longer signed in to your Hersir Cloud account.". A device whose keys changed (it
+signed in again) starts a new session. The same read gives the computers their names (GA-386).
 
-**The two numbers** (`gizai_cloud_client::pairing::pairing_numbers`, `src/web/pairing.ts` `pairingNumbers`): both sides
-work them out from the four public keys of the pair it makes, each its raw 32 bytes:
+**Settings → Hersir Cloud → Use from other devices** lists the account's other devices: name, kind (desktop or phone),
+and *connected now*, *online* or *last seen* (its last session here or its last call to Hersir Cloud, whichever came
+later), each with **Last actions** and **Remove from account**: `DELETE /devices/{id}` (`remote_remove_device`), which
+signs that device out of Hersir Cloud; then its sessions end at once here, and Hersir Cloud tells the account's other
+devices with `device.removed`. Settings → Hersir Cloud's own list of computers removes one the same way. A device signed
+in again is trusted again.
 
-```
-h = SHA-256("hersir-pair-numbers-1" ‖ computer's X25519 key ‖ computer's Ed25519 key ‖ phone's X25519 key ‖ phone's Ed25519 key)
-n = (h's first 4 bytes as a big-endian number) mod 1,000,000
-the first number = n div 1,000, the second = n mod 1,000, each written with three digits ("047")
-```
+**What Hersir Cloud does** (PROTOCOL.md, *The relay*):
 
-The phone takes the computer's keys from `GET /devices`, the computer the phone's from the request. A look-alike request
-(another device's, or one with a key put in between) shows other numbers, but for one chance in a million, so the person
-who checks them adds only this phone. What the numbers don't guard against: Hersir Cloud itself, which passes on both
-keys before the numbers show, could search about a million keys for a look-alike with the same numbers. The QR link's
-secret, which Hersir Cloud never sees, does guard against that.
-
-**PROTOCOL.md's section** (Hersir Cloud's card builds the same, word for word), `https://cloud.hersir.dev/api/v1`, errors
-as `{ error, message }`:
-
-| Call | Who | Body → answer | Errors |
-|---|---|---|---|
-| `GET /devices` (exists) | the phone | the account's devices; a computer has kind `desktop`, with `name`, `online`, `remote_on`, `last_seen_at`, `box_pub` and `sign_pub` | |
-| `POST /pairings/requests` | the phone's token | `{ host_device_id, phone_x25519_pub, phone_ed25519_pub }` (keys in base64 of 32 bytes) → `201 { id, expires_at }`, 2 minutes | `404 no_such_device` (not one of the account's computers), `409 offline` (not online), `402 plan_required`, `422 invalid` |
-| `GET /pairings/requests/{id}` | the computer asked | → `{ id, phone_device_id, phone_name, phone_x25519_pub, phone_ed25519_pub, expires_at }` | `410 expired` after `expires_at`; `404 not_found` for another computer's request or one answered |
-| `POST /pairings/requests/{id}/answer` | the computer asked | `{ accept: true \| false }` → `200 {}`; `accept` true makes the pair (computer, phone) as `POST /pairings/{id}/confirm` does | `410 expired`, `404 not_found`, `422 invalid` |
-
-Reverb, on `private-account.<user>`: `pairing.requested { id, phone_device_id, phone_name }` to the chosen computer's
-connections only, and `pairing.answered { id, accepted }` to the phone's connections only. After `expires_at` the request
-is gone.
-
-## The code
-
-The QR link and the code are how two computers pair, and how a phone that isn't signed in yet pairs after it scans the
-link (HT-148: a signed-in phone picks the computer instead, above, and the PWA has no field to type the code any more).
-
-A host shows `HP-` and 40 characters in ten groups of four, of the recovery code's alphabet
-(`0123456789ABCDEFGHJKMNPQRSTVWXYZ`; typed O counts as 0, I and L as 1):
-
-- the first 39 characters hold 195 bits, 5 to a character, the first bit first: the pairing id's 16 bytes (the UUID's
-  bytes), the pairing secret's 8 bytes, and 3 bits that hint at the host (the 3 lowest bits of the first byte of
-  SHA-256 of the host's device id in lowercase), so a device can name the host in a sentence before it knows it;
-- the last is the check character: Luhn mod 32 over the 39 values, as the recovery code's.
-
-The whole pairing id is in it, since the server has no short form to look one up by; that is why the code is 40
-characters, not research 3.13's 26. The QR code holds `https://app.hersir.dev/pair#p=<pairing id>&h=<host id>&s=<secret
-in base64url without padding>`. A pairing works for 5 minutes and can be joined once.
-
-## The MACs
-
-The key is `HKDF-SHA256(salt = "hersir-pair-1", ikm = the secret, info = the pairing id in lowercase)`, 32 bytes. Each MAC
-is HMAC-SHA256 under it over a list of fields, each as its length (2 bytes, big-endian) and its bytes; ids are in
-lowercase, keys are their raw 32 bytes.
-
-- The device's (`POST /pairings/{id}/join`): `"device"`, the pairing id, the device's id, name and kind, its X25519 key,
-  its Ed25519 key.
-- The host's (`POST /pairings/{id}/confirm`): `"host"`, the pairing id, the host's id, the device's id, the host's
-  X25519 and Ed25519 keys, the device's X25519 and Ed25519 keys, and one byte: 1 when it pairs both ways, else 0.
-
-A host checks the device's MAC before it asks *Add MacBook to PC?*; one that doesn't match ends the pairing. A device
-checks the host's MAC with both ways and without, which tells it whether the host is its device too; one that matches
-neither removes the pairs the server made. Two desktops always pair both ways, each `full` (GA-381: the host no longer
-offers *Board and chat only*, so a new device is `full`; `board` stays in `dispatch.rs` for the phone app).
+- `GET /api/v1/devices` lists every device of the account, not removed, with `id`, `name`, `kind`, `online`,
+  `remote_on`, `last_seen_at`, `box_pub` and `sign_pub`. A device registers its keys at sign-in (`POST /devices`).
+- The relay (`relay/blobs`, `push`, Reverb `private-remote.<host>.<device>`) accepts any two devices of the same account
+  that aren't removed. No pair is needed.
+- `device.added { id }` and `device.removed { id }` are sent on `private-account.<user>`.
+- The pairings and pairs routes may stay on Hersir Cloud for older builds; this build doesn't call them.
 
 ## The session
 
 `Noise_KK_25519_AESGCM_SHA256` (`snow`), the prologue `"hersir-remote/1" ‖ host id ‖ device id` (ids in lowercase), the
-device starting; each side's static key is its X25519 key pinned at pairing. The payloads are PROTOCOL.md's: the
+device starting; each side's static key is its X25519 key as Hersir Cloud's `GET /devices` lists it (HT-176). The payloads are PROTOCOL.md's: the
 device's `{ "v": 1, "app": "hersir-desktop 0.22.0", "scope_seen": … }`, the host's `{ "v": 1, "app": …, "name": …,
 "scope": …, "min_device": "0.22.0" }`. A device whose version is below `min_device`, or a host below the device's own
 minimum (`MIN_VERSION`, 0.22.0 since GA-386: the first with GA-380's frames and blob keys, which an older Hersir passed
@@ -180,19 +128,13 @@ again.". *Files* below says how a blob is sealed.
 ## Who connects, and when
 
 - **The doorbell**: one connection to Reverb while the computer is signed in, on `private-account.<user>` and
-  `presence-account.<user>`. A host joins its devices' `private-remote.<host>.<device>` channels before presence, so a
-  device that sees it come finds it listening. A dropped connection is made again, 2 seconds up to a minute apart.
-- **A host's pairing that waits** asks Hersir Cloud every 3 seconds whether a device joined it (`GET /pairings/{id}`,
-  404 until one did), and at once when the doorbell joins the account's channel again, as a device asks every 3 seconds
-  for the host's answer (`GET /pairings/{id}/confirmation`): `pairing.joined` and `pairing.confirmed` are hints, and one
-  sent while the connection to Reverb was away is lost (GA-383). Whichever finds the device first, the event or the
-  asking, reads it and checks its MAC; the other then does nothing, so the host asks *Add MacBook to PC?* once. When the
-  asking found it and the event didn't come within 5 seconds after, Hersir's log says `hersir: a pairing's device was
-  found by asking Hersir Cloud; its pairing.joined event didn't come.` The asking stops when the pairing ends: a device
-  found, *Add* or *Cancel*, a new code, its 5 minutes over, the switch turned off, or Hersir quitting.
-- **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
-  again* and on a call; a handshake without an answer in 10 seconds shows the host offline. After a `bye` it waits a
-  minute before it starts one by itself; a call starts one at once.
+  `presence-account.<user>`. Each time it connects it reads the account's devices first (`GET /devices`), then a host
+  joins its devices' `private-remote.<host>.<device>` channels before presence, so a device that sees it come finds it
+  listening. A dropped connection is made again, 2 seconds up to a minute apart.
+- **A device** starts a session when a computer of its account is online with its switch on (presence), when Hersir
+  Cloud lists a new one, on *Check again* and on a call; a handshake without an answer in 10 seconds shows the host
+  offline. After a `bye` it waits a minute before it starts one by itself; a call starts one at once, and so does the
+  host joining presence again after it had left (it quit and started again, or signed out and in again).
 - **A device that leaves presence** ends its sessions on its hosts only when it isn't back within 30 seconds (then with
   `bye` `quit`, should it be there after all); one that quits says `{ "t": "bye" }` to its hosts first. A computer
   leaves presence and joins it again when its own switch changes, since presence carries `remote_on` as it was when it
@@ -205,20 +147,29 @@ again.". *Files* below says how a blob is sealed.
   offline.", and nothing is queued; one to a host that removed the device, has its switch off or runs an older Hersir
   gets that sentence. One on its way when the host goes fails with "PC went offline before it answered. Check on PC
   whether it was done.".
-- **Removing a device** on its host works there first (GA-380): its session ends at once with `bye` `removed`, it is
-  marked removed (its key no longer opens a session) and its channel is left. Then Hersir Cloud removes their pair
-  (`DELETE /pairs/{host}/{device}`), so Reverb refuses its channel and the device shows "This device was removed from
-  PC.". When Hersir Cloud can't be reached (or this computer isn't signed in), *Remove* says "Removed here. Hersir Cloud
-  is told as soon as it can be reached.", and the host tells it each time the doorbell connects and every 5 minutes
-  until it has (the this-computer setting `remote_unpair_pending` keeps the list; a device paired again leaves it).
+- **Removing a device** (*Remove from account*, HT-176) is Hersir Cloud's `DELETE /devices/{id}` first, which signs it
+  out; then this computer ends its session at once with `bye` `removed`, marks it removed and leaves its channel, and the
+  account's other computers do the same on `device.removed`. Without Hersir Cloud nothing is removed: Remove says Hersir
+  Cloud's sentence. A device removed while a computer's connection to Reverb was away is found at its next read of
+  `GET /devices`.
+- **A computer the account lists is never refused as not signed in.** Picking it, *Check again* and *Tell me when PC is
+  back* look a computer this one doesn't know yet up on Hersir Cloud first (`GET /devices`, `account::host_now`): its
+  `device.added` may have been lost, or it signed in a moment ago. Only one Hersir Cloud doesn't list gets "That
+  computer isn't signed in to your Hersir Cloud account."; a listed one that is asleep or off gets "PC is offline.".
+- **A computer signed out of Hersir Cloud** (signed out, or its token ran out and Hersir Cloud answers 401) leaves Reverb
+  within a second: its devices' sessions end with `bye` `quit`, its own sessions with its hosts with `bye`, and the
+  doorbell closes, so it leaves presence and the account's other devices show it offline, not on. Its Settings → Use
+  from other devices says *Signed out of Hersir Cloud* with **Sign in**, whatever the switch says; once it is signed in
+  again the doorbell connects and it is back. A computer removed from the account while its connection to Reverb was
+  away is signed out when it connects again and Hersir Cloud refuses its account's channel with a 401.
 
-## What a paired device may do
+## What a device of the account may do
 
-A host and its devices are one account's own computers, paired by hand. What Remote guards against is one of them being
-taken over: the rules below keep the other one safe then, and keep files from Hersir Cloud itself (end to end). They
+A host and its devices are one account's own devices, each signed in to it. What Remote guards against is one of
+them being taken over: the rules below keep the other one safe then, and keep files from Hersir Cloud itself (end to end). They
 don't take control away from you.
 
-A device paired as `full` (every new device, since GA-381 took the choice out of pairing) may do everything you can do
+A `full` device (every device of the account, since HT-176) may do everything you can do
 on PC itself, except the host-only list below
 (the terminal, the Editor, folders, what widens what agents may run, accounts, the updater, backups, Hersir Cloud's
 sign-in, Use from other devices, the app and its window, and the project's and Settings' fields named in the table).
@@ -228,7 +179,7 @@ By Jefsev's choice of 1 Dec 2026 (GA-375's #3 and #7, accepted), that includes:
   rights;
 - changing a project's repository link and main branch (`save_project`'s `repoUrl` and `defaultBranch`).
 
-*Board and chat only* (`board`), which only a device paired before GA-381 can have, leaves out Run, Stop, Continue and
+*Board and chat only* (`board`), which only a device kept so before GA-381 can have, leaves out Run, Stop, Continue and
 approvals. A device's files reach the host only as
 its uploads, and only those the window picked, dropped or pasted; a host's files open on a device only as downloaded
 files, never as programs (*Files*).
@@ -257,7 +208,7 @@ and a kind:
 | `host_only` | … `pushOver` | How pushes reach GitHub can only be changed on PC. |
 | `host_only` | … `previewPortFrom` or `previewPortTo` | The preview ports can only be changed on PC. |
 | `host_only` | … `runsMemoryGb`, `runsMemoryPerRunGb` or `runsCpuCores` | Memory and CPU for agent runs can only be changed on PC. |
-| `refused` | a `board` device (*Board and chat only*, gone from pairing for now: it didn't hold, GA-375; only a device paired before can have it): `start_run`, `stop_run`, `continue_run`, `continue_after_run_for_me`, `approve_pending_action(s)`, `discard_pending_action` | PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals. |
+| `refused` | a `board` device (*Board and chat only*: it didn't hold, GA-375; only a device kept so before GA-381 can have it): `start_run`, `stop_run`, `continue_run`, `continue_after_run_for_me`, `approve_pending_action(s)`, `discard_pending_action` | PC lets MacBook use its board and chat only: no Run, Stop, Continue or approvals. |
 | `refused` | file paths in `add_files`, `check_files` and `send_chat`'s `files` that aren't the device's uploads (`remote:` paths), and `paste_clipboard_image` (the host's own clipboard) | Files from another device must be uploaded. |
 | `refused` | `remote_take_upload` of a file over 100 MB | Files from another device can be up to 100 MB. |
 | `failed` | `remote_take_upload` with a blob id the session had before (GA-380) | That file has the id of an earlier file in this session, so Hersir didn't use it. Try again. |
@@ -303,8 +254,8 @@ isn't stable across Tauri's minor versions, so Tauri is pinned to 2.12 (`~2.12`)
   the least recently used dropped first), so a page opened again draws at once and asks again in the background; an
   equal answer draws nothing again. A write's notice marks a kept answer old. Another workspace (another host, this
   computer, a host back after being offline) starts with none, and nothing is kept while the window switches.
-- **Measuring**: `cargo run -p gizai --example remote_perf -- <dir>` pairs a host on `prep_perf`'s workspace in
-  `<dir>/data` with a device through the fake relay, each message `--delay` ms late (`FakeCloud::set_relay_delay`), and
+- **Measuring**: `cargo run -p gizai --example remote_perf -- <dir>` connects a host on `prep_perf`'s workspace in
+  `<dir>/data` and a device of the same account through the fake relay, each message `--delay` ms late (`FakeCloud::set_relay_delay`), and
   prints the Board's and the Chat's reads: their size, whether they came as a blob, and how long the page waits.
 
 ### You on another computer
@@ -415,13 +366,13 @@ host's page show its projects from it.
 
 **Names** (GA-386): each computer is renamed on itself (Settings → Hersir Cloud, *This computer's name*), which tells
 Hersir Cloud at once (`PUT /devices/me` with `name`; signed out, the next sign-in's `POST /devices`). Hersir Cloud sends
-no event for a rename, so the paired computers take each other's names from `GET /devices` on each reconcile: when the
-doorbell connects, every 5 minutes, and on *Check again* (`pairing::take_names`, for `remote_hosts` and
-`remote_devices`). The same reconcile, and each start, tells Hersir Cloud this computer's name and version when either
+no event for a rename, so the account's computers take each other's names from `GET /devices` on each read (*The
+account's devices*: when the doorbell connects, every 5 minutes, and on *Check again*; `account::refresh`, for
+`remote_hosts` and `remote_devices`). The same reconcile, and each start, tells Hersir Cloud this computer's name and version when either
 differs from what it has (`cloud::tell_device`), so the account's computers show the new version after an update.
 
 `repo_elsewhere(repoUrl)` (the window's own, for the project form's note under *Folder*, A1) finds the projects of the
-paired hosts' directories with the same repository: links compared as `host/owner/repo`, in lowercase, without a scheme,
+account's hosts' directories with the same repository: links compared as `host/owner/repo`, in lowercase, without a scheme,
 user, port, `www.` or `.git` (https, ssh and `git@host:owner/repo` alike); this computer's own projects left out. Each
 is `{ hostId, hostName, hostState, offlineSince, projectId, key, name }`.
 
@@ -433,7 +384,7 @@ back already when it is asked is told about at once. `on: false` takes the reque
 
 ## Pushes to the phone (GA-399)
 
-A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, and (HT-154) when an
+A host sends a web device of its account (the PWA) a push when the Chief asks, answers or waits for your OK, and (HT-154) when an
 agent asks to run something, a card is ready for review or a run failed, so the phone shows it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
 the device's push service (`POST /push`, PROTOCOL.md's *Web Push*) and can't read them. The PWA's service worker opens
 it and shows the title and body; a tap opens `url` on that host.
@@ -470,7 +421,7 @@ The texts are the desktop's with the host's name first (GA-321's frame N); `url`
 the question under Waiting for you (HT-152), and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and each card's hold is told once. A card
 on hold, the Chief's merge and *PC is back* send no pushes.
 
-**Who gets one**: each paired device of kind `web` with push on and that kind's switch on that isn't removed and isn't
+**Who gets one**: each device of the account of kind `web` with push on and that kind's switch on that isn't removed and isn't
 connected now (a session here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
 host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
 Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
@@ -479,7 +430,7 @@ device subscribes again), `402`, `429` and any other error never reach you; all 
 **The push key**: `HKDF-SHA256(salt = none, ikm = X25519(the host's box key, the device's box key), info =
 "hersir-push-1" ‖ host id ‖ device id)`, 32 bytes. The ids are the devices' Hersir Cloud ids, as text, in lowercase,
 with nothing between them. As for the blob key, HKDF's salt is left out (RFC 5869: 32 zero bytes; WebCrypto: an empty
-`salt`). The host uses its own box secret and the device's `box_pub` pinned at pairing; the device its own box secret
+`salt`). The host uses its own box secret and the device's `box_pub` as `GET /devices` lists it; the device its own box secret
 and the host's: X25519 gives both the same secret. A key that gives the all-zero secret is refused. The host derives it
 for each push and never stores or sends it.
 
@@ -502,7 +453,7 @@ bytes each time) and checks that both sides derive the same key and that the bod
 ### On the phone (GA-400)
 
 **The service worker** (`src/web/sw.ts`, built by `vite.config.ts` as `/sw.js`, one classic script) opens each push with
-the device's X25519 key from IndexedDB and each paired computer's `box_pub` in turn (`src/web/push.ts`): AES-GCM opens
+the device's X25519 key from IndexedDB and each of the account's computers' `box_pub` in turn (`src/web/push.ts`): AES-GCM opens
 with only the right one. It always shows a notification: the computer's title and body, or, for one it can't open,
 "Hersir: something on PC needs you" (with several computers, "PC or MacBook": it can't tell which). A push's data may
 also be the base64 text of the sealed body, as Chrome DevTools' Push button and CDP's `ServiceWorker.deliverPushMessage`
@@ -567,14 +518,14 @@ first step (HT-172): "Add Hersir to your Home Screen first. Signing in here does
 how, which opens I1 (HT-154), and under it "Sign in here anyway" with the two ways in, as the second choice. I1 is a
 sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
 Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
-same sheet there. Nothing shows between pairing and the chat, or before the chat. Android and a computer's browser use
+same sheet there. Nothing shows between sign-in and the chat, or before the chat. Android and a computer's browser use
 their own Install, and show no line.
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
 files come from the cache, and nothing from another origin passes through it. `/callback`, the way back from signing
 in, never comes from the cache either (HT-173). The dev server's worker keeps no shell.
-Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
+Cloudflare should serve `/sw.js` without caching it (card 6). After sign-in, the PWA asks for persistent storage.
 
 **The chat offline, and the computer asleep (HT-150)**: on a phone the chat stays on screen, with its draft, when the
 phone loses its network or the computer stops answering. A band under the top bar says why: *No connection. What is
@@ -615,23 +566,22 @@ calls once a test gives it a handler, `remote.set_handler(remote::dispatch::hand
 runner of the test's own. A test that sets its own `notify` wraps it in `remote::events::tap`, so the host's devices still
 hear its events, and a device shows a host with `remote::forward::select`. The fake can change a
 byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`tamper_next`, `Tamper::Part`), close a
-device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
-(`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
-confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
-(`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
-host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), list the phones' requests
-(`pairing_requests`, HT-148), end one's 2 minutes (`expire_pairing_request`) or make new ones shorter
-(`set_request_length`), put another X25519 key in the next request (`replace_next_request_key`), give a device a push
+device's connections (`disconnect`), give the next blob the id of the one before it (`repeat_next_blob_id`), send the
+server's events of a name to no one (`drop_events`, such as `device.added`), give a device a push
 subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
 bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
-no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
-be reached). Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
+no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /devices/{id}` for a Hersir Cloud that can't
+be reached). Every device the fake registers is on its account at once: it hears `device.added` on
+`private-account.<user>`, and a device the fake removes (`DELETE /devices/{id}`, `remove_device`) is sent
+`device.removed`, leaves its `private-remote.*` channels and loses its connections. The relay passes blobs, pushes and
+`client-m` between any two devices of one account that aren't removed (HT-176); nothing pairs them.
+Noise's own test vectors for `Noise_KK_25519_AESGCM_SHA256`
 (cacophony's) run against `gizai_cloud_client::noise::snow` with `noise::params()`.
 
 ## The PWA against a local Hersir
 
 `src-tauri/examples/web_host.rs` (GA-396) starts the fake Hersir Cloud, "PC" (a Hersir on a data folder of its own, its
-Chief on the fake Claude Code) and "Browser", a web device paired with PC, which it writes as the PWA's test fixture:
+Chief on the fake Claude Code) and "Browser", a web device signed in to PC's account, which it writes as the PWA's test fixture:
 
 ```sh
 cargo run -p gizai --example web_host -- --fixture /tmp/web/fixture.json --data /tmp/web/host
@@ -640,8 +590,8 @@ HERSIR_WEB_FIXTURE=/tmp/web/fixture.json npm run web      # the PWA at 127.0.0.1
 
 It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `client-m` the fake relay passed on),
 `/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
-files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked); HT-148: `/pair/request` (the
-phone's request PC asks about, with its two numbers) and `POST /pair/request/answer?accept=true|false`,
-`/pair/request/expire`, `/pair/request/length?ms=<ms>` and `/pair/request/swap-key`. `npm run test:web` runs the
+files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked); `/devices` (PC's devices) and
+`POST /remove?device=<id>` (Remove from account on PC) and `POST /revoke?device=<id>` (the fake removes it, as another
+device would). `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).

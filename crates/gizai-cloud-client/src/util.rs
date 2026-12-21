@@ -127,3 +127,9 @@ pub(crate) fn shown(url: &str) -> String {
     let base = url.trim().split(['?', '#']).next().unwrap_or_default();
     if base.chars().count() > 200 { format!("{}…", base.chars().take(200).collect::<String>()) } else { base.to_string() }
 }
+
+/// A UUID's text, in lowercase with dashes.
+pub(crate) fn uuid_text(bytes: &[u8; 16]) -> String {
+    let h = hex(bytes);
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}

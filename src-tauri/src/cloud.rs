@@ -393,6 +393,17 @@ fn account(st: &AppState, cfg: &Config) -> Option<AccountSetting> {
     account_setting(st).filter(|a| a.server == cfg.server)
 }
 
+/// Whether this computer is signed in to Hersir Cloud (its account is kept), without asking the keychain.
+pub(crate) fn signed_in(st: &AppState) -> bool {
+    account(st, &st.cloud.config()).is_some()
+}
+
+/// HT-176: the account this computer is signed in to now (None: signed out), without the keychain: the doorbell looks at
+/// it every second, and leaves Reverb once it changed.
+pub(crate) fn signed_account(st: &AppState) -> Option<String> {
+    account(st, &st.cloud.config()).map(|a| a.id)
+}
+
 fn write_account(st: &AppState, a: Option<&AccountSetting>) -> Result<(), String> {
     settings::set(&st.db, ACCOUNT_KEY, &a).map_err(|e| e.to_string())
 }
@@ -572,6 +583,8 @@ fn forget(st: &AppState, account: &AccountSetting, all: bool) {
     let _ = settings::set(&st.db, LAST_BACKUP_KEY, &None::<LastBackupSetting>);
     *lock(&st.cloud.seen) = Seen::default();
     *lock(&st.cloud.pending) = None;
+    // HT-176: a computer that isn't signed in can't be reached, so it isn't kept awake for that
+    crate::remote::apply_awake(st);
 }
 
 // ---- a session: the account and its API, the token renewed when due ----
@@ -842,6 +855,9 @@ pub fn sign_in(st: &AppState, open: impl Fn(&str) -> Result<(), String>, timeout
         Ok(()) => {
             let s = refresh(st);
             (st.notify)(Note::CloudChanged(s.clone()));
+            // HT-176: Use from other devices is on by default: keep-awake as it says, now that it can be reached
+            crate::remote::apply_awake(st);
+            crate::remote::changed(st);
             Ok(s)
         }
         Err(e) => {
@@ -953,28 +969,41 @@ pub fn set_name(st: &AppState, name: &str) -> Result<CloudStatus, String> {
 
 /// Tells Hersir Cloud this computer's name and version (`PUT /devices/me` with both) when either differs from what it
 /// has: this computer's entry in `devices` (`GET /devices`) when that was read, else what Hersir Cloud last took
-/// (`cloud_device_sent`). Nothing is sent when nothing differs. At start (`tell_at_start`) and on each reconcile of
-/// Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and on Check again), so a new version after an
-/// update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
+/// (`cloud_device_sent`). HT-176: *Use from other devices* (`remote_on`) goes along when the entry's differs from this
+/// computer's switch (signing in sets it off on Hersir Cloud; a switch turned off while Hersir Cloud couldn't be reached),
+/// and with a name and version sent at start, when the entry wasn't read. Nothing is sent when nothing differs. At start
+/// (`tell_at_start`) and on each reconcile of Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and
+/// on Check again), so a new version after an update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
 pub(crate) fn tell_device(st: &AppState, api: &Api, account: &str, devices: Option<&[Device]>) {
     let server = st.cloud.config().server;
     let me = st.db.device_id().to_ascii_lowercase();
     let now = DeviceSent { account: account.to_string(), server, name: computer_name(st), app_version: env!("CARGO_PKG_VERSION").to_string() };
-    let theirs = match devices {
+    let on = crate::remote::is_on(st);
+    // what Hersir Cloud has: name and version, and its switch when the entry was read
+    let (theirs, their_on) = match devices {
         Some(all) => match all.iter().find(|d| d.this || d.id.eq_ignore_ascii_case(&me)) {
-            Some(d) => Some((d.name.clone(), d.app_version.clone())),
+            Some(d) => (Some((d.name.clone(), d.app_version.clone())), Some(d.remote_on)),
             // signed out or removed meanwhile: its next call says so
             None => return,
         },
-        None => device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)),
+        None => (device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)), None),
     };
-    if theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version) {
+    let named = theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version);
+    let switched = their_on.is_none_or(|o| o == on);
+    if named && switched {
         if devices.is_some() && device_sent(st).as_ref() != Some(&now) {
             set_device_sent(st, &now);
         }
         return;
     }
-    let change = DeviceChanges { name: Some(now.name.clone()), app_version: Some(now.app_version.clone()), ..Default::default() };
+    let mut change = DeviceChanges::default();
+    if !named {
+        change.name = Some(now.name.clone());
+        change.app_version = Some(now.app_version.clone());
+    }
+    if their_on != Some(on) {
+        change.remote_on = Some(on);
+    }
     match api.update_device(&change) {
         Ok(_) => set_device_sent(st, &now),
         Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
@@ -1517,6 +1546,8 @@ pub fn remove_computer(st: &AppState, id: &str, lost: bool) -> Result<Vec<CloudC
         return Err("Which computer? Its id is missing.".into());
     }
     s.api.remove_device(id, lost).map_err(|e| failed(st, &s, e))?;
+    // HT-176: its sessions with this computer end at once
+    crate::remote::account::gone(st, id);
     if id == "me" || id.eq_ignore_ascii_case(st.db.device_id()) {
         forget(st, &s.account, true);
         changed(st);
