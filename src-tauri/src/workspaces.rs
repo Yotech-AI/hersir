@@ -119,6 +119,8 @@ pub struct WorkspaceColumn {
     pub id: String,
     pub name: String,
     pub category: String,
+    /// HT-171: the column its finished cards go to; a column without one can't start cards by itself.
+    pub next_state_id: Option<String>,
 }
 
 /// The sender in memory: its thread, whether it was rung, and one send at a time.
@@ -277,6 +279,10 @@ pub fn removed(st: &AppState, workspace_id: &str) {
         Err(e) => eprintln!("hersir: forgetting a workspace you were removed from failed: {e}"),
     }
     crate::remote::doorbell::workspace(st, workspace_id, false);
+    // HT-171: the window tells you, once (TC06)
+    if let Some(name) = name {
+        (st.notify)(Note::WorkspaceRemoved(name));
+    }
     workspaces_changed(st);
     outbox_changed(st);
     rows_changed(st, SHARED_TABLES.iter().copied());
@@ -290,6 +296,13 @@ pub fn removed(st: &AppState, workspace_id: &str) {
 /// while a project here has its key ("You already have a project HT on this computer. Rename it to open the workspace's
 /// HT here.").
 pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: &str, columns: BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    open_shared_auto(st, workspace_id, project_id, folder, columns, Vec::new())
+}
+
+/// HT-171: **Open on this computer** with the columns that start its cards by themselves here (`auto`, column ids: Starts
+/// cards by itself), as `open_shared`.
+pub fn open_shared_auto(st: &AppState, workspace_id: &str, project_id: &str, folder: &str, columns: BTreeMap<String, Vec<String>>,
+                        auto: Vec<String>) -> Result<(), String> {
     let folder = folder.trim();
     if folder.is_empty() || !std::path::Path::new(folder).is_dir() {
         return Err(PICK_FOLDER.into());
@@ -310,7 +323,7 @@ pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: 
         Err(e) => return Err(crate::cloud::refused(st, e)),
     };
     let alone = !cloud_share::shared_projects(&st.db).map_err(core)?.iter().any(|p| p.workspace_id == workspace_id);
-    cloud_copy::open_copy(&st.db, workspace_id, project_id, &rows.rows, rows.seq, &OpenCopy { folder: folder.to_string(), columns })
+    cloud_copy::open_copy(&st.db, workspace_id, project_id, &rows.rows, rows.seq, &OpenCopy { folder: folder.to_string(), columns, auto })
         .map_err(core)?;
     // the first project of the workspace here: its feed is read from the rows on; else the others' place stays
     if alone {
@@ -379,6 +392,7 @@ pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspacePro
                 id: text(s, "id").unwrap_or_default(),
                 name: text(s, "name").unwrap_or_default(),
                 category: text(s, "category").unwrap_or_default(),
+                next_state_id: text(s, "next_state_id"),
             }).collect(),
             here: here.iter().any(|h| h.project_id == p.project_id),
             key_taken: cloud_copy::key_taken(&st.db, &key, &p.project_id).map_err(core)?,
@@ -1009,11 +1023,12 @@ pub async fn outbox_drop(st: tauri::State<'_, AppState>, id: String) -> R<()> {
     off(&st, move |st| drop_item(st, &id)).await
 }
 
-/// HT-139: **Open on this computer** (HOST_ONLY: it downloads a workspace's project to this computer).
+/// HT-139: **Open on this computer** (HOST_ONLY: it downloads a workspace's project to this computer). HT-171: `auto`, the
+/// column ids whose agents start its cards by themselves here (Starts cards by itself); none when left out.
 #[tauri::command]
 pub async fn open_shared_project(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,
-                                 columns: BTreeMap<String, Vec<String>>) -> R<()> {
-    off(&st, move |st| open_shared(st, &workspace_id, &project_id, &folder, columns)).await
+                                 columns: BTreeMap<String, Vec<String>>, auto: Option<Vec<String>>) -> R<()> {
+    off(&st, move |st| open_shared_auto(st, &workspace_id, &project_id, &folder, columns, auto.unwrap_or_default())).await
 }
 
 /// HT-142: the projects the workspace shares, for **Open on this computer**. ALLOWED: it only reads.
@@ -1027,6 +1042,13 @@ pub async fn workspace_projects(st: tauri::State<'_, AppState>, workspace_id: St
 #[tauri::command]
 pub async fn card_conflict(st: tauri::State<'_, AppState>, task_id: String) -> R<Option<cloud_share::CardConflict>> {
     off(&st, move |st| cloud_share::card_conflict(&st.db, &task_id).map_err(core)).await
+}
+
+/// HT-171: a shared card's run summaries (`run_summaries`, a teammate's from Hersir Cloud's rows), newest first, for a
+/// teammate's run on the card ("Frontend Agent for Ben Smit is working · 12 min"). ALLOWED: it only reads.
+#[tauri::command]
+pub async fn card_run_summaries(st: tauri::State<'_, AppState>, task_id: String) -> R<Vec<cloud_share::RunSummary>> {
+    off(&st, move |st| cloud_share::run_summaries(&st.db, &task_id).map_err(core)).await
 }
 
 /// HT-139: the workspace's members, each a person actor here, yours marked.

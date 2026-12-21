@@ -786,14 +786,19 @@ export type CloudSettingsChange = { on?: boolean; every?: "daily" | "manual"; on
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
-export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+export type OutboxItem = { id: string; what: string; at: number; refused: string | null;
+  /** HT-171: the refusal's code (`version`, `deleted`, `role`, `looks_secret` …), its workspace, the card it is of, and the
+   *  table and row it changes (a comment's id), so a screen tells it where it happened. */
+  error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string };
 /** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 /** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
 export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
 /** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
  *  (shared from here or opened here), and the sentence when a project here has its key. */
-export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceColumn = { id: string; name: string; category: string;
+  /** HT-171: the column its finished cards go to; one without can't start cards by itself. */
+  nextStateId?: string | null };
 export type WorkspaceProject = {
   workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
   columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
@@ -801,6 +806,13 @@ export type WorkspaceProject = {
 /** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
  *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
 export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
+/** HT-171: a run of a shared card as the team sees it (research 3.2's run summary): the agent, whose member and which
+ *  computer ran it, its CLI and model, when it started and ended (ms), its status and outcome. */
+export type RunSummary = {
+  runId: string; taskId: string; agentName: string; agentRole: string | null; memberId: string | null; computerName: string;
+  cli: string | null; model: string | null; startedAt: number | null; endedAt: number | null; status: string; outcome: string | null;
+  summary: string | null; branch: string | null;
+};
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.

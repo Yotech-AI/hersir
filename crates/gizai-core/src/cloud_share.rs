@@ -525,7 +525,8 @@ pub struct Refusal {
 }
 
 /// A change that hasn't gone, as the window lists it (`OutboxItem`): what it is, when it was made, and why it was
-/// refused (None while it waits).
+/// refused (None while it waits). HT-171: the refusal's code (`version`, `deleted`, `role`, `looks_secret` …), its
+/// workspace, and the card it is of (a card's, a comment's, a run's), so the screens tell it where it happened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutboxItem {
@@ -533,6 +534,17 @@ pub struct OutboxItem {
     pub what: String,
     pub at: i64,
     pub refused: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub workspace_id: String,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    /// The table and row it changes (`comments` and the comment's id).
+    #[serde(default)]
+    pub tbl: String,
+    #[serde(default)]
+    pub row_id: String,
 }
 
 const CHANGE_COLS: &str = "seq, id, workspace_id, project_id, tbl, row_id, op, cols_json, base_version, created_at";
@@ -598,8 +610,12 @@ pub fn outbox(db: &Db) -> Result<Vec<OutboxItem>> {
         let rows: Vec<(Change, Option<String>)> = st.query_map([], |r| Ok((change_row(r)?, r.get(10)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::with_capacity(rows.len());
         for (ch, refused) in rows {
-            let refused = refused.and_then(|j| serde_json::from_str::<Refusal>(&j).ok()).map(|r| r.message);
-            out.push(OutboxItem { what: what(c, &ch)?, at: ch.created_at, refused, id: ch.id });
+            let refusal = refused.and_then(|j| serde_json::from_str::<Refusal>(&j).ok());
+            let task_id = task_of(c, &ch)?;
+            out.push(OutboxItem {
+                what: what(c, &ch)?, at: ch.created_at, refused: refusal.as_ref().map(|r| r.message.clone()), error: refusal.map(|r| r.error),
+                workspace_id: ch.workspace_id.clone(), task_id, tbl: ch.tbl.clone(), row_id: ch.row_id.clone(), id: ch.id,
+            });
         }
         Ok(out)
     })
@@ -640,6 +656,20 @@ pub fn card_conflict(db: &Db, task_id: &str) -> Result<Option<CardConflict>> {
             }
         }
         Ok(None)
+    })
+}
+
+/// HT-171: the card a change is of: a card's own, a comment's or a run summary's card; None for any other row.
+fn task_of(c: &Connection, ch: &Change) -> Result<Option<String>> {
+    let col = |k: &str| ch.cols.as_ref().and_then(|v| v.get(k)).and_then(Value::as_str).map(str::to_string);
+    Ok(match ch.tbl.as_str() {
+        "tasks" => Some(ch.row_id.clone()),
+        "comments" => c.query_row("SELECT task_id FROM comments WHERE id = ?1", [&ch.row_id], |r| r.get::<_, String>(0)).optional()?
+            .or_else(|| col("task_id")),
+        "run_summaries" => c.query_row("SELECT task_id FROM run_summaries WHERE run_id = ?1", [&ch.row_id], |r| r.get::<_, String>(0)).optional()?
+            .or_else(|| col("task_id")),
+        "task_labels" | "task_builds_on" | "batch_cards" => ch.row_id.split(',').next().map(str::to_string),
+        _ => None,
     })
 }
 
@@ -742,6 +772,43 @@ pub fn drop_change(db: &Db, id: &str) -> Result<()> {
 }
 
 // ---- run summaries (research 3.2) ----
+
+/// HT-171: a run of a shared card as the team sees it (a `run_summaries` row): the agent, whose member and which computer
+/// ran it, its CLI and model, when it started and ended, its status and outcome. A teammate's comes from Hersir Cloud's
+/// rows; this computer's own from `touch_run_summary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub run_id: String,
+    pub task_id: String,
+    pub agent_name: String,
+    pub agent_role: Option<String>,
+    pub member_id: Option<String>,
+    pub computer_name: String,
+    pub cli: Option<String>,
+    pub model: Option<String>,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+    pub status: String,
+    pub outcome: Option<String>,
+    pub summary: Option<String>,
+    pub branch: Option<String>,
+}
+
+/// HT-171: the card's run summaries, newest first.
+pub fn run_summaries(db: &Db, task_id: &str) -> Result<Vec<RunSummary>> {
+    db.read(|c| {
+        let mut st = c.prepare(
+            "SELECT run_id, task_id, agent_name, agent_role, member_id, computer_name, cli, model, started_at, ended_at, status, outcome,
+                    summary, branch
+             FROM run_summaries WHERE task_id = ?1 ORDER BY COALESCE(started_at, 0) DESC, run_id")?;
+        Ok(st.query_map([task_id], |r| Ok(RunSummary {
+            run_id: r.get(0)?, task_id: r.get(1)?, agent_name: r.get(2)?, agent_role: r.get(3)?, member_id: r.get(4)?, computer_name: r.get(5)?,
+            cli: r.get(6)?, model: r.get(7)?, started_at: r.get(8)?, ended_at: r.get(9)?, status: r.get(10)?, outcome: r.get(11)?,
+            summary: r.get(12)?, branch: r.get(13)?,
+        }))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
+}
 
 /// Keeps the run's `run_summaries` row as the run is now, when its card is in a shared project (shared from here or open
 /// here as a copy, HT-139): the
