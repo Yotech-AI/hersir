@@ -22,7 +22,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, sendChat, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { go, href } from "../../router";
-import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, turnIn, turnsOf, type Group } from "../../lib/chat";
+import { dayLabel, editedOf, editedText, fromClaudeDesktop, groupMessages, replyQuote, startsDay, SUGGESTIONS, timeOfDay, turnIn, turnsOf, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { clearDraft } from "../../lib/drafts";
@@ -34,7 +34,7 @@ import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
-import { MessageGroup, RESUME, endsStopped } from "./ChatMessage";
+import { MessageActions, MessageGroup, RESUME, endsStopped } from "./ChatMessage";
 import { TurnMap } from "./TurnMap";
 import { PendingActions } from "./PendingActions";
 import { RunsOnPanel } from "./RunsOnPanel";
@@ -189,7 +189,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
 
   // The CLIs are asked once per chat page: finding their programs asks your login shell.
   useEffect(() => { let alive = true; loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
-  useEffect(() => { setSendError(null); }, [threadId]);
+  useEffect(() => { setSendError(null); setEditing(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)
   useLayoutEffect(() => { follow.pin(); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -278,10 +278,31 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // Files dropped anywhere on the Chat page go to the message (a drawer's Files box, open over it, takes them first).
   const dropping = useDropZone(zone, (paths) => { void box.current?.add(paths); }, { on: !paused && !readOnly });
 
+  // Jeffrey's Reply and Edit (T3 Code's, under a message): Reply puts the answer's start at the top of the box as a quote;
+  // Edit puts your message after what the box holds, and the next message sent from the box goes as that message edited
+  // (lib/chat.ts editedText), at the end of the chat. Then the caret is at the end of the box.
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const put = (text: string) => {
+    box.current?.set(text);
+    requestAnimationFrame(() => { editor.current?.focus(); editor.current?.goto(text.length); });
+  };
+  const actionsNow = useRef<{ reply: (text: string) => void; edit: (m: ChatMessage) => void }>(null!);
+  actionsNow.current = {
+    reply: (text) => put(`${replyQuote(text)}${box.current?.text() ?? ""}`),
+    edit: (m) => {
+      const now = (box.current?.text() ?? "").trim(), old = m.bodyMd ?? "";
+      setEditing(m);
+      put(now ? `${now}\n\n${editedOf(old)?.text ?? old}` : editedOf(old)?.text ?? old);
+    },
+  };
+  // the same until the chat changes, so the messages don't draw again (GA-176)
+  const actions = useMemo(() => ({ reply: (t: string) => actionsNow.current.reply(t), edit: (m: ChatMessage) => actionsNow.current.edit(m) }), []);
+
   // `typed`: the text as Enter saw it. `ready` (HT-7): a ready answer, which goes as written and on its own: what is in the
   // box, and the files added there, stay for a next message.
   const send = async (typed?: string, ready?: string) => {
-    const text = ready ?? (typed ?? box.current?.text() ?? "").trim();
+    const written = (typed ?? box.current?.text() ?? "").trim();
+    const text = ready ?? (editing && written ? editedText(editing.bodyMd ?? "", written) : written);
     const added = ready === undefined ? box.current?.files() ?? [] : [];
     // HT-23: the picks of the pills for the projects it names; a ready answer goes as written, without them
     const picks = ready === undefined ? box.current?.picks() ?? [] : [];
@@ -298,6 +319,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         // keeps both
         clearDraft(from);
         setFileNote(null);
+        setEditing(null);
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
       if (!working && !replyTo?.coordinator) setWorking(true);
@@ -607,6 +629,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           </div>
         </div>
       )}
+      <MessageActions.Provider value={readOnly ? null : actions}>
       <div className="chat-scroll" ref={scroller} tabIndex={readOnly ? 0 : undefined} aria-label={readOnly ? "An earlier chat" : undefined}
         role={readOnly ? "region" : undefined} onScroll={(e) => {
         const s = e.currentTarget;
@@ -673,6 +696,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           <WaitingForYou list={listedWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
         </div>
       </div>
+      </MessageActions.Provider>
       <TurnMap turns={turns} current={turnIn(turns, inView)} onGo={toTurn} />
       {readOnly && sendError && (
         <div className="chat-composer"><div className="chat-col"><div className="chat-banner bad" role="alert">{sendError}</div></div></div>
@@ -688,6 +712,10 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             {fileNote && (
               <div className="chat-banner warn" role="alert"><span>{fileNote}</span>
                 <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
+            )}
+            {editing && (
+              <div className="chat-banner" role="status"><span>{`Editing your message from ${timeOfDay(editing.createdAt)}: it goes again at the end of the chat, marked Edited.`}</span>
+                <button className="btn ghost sm icon-only" aria-label="Stop editing" title="Stop editing" onClick={() => setEditing(null)}><X className="icon sm" /></button></div>
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}

@@ -55,7 +55,9 @@ vi.mock("react", async (orig) => {
     if (s.sub !== subscribe) { s.cleanup?.(); s.sub = subscribe; s.cleanup = subscribe(() => { h.dirty = true; }); }
     return snapshot();
   }) as typeof R.useSyncExternalStore;
-  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore };
+  // no provider here: a context gives its default (ChatMessage's MessageActions: none, so no Reply or Edit)
+  const useContext = ((ctx: { _currentValue?: unknown }) => (h.cur ? ctx._currentValue : R.useContext(ctx as never))) as typeof R.useContext;
+  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore, useContext };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("react-dom", async (orig) => ({ ...(await orig<object>()), createPortal: (children: ReactNode) => children }));

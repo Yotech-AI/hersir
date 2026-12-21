@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolKind, toolName, turnIn, turnsOf,
-  withSnapshot, type DraftChange, type Group, type LiveDraft } from "./chat";
+import { applyDraft, chatRunsOn, dayLabel, editedOf, editedText, groupMessages, highlight, hitAuthor, RECENT_MAX, replyQuote, snippet, startsDay, timeOfDay, toolCard,
+  toolKind, toolName, turnIn, turnsOf, withSnapshot, type DraftChange, type Group, type LiveDraft } from "./chat";
 import type { ChatMessage } from "../types";
 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Team Lead", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
@@ -308,5 +308,33 @@ describe("the chat's turns", () => {
   it("the turn in view: the last that starts at or above the group in view, else the first", () => {
     const turns = turnsOf(groups);
     expect([0, 1, 2, 3, 4, 5, 6].map((first) => turnIn(turns, first))).toEqual([0, 0, 0, 1, 1, 2, 2]);
+  });
+});
+
+// Jeffrey's Reply and Edit (T3 Code's hover buttons): Reply quotes the start of an answer in the box; an edited message goes
+// again at the end of the chat, its first line saying what it replaces, for the Chief, and the chat shows that as "Edited"
+describe("Reply and Edit", () => {
+  it("Reply: the answer's start as a plain one-line quote, then a blank line", () => {
+    expect(replyQuote("## Four cards\n\n- **KADE-1** export")).toBe("> Four cards KADE-1 export\n\n");
+    expect(replyQuote("word ".repeat(80)).length).toBeLessThanOrEqual(206);
+  });
+
+  it("Edit: the new text after a line that names the message it replaces, which reads back as that message and the text", () => {
+    const sent = editedText("Split off a smaller first step", "Split off a smaller first step, and move it to next week");
+    expect(sent).toBe('[Edited: replaces my earlier message "Split off a smaller first step"]\n\nSplit off a smaller first step, and move it to next week');
+    expect(editedOf(sent)).toEqual({ was: "Split off a smaller first step", text: "Split off a smaller first step, and move it to next week" });
+  });
+
+  it("Edit of an edited message names its text, not its line; quotes and brackets in it don't break the line", () => {
+    const once = editedText("Keep 60", "Keep 90");
+    expect(editedOf(editedText(once, "Keep 120"))!.was).toBe("Keep 90");
+    expect(editedOf(editedText('Say "hi" [now]', "x"))!.was).toBe("Say 'hi' [now'");
+  });
+
+  it("a message that only looks like one isn't edited, and the turn map shows an edited message's own text", () => {
+    expect(editedOf("[Edited: replaces my earlier message \"x\"] no blank line")).toBeNull();
+    expect(editedOf("Edited: replaces my earlier message")).toBeNull();
+    const you: ChatMessage = { id: "e1", threadId: "c1", role: "user", bodyMd: editedText("Keep 60", "Keep 90"), createdAt: 1 };
+    expect(turnsOf([{ side: "user", key: "e1", at: 1, items: [you] }])[0]!.you).toBe("Keep 90");
   });
 });

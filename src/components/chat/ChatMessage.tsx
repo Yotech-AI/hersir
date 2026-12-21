@@ -12,14 +12,14 @@
 // its message, with the text inside it; under a Coordinator's answer the asks of its ask_you calls (HT-81).
 // HT-84: the line of a pull request the PR check found merged (HT-83, meta.kind "merged": "HT Coordinator merged HT-61 ·
 // #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
-import { memo, useMemo, useState } from "react";
+import { createContext, memo, useContext, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Bot, Check, ChevronRight, CircleAlert, CircleStop, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Search, SquarePen, Terminal, Wrench } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleAlert, CircleStop, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Pencil, Reply, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { openFile } from "../../api";
 import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
-import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, toolKind, type Group, type ToolKind } from "../../lib/chat";
+import { editedOf, FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, toolKind, type Group, type ToolKind } from "../../lib/chat";
 import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
@@ -58,10 +58,14 @@ export function MessageFiles({ files }: { files?: FileRow[] | null }) {
 /** Your message: its text with item chips, and its files. GA-351: one that came from Claude Desktop (its ask_chief, `meta`) has a
  *  small line over it that says so, sent or queued. */
 export function UserBubble({ text, files, meta }: { text: string; files?: FileRow[] | null; meta?: ChatNoteMeta | null }) {
+  // Jeffrey's Edit: an edited message's first line, for the Chief, shows as a small "Edited"
+  const edited = editedOf(text);
+  const own = edited?.text ?? text;
   return (
     <>
       {fromClaudeDesktop(meta) && <div className="msg-from">{FROM_CLAUDE_DESKTOP}</div>}
-      {text.trim() && <div className="bubble"><LinkedText text={text} /></div>}
+      {edited && <div className="msg-from" title={`In place of: ${edited.was}`}>Edited</div>}
+      {own.trim() && <div className="bubble"><LinkedText text={own} /></div>}
       <MessageFiles files={files} />
     </>
   );
@@ -250,11 +254,19 @@ function CoordinatorHead({ projectKey }: { projectKey: string }) {
   );
 }
 
+/** Jeffrey's Reply and Edit (T3 Code's): what the chat you write in does with an answer's text (Reply quotes it in the box)
+ *  and with your message (Edit puts it in the box, to send again). None elsewhere: no Reply or Edit under its messages. */
+export const MessageActions = createContext<{ reply: (text: string) => void; edit: (m: ChatMessage) => void } | null>(null);
+
 /** HT-39: under a written answer, or one of your messages, one quiet row: Copy, which puts the text (its messages, not its
- *  tool calls) on the clipboard and shows a tick for two seconds, then the time of its last message. */
+ *  tool calls) on the clipboard and shows a tick for two seconds, Reply under an answer or Edit under yours, then the
+ *  time of its last message. */
 const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] }) {
   const [copied, setCopied] = useState(false);
-  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => (m.bodyMd ?? "").trim()).filter(Boolean).join("\n\n"), [items]);
+  const act = useContext(MessageActions);
+  const mine = items.length === 1 && items[0]!.role === "user";
+  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => { const b = m.bodyMd ?? ""; return (editedOf(b)?.text ?? b).trim(); })
+    .filter(Boolean).join("\n\n"), [items]);
   const copy = () => navigator.clipboard.writeText(text).then(() => {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -265,6 +277,14 @@ const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] })
         <button type="button" className="answer-copy" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={copy}>
           {copied ? <Check className="icon" /> : <Copy className="icon" />}
         </button>
+      )}
+      {act && text && !mine && (
+        <button type="button" className="answer-copy" aria-label="Reply" title="Reply: quote it in the text box" onClick={() => act.reply(text)}>
+          <Reply className="icon" /></button>
+      )}
+      {act && mine && (
+        <button type="button" className="answer-copy" aria-label="Edit" title="Edit: change it and send it again" onClick={() => act.edit(items[0]!)}>
+          <Pencil className="icon" /></button>
       )}
       <span className="answer-time">{timeOfDay(items[items.length - 1]!.createdAt)}</span>
     </div>

@@ -264,10 +264,26 @@ export function turnsOf(groups: readonly Group[]): Turn[] {
     for (let j = i + 1; j < groups.length && groups[j]!.side !== "user" && !answer; j++) {
       if (groups[j]!.side === "agent") answer = groups[j]!.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n").trim();
     }
-    out.push({ at: i, key: g.key, you: snippet(g.items.map((m) => m.bodyMd ?? "").join("\n"), "", 80), answer: snippet(answer, "", 160) });
+    const you = g.items.map((m) => { const b = m.bodyMd ?? ""; return editedOf(b)?.text ?? b; }).join("\n");
+    out.push({ at: i, key: g.key, you: snippet(you, "", 80), answer: snippet(answer, "", 160) });
   });
   return out;
 }
+
+/** Jeffrey's Edit (T3 Code's): an edited message goes again at the end of the chat, after a first line that says which
+ *  message it replaces, which the Chief reads; the chat shows that line as a small "Edited" (editedOf). */
+const EDITED = /^\[Edited: replaces my earlier message "([^"\]\n]*)"\]\n\n/;
+export function editedText(old: string, text: string): string {
+  const was = snippet(editedOf(old)?.text ?? old, "", 80).replace(/["\]]/g, "'");
+  return `[Edited: replaces my earlier message "${was}"]\n\n${text}`;
+}
+/** An edited message's parts: the start of the message it replaces, and its own text; null for any other message. */
+export function editedOf(text: string): { was: string; text: string } | null {
+  const m = EDITED.exec(text);
+  return m ? { was: m[1]!, text: text.slice(m[0].length) } : null;
+}
+/** Jeffrey's Reply (T3 Code's): the start of an answer, as a one-line quote at the start of the text box. */
+export const replyQuote = (text: string) => `> ${snippet(text, "", 200)}\n\n`;
 
 /** The turn the view is in: the last that starts at or above `group`, the group in view; before any, the first. */
 export function turnIn(turns: readonly Turn[], group: number): number {
