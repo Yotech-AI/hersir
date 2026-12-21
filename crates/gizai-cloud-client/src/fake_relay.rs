@@ -1,35 +1,26 @@
-//! The fake Hersir Cloud's relay (GA-325; PROTOCOL.md, *The relay* and *Reverb*), part of `fake`:
+//! The fake Hersir Cloud's relay (GA-325; PROTOCOL.md, *The relay* and *Reverb*), part of `fake`. HT-176: any two
+//! devices of one account that aren't removed may use it; there are no pairings or pairs.
 //!
-//! - the relay's calls: pairings (join, read, confirm, confirmation, cancel), pairs, and `POST /broadcasting/auth` with
-//!   the channel rules (the account's channels; `private-remote.<host>.<device>` only for that host or device, both the
-//!   account's and not removed, paired, the host's Remote on, and an active plan);
+//! - `POST /broadcasting/auth` with the channel rules: the account's channels; `private-remote.<host>.<device>` only for
+//!   that host or device, both the account's and not removed, the host's Remote on, and an active plan;
 //! - Reverb: the Pusher protocol (version 7) over a WebSocket at `/app/<key>` on the fake's own port: subscriptions
 //!   checked against the signature `/broadcasting/auth` gave, presence with `member_added` and `member_removed`, the
-//!   server's events on `private-account.<user id>` (`device.online`, `device.offline`, `device.removed`,
-//!   `pairing.joined`, `pairing.confirmed`), pings, and `client-m` passed between a remote channel's two members as it
-//!   came, never echoed and never stored, except in `relayed` for tests;
-//! - the relay's blobs (GA-374): `POST /relay/blobs` (a device of the account paired either way, at most 100 MB and 1%
+//!   server's events on `private-account.<user id>` (`device.added`, `device.removed`, `device.offline`), pings, and
+//!   `client-m` passed between a remote channel's two members as it came, never echoed and never stored, except in
+//!   `relayed` for tests;
+//! - the relay's blobs (GA-374): `POST /relay/blobs` (another device of the account, not removed, at most 100 MB and 1%
 //!   sealed, 2 GB a day per account, an active plan), the presigned `PUT` to `b/<account>/<blob id>`, `…/sent` (R2's
 //!   size checked against the one given), `…/download` (the receiver only, after `sent`, within 24 hours) and `DELETE`;
-//! - Web Push (GA-399): `PUT` and `DELETE /devices/me/push` (a device's subscription) and `POST /push` (a host's sealed
-//!   body of 1 to 2,048 bytes for a device it is the host of, with a subscription, an active plan, 100 a day per device),
+//! - Web Push (GA-399): `PUT` and `DELETE /devices/me/push` (a device's subscription) and `POST /push` (a sealed body of
+//!   1 to 2,048 bytes for another device of the account, with a subscription, an active plan, 100 a day per device),
 //!   kept in `pushes` instead of going to a push service; `set_push_subscription` gives a device one without its
-//!   token, `push_gone_next` plays a push service that dropped it, and `add_pair` pairs a host with a device (a web
-//!   device no Hersir plays) without the pairing's calls;
-//! - HT-148, a signed-in phone's request to a computer: `POST /pairings/requests` (the phone: one of the account's
-//!   computers, `404 no_such_device` else, online, `409 offline` else, for 2 minutes), `pairing.requested` to that
-//!   computer's connections only, `GET /pairings/requests/{id}` and `…/answer` (that computer only; `410 expired` after the
-//!   2 minutes), which makes the pair as a confirmed pairing does and sends `pairing.answered` to the phone's connections
-//!   only;
+//!   token, and `push_gone_next` plays a push service that dropped it;
 //! - for tests: `tamper_next` changes a byte of, replays, swaps, drops or changes the `p` and `of` of the next
-//!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `expire_pairing` ends
-//!   a pairing's 5 minutes; `relay_blobs`, `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and
-//!   `repeat_next_blob_id` plays a Hersir Cloud that gives a blob id twice (GA-380); `drop_events` keeps the server's
-//!   events of a name, such as `pairing.joined`, from everyone, and `set_pairing_length` makes new pairings shorter
-//!   (GA-383); `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a
-//!   slow relay (GA-421). HT-148: `pairing_requests` lists the phones' requests, `expire_pairing_request` ends one's 2
-//!   minutes, `set_request_length` makes new ones shorter, and `replace_next_request_key` puts another X25519 key in the
-//!   next request as its computer reads it.
+//!   `client-m`; `disconnect` closes a device's connections, as when it quits or loses the network; `relay_blobs`,
+//!   `relay_blob_bytes` and `expire_relay_blob` show and age the blobs, and `repeat_next_blob_id` plays a Hersir Cloud
+//!   that gives a blob id twice (GA-380); `drop_events` keeps the server's events of a name, such as `device.added`, from
+//!   everyone; `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a slow
+//!   relay (GA-421).
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -42,7 +33,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use tungstenite::Message;
 
-use super::{DAY, MINUTE, Plan, Reply, Request, Shared, State, invalid, is_key, not_found};
+use super::{DAY, Plan, Reply, Request, Shared, State, invalid, not_found};
 use crate::util::{hex, now_ms, random, unb64};
 
 /// The fake Reverb's app secret: what it signs channel subscriptions with.
@@ -76,15 +67,6 @@ pub struct Relayed {
 
 #[derive(Default)]
 pub(super) struct RelayState {
-    pairings: Vec<PairingState>,
-    /// HT-148: the phones' requests to a computer, oldest first.
-    requests: Vec<RequestState>,
-    /// How long a new request lasts, in ms (`set_request_length`); None: 2 minutes.
-    request_ms: Option<i64>,
-    /// The next request's X25519 key is another one as its computer reads it (`replace_next_request_key`).
-    swap_request: bool,
-    /// (host, device, account, created_at)
-    pairs: Vec<(String, String, String, i64)>,
     sockets: HashMap<String, SocketState>,
     next_socket: u64,
     /// What `/broadcasting/auth` signed: (socket id, channel) → the device that asked, and the presence data.
@@ -94,9 +76,6 @@ pub(super) struct RelayState {
     relayed: Vec<Relayed>,
     /// How much later each `client-m` reaches the other member (`set_relay_delay`).
     delay: Duration,
-    /// The next join's, or confirmation's, X25519 key is replaced (`replace_next_join_key`).
-    swap_join: bool,
-    swap_confirm: bool,
     /// The relay's blobs (GA-374), oldest first.
     blobs: Vec<BlobState>,
     /// What each account relayed each day (UTC): (account, day) → bytes.
@@ -105,8 +84,6 @@ pub(super) struct RelayState {
     repeat_blob_id: bool,
     /// The server's events that go to no one (`drop_events`), by name.
     dropped: HashSet<String>,
-    /// How long a new pairing lasts, in ms (`set_pairing_length`); None: 5 minutes.
-    pairing_ms: Option<i64>,
     /// The devices' push subscriptions (GA-399): device → its endpoint.
     subscriptions: HashMap<String, String>,
     /// The pushes hosts sent, oldest first.
@@ -155,36 +132,6 @@ pub const MAX_BLOB: u64 = 105_906_176;
 /// What an account may relay a day: 2 GB.
 pub const DAILY_BLOBS: u64 = 2_147_483_648;
 
-struct PairingState {
-    id: String,
-    account: String,
-    host: String,
-    expires_at: i64,
-    join: Option<Value>,
-    device: Option<String>,
-    confirm: Option<Value>,
-    cancelled: bool,
-}
-
-/// A phone's request to a computer (HT-148), as `pairing_requests` shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PairingRequestSent {
-    pub id: String,
-    pub account: String,
-    /// The phone that asked, and the computer it asked.
-    pub phone: String,
-    pub host: String,
-    pub phone_name: String,
-    /// Base64 of 32 bytes each, as the computer reads them.
-    pub phone_x25519_pub: String,
-    pub phone_ed25519_pub: String,
-    pub expires_at: i64,
-    /// The computer's answer: Add (true) or Not this phone (false); None while it waits.
-    pub answer: Option<bool>,
-}
-
-type RequestState = PairingRequestSent;
-
 struct SocketState {
     device: Option<String>,
     channels: HashSet<String>,
@@ -204,10 +151,6 @@ impl RelayState {
         self.sockets.values().any(|s| s.device.as_deref() == Some(device) && s.channels.iter().any(|c| c.starts_with("presence-account.")))
     }
 
-    fn paired(&self, host: &str, device: &str) -> bool {
-        self.pairs.iter().any(|(h, d, _, _)| h == host && d == device)
-    }
-
     /// An event on `private-account.<account>`, to every connection there but `except`'s; to none when a test drops its
     /// kind (`drop_events`).
     pub(super) fn broadcast(&self, account: &str, event: &str, data: &Value, except: Option<&str>) {
@@ -218,20 +161,6 @@ impl RelayState {
         let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
         for s in self.sockets.values() {
             if s.channels.contains(&channel) && (except.is_none() || s.device.as_deref() != except) {
-                let _ = s.out.send(Out::Text(text.clone()));
-            }
-        }
-    }
-
-    /// HT-148: an event on `private-account.<account>` to `device`'s connections only; to none when a test drops its kind.
-    pub(super) fn broadcast_to(&self, account: &str, event: &str, data: &Value, device: &str) {
-        if self.dropped.contains(event) {
-            return;
-        }
-        let channel = format!("private-account.{account}");
-        let text = json!({ "event": event, "channel": channel, "data": data.to_string() }).to_string();
-        for s in self.sockets.values() {
-            if s.channels.contains(&channel) && s.device.as_deref() == Some(device) {
                 let _ = s.out.send(Out::Text(text.clone()));
             }
         }
@@ -260,26 +189,22 @@ impl RelayState {
         }
     }
 
-    /// A device was removed or signed out: its pairs and pairings go, the account hears `device.removed`, and its
-    /// connections close.
-    pub(super) fn device_removed(&mut self, account: &str, device: &str) {
-        self.pairs.retain(|(h, d, _, _)| h != device && d != device);
-        self.subscriptions.remove(device);
-        for p in self.pairings.iter_mut().filter(|p| p.host == device || p.device.as_deref() == Some(device)) {
-            p.cancelled = true;
-        }
-        self.requests.retain(|r| r.host != device && r.phone != device);
-        self.broadcast(account, "device.removed", &json!({ "id": device }), Some(device));
-        for s in self.sockets.values().filter(|s| s.device.as_deref() == Some(device)) {
-            let _ = s.out.send(Out::Close);
-        }
+    /// HT-176: a device signed in to the account (a new one, or one signed in again): the account's other devices hear
+    /// `device.added { id }`, so they trust it at once.
+    pub(super) fn device_added(&mut self, account: &str, device: &str) {
+        self.broadcast(account, "device.added", &json!({ "id": device }), Some(device));
     }
 
-    /// Takes a pair's two members out of its channel (Reverb refuses it from then on).
-    fn leave_remote(&mut self, host: &str, device: &str) {
-        let channel = format!("private-remote.{host}.{device}");
+    /// A device was removed or signed out: the account hears `device.removed { id }`, every channel of a session with it
+    /// is left (Reverb refuses them from then on), and its connections close.
+    pub(super) fn device_removed(&mut self, account: &str, device: &str) {
+        self.subscriptions.remove(device);
+        self.broadcast(account, "device.removed", &json!({ "id": device }), Some(device));
         for s in self.sockets.values_mut() {
-            s.channels.remove(&channel);
+            s.channels.retain(|c| !c.strip_prefix("private-remote.").and_then(|r| r.split_once('.')).is_some_and(|(h, d)| h == device || d == device));
+        }
+        for s in self.sockets.values().filter(|s| s.device.as_deref() == Some(device)) {
+            let _ = s.out.send(Out::Close);
         }
     }
 }
@@ -309,36 +234,6 @@ impl super::FakeCloud {
     /// Whether a device is in its account's presence channel now.
     pub fn online(&self, device_id: &str) -> bool {
         self.state().relay.online(&device_id.to_ascii_lowercase())
-    }
-
-    /// Ends a pairing's 5 minutes now: joining or confirming it answers 404.
-    pub fn expire_pairing(&self, pairing_id: &str) {
-        let mut s = self.state();
-        if let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == pairing_id.to_ascii_lowercase()) {
-            p.expires_at = now_ms() - 1;
-        }
-    }
-
-    /// Plays a server that puts its own key in between: the next device to join a pairing has its X25519 key replaced by
-    /// another one, as the host reads it (`GET /pairings/{id}`). The host's check of the device's MAC fails.
-    pub fn replace_next_join_key(&self) {
-        self.state().relay.swap_join = true;
-    }
-
-    /// The same for the next host to confirm a pairing: its X25519 key, as the device reads it
-    /// (`GET /pairings/{id}/confirmation`), is another one. The device's check of the host's MAC fails.
-    pub fn replace_next_confirm_key(&self) {
-        self.state().relay.swap_confirm = true;
-    }
-
-    /// The pairings offered so far, oldest first.
-    pub fn pairing_ids(&self) -> Vec<String> {
-        self.state().relay.pairings.iter().map(|p| p.id.clone()).collect()
-    }
-
-    /// The pairs, as (host, device).
-    pub fn pairs(&self) -> Vec<(String, String)> {
-        self.state().relay.pairs.iter().map(|(h, d, _, _)| (h.clone(), d.clone())).collect()
     }
 
     /// Every `client-m` passed on so far, in order.
@@ -374,9 +269,9 @@ impl super::FakeCloud {
         self.state().relay.repeat_blob_id = true;
     }
 
-    /// From now on the server's events named `event` (such as `pairing.joined`) go to no one (`on` true), as when
-    /// Hersir Cloud couldn't send them or they came while a connection to Reverb was away (GA-383); `on` false sends
-    /// them again. What the API answers doesn't change.
+    /// From now on the server's events named `event` (such as `device.added`) go to no one (`on` true), as when Hersir
+    /// Cloud couldn't send them or they came while a connection to Reverb was away (GA-383); `on` false sends them
+    /// again. What the API answers doesn't change.
     pub fn drop_events(&self, event: &str, on: bool) {
         let mut s = self.state();
         if on {
@@ -384,51 +279,6 @@ impl super::FakeCloud {
         } else {
             s.relay.dropped.remove(event);
         }
-    }
-
-    /// From now on a new pairing lasts `ms` (5 minutes to begin with), in its `expires_at` too, so the host's own clock
-    /// ends it as well (GA-383); `expire_pairing` ends only the fake's.
-    pub fn set_pairing_length(&self, ms: i64) {
-        self.state().relay.pairing_ms = Some(ms);
-    }
-
-    /// HT-148: the phones' requests to a computer so far, oldest first.
-    pub fn pairing_requests(&self) -> Vec<PairingRequestSent> {
-        self.state().relay.requests.clone()
-    }
-
-    /// Ends a request's 2 minutes now: reading or answering it answers `410 expired`.
-    pub fn expire_pairing_request(&self, id: &str) {
-        let mut s = self.state();
-        if let Some(r) = s.relay.requests.iter_mut().find(|r| r.id == id.to_ascii_lowercase()) {
-            r.expires_at = now_ms() - 1;
-        }
-    }
-
-    /// From now on a new request lasts `ms` (2 minutes to begin with), in its `expires_at` too.
-    pub fn set_request_length(&self, ms: i64) {
-        self.state().relay.request_ms = Some(ms);
-    }
-
-    /// Plays a server that puts its own key in between: the next request's X25519 key, as its computer reads it
-    /// (`GET /pairings/requests/{id}`), is another one, so the computer shows other numbers than the phone.
-    pub fn replace_next_request_key(&self) {
-        self.state().relay.swap_request = true;
-    }
-
-    /// Pairs two devices of one account as (host, device) without the pairing's calls and MACs, as when a PWA paired with
-    /// the host (GA-399: a test's web device, which no Hersir plays). False when either isn't a device of the fake, they
-    /// are another account's each, or they are paired that way already.
-    pub fn add_pair(&self, host_id: &str, device_id: &str) -> bool {
-        let mut s = self.state();
-        let (host, device) = (host_id.to_ascii_lowercase(), device_id.to_ascii_lowercase());
-        let account = |id: &str| s.devices.iter().find(|d| d.id == id && d.revoked_at.is_none()).map(|d| d.account.clone());
-        let (Some(a), Some(b)) = (account(&host), account(&device)) else { return false };
-        if a != b || host == device || s.relay.paired(&host, &device) {
-            return false;
-        }
-        s.relay.pairs.push((host, device, a, now_ms()));
-        true
     }
 
     /// The pushes hosts sent so far (`POST /push` answered 202, GA-399), oldest first, with their sealed bytes.
@@ -478,7 +328,7 @@ fn uuid7() -> String {
     b[..6].copy_from_slice(&ms[2..8]);
     b[6] = (b[6] & 0x0f) | 0x70;
     b[8] = (b[8] & 0x3f) | 0x80;
-    crate::pairing::uuid_text(&b)
+    crate::util::uuid_text(&b)
 }
 
 fn plan_active(s: &State, account: &str) -> bool {
@@ -489,215 +339,11 @@ fn plan_required() -> Reply {
     Reply::error(402, "plan_required", "Hersir on your other devices needs a Hersir Cloud plan.")
 }
 
-/// A request after its 2 minutes (HT-148).
-fn request_expired() -> Reply {
-    Reply::error(410, "expired", "This request ended: ask again on the phone.")
-}
-
-fn is_mac(v: Option<&Value>) -> bool {
-    v.and_then(Value::as_str).and_then(unb64).is_some_and(|m| (16..=64).contains(&m.len()))
-}
-
 /// The relay's calls under `/api/v1`, with the caller's account and device; None when the path isn't one of them.
 pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, device: &str, body: &Value) -> Option<Reply> {
     let mut s = shared.state();
     let now = now_ms();
     let reply = match (method, parts) {
-        // HT-148: a signed-in phone asks one of the account's computers to add it
-        ("POST", ["pairings", "requests"]) => {
-            if !plan_active(&s, account) {
-                return Some(plan_required());
-            }
-            let text = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
-            let (Some(host), Some(x25519), Some(ed25519)) = (text("host_device_id"), text("phone_x25519_pub"), text("phone_ed25519_pub")) else {
-                return Some(invalid("host_device_id, phone_x25519_pub and phone_ed25519_pub are needed."));
-            };
-            if !is_key(&x25519) || !is_key(&ed25519) {
-                return Some(invalid("phone_x25519_pub and phone_ed25519_pub must be the base64 of 32 bytes."));
-            }
-            let host = host.trim().to_ascii_lowercase();
-            let computer = s.devices.iter().find(|d| d.id == host && d.account == account && d.revoked_at.is_none() && d.kind == "desktop");
-            if host == device || computer.is_none() {
-                return Some(Reply::error(404, "no_such_device", "That isn't one of this account's computers."));
-            }
-            if !s.relay.online(&host) {
-                return Some(Reply::error(409, "offline", "That computer isn't online: it is asleep, or Hersir is closed there."));
-            }
-            let phone_name = s.devices.iter().find(|d| d.id == device).map(|d| d.name.clone()).unwrap_or_default();
-            let id = uuid7();
-            let expires_at = now + s.relay.request_ms.unwrap_or(crate::pairing::REQUEST_MS);
-            let mut x25519 = x25519.trim().to_string();
-            if std::mem::take(&mut s.relay.swap_request) {
-                x25519 = STANDARD.encode(random::<32>().unwrap_or([3; 32]));
-            }
-            s.relay.requests.push(RequestState {
-                id: id.clone(), account: account.into(), phone: device.into(), host: host.clone(), phone_name: phone_name.clone(),
-                phone_x25519_pub: x25519, phone_ed25519_pub: ed25519.trim().to_string(), expires_at, answer: None,
-            });
-            s.relay.broadcast_to(account, "pairing.requested", &json!({ "id": id, "phone_device_id": device, "phone_name": phone_name }), &host);
-            Reply::json(201, &json!({ "id": id, "expires_at": expires_at }))
-        }
-        ("GET", ["pairings", "requests", id]) => {
-            let id = id.to_ascii_lowercase();
-            match s.relay.requests.iter().find(|r| r.id == id && r.account == account && r.host == device && r.answer.is_none()) {
-                Some(r) if r.expires_at < now => request_expired(),
-                Some(r) => Reply::json(200, &json!({
-                    "id": r.id, "phone_device_id": r.phone, "phone_name": r.phone_name, "phone_x25519_pub": r.phone_x25519_pub,
-                    "phone_ed25519_pub": r.phone_ed25519_pub, "expires_at": r.expires_at,
-                })),
-                None => not_found("There is no such request for this computer."),
-            }
-        }
-        ("POST", ["pairings", "requests", id, "answer"]) => {
-            let Some(accept) = body.get("accept").and_then(Value::as_bool) else {
-                return Some(invalid("accept must be true or false."));
-            };
-            let id = id.to_ascii_lowercase();
-            let Some(r) = s.relay.requests.iter_mut().find(|r| r.id == id && r.account == account && r.host == device && r.answer.is_none()) else {
-                return Some(not_found("There is no such request for this computer."));
-            };
-            if r.expires_at < now {
-                return Some(request_expired());
-            }
-            r.answer = Some(accept);
-            let phone = r.phone.clone();
-            if accept && !s.relay.paired(device, &phone) {
-                s.relay.pairs.push((device.to_string(), phone.clone(), account.to_string(), now));
-            }
-            s.relay.broadcast_to(account, "pairing.answered", &json!({ "id": id, "accepted": accept }), &phone);
-            Reply::json(200, &json!({}))
-        }
-        ("POST", ["pairings"]) => {
-            if !plan_active(&s, account) {
-                return Some(plan_required());
-            }
-            let id = uuid7();
-            let expires_at = now + s.relay.pairing_ms.unwrap_or(5 * MINUTE);
-            s.relay.pairings.push(PairingState {
-                id: id.clone(), account: account.into(), host: device.into(), expires_at, join: None, device: None, confirm: None, cancelled: false,
-            });
-            Reply::json(201, &json!({ "pairing_id": id, "expires_at": expires_at }))
-        }
-        ("POST", ["pairings", id, "join"]) => {
-            let text = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
-            if text("device_id").map(|d| d.to_ascii_lowercase()) != Some(device.to_string()) {
-                return Some(invalid("device_id must be this device's own id."));
-            }
-            if !text("name").is_some_and(|n| (1..=255).contains(&n.chars().count())) {
-                return Some(invalid("name must be 1 to 255 characters."));
-            }
-            if !matches!(text("kind").as_deref(), Some("desktop" | "web")) {
-                return Some(invalid("kind must be \"desktop\" or \"web\"."));
-            }
-            if !text("box_pub").is_some_and(|k| is_key(&k)) || !text("sign_pub").is_some_and(|k| is_key(&k)) || !is_mac(body.get("mac")) {
-                return Some(invalid("box_pub and sign_pub must be the base64 of 32 bytes, and mac of 16 to 64."));
-            }
-            let id = id.to_ascii_lowercase();
-            let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account) else {
-                return Some(not_found("There is no such pairing, or it expired."));
-            };
-            if p.host == device {
-                return Some(invalid("A device can't pair with itself."));
-            }
-            if p.cancelled || p.join.is_some() || p.expires_at < now {
-                return Some(not_found("There is no such pairing, or it expired."));
-            }
-            p.join = Some(json!({
-                "device_id": device, "name": text("name"), "kind": text("kind"), "box_pub": text("box_pub"),
-                "sign_pub": text("sign_pub"), "mac": text("mac"),
-            }));
-            p.device = Some(device.to_string());
-            if std::mem::take(&mut s.relay.swap_join)
-                && let Some(j) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.join.as_mut())
-            {
-                j["box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
-            }
-            s.relay.broadcast(account, "pairing.joined", &json!({ "pairing_id": id }), None);
-            Reply::json(202, &json!({}))
-        }
-        ("GET", ["pairings", id]) => {
-            let id = id.to_ascii_lowercase();
-            match s.relay.pairings.iter().find(|p| p.id == id && p.account == account && p.host == device) {
-                Some(PairingState { join: Some(j), expires_at, cancelled: false, .. }) if *expires_at >= now => Reply::json(200, j),
-                _ => not_found("No device joined this pairing, or it expired."),
-            }
-        }
-        ("POST", ["pairings", id, "confirm"]) => {
-            if !body.get("host_box_pub").and_then(Value::as_str).is_some_and(is_key)
-                || !body.get("host_sign_pub").and_then(Value::as_str).is_some_and(is_key)
-                || !is_mac(body.get("mac"))
-            {
-                return Some(invalid("host_box_pub and host_sign_pub must be the base64 of 32 bytes, and mac of 16 to 64."));
-            }
-            let Some(both) = body.get("both_ways").and_then(Value::as_bool) else {
-                return Some(invalid("both_ways must be true or false."));
-            };
-            let id = id.to_ascii_lowercase();
-            let removed: HashSet<String> = s.devices.iter().filter(|d| d.revoked_at.is_some()).map(|d| d.id.clone()).collect();
-            let Some(p) = s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account && p.host == device) else {
-                return Some(not_found("There is no such pairing."));
-            };
-            let joined = p.device.clone().filter(|d| !removed.contains(d));
-            if p.cancelled || p.confirm.is_some() || p.expires_at < now || joined.is_none() {
-                return Some(not_found("No device joined this pairing, or it expired."));
-            }
-            let joined = joined.unwrap_or_default();
-            if both && p.join.as_ref().and_then(|j| j.get("kind")).and_then(Value::as_str) == Some("web") {
-                return Some(invalid("A web device can't be a host: both_ways must be false."));
-            }
-            p.confirm = Some(json!({
-                "host_id": device, "host_box_pub": body["host_box_pub"], "host_sign_pub": body["host_sign_pub"], "mac": body["mac"],
-            }));
-            if std::mem::take(&mut s.relay.swap_confirm)
-                && let Some(c) = s.relay.pairings.iter_mut().find(|p| p.id == id).and_then(|p| p.confirm.as_mut())
-            {
-                c["host_box_pub"] = Value::String(STANDARD.encode(random::<32>().unwrap_or([3; 32])));
-            }
-            if !s.relay.paired(device, &joined) {
-                s.relay.pairs.push((device.to_string(), joined.clone(), account.to_string(), now));
-            }
-            if both && !s.relay.paired(&joined, device) {
-                s.relay.pairs.push((joined.clone(), device.to_string(), account.to_string(), now));
-            }
-            s.relay.broadcast(account, "pairing.confirmed", &json!({ "pairing_id": id }), None);
-            Reply::json(200, &json!({}))
-        }
-        ("GET", ["pairings", id, "confirmation"]) => {
-            let id = id.to_ascii_lowercase();
-            match s.relay.pairings.iter().find(|p| p.id == id && p.account == account && p.device.as_deref() == Some(device)) {
-                Some(PairingState { confirm: Some(c), expires_at, .. }) if *expires_at + DAY >= now => Reply::json(200, c),
-                _ => not_found("The host hasn't confirmed this pairing."),
-            }
-        }
-        ("DELETE", ["pairings", id]) => {
-            let id = id.to_ascii_lowercase();
-            match s.relay.pairings.iter_mut().find(|p| p.id == id && p.account == account && (p.host == device || p.device.as_deref() == Some(device))) {
-                Some(p) => {
-                    p.cancelled = true;
-                    Reply::empty(204)
-                }
-                None => not_found("There is no such pairing."),
-            }
-        }
-        ("GET", ["pairs"]) => {
-            let mine: Vec<Value> = s.relay.pairs.iter().filter(|(h, d, a, _)| a == account && (h == device || d == device))
-                .map(|(h, d, _, at)| json!({ "host_id": h, "device_id": d, "created_at": at })).collect();
-            Reply::json(200, &Value::Array(mine))
-        }
-        ("DELETE", ["pairs", host, dev]) => {
-            let (host, dev) = (host.to_ascii_lowercase(), dev.to_ascii_lowercase());
-            if device != host && device != dev {
-                return Some(Reply::error(403, "not_yours", "Only the host or the device of a pair can remove it."));
-            }
-            let before = s.relay.pairs.len();
-            s.relay.pairs.retain(|(h, d, a, _)| !(h == &host && d == &dev && a == account));
-            if s.relay.pairs.len() == before {
-                return Some(not_found("There is no such pair."));
-            }
-            s.relay.leave_remote(&host, &dev);
-            s.relay.broadcast(account, "device.removed", &json!({ "id": dev }), None);
-            Reply::empty(204)
-        }
         ("POST", ["relay", "blobs"]) => {
             let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase) else {
                 return Some(invalid("to must be a device of the account."));
@@ -709,8 +355,9 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 return Some(invalid("A device can't send a file to itself."));
             }
             let Some(d) = s.devices.iter().find(|d| d.id == to) else { return Some(not_found("There is no such device.")) };
-            if d.account != account || d.revoked_at.is_some() || !(s.relay.paired(device, &to) || s.relay.paired(&to, device)) {
-                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
+            // HT-176: any other device of the account that isn't removed
+            if d.account != account || d.revoked_at.is_some() {
+                return Some(Reply::error(403, "not_yours", "This device is another account's, or was removed."));
             }
             if !plan_active(&s, account) {
                 return Some(plan_required());
@@ -812,7 +459,7 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             s.relay.subscriptions.remove(device);
             Reply::empty(204)
         }
-        // a host's sealed push for a device it is the host of, checked in Hersir Cloud's order
+        // a host's sealed push for another device of the account, checked in Hersir Cloud's order
         ("POST", ["push"]) => {
             let Some(to) = body.get("to").and_then(Value::as_str).map(str::to_ascii_lowercase).filter(|t| super::is_uuid(t)) else {
                 return Some(invalid("The to field must be a valid UUID."));
@@ -830,9 +477,6 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
             }
             if to == device {
                 return Some(invalid("The to field must be another device than this one."));
-            }
-            if !s.relay.paired(device, &to) {
-                return Some(Reply::error(403, "not_yours", "These two devices are not paired."));
             }
             if !s.relay.subscriptions.contains_key(&to) {
                 return Some(no_subscription());
@@ -897,11 +541,8 @@ pub(super) fn channel_auth(shared: &Shared, r: &Request, account: &str, device: 
         let (Some(h), Some(_)) = (active(host), active(dev)) else {
             return not_yours("The host or the device of this channel is not on this account, or was removed.");
         };
-        let remote_on = h.remote_on;
-        if !s.relay.paired(host, dev) {
-            return not_yours("This device is not paired with this host.");
-        }
-        if !remote_on {
+        // HT-176: any two devices of the account that aren't removed; no pair is needed
+        if !h.remote_on {
             return not_yours("The host has Remote turned off.");
         }
         if !plan_active(&s, account) {
