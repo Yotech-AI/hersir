@@ -12,7 +12,7 @@ import { useState } from "react";
 import { Copy, ShieldAlert, Trash2 } from "lucide-react";
 import { outboxDrop } from "../../api";
 import { COPY_MY_TEXT, DELETED_LINE, KEEP_IT_HERE, SECRET_LINE, SECRET_TITLE } from "../../lib/teams";
-import type { OutboxItem } from "../../types";
+import type { OutboxEntry } from "../../types";
 import { Notice } from "./Notice";
 
 const why = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
@@ -20,7 +20,7 @@ const why = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.
 const titleOf = (s: string) => s.trim().replace(/\.$/, "");
 
 /** TC02: the card was deleted on Hersir Cloud while your change of it waited. */
-export function CardGone({ item }: { item: OutboxItem }) {
+export function CardGone({ item }: { item: OutboxEntry }) {
   const [copied, setCopied] = useState(false);
   const text = item.text ?? "";
   const copy = () => { navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {}); };
@@ -34,7 +34,7 @@ export function CardGone({ item }: { item: OutboxItem }) {
 }
 
 /** TC05: under a comment the secret check held back. */
-export function SecretComment({ item }: { item: OutboxItem }) {
+export function SecretComment({ item }: { item: OutboxEntry }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const keep = () => {

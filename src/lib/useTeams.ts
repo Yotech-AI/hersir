@@ -12,7 +12,7 @@ import {
   cardClaim, listTasks, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspaceRemoved, onWorkspacesChanged,
   outbox, sharedProjects, workspaceProjects, workspaces,
 } from "../api";
-import type { CardClaim, OutboxItem, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
+import type { CardClaim, OutboxEntry, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
 import type { TeamTag } from "../components/Board";
 import { mayWrite, takenTag, TEAMS_ON } from "./teams";
 import { useData } from "./useData";
@@ -28,7 +28,7 @@ type State = {
   /** null until first read. */
   workspaces: Workspace[] | null;
   shared: SharedProject[];
-  outbox: OutboxItem[];
+  outbox: OutboxEntry[];
   cloud: CloudState;
   error: string | null;
   members: Map<string, WorkspaceMember[]>;
@@ -161,7 +161,7 @@ export function useSharedOf(projectId: string | null | undefined): SharedOf | nu
 
 /** HT-171: the changes of this card Hersir Cloud or the secret check refused, oldest first (TC02's deleted card, TC05's
  *  comment that looks like a secret): empty with TEAMS_ON off. */
-export function useCardRefusals(taskId: string | null | undefined): OutboxItem[] {
+export function useCardRefusals(taskId: string | null | undefined): OutboxEntry[] {
   const t = useTeams();
   return useMemo(() => (teamsHere() && taskId ? t.outbox.filter((i) => i.refused !== null && i.taskId === taskId) : []), [t.outbox, taskId]);
 }

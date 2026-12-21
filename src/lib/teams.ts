@@ -103,7 +103,7 @@ const CLIS: Record<string, string> = {
 };
 export const cliSaid = (cli: string | null | undefined) => (cli ? CLIS[cli] ?? cli : "");
 /** Whether a run summary's run goes now. */
-export const runGoes = (status: string, endedAt: number | null | undefined) => !endedAt && (status === "running" || status === "queued" || status === "starting");
+export const runGoes = (status: string, endedAt: number | null | undefined) => !endedAt && (status === "running" || status === "queued" || status === "waiting_approval");
 
 // HT-171: the conflicts' notices (TC02, TC05, TC06, TC07), as the design words them.
 /** TC02: the card was deleted while you wrote; Hersir Cloud's sentence ("GFW-12 was deleted by Ana Ruiz.") is its title. */
