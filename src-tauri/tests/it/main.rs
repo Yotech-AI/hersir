@@ -112,6 +112,7 @@ mod ht107_antigravity_flow_test;
 mod ht108_codex_run_flow_test;
 mod ht116_worktrees_flow_test;
 mod ht162_worktrees_flow_test;
+mod ht168_worktrees_flow_test;
 mod ht166_sccache_hint_flow_test;
 mod ht113_team_rules_flow_test;
 mod ht117_acp_turn_tokens_flow_test;
@@ -122,6 +123,7 @@ mod ht139_shared_copy_flow_test;
 // HT-140: Take and claims on shared cards, with two Hersirs on the fake Hersir Cloud
 mod ht140_claims_flow_test;
 mod ht142_teams_on_screen_flow_test;
+mod ht170_claims_read_flow_test;
 mod ht148_pair_request_flow_test;
 mod ht154_push_kinds_test;
 mod ht155_site_flow_test;

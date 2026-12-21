@@ -321,9 +321,10 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 pairing::ask_now(st);
             }
             // HT-136: a workspace's channel joined (again): its outbox goes and its feed is read at once, since a ring
-            // sent while this connection was away is lost
+            // sent while this connection was away is lost (HT-170: and so are its claims)
             if let Some(ws) = ch.strip_prefix("private-workspace.") {
                 crate::workspaces::rang(st, Some(ws));
+                crate::workspaces::claims_read_due(st, ws, None);
             }
             joined.insert(ch);
         }
@@ -380,13 +381,13 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 crate::workspaces::rang(st, Some(ws));
             }
         }
-        // HT-140: a card's claim changed (taken, released, lapsed): another computer's known here is forgotten, one this
-        // computer holds is checked at once
+        // HT-140: a card's claim changed (taken, released, lapsed): one this computer holds is checked at once; HT-170: the
+        // workspace's claims are read again, so another computer's Take shows here
         "claim.changed" => {
-            if ch.starts_with("private-workspace.")
+            if let Some(ws) = ch.strip_prefix("private-workspace.")
                 && let Some(task) = e.data.get("task_id").and_then(Value::as_str)
             {
-                crate::claims::claim_changed(st, task);
+                crate::claims::claim_changed(st, ws, task);
             }
         }
         // HT-139: a workspace's members changed: they are read again (members as actors)

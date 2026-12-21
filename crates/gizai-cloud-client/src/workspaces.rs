@@ -15,6 +15,8 @@
 //! - HT-140 (phase 3, the contract with HC-d): `POST /workspaces/{ws}/claims` (`{ task_id, run_id, device_id }` → `{ expires_at }`;
 //!   `409 claimed` with `{ member_id, device_name, expires_at }`), and the claim's computer's `PUT …/claims/{task_id}` (renew,
 //!   30 minutes) and `DELETE …/claims/{task_id}` (release).
+//! - HT-170 (HC-20): `GET /workspaces/{ws}/claims` (every role): the workspace's live claims, `[{ task_id, member_id,
+//!   device_name, expires_at }]`, so a computer sees another computer's Take without taking the card itself.
 //!
 //! The errors the contract adds (`403 role`, `403 not_member`, `409 version`, `409 deleted`, `410 too_old`, `422
 //! looks_secret`) come back as `Error::Server` with their code (`is`); `409 exists` and `426 update_hersir` have their
@@ -178,6 +180,17 @@ pub struct ClaimHolder {
     pub expires_at: i64,
 }
 
+/// HT-170: a live claim of the workspace, as `GET /workspaces/{ws}/claims` lists it: the card, the member who holds it, their
+/// computer's name and when its lease ends (Unix ms).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListedClaim {
+    pub task_id: String,
+    pub member_id: String,
+    pub device_name: String,
+    pub expires_at: i64,
+}
+
 /// HT-140: what a claim call got: the claim is this computer's until `expires_at` (Unix ms), or another computer holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claim {
@@ -295,6 +308,11 @@ impl Api {
             Err((e, doc)) if e.code() == Some("claimed") => Ok(Some(holder_of(doc.as_ref()))),
             Err((e, _)) => Err(e),
         }
+    }
+
+    /// HT-170: `GET /workspaces/{ws}/claims`: the workspace's live claims, each with the member and computer that hold it.
+    pub fn claims(&self, ws: &str) -> Result<Vec<ListedClaim>> {
+        self.send("GET", &format!("{}/claims", ws_path(ws)), None).and_then(parse)
     }
 
     /// `GET /workspaces/{ws}/audit/heads?since=<day>`: the audit log's signed daily heads from `since` (`YYYY-MM-DD`) on,
