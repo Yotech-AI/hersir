@@ -738,7 +738,7 @@ pub fn call_measured(st: &AppState, host_id: &str, cmd: &str, args: &Value, limi
 /// this device, has its switch off or runs an older Hersir; a host that is online gets up to 10 seconds to start one.
 pub(crate) fn session_up(st: &AppState, host_id: &str) -> Result<(), String> {
     let host_id = host_id.trim().to_ascii_lowercase();
-    let Some(h) = account::host(st, &host_id) else { return Err(account::NOT_ACCOUNTS.into()) };
+    let Some(h) = account::host_now(st, &host_id) else { return Err(account::NOT_ACCOUNTS.into()) };
     {
         let live = lock(&st.remote.live);
         let (state, message) = super::host_state(&live, &host_id, &h.name);
@@ -818,7 +818,7 @@ pub fn call_answer(st: &AppState, host_id: &str, cmd: &str, args: &Value, limit:
 /// names from it at once, GA-386), and starts a session; the host as it is after at most 10 seconds.
 pub fn check_again(st: &AppState, host_id: &str) -> Result<super::Host, String> {
     let host_id = host_id.trim().to_ascii_lowercase();
-    if account::host(st, &host_id).is_none() {
+    if account::host_now(st, &host_id).is_none() {
         return Err(account::NOT_ACCOUNTS.into());
     }
     let mut listed = None;

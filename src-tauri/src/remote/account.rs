@@ -97,6 +97,20 @@ pub fn host(st: &AppState, id: &str) -> Option<HostRow> {
     host_rows(&st.db, Some(&id.to_ascii_lowercase())).into_iter().next()
 }
 
+/// One of them, with `GET /devices` as the one truth: a computer this one doesn't keep (yet: its `device.added` was
+/// missed, or it signed in a moment ago) is looked up on Hersir Cloud before it is refused, so a computer the account lists
+/// is never refused as not signed in (HT-176, the web app's list showing PC on while picking it said otherwise).
+pub(crate) fn host_now(st: &AppState, id: &str) -> Option<HostRow> {
+    let id = id.trim().to_ascii_lowercase();
+    if id.is_empty() || id.eq_ignore_ascii_case(st.db.device_id()) {
+        return None;
+    }
+    host(st, &id).or_else(|| {
+        refresh(st);
+        host(st, &id)
+    })
+}
+
 fn host_rows(db: &Db, id: Option<&str>) -> Vec<HostRow> {
     let sql = format!("SELECT host_id, name, box_pub, sign_pub, paired_at, directory_json, directory_at FROM remote_hosts {} ORDER BY paired_at, host_id",
                       if id.is_some() { "WHERE host_id = ?1" } else { "" });

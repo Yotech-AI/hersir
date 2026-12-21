@@ -79,7 +79,7 @@ pub fn select(st: &AppState, host_id: &str) -> Result<(), String> {
     let me = st.db.device_id().to_ascii_lowercase();
     let shown = if id.is_empty() || id == me {
         None
-    } else if account::host(st, &id).is_some() {
+    } else if account::host_now(st, &id).is_some() {
         Some(id)
     } else {
         return Err(account::NOT_ACCOUNTS.into());

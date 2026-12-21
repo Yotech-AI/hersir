@@ -530,7 +530,7 @@ pub fn hosts_changed(st: &AppState) {
 /// switch on), or no more of it. A host that is back already is told about at once.
 pub fn notify_when_back(st: &AppState, host_id: &str, on: bool) -> Result<(), String> {
     let id = host_id.trim().to_ascii_lowercase();
-    if account::host(st, &id).is_none() {
+    if account::host_now(st, &id).is_none() {
         return Err(account::NOT_ACCOUNTS.into());
     }
     {
