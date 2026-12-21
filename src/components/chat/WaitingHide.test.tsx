@@ -229,6 +229,9 @@ const review = (n: number, since = n): Waiting => ({ id: `review:t${n}`, kind: "
 /** An agent run's question before a tool runs (HT-19). */
 const runAsk = (n: number): Waiting => ({ id: `permission:r${n}:fake-ask-1`, kind: "permission", project: { id: "p1", name: "billing" },
   card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n, links: linkTo(n) });
+/** What the Chief's answer asks before a tool runs (HT-17): no card, no project. */
+const chiefTool = (n: number): Waiting => ({ id: `permission:chat-run-${n}:req-1`, kind: "permission", title: "The Chief asks to use Read",
+  text: "Read /work/SKILL.md", since: n, links: [] });
 /** What the Chief asks you in this chat (message m<n>). */
 const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title: `The Chief asks ${n}`, text: `Which one ${n}?`, since: n, links: [] });
 
@@ -867,5 +870,67 @@ describe("in the corner (a computer's)", () => {
     expect(cls(corner()!)).not.toContain("folded");
     expect(shown()).toEqual(["BILL-2 is on hold"]);
     expect(lastScrolled()).toEqual({ title: "BILL-2 is on hold", at: "1" });
+  });
+});
+
+// HT-17: what the Chief's (or a Coordinator's) answer asks before a tool runs holds up that answer ("Waiting for your OK below"):
+// it is the sheet above the text box, before the Chief's questions, and the corner folds to its pill while it waits, so one
+// thing with buttons is in front of you. An agent run's question, about its card, waits with the rest.
+describe("what an answer asks before a tool runs", () => {
+  const corner = () => container.all().find((n) => cls(n).includes("waiting-corner"));
+  const sheets = () => container.all().filter((n) => n.nodeName === "SECTION" && (cls(n).includes("waiting-sheet") || cls(n).includes("ask-sheet")));
+  const sheet = () => sheets()[0];
+  const rows = () => container.all().filter((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row"));
+
+  it("on a computer: the sheet above the text box, before the question; the corner folds while it waits and opens once it is gone", async () => {
+    h.phone = false;
+    h.list = [hold(1), question(2)];
+    await mount();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks 2");
+    await waits([hold(1), question(2), chiefTool(3)]);
+    expect(sheets().map((n) => n.getAttribute("aria-label"))).toEqual(["The Chief asks to use Read"]);
+    expect(cls(sheet()!)).toContain("waiting-sheet");
+    expect(sheet()!.closest(".waiting-corner")).toBeNull();
+    expect(sheet()!.closest(".chat-composer")).not.toBeNull();
+    expect(cls(corner()!)).toContain("folded");
+    expect(section()).toBeUndefined();
+    // the pill counts the rest: the card on hold, and the question, which waits in the corner now
+    expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
+    await click(pillButton("Show what waits"));
+    expect(current()).toEqual(["BILL-1 is on hold"]);
+    expect(rows()).toHaveLength(1);
+    // answered: it leaves, the question takes the sheet again, and the corner is as before
+    await waits([hold(1), question(2)]);
+    expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks 2");
+    expect(cls(corner()!)).not.toContain("folded");
+  });
+
+  it("folds the corner when it comes, also after you opened the corner yourself", async () => {
+    h.phone = false;
+    await mount();
+    await click(pillButton("Fold"));
+    await click(pillButton("Show what waits"));
+    expect(cls(corner()!)).not.toContain("folded");
+    await waits([hold(1), hold(2), chiefTool(3)]);
+    expect(cls(corner()!)).toContain("folded");
+  });
+
+  it("an agent run's question before a tool runs stays in the corner, open", async () => {
+    h.phone = false;
+    h.list = [runAsk(1), hold(2)];
+    await mount();
+    expect(sheet()).toBeUndefined();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(current()).toEqual(["Backend Agent asks to run a command 1"]);
+  });
+
+  it("on a phone too: the sheet, not a block at the end of the chat", async () => {
+    h.list = [hold(1), chiefTool(2)];
+    await mount();
+    expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks to use Read");
+    expect(shown()).toEqual(["BILL-1 is on hold", "The Chief asks to use Read"]);
+    expect(sheet()!.closest(".chat-scroll")).toBeNull();
+    expect(inPill("wf-count")?.textContent).toBe("1 waiting for you");
   });
 });

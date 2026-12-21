@@ -31,7 +31,7 @@
 // down step to the block once; Hide for later on it hides each of its cards.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, CirclePause, Copy, Eye, EyeOff, GitMerge, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldCheck,
+import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronsUpDown, ChevronUp, CirclePause, Copy, Eye, EyeOff, GitMerge, GitPullRequest, KeyRound, MessageCircleQuestion, Minus, ShieldCheck,
   SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X, type LucideIcon } from "lucide-react";
 import {
   answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, mergeCard, pullRequestsFor, updateTask, waitingDone,
@@ -125,10 +125,15 @@ export function WaitingAsk({ w, at, current = false, onAnswer, onHide, more }: {
   );
 }
 
+/** HT-17: what an answer of the Chief's or a Coordinator's asks before a tool runs (holdsAnswer): its block as the sheet above
+ *  the text box, as the answer waits on it; it has no place among the blocks. */
+export const WaitingSheet = ({ w, you, onHide }: { w: Waiting; you?: string; onHide?: (w: Waiting) => void }) =>
+  <Block w={w} current={false} you={you} onHide={onHide} sheet />;
+
 /** One block. `current`: the one up and down are at. `onHide`: Hide for later (HT-62). HT-82: not for what the Chief or a
- *  Coordinator asks (WaitingAsk). */
-function Block({ w, at, current, you, onHide }: {
-  w: Waiting; at: number; current: boolean; you?: string; onHide?: (w: Waiting) => void;
+ *  Coordinator asks (WaitingAsk). `sheet`: the sheet above the text box (WaitingSheet), without a place (`at`). */
+function Block({ w, at, current, you, onHide, sheet = false }: {
+  w: Waiting; at?: number; current: boolean; you?: string; onHide?: (w: Waiting) => void; sheet?: boolean;
 }) {
   const [err, setErr] = useState<string | null>(null);
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
@@ -207,7 +212,8 @@ function Block({ w, at, current, you, onHide }: {
 
   const links = w.links ?? [];
   return (
-    <section className={`waiting-block${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title} aria-current={current || undefined}>
+    <section className={`waiting-block${current ? " current" : ""}${sheet ? " waiting-sheet" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title}
+      aria-current={current || undefined}>
       <div className="wf-head">
         <b>{w.title}</b>
         {onHide && (
@@ -426,7 +432,7 @@ export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, on
       )}
       {onFold && (
         <button type="button" className="btn ghost sm icon-only wf-fold" aria-label={folded ? "Show what waits" : "Fold"} title={folded ? "Show what waits" : "Fold"}
-          aria-expanded={!folded} onClick={onFold}>{folded ? <ChevronsUpDown className="icon sm" /> : <ChevronsDownUp className="icon sm" />}</button>
+          aria-expanded={!folded} onClick={onFold}>{folded ? <ChevronsUpDown className="icon sm" /> : <Minus className="icon sm" />}</button>
       )}
     </div>
   );

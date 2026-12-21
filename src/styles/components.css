@@ -672,14 +672,15 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* The ask the sheet holds is one quiet line in the chat. */
 .ask-block.docked { flex-direction: row; align-items: center; gap: 8px; min-height: 32px; padding: 2px 0; border: 0; background: none; color: var(--text-2); }
 /* The sheet above the text box (Claude's): the main chat's waiting ask slides up over the chat's foot, at most half the
-   window high (then it scrolls); a chevron folds it to its head. Its own answer is a text field in the last row. */
-.chat-composer .ask-sheet { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; box-shadow: 0 -12px 32px -16px rgb(0 0 0 / 60%); animation: ask-sheet-up .2s ease-out; }
-[data-theme="light"] .chat-composer .ask-sheet { box-shadow: 0 -4px 16px -8px rgb(0 0 0 / 12%); }
+   window high (then it scrolls); a chevron folds it to its head. Its own answer is a text field in the last row. HT-17: what
+   an answer asks before a tool runs comes first, as its block with Deny, Always allow and Allow (.waiting-sheet). */
+.chat-composer .ask-sheet, .chat-composer .waiting-sheet { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; box-shadow: 0 -12px 32px -16px rgb(0 0 0 / 60%); animation: ask-sheet-up .2s ease-out; }
+[data-theme="light"] .chat-composer :is(.ask-sheet, .waiting-sheet) { box-shadow: 0 -4px 16px -8px rgb(0 0 0 / 12%); }
 /* a long question: only its text scrolls, so the head and the answers stay in sight */
 .chat-composer .ask-sheet > * { flex: none; }
 .chat-composer .ask-sheet > .ask-text { flex: 0 1 auto; min-height: 60px; overflow-y: auto; }
 @keyframes ask-sheet-up { from { opacity: 0; transform: translateY(12px); } }
-@media (prefers-reduced-motion: reduce) { .chat-composer .ask-sheet { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-composer :is(.ask-sheet, .waiting-sheet) { animation: none; } }
 .ask-more { flex: none; align-self: center; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 /* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
    default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
@@ -942,10 +943,10 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-show { color: var(--text-2); }
 /* Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, just above
    the text box's part of the page: the pill is its head, then a row per block and the block you are at, open. Its list
-   scrolls on its own. Folded, only the pill shows. */
+   scrolls on its own. Folded, only the pill shows. As wide as the room beside the chat's column (--corner-w, 300 to 360). */
 .chat-composer { position: relative; }
 .waiting-corner { position: absolute; z-index: 4; right: 16px; bottom: calc(100% + 8px); display: flex; flex-direction: column;
-  width: min(360px, calc(100% - 32px)); max-height: min(64vh, 620px, var(--corner-max, 100vh)); border: 1px solid var(--line-2); border-radius: var(--radius-xl);
+  width: min(var(--corner-w, 360px), calc(100% - 32px)); max-height: min(64vh, 620px, var(--corner-max, 100vh)); border: 1px solid var(--line-2); border-radius: var(--radius-xl);
   background: var(--raised); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 60%); }
 .waiting-corner.folded { width: auto; border-radius: var(--radius-pill); }
 .waiting-corner .waiting-pill { flex: none; align-self: stretch; width: auto; height: 40px; margin: 0; padding: 0 6px 0 14px; border: 0; background: none; }
