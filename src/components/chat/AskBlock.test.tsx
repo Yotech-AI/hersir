@@ -714,3 +714,127 @@ describe("the look (components.css)", () => {
     expect(all().filter((n) => cls(n).includes("ask") || cls(n).includes("waiting-block"))).toEqual([]);
   });
 });
+
+// Chief questions (tickets/chief-questions.md): a line under an answer; several picks, ticked and then sent together; several
+// questions, one at a time, sent together as a line each. What is sent is what the Chief hears (lib/asks answerText).
+describe("Chief questions: lines under answers, several picks, several questions", () => {
+  const onAnswer = (id: string, text: string) => { h.answered.push([id, text]); return Promise.resolve(); };
+  const words = (r: FakeNode) => r.childNodes.find((n) => cls(n).includes("ask-words"));
+  const label = (r: FakeNode) => words(r)?.childNodes.find((n) => n.nodeType === 3)?.nodeValue;
+  const button = (name: string) => all().find((n) => n.nodeName === "BUTTON" && n.textContent === name);
+  const ticked = () => answerRows().map((r) => r.getAttribute("aria-pressed") === "true");
+  const asking = (questions: ChatItem["questions"]) => {
+    h.items[ID] = itemOf(ID, { questions });
+    return mount(<AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={{ ...SEED, questions }} text={TEXT} /></AskContext.Provider>);
+  };
+  const DB = { question: "", recommended: 1, multiple: false, answers: [
+    { label: "Postgres", description: "Runs beside the app" }, { label: "SQLite", description: "One file, no server" }, { label: "Ask me later" }] };
+
+  it("a line under an answer, quieter, inside its words; an answer without one is as before; a click still sends the label", async () => {
+    await asking([DB]);
+    const [r1, r2, r3] = answerRows();
+    expect([label(r1!), label(r2!), label(r3!)]).toEqual(ANSWERS);
+    expect(one("ask-desc", r1)?.textContent).toBe("Runs beside the app");
+    expect(one("ask-desc", r2)?.textContent).toBe("One file, no server");
+    expect(one("ask-desc", r3)).toBeUndefined();
+    expect(words(r3!)?.childNodes).toHaveLength(1);
+    expect(one("ask-pick", r1)?.textContent).toBe("Recommended");
+    await click(r2);
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  it("several picks: tick boxes; a click ticks or takes the tick back; Send 2 answers sends them joined by commas", async () => {
+    await asking([{ ...DB, multiple: true }]);
+    expect(cls(one("ask-rows")!)).toContain("several-picks");
+    expect(cls(one("ask-radio", answerRows()[0])!)).toContain("ask-box");
+    expect(ticked()).toEqual([false, false, false]);
+    expect(off(button("Send 0 answers")!)).toBe(true);
+    await click(answerRows()[2]);
+    await click(answerRows()[0]);
+    await click(answerRows()[1]);
+    await click(answerRows()[1]);
+    expect(ticked()).toEqual([true, false, true]);
+    expect(icon(one("ask-radio", answerRows()[0]))).toContain("lucide-check");
+    expect(h.answered).toEqual([]);
+    await click(button("Send 2 answers"));
+    expect(h.answered).toEqual([[ID, "Postgres, Ask me later"]]);
+    // read again once answered: both picks are marked
+    h.items[ID] = itemOf(ID, { questions: [{ ...DB, multiple: true }], waiting: false, answer: "Postgres, Ask me later", answeredAt: 5 });
+    await write("chat_messages");
+    await click(fold());
+    expect(answerRows().map((r) => cls(r).includes("picked"))).toEqual([true, false, true]);
+  });
+
+  it("several questions: one at a time; a pick goes on, Back goes back with the pick kept, Send answers sends a line each", async () => {
+    await asking([{ ...DB, question: "Which database?" },
+      { question: "Which jobs run first?", recommended: null, multiple: true, answers: [{ label: "Import" }, { label: "Export" }, { label: "Mail" }] }]);
+    expect(one("ask-step")?.textContent).toBe("Question 1 of 2");
+    expect(one("ask-question")?.textContent).toBe("Question 1 of 2Which database?");
+    expect(button("Next")).toBeDefined();
+    expect(off(button("Next")!)).toBe(true);
+    expect(button("Send answers")).toBeUndefined();
+    await click(answerRows()[0]);
+    expect(one("ask-step")?.textContent).toBe("Question 2 of 2");
+    expect(answerRows().map(label)).toEqual(["Import", "Export", "Mail"]);
+    expect(off(button("Send answers")!)).toBe(true);
+    await click(button("Back"));
+    expect(one("ask-step")?.textContent).toBe("Question 1 of 2");
+    expect(ticked()).toEqual([true, false, false]);
+    await click(button("Next"));
+    await click(answerRows()[2]);
+    await click(answerRows()[0]);
+    expect(h.answered).toEqual([]);
+    await click(button("Send answers"));
+    expect(h.answered).toEqual([[ID, "Which database? Postgres\nWhich jobs run first? Import, Mail"]]);
+  });
+
+  it("previews: beside the rows, the one of the answer pointed at or focused, named; before that the recommended one", async () => {
+    await asking([{ ...DB, recommended: 2, answers: [
+      { label: "Postgres", preview: "`postgres://db`" }, { label: "SQLite", preview: "**One file**" }, { label: "Ask me later" }] }]);
+    const pane = () => one("ask-preview");
+    expect(one("ask-choose")?.childNodes.map((n) => cls(n)[0])).toEqual(["ask-rows", "ask-preview"]);
+    expect(pane()?.getAttribute("aria-label")).toBe("Preview: SQLite");
+    expect(one("ask-preview-of", pane())?.textContent).toBe("SQLite");
+    expect(one("prose", pane())?.textContent).toBe("One file");
+    await act(async () => { fire(answerRows()[0]!, "mouseover"); });
+    expect(one("ask-preview-of", pane())?.textContent).toBe("Postgres");
+    expect(one("prose", pane())?.textContent).toBe("postgres://db");
+    await act(async () => { fire(answerRows()[2]!, "focusin"); });
+    expect(one("ask-preview-of", pane())?.textContent).toBe("Ask me later");
+    expect(one("prose", pane())).toBeUndefined();
+    expect(pane()?.textContent).toBe("Ask me laterNo preview");
+    // pointing at a row picks nothing; a click still sends its label
+    expect(h.answered).toEqual([]);
+    await click(answerRows()[0]);
+    expect(h.answered).toEqual([[ID, "Postgres"]]);
+  });
+
+  it("previews: none in the ask, no pane; with several questions, each question's own, from its first one with a preview", async () => {
+    await asking([DB]);
+    expect(one("ask-choose")).toBeUndefined();
+    expect(one("ask-preview")).toBeUndefined();
+    await unmount();
+    await asking([{ ...DB, question: "Which database?", recommended: null, answers: [{ label: "Postgres" }, { label: "SQLite", preview: "one file" }] },
+      { question: "Which port?", answers: [{ label: "5432", preview: "the default" }, { label: "6543" }] }]);
+    expect(one("ask-preview-of")?.textContent).toBe("SQLite");
+    await act(async () => { fire(answerRows()[0]!, "mouseover"); });
+    expect(one("ask-preview-of")?.textContent).toBe("Postgres");
+    // the pointer on answer 2 as it is picked: question 2's answer 2 has no preview, and it starts again from its own
+    await act(async () => { fire(answerRows()[1]!, "mouseover"); });
+    await click(answerRows()[1]);
+    expect(one("ask-step")?.textContent).toBe("Question 2 of 2");
+    expect(one("ask-preview-of")?.textContent).toBe("5432");
+    expect(one("prose", one("ask-preview"))?.textContent).toBe("the default");
+  });
+
+  it("in the sheet, Ctrl+2 (Cmd+2 on macOS) picks as a click does: it ticks, and sends nothing", async () => {
+    h.items[ID] = itemOf(ID, { questions: [{ ...DB, multiple: true }] });
+    await mount(<><input className="the-box" aria-label="The text box" /><AskContext.Provider value={{ onAnswer }}>
+      <AskBlock id={ID} who="The Chief asks" seed={{ ...SEED, questions: [{ ...DB, multiple: true }] }} text={TEXT} sheet /></AskContext.Provider></>);
+    await key(one("the-box"), "2", { ctrlKey: true, metaKey: true });
+    await key(one("the-box"), "2", { ctrlKey: true });
+    await key(one("the-box"), "2", { metaKey: true });
+    expect(ticked()).toEqual([false, true, false]);
+    expect(h.answered).toEqual([]);
+  });
+});

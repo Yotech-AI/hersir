@@ -2,7 +2,7 @@
 // the main chat, and the one line it folds to once it no longer waits. Pure, so it is tested.
 import { isHersirTool, toolName, type Group } from "./chat";
 import { coordinatorName } from "./coordinators";
-import type { ChatAsk, ChatItem, ChatMessage } from "../types";
+import type { AskQuestion, ChatAsk, ChatItem, ChatMessage } from "../types";
 
 /** The head of the Chief's ask. */
 export const CHIEF_ASKS = "The Chief asks";
@@ -24,7 +24,7 @@ export function waitingAsker(title: string): string {
 
 /** What a Coordinator's ask_you said it asked, from the copy of its call under its answer in the main chat (HT-81): the
  *  call's result names the ask (`item.id`). */
-export type AskedCall = Pick<ChatItem, "id" | "title" | "kind" | "tasks" | "answers" | "recommended">;
+export type AskedCall = Pick<ChatItem, "id" | "title" | "kind" | "tasks" | "answers" | "recommended" | "questions">;
 
 const ASK_TOOLS = ["ask_you", "start_chat"];
 
@@ -48,6 +48,7 @@ export function askedCall(m: ChatMessage): AskedCall | null {
   return {
     id: item.id, title: typeof item.title === "string" ? item.title : "", kind: item.kind === "approval" ? "approval" : "question",
     tasks: texts(item.tasks), answers: texts(item.answers), recommended: typeof item.recommended === "number" ? item.recommended : null,
+    ...(Array.isArray(item.questions) && item.questions.length > 0 ? { questions: item.questions as AskQuestion[] } : {}),
   };
 }
 
@@ -94,3 +95,25 @@ export const TYPE_OWN = "Type your own answer";
 
 /** The event that puts the cursor in the chat's text box (ChatThread listens). */
 export const FOCUS_BOX_EVENT = "hersir:focus-chat-box";
+
+/** Chief questions: an ask's questions: its own, or for a plain ask one question of its answers and its pick. */
+export function questionsOf(a: Pick<ChatAsk, "answers" | "recommended" | "questions">): AskQuestion[] {
+  if (a.questions?.length) return a.questions;
+  return [{ question: "", answers: (a.answers ?? []).map((label) => ({ label })), recommended: a.recommended ?? null, multiple: false }];
+}
+
+/** Chief questions: what your picks send (`picks`: per question, the numbers of the answers picked), which is what the Chief
+ *  hears. One question: the labels picked, in the answers' order, joined by ", " (as Claude Code sends several picks). Several:
+ *  a line each, the question and then its answer. */
+export function answerText(qs: readonly AskQuestion[], picks: readonly (readonly number[])[]): string {
+  const said = (q: AskQuestion, p: readonly number[]) => [...p].sort((x, y) => x - y).map((n) => q.answers[n]?.label).filter(Boolean).join(", ");
+  if (qs.length === 1) return said(qs[0]!, picks[0] ?? []);
+  return qs.map((q, i) => `${q.question}${/[?:.!]$/.test(q.question) ? "" : ":"} ${said(q, picks[i] ?? [])}`).join("\n");
+}
+
+/** Chief questions: whether your answer (`given`, the first line of the message that answered) picked answer `n` of `q`. */
+export function pickedIn(given: string | null | undefined, q: AskQuestion, n: number): boolean {
+  const label = q.answers[n]?.label;
+  if (!given || !label) return false;
+  return q.multiple ? given.split(", ").includes(label) : given === label;
+}

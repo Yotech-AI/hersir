@@ -662,6 +662,27 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ask-pick { flex: none; color: var(--text-2); font-weight: 500; }
 .ask-own { color: var(--text-2); }
 .ask-own .ask-n { order: 0; min-width: 16px; padding: 0; border: 0; color: var(--text-3); }
+/* Chief questions: a line under an answer, quieter; several picks tick square boxes; several questions one at a time, with
+   "Question 1 of 3" over the question, and Back, Next and Send at the foot */
+.ask-desc { display: block; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.4; }
+.ask-row.picked .ask-desc, .ask-row:hover:not(:disabled) .ask-desc { color: var(--text-2); }
+.ask-radio.ask-box { display: grid; place-items: center; border-radius: 4px; }
+.ask-row.picked .ask-radio.ask-box, .ask-row.sending .ask-radio.ask-box { background: var(--accent); }
+.ask-radio.ask-box .icon { width: 12px; height: 12px; color: var(--on-accent); stroke-width: 3; }
+.ask-question { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.ask-step { color: var(--text-3); font-size: var(--fs-xs); }
+.ask-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* Chief questions: previews. The rows and, beside them, the preview of the answer pointed at, named over it; where both don't
+   fit (the corner, a phone) it goes under the rows. A long one scrolls inside its box. */
+.ask-choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.ask-choose > .ask-rows { flex: 1 1 240px; min-width: 0; }
+.ask-preview { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; max-height: 320px; overflow: auto; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--sunk); }
+.ask-preview-of { color: var(--text-3); font-size: var(--fs-xs); }
+.ask-preview .prose { max-width: none; font-size: var(--fs-sm); }
+.ask-preview .prose > :first-child { margin-top: 0; }
+.ask-preview .prose > :last-child { margin-bottom: 0; }
+.ask-preview-none { color: var(--text-3); font-size: var(--fs-sm); }
 .ask-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
   text-align: left; cursor: pointer; }
 .ask-fold:hover { color: var(--text); }

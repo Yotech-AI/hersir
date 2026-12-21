@@ -33,7 +33,7 @@ export function answeringItem(item: string | undefined, threadId: string | null,
   if (!w) return null;
   return { id: w.id, threadId, kind: w.kind === "approval" ? "approval" : "question", title: w.title, taskIds: [], tasks: w.card ? [w.card.id] : [],
     answers: w.answers ?? [], waiting: true, bodyMd: w.text ?? "", createdAt: w.since, answer: null, closed: null,
-    recommended: w.recommended ?? null, coordinator: true };
+    recommended: w.recommended ?? null, ...(w.questions ? { questions: w.questions } : {}), coordinator: true };
 }
 
 /** HT-45: whether `itemId`, a question or approval under Waiting for you, is a Coordinator's (asked in its own thread): one

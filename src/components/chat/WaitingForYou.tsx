@@ -118,7 +118,7 @@ export function WaitingAsk({ w, at, current = false, onAnswer, onHide, more }: {
   const places = useMemo(() => ({ onAnswer }), [onAnswer]);
   return (
     <AskContext.Provider value={places}>
-      <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null,
+      <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null, questions: w.questions,
         tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))}
         sheet={more !== undefined} more={more} />
     </AskContext.Provider>

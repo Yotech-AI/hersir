@@ -123,6 +123,7 @@ function waiting(): Waiting[] {
   const asked: Waiting[] = asks().filter((m) => m.item!.waiting).map((m) => ({
     id: m.id, kind: m.item!.kind, title: m.threadId === THREAD ? "The Chief asks" : "KADE's Coordinator asks", text: m.bodyMd ?? "",
     answers: m.item!.answers, recommended: m.item!.recommended ?? null, since: m.createdAt, links: [],
+    ...(m.item!.questions ? { questions: m.item!.questions } : {}),
   }));
   return structuredClone([...asked, ...state.cards].sort((a, b) => a.since - b.since));
 }
