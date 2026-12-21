@@ -355,8 +355,8 @@ describe("the window's workspace (lib/hosts.ts)", () => {
       .map((s) => s.trim().replace(/\s+as\s+\w+$/, ""))
       .filter((s) => s && !s.startsWith("type ") && !/^on[A-Z]/.test(s) && s !== "setHostRefusal");
     const used = [...new Set([hostOfflineTsx, computersTsx, hostChipTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
-    // the ones the fix round named are among them (HT-176: hostPair is gone, with Add a computer)
-    expect(used).toEqual(expect.arrayContaining(["cloudComputers", "cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostSelect", "hosts", "remoteStatus"]));
+    // the ones the fix round named are among them (HT-176: hostPair and cloudComputers are gone, with Add a computer)
+    expect(used).toEqual(expect.arrayContaining(["cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostSelect", "hosts", "remoteStatus"]));
     for (const state of ["offline", "connecting", "removed", "remote_off", "old_version"] as const) {
       hosts.resetHosts();
       await start([mac(), pc({ state }), laptop()]);

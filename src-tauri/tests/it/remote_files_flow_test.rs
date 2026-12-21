@@ -633,7 +633,8 @@ fn remote_directory_holds_projects_only_and_repo_elsewhere_finds_the_pcs_project
 fn tell_me_when_pc_is_back_gives_one_notification_when_pc_is_back() {
     let f = FakeCloud::start().unwrap();
     let (pc, mac) = paired(&f, "full");
-    assert_eq!(remote::notify_when_back(&mac.st, "not-a-paired-computer", true), Err("That computer isn't paired with this one.".into()));
+    // HT-176: a computer the account doesn't list
+    assert_eq!(remote::notify_when_back(&mac.st, "not-a-paired-computer", true), Err("That computer isn't signed in to your Hersir Cloud account.".into()));
     remote::stop(&pc.st);
     until("MacBook shows PC offline", 60, || (host_state(&mac, &pc.id) == "offline").then_some(()));
     assert_eq!(call(&mac, &pc, "list_labels", json!({})).unwrap_err(), OFFLINE);
