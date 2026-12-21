@@ -14,7 +14,7 @@
 // #459") shows its identifier as a card chip, which opens the card beside the chat, and its #459 as a link to the pull request.
 import { memo, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Bot, Check, ChevronRight, CircleAlert, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Search, SquarePen, Terminal, Wrench } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleAlert, CircleStop, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { openFile } from "../../api";
 import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt } from "../../lib/files";
@@ -129,8 +129,10 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
       // them keeps "The Team Lead couldn't" and "Gizai's"
       || /^The (Chief|Team Lead) couldn't/.test(m.bodyMd ?? "") || /^(Hersir|Gizai)'s tools didn't/.test(m.bodyMd ?? "");
     const actions = noteActions?.(m);
-    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd;
-    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{text}</span></div>;
+    const stopped = isStop(m);
+    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd === STOPPED ? <>Stopped <span className="note-by">by you</span></> : m.bodyMd;
+    const icon = bad ? <CircleAlert className="icon sm" /> : stopped ? <CircleStop className="icon sm" /> : <Info className="icon sm" />;
+    const note = <div className={`chat-note${bad ? " bad" : ""}${stopped ? " stopped" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{icon}<span>{text}</span></div>;
     return actions ? <>{note}<div className="chat-note-actions">{actions}</div></> : note;
   }
   if (g.side === "user") {
@@ -143,6 +145,15 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
   if (g.summary) return <SummaryGroup g={g} live={live} />;
   return <AgentGroup g={g} live={live} after={after} youId={youId} />;
 });
+
+/** The notes the backend leaves when an answer stopped (src-tauri/src/chat.rs): by your Stop, or because Hersir quit. Like
+ *  T3 Code's "Run interrupted", they show with a stop sign, and Stop's own says "Stopped by you". */
+const STOPPED = "Stopped.";
+const isStop = (m?: ChatMessage) => m?.role === "system" && (m.bodyMd === STOPPED || m.bodyMd === "Stopped because Hersir quit.");
+/** T3 Code's Resume thread: while a stop note is the chat's last word, Send in an empty box says Resume and sends RESUME
+ *  as your message. */
+export const endsStopped = (messages: ChatMessage[]) => isStop(messages[messages.length - 1]);
+export const RESUME = "Continue where you stopped.";
 
 /** HT-84: the merged line's text: its identifier as a card chip (a click opens the card beside the chat, Ctrl+click or
  *  Cmd+click its page) and its #459 as a link that opens the pull request in the browser. */

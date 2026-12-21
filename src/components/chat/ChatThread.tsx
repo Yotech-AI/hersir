@@ -34,7 +34,7 @@ import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
-import { MessageGroup } from "./ChatMessage";
+import { MessageGroup, RESUME, endsStopped } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
 import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
@@ -688,6 +688,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             {sheetAsk && <WaitingAsk key={sheetAsk.id} w={sheetAsk} onAnswer={answerItem} onHide={hiding.hide} more={sheetAsks.length - 1} />}
             <Composer key={draftKey} box={box} draftKey={draftKey} words={boxWords} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
+              onResume={replyTo || !endsStopped(messages) ? undefined : () => { void send(undefined, RESUME); }}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
               runsOn={(projects) => (
                 <RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} clis={clis ?? []} projects={projects} web={web}

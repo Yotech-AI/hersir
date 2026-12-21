@@ -40,6 +40,8 @@ export type ComposerText = {
 /** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
  *  while it answers. `send`: Send's own words, shown on it (T3 Code's Submit), when the box takes your answer. */
 export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string; send?: string };
+/** Resume's title (`onResume`). */
+const RESUME_TITLE = "Continue where it stopped";
 
 /** The Chief chat's words. `on`: " on <computer>" on another computer's workspace (GA-328), else "". */
 export const chiefWords = (on: string): ComposerWords => ({
@@ -89,11 +91,14 @@ export { useFileCheck } from "../../lib/fileCheck";
  *  type and add, and when the box goes; drawn again for the same key, they come back as they were, with nothing pasted,
  *  copied or uploaded again. A draft kept from before a restart has its files checked again first: one that is gone is
  *  dropped, and the banner says which. A `remote:` path (another computer's workspace) is kept as it is. */
-export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop, working, disabled, busy, pending, editor, picker, coordinators,
+export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop, onResume, working, disabled, busy, pending, editor, picker, coordinators,
   takesAsked = false, autoFocus = true, picks: withPicks = false, runsOn }: {
   box: React.Ref<ComposerText>; draftKey: string; words: ComposerWords; onCheck: (paths: string[]) => Promise<string[]>;
   onNote: (note: string) => void;
-  onSend: (text?: string) => void; onStop?: () => void; working: boolean; disabled: boolean; busy: boolean; pending?: ChatButtons;
+  onSend: (text?: string) => void; onStop?: () => void;
+  /** After Stop (ChatMessage's endsStopped): Send in the empty box says Resume and calls this, as T3 Code's Resume thread. */
+  onResume?: () => void;
+  working: boolean; disabled: boolean; busy: boolean; pending?: ChatButtons;
   editor: React.MutableRefObject<EditorHandle | null>; picker?: ReactNode; coordinators?: ReactNode; takesAsked?: boolean; autoFocus?: boolean;
   /** HT-23: a pill per project named with @, whose pick goes with the message (`box.picks`). */
   picks?: boolean;
@@ -189,6 +194,8 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
   // on the phone, while picked files go up to the computer; the message waits for them
   const [adding, setAdding] = useState(false);
   const ready = !!value.trim() || files.length > 0;
+  const resume = !!onResume && !working && !ready;
+  const sendClick = resume ? onResume : () => onSend();
   // A paste with no text, such as a screenshot: Hersir reads the clipboard's image itself (WebKitGTK may not hand it to
   // the page) and saves it as a PNG, which the message adds like a picked file. No image on the clipboard: nothing happens.
   const pasteImage = () => {
@@ -229,8 +236,8 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
-            <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
-              aria-label={words.send ?? "Send"} title={working ? words.sendWorking : words.send ?? "Send"}><ArrowUp className="icon" /></button>
+            <button type="button" className="btn primary icon-only phone-send" onClick={sendClick} disabled={disabled || busy || adding || !(ready || resume)}
+              aria-label={resume ? "Resume" : words.send ?? "Send"} title={resume ? RESUME_TITLE : working ? words.sendWorking : words.send ?? "Send"}><ArrowUp className="icon" /></button>
           )}
         </div>
       </>
@@ -273,9 +280,9 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
-            <button className={`btn primary ${words.send ? "says" : "icon-only"} composer-send`} onClick={() => onSend()} disabled={disabled || busy || !ready}
-              aria-label={words.send ?? "Send"} title={working ? `${words.sendWorking} (Enter)` : `${words.send ?? "Send"} (Enter)`}>
-              {words.send ?? <ArrowUp className="icon" />}</button>
+            <button className={`btn primary ${words.send || resume ? "says" : "icon-only"} composer-send`} onClick={sendClick} disabled={disabled || busy || !(ready || resume)}
+              aria-label={resume ? "Resume" : words.send ?? "Send"} title={resume ? RESUME_TITLE : working ? `${words.sendWorking} (Enter)` : `${words.send ?? "Send"} (Enter)`}>
+              {resume ? "Resume" : words.send ?? <ArrowUp className="icon" />}</button>
           )}
         </div>
       </div>

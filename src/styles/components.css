@@ -717,6 +717,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .coord-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
+/* after Stop (T3 Code's Run interrupted): "Stopped" a step brighter than "by you" */
+.chat-note.stopped { color: var(--text-2); }
+.chat-note .note-by { color: var(--text-3); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their
    icons in line with its text, on a row that wraps; a long folder ends in … (its tooltip has it whole). Until the folders
    are known the row keeps a button's room, so the chat doesn't jump. */

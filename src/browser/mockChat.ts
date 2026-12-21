@@ -2,7 +2,7 @@
 // (your messages, the Chief's text and tool calls, a question answered and one waiting, a call waiting for your OK) show
 // without a backend. A ready answer sent for a question folds it and shows as your message, until the page is reloaded.
 import { emit } from "@tauri-apps/api/event";
-import type { ChatAsk, ChatMessage, ChatThread, PendingAction, Waiting } from "../types";
+import type { ChatAsk, ChatMessage, ChatStatus, ChatThread, PendingAction, Waiting } from "../types";
 
 type Row = Record<string, unknown>;
 
@@ -63,6 +63,8 @@ function demo() {
 }
 
 const state = demo();
+/** When the answer to your last message started: the Chief "thinks" until Stop (it never writes one), or null. */
+let answering: number | null = null;
 
 const thread = (): ChatThread => ({ id: THREAD, agentId: CHIEF, title: "Kade portal demo", createdAt: state.messages[0]!.createdAt,
   updatedAt: state.messages.at(-1)!.createdAt, costUsdMicros: 0, inputTokens: 0, outputTokens: 0 });
@@ -97,16 +99,31 @@ function waiting(): Waiting[] {
 /** A write the screens read again: the chat's messages (an ask answered or dismissed) or the calls waiting for your OK. */
 const changed = (table: string) => { void emit("rows-changed", { table }); void emit("chat-changed", {}); };
 
-/** send_chat: your message, which answers a question when it names one (`answersItem`). */
+/** send_chat: your message, which answers a question when it names one (`answersItem`), and an answer to it starts.
+ *  Answers with the chat's id, as the backend does. */
 function send({ text, answersItem }: Row): string {
   const asked = asks().find((m) => m.id === answersItem);
   if (asked) Object.assign(asked.item!, { waiting: false, answeredAt: Date.now() });
   const m: ChatMessage = { id: `demo-you-${Date.now()}`, threadId: THREAD, role: "user", bodyMd: String(text ?? ""), createdAt: Date.now(),
     ...(asked ? { meta: { answers: asked.id } } : {}) };
   state.messages.push(m);
+  answering ??= Date.now();
   void emit("chat-events", { threadId: THREAD, events: [{ kind: "message", threadId: THREAD, message: m }] });
   changed("chat_messages");
-  return m.id;
+  return THREAD;
+}
+
+/** chat_live: the answer while it runs. */
+const live = (): ChatStatus[] => (answering === null ? [] : [{ threadId: THREAD, runId: "demo-run", draft: "", seq: 0, startedAt: answering,
+  step: "thinking", stepSince: answering }]);
+
+/** stop_chat: the answer ends with the note the backend leaves after Stop (src-tauri/src/chat.rs). */
+function stop() {
+  if (answering === null) return null;
+  answering = null;
+  state.messages.push({ id: `demo-stop-${Date.now()}`, threadId: THREAD, role: "system", bodyMd: "Stopped.", createdAt: Date.now() });
+  changed("chat_messages");
+  return null;
 }
 
 function dismiss({ id }: Row) {
@@ -133,6 +150,8 @@ const ANSWERS: Record<string, (args: Row) => unknown> = {
   waiting,
   pending_actions: () => structuredClone(state.pending),
   send_chat: send,
+  chat_live: live,
+  stop_chat: stop,
   dismiss_item: dismiss,
   approve_pending_action: decide,
   discard_pending_action: decide,

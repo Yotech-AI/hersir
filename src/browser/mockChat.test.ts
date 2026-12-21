@@ -1,7 +1,7 @@
 // Browser mode's demo chat (mockChat.ts): a conversation with the Chief to see the chat's screens without a backend. Its
 // questions wait until answered: an answer sent for one folds it and shows as your message.
 import { describe, expect, it, vi } from "vitest";
-import type { ChatItem, ChatPage, ChatThread, PendingAction, Waiting } from "../types";
+import type { ChatItem, ChatPage, ChatStatus, ChatThread, PendingAction, Waiting } from "../types";
 
 vi.mock("@tauri-apps/api/event", () => ({ emit: () => Promise.resolve() }));
 
@@ -31,5 +31,19 @@ describe("browser mode's demo chat", () => {
     expect((await answer("waiting", {}) as Waiting[]).map((w) => w.id)).toEqual(["demo-coord-ask"]);
     const after = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
     expect(after.at(-1)).toMatchObject({ role: "user", bodyMd: "Merge it" });
+  });
+
+  // as the backend: send_chat answers with the chat's id (not the message's, which the page took for another chat), and
+  // the Chief answers until you stop it; Stop leaves the note the backend leaves (src-tauri/src/chat.rs)
+  it("a message sent starts an answer, which Stop ends with the note Stop leaves", async () => {
+    const answer = await load();
+    const chat = await answer("main_chat", {}) as ChatThread;
+    expect(await answer("chat_live", {})).toEqual([]);
+    expect(await answer("send_chat", { threadId: chat.id, text: "Go on", files: [] })).toBe(chat.id);
+    expect((await answer("chat_live", {}) as ChatStatus[]).map((l) => l.threadId)).toEqual([chat.id]);
+    await answer("stop_chat", { threadId: chat.id });
+    expect(await answer("chat_live", {})).toEqual([]);
+    const after = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
+    expect(after.slice(-2)).toMatchObject([{ role: "user", bodyMd: "Go on" }, { role: "system", bodyMd: "Stopped." }]);
   });
 });
