@@ -68,11 +68,6 @@ A phone signed in to the account pairs without a code (`design/pwa-2/README.md`,
    minutes. Nothing was paired.* A computer that isn't online (`409 offline`): **P6**, *PC isn't answering. PC is asleep,
    or Hersir is closed there. Wake it and open Hersir, then ask again.* with *Last seen at 08:12*. Each has *Ask PC
    again*, and *Pick another computer* when there is another.
-6. **Hersir Cloud can't take the request yet** (HT-172): only `404 no_such_device` says *PC isn't signed in to your
-   account any more. Pick another computer.* on P1. Any other 404 (Laravel's answer to a route it doesn't have), or a
-   405, shows *Pair with the QR code on PC*: *Hersir Cloud can't add this phone this way yet. On PC, open Settings,
-   Hersir Cloud, Use from other devices, Add a device, and scan its QR code.* with *Back to the list*. The QR link still
-   pairs.
 
 The phone's name isn't asked: it is made from the browser (`deviceName`, as at sign-in) and changed in Devices. *Add to
 Home Screen* no longer comes between pairing and the chat.
@@ -542,17 +537,16 @@ PWA's one-time setup*).
 **Signing in** (`src/web/signin.ts`, HT-172): Continue with Google sends `/oauth/authorize?…&via=google`, Continue with
 email `…&via=email`. The sign-in on its way (the PKCE verifier and the state) waits in localStorage under
 `hersir-sign-in:<state>`, not in sessionStorage, so it is found when Hersir Cloud's answer opens in another tab (Brave,
-Safari); it goes once used, or after 30 minutes. A pairing link opened before signing in waits there too, until its
-pairing ends. A refusal (`/callback?error=…`) shows one sentence of the PWA's own and one button, the way it started.
-Nothing depends on cookies: every call to Hersir Cloud and Reverb sends the token, without credentials.
+Safari); it goes once used, or after 30 minutes. A refusal (`/callback?error=…`) shows one sentence of the PWA's own and
+one button, the way it started, and never A1 again. Nothing depends on cookies: every call to Hersir Cloud and Reverb
+sends the token, without credentials.
 
-**Brave** (HT-172): signing in, pairing and Reverb need no third-party cookie or storage. app.hersir.dev and
-cloud.hersir.dev are one site (hersir.dev), signing in is the tab going to Hersir Cloud and back, and nothing runs in a
-frame. The service worker leaves other origins alone, and the CSP limits what the page loads and connects to, not where
-the tab goes. What Brave on a phone hit before HT-172: Hersir Cloud's answer opening in another tab or context lost the
-sign-in and a pairing link waiting for it (both were in sessionStorage), and picking a computer failed as in every
-browser (no `POST /pairings/requests` on Hersir Cloud yet). Shields' *Forget me when I close this site* deletes the
-phone's device and keys when the tab closes, so it has to sign in again.
+**Brave** (HT-172): signing in and Reverb need no third-party cookie or storage. app.hersir.dev and cloud.hersir.dev are
+one site (hersir.dev), signing in is the tab going to Hersir Cloud and back, and nothing runs in a frame. The service
+worker leaves other origins alone, and the CSP limits what the page loads and connects to, not where the tab goes. What
+Brave on a phone hit before HT-172: Hersir Cloud's answer, after Google, opened in another tab or context, whose
+sessionStorage was empty, so the sign-in on its way was lost and A1 came back. Shields' *Forget me when I close this
+site* deletes the phone's device and keys when the tab closes, so it has to sign in again.
 
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.

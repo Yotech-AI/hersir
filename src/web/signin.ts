@@ -6,10 +6,10 @@
 //    password and the authenticator's code on its own pages (its CORS keeps them off this origin); HT-172's contract: a
 //    first-party client such as Hersir web gets no *Sign in Hersir web?* page, and a session already there answers at once.
 // 2. Hersir Cloud sends the tab back to `<this origin>/callback?code=…&state=…` (https://app.hersir.dev/callback).
-//    `finishSignIn` finds the sign-in by the state, trades the code and the verifier for the browser's token (`POST /oauth/token`,
-//    allowed by CORS), and registers this device with it (`POST /api/v1/devices`, `kind: "web"`): its own id, name and
-//    two key pairs, X25519 and Ed25519, made here as non-extractable `CryptoKey`s. Its answer, the device's own token,
-//    is what the PWA uses from then on; the browser's token is spent.
+//    `finishSignIn` finds the sign-in by the state, trades the code and the verifier for the browser's token
+//    (`POST /oauth/token`, allowed by CORS), and registers this device with it (`POST /api/v1/devices`, `kind: "web"`):
+//    its own id, name and two key pairs, X25519 and Ed25519, made here as non-extractable `CryptoKey`s. Its answer, the
+//    device's own token, is what the PWA uses from then on; the browser's token is spent.
 //
 // The client id is a build-time setting, VITE_HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8).
 //
@@ -257,9 +257,10 @@ export async function register(server: string, browserToken: string, appVersion:
 }
 
 /** Finishes signing in at /callback: the sign-in found by its state, the code traded, this device registered. Throws a
- *  SignInError with the sentence for A1 or A5; for Hersir Cloud's refusal (`?error=…`), with the way it started. `kept`: the device on this phone whose sign-in ran out (A5), which signs in again as
- *  itself; when Hersir Cloud has it on another account (409 `exists`: the person signed in as someone else), this phone
- *  registers as a new device instead, and its computers, which that account doesn't reach, go. */
+ *  SignInError with the sentence for A1 or A5; for Hersir Cloud's refusal (`?error=…`), with the way it started.
+ *  `kept`: the device on this phone whose sign-in ran out (A5), which signs in again as itself; when Hersir Cloud has it
+ *  on another account (409 `exists`: the person signed in as someone else), this phone registers as a new device
+ *  instead, and its computers, which that account doesn't reach, go. */
 export async function finishSignIn(params: URLSearchParams, appVersion: string, kept?: Kept): Promise<Registered> {
   const state = params.get("state");
   const p = takePending(state);
