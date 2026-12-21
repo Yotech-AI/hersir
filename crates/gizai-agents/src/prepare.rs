@@ -599,3 +599,10 @@ pub fn shared_rust_cache(wt: &Path, path: &OsStr) -> Vec<(String, String)> {
         None => vec![],
     }
 }
+
+/// HT-166: whether Settings → Data says to install sccache: one of `folders` (the linked folders of the projects that
+/// aren't archived) has a Cargo.toml at its top, and sccache is not on `path` (the PATH the runs use, looked up as
+/// `shared_rust_cache` does). Without sccache each Rust card builds its own target/ from scratch.
+pub fn sccache_hint<P: AsRef<Path>>(folders: &[P], path: &OsStr) -> bool {
+    folders.iter().any(|f| f.as_ref().join("Cargo.toml").is_file()) && os::find_in("sccache", path).is_none()
+}

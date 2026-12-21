@@ -380,6 +380,9 @@ export const worktreeRemoval = () => invoke<T.WorktreeRemoval | null>("worktree_
 /** HT-162: Stop: the removal ends after the worktree it is on, never in the middle of one; the removal as it is now
  *  (`stopped`), null before the first. One that already ended stays as it was. */
 export const cancelWorktreeRemoval = () => invoke<T.WorktreeRemoval | null>("cancel_worktree_removal");
+/** HT-166: true when Settings → Data says to install sccache: a project that isn't archived has a linked folder with a
+ *  Cargo.toml at its top, and sccache is not on the PATH the runs use (HOST_ONLY: it looks at this computer). */
+export const sccacheHint = () => invoke<T.SccacheHint>("sccache_hint");
 
 // ---- the Editor (GA-107, contract C2): `folder` is always an EditorFolder.id, `path` always relative to it, with / ----
 /** The folders the Editor may open: projects' linked folders, the folders under Settings → Editor folders, card worktrees. */
