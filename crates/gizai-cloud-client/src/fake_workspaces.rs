@@ -36,6 +36,8 @@
 //!   `private-workspace.<ws>` when a claim is taken, changes hands or is released; the audit events `claim.taken`,
 //!   `claim.released` and `claim.lapsed` (`workspace_claim_events`). `lapse_claim`, `take_as` and `claim_of` set a test up
 //!   and show what a computer holds.
+//! - HT-170 (HC-20): `GET /workspaces/{ws}/claims` (every role): the live claims of the cards shared there now, `[{ task_id,
+//!   member_id, device_name, expires_at }]`; a lapsed claim isn't listed.
 //!
 //! - HT-137 (phase 1, HC-a's and HC-b's calls, for app.hersir.dev): `POST /workspaces` (the caller is its owner; no plan,
 //!   no seats), `PATCH /workspaces/{ws}` (owner, admin: Rename), `DELETE /workspaces/{ws}` † (owner); `GET …/members`
@@ -1454,6 +1456,16 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
                 relay.broadcast_on(&format!("private-workspace.{}", w.id), "claim.changed", &json!({ "task_id": task_id }));
             }
             Reply::json(200, &json!({ "expires_at": expires_at }))
+        }
+        // HT-170: the live claims of the cards shared there now, for every role
+        ("GET", ["claims"]) => {
+            let now = now_ms();
+            let list: Vec<Value> = w.claims.iter()
+                .filter(|(task_id, c)| c.live(now) && w.rows.get(&("tasks".to_string(), (*task_id).clone()))
+                    .is_some_and(|r| !r.deleted && r.project_id.as_deref().is_some_and(|p| w.project(p).is_some())))
+                .map(|(task_id, c)| json!({ "task_id": task_id, "member_id": c.member_id, "device_name": c.device_name, "expires_at": c.expires_at }))
+                .collect();
+            Reply::json(200, &Value::Array(list))
         }
         ("PUT", ["claims", task_id]) => {
             let now = now_ms();

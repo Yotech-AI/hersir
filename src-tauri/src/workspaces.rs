@@ -39,6 +39,10 @@
 //! claims of live runs every 5 minutes, at once after a reconnect and after a `claim.changed` for a card this computer
 //! holds (`claims_due`), and takes a card you assigned to yourself here once Hersir Cloud took that change.
 //!
+//! HT-170: the sender reads each open workspace's claims (`claims::read_due`: `GET /workspaces/{ws}/claims`) at its start,
+//! after a reconnect and every 5 minutes, a workspace's once its channel joined again, and at once after a `claim.changed`
+//! (`claims_read_due`), after the feed; opening a shared project here reads them too. So another computer's Take shows here.
+//!
 //! Usable without a Tauri app (tests): everything here blocks, the commands run it off the main thread, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` as Cloud Backup's tests do.
 use std::collections::{BTreeMap, HashMap};
@@ -135,6 +139,9 @@ struct Wake {
     members: Vec<String>,
     /// HT-140: the cards this computer holds a claim of whose claim changed (`claim.changed`): checked at once.
     claims: Vec<String>,
+    /// HT-170: the workspaces whose claims are read at once: the card a `claim.changed` named, or None for all of them (its
+    /// channel joined again).
+    claim_reads: Vec<(String, Option<String>)>,
     stop: bool,
 }
 
@@ -314,6 +321,10 @@ pub fn open_shared(st: &AppState, workspace_id: &str, project_id: &str, folder: 
     rows_changed(st, SHARED_TABLES.iter().copied());
     if let Err(e) = pull(st, workspace_id) {
         eprintln!("hersir: reading a workspace's changes failed: {e}");
+    }
+    // HT-170: the cards another computer took show at once
+    if let Err(e) = crate::claims::read(st, workspace_id, None) {
+        eprintln!("hersir: reading a workspace's claims failed: {e}");
     }
     Ok(())
 }
@@ -542,6 +553,9 @@ pub fn drop_item(st: &AppState, id: &str) -> Result<(), String> {
 /// HT-139: a change names your member actor where it named you (`cloud_copy::to_members`); what Hersir Cloud took gives
 /// a new card its number and the row its version (`took`); a refused change goes back to the server's row and stays in
 /// the outbox with its line (`refusal_line`, `roll_back`).
+///
+/// HT-169: a card's label goes by the workspace's label id (`cloud_copy::to_shared`); a change of this computer's own
+/// label that a shared label is merged with leaves the outbox unsent, and is counted with the rest.
 pub fn send_now(st: &AppState) -> Result<usize, String> {
     let _one = lock(&teams(st).sending);
     let waiting = cloud_share::workspaces_waiting(&st.db).map_err(core)?;
@@ -574,6 +588,13 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                     out.push(ch);
                 }
             }
+            if out.is_empty() {
+                continue;
+            }
+            // HT-169: a card's label by the workspace's id; a change of this computer's own label that a shared label
+            // is merged with stays here
+            let stayed = cloud_copy::to_shared(&st.db, &mut out).map_err(core)?;
+            done += stayed;
             if out.is_empty() {
                 continue;
             }
@@ -739,6 +760,13 @@ pub fn claims_due(st: &AppState, task_id: &str) {
     teams(st).woken.notify_all();
 }
 
+/// HT-170: the sender reads the workspace's claims at once (`claims::read_due`): for the card a `claim.changed` named
+/// (`task_id`), or all of them (None: its channel joined again).
+pub fn claims_read_due(st: &AppState, workspace_id: &str, task_id: Option<&str>) {
+    lock(&teams(st).wake).claim_reads.push((workspace_id.to_string(), task_id.map(str::to_string)));
+    teams(st).woken.notify_all();
+}
+
 /// HT-139: the workspace's members changed (`members.changed`): the sender reads them again.
 pub fn members_due(st: &AppState, workspace_id: &str) {
     lock(&teams(st).wake).members.push(workspace_id.to_string());
@@ -838,19 +866,21 @@ fn run(st: &AppState) {
     let mut failed = false;
     let mut last_renew: Option<Instant> = None;
     loop {
-        let (rang, members, claims): (Vec<Option<String>>, Vec<String>, Vec<String>) = {
+        type Woken = (Vec<Option<String>>, Vec<String>, Vec<String>, Vec<(String, Option<String>)>);
+        let (rang, members, claims, claim_reads): Woken = {
             let t = teams(st);
             let mut wake = lock(&t.wake);
             if wake.stop {
                 return;
             }
-            if wake.rang.is_empty() && wake.members.is_empty() && wake.claims.is_empty() {
+            if wake.rang.is_empty() && wake.members.is_empty() && wake.claims.is_empty() && wake.claim_reads.is_empty() {
                 wake = t.woken.wait_timeout(wake, TICK).map(|(g, _)| g).unwrap_or_else(|p| p.into_inner().0);
             }
             if wake.stop {
                 return;
             }
-            (std::mem::take(&mut wake.rang), std::mem::take(&mut wake.members), std::mem::take(&mut wake.claims))
+            (std::mem::take(&mut wake.rang), std::mem::take(&mut wake.members), std::mem::take(&mut wake.claims),
+             std::mem::take(&mut wake.claim_reads))
         };
         let open = match cloud_share::open_workspaces(&st.db) {
             Ok(o) => o,
@@ -864,7 +894,9 @@ fn run(st: &AppState) {
         }
         // HT-140: the claims of live runs: renewed every 5 minutes and after a reconnect, a claim that changed at once
         let reconnect = rang.iter().any(Option::is_none);
-        if reconnect || last_renew.is_none_or(|t| t.elapsed() >= crate::claims::RENEW_EVERY) {
+        // HT-170: at start, after a reconnect and on this clock, every open workspace's claims are read too (below)
+        let clock = reconnect || last_renew.is_none_or(|t| t.elapsed() >= crate::claims::RENEW_EVERY);
+        if clock {
             last_renew = Some(Instant::now());
             crate::claims::renew_due(st, None);
         } else if !claims.is_empty() {
@@ -887,44 +919,48 @@ fn run(st: &AppState) {
         let due = last_try.is_none_or(|t| t.elapsed() >= EVERY);
         // HT-139: without a ring the feed is read every 30 seconds too (research 3.1)
         let pull_due = last_pull.is_none_or(|t| t.elapsed() >= EVERY);
-        if !(!rang.is_empty() || due || pull_due || (wrote && !failed)) {
-            continue;
-        }
-        last_try = Some(Instant::now());
-        failed = match send_now(st) {
-            Ok(_) => false,
-            Err(e) => {
-                eprintln!("hersir: sending shared projects' changes to Hersir Cloud failed, so they wait: {e}");
-                true
+        if !rang.is_empty() || due || pull_due || (wrote && !failed) {
+            last_try = Some(Instant::now());
+            failed = match send_now(st) {
+                Ok(_) => false,
+                Err(e) => {
+                    eprintln!("hersir: sending shared projects' changes to Hersir Cloud failed, so they wait: {e}");
+                    true
+                }
+            };
+            let mut wanted: Vec<String> = Vec::new();
+            // signed out: nothing to read until this computer signs in again (the ring brings it then)
+            let signed_in = crate::cloud::signed(st).is_ok();
+            if pull_due && signed_in {
+                last_pull = Some(Instant::now());
+                wanted.extend(open.iter().map(|w| w.id.clone()));
             }
-        };
-        let mut wanted: Vec<String> = Vec::new();
-        // signed out: nothing to read until this computer signs in again (the ring brings it then)
-        let signed_in = crate::cloud::signed(st).is_ok();
-        if pull_due && signed_in {
-            last_pull = Some(Instant::now());
-            wanted.extend(open.iter().map(|w| w.id.clone()));
-        }
-        for ws in rang {
-            match ws {
-                Some(id) => wanted.push(id),
-                None => wanted.extend(open.iter().map(|w| w.id.clone())),
+            for ws in rang {
+                match ws {
+                    Some(id) => wanted.push(id),
+                    None => wanted.extend(open.iter().map(|w| w.id.clone())),
+                }
+            }
+            let mut pulled: Vec<String> = Vec::new();
+            for id in wanted.into_iter().filter(|id| signed_in && open.iter().any(|w| &w.id == id)) {
+                if pulled.contains(&id) {
+                    continue;
+                }
+                if let Err(e) = pull(st, &id) {
+                    eprintln!("hersir: reading a workspace's changes failed: {e}");
+                }
+                pulled.push(id);
+            }
+            // HT-139: the daily jobs, looked at once an hour
+            if signed_in && last_daily.is_none_or(|t| t.elapsed() >= DAILY_LOOK) {
+                last_daily = Some(Instant::now());
+                daily(st, &mut daily_done);
             }
         }
-        let mut pulled: Vec<String> = Vec::new();
-        for id in wanted.into_iter().filter(|id| signed_in && open.iter().any(|w| &w.id == id)) {
-            if pulled.contains(&id) {
-                continue;
-            }
-            if let Err(e) = pull(st, &id) {
-                eprintln!("hersir: reading a workspace's changes failed: {e}");
-            }
-            pulled.push(id);
-        }
-        // HT-139: the daily jobs, looked at once an hour
-        if signed_in && last_daily.is_none_or(|t| t.elapsed() >= DAILY_LOOK) {
-            last_daily = Some(Instant::now());
-            daily(st, &mut daily_done);
+        // HT-170: other computers' claims, after the feed (a card taken as it came is here by then)
+        if (clock || !claim_reads.is_empty()) && crate::cloud::signed(st).is_ok() {
+            let ids: Vec<String> = open.iter().map(|w| w.id.clone()).collect();
+            crate::claims::read_due(st, &ids, clock, claim_reads);
         }
     }
 }

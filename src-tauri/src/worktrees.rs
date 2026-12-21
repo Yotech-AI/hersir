@@ -2,7 +2,10 @@
 //! ones you choose in the background, with progress (`start_removal`, HT-116). Hersir removes a worktree by itself when its
 //! card is done with it (`sweep`, HT-116): in Deploy, Done or Cancelled, archived, or idle past Settings → Data's days; and
 //! when its pull request is closed without a merge (`after_close`). Every way keeps the same ones (`keep_reason`): one an
-//! agent works in, one with uncommitted changes, one whose branch has commits that are on neither main nor a remote. A new
+//! agent works in, one with uncommitted work, one whose branch has commits that are on neither main nor a remote. HT-168:
+//! uncommitted work is what `worktree::work_files` says: Hersir's scratch (`worktree::SCRATCH`) and a change of a file's
+//! mode alone don't count, and go with the worktree. Remove anyway, for one with uncommitted work, is only for one whose
+//! commits are all on a remote. A new
 //! card of the same project takes a finished card's worktree over, so its build stays warm (`take_over`), and at the
 //! project's cap the oldest finished one that may go makes room (`make_room`). The removal itself is the one after a
 //! merged pull request: `worktree::remove_card_worktree_within`. Before every removal the project's copied paths (a .env)
@@ -42,7 +45,8 @@ pub struct OldWorktree {
     pub path: String,
     /// The disk space its files take, in bytes, as du counts it.
     pub bytes: u64,
-    /// Files with uncommitted changes, untracked ones included: git keeps such a worktree when asked to remove it.
+    /// The files whose uncommitted changes keep it (`worktree::work_files`), untracked ones included. HT-168: Hersir's
+    /// scratch and a change of a file's mode alone don't count.
     pub uncommitted: usize,
     /// The first of those files (at most `SHOWN_CHANGES`), in git status's order: each one's path and whether it is new,
     /// changed or deleted.
@@ -56,7 +60,9 @@ pub struct OldWorktree {
     /// HT-116: the card is done with it (Deploy, Done, Cancelled or archived): Hersir removes it by itself.
     pub finished: bool,
     /// HT-116: how many commits its branch has that are on neither main nor a remote-tracking branch, as this computer
-    /// knows without asking a remote: such a worktree stays when Hersir removes worktrees by itself.
+    /// knows without asking a remote: such a worktree stays when Hersir removes worktrees by itself. HT-168: for one with
+    /// uncommitted work that no agent works in, as the keep rules count them (`unpushed`: the project's repository is
+    /// asked when this computer doesn't know), since Remove anyway is offered only at 0.
     pub unpushed: u32,
 }
 
@@ -182,7 +188,7 @@ pub fn make_room(st: &AppState, project: &Project, task: &Task, repo: &Path, bas
             continue;
         }
         let why = format!("to make room for {}: {} had {count} worktrees, its cap is {cap}", task.identifier, project.name);
-        let r = remove_card(st, &c, &wt, How { stash: false, keep_unpushed: true, delete_merged: true, context: why, once: false });
+        let r = remove_card(st, &c, &wt, How { stash: false, delete_merged: true, context: why, once: false });
         if r.removed {
             (st.notify)(Note::RowsChanged("tasks"));
             return None;
@@ -214,30 +220,38 @@ fn live_cards(st: &AppState) -> HashSet<String> {
 
 /// The worktrees a new card of `project_id` can take over, with their cards, the most recently finished card's first: a
 /// Done or Cancelled card's, in the project's part of Gizai's worktree folder (`base_dir`), with no agent working in it
-/// and nothing uncommitted. A card that isn't finished never gives its worktree.
+/// and no uncommitted work (`worktree::work_files`; HT-168: its scratch and mode changes are undone when it is taken
+/// over). A card that isn't finished never gives its worktree.
 fn reusable(st: &AppState, project_id: &str, base_dir: &Path) -> Vec<(FinishedCard, PathBuf)> {
     let Ok(cards) = core_worktrees::finished(&st.db, Some(project_id)) else { return vec![] };
     let live = live_cards(st);
     with_worktree(st, cards).into_iter()
-        .filter(|(c, wt)| !live.contains(&c.task_id) && worktree::is_inside(wt, base_dir) && worktree::uncommitted(wt).is_ok_and(|n| n == 0)
+        .filter(|(c, wt)| !live.contains(&c.task_id) && worktree::is_inside(wt, base_dir) && worktree::work_files(wt).is_ok_and(|f| f.is_empty())
             && unpushed(st, c) == 0)
         .collect()
 }
 
-/// Settings → Data (HT-116): every card's worktree, in any column, with its disk use, uncommitted files and the commits
-/// only this computer has, by project, the most recently finished (else changed) first in each. Counting walks every
-/// folder, so call it off the async threads; Remove's progress uses what it counted (`freed`).
+/// Settings → Data (HT-116): every card's worktree, in any column, with its disk use, the uncommitted files that keep it
+/// (HT-168: `worktree::work_files`) and the commits only this computer has, by project, the most recently finished
+/// (else changed) first in each. Counting walks every folder, so call it off the async threads; Remove's progress uses
+/// what it counted (`freed`).
 pub fn list(st: &AppState) -> Result<Vec<OldWorktree>, String> {
     let cards = core_worktrees::cards(&st.db, None).map_err(|e| e.to_string())?;
     let live = live_cards(st);
     let mut out: Vec<OldWorktree> = with_worktree(st, cards).into_iter().map(|(c, wt)| {
-        let files = worktree::uncommitted_files(&wt).unwrap_or_default();
+        let files = worktree::work_files(&wt).unwrap_or_default();
         let bytes = disk_use(&wt);
         SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(wt.clone(), bytes);
+        let live = live.contains(&c.task_id);
+        // HT-168: Remove anyway is offered only when every commit is on a remote, as its removal counts them
+        let unpushed = match local_unpushed(&c) {
+            1.. if !files.is_empty() && !live => unpushed(st, &c),
+            n => n,
+        };
         OldWorktree {
             bytes, uncommitted: files.len(), changes: files.into_iter().take(SHOWN_CHANGES).collect(),
-            live: live.contains(&c.task_id), path: wt.display().to_string(), finished: core_worktrees::is_finished(&c.category, c.archived),
-            unpushed: local_unpushed(&c), column: if c.archived { "Archived".into() } else { c.column.clone() },
+            live, path: wt.display().to_string(), finished: core_worktrees::is_finished(&c.category, c.archived),
+            unpushed, column: if c.archived { "Archived".into() } else { c.column.clone() },
             project_key: c.project_key, task_id: c.task_id, identifier: c.identifier, title: c.title, category: c.category,
             project_name: c.project_name, branch: c.branch,
         }
@@ -248,19 +262,36 @@ pub fn list(st: &AppState) -> Result<Vec<OldWorktree>, String> {
     Ok(out)
 }
 
+/// HT-166: whether Settings → Data shows "Install sccache to share Rust builds between cards.": a project that isn't
+/// archived has a linked folder with a Cargo.toml at its top, and sccache is not on the PATH the runs use
+/// (`runs::command_path`), so Rust cards can't share their builds (`prepare::shared_rust_cache`).
+pub fn sccache_hint(st: &AppState) -> Result<bool, String> {
+    let projects = gizai_core::projects::list(&st.db).map_err(|e| e.to_string())?;
+    let folders: Vec<PathBuf> = projects.into_iter()
+        .filter(|p| p.status != "archived")
+        .filter_map(|p| p.repo_path.filter(|r| !r.trim().is_empty()).map(PathBuf::from))
+        .collect();
+    if folders.is_empty() {
+        return Ok(false);
+    }
+    Ok(gizai_agents::prepare::sccache_hint(&folders, &crate::runs::command_path()))
+}
+
 /// Removes the worktrees of these cards now (the call waits for them all; Settings → Data starts `start_removal` instead,
-/// which goes in the background), never by force: one with uncommitted changes stays, and so do one an agent is
-/// working in and one whose branch has commits that are on neither main nor a remote (`keep_reason`). A card's branch is
+/// which goes in the background), never by force: one with uncommitted work stays (`worktree::work_files`; Hersir's
+/// scratch and mode changes go with it), and so do one an agent is working in and one whose branch has commits that are
+/// on neither main nor a remote (`keep_reason`). A card's branch is
 /// deleted only when the project's main branch has all its commits. Each card's activity says what happened.
 pub fn remove(st: &AppState, task_ids: &[String]) -> Result<Vec<RemovedWorktree>, String> {
     remove_cards(st, task_ids, false)
 }
 
-/// Remove anyway (Settings → Data, after you confirmed), for a card's worktree with uncommitted changes or with commits
-/// only this computer has: the changes go into git's stash first, as "<identifier> leftover, removed in Settings"
-/// (`worktree::stash_all`), so nothing is lost, and the commits stay on its branch, which is kept. Then the worktree is
-/// removed as `remove` does it, its branch only when main has all its commits. When the stash fails, nothing is removed
-/// and the note says why. One an agent is working in stays.
+/// Remove anyway (Settings → Data, after you confirmed), for a card's worktree with uncommitted work: Hersir's scratch is
+/// deleted (`worktree::clear_scratch`), then the changes go into git's stash, as "<identifier> leftover, removed in
+/// Settings" (`worktree::stash_all`), so nothing is lost. Then the worktree is removed as `remove` does it, its branch
+/// only when main has all its commits. When the stash fails, nothing is removed and the note says why. One an agent is
+/// working in stays. HT-168: so does one whose branch has commits that are on neither main nor a remote (`unpushed`),
+/// before anything is stashed: there is no override for those.
 pub fn remove_anyway(st: &AppState, task_id: &str) -> Result<RemovedWorktree, String> {
     let mut out = remove_cards(st, &[task_id.to_string()], true)?;
     out.pop().ok_or_else(|| format!("{task_id} has no worktree"))
@@ -288,7 +319,7 @@ fn found_for(st: &AppState, task_ids: &[String]) -> Result<Vec<(BranchCard, Path
 fn remove_found(st: &AppState, found: &[(BranchCard, PathBuf)], id: &str, stash: bool) -> RemovedWorktree {
     match found.iter().find(|(c, _)| c.task_id == id) {
         Some((c, wt)) => {
-            let how = How { stash, keep_unpushed: !stash, delete_merged: true, context: "in Settings → Data".into(), once: false };
+            let how = How { stash, delete_merged: true, context: "in Settings → Data".into(), once: false };
             remove_card(st, c, wt, how)
         }
         None => {
@@ -300,10 +331,9 @@ fn remove_found(st: &AppState, found: &[(BranchCard, PathBuf)], id: &str, stash:
 
 /// How one removal goes (`remove_card`).
 struct How {
-    /// Remove anyway: uncommitted changes go into git's stash first.
+    /// Remove anyway: uncommitted changes go into git's stash first. HT-168: a worktree whose branch has commits only this
+    /// computer has stays, every way, Remove anyway included.
     stash: bool,
-    /// Keep a worktree whose branch has commits only this computer has (all but Remove anyway).
-    keep_unpushed: bool,
     /// Delete the branch when main has all its commits (all but after a closed pull request, whose branch stays).
     delete_merged: bool,
     /// After what was done, in the card's activity: "in Settings → Data", "after it went to Done".
@@ -314,15 +344,16 @@ struct How {
 
 /// HT-116: why Hersir keeps the card's worktree `wt` when it would remove it by itself, in words for after "kept its
 /// worktree: ", or None when the keep rules let it go. The same for every way of removing: an agent works in it (its run's
-/// worktree being made included), it has uncommitted changes (untracked files included; ignored ones, such as `.env`
-/// and build folders, don't count), or its branch has commits that are on neither main nor a remote (`unpushed`). The
+/// worktree being made included), it has uncommitted work (`worktree::work_files`: untracked files included; ignored
+/// ones, such as `.env` and build folders, don't count, and HT-168: nor do Hersir's scratch and a change of a file's mode
+/// alone), or its branch has commits that are on neither main nor a remote (`unpushed`). The
 /// removal itself keeps more (`worktree::remove_card_worktree_within`): one that isn't Hersir's, whose git folder a run
 /// changed, with a nested repository, or that git refuses.
 pub fn keep_reason(st: &AppState, card: &BranchCard, wt: &Path) -> Option<String> {
     if crate::runs::working_on(st, &card.task_id) {
         return Some("an agent is working in it".into());
     }
-    if worktree::uncommitted(wt).is_ok_and(|n| n > 0) {
+    if worktree::work_files(wt).is_ok_and(|f| !f.is_empty()) {
         return Some("it has uncommitted changes".into());
     }
     match unpushed(st, card) {
@@ -354,13 +385,20 @@ fn remove_card(st: &AppState, c: &BranchCard, wt: &Path, how: How) -> RemovedWor
     }
     let mut said = vec![];
     let mut saved = None;
-    let changes = worktree::uncommitted(wt).unwrap_or(0);
+    // HT-168: what keeps it; Hersir's scratch and changes of a file's mode alone go with it (`worktree::tidy`)
+    let changes = worktree::work_files(wt).map(|f| f.len()).unwrap_or(0);
     if changes > 0 && how.stash {
+        // HT-168: commits only this computer has keep it, with no override: said before anything goes into the stash
+        if let n @ 1.. = unpushed(st, c) {
+            return kept(format!("kept its worktree: {}", unpushed_words(c, n)));
+        }
         // HT-162: before the stash, so a copied path that can't be saved keeps the worktree as it was
         saved = match save_leftovers(st, c, wt) {
             Ok(s) => Some(s),
             Err(why) => return kept(format!("kept its worktree: {why}")),
         };
+        // HT-168: the scratch is deleted, not stashed: the stash holds the files Settings → Data named
+        let _ = worktree::clear_scratch(wt);
         let message = stash_message(&c.identifier);
         if let Err(e) = worktree::stash_all(wt, &message) {
             let why = match e { gizai_agents::AgentError::Git(m) => m, other => other.to_string() };
@@ -371,7 +409,7 @@ fn remove_card(st: &AppState, c: &BranchCard, wt: &Path, how: How) -> RemovedWor
     } else if changes > 0 && how.once {
         return kept("kept its worktree: it has uncommitted changes".into());
     }
-    if how.keep_unpushed && let n @ 1.. = unpushed(st, c) {
+    if let n @ 1.. = unpushed(st, c) {
         return kept(format!("kept its worktree: {}", unpushed_words(c, n)));
     }
     // HT-162: a copied path (.env) the worktree changed is saved before git deletes it; one that can't be saved keeps it
@@ -636,7 +674,7 @@ pub fn sweep(st: &AppState, now_ms: i64) -> Vec<RemovedWorktree> {
             break;
         }
         let context = whys.get(&c.task_id).cloned().unwrap_or_default();
-        let r = remove_card(st, &c, &wt, How { stash: false, keep_unpushed: true, delete_merged: true, context, once: true });
+        let r = remove_card(st, &c, &wt, How { stash: false, delete_merged: true, context, once: true });
         if r.removed || r.note.contains("took longer than") {
             tried += 1;
         }
@@ -656,7 +694,7 @@ pub fn after_close(st: &AppState, task_id: &str) -> Option<RemovedWorktree> {
     // keeps two removals of one worktree apart)
     let found = found_for(st, &[task_id.to_string()]).ok()?;
     let (c, wt) = found.first()?;
-    let how = How { stash: false, keep_unpushed: true, delete_merged: false, context: "after its pull request was closed".into(), once: true };
+    let how = How { stash: false, delete_merged: false, context: "after its pull request was closed".into(), once: true };
     let r = remove_card(st, c, wt, how);
     (st.notify)(Note::RowsChanged("tasks"));
     Some(r)

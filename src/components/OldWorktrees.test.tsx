@@ -1,14 +1,18 @@
 // GA-138 QA, HT-116 QA: Settings → Data → every card's worktree, by project, with the disk use per project and in total,
 // and a note on a project over its cap. A worktree with uncommitted changes lists them under its row (each file's path
-// and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove, and that of one with commits that
-// aren't pushed, asks to Remove anyway. Remove runs in the background (HT-116): the progress shows ("Removed 2 of 4 ·
+// and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove asks to Remove anyway. Remove runs in the background (HT-116): the progress shows ("Removed 2 of 4 ·
 // 3.0 MB freed"), you can leave the page meanwhile, and it ends with what stayed and why.
+// HT-168 QA: a row lists only the files that keep its worktree (the backend leaves out agents' scratch and mode changes).
+// Remove anyway's question names those files (the first 5, then "and N more") and says they go into git's stash; a
+// worktree with commits that aren't pushed says it stays, with OK and no Remove anyway.
 // HT-162 QA: while it runs, Stop ends it after the worktree it is on; the line says "stopping after GA-121", and at the end
 // how many went and "stopped". The worktrees it didn't get to stay listed and aren't counted as kept.
+// HT-166 QA: when `sccacheHint` answers true, one plain muted line "Install sccache to share Rust builds between cards."
+// shows above the list (no button), also while it counts and beside an error; false or a refusal shows nothing.
 // There is no DOM here, so a small hook runtime stands in for React (as in EditorFoldersSetting.test.tsx), with a fake
 // backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import type { OldWorktree, RemovedWorktree, UncommittedFile, WorktreeRemoval } from "../types";
 
 type Inst = { slots: unknown[]; i: number };
@@ -30,6 +34,12 @@ const h = vi.hoisted(() => ({
   answer: null as null | ((w: OldWorktree, anyway: boolean) => RemovedWorktree),
   /** How often Stop was sent (HT-162). */
   cancelled: 0,
+  /** HT-166: what `sccacheHint` answers (an Error: it refuses), and how often it was asked. */
+  sccache: false as boolean | Error,
+  sccacheAsked: 0,
+  /** HT-166: `listOldWorktrees` never answers (still counting), or refuses with this text. */
+  listHangs: false,
+  listError: null as string | null,
 }));
 
 vi.mock("react", async (orig) => {
@@ -73,7 +83,14 @@ vi.mock("../api", async (orig) => {
   for (const k of Object.keys(real)) if (typeof real[k] === "function") out[k] = () => new Promise(() => {});
   return {
     ...out,
-    listOldWorktrees: async () => { h.listed++; return structuredClone(h.list); },
+    listOldWorktrees: async () => {
+      h.listed++;
+      if (h.listHangs) return new Promise(() => {});
+      if (h.listError) throw new Error(h.listError);
+      return structuredClone(h.list);
+    },
+    // HT-166: whether a project has Rust code and sccache is missing
+    sccacheHint: async () => { h.sccacheAsked++; if (h.sccache instanceof Error) throw h.sccache; return h.sccache; },
     startWorktreeRemoval: async (ids: string[], anyway: boolean): Promise<WorktreeRemoval> => {
       if (h.refuse) throw new Error(h.refuse);
       h.started.push({ ids, anyway });
@@ -236,6 +253,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
   h.effects.length = 0; h.started.length = 0; h.job = null; h.refuse = null; h.answer = null; h.listed = 0; h.cancelled = 0;
+  h.sccache = false; h.sccacheAsked = 0; h.listHangs = false; h.listError = null;
 });
 afterEach(() => { root = () => null; render(); vi.useRealTimers(); });
 
@@ -310,7 +328,7 @@ describe("Settings → Data: Remove anyway (GA-138, HT-116)", () => {
     await show([w, worktree(120, [])]);
     await press(removeOf(w));
     expect(dialog()).toEqual([{ label: "Remove a worktree with work only here",
-      text: "GA-122 has 1 uncommitted change. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost." }]);
+      text: "GA-122 has 1 uncommitted change: src/lib.rs. Remove it anyway? It goes into git's stash first, as \"GA-122 leftover, removed in Settings\", so you can get it back. Agents' scratch files are deleted." }]);
     expect(button("Keep")).toBeTruthy();
     expect(button("Remove anyway")).toBeTruthy();
     await press(button("Keep"));
@@ -319,14 +337,37 @@ describe("Settings → Data: Remove anyway (GA-138, HT-116)", () => {
     expect(under("GA-122")).not.toBeNull();
   });
 
-  it("says changes for more than one, and asks it too for commits that aren't pushed", async () => {
+  // HT-168: the question names the files that go into the stash, the first 5 and then "and N more"
+  it("names the files for more than one, the first 5 and then and N more", async () => {
+    const three = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")]);
+    const many = worktree(126, ["1.md", "2.md", "3.md", "4.md", "5.md", "6.md", "7.md", "8.md", "9.md", "10.md"].map((f) => file(f, "new")), 4);
+    const five = worktree(127, ["a", "b", "c", "d", "e"].map((f) => file(f, "new")));
+    await show([three, many, five]);
+    await press(removeOf(three));
+    expect(dialog()).toEqual([{ label: "Remove a worktree with work only here",
+      text: "GA-121 has 3 uncommitted changes: a.rs, b.rs and c.rs. Remove it anyway? They go into git's stash first, as \"GA-121 leftover, removed in Settings\", so you can get them back. Agents' scratch files are deleted." }]);
+    expect(button("Remove anyway")).toBeTruthy();
+    await press(removeOf(many));
+    expect(dialog()[0]!.text.split("?")[0]).toBe("GA-126 has 14 uncommitted changes: 1.md, 2.md, 3.md, 4.md, 5.md and 9 more. Remove it anyway");
+    await press(removeOf(five));
+    expect(dialog()[0]!.text.split("?")[0], "all 5 named: no and N more").toBe("GA-127 has 5 uncommitted changes: a, b, c, d and e. Remove it anyway");
+  });
+
+  // HT-168: no override for commits that aren't pushed: Remove says why the worktree stays, with no Remove anyway
+  it("with commits that aren't pushed it says the worktree stays, with OK and no Remove anyway, with or without changes", async () => {
     const w = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")], 0, { unpushed: 2 });
-    const pushed = worktree(125, [], 0, { unpushed: 1 });
-    await show([w, pushed]);
+    const clean = worktree(125, [], 0, { unpushed: 1 });
+    await show([w, clean]);
     await press(removeOf(w));
-    expect(dialog()[0]!.text).toBe("GA-121 has 3 uncommitted changes and 2 commits that aren't pushed. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.");
-    await press(removeOf(pushed));
-    expect(dialog()[0]!.text.split(".")[0], "one commit isn't pushed").toBe("GA-125 has 1 commit that isn't pushed");
+    expect(dialog()).toEqual([{ label: "A worktree that stays", text: "GA-121 stays: its branch has 2 commits that aren't pushed. Push them, then remove it." }]);
+    expect(() => button("Remove anyway")).toThrow();
+    expect(() => button("Remove")).toThrow();
+    await press(button("OK"));
+    expect(dialog()).toEqual([]);
+    await press(removeOf(clean));
+    expect(dialog()).toEqual([{ label: "A worktree that stays", text: "GA-125 stays: its branch has 1 commit that isn't pushed. Push it, then remove it." }]);
+    expect(h.started).toEqual([]);
+    expect(under("GA-121")!.line).toContain("2 commits not pushed");
   });
 
   it("Remove anyway starts a removal in the background with anyway, then the row is gone and nothing stayed", async () => {
@@ -371,7 +412,7 @@ describe("Settings → Data: Remove in the background (HT-116)", () => {
     const w = worktree(120, []);
     await show([w, worktree(122, ONE)]);
     await press(removeOf(w));
-    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted, ignored files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays." }]);
+    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted, ignored files and agents' scratch files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays." }]);
     await press(button("Remove"));
     expect(h.started).toEqual([{ ids: ["t-120"], anyway: false }]);
     await advance();
@@ -459,7 +500,7 @@ describe("Settings → Data: Remove in the background (HT-116)", () => {
     await press(removeOf(clean));
     expect(dialog().map((d) => d.text.split("?")[0])).toEqual(["Remove GA-120's worktree (1.0 MB)"]);
     await press(removeOf(left));
-    expect(dialog().map((d) => d.text.split(".")[0])).toEqual(["GA-122 has 1 uncommitted change"]);
+    expect(dialog().map((d) => d.text.split(":")[0])).toEqual(["GA-122 has 1 uncommitted change"]);
     expect(h.started).toEqual([]);
   });
 });
@@ -529,5 +570,78 @@ describe("progressLine with Stop (HT-162)", async () => {
     expect(progressLine(job({ running: false, current: null, done: 2, removed: 2, stopped: true }))).toBe("Removed 2 of 5 · 2.0 MB freed · stopped");
     // without Stop the kept ones are the ones it got to that stayed (an older backend without `stopped` too)
     expect(progressLine(job({ running: false, current: null, done: 5, removed: 3 }))).toBe("Removed 3 of 5 · 2.0 MB freed · 2 kept");
+  });
+});
+
+describe("Settings → Data: the hint to install sccache (HT-166)", () => {
+  const LINE = "Install sccache to share Rust builds between cards.";
+  /** The notes in the section: their class and text. */
+  const notes = () => findAll(tree, (f) => f.props.role === "note").map((f) => ({ cls: f.props.className, text: textOf(f.props.children as ReactNode), type: f.type }));
+  /** The top-level pieces the section renders, in order: their class (or type) and text. */
+  const pieces = () => {
+    const top = findAll(tree, (f) => f.props.className === "old-worktrees")[0];
+    // arrays and fragments (<>…</>) are no pieces of their own: their children are
+    const flat = (n: ReactNode): ReactElement<Record<string, unknown>>[] => {
+      if (Array.isArray(n)) return n.flatMap(flat);
+      if (!n || typeof n !== "object" || !("props" in n)) return [];
+      const el = n as ReactElement<Record<string, unknown>>;
+      return el.type === Fragment ? flat(el.props.children as ReactNode) : [el];
+    };
+    return flat(top ? (top.props.children as ReactNode) : tree)
+      .map((el) => `${String(el.props.className ?? el.type)}: ${textOf(el.props.children as ReactNode)}`);
+  };
+
+  it("a project with Rust code and no sccache: one muted line above the list, with no button", async () => {
+    h.sccache = true;
+    await show([worktree(120, []), worktree(121, ONE)]);
+    expect(notes()).toEqual([{ cls: "faint", text: LINE, type: "span" }]);
+    const p = pieces();
+    expect(p[0]).toBe(`faint: ${LINE}`);
+    expect(p[1]).toMatch(/^ow-total: All projects:/);
+    // nothing in it to press, and the rows' Remove buttons are the only ones about worktrees
+    const note = findAll(tree, (f) => f.props.role === "note")[0]!;
+    expect(findAll(note.props.children as ReactNode, (f) => f.type === "button" || f.type === "a")).toEqual([]);
+    expect(h.sccacheAsked).toBe(1);
+  });
+
+  it("false (sccache is installed, or no Rust project): no line", async () => {
+    h.sccache = false;
+    await show([worktree(120, [])]);
+    expect(notes()).toEqual([]);
+    expect(JSON.stringify(tree)).not.toContain("sccache");
+  });
+
+  it("a refusal shows no line, and the list shows as usual", async () => {
+    h.sccache = new Error("sccache_hint is only on this computer");
+    await show([worktree(120, [])]);
+    expect(notes()).toEqual([]);
+    expect(under("GA-120")).not.toBeNull();
+  });
+
+  it("shows with no worktree, while it counts disk use, and beside an error", async () => {
+    h.sccache = true;
+    await show([]);
+    expect(pieces()).toEqual([`faint: ${LINE}`, "faint: No card has a worktree."]);
+
+    for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
+    h.listHangs = true;
+    await show([]);
+    expect(pieces()).toEqual([`faint: ${LINE}`, "faint: Counting disk use…"]);
+
+    for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
+    h.listHangs = false; h.listError = "git is missing";
+    await show([]);
+    expect(pieces()).toEqual([`faint: ${LINE}`, "warn: Error: git is missing"]);
+  });
+
+  it("is asked once when the section opens, not again after a removal", async () => {
+    h.sccache = true;
+    await show([worktree(120, []), worktree(121, [])]);
+    await press(removeOf(h.list[0]!));
+    await press(button("Remove"));
+    await advance();
+    expect(h.listed).toBeGreaterThan(1);
+    expect(h.sccacheAsked).toBe(1);
+    expect(notes().map((n) => n.text)).toEqual([LINE]);
   });
 });

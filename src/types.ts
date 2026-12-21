@@ -550,6 +550,9 @@ export type WorktreeRemoval = {
   running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
   results: RemovedWorktree[]; anyway: boolean; stopped?: boolean;
 };
+/** HT-166: `sccache_hint` (HOST_ONLY): true when a project that isn't archived has a linked folder with a Cargo.toml at
+ *  its top and sccache is not on the PATH the runs use, so Settings → Data says to install it. */
+export type SccacheHint = boolean;
 
 // ---- the Editor (GA-107, contract C2) ----
 export type EditorFolder = {
