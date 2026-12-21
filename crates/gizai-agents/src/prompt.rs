@@ -376,6 +376,20 @@ and are never committed. Hersir empties that folder when the run ends.",
     }
 }
 
+/// HT-168: the rule for a run's scratch, in every card run's "How this run works": temporary output, test logs, JSON
+/// reports and screenshots go in the run's temp folder (`temp_dir`, TMPDIR), never in the worktree, unless the prompt
+/// names a place there (the Screenshots section's folder, `RUN_FOR_ME`'s `.gizai-tmp-` file): an untracked file the
+/// agent leaves in the worktree keeps it when Hersir cleans up (`worktree::work_files`). Without a temp folder they go in
+/// `.gizai-tmp`, which matches `worktree::SCRATCH` even when git doesn't ignore it.
+pub fn scratch_line(temp_dir: Option<&str>) -> String {
+    let place = match temp_dir {
+        Some(d) => format!("go in `$TMPDIR` (`{d}`), never in the worktree"),
+        None => "go in `.gizai-tmp` at the worktree's top, never elsewhere in the worktree".to_string(),
+    };
+    format!("Temporary output, test logs, JSON reports and screenshots {place} unless this prompt names a place there for them: \
+a file left in the worktree keeps it from being cleaned up when the card is done.")
+}
+
 /// Whether the agent may run `sleep`, so the waiting rule may name it: its CLI runs commands without a list (Codex, its
 /// sandbox decides) or its mode lets every command run (Claude Code's bypassPermissions in your settings). HT-21: Hersir
 /// has no allowed commands of its own, so for the rest it doesn't know: a Claude Code run goes by your CLI's settings, and
@@ -478,6 +492,7 @@ pub fn rules_section(r: &RunRules) -> String {
             lines.push(MUSE_SETUP.into());
         }
     }
+    lines.push(scratch_line(temp));
     lines.extend(waiting_lines(r));
     lines.push(PUSHED_BY_GIZAI.into());
     lines.push("When something is refused, don't try other spellings of it: go on without it, and name the exact command in your summary \
@@ -597,7 +612,8 @@ with the outcome your work deserves.";
 /// (another CLI's section names none) or "sleep" (named only for an agent that may run it).
 /// GA-236: the Inbox shows no folder, so a command starts with its own. And Gizai empties `.gizai-tmp` and the run's temp
 /// folder when a run starts, Done, continue's too (`worktree::prepare_temp`, `prepare_run_temp`), and when it ends, so
-/// output the agent must read afterwards goes elsewhere in the worktree. HT-57: written for bash, which the window wraps
+/// output the agent must read afterwards goes elsewhere in the worktree: HT-168, in a file named `.gizai-tmp-…`, which
+/// matches `worktree::SCRATCH`, so it doesn't keep the worktree when Hersir cleans up. HT-57: written for bash, which the window wraps
 /// them in (`bash -c`) for a user whose shell is fish or another that isn't bash, zsh or sh.
 pub const RUN_FOR_ME: &str = "If the task can't be finished without a command you may not run (sudo, an install, one that is refused; \
 not a push of this branch), don't look for a way around it: finish what you can, then end with `needs_decision` and put each such \
@@ -605,7 +621,8 @@ command, exactly as it is to be typed, in `run_for_me` on your result line, like
 The user pastes each one into a terminal that can be in any folder, so one that uses a relative path or a project's files starts with a \
 `cd` to the full path of its folder. Write each one for bash: Hersir wraps it in `bash -c` when the user's shell is another \
 one, such as fish. Hersir empties `.gizai-tmp` and your temp folder when a run starts and when it ends, so output you \
-need to read afterwards goes to a file in your worktree outside `.gizai-tmp`, named by its full path and never committed. \
+need to read afterwards goes to a file at your worktree's top whose name starts with `.gizai-tmp-`, named by its full path and \
+never committed: Hersir deletes such a file with the worktree. \
 The user runs them and continues this run, so you can check that they worked.";
 
 /// The waiting rule (see `rules_section`): ending the message ends the run, how to wait in the foreground, and what to do
