@@ -534,7 +534,8 @@ enum NotKept {
 
 /// Confirms the host's pairing on Hersir Cloud with the host's MAC (`POST /pairings/{id}/confirm`) and keeps the device
 /// that joined it with what it may do (`scope`), both ways for a desktop, then joins its channel: Add's work (`answer`),
-/// and HT-174's for a phone at once (`keep_phone`). The host's pairing itself is the caller's.
+/// and HT-174's for a phone at once (`keep_phone`). The host's pairing itself, and telling the window (`told_kept`), are
+/// the caller's.
 fn keep(st: &AppState, pairing_id: &str, secret: &Secret, join: &Join, scope: &str) -> Result<(), NotKept> {
     let (Some(dbox), Some(dsign)) = (unb64(&join.box_pub).as_deref().and_then(key32), unb64(&join.sign_pub).as_deref().and_then(key32)) else {
         return Err(NotKept::Ended);
@@ -562,15 +563,19 @@ fn keep(st: &AppState, pairing_id: &str, secret: &Secret, join: &Join, scope: &s
             directory_json: None, directory_at: None,
         }).map_err(NotKept::Failed)?;
     }
-    {
-        let mut live = lock(&st.remote.live);
-        live.marks.remove(&device_id);
-        live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
-    }
+    let mut live = lock(&st.remote.live);
+    live.marks.remove(&device_id);
+    live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
+    Ok(())
+}
+
+/// After `keep`, and after the caller changed the host's pairing: the window hears it (`remote-changed`, `hosts-changed`),
+/// and the sessions see the device.
+fn told_kept(st: &AppState) {
     st.remote.moved.notify_all();
+    changed(st);
     hosts_changed(st);
     noise::presence_moved(st);
-    Ok(())
 }
 
 /// HT-174: a phone (`web`) joined the host's pairing with a MAC that matches the secret, so it was in front of this
@@ -580,27 +585,35 @@ fn keep(st: &AppState, pairing_id: &str, secret: &Secret, join: &Join, scope: &s
 /// *Add iPhone to PC?*, whose Add tries again.
 fn keep_phone(st: &AppState, pairing_id: &str, secret: &Secret, join: Join) {
     let kept = keep(st, pairing_id, secret, &join, "full");
-    let mut live = lock(&st.remote.live);
-    // cancelled or replaced meanwhile: a phone kept stays in Your devices all the same
-    let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return };
-    p.reading = false;
-    match kept {
-        Ok(()) => {
-            p.joined = Some(join);
-            p.kept = true;
-            p.problem = None;
-        }
-        Err(NotKept::Ended) => {
-            if p.problem.is_none() {
-                p.problem = Some(PAIRING_ENDED.into());
+    if let Err(NotKept::Failed(e)) = &kept {
+        eprintln!("hersir: keeping the phone that joined a pairing failed, so the window asks to add it: {e}");
+    }
+    {
+        let mut live = lock(&st.remote.live);
+        // cancelled or replaced meanwhile: a phone kept stays in Your devices all the same
+        if let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) {
+            p.reading = false;
+            match &kept {
+                Ok(()) => {
+                    p.joined = Some(join);
+                    p.kept = true;
+                    p.problem = None;
+                }
+                Err(NotKept::Ended) => {
+                    if p.problem.is_none() {
+                        p.problem = Some(PAIRING_ENDED.into());
+                    }
+                }
+                Err(NotKept::Failed(_)) => {
+                    if p.problem.is_none() {
+                        p.joined = Some(join);
+                    }
+                }
             }
         }
-        Err(NotKept::Failed(e)) => {
-            eprintln!("hersir: keeping the phone that joined a pairing failed, so the window asks to add it: {e}");
-            if p.problem.is_none() {
-                p.joined = Some(join);
-            }
-        }
+    }
+    if kept.is_ok() {
+        told_kept(st);
     }
 }
 
@@ -743,8 +756,7 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
         Err(NotKept::Failed(e)) => return Err(e),
     }
     lock(&st.remote.live).host_pairing = None;
-    st.remote.moved.notify_all();
-    changed(st);
+    told_kept(st);
     Ok(super::status(st))
 }
 

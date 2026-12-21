@@ -150,9 +150,11 @@ export function PairDialog({ host, onDone }: { host: string; onDone: (s?: Remote
     );
   }
 
-  // the slot ran out: a new one is on its way, unless none could be had; any other problem ended the pairing
+  // the slot ran out: a new one is on its way, unless none could be had, or a device joined it and wasn't added in time
+  // (a slot someone joined isn't renewed); any other problem ended the pairing
   const ranOut = !!pairing && (problem === EXPIRED || pairing.expiresAt <= now);
-  const ended = problem && problem !== EXPIRED ? problem : ranOut && renewErr ? renewErr : null;
+  const renews = !!pairing && !pairing.joined && !pairing.connected;
+  const ended = problem && problem !== EXPIRED ? problem : ranOut && (renewErr || !renews) ? renewErr ?? EXPIRED : null;
   const asking = (
     <span className="gh-line bk-step" role="status"><LoaderCircle className="icon spin" /><span>{ASKING_CODE}</span></span>
   );
