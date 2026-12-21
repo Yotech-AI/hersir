@@ -1,6 +1,8 @@
 // HT-154 QA: the PWA's side of card 10 (design/pwa-2/README.md, *Sign-in and pairing* 7, N1), rendered to markup
 // (react-dom/server); e2e/web/notifications.spec.ts taps through them in Chromium and WebKit.
-// - A1's last line in Safari on an iPhone outside the Home Screen, with Show me how; none elsewhere.
+// - HT-172: A1's first step in Safari on an iPhone outside the Home Screen, Add Hersir to your Home Screen first with Show
+//   me how, then Sign in here anyway over the two ways in; none of it elsewhere. (HT-154 had it as A1's last line.)
+// - HT-172: SignInFailed, Hersir Cloud's refusal: one sentence and one button, the way it started.
 // - I1, Add Hersir to your Home Screen: a sheet with its title, why, three steps with their icons and Got it.
 // - N1's words: Tell me on this phone when, the four switches in their order, on, on, on, off by default, and the footnote.
 // - `kindsOf`: a computer's answer as switches, the default for one it didn't give.
@@ -10,8 +12,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
-  AddToHomeScreen, GOT_IT, HOME_SCREEN_FIRST, HOME_SCREEN_STEPS, HOME_SCREEN_TEXT, HOME_SCREEN_TITLE, SHOW_ME_HOW, SignIn,
+  AddToHomeScreen, GOT_IT, HOME_SCREEN_FIRST, HOME_SCREEN_STEPS, HOME_SCREEN_TEXT, HOME_SCREEN_TITLE, SHOW_ME_HOW, SIGN_IN_ANYWAY, SignIn,
+  SignInFailed,
 } from "./screens";
+import { DENIED, NOT_NOW, NOT_SIGNED_IN } from "./signin";
 import { KINDS_LABEL, KIND_ROWS, NOTIFICATIONS_HREF, NotificationKinds, kindsFoot, kindsRow } from "./WebSettings";
 import { PUSH_KINDS, kindsOf } from "./notify";
 import { safeUrl } from "./push";
@@ -20,19 +24,31 @@ import mainTs from "./main.ts?raw";
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&")
   .replace(/\s+/g, " ").trim();
 
-describe("I1 and A1's last line", () => {
-  it("A1 ends with the install line and Show me how in Safari on an iPhone outside the Home Screen; nowhere else", () => {
-    expect(HOME_SCREEN_FIRST).toBe("On iPhone, add Hersir to your Home Screen first.");
+describe("I1 and A1's first step", () => {
+  it("HT-172: in Safari on an iPhone outside the Home Screen, A1 shows adding to the Home Screen first, with Show me how; signing in here comes second; nowhere else", () => {
+    expect(HOME_SCREEN_FIRST).toBe("Add Hersir to your Home Screen first. Signing in here doesn't carry over to it.");
     expect(SHOW_ME_HOW).toBe("Show me how");
+    expect(SIGN_IN_ANYWAY).toBe("Sign in here anyway");
     const html = renderToStaticMarkup(createElement(SignIn, { onSignIn: async () => {}, install: true }));
-    expect(text(html)).toMatch(/Use the account your computer signs in with\. On iPhone, add Hersir to your Home Screen first\. Show me how$/);
-    // Show me how is a button that opens a dialog; nothing is open yet
-    expect(html).toMatch(/<button type="button" class="web-link" aria-haspopup="dialog">Show me how<\/button>/);
-    expect(html).not.toContain(HOME_SCREEN_TITLE);
-    // Android, a computer's browser and the Home Screen app: no line (the browser's own Install)
+    // the order: title, text, the first step and Show me how, then Sign in here anyway over the two ways in and the foot
+    expect(text(html)).toBe("Hersir Hersir on your phone Chat with the Chief on your computer and answer what waits for you, from anywhere. "
+      + "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it. Show me how "
+      + "Sign in here anyway Continue with Google Continue with email Use the account your computer signs in with.");
+    const buttons = [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map((m) => [m[1], text(m[2])]);
+    expect(buttons.map(([, t]) => t)).toEqual(["Show me how", "Continue with Google", "Continue with email"]);
+    // Show me how is the primary pill and opens a dialog; nothing is open yet
+    expect(html).toMatch(/<button type="button" class="btn primary web-wide" aria-haspopup="dialog">Show me how<\/button>/);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain(HOME_SCREEN_TEXT);
+    // the two ways in are not primary there: Show me how is the one
+    expect(buttons.filter(([a]) => /\bprimary\b/.test(a))).toHaveLength(1);
+    // HT-154's last line and its link style are gone
+    expect(html).not.toMatch(/On iPhone, add Hersir|web-link|web-install/);
+    // Android, a computer's browser and the Home Screen app: no first step, no Sign in here anyway (the browser's own Install)
     for (const props of [{ onSignIn: async () => {} }, { onSignIn: async () => {}, install: false }]) {
       const other = text(renderToStaticMarkup(createElement(SignIn, props)));
-      expect(other).not.toMatch(/Home Screen|Show me how/);
+      expect(other).not.toMatch(/Home Screen|Show me how|Sign in here anyway/);
+      expect(other).toMatch(/Continue with Google Continue with email Use the account your computer signs in with\.$/);
     }
   });
 
@@ -52,6 +68,35 @@ describe("I1 and A1's last line", () => {
     expect(html).toMatch(/<button type="button" class="btn web-wide web-home-ok">Got it<\/button>/);
     // S5's old words and Not now are gone
     expect(text(html)).not.toMatch(/Not now|three taps|toolbar/);
+  });
+});
+
+describe("HT-172: SignInFailed, Hersir Cloud refused the sign-in", () => {
+  it("one sentence as its title, in an alert, and one button: the way it started", () => {
+    for (const problem of [DENIED, NOT_NOW, NOT_SIGNED_IN]) {
+      for (const [via, button] of [["google", "Continue with Google"], ["email", "Continue with email"]] as const) {
+        const html = renderToStaticMarkup(createElement(SignInFailed, { problem, via, onSignIn: async () => {} }));
+        // OwnScreen's mark, Hersir, then the sentence and the one button
+        expect(text(html)).toBe(`Hersir ${problem} ${button}`);
+        expect(html).toContain(`<h1 class="t-drawer-title">${problem.replace(/'/g, "&#x27;")}</h1>`);
+        expect(html).toMatch(/class="web-outcome" role="alert"/);
+        const buttons = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]));
+        expect(buttons, `${problem} ${via}`).toEqual([button]);
+        // never A1's words, and nothing more to read
+        expect(text(html)).not.toMatch(/Hersir on your phone|Chat with the Chief|Use the account|Home Screen/);
+      }
+    }
+  });
+
+  it("main.ts: the button starts the same sign-in again, the way it started; a refusal never shows A1", () => {
+    // main.ts gives SignInFailed the same signIn as A1, with the screen's way
+    expect(mainTs).toMatch(/createElement\(SignInFailed, \{ problem: screen\.problem, via: screen\.via, onSignIn: signIn \}\)/);
+    expect(mainTs).toMatch(/const signIn = \(via: SignInVia\) => startSignIn\(CLOUD\.server, undefined, via\)/);
+    // a refusal (a SignInError with its way) is that screen, not A1's problem line; a phone signed in ignores it
+    expect(mainTs).toMatch(/e instanceof SignInError && e\.via\) signInFailed = \{ problem: e\.message, via: e\.via \}/);
+    expect(mainTs).toMatch(/if \(signInFailed && \(!device \|\| lapsed\(device\)\)\) return \{ kind: "failed", \.\.\.signInFailed \}/);
+    // and away from /callback, the sign-ins that waited too long go
+    expect(mainTs).toMatch(/dropStaleSignIns\(\)/);
   });
 });
 
