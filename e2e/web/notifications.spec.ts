@@ -348,7 +348,10 @@ async function iphone(page: Page, standalone: boolean) {
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const A1_TITLE = "Hersir on your phone";
-const A1_LAST = "On iPhone, add Hersir to your Home Screen first.";
+/** HT-172: A1's first step in Safari on an iPhone outside the Home Screen (HT-154 had "On iPhone, add Hersir to your Home
+ *  Screen first." as its last line), and the line over the two ways in, the second choice there. */
+const A1_FIRST = "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it.";
+const A1_ANYWAY = "Sign in here anyway";
 const I1 = {
   title: "Add Hersir to your Home Screen",
   why: "On iPhone, notifications only come to Hersir on the Home Screen.",
@@ -381,19 +384,29 @@ const storedNothing = (page: Page) => page.evaluate(async () => {
   return { device, local: localStorage.length };
 });
 
-test.describe("I1 Add to Home Screen, from A1's last line", () => {
+test.describe("I1 Add to Home Screen, from A1's first step", () => {
   test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
   test.skip(({ browserName }) => browserName === "firefox");
 
-  test("Safari's tab on an iPhone: A1 ends with the line, Show me how opens I1 before anything is stored, Got it closes it", async ({ page }) => {
+  test("Safari's tab on an iPhone: A1's first step is the Home Screen, signing in here the second choice; Show me how opens I1 before anything is stored, Got it closes it", async ({ page }) => {
     await iphone(page, false);
     await page.goto(SIGN_IN_PWA);
     await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible({ timeout: 45_000 });
     const before = await storedNothing(page);
     expect(before.device).toBe(false);
-    await expect(page.getByText(A1_LAST)).toBeVisible();
+    await expect(page.getByText(A1_FIRST, { exact: true })).toBeVisible();
+    // HT-172: the order on screen: title, text, the first step and Show me how, then Sign in here anyway over the two ways
+    const main = page.locator("main");
+    const order = await main.evaluate((m) => (m as HTMLElement).innerText.split("\n").map((l) => l.trim()).filter(Boolean));
+    expect(order.slice(order.indexOf(A1_TITLE))).toEqual([A1_TITLE, "Chat with the Chief on your computer and answer what waits for you, from anywhere.",
+      A1_FIRST, "Show me how", A1_ANYWAY, "Continue with Google", "Continue with email", "Use the account your computer signs in with."]);
     const how = page.getByRole("button", { name: "Show me how", exact: true });
     await expect(how).toBeVisible();
+    await expect(how).toHaveClass(/\bprimary\b/);
+    // Show me how is above Sign in here anyway, which is above the two ways in
+    const y = async (l: ReturnType<Page["getByText"]>) => (await l.boundingBox())!.y;
+    expect(await y(how)).toBeLessThan(await y(page.getByText(A1_ANYWAY, { exact: true })));
+    expect(await y(page.getByText(A1_ANYWAY, { exact: true }))).toBeLessThan(await y(page.getByRole("button", { name: "Continue with Google", exact: true })));
     await how.tap();
     const sheet = page.getByRole("dialog", { name: I1.title });
     await expect(sheet).toBeVisible();
@@ -416,7 +429,7 @@ test.describe("I1 Add to Home Screen, from A1's last line", () => {
     await expect(sheet).toHaveCount(0);
   });
 
-  test("no line on Android, in a computer's browser, or in the Home Screen app", async ({ browser }) => {
+  test("no first step and no Sign in here anyway on Android, in a computer's browser, or in the Home Screen app", async ({ browser }) => {
     const cases = [
       { name: "the Home Screen app", ua: IPHONE_SAFARI, mobile: true, standalone: true as boolean | null },
       { name: "Android", ua: ANDROID_CHROME, mobile: true, standalone: null },
@@ -431,7 +444,8 @@ test.describe("I1 Add to Home Screen, from A1's last line", () => {
       await p.goto(SIGN_IN_PWA);
       await expect(p.getByRole("heading", { name: A1_TITLE, exact: true }), c.name).toBeVisible({ timeout: 45_000 });
       await expect(p.locator(".web-ways button"), c.name).toHaveText(["Continue with Google", "Continue with email"]);
-      await expect(p.getByText(A1_LAST), c.name).toHaveCount(0);
+      await expect(p.getByText(A1_FIRST), c.name).toHaveCount(0);
+      await expect(p.getByText(A1_ANYWAY), c.name).toHaveCount(0);
       await expect(p.getByRole("button", { name: "Show me how" }), c.name).toHaveCount(0);
       await ctx.close();
     }

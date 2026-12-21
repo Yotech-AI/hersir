@@ -18,8 +18,10 @@
 // with GA-321's sentence).
 //
 // GA-400: the service worker (sw.ts: the app shell offline, and the computers' sealed pushes) is registered first.
-// HT-154: Safari on an iPhone outside the Home Screen says so on A1, whose last line opens I1 (Add to Home Screen) before
-// anything is stored; nothing shows between pairing and the chat any more, or before the chat.
+// HT-154: Safari on an iPhone outside the Home Screen says so on A1, which opens I1 (Add to Home Screen) before anything
+// is stored; nothing shows between pairing and the chat any more, or before the chat. HT-172: there, adding to the Home
+// Screen is A1's first step, and signing in the second choice. A sign-in Hersir Cloud refused (`/callback?error=…`)
+// shows its sentence and the one way it started (SignInFailed), not A1 again.
 // Notifications (notify.ts, Settings' S6 and S7): with them on, each computer is told so (`remote_push_set`) as its session
 // comes up; one that was off when they were turned off is told when it comes back. HT-154: N1 reads and sets the switches
 // per kind the computer the chip shows has for this phone (`remote_push_kinds`). A tap on a notification while the PWA
@@ -53,11 +55,11 @@ import {
 } from "./notify";
 import { safeUrl } from "./push";
 import {
-  Asking, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignedOut,
+  Asking, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignInFailed, SignedOut,
   type PairingView,
 } from "./screens";
 import { plugin } from "./shims";
-import { base64url, deviceName, finishSignIn, startSignIn, type SignInVia } from "./signin";
+import { SignInError, base64url, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
 import { forgetOutbox } from "../components/phone/outbox";
@@ -73,7 +75,7 @@ import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
 import { webPlace, wsHref } from "./teams/route";
 import { startTeams, teamsEvent } from "./teams/store";
-import { cloudAnswer, cloudChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
+import { cloudAnswer, cloudChanged, cloudClaimChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
 import { setAnsweredHere } from "../api";
 import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
@@ -147,6 +149,8 @@ function takeOffer(): PairingOffer | null {
 // ---- the device ----
 let device: WebDevice | null = null;
 let signInProblem: string | null = null;
+/** HT-172: Hersir Cloud refused the sign-in (`/callback?error=…`): its sentence, and the way it started. */
+let signInFailed: { problem: string; via: SignInVia } | null = null;
 let broken: string | null = null;
 if (callback) {
   try {
@@ -156,8 +160,12 @@ if (callback) {
     device = kept && reg.again ? await saveSignedInAgain(kept, reg) : await saveRegistered(reg, CLOUD.socket);
     offer = takeOffer();
   } catch (e) {
-    signInProblem = message(e);
+    if (e instanceof SignInError && e.via) signInFailed = { problem: e.message, via: e.via };
+    else signInProblem = message(e);
   }
+} else {
+  // sign-ins on their way that waited too long go (HT-172)
+  dropStaleSignIns();
 }
 if (!device) {
   try {
@@ -184,6 +192,7 @@ type Screen =
   | { kind: "broken"; why: string }
   | { kind: "signin"; problem: string | null }
   | { kind: "again"; problem: string | null }
+  | { kind: "failed"; problem: string; via: SignInVia }   // HT-172: Hersir Cloud refused the sign-in
   | { kind: "signedout"; hosts: string[] }
   | { kind: "pair"; note: string | null }   // P1 (HT-148); with a note (removed from a computer), P1 isn't skipped
   | { kind: "pairing"; offer: PairingOffer }
@@ -439,6 +448,8 @@ function startApp(d: WebDevice): Client {
     teamsEvent(event, data, ws);
     // HT-138: a shared project changed; the board catches up
     if (event === "ws.changed") cloudChanged(ws, data);
+    // HT-171: a card was taken or let go: "Taken by" on the board and the card
+    if (event === "claim.changed") cloudClaimChanged(ws);
   };
   // HT-138: the shared boards on app.hersir.dev, kept current from each workspace's feed: on the ring, every 30 seconds
   // while Reverb can't be reached, and once at each reconnect
@@ -633,6 +644,8 @@ function Wait({ go: on }: { go: () => void }) {
 
 function first(): Screen {
   if (broken) return { kind: "broken", why: broken };
+  // HT-172: a refused sign-in shows its sentence and the way it started, for a new phone and one signing in again
+  if (signInFailed && (!device || lapsed(device))) return { kind: "failed", ...signInFailed };
   if (!device) return inviteToken() && !signInProblem ? { kind: "invite" } : { kind: "signin", problem: signInProblem };
   if (lapsed(device)) return { kind: "again", problem: signInProblem };
   if (offer) return { kind: "pairing", offer };
@@ -681,6 +694,8 @@ function Pwa() {
       });
     case "signedout":
       return createElement(SignedOut, { hosts: screen.hosts, onSignIn: signIn });
+    case "failed":
+      return createElement(SignInFailed, { problem: screen.problem, via: screen.via, onSignIn: signIn });
     case "pair":
       if (!d) return null;
       if (!online) return createElement(NoConnection, { hosts: [], onRetry: () => setOnline(navigator.onLine !== false) });

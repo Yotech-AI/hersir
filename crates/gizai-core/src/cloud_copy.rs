@@ -102,11 +102,14 @@ pub struct MemberIn {
 }
 
 /// What opening a shared project here takes besides its rows: the member's folder with their clone of its repository,
-/// and which of their agents work which of its columns (column id → agent ids, in order).
+/// and which of their agents work which of its columns (column id → agent ids, in order). HT-171: `auto`, the columns
+/// whose agents start its cards by themselves here (Starts cards by itself, a column's Auto): this computer's own, as a
+/// column's `auto` isn't shared.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpenCopy {
     pub folder: String,
     pub columns: BTreeMap<String, Vec<String>>,
+    pub auto: Vec<String>,
 }
 
 /// The daily check's finding for one project.
@@ -975,13 +978,19 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
                         }
                         if wrote.log && !own {
                             // in the change log too, as a write here would be (the activity, the devices' feed), by the
-                            // row's id here
-                            let diff = ch.cols.clone().unwrap_or(Value::Null);
-                            match ch.op.as_str() {
-                                "insert" => w.insert(&ch.tbl, &wrote.row_id, diff)?,
-                                "delete" => w.delete(&ch.tbl, &wrote.row_id)?,
-                                _ => w.update(&ch.tbl, &wrote.row_id, diff)?,
+                            // row's id here and by the member who made it (HT-171: "Assigned to you by Ana Ruiz"); a member
+                            // not listed here yet is named once the members are read
+                            let by = Some(ch.member_id.as_str()).filter(|m| !m.trim().is_empty());
+                            if let Some(m) = by {
+                                ensure_actor(c, m, None, "person")?;
                             }
+                            let op = match ch.op.as_str() {
+                                "insert" => "insert",
+                                "delete" => "delete",
+                                _ => "update",
+                            };
+                            let diff = (op != "delete").then(|| ch.cols.clone().unwrap_or(Value::Null));
+                            w.change_by(by, &ch.tbl, &wrote.row_id, op, diff)?;
                         }
                     }
                     Err(e) => {
@@ -1092,6 +1101,26 @@ pub fn open_copy(db: &Db, ws: &str, project_id: &str, rows: &BTreeMap<String, Ve
                     }
                 }
                 crate::columns::write_agents(w, state, &list)?;
+            }
+            // HT-171: the columns that start its cards by themselves here: one that takes agents, has one of yours and a
+            // next column (a finished card isn't picked up again), as a column's Auto asks
+            for state in &open.auto {
+                let col: Option<(String, String, Option<String>)> = c.query_row(
+                    "SELECT name, category, next_state_id FROM workflow_states WHERE id = ?1 AND team_id IS ?2 AND deleted_at IS NULL",
+                    params![state, team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+                let Some((name, category, next)) = col else {
+                    return Err(Error::Invalid("Pick agents for this project's own columns.".into()));
+                };
+                if !crate::columns::takes_agents(&category) {
+                    return Err(Error::Invalid(format!("{name} can't start cards by itself: Backlog, Review, Done and Cancelled columns take no agents.")));
+                }
+                if open.columns.get(state).is_none_or(Vec::is_empty) {
+                    return Err(Error::Invalid(format!("Pick an agent for {name} before it starts cards by itself.")));
+                }
+                if next.is_none() {
+                    return Err(Error::Invalid(format!("{name} can't start cards by itself: it has no next column for a finished card.")));
+                }
+                c.execute("UPDATE workflow_states SET auto = 1 WHERE id = ?1", [state])?;
             }
             w.insert("projects", project_id, serde_json::json!({ "key": key, "shared": "copy" }))?;
             Ok(())

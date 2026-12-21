@@ -82,6 +82,9 @@ pub enum Note {
     /// HT-140: a shared card was taken or released here, another computer holds one, a run's claim was renewed, released or
     /// lost (see `claims`): the `claims-changed` event, with the card's id (null: several).
     ClaimsChanged(Option<String>),
+    /// HT-171: you were removed from a workspace (see `workspaces::removed`): the `workspace-removed` event, with its name
+    /// (TC06's "You were removed from Yotech").
+    WorkspaceRemoved(String),
 }
 
 impl Note {
@@ -115,6 +118,7 @@ impl Note {
             Note::WorkspacesChanged => ("workspaces-changed".into(), Value::Null),
             Note::OutboxChanged(items) => ("outbox-changed".into(), value(to_value(items))),
             Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),
+            Note::WorkspaceRemoved(name) => ("workspace-removed".into(), json!({ "name": name })),
         }
     }
 }

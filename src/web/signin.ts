@@ -1,14 +1,15 @@
 // Signing the PWA in to Hersir Cloud (PROTOCOL.md, *The PWA (Hersir web)*; research 3.4; GA-397): OAuth 2.0's
 // authorization code with PKCE (S256) for the public client *Hersir web*, in the PWA's own tab.
 //
-// 1. `startSignIn`: a verifier and a state, kept in this tab's sessionStorage, and the tab goes to Hersir Cloud's
-//    `/oauth/authorize`. Hersir Cloud asks for the email address, the password and the authenticator's code on its own
-//    pages (its CORS keeps them off this origin), then asks *Sign in Hersir web?*.
+// 1. `startSignIn`: a verifier and a state, kept in this browser's localStorage under a key with the state in it
+//    (HT-172), and the tab goes to Hersir Cloud's `/oauth/authorize`. Hersir Cloud asks for the email address, the
+//    password and the authenticator's code on its own pages (its CORS keeps them off this origin); HT-172's contract: a
+//    first-party client such as Hersir web gets no *Sign in Hersir web?* page, and a session already there answers at once.
 // 2. Hersir Cloud sends the tab back to `<this origin>/callback?code=…&state=…` (https://app.hersir.dev/callback).
-//    `finishSignIn` checks the state, trades the code and the verifier for the browser's token (`POST /oauth/token`,
-//    allowed by CORS), and registers this device with it (`POST /api/v1/devices`, `kind: "web"`): its own id, name and
-//    two key pairs, X25519 and Ed25519, made here as non-extractable `CryptoKey`s. Its answer, the device's own token,
-//    is what the PWA uses from then on; the browser's token is spent.
+//    `finishSignIn` finds the sign-in by the state, trades the code and the verifier for the browser's token
+//    (`POST /oauth/token`, allowed by CORS), and registers this device with it (`POST /api/v1/devices`, `kind: "web"`):
+//    its own id, name and two key pairs, X25519 and Ed25519, made here as non-extractable `CryptoKey`s. Its answer, the
+//    device's own token, is what the PWA uses from then on; the browser's token is spent.
 //
 // The client id is a build-time setting, VITE_HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8).
 //
@@ -17,6 +18,13 @@
 // Google card: `GET /oauth/authorize?…&via=google` sends the browser on to Google, and after Google and the
 // authenticator's code it comes back to `/callback` as with email; Google's errors show on Hersir Cloud's pages). A Hersir
 // Cloud that doesn't know `via` ignores it and shows its own sign-in page.
+// HT-172 (the contract with HC, word for word on both cards): Continue with email sends `via=email` too, for Hersir Cloud's
+// email step only. A refusal comes back to `/callback?error=…&error_description=…&state=…`: `finishSignIn` throws a
+// SignInError with one sentence of the PWA's own (never Hersir Cloud's description) and the way it started, so the screen
+// offers that one way again. The sign-in on its way is in localStorage, not sessionStorage: Brave and Safari can come back
+// from cloud.hersir.dev in another tab or context, whose sessionStorage is empty. Each has a key of its own, KEY with its
+// state after a colon, so two tabs don't overwrite each other's; it goes once used, or after SIGN_IN_MS. The state
+// starts with `g.` or `e.`, the way it started, so a refusal whose sign-in is gone still knows which way to offer.
 // Coming back (A5): a device whose token ran out signs in again as itself, with its own id and keys (`Kept`), so the
 // computers that pinned them at pairing take it back without pairing again.
 import { generateBoxKeys, random, toBase64, utf8, type BoxKeys, type Bytes } from "./noise";
@@ -32,19 +40,76 @@ const SIGN_IN_MS = 30 * 60 * 1000;
 /** An Ed25519 key pair: the secret a non-extractable `CryptoKey`, the public key its 32 bytes. */
 export type SignKeys = { secret: CryptoKey; pub: Bytes };
 
-/** A sign-in on its way, as this tab keeps it. `after`: where to go once signed in (a pairing link's path, never its
- *  secret). */
-type Pending = { verifier: string; state: string; server: string; redirect: string; at: number; after?: string };
+/** How the sign-in starts on Hersir Cloud: its email step (`via=email`), or straight on to Google (`via=google`). */
+export type SignInVia = "email" | "google";
 
-/** A sentence for a sign-in that went wrong, to show on A1 or A5. `code`: Hersir Cloud's code for it, when it gave one. */
+/** A sign-in on its way, as this browser keeps it. `after`: where to go once signed in (a pairing link's path, never its
+ *  secret). `via`: the way it started. */
+type Pending = { verifier: string; state: string; server: string; redirect: string; at: number; after?: string; via?: SignInVia };
+
+/** A sentence for a sign-in that went wrong, to show on A1 or A5. `code`: Hersir Cloud's code for it, when it gave one.
+ *  `via`: Hersir Cloud refused the sign-in (`/callback?error=…`), which started this way: the screen offers it again, alone. */
 export class SignInError extends Error {
-  constructor(message: string, readonly code: string | null = null) {
+  constructor(message: string, readonly code: string | null = null, readonly via: SignInVia | null = null) {
     super(message);
   }
 }
 
-/** How the sign-in starts on Hersir Cloud: its own page (email and password), or straight on to Google (`via=google`). */
-export type SignInVia = "email" | "google";
+/** The sentences for a refusal at `/callback?error=…`, one each, by its OAuth error. */
+export const DENIED = "You didn't let Hersir on this phone sign in.";
+export const NOT_NOW = "Hersir Cloud couldn't sign you in just now.";
+export const NOT_SIGNED_IN = "Hersir Cloud didn't sign you in.";
+export const STALE = "That sign-in was started elsewhere or too long ago. Sign in again.";
+
+/** A refusal's sentence: Hersir Cloud's `error_description` isn't shown, as anyone can make a link with one. */
+export function refusalText(error: string): string {
+  if (error === "access_denied") return DENIED;
+  if (error === "temporarily_unavailable" || error === "server_error") return NOT_NOW;
+  return NOT_SIGNED_IN;
+}
+
+/** The way a state was made for: its `g.` or `e.`. */
+export function viaOfState(state: string | null): SignInVia | null {
+  return state?.startsWith("g.") ? "google" : state?.startsWith("e.") ? "email" : null;
+}
+
+const pendingKey = (state: string) => `${KEY}:${state}`;
+
+/** This browser's localStorage, or null where the browser refuses it. */
+function store(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readPending(raw: string | null): Pending | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as Pending;
+    return p && typeof p.verifier === "string" && typeof p.state === "string" && typeof p.server === "string" && typeof p.at === "number" ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes the sign-ins on their way that are older than SIGN_IN_MS, or can't be read. */
+export function dropStaleSignIns(now = Date.now()): void {
+  const s = store();
+  if (!s) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k?.startsWith(`${KEY}:`)) keys.push(k);
+    }
+    for (const k of keys) {
+      const p = readPending(s.getItem(k));
+      if (!p || now - p.at > SIGN_IN_MS) s.removeItem(k);
+    }
+  } catch { /* the browser's storage: nothing to tidy */ }
+}
 
 const subtle = () => globalThis.crypto.subtle;
 
@@ -61,14 +126,21 @@ export async function challenge(verifier: string): Promise<string> {
 /** Where Hersir Cloud sends the tab back: this origin's /callback (https://app.hersir.dev/callback). */
 export const redirectUri = (): string => `${location.origin}/callback`;
 
-/** Starts signing in: the tab goes to Hersir Cloud's sign-in. `after`: a path to open once signed in. `via`: "google" adds
- *  `via=google`, so Hersir Cloud goes straight on to Google; everything else is the same. */
+/** Starts signing in: the tab goes to Hersir Cloud's sign-in. `after`: a path to open once signed in. `via`: `via=google`
+ *  goes straight on to Google, `via=email` to Hersir Cloud's email step; everything else is the same. */
 export async function startSignIn(server: string, after?: string, via: SignInVia = "email"): Promise<void> {
   if (!CLIENT_ID) throw new SignInError("This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID).");
   const verifier = base64url(random(32));
-  const state = base64url(random(16));
-  const pending: Pending = { verifier, state, server, redirect: redirectUri(), at: Date.now(), ...(after ? { after } : {}) };
-  sessionStorage.setItem(KEY, JSON.stringify(pending));
+  const state = `${via === "google" ? "g" : "e"}.${base64url(random(16))}`;
+  const pending: Pending = { verifier, state, server, redirect: redirectUri(), at: Date.now(), via, ...(after ? { after } : {}) };
+  dropStaleSignIns();
+  try {
+    const s = store();
+    if (!s) throw new Error("no localStorage");
+    s.setItem(pendingKey(state), JSON.stringify(pending));
+  } catch {
+    throw new SignInError("This browser doesn't let Hersir keep the sign-in. Allow site data for this site, then sign in again.");
+  }
   const q = new URLSearchParams({
     response_type: "code",
     client_id: CLIENT_ID,
@@ -78,17 +150,18 @@ export async function startSignIn(server: string, after?: string, via: SignInVia
     code_challenge: await challenge(verifier),
     code_challenge_method: "S256",
   });
-  if (via === "google") q.set("via", "google");
+  q.set("via", via);
   location.assign(`${server}/oauth/authorize?${q}`);
 }
 
-function takePending(): Pending | null {
-  const raw = sessionStorage.getItem(KEY);
-  sessionStorage.removeItem(KEY);
-  if (!raw) return null;
+/** The sign-in on its way that `state` names, taken out of the storage: it is used once. */
+function takePending(state: string | null): Pending | null {
+  const s = store();
+  if (!s || !state) return null;
   try {
-    const p = JSON.parse(raw) as Pending;
-    return typeof p.verifier === "string" && typeof p.state === "string" && typeof p.server === "string" ? p : null;
+    const p = readPending(s.getItem(pendingKey(state)));
+    s.removeItem(pendingKey(state));
+    return p && p.state === state ? p : null;
   } catch {
     return null;
   }
@@ -183,17 +256,18 @@ export async function register(server: string, browserToken: string, appVersion:
   };
 }
 
-/** Finishes signing in at /callback: the state checked, the code traded, this device registered. Throws a SignInError
- *  with the sentence for A1 or A5. `kept`: the device on this phone whose sign-in ran out (A5), which signs in again as
- *  itself; when Hersir Cloud has it on another account (409 `exists`: the person signed in as someone else), this phone
- *  registers as a new device instead, and its computers, which that account doesn't reach, go. */
+/** Finishes signing in at /callback: the sign-in found by its state, the code traded, this device registered. Throws a
+ *  SignInError with the sentence for A1 or A5; for Hersir Cloud's refusal (`?error=…`), with the way it started.
+ *  `kept`: the device on this phone whose sign-in ran out (A5), which signs in again as itself; when Hersir Cloud has it
+ *  on another account (409 `exists`: the person signed in as someone else), this phone registers as a new device
+ *  instead, and its computers, which that account doesn't reach, go. */
 export async function finishSignIn(params: URLSearchParams, appVersion: string, kept?: Kept): Promise<Registered> {
-  const p = takePending();
+  const state = params.get("state");
+  const p = takePending(state);
+  dropStaleSignIns();
   const error = params.get("error");
-  if (!p || Date.now() - p.at > SIGN_IN_MS || params.get("state") !== p.state) {
-    throw new SignInError("That sign-in was started elsewhere or too long ago. Sign in again.");
-  }
-  if (error) throw new SignInError(error === "access_denied" ? "You didn't let Hersir on this phone sign in." : "Hersir Cloud didn't sign you in. Sign in again.");
+  if (error) throw new SignInError(refusalText(error), error, p?.via ?? viaOfState(state) ?? "email");
+  if (!p || Date.now() - p.at > SIGN_IN_MS) throw new SignInError(STALE);
   const code = params.get("code");
   if (!code) throw new SignInError("Hersir Cloud didn't sign you in. Sign in again.");
   const browserToken = await token(p, code);

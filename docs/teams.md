@@ -282,3 +282,31 @@ teams_end
   another computer (`/teams/take`, `/teams/touch`).
 - **Stills**: `TEAMS_SHOTS=<folder>` gives each Hersir `HERSIR_TOUR_DIR=<folder>/<name>`, so its self-test can take
   stills there (`tour_still`).
+
+## What HT-142 left of the design (HT-171)
+
+HT-134's design notes are in `design/teams/` (its `README.md` names every frame and its words). Only with `TEAMS_ON`.
+
+- **Starts cards by itself** (TD15): Open on this computer has a box on each of the project's columns here, a column's Auto,
+  this computer's own (a column's `auto` isn't shared). It can be ticked only on a column that takes agents, with one of
+  your agents picked and a next column; it starts as your own same-named column has it. `openSharedProject` takes `auto`:
+  the column ids that start cards by themselves (none when left out); Hersir refuses a column that takes no agents, has no
+  agent picked or has no next column.
+- **A teammate's run** (TD22): a shared card another member holds says, while their run goes, "Frontend Agent for Ben Smit
+  is working · 12 min" with the teal dot and "Taken by Ben Smit on MacBook · Claude Code, Opus 5.5", from the card's run
+  summaries (`cardRunSummaries`, `ALLOWED`: the `run_summaries` rows Hersir Cloud's feed brings). Without a run: "Taken by
+  Ben Smit on MacBook".
+- **Assigned to you by** (TD21): a card that waits for your Take says who assigned it ("Assigned to you by Ana Ruiz"), from
+  the card's activity; "Assigned to you" when that isn't known or you did it yourself.
+- **The notices** (TC02, TC05, TC06, TC07): the outbox sends each item's refusal code, workspace, card, table, row and your
+  text (`OutboxEntry`; HT-136's `OutboxItem` stays as it was). A card deleted on Hersir Cloud while you wrote (`409
+  deleted`) says so on its page with your text and Copy my text (Hersir Cloud has no call yet to restore a card, so
+  there's no Restore). A comment the secret check held back says so under the comment, with Keep it here (its change is
+  dropped; the comment stays here). Above the page, once: "You were removed from Yotech" (the `workspace-removed` event,
+  with the workspace's name) and "You can only view Yotech's projects now" (your role went to Viewer), with Waiting to be
+  sent when changes wait.
+- **Taken by on app.hersir.dev** (TW42, TW44): the web board reads `GET /workspaces/{ws}/claims` with the rows, again on
+  Reverb's `claim.changed`, every 30 seconds while Reverb is down and at each reconnect. A held card no agent works on says
+  "Taken by Ana on PC" on the board; the card has Taken by in Properties and the holder's run in its Agent run, as on the
+  desktop.
+- **The phone's board** stays read-only: HT-134 draws it so (TP04).

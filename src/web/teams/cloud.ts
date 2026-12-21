@@ -25,6 +25,12 @@
 // tab has, so a text someone changed meanwhile is refused (`409 version`) rather than lost. Once sent, the feed is read, so
 // the change shows here as on every computer. A refusal shows Hersir Cloud's sentence, as it is. What only a computer has
 // (labels, runs, files, archive, pull requests) stays refused with READ_ONLY.
+//
+// HT-171: whose each card is, as on the desktop: `GET /workspaces/{ws}/claims` (HT-170, every role) → `[{ task_id,
+// member_id, device_name, expires_at }]`, the live claims of the cards shared there now; read with the rows, again on
+// Reverb's `claim.changed`, every 30 seconds while Reverb can't be reached and at each reconnect. A Hersir Cloud without
+// the call has none. The board tags a held card "Taken by Ana on PC"; the card says "Taken by" and, while the holder's run
+// goes, "Frontend Agent for Ben Smit is working · 12 min" (cloudClaims, cloudClaim).
 import { emit } from "@tauri-apps/api/event";
 import { forgetKept } from "../../lib/share";
 import { TEAMS_ON } from "../../lib/teams";
@@ -34,7 +40,7 @@ import { members as readMembers, request, type WorkspaceRole } from "./api";
 import * as R from "./cloudRows";
 import { keyBetween } from "../../lib/sortKey";
 import { version as SHARING_VERSION } from "../../../crates/gizai-core/sharing-schema.json";
-import type { TaskPatch, WorkspaceMember } from "../../types";
+import type { CardClaim, RunSummary, TaskPatch, WorkspaceMember } from "../../types";
 
 /** While Reverb can't be reached, the feed is asked this often (the contract). */
 export const POLL_EVERY = 30_000;
@@ -66,6 +72,8 @@ type Copy = {
   error: string | null;
   /** The reads and the feed, one after another. */
   chain: Promise<void>;
+  /** HT-171: the live claims, by card id (`GET …/claims`). */
+  claims: Map<string, { memberId: string; deviceName: string; expiresAt: number }>;
 };
 
 /** The device the calls go with, and the socket's state (the web client's Reverb connection). */
@@ -116,7 +124,7 @@ function copyOf(ws: string): Copy {
   let c = copies.get(ws);
   if (!c) {
     c = { id: ws, tables: new Map(), members: [], listed: null, loaded: new Set(), seq: 0, seen: [], ready: false, loading: false, error: null,
-      chain: Promise.resolve() };
+      chain: Promise.resolve(), claims: new Map() };
     copies.set(ws, c);
   }
   return c;
@@ -157,7 +165,46 @@ async function load(c: Copy) {
   c.ready = true;
   c.error = null;
   await feed(c);
+  await readClaims(c);
   changed(c, ["projects", "tasks", "comments", "workflow_states", "labels", "runs", "actors"]);
+}
+
+/** HT-171: `GET …/claims`: the live claims of the workspace's shared cards. A Hersir Cloud without the call, or one that
+ *  can't be reached, leaves them as they were: a claim is a tag, never a reason the board doesn't show. */
+async function readClaims(c: Copy): Promise<boolean> {
+  const d = link?.device;
+  if (!d) return false;
+  let list: unknown;
+  try { list = await request(d, "GET", `${path(c.id)}/claims`); } catch { return false; }
+  const next = new Map<string, { memberId: string; deviceName: string; expiresAt: number }>();
+  for (const x of Array.isArray(list) ? list : []) {
+    const o = (x ?? {}) as Record<string, unknown>;
+    if (typeof o.task_id !== "string" || typeof o.member_id !== "string") continue;
+    next.set(o.task_id, { memberId: o.member_id, deviceName: typeof o.device_name === "string" ? o.device_name : "", expiresAt: R.msOf(o.expires_at) ?? 0 });
+  }
+  const same = next.size === c.claims.size && [...next].every(([k, v]) => {
+    const w = c.claims.get(k);
+    return !!w && w.memberId === v.memberId && w.deviceName === v.deviceName && w.expiresAt === v.expiresAt;
+  });
+  c.claims = next;
+  return !same;
+}
+
+/** HT-171: reads the claims again, and the screens that show the workspace draw them. */
+function syncClaims(c: Copy): Promise<void> {
+  return queue(c, async () => {
+    if (!c.ready) return;
+    if (await readClaims(c)) {
+      tell();
+      if (scope === c.id) emit("claims-changed", null).catch(() => {});
+    }
+  });
+}
+
+/** HT-171: Reverb's `claim.changed { task_id }` on `private-workspace.<ws>`: a card was taken, changed hands or was let go. */
+export function cloudClaimChanged(ws: string) {
+  const c = copies.get(ws);
+  if (c?.ready) void syncClaims(c);
 }
 
 /** `GET …/projects`: the projects the workspace shares now. */
@@ -258,14 +305,14 @@ export function cloudChanged(ws: string, data: unknown) {
 
 /** The socket is back: every copy asks once. */
 export function cloudReconnected() {
-  for (const c of copies.values()) if (c.ready) void sync(c);
+  for (const c of copies.values()) if (c.ready) { void sync(c); void syncClaims(c); }
 }
 
 /** Every 30 seconds while Reverb can't be reached: every copy asks, and the socket is tried again. */
 function poll() {
   if (!link || link.relayUp()) return;
   link.relay();
-  for (const c of copies.values()) if (c.ready || c.error) void sync(c);
+  for (const c of copies.values()) if (c.ready || c.error) { void sync(c); void syncClaims(c); }
 }
 
 /** Reads now, as the 30-second ask does (tests, and a page's Try again). */
@@ -325,6 +372,35 @@ export function workspaceMembers(ws: string): WorkspaceMember[] {
   const me = yours.get(ws)?.memberId;
   const roleOf = (r: unknown): WorkspaceRole => (r === "owner" || r === "admin" || r === "member" ? r : "viewer");
   return (c?.members ?? []).map((m) => ({ memberId: m.memberId, actorId: m.memberId, name: m.name, role: roleOf(m.role), isYou: m.memberId === me }));
+}
+
+/** HT-171: whose a card is, as the desktop's `cardClaim` answers it: the member (by name) and their computer; `isYours`
+ *  when it is your member's (on one of your computers). Null when nobody holds it, or a claim ran out. */
+export function cloudClaim(ws: string, taskId: string): CardClaim | null {
+  const c = copies.get(ws);
+  const h = c?.claims.get(taskId);
+  if (!c || !h || (h.expiresAt && h.expiresAt <= Date.now())) return null;
+  const name = c.members.find((m) => m.memberId === h.memberId)?.name ?? "Someone";
+  return { taskId, memberId: h.memberId, memberName: name, deviceName: h.deviceName, expiresAt: h.expiresAt, isYours: h.memberId === yours.get(ws)?.memberId };
+}
+
+/** HT-171: a card's run summaries as the desktop's `cardRunSummaries` answers them, newest first (a teammate's run). */
+export function cloudRunSummaries(ws: string, taskId: string): RunSummary[] {
+  const c = copies.get(ws);
+  const s = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+  return [...(c?.tables.get("run_summaries")?.values() ?? [])].filter((r) => r.task_id === taskId).map((r): RunSummary => ({
+    runId: String(r.run_id ?? ""), taskId, agentName: s(r.agent_name) ?? "An agent", agentRole: s(r.agent_role), memberId: s(r.member_id),
+    computerName: s(r.computer_name) ?? "", cli: s(r.cli), model: s(r.model), startedAt: R.msOf(r.started_at), endedAt: R.msOf(r.ended_at),
+    status: s(r.status) ?? "done", outcome: s(r.outcome), summary: s(r.summary), branch: s(r.branch),
+  })).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+}
+
+/** HT-171: the live claims of the workspace's cards, by card id. */
+export function cloudClaims(ws: string): Map<string, CardClaim> {
+  const c = copies.get(ws);
+  const out = new Map<string, CardClaim>();
+  for (const id of c?.claims.keys() ?? []) { const x = cloudClaim(ws, id); if (x) out.set(id, x); }
+  return out;
 }
 
 /** Whether the adapter answers `cmd` now: a workspace's board or card shows, and it is one of their reads or writes. */

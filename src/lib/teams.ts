@@ -57,6 +57,8 @@ export const STOP_TEXT = "It stays on this computer as it is. The workspace's me
 export const OPEN_PROJECT_TITLE = (name: string) => `Open ${name} on this computer`;
 export const OPEN_PROJECT_LEAD = "To take its cards here, Hersir needs your clone of its repository and which of your agents work its columns.";
 export const OPEN_PROJECT_COLUMNS_HINT = "These are this computer's own: the workspace doesn't see them. Your agents start only the cards you take.";
+/** HT-171: on each of its columns here (TD15): the column's Auto, this computer's own. */
+export const STARTS_BY_ITSELF = "Starts cards by itself";
 export const cloneOf = (repo: string, branch: string | null) => `A clone of ${repo}${branch ? `, on ${branch}` : ""}.`;
 export const notItsClone = (folder: string, theirs: string | null, repo: string) =>
   theirs ? `${folder} is a clone of ${theirs}, not of ${repo}.` : `${folder} isn't a clone of ${repo}.`;
@@ -85,6 +87,43 @@ export const tookFirstLine = (first: string) => `Your agents leave it. Ask ${fir
 export const yoursElsewhere = (device: string) => `Taken by you on ${device}`;
 export const yoursElsewhereLine = (here: string | null, device: string) =>
   `Your agents${here ? ` on ${here}` : " here"} leave it. Release it on ${device} to take it here.`;
+
+/** HT-171: where a card waits for your Take (TD21): who gave it to you, when the card's activity says. */
+export const assignedBy = (name: string | null) => (name ? `Assigned to you by ${name}` : "Assigned to you");
+
+/** HT-171: a teammate's run on a shared card (TD22; TW44 on app.hersir.dev): "Frontend Agent for Ben Smit is working · 12
+ *  min", "Taken by Ben Smit on MacBook · Claude Code, Opus 5.5", and where its log is. */
+export const teammateWorking = (agent: string, member: string, time: string) => `${agent} for ${member} is working · ${time}`;
+export const teammateTaken = (member: string, device: string, cli: string, model: string) =>
+  `Taken by ${member} on ${device}${cli || model ? ` · ${[cli, model].filter(Boolean).join(", ")}` : ""}`;
+export const runIsThere = (member: string, device: string) => `The run's log, the worktree and the editor are on ${possessive(firstName(member))} ${device}.`;
+/** A run summary's CLI as people say it ("claude_code" → "Claude Code"); another computer's own CLI as its id. */
+const CLIS: Record<string, string> = {
+  claude_code: "Claude Code", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", grok: "Grok Build", muse: "Muse Code", antigravity: "Antigravity",
+};
+export const cliSaid = (cli: string | null | undefined) => (cli ? CLIS[cli] ?? cli : "");
+/** Whether a run summary's run goes now. */
+export const runGoes = (status: string, endedAt: number | null | undefined) => !endedAt && (status === "running" || status === "queued" || status === "waiting_approval");
+
+// HT-171: the conflicts' notices (TC02, TC05, TC06, TC07), as the design words them.
+/** TC02: the card was deleted while you wrote; Hersir Cloud's sentence ("GFW-12 was deleted by Ana Ruiz.") is its title. */
+export const DELETED_LINE = "What you wrote is kept below, to copy. An owner or admin can restore the card.";
+export const COPY_MY_TEXT = "Copy my text";
+/** TC05: a comment that looks like it holds a secret. */
+export const SECRET_TITLE = "This comment looks like it holds a secret, so Hersir didn't share it";
+export const SECRET_LINE = "Edit it, or keep it on this computer: then only you see it.";
+export const KEEP_IT_HERE = "Keep it here";
+/** TC06: you were removed from a workspace. */
+export const removedTitle = (ws: string) => `You were removed from ${ws}`;
+export const REMOVED_LINE = "Its projects are gone from this computer; your branches and worktrees stay.";
+/** TC07: you became a viewer. Who made you one isn't known on this computer, so the design's "Ana Ruiz made you a viewer."
+ *  shows only with a name. */
+export const viewerNowTitle = (ws: string) => `You can only view ${possessive(ws)} projects now`;
+export function viewerNowLine(by: string | null, waiting: number): string {
+  const who = by ? `${by} made you a viewer. ` : "";
+  if (waiting === 0) return who.trim();
+  return `${who}Your ${waiting === 1 ? "waiting change wasn't" : `${waiting} waiting changes weren't`} sent: ${waiting === 1 ? "it is" : "they are"} in Waiting to be sent, to copy.`;
+}
 
 /** The description conflict (TC01). */
 export const CONFLICT_LINE = "Yours is kept below. Pick one; the other is in the card's Activity.";
