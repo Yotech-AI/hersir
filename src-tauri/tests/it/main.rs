@@ -124,6 +124,8 @@ mod ht142_teams_on_screen_flow_test;
 mod ht148_pair_request_flow_test;
 mod ht154_push_kinds_test;
 mod ht155_site_flow_test;
+// HT-169 QA: shared labels with the names of a member's own labels, with two Hersirs on the fake Hersir Cloud
+mod ht169_shared_labels_flow_test;
 mod lead_merge_test;
 mod limits_flow_test;
 mod login_path_other_systems_test;
