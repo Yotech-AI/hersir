@@ -446,6 +446,8 @@ pub fn share_begin(db: &Db, project_id: &str, workspace_id: &str) -> Result<Shar
             }
         }
         let c = w.conn();
+        // HT-169: a card's label that is a shared label of the workspace here goes as the shared label
+        crate::cloud_copy::to_shared_rows(c, workspace_id, &mut rows)?;
         let mut held = 0;
         for (table, list) in rows.iter_mut() {
             let Some(t) = schema.table(table) else { continue };

@@ -567,6 +567,9 @@ pub fn drop_item(st: &AppState, id: &str) -> Result<(), String> {
 /// HT-139: a change names your member actor where it named you (`cloud_copy::to_members`); what Hersir Cloud took gives
 /// a new card its number and the row its version (`took`); a refused change goes back to the server's row and stays in
 /// the outbox with its line (`refusal_line`, `roll_back`).
+///
+/// HT-169: a card's label goes by the workspace's label id (`cloud_copy::to_shared`); a change of this computer's own
+/// label that a shared label is merged with leaves the outbox unsent, and is counted with the rest.
 pub fn send_now(st: &AppState) -> Result<usize, String> {
     let _one = lock(&teams(st).sending);
     let waiting = cloud_share::workspaces_waiting(&st.db).map_err(core)?;
@@ -599,6 +602,13 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                     out.push(ch);
                 }
             }
+            if out.is_empty() {
+                continue;
+            }
+            // HT-169: a card's label by the workspace's id; a change of this computer's own label that a shared label
+            // is merged with stays here
+            let stayed = cloud_copy::to_shared(&st.db, &mut out).map_err(core)?;
+            done += stayed;
             if out.is_empty() {
                 continue;
             }
