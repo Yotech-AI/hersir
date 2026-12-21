@@ -29,8 +29,7 @@
 //!   (GA-383); `set_relay_delay` makes each `client-m` reach the other member that much later, in order, as over a
 //!   slow relay (GA-421). HT-148: `pairing_requests` lists the phones' requests, `expire_pairing_request` ends one's 2
 //!   minutes, `set_request_length` makes new ones shorter, and `replace_next_request_key` puts another X25519 key in the
-//!   next request as its computer reads it. HT-172: `hide_request_route` plays a Hersir Cloud without that route yet: a
-//!   bare 404 (or 405) with no `error`, as production answered on 21 Dec.
+//!   next request as its computer reads it.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc;
@@ -84,9 +83,6 @@ pub(super) struct RelayState {
     request_ms: Option<i64>,
     /// The next request's X25519 key is another one as its computer reads it (`replace_next_request_key`).
     swap_request: bool,
-    /// HT-172: `POST /pairings/requests` answers this bare status (404 or 405, no `error`), as a Hersir Cloud without the
-    /// route does (`hide_request_route`); None: the route as above.
-    no_request_route: Option<u16>,
     /// (host, device, account, created_at)
     pairs: Vec<(String, String, String, i64)>,
     sockets: HashMap<String, SocketState>,
@@ -414,13 +410,6 @@ impl super::FakeCloud {
         self.state().relay.request_ms = Some(ms);
     }
 
-    /// HT-172: plays a Hersir Cloud that has no `POST /pairings/requests` yet (production on 21 Dec): from now on it answers
-    /// a bare `status`, Laravel's answer to an unknown route, with a `message` and no `error`: 404, or 405 when another
-    /// method has the path. None: the route answers again. Nothing else changes.
-    pub fn hide_request_route(&self, status: Option<u16>) {
-        self.state().relay.no_request_route = status;
-    }
-
     /// Plays a server that puts its own key in between: the next request's X25519 key, as its computer reads it
     /// (`GET /pairings/requests/{id}`), is another one, so the computer shows other numbers than the phone.
     pub fn replace_next_request_key(&self) {
@@ -516,14 +505,6 @@ pub(super) fn api(shared: &Shared, method: &str, parts: &[&str], account: &str, 
     let reply = match (method, parts) {
         // HT-148: a signed-in phone asks one of the account's computers to add it
         ("POST", ["pairings", "requests"]) => {
-            // HT-172: a Hersir Cloud without the route answers before anything else, with no `error`
-            match s.relay.no_request_route {
-                Some(405) => return Some(Reply::json(405, &json!({
-                    "message": "The POST method is not supported for route api/v1/pairings/requests. Supported methods: GET, HEAD.",
-                }))),
-                Some(status) => return Some(Reply::json(status, &json!({ "message": "The route api/v1/pairings/requests could not be found." }))),
-                None => {}
-            }
             if !plan_active(&s, account) {
                 return Some(plan_required());
             }

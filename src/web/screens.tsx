@@ -16,19 +16,18 @@
 // HT-172: there, adding to the Home Screen is A1's first step, as the Home Screen app keeps its own storage apart from
 // Safari's and a sign-in in Safari doesn't carry over: Add Hersir to your Home Screen first, with Show me how (I1), and
 // under it Sign in here anyway with the two ways in, as the second choice. A sign-in Hersir Cloud refused
-// (`/callback?error=…`) shows one sentence and one button, the way it started (SignInFailed), never A1 again. A computer
-// picked on P1 that Hersir Cloud can't ask yet says to scan its QR code, with Back to the list (CantAsk).
+// (`/callback?error=…`) shows one sentence and one button, the way it started (SignInFailed), never A1 again.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
-  QrCode, RefreshCw, Share, Smartphone, SquarePlus, WifiOff, type LucideIcon,
+  RefreshCw, Share, Smartphone, SquarePlus, WifiOff, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
 import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
-import { cantAskYet, notPairedText, type NotPairedWhy } from "./pair";
+import { notPairedText, type NotPairedWhy } from "./pair";
 import type { SignInVia } from "./signin";
 import { StatusDot, type Status } from "./StatusDot";
 
@@ -392,25 +391,6 @@ export function NotPairedScreen({ host, why, lastSeenAt, onAgain, onOther }: {
         <button type="button" className="btn primary web-wide" onClick={onAgain}>{askAgain(host)}</button>
         {onOther && <button type="button" className="btn web-wide" onClick={onOther}>{PICK_ANOTHER}</button>}
       </div>
-    </OwnScreen>
-  );
-}
-
-/** HT-172: the computer picked can't be asked through Hersir Cloud yet: scan its QR code instead, and Back to the list. */
-export const cantAskTitle = (host: string) => `Pair with the QR code on ${host}`;
-export const BACK_TO_LIST = "Back to the list";
-
-/** HT-172: Hersir Cloud can't take a phone's request yet (pair.ts `CantAskYet`): the way that still pairs, the QR code on
- *  the computer, and one button back to P1. */
-export function CantAsk({ host, onBack }: { host: string; onBack: () => void }) {
-  return (
-    <OwnScreen label={cantAskTitle(host)} fill>
-      <div className="web-outcome" role="alert">
-        <Icon icon={QrCode} size={22} className="web-outcome-icon" />
-        <h1 className="t-drawer-title">{cantAskTitle(host)}</h1>
-        <p className="web-text">{cantAskYet(host)}</p>
-      </div>
-      <button type="button" className="btn web-wide web-end" onClick={onBack}>{BACK_TO_LIST}</button>
     </OwnScreen>
   );
 }

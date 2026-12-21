@@ -43,9 +43,7 @@
 //! (waits 30 s at most for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the
 //! request's 2 minutes now), `/pair/request/length?ms=<ms>` (new requests last that long, for P5 without 2 minutes' wait),
 //! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers) and
-//! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-172:
-//! `/pair/request/no-route?status=404|405|off` (the fake answers a phone's request with that bare status and no `error`, as
-//! Hersir Cloud did before it had the route; 404 by default, `off` brings the route back). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you.
 //!
@@ -379,9 +377,7 @@ mod harness {
     /// - `/pair/request/expire[?device=<id>]`: the fake ends the request PC asks about now (its 2 minutes);
     /// - `/pair/request/length?ms=<ms>`: new requests last that long on the fake (2 minutes to begin with);
     /// - `/pair/request/swap-key`: the fake puts another X25519 key in the next request, so PC shows other numbers;
-    /// - `/pair/request/clear`: Not this phone on every request PC asks about, so one an earlier test left goes;
-    /// - HT-172: `/pair/request/no-route?status=404|405|off`: the fake answers `POST /pairings/requests` with that bare
-    ///   status and no `error` (404 by default), as Hersir Cloud without the route; `off` brings the route back.
+    /// - `/pair/request/clear`: Not this phone on every request PC asks about, so one an earlier test left goes.
     /// HT-148: the request PC asks about from the phone `device` (its newest), or the first that waits when `device` is
     /// empty.
     fn request_of(pc: &AppState, device: &str) -> Option<remote::PairRequest> {
@@ -461,16 +457,6 @@ mod harness {
             "/pair/request/swap-key" => {
                 f.replace_next_request_key();
                 Ok(json!({ "swapped": true }))
-            }
-            "/pair/request/no-route" => {
-                let status = match query.get("status").map(String::as_str).unwrap_or("404") {
-                    "off" => None,
-                    "404" => Some(404),
-                    "405" => Some(405),
-                    other => return Err(format!("?status=404|405|off is needed, not {other}")),
-                };
-                f.hide_request_route(status);
-                Ok(json!({ "status": status }))
             }
             "/pair/request/clear" => {
                 // Not this phone on each, so a request an earlier test left isn't the next one's

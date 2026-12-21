@@ -6,8 +6,8 @@
 // - `/callback?code=…&state=…`: back from Hersir Cloud's sign-in (signin.ts): the code is traded, this device registered
 //   and stored, and the address is `/` again at once;
 // - `/pair#p=…&h=…&s=…`: a computer's QR link (pairing.ts): the part after `#` is taken out of the address before anything
-//   else, so no request, history entry or reload carries it; while signing in first it waits in this browser's
-//   localStorage until its pairing ends (HT-172: a sign-in can come back in another tab, whose sessionStorage is empty);
+//   else, so no request, history entry or reload carries it; while signing in first it waits in this tab's
+//   sessionStorage only;
 // - then: not signed in → A1; the sign-in ran out → A5; a pairing link → its pairing; no computers yet → P1, Pick a
 //   computer (HT-148: P1 is skipped with one, and P2 shows the two numbers the computer asks with); else the chat of the
 //   computer the chip shows.
@@ -46,8 +46,8 @@ import {
 import type { CloudError } from "./errors";
 import { fromBase64 } from "./noise";
 import {
-  CantAskYet, Cancelled, NotPaired, askComputer, cloud, computers, pair, pairedHosts, pairingEnds, signedOut, whoShowed, type Asked,
-  type Computer, type NotPairedWhy,
+  Cancelled, NotPaired, askComputer, cloud, computers, pair, pairedHosts, pairingEnds, signedOut, whoShowed, type Asked, type Computer,
+  type NotPairedWhy,
 } from "./pair";
 import { readLink, type PairingOffer } from "./pairing";
 import {
@@ -55,8 +55,8 @@ import {
 } from "./notify";
 import { safeUrl } from "./push";
 import {
-  Asking, CantAsk, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignInFailed,
-  SignedOut, type PairingView,
+  Asking, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignInFailed, SignedOut,
+  type PairingView,
 } from "./screens";
 import { plugin } from "./shims";
 import { SignInError, base64url, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
@@ -113,8 +113,7 @@ const FIXTURE: DeviceFixture | null = typeof __HERSIR_WEB_FIXTURE__ !== "undefin
 /** Hersir Cloud: cloud.hersir.dev, or a test build's (HERSIR_WEB_CLOUD, or its fixture's server). */
 const CLOUD: { server: string; socket?: string } = (typeof __HERSIR_WEB_CLOUD__ !== "undefined" && __HERSIR_WEB_CLOUD__)
   || { server: FIXTURE?.server?.replace(/\/+$/, "") || DEFAULT_SERVER, ...(FIXTURE?.socket ? { socket: FIXTURE.socket } : {}) };
-/** A pairing link's pairing while the phone signs in first: in localStorage, as the sign-in may come back in another tab
- *  (HT-172); gone once read, or once its pairing ended. */
+/** A pairing link's pairing while this tab signs in first (this tab only, gone once read). */
 const PAIR_KEY = "hersir-pair";
 /** GA-321's sentence when Hersir Cloud no longer takes this device's token because it was removed on the account page. */
 const REMOVED_FROM_CLOUD = "This device was removed from Hersir Cloud on the account page. Sign in to use it again.";
@@ -130,25 +129,19 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const root = createRoot(document.getElementById("root") as HTMLElement);
 
 function stashOffer(o: PairingOffer) {
-  try {
-    localStorage.setItem(PAIR_KEY, JSON.stringify({ p: o.pairingId, h: o.hostId ?? null, s: base64url(o.secret), until: pairingEnds(o.pairingId) }));
-  } catch { /* the browser keeps nothing: the link is scanned again once signed in */ }
+  sessionStorage.setItem(PAIR_KEY, JSON.stringify({ p: o.pairingId, h: o.hostId ?? null, s: base64url(o.secret) }));
 }
 
-/** The pairing link that waited for the sign-in, taken out of the storage; none once its pairing ended. `keep`: only drops
- *  one that ended. */
-function takeOffer(keep = false): PairingOffer | null {
+function takeOffer(): PairingOffer | null {
+  const raw = sessionStorage.getItem(PAIR_KEY);
+  sessionStorage.removeItem(PAIR_KEY);
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(PAIR_KEY);
-    if (!raw) return null;
-    const o = JSON.parse(raw) as { p: string; h: string | null; s: string; until?: number };
-    const ended = typeof o.until !== "number" || Date.now() > o.until;
-    if (!keep || ended) localStorage.removeItem(PAIR_KEY);
+    const o = JSON.parse(raw) as { p: string; h: string | null; s: string };
     const secret = fromBase64(o.s.replace(/-/g, "+").replace(/_/g, "/"));
-    if (keep || ended || !secret || typeof o.p !== "string") return null;
+    if (!secret || typeof o.p !== "string") return null;
     return { pairingId: o.p, secret, ...(o.h ? { hostId: o.h } : {}) };
   } catch {
-    try { localStorage.removeItem(PAIR_KEY); } catch { /* nothing kept */ }
     return null;
   }
 }
@@ -171,9 +164,8 @@ if (callback) {
     else signInProblem = message(e);
   }
 } else {
-  // sign-ins and a pairing link that waited too long go
+  // sign-ins on their way that waited too long go (HT-172)
   dropStaleSignIns();
-  takeOffer(true);
 }
 if (!device) {
   try {
@@ -552,15 +544,13 @@ type Step =
   | { kind: "pick"; problem: string | null }
   | { kind: "asking"; c: Computer; asked: Asked | null }
   | { kind: "paired"; host: WebHost }
-  | { kind: "failed"; c: Computer; why: NotPairedWhy }
-  | { kind: "cant"; c: Computer };
+  | { kind: "failed"; c: Computer; why: NotPairedWhy };
 
 /** HT-148, pairing by picking a computer (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): P1 lists the
  *  account's computers this phone isn't paired with, and is skipped with one (`auto`); picking one asks it (P2, with the
  *  two numbers it shows too); Add there is P3, Not this phone P4, no answer in 2 minutes P5, a computer that isn't online
- *  P6, each with Ask PC again and, with another computer, Pick another computer. HT-172: a Hersir Cloud that can't take
- *  the request yet says to scan the computer's QR code, with Back to the list. `back`: P1's Back, with a computer paired
- *  already. */
+ *  P6, each with Ask PC again and, with another computer, Pick another computer. `back`: P1's Back, with a computer
+ *  paired already. */
 function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | null; auto: boolean; back?: () => void }) {
   const [list, setList] = useState<Computer[] | null>(null);
   const [step, setStep] = useState<Step>({ kind: "pick", problem: null });
@@ -585,7 +575,6 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
         if (a.signal.aborted || e instanceof Cancelled) return;
         if (signedOut(e)) { refused(e); return; }
         if (e instanceof NotPaired) { setStep({ kind: "failed", c, why: e.why }); return; }
-        if (e instanceof CantAskYet) { setStep({ kind: "cant", c }); return; }
         setStep({ kind: "pick", problem: message(e) });
       });
   };
@@ -633,8 +622,6 @@ function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | n
         host: c.name, why: step.why, lastSeenAt: c.lastSeenAt, onAgain: () => ask(c), onOther: others ? toPick : undefined,
       });
     }
-    case "cant":
-      return createElement(CantAsk, { host: step.c.name, onBack: toPick });
   }
 }
 

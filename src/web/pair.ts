@@ -8,9 +8,6 @@
 //    account's channel, and `GET /pairs` every few seconds for a new pair (the event is only a hint, GA-383). Add keeps the
 //    computer with the keys the numbers came from (`saveHost`); Not this phone is P4, no answer P5, a computer that isn't
 //    online (`409 offline`) P6 (`NotPaired`).
-// HT-172: only `404 no_such_device` says the computer isn't one of the account's any more (`notListed`). Any other 404, or
-//    a 405, is a Hersir Cloud without the request's route yet (Laravel's answer to an unknown route): `CantAskYet`, whose
-//    sentence sends the person to the computer's QR code, which still pairs.
 //
 // The QR link, for a phone that wasn't signed in when it scanned it (GA-397), as the desktop's `host_pair` does
 // (src-tauri/src/remote/pairing.rs, *on the device*):
@@ -245,23 +242,12 @@ export function notPairedText(why: NotPairedWhy, host: string): string {
 /** What Hersir Cloud says when the computer picked isn't one of the account's any more (`404 no_such_device`). */
 export const notListed = (host: string) => `${host} isn't signed in to your account any more. Pick another computer.`;
 
-/** HT-172: Hersir Cloud has no route for a phone's request yet (a 404 without `no_such_device`, or a 405), and the
- *  computer's QR code is the way: Settings, Hersir Cloud, Use from other devices, Add a device on it. */
-export const cantAskYet = (host: string) =>
-  `Hersir Cloud can't add this phone this way yet. On ${host}, open Settings, Hersir Cloud, Use from other devices, Add a device, and scan its QR code.`;
-
-/** A request Hersir Cloud can't take yet (`cantAskYet`). */
-export class CantAskYet extends Error {
-  constructor(readonly host: string) { super(cantAskYet(host)); }
-}
-
 /** The phone's request, once sent: its two numbers and when it ends. */
 export type Asked = { id: string; numbers: [string, string]; expiresAt: number };
 
 /** Asks `c` to add this phone (`POST /pairings/requests`) and waits for its answer, until the request's 2 minutes end.
  *  `onAsked` hears the two numbers as soon as the request is sent. Add: the computer is kept, with the keys the numbers
- *  came from, and returned. Else `NotPaired`; `CantAskYet` when Hersir Cloud has no route for the request; `Cancelled`
- *  when `signal` aborts. */
+ *  came from, and returned. Else `NotPaired`; `Cancelled` when `signal` aborts. */
 export async function askComputer(d: WebDevice, c: Computer, appVersion: string, signal: AbortSignal, onAsked: (a: Asked) => void): Promise<WebHost> {
   if (!d.sign) throw new Error("Sign in again on this phone to pair it: it has no signing key yet.");
   if (!c.boxPub || !c.signPub) throw new Error(`${c.name} can't be asked from here yet: open Hersir on it and sign in again.`);
@@ -276,8 +262,7 @@ export async function askComputer(d: WebDevice, c: Computer, appVersion: string,
     }) as { id?: unknown; expires_at?: unknown };
   } catch (e) {
     if (e instanceof CloudError && (e.status === 409 || e.code === "offline")) throw new NotPaired("asleep", c.name);
-    if (e instanceof CloudError && e.status === 404 && e.code === "no_such_device") throw new Error(notListed(c.name));
-    if (e instanceof CloudError && (e.status === 404 || e.status === 405)) throw new CantAskYet(c.name);
+    if (e instanceof CloudError && e.status === 404) throw new Error(notListed(c.name));
     throw e;
   }
   const id = typeof slot?.id === "string" ? slot.id.toLowerCase() : "";
