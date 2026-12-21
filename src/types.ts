@@ -544,10 +544,11 @@ export type OldWorktree = {
 /** What removing one worktree did; `bytes` is the space it gave back (0 when it stayed). */
 export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string; bytes?: number };
 /** HT-116: Settings → Data's removal in the background: `done` of `total`, `freed` bytes back, the card it is at, and a
- *  result per worktree in the order asked. `running` false: it ended. */
+ *  result per worktree in the order asked. `running` false: it ended. HT-162: `stopped`, after Stop: while it runs it
+ *  ends after the card it is at; once ended, it ended before the rest (those have no result). */
 export type WorktreeRemoval = {
   running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
-  results: RemovedWorktree[]; anyway: boolean;
+  results: RemovedWorktree[]; anyway: boolean; stopped?: boolean;
 };
 
 // ---- the Editor (GA-107, contract C2) ----
