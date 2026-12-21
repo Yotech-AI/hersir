@@ -49,7 +49,8 @@ function statusFor(state: string): RemoteStatus {
   switch (state) {
     case "host": return { ...base, devices };
     case "host-empty": return base;
-    case "signed-out": return { ...base, on: false, signedIn: false, plan: false, problem: { kind: "signed_out", message: "Sign in to Hersir Cloud first: Hersir Cloud above." } };
+    // HT-176: a token that ran out leaves the switch on: Settings says Signed out of Hersir Cloud, with Sign in
+    case "signed-out": return { ...base, signedIn: false, plan: false, problem: { kind: "signed_out", message: "Sign in to Hersir Cloud first: Hersir Cloud above." } };
     case "no-plan": return { ...base, on: false, plan: false, problem: { kind: "plan", message: "Hersir Cloud's plan ended on 9 Dec 2026: use PC on PC itself, or renew." } };
     case "unreachable": return { ...base, devices: devices.map((d) => ({ ...d, connected: false, online: false })),
       problem: { kind: "offline", message: "Hersir Cloud can't be reached, so your devices can't reach PC now. Hersir keeps trying." } };
