@@ -32,9 +32,10 @@
 #   teams_claimed <email>            whether a member with that email holds a live claim in $TEAMS_WS
 #   teams_end                        ends what it started that still runs, the Hersirs, then the fake
 #
-# It ends only the PIDs it started: each Hersir's and the fake's `timeout`, which takes its own program with it, and with
-# `-k 5` a program that doesn't stop. teams_cloud sets traps, so that happens when ui-test.sh ends, also after a failing
-# step or Ctrl+C; and a `timeout` ends its program by itself (TEAMS_LIFE, 1800 s, for the fake). A Hersir's start leaves
+# It ends only the PIDs it started: each Hersir's and the fake's `timeout`, which takes its own program with it (`-k 5`:
+# also one that doesn't stop), and then waits until nothing of that `timeout`'s process group is left (cage and WebKit's
+# processes close after it), ending what is left after 10 s. teams_cloud sets traps, so that happens when ui-test.sh
+# ends, also after a failing step or Ctrl+C; and a `timeout` ends its program by itself (TEAMS_LIFE, 1800 s, for the fake). A Hersir's start leaves
 # $TEAMS_DIR/<name>/cage.log, selftest.json and its data, so a second start goes on from the first.
 
 [ -n "$(type -t gz_sources)" ] || source scripts/app-ready.sh
@@ -136,12 +137,31 @@ teams_start() {
   TEAMS_PIDS+=("$!")
 }
 
+# Waits up to 10 s until nothing of process group <pgid> runs any more, then ends what is left of it: a `timeout` this
+# helper started leads its own group (pgid = its PID), and what its program started stays in it (cage, WebKit's
+# processes), so this ends nothing else. `timeout` itself may end before them.
+teams_group_gone() {
+  local g=$1 i
+  for i in $(seq 50); do
+    [ -z "$(ps -eo pgid= | awk -v g="$g" '$1 == g')" ] && return 0
+    sleep 0.2
+  done
+  kill -KILL -- "-$g" 2>/dev/null
+  for i in $(seq 25); do
+    [ -z "$(ps -eo pgid= | awk -v g="$g" '$1 == g')" ] && return 0
+    sleep 0.2
+  done
+  echo "teams: process group $g didn't end"
+  return 1
+}
+
 teams_report() { cat "$TEAMS_DIR/$1/selftest.json" 2>/dev/null; }
 
 teams_wait() {
   local name=$1 pid=${TEAMS_STARTED[$1]:-}
   [ -n "$pid" ] || { echo "teams_wait: $name wasn't started"; return 1; }
   wait "$pid" 2>/dev/null
+  teams_group_gone "$pid"
   unset "TEAMS_STARTED[$name]"
   python3 - "$TEAMS_DIR/$name/selftest.json" "$name" <<'PY'
 import json, sys
@@ -178,13 +198,18 @@ teams_claimed() {
 }
 
 teams_end() {
-  local pid i
-  # the Hersirs first (the fake is the first started), each only if it still runs
+  local pid i running
+  # only this shell's own jobs that still run: a PID it reaped already may be another program's by now
+  running=" $(jobs -pr | tr '\n' ' ') "
+  # the Hersirs first (the fake is the first started)
   for ((i = ${#TEAMS_PIDS[@]} - 1; i >= 0; i--)); do
     pid=${TEAMS_PIDS[i]}
-    kill -0 "$pid" 2>/dev/null && kill -TERM "$pid" 2>/dev/null
+    [[ $running == *" $pid "* ]] && kill -TERM "$pid" 2>/dev/null
   done
-  for pid in "${TEAMS_PIDS[@]}"; do wait "$pid" 2>/dev/null; done
+  for pid in "${TEAMS_PIDS[@]}"; do
+    wait "$pid" 2>/dev/null
+    teams_group_gone "$pid"
+  done
   TEAMS_PIDS=()
   TEAMS_STARTED=()
 }
