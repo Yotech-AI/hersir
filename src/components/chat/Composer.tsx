@@ -38,13 +38,19 @@ export type ComposerText = {
 };
 
 /** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
- *  while it answers. */
-export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string };
+ *  while it answers. `send`: Send's own words, shown on it (T3 Code's Submit), when the box takes your answer. */
+export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string; send?: string };
 
 /** The Chief chat's words. `on`: " on <computer>" on another computer's workspace (GA-328), else "". */
 export const chiefWords = (on: string): ComposerWords => ({
   label: "Message the Chief", placeholder: `Ask the Chief${on}. @ names a project`, working: "Message the Chief. It reads it at its next step",
   phone: `Message the Chief${on}…`, sendWorking: "Send: the Chief reads it at its next step", stop: "Stop the answer",
+});
+
+/** T3 Code's: while the sheet above the box holds an ask, what you type there is your own answer to it. */
+export const answerWords = (chat: ComposerWords): ComposerWords => ({
+  ...chat, label: "Type your own answer", placeholder: "Type your own answer, or pick one above", working: "Type your own answer, or pick one above",
+  phone: "Type your own answer…", sendWorking: "Send answer", send: "Send answer",
 });
 
 /** HT-71: a Coordinator's words, by its name ("HT Coordinator"). */
@@ -224,7 +230,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
             <button type="button" className="btn primary icon-only phone-send" onClick={() => onSend()} disabled={disabled || busy || adding || !ready}
-              aria-label="Send" title={working ? words.sendWorking : "Send"}><ArrowUp className="icon" /></button>
+              aria-label={words.send ?? "Send"} title={working ? words.sendWorking : words.send ?? "Send"}><ArrowUp className="icon" /></button>
           )}
         </div>
       </>
@@ -267,8 +273,9 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
           {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon sm" />} onClick={onStop}
             title={words.stop}>Stop</BusyButton>}
           {(!working || ready) && (
-            <button className="btn primary icon-only composer-send" onClick={() => onSend()} disabled={disabled || busy || !ready} aria-label="Send"
-              title={working ? `${words.sendWorking} (Enter)` : "Send (Enter)"}><ArrowUp className="icon" /></button>
+            <button className={`btn primary ${words.send ? "says" : "icon-only"} composer-send`} onClick={() => onSend()} disabled={disabled || busy || !ready}
+              aria-label={words.send ?? "Send"} title={working ? `${words.sendWorking} (Enter)` : `${words.send ?? "Send"} (Enter)`}>
+              {words.send ?? <ArrowUp className="icon" />}</button>
           )}
         </div>
       </div>

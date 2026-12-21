@@ -109,6 +109,22 @@ describe("one chat with the Chief in the docs", () => {
     expect(read("src/components/chat/WaitingForYou.tsx")).not.toContain("or type your own answer below");
   });
 
+  // Claude's sheet and T3 Code's box: the oldest ask waits above the text box, and your own answer goes in the box
+  it("the oldest ask waits in a sheet above the text box, which takes your own answer, in the window's words", () => {
+    const chief = read("docs/features/chief.md");
+    const SHEET = "The oldest ask that waits slides up in a sheet above the text box, as in Claude, and is one line in the chat; it isn't " +
+      "under Waiting for you and the pill doesn't count it. Its rows work the same, its numbers send an answer while you aren't typing, and " +
+      "the chevron folds it. It has no row to type in: as in T3 Code, while it is there the text box takes your own answer, saying \"Type your " +
+      "own answer, or pick one above\", and Send says **Send answer**. To write the Chief something else first, press **Hide for later** or ×.";
+    expect(chief.split(SHEET)).toHaveLength(2);
+    const at = chief.indexOf(SHEET);
+    expect(chief.lastIndexOf("\n- **", at)).toBe(chief.indexOf("\n- **What the Chief asks you**"));
+    const box = read("src/components/chat/Composer.tsx");
+    expect(box).toContain('placeholder: "Type your own answer, or pick one above"');
+    expect(box).toContain('send: "Send answer"');
+    expect(read("src/components/chat/AskBlock.tsx")).toContain("Hide for later</button>");
+  });
+
   it("the docs on Claude Desktop say it writes in that chat, what it can read there, and what an earlier one says (HT-8)", () => {
     const desktop = read("docs/features/claude-desktop.md");
     expect(desktop).toContain("it goes in your one chat with the Chief ([The chat](chief.md#the-chat)), where it starts the Chief's answer");

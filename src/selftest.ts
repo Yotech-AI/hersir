@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask, waitingItems } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -1414,11 +1414,11 @@ export async function usageProbe() {
  * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
  * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
  * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
- * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. HT-82: the question is its block in the chat, where
- * it was asked (its title, "Question · The Chief asks", its text, Type your own answer and ×); as the block under the chat's
- * last answer, Waiting for you at the end of the chat leaves it out (only GFW-2's Ready for review, HT-83) and the pill still
- * counts it. Its Type your own answer opens the chat at it, the text box saying that the next message answers it, the
- * message in view; so does its address (#/chat?item=<id>) opened from another page, as its notification opens it. */
+ * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. The question waits in the sheet above the text box
+ * (Claude's: its title, "Question · The Chief asks", its text and ×), one line in the chat; Waiting for you at the end of the
+ * chat leaves it out (only GFW-2's Ready for review, HT-83) and so does the pill. The sheet has no row to type in: the text
+ * box takes your own answer (T3 Code's). Its address (#/chat?item=<id>) opens the chat at it, the text box saying that the next
+ * message answers it, the message in view; also opened from another page, as its notification opens it. */
 export async function chatArchiveProbe() {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
@@ -1493,21 +1493,23 @@ export async function chatArchiveProbe() {
   q<HTMLAnchorElement>(".chat-read-only a")?.click();
   const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. HT-82: the question is its block in the chat,
-  // which Waiting for you leaves out as the block under the chat's last answer; the pill still counts it.
+  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. The question is in the sheet above the text
+  // box, one line in the chat; Waiting for you and the pill leave it out.
   await goTo("#/projects", ".page-island .topbar");
   location.hash = "#/inbox";
   const inboxGone = !!(await waitFor(() => (location.hash === "#/inbox" && q(".chat-main") && says("Hello from chat 1") && q(".composer-box") ? true : null), 5000));
-  const askBlock = () => asked()?.querySelector<HTMLElement>(".ask-block") ?? null;
+  const sheet = () => q<HTMLElement>(".ask-sheet");
   const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block, .waiting-for-you .ask-block")];
   // HT-83: the demo data's GFW-2, in Review, waits for your review too
-  await waitFor(() => (askBlock() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
-  const block = askBlock();
-  const own = block ? [...block.querySelectorAll<HTMLButtonElement>(".ask-row")].find((b) => textOf(b) === "Type your own answer") ?? null : null;
+  await waitFor(() => (sheet() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
+  const block = sheet();
   const waiting = { head: textOf(block?.querySelector(".ask-title")), who: textOf(block?.querySelector(".ask-who")), text: textOf(block?.querySelector(".ask-text")),
-    own: !!own, dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
+    docked: !!asked()?.querySelector(".ask-block.docked"), no_own_row: !!block && !block.querySelector(".ask-own, input"),
+    box: q(".chat-composer .composer-tall .cm-content")?.getAttribute("aria-label") ?? null,
+    dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
     count: textOf(q(".waiting-pill .wf-count")), title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
-  own?.click();
+  // its address, as its notification opens it
+  location.hash = `#/chat?item=${(await waitingItems()).find((i) => i.title === "Which database?")?.id ?? ""}`;
   const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
   await sleep(300);
   // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
@@ -1524,8 +1526,9 @@ export async function chatArchiveProbe() {
   const again = !!(await waitFor(() => (location.hash === address && asked() && q(".answering") ? true : null), 5000));
   await sleep(500);
   const notified = { in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), at: where() };
-  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "2 waiting for you"
-    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?" && waiting.own
+  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "1 waiting for you"
+    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?"
+    && waiting.docked && waiting.no_own_row && waiting.box === "Type your own answer"
     && waiting.dismiss && atIt && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main
     && again && notified.in_view && notified.answering === "Which database?";
 
@@ -1537,9 +1540,9 @@ export async function chatArchiveProbe() {
 }
 
 /** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
- * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. HT-82: the question is the block under the
- * chat's last answer, which Waiting for you leaves out, so the block to hide is GFW-2's Ready for review. Phase a:
- * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "2 waiting for you"
+ * the demo data's GFW-2, in Review, waits for your review. The question waits in the sheet above the text box, which the pill
+ * doesn't count: it says "1 waiting for you", so the block to hide is GFW-2's Ready for review. Phase a:
+ * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "1 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
@@ -1559,7 +1562,7 @@ export async function waitingHideProbe(phase: "a" | "b") {
   if (phase === "a") {
     const b = await waitFor(block, 5000);
     const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
-    // HT-82: Ready for review has no × (the question's block, with Hide for later before ×, is in the chat, not here)
+    // HT-82: Ready for review has no × (the question, with Hide for later before ×, is in the sheet, not here)
     const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
       last: !!hide && !hide.nextElementSibling };
     const before = pill();
@@ -1569,7 +1572,7 @@ export async function waitingHideProbe(phase: "a" | "b") {
     const after = { ...pill(), block: !!block(), kept: kept() };
     const keptOk = !!after.kept && after.kept.includes('"since"');
     const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.last
-      && before.count === "2 waiting for you" && before.show === "" && gone && after.count === "2 waiting for you" && !after.block && keptOk;
+      && before.count === "1 waiting for you" && before.show === "" && gone && after.count === "1 waiting for you" && !after.block && keptOk;
     return { ok, phase, button, before, gone, after, kept_ok: keptOk };
   }
   // b: after a restart
@@ -1580,8 +1583,8 @@ export async function waitingHideProbe(phase: "a" | "b") {
   const back = await waitFor(block, 4000);
   await sleep(1000); // the scroll is smooth
   const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
-  const ok = still && before.count === "2 waiting for you" && !before.block && !!before.kept
-    && after.block && after.current && after.in_view && after.show === "" && after.count === "2 waiting for you" && after.kept === null;
+  const ok = still && before.count === "1 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "1 waiting for you" && after.kept === null;
   return { ok, phase, still, before, after };
 }
 

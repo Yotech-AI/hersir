@@ -508,7 +508,7 @@ export function MarkdownEditor({ value, onChange, onSave, onBlur, onCancel, onEn
   const middleAt = useRef(0); // when the middle button last went down in the text (Linux pastes the primary selection then)
   const cb = useRef({ onChange, onSave, onBlur, onCancel, onEnter, onPasteNoText });
   cb.current = { onChange, onSave, onBlur, onCancel, onEnter, onPasteNoText };
-  const conf = useRef({ editable: new Compartment(), placeholder: new Compartment(), marks: new Compartment() });
+  const conf = useRef({ editable: new Compartment(), placeholder: new Compartment(), marks: new Compartment(), label: new Compartment() });
   const shownMarks = useRef(marks);
 
   // The item picker: open while the cursor is in an `@…` (unless Escape closed that one), with the items asked for when it opens.
@@ -655,7 +655,7 @@ export function MarkdownEditor({ value, onChange, onSave, onBlur, onCancel, onEn
           conf.current.placeholder.of(cmPlaceholder(placeholder ?? "")),
           conf.current.editable.of([EditorView.editable.of(!disabled), EditorState.readOnly.of(disabled)]),
           keymap.of([...defaultKeymap, ...historyKeymap]),
-          EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? "Markdown editor", spellcheck: "true" }),
+          conf.current.label.of(EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? "Markdown editor", spellcheck: "true" })),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cb.current.onChange?.(u.state.doc.toString());
             if (u.focusChanged && !u.view.hasFocus) cb.current.onBlur?.(u.state.doc.toString());
@@ -712,6 +712,10 @@ export function MarkdownEditor({ value, onChange, onSave, onBlur, onCancel, onEn
   useEffect(() => {
     viewRef.current?.dispatch({ effects: conf.current.placeholder.reconfigure(cmPlaceholder(placeholder ?? "")) });
   }, [placeholder]);
+  // the chat's box takes your own answer while a question waits above it (T3 Code's), and says so to a screen reader
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: conf.current.label.reconfigure(EditorView.contentAttributes.of({ "aria-label": ariaLabel ?? "Markdown editor", spellcheck: "true" })) });
+  }, [ariaLabel]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: conf.current.editable.reconfigure([EditorView.editable.of(!disabled), EditorState.readOnly.of(disabled)]) });
     if (disabled) setPick(null);

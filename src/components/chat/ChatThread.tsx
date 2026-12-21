@@ -53,7 +53,7 @@ import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { useWorkspace } from "../../lib/hosts";
 import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
-import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
+import { answerWords, chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
 import mark from "../../assets/hersir-mark.svg?raw";
 
@@ -128,6 +128,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const sheetAsk = answering ? undefined : sheetAsks[0];
   // what the pill counts and steps through, and Waiting for you lists: what waits and shows, but the sheet's ask
   const listedWaits = useMemo(() => (sheetAsk ? shownWaits.filter((w) => w.id !== sheetAsk.id) : shownWaits), [shownWaits, sheetAsk]);
+  // what the next message answers: the address's ask, else the sheet's (T3 Code's: your own answer goes in the text box)
+  const replyTo = answering ? { id: answering.id, coordinator: !!answering.coordinator }
+    : sheetAsk ? { id: sheetAsk.id, coordinator: fromCoordinator(sheetAsk.id, asked) } : null;
+  const chief = chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "");
+  const boxWords = sheetAsk ? answerWords(chief) : chief;
   const waitBlockList = useMemo(() => waitBlocks(listedWaits), [listedWaits]);
   // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
   // asked in its own thread, so the chat opens at its end, where Waiting for you is
@@ -285,8 +290,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     setBusy(true);
     setSendError(null);
     try {
-      const id = picks.length ? await sendChat(threadId, text, null, added, answering?.id, picks)
-        : await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
+      const id = picks.length ? await sendChat(threadId, text, null, added, replyTo?.id, picks)
+        : await sendChat(threadId, text, null, added, ...(replyTo ? [replyTo.id] : []));
       if (ready === undefined) {
         // HT-85: and its draft, also when the box went meanwhile (and the box if it is there again); a send that failed
         // keeps both
@@ -294,7 +299,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         setFileNote(null);
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
-      if (!working && !answering?.coordinator) setWorking(true);
+      if (!working && !replyTo?.coordinator) setWorking(true);
       keptAt.current = null;
       follow.pin();
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
@@ -681,7 +686,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             <WaitingPill count={waits.length - (sheetAsk ? 1 : 0)} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
               onShowHidden={showHidden} />
             {sheetAsk && <WaitingAsk key={sheetAsk.id} w={sheetAsk} onAnswer={answerItem} onHide={hiding.hide} more={sheetAsks.length - 1} />}
-            <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
+            <Composer key={draftKey} box={box} draftKey={draftKey} words={boxWords} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
               runsOn={(projects) => (

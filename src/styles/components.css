@@ -674,9 +674,6 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 @keyframes ask-sheet-up { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .chat-composer .ask-sheet { animation: none; } }
 .ask-more { flex: none; align-self: center; color: var(--text-3); font-size: 12px; white-space: nowrap; }
-label.ask-row.ask-own { cursor: text; }
-.ask-own-field { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; }
-.ask-own-field::placeholder { color: var(--text-2); }
 /* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
    default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
 .chat-body { display: flex; flex-direction: column; gap: 8px; }
@@ -961,6 +958,8 @@ label.ask-row.ask-own { cursor: text; }
 .composer-input .btn.composer-plus.on { background: var(--hover); color: var(--text); }
 .composer-input .btn.composer-send { flex: none; width: 32px; height: 32px; border-radius: 50%; color: var(--on-accent); }
 .composer-input .btn.composer-send .icon { width: 16px; height: 16px; }
+/* T3 Code's Submit: while the box takes your answer to the sheet's ask, Send says so in words */
+.composer-input .btn.composer-send.says { width: auto; padding: 0 12px; border-radius: 16px; font-size: var(--fs-sm); }
 .composer-input .btn.composer-send:disabled { border-color: transparent; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text-3); opacity: 1; }
 .composer-input .stop-btn { flex: none; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); }
 .composer-box .stop-btn { border-color: var(--live); color: var(--live); background: transparent; }

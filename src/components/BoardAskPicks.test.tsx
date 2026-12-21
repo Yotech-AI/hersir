@@ -514,7 +514,7 @@ describe("a pill per project named with @ (HT-23)", () => {
     const thread = src("./chat/ChatThread.tsx");
     expect(thread).toMatch(/<Composer key=\{draftKey\}[^>]*\bpicks\b/);
     expect(thread).toContain("box.current?.picks()");
-    expect(thread).toMatch(/sendChat\(threadId, text, null, added, answering\?\.id, picks\)/);
+    expect(thread).toMatch(/sendChat\(threadId, text, null, added, replyTo\?\.id, picks\)/);
     const coord = src("./chat/CoordinatorChat.tsx");
     expect(coord).toMatch(/<Composer key=\{draftKey\}[^>]*\bpicks\b/);
     expect(coord).toContain("box.current?.picks()");

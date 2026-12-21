@@ -123,7 +123,9 @@ describe("both chats render the same text box", () => {
       expect(src, name).not.toMatch(/function (Composer|Queued)\b/);
     }
     // each with its own words and its own draft: the Chief's thread's, a Coordinator's thread's (or its project's first)
-    expect(threadTsx).toContain("words={chiefWords(");
+    // the Chief's, or your own answer's while the sheet above the box holds an ask (T3 Code's)
+    expect(threadTsx).toContain("const boxWords = sheetAsk ? answerWords(chief) : chief;");
+    expect(threadTsx).toContain("words={boxWords}");
     expect(coordTsx).toContain("words={coordinatorWords(name)}");
     expect(coordTsx).toContain("const draftKey = threadId ?? `coordinator:${projectKey}`;");
     // the Coordinator's pill sets its own line, not the Chief's or the Coordinators'

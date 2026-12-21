@@ -1759,6 +1759,32 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which database?"]);
   });
 
+  it("the text box takes your own answer to the sheet's ask (T3 Code's): its words say so, Send says Send answer, and Enter answers it", async () => {
+    h.api.sendChat = () => Promise.resolve("c1");
+    h.chat = { ...h.chat, messages: asking() };
+    waits([asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(h.editors.has("Message the Chief")).toBe(false);
+    const box = h.editors.get("Type your own answer")!;
+    expect(box.placeholder).toBe("Type your own answer, or pick one above");
+    // the text you type shows Send, by its words
+    await act(async () => { (box.onChange as (md: string) => void)("MySQL, we already run it"); });
+    await settle();
+    const send = byClass(container, "composer-send")[0]!;
+    expect([send.getAttribute("aria-label"), send.textContent]).toEqual(["Send answer", "Send answer"]);
+    await act(async () => { (h.editors.get("Type your own answer")!.onEnter as (md: string) => void)("MySQL, we already run it"); });
+    await settle();
+    expect(h.calls.filter(([k]) => k === "sendChat").map(([, a]) => a)).toEqual([["c1", "MySQL, we already run it", null, [], "m10"]]);
+  });
+
+  it("with no ask in the sheet the text box is the Chief's again", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([hold(2)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(byClass(container, "ask-sheet")).toEqual([]);
+    expect(h.editors.get("Message the Chief")!.placeholder).toBe("Ask the Chief. @ names a project");
+  });
+
   it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view", async () => {
     h.chat = { ...h.chat, messages: asking() };
     // the hold's why is 60 lines: 1,200px, more than the 800px view

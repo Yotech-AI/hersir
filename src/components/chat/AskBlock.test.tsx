@@ -435,8 +435,7 @@ describe("Dismiss and Type your own answer", () => {
 
 describe("the sheet above the text box (Claude's): the waiting ask of the main chat", () => {
   const sheet = (onAnswer = (id: string, text: string) => { h.answered.push([id, text]); return Promise.resolve(); }) =>
-    mount(<AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={2} /></AskContext.Provider>);
-  const field = () => one("ask-own-field");
+    mount(<><input className="the-box" aria-label="The text box" /><AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={2} /></AskContext.Provider></>);
 
   it("is the block with the sheet's class, says how many more wait, and has its rows", async () => {
     await sheet();
@@ -445,21 +444,16 @@ describe("the sheet above the text box (Claude's): the waiting ask of the main c
     expect(answerRows().map((r) => one("ask-words", r)?.textContent)).toEqual(ANSWERS);
   });
 
-  it("Type your own answer is a text field in it: Enter sends what you typed as the answer; empty, Enter sends nothing", async () => {
+  it("has no text field of its own (T3 Code's): your own answer goes in the chat's text box", async () => {
     await sheet();
-    expect(field()?.nodeName).toBe("INPUT");
-    expect(field()?.getAttribute("placeholder")).toBe("Type your own answer");
-    field()!.value = "   ";
-    await key(field(), "Enter");
-    expect(h.answered).toEqual([]);
-    field()!.value = "MySQL, we already run it";
-    await key(field(), "Enter");
-    expect(h.answered).toEqual([[ID, "MySQL, we already run it"]]);
+    expect(rows()).toHaveLength(3);
+    expect(own()).toBeUndefined();
+    expect(block()!.all().some((n) => n.nodeName === "INPUT")).toBe(false);
   });
 
-  it("a number key outside a text field sends that answer; in the text field it only types", async () => {
+  it("a number key outside the text box sends that answer; in the text box it only types", async () => {
     await sheet();
-    await key(field(), "1");
+    await key(one("the-box"), "1");
     expect(h.answered).toEqual([]);
     await key(body, "2");
     expect(h.answered).toEqual([[ID, "SQLite"]]);

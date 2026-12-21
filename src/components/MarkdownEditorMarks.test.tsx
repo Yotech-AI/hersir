@@ -477,3 +477,17 @@ describe("the doc page's Editor | Markdown switch and the Code Editor's colours 
     expect(users.sort()).toEqual(["../lib/diffView.ts", "./editor/code.ts"]);
   });
 });
+
+// T3 Code's box: the chat's text box takes your own answer while a question waits above it, so its name for a screen reader
+// changes on the open editor, as its placeholder does
+describe("the name for a screen reader (ariaLabel)", () => {
+  const names = () => h.views[0]!.state.facet(EditorView.contentAttributes)
+    .flatMap((a) => (typeof a === "function" ? [] : [a["aria-label"]])).filter(Boolean);
+  it("follows the prop on the open editor", () => {
+    render({ value: "", ariaLabel: "Message the Chief" });
+    expect(names()).toEqual(["Message the Chief"]);
+    render({ value: "", ariaLabel: "Type your own answer" });
+    expect(h.views).toHaveLength(1);
+    expect(names()).toEqual(["Type your own answer"]);
+  });
+});

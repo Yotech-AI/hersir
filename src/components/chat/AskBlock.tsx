@@ -16,9 +16,9 @@
 // - Once it no longer waits it folds to one line ("You answered: …", "You dismissed it", "Closed by HT Coordinator: …"); a
 //   click on the line opens it again, to read. It reads its state again when the chat changes (chatItem), so an ask
 //   answered elsewhere, or closed by its asker, folds by itself.
-// - The sheet (`sheet`, Claude's): the main chat's waiting ask, above the text box. "Type your own answer" is a text field in
-//   it (Enter sends it as the answer), 1 to 9 send an answer while you aren't typing, and a chevron folds it to its head.
-//   In the chat, that ask is one line instead (AskContext's `docked`), so it shows once.
+// - The sheet (`sheet`, Claude's): the main chat's waiting ask, above the text box. It has no row to type in: as in T3 Code,
+//   your own answer goes in the chat's text box (ChatThread). 1 to 9 send an answer while you aren't typing, and a chevron
+//   folds it to its head. In the chat, that ask is one line instead (AskContext's `docked`), so it shows once.
 import { createContext, memo, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
 import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
@@ -42,7 +42,7 @@ export type AskPlaces = {
   docked?: (itemId: string) => boolean;
 };
 
-/** Whether a key went to something you type in (the sheet's own answer, the text box), where a number is only typed. */
+/** Whether a key went to something you type in (the text box), where a number is only typed. */
 const typing = (t: EventTarget | null): boolean => {
   const el = t as Element | null;
   return !!el && (el.nodeName === "INPUT" || el.nodeName === "TEXTAREA" || !!el.closest?.('[contenteditable="true"]'));
@@ -104,11 +104,6 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   const own = () => {
     go({ page: "chat", item: id });
     window.dispatchEvent(new CustomEvent(FOCUS_BOX_EVENT, { detail: id }));
-  };
-  const answerWith = (typed: string) => {
-    if (!typed || !waits || pending.busy) return;
-    setErr(null);
-    pending.act("own", () => (ctx.onAnswer ?? sendAnswer)(id, typed).then(() => true), fail);
   };
   const dismiss = () => { setErr(null); pending.act("dismiss", () => dismissItem(id).then(() => true), fail); };
   // with the focus on a row, 1 to 3 send the answer with that number
@@ -189,7 +184,7 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
         )}
       </div>
       {!shut && body.trim() && <div className="ask-text"><MarkdownView md={body} /></div>}
-      {!shut && (answers.length > 0 || waits) && (
+      {!shut && (answers.length > 0 || (waits && !sheet)) && (
         <div className="ask-rows" role="group" aria-label="Answers" onKeyDown={keys}>
           {answers.map((ans, n) => {
             const busy = pending.busy === `row:${n}`;
@@ -205,13 +200,6 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
               </button>
             );
           })}
-          {waits && sheet && (
-            <label className="ask-row ask-own">
-              <span className="ask-n" aria-hidden><PenLine className="icon sm" /></span>
-              <input className="ask-own-field" placeholder={TYPE_OWN} aria-label={TYPE_OWN} disabled={pending.busy !== null}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); answerWith(e.currentTarget.value.trim()); } }} />
-            </label>
-          )}
           {waits && !sheet && (
             <button type="button" className="ask-row ask-own" disabled={pending.busy !== null} title="Your next message answers this" onClick={own}>
               <span className="ask-n" aria-hidden><PenLine className="icon sm" /></span>
