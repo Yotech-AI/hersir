@@ -674,12 +674,12 @@ test.describe("HT-147: sign-in in the PWA", () => {
     await expect(page.locator("main")).not.toContainText(/boards|cards|No account yet|Sign in to Hersir Cloud/);
     await expect(page.getByText("Use the account your computer signs in with.")).toBeVisible();
 
-    // Continue with email: the authorize address, without via
+    // Continue with email: the authorize address, with via=email (HT-172; HT-147 sent no via)
     await page.getByRole("button", { name: "Continue with email", exact: true }).click();
     await page.waitForURL((u) => u.origin === CLOUD);
     const email = new URL(page.url());
     expect(email.pathname).toBe("/oauth/authorize");
-    expect(email.searchParams.has("via")).toBe(false);
+    expect(email.searchParams.getAll("via")).toEqual(["email"]);
 
     // Continue with Google, from a fresh A1: the same, with via=google
     await page.goto(`${SIGN_IN_PWA}/`);

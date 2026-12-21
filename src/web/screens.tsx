@@ -12,6 +12,11 @@
 // last line, On iPhone, add Hersir to your Home Screen first, with Show me how, opens I1 (Add Hersir to your Home Screen,
 // a sheet from the bottom) before anything is stored; nothing between pairing and the chat any more. Android and a
 // computer's browser have their own Install: no line there.
+//
+// HT-172: there, adding to the Home Screen is A1's first step, as the Home Screen app keeps its own storage apart from
+// Safari's and a sign-in in Safari doesn't carry over: Add Hersir to your Home Screen first, with Show me how (I1), and
+// under it Sign in here anyway with the two ways in, as the second choice. A sign-in Hersir Cloud refused
+// (`/callback?error=…`) shows one sentence and one button, the way it started (SignInFailed), never A1 again.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
@@ -110,9 +115,12 @@ function GoogleMark() {
   );
 }
 
-/** The two ways in, Google first; each sends the tab to Hersir Cloud and spins until it has gone. `foot`: the line under
- *  them. Back from Hersir Cloud with the browser's Back, the page may come back as it was: the buttons work again. */
-function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Promise<void>; problem?: string | null; foot: string }) {
+/** The two ways in, Google first (`only`: that one way alone); each sends the tab to Hersir Cloud and spins until it has
+ *  gone. `foot`: the line under them. Back from Hersir Cloud with the browser's Back, the page may come back as it was: the
+ *  buttons work again. */
+function WaysIn({ onSignIn, problem, foot, only }: {
+  onSignIn: (via: SignInVia) => Promise<void>; problem?: string | null; foot?: string; only?: SignInVia;
+}) {
   const [busy, setBusy] = useState<SignInVia | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -134,34 +142,56 @@ function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Pro
     <>
       <Problem text={err ?? problem} />
       <div className="web-ways">
-        {way("google", CONTINUE_GOOGLE, <GoogleMark />)}
-        {way("email", CONTINUE_EMAIL, null)}
+        {only !== "email" && way("google", CONTINUE_GOOGLE, <GoogleMark />)}
+        {only !== "google" && way("email", CONTINUE_EMAIL, null)}
       </div>
-      <p className="web-foot">{foot}</p>
+      {foot && <p className="web-foot">{foot}</p>}
     </>
   );
 }
 
 type SignInProps = { problem?: string | null; onSignIn: (via: SignInVia) => Promise<void> };
 
-/** A1's last line in Safari on an iPhone outside the Home Screen (HT-154), and its link, which opens I1. */
-export const HOME_SCREEN_FIRST = "On iPhone, add Hersir to your Home Screen first.";
+/** A1's first step in Safari on an iPhone outside the Home Screen (HT-172; HT-154 had it as the last line), its button,
+ *  which opens I1, and the line over the two ways in, the second choice there. */
+export const HOME_SCREEN_FIRST = "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it.";
 export const SHOW_ME_HOW = "Show me how";
+export const SIGN_IN_ANYWAY = "Sign in here anyway";
 
 /** A1: what Hersir on this phone is for, and the two ways in. `problem`: why signing in has to happen (again). `install`:
- *  Safari on an iPhone outside the Home Screen (`notify.ts` `inIosTab`), where the last line opens I1 (HT-154). */
+ *  Safari on an iPhone outside the Home Screen (`notify.ts` `inIosTab`), where adding to the Home Screen comes first, with
+ *  Show me how (I1), and the two ways in come second, under Sign in here anyway (HT-172). */
 export function SignIn({ problem, onSignIn, install = false }: SignInProps & { install?: boolean }) {
   const [how, setHow] = useState(false);
   return (
     <OwnScreen label={SIGN_IN_TITLE} hero low>
       <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
       <p className="web-text">{SIGN_IN_TEXT}</p>
-      <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
-      {install && (
-        <p className="web-foot web-install">{HOME_SCREEN_FIRST}{" "}
-          <button type="button" className="web-link" aria-haspopup="dialog" onClick={() => setHow(true)}>{SHOW_ME_HOW}</button></p>
-      )}
+      {install ? (
+        <>
+          <div className="web-first">
+            <p className="web-first-text">{HOME_SCREEN_FIRST}</p>
+            <button type="button" className="btn primary web-wide" aria-haspopup="dialog" onClick={() => setHow(true)}>{SHOW_ME_HOW}</button>
+          </div>
+          <p className="web-anyway">{SIGN_IN_ANYWAY}</p>
+          <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
+        </>
+      ) : <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />}
       {how && <AddToHomeScreen onClose={() => setHow(false)} />}
+    </OwnScreen>
+  );
+}
+
+/** HT-172: Hersir Cloud refused the sign-in (`/callback?error=…`): its one sentence (`problem`), and one button, the way
+ *  it started (`via`), which starts the same sign-in again. */
+export function SignInFailed({ problem, via, onSignIn }: { problem: string; via: SignInVia; onSignIn: (via: SignInVia) => Promise<void> }) {
+  return (
+    <OwnScreen label={problem} low>
+      <div className="web-outcome" role="alert">
+        <Icon icon={CircleAlert} size={22} className="web-outcome-icon" />
+        <h1 className="t-drawer-title">{problem}</h1>
+      </div>
+      <WaysIn onSignIn={onSignIn} only={via} />
     </OwnScreen>
   );
 }
