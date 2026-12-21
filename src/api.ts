@@ -377,6 +377,9 @@ export const startWorktreeRemoval = (taskIds: string[], anyway: boolean) =>
   invoke<T.WorktreeRemoval>("start_worktree_removal", { taskIds, anyway });
 /** HT-116: the removal started last, running or ended; null before the first since Hersir started. */
 export const worktreeRemoval = () => invoke<T.WorktreeRemoval | null>("worktree_removal");
+/** HT-162: Stop: the removal ends after the worktree it is on, never in the middle of one; the removal as it is now
+ *  (`stopped`), null before the first. One that already ended stays as it was. */
+export const cancelWorktreeRemoval = () => invoke<T.WorktreeRemoval | null>("cancel_worktree_removal");
 
 // ---- the Editor (GA-107, contract C2): `folder` is always an EditorFolder.id, `path` always relative to it, with / ----
 /** The folders the Editor may open: projects' linked folders, the folders under Settings → Editor folders, card worktrees. */

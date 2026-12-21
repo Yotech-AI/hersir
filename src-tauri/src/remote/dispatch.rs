@@ -453,8 +453,8 @@ pub const HOST_ONLY: &[&str] = &[
     "merge_card",
     // folders and worktrees
     "check_repo", "check_agent_folders", "list_old_worktrees", "remove_old_worktrees", "remove_old_worktree_anyway",
-    // HT-116: Settings → Data's removal in the background, and how far it got
-    "start_worktree_removal", "worktree_removal",
+    // HT-116: Settings → Data's removal in the background, and how far it got; HT-162: its Stop
+    "start_worktree_removal", "worktree_removal", "cancel_worktree_removal",
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
     "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
