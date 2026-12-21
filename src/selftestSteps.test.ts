@@ -69,6 +69,8 @@ let dispatched: FakeMouseEvent[] = [];
 vi.stubGlobal("window", fakeWindow);
 vi.stubGlobal("document", fakeDocument);
 vi.stubGlobal("MouseEvent", FakeMouseEvent);
+/** HT-160's type: step sends input and change events. */
+vi.stubGlobal("Event", FakeMouseEvent);
 vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) => setTimeout(() => cb(0), 16));
 
 const { runSteps } = await import("./selftest");
@@ -258,6 +260,60 @@ describe("resting on an element or focusing it", () => {
     expect(Date.now()).toBeGreaterThanOrEqual(20000);
     expect(events.map((e) => e.split(" @")[0])).toEqual(["still a-before", "click .a A", "still a-after"]);
     expect(reports[0].errors).toEqual(["hover:.nothing: nothing to rest on", "focus:.nothing: nothing to rest on"]);
+  });
+});
+
+describe("checking what shows and typing (HT-160, the Teams steps)", () => {
+  it("see:<selector> waits until it shows, then reports the steps with no error, no click and no still", async () => {
+    const later = new FakeEl(".nav-item", "Groene Fiets webshop", { left: 10, top: 10, width: 0, height: 0 });
+    page = [later];
+    setTimeout(() => { later.rect = { left: 10, top: 10, width: 100, height: 20 }; }, 3000);
+    const reports = await run(["see:.nav-item:text(Groene Fiets)"]);
+    expect(events).toEqual([]);
+    expect(reports).toEqual([{ viewport: { width: 2560, height: 1664, scale: 2 }, theme: "dark", steps: [], errors: [] }]);
+  });
+
+  it("see:<selector> that doesn't show within 10 s, or within see@<ms>, is an error in the report, and the steps go on", async () => {
+    page = [new FakeEl(".a", "A", { left: 10, top: 10, width: 10, height: 10 })];
+    const t0 = Date.now();
+    const reports = await run(["see:.tag:text(Taken by Ben on Laptop)", "see@30000:.late", "see:.a:text(A)"]);
+    expect(reports[0].errors).toEqual(["see:.tag:text(Taken by Ben on Laptop): not shown within 10000 ms", "see@30000:.late: not shown within 30000 ms"]);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(40000);
+    expect(events).toEqual([]);
+  });
+
+  it("type:<selector>|<text> focuses the field, sets its value, sends input and change, and the report has no error", async () => {
+    const field = new FakeEl("#open-shared-folder", "", { left: 10, top: 10, width: 200, height: 20 }) as FakeEl & { value?: string };
+    page = [field];
+    const reports = await run(["type:#open-shared-folder|/var/tmp/x|y"]);
+    expect(field.value).toBe("/var/tmp/x|y");
+    expect(events.map((e) => e.split(" @")[0])).toEqual(["scroll #open-shared-folder", "focus #open-shared-folder", "input #open-shared-folder undefined,undefined", "change #open-shared-folder undefined,undefined"]);
+    expect(dispatched.map((e) => e.init.bubbles)).toEqual([true, true]);
+    expect(reports[0].errors).toEqual([]);
+  });
+
+  it("type:<selector>|{last:<selector>} types the part after the last dash of what that element shows; {text:…} all of it", async () => {
+    const field = new FakeEl("#cloud-last-group", "", { left: 10, top: 10, width: 200, height: 20 }) as FakeEl & { value?: string };
+    const other = new FakeEl("#other", "", { left: 10, top: 40, width: 200, height: 20 }) as FakeEl & { value?: string };
+    page = [new FakeEl(".cloud-code-text", " HC-7K2Q-AB12-Q8YC ", { left: 10, top: 70, width: 200, height: 20 }), field, other];
+    const reports = await run(["type:#cloud-last-group|{last:.cloud-code-text}", "type:#other|{text:.cloud-code-text}"]);
+    expect(field.value).toBe("Q8YC");
+    expect(other.value).toBe("HC-7K2Q-AB12-Q8YC");
+    expect(reports[0].errors).toEqual([]);
+  });
+
+  it("type: with {last:<selector>} that shows nothing says so, and types nothing", async () => {
+    const field = new FakeEl("#cloud-last-group", "", { left: 10, top: 10, width: 200, height: 20 }) as FakeEl & { value?: string };
+    page = [field];
+    const reports = await run(["type:#cloud-last-group|{last:.cloud-code-text}"]);
+    expect(field.value).toBeUndefined();
+    expect(reports[0].errors).toEqual(["type:#cloud-last-group|{last:.cloud-code-text}: nothing shows .cloud-code-text"]);
+  });
+
+  it("type: with nothing to type in says so (after waiting 10 s), and goes on", async () => {
+    page = [new FakeEl(".a", "A", { left: 10, top: 10, width: 10, height: 10 })];
+    const reports = await run(["type:#missing|text", "see:.a"]);
+    expect(reports[0].errors).toEqual(["type:#missing|text: nothing to type in"]);
   });
 });
 

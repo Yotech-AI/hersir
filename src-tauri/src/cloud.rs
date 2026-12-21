@@ -3,7 +3,9 @@
 //! - **Signing in** goes through the browser with `gizai_agents::oauth` as it is (`discover("<server>/api")`, then
 //!   `begin` with Hersir's own client id, so no registration runs, then `finish`), then `POST /devices` registers this
 //!   computer with its device id, name, platform, version and new public keys. Its token is renewed in its last 30 days.
-//!   A 401 `removed` or `signed_out` signs this computer out, with the server's message as the last error.
+//!   A 401 `removed` or `signed_out` signs this computer out, with the server's message as the last error. HT-160: a debug
+//!   build pointed at another Hersir Cloud with `HERSIR_CLOUD_SIGN_IN_AS` set signs in without a browser (`sign_in_as`,
+//!   `fetch_sign_in`), for the headless UI test's Teams steps; a release build always opens the browser.
 //! - **The keychain** (service `hersir`) holds `cloud/<account>/token`, `cloud/<account>/key` (the account key) and
 //!   `cloud/<account>/device` (this computer's keys). The recovery code is never stored: `make_key` (the account's first)
 //!   and `new_recovery` (a new one) keep it in memory until its last group is typed back (`confirm_recovery`), and only
@@ -153,6 +155,46 @@ impl Config {
             Config::production()
         }
     }
+}
+
+/// HT-160: who a sign-in without a browser signs in as, for the headless UI test's Teams steps (`scripts/teams-cage.sh`):
+/// in a debug build pointed at another Hersir Cloud (`HERSIR_CLOUD_URL`, as `Config::from_vars` reads it), the email in
+/// `HERSIR_CLOUD_SIGN_IN_AS`. Sign in then fetches the authorize address itself with that email as `login_hint`
+/// (`fetch_sign_in`), which the fake Hersir Cloud approves at once, instead of opening the browser. Without `debug`, or
+/// without either variable, None: Sign in opens the browser. Without `debug` no variable is read.
+pub fn sign_in_as_from_vars(debug: bool, var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if !debug {
+        return None;
+    }
+    let set = |name: &str| var(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    set("HERSIR_CLOUD_URL")?;
+    set("HERSIR_CLOUD_SIGN_IN_AS")
+}
+
+/// This build's: a debug build reads the variables (`sign_in_as_from_vars`); a release build has no sign-in without a
+/// browser and never reads them.
+pub fn sign_in_as() -> Option<String> {
+    #[cfg(debug_assertions)]
+    {
+        sign_in_as_from_vars(true, gizai_agents::env::var)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
+}
+
+/// HT-160: what a browser does with the sign-in address, for `sign_in_as`: opens it with `login_hint=<email>` added and
+/// follows the answer back to Hersir's loopback address (`gizai_cloud_client::fake::browse_back`). It blocks until the
+/// loopback address answered, which it does once `sign_in` waits for it: call it on a thread of its own. Only a Hersir
+/// Cloud that approves at once (the fake) sends it straight back; one that shows a sign-in page is an error.
+pub fn fetch_sign_in(authorize_url: &str, email: &str) -> Result<(), String> {
+    let hint: String = email.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect();
+    let sep = if authorize_url.contains('?') { '&' } else { '?' };
+    gizai_cloud_client::fake::browse_back(&format!("{authorize_url}{sep}login_hint={hint}")).map(|_| ())
 }
 
 // ---- what the window gets (research 5.4, word for word) ----
@@ -1504,12 +1546,27 @@ pub async fn cloud_status(st: tauri::State<'_, AppState>) -> R<CloudStatus> {
     off(&st, |st| Ok(refresh(st))).await
 }
 
-/// Opens the browser to sign in and waits for it, up to 10 minutes.
+/// Opens the browser to sign in and waits for it, up to 10 minutes. HT-160: a debug build with `HERSIR_CLOUD_SIGN_IN_AS`
+/// (`sign_in_as`) fetches the sign-in address itself instead, on a thread of its own, and a fetch that fails ends the wait.
 #[tauri::command]
 pub async fn cloud_sign_in<Rt: tauri::Runtime>(app: tauri::AppHandle<Rt>, st: tauri::State<'_, AppState>) -> R<CloudStatus> {
     use tauri_plugin_opener::OpenerExt;
+    let without_browser = sign_in_as();
     off(&st, move |st| {
-        sign_in(st, |url| app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}")), SIGN_IN_TIMEOUT)
+        let waiting = st.clone();
+        let open = |url: &str| match &without_browser {
+            Some(email) => {
+                let (url, email, waiting) = (url.to_string(), email.clone(), waiting.clone());
+                std::thread::Builder::new().name("cloud-sign-in-fetch".into()).spawn(move || {
+                    if let Err(e) = fetch_sign_in(&url, &email) {
+                        eprintln!("hersir: the sign-in without a browser (HERSIR_CLOUD_SIGN_IN_AS) failed: {e}");
+                        cancel_sign_in(&waiting);
+                    }
+                }).map(|_| ()).map_err(|e| format!("Couldn't sign in without a browser: {e}"))
+            }
+            None => app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}")),
+        };
+        sign_in(st, open, SIGN_IN_TIMEOUT)
     })
     .await
 }

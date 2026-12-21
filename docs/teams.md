@@ -220,6 +220,70 @@ that writes, on either.
   `ws.changed`. Labels, Builds on, runs, files and archiving stay on the computers. A viewer's board keeps "You can only
   view Yotech's projects." under it.
 
+## Teams in the UI test (HT-160)
+
+`scripts/teams-cage.sh`, sourced by `scripts/ui-test.sh`, runs the Teams steps: a fake Hersir Cloud, and Hersirs that each
+run in a headless cage of their own against it, each signed in as its own member without a browser. Every Teams card that
+changes the screens adds its steps on this setup.
+
+- **The build**: a release build never reads `HERSIR_CLOUD_URL`, `HERSIR_FAKE_KEYCHAIN` or `HERSIR_CLOUD_SIGN_IN_AS`, and
+  always opens the browser to sign in, so the Teams steps run a debug build: `teams_app` makes it (`npm run tauri build --
+  --debug --no-bundle` with `VITE_HERSIR_TEAMS=1`) when a source is newer, and copies it to `target/debug/hersir-teams`,
+  where `cargo test` doesn't put its own build of the app. The other steps keep the release build. A debug build was
+  picked over a Cargo feature because the guards are there already (`cfg(debug_assertions)` in `cloud.rs` and
+  `secrets.rs`), and a feature would mean a second release build of the whole app that could slip into a release.
+- **Signing in without a browser** (`cloud::sign_in_as`, debug builds only): with `HERSIR_CLOUD_URL` and
+  `HERSIR_CLOUD_SIGN_IN_AS=<email>` set, the window's Sign in goes through `sign_in` as always, but fetches the sign-in
+  address itself with `login_hint=<email>`, and the fake signs that account in at once (made when there is none).
+- **The fake** (`fake-cloud`): `--control 0` starts its control endpoint (`gizai_cloud_client::fake::control`, its calls
+  listed at the top of `fake_control.rs`), `--workspace <name> --member <email>[:<role>[:<name>]]…` sets up a workspace
+  (the first member owns it), and `--ready-file <path>` writes `HERSIR_CLOUD_URL`, `HERSIR_CLOUD_ENTITLEMENT_KEY`,
+  `HERSIR_FAKE_CLOUD_REVERB`, `HERSIR_FAKE_CLOUD_CONTROL` and `HERSIR_FAKE_CLOUD_WORKSPACE` once it is up.
+- **A Hersir** (`teams_hersir <name> <email> [<data folder>]`): `.devdata/teams/<name>/` with a copy of the data folder (or
+  a new one), a keychain file, and a home that `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` point into. `prep_teams`
+  gives its database a device id of its own and the computer's name `<name>`, so two copies of the demo data are two
+  computers ("Taken by Ben on Laptop"). `teams_start` puts the fake Claude Code and Codex first on its `PATH` as `claude`
+  and `codex`, so an agent it starts (a column that starts cards by itself) never runs the real CLI.
+- **Ending**: `teams_cloud` sets the EXIT, INT and TERM traps; `teams_end` ends only the PIDs the helper started (each
+  Hersir's and the fake's `timeout`, which takes its own program with it), also after a failing step.
+
+A step, in `scripts/ui-test.sh` after `gz_demo` (the steps run only on Linux, as the cage does):
+
+```sh
+source scripts/teams-cage.sh
+teams_app || { echo "could not build the Teams app"; exit 1; }
+teams_cloud --workspace Yotech --member ana@example.com:owner:Ana --member ben@example.com:member:Ben \
+  --member vera@example.com:viewer:Vera || exit 1
+teams_hersir PC ana@example.com .devdata/demo && teams_hersir Laptop ben@example.com || exit 1
+teams_start PC board "teams-share" 90          # a mode the step adds to src/selftest.ts; each Hersir in its own cage
+teams_start Laptop board "teams-open" 90
+teams_wait PC || fail=1
+teams_wait Laptop || fail=1
+teams_ctl POST /teams/role ws="$TEAMS_WS" email=ben@example.com role=viewer   # the fake refuses Ben's changes now
+teams_until 20 teams_claimed ben@example.com   # waits for what the other Hersir did
+teams_end
+```
+
+- **Driving a window**: `teams_start <name> <route> <mode> [<seconds>]` starts that Hersir with `HERSIR_ROUTE` and
+  `HERSIR_SELFTEST_MODE`, as `scripts/smoke-cage.sh` starts the release build; the self-test (`src/selftest.ts`) clicks
+  and reads in it and writes its report, which `teams_wait` checks ("TEAMS OK PC" or "TEAMS FAIL PC") and `teams_report`
+  prints. A self-test mode signs in with the real button: Settings → Hersir Cloud's Sign in (`steps:signin=button:text(Sign
+  in)` does it in the steps mode). A Hersir's next start goes on from its last: its data and keychain stay.
+- **The steps mode for Teams** (`runSteps` in `src/selftest.ts`): beside its clicks, `see:<selector>` (or
+  `see@<ms>:<selector>`) checks that something shows, and `type:<selector>|<text>` types in a field, where
+  `{last:<selector>}` types the last group of what another element shows. An account's first computer saves its recovery
+  code before Settings → Hersir Cloud shows Workspaces: `type:#cloud-last-group|{last:.cloud-code-text}`, then Turn on Cloud
+  Backup. With `TEAMS_SHOTS` set, a step that finds nothing fails `teams_wait` (`steps.json`). The four steps of
+  `scripts/ui-test.sh` (34) show it all.
+- **Two at once**: two starts run side by side; one Hersir's step waits for what the other did through Hersir itself (a
+  shared project shows, a card's claim changes), and the script waits with `teams_until` and the control endpoint
+  (`/teams/claims`, `/teams/feed`, `/teams/received`, `/accounts`).
+- **The fake's side**: `teams_ctl` changes a role (`/teams/role`), a member's name (`/teams/name`), refuses one account's
+  next call (`/fail?method=POST&path=/workspaces/<ws>/changes&status=403&code=role&email=ben@example.com`), or plays
+  another computer (`/teams/take`, `/teams/touch`).
+- **Stills**: `TEAMS_SHOTS=<folder>` gives each Hersir `HERSIR_TOUR_DIR=<folder>/<name>`, so its self-test can take
+  stills there (`tour_still`).
+
 ## What HT-142 left of the design (HT-171)
 
 HT-134's design notes are in `design/teams/` (its `README.md` names every frame and its words). Only with `TEAMS_ON`.
