@@ -515,6 +515,16 @@ impl Drop for FakeCloud {
 /// What a browser does with a sign-in address: opens it, and follows the fake's answer back to Hersir's loopback
 /// `redirect_uri`. The page Hersir showed there, or why it went wrong.
 pub fn browse(authorize_url: &str) -> Result<String, String> {
+    browse_checked(authorize_url, false)
+}
+
+/// HT-160: `browse` for a sign-in that must come straight back (a debug build's sign-in without a browser): an answer
+/// that sends the browser anywhere but the request's own `redirect_uri`, such as a sign-in page, is an error.
+pub fn browse_back(authorize_url: &str) -> Result<String, String> {
+    browse_checked(authorize_url, true)
+}
+
+fn browse_checked(authorize_url: &str, straight_back: bool) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).proxy(None)
         .timeout_global(Some(Duration::from_secs(60))).build().into();
     let first = agent.get(authorize_url).call().map_err(|e| e.to_string())?;
@@ -524,6 +534,14 @@ pub fn browse(authorize_url: &str) -> Result<String, String> {
         let body = first.body_mut().read_to_string().unwrap_or_default();
         return Err(format!("the sign-in answered {status} without sending the browser back: {body}"));
     };
+    if straight_back {
+        let query = authorize_url.split_once('?').map(|(_, q)| q).unwrap_or_default();
+        let redirect_uri = query_params(query).remove("redirect_uri").unwrap_or_default();
+        let back_here = !redirect_uri.is_empty() && location.strip_prefix(&redirect_uri).is_some_and(|rest| rest.is_empty() || rest.starts_with('?'));
+        if !back_here {
+            return Err(format!("the sign-in answered {status} and sent the browser on to a page of its own, not back to Hersir"));
+        }
+    }
     let mut back = agent.get(&location).call().map_err(|e| e.to_string())?;
     let body = back.body_mut().read_to_string().map_err(|e| e.to_string())?;
     Ok(body)

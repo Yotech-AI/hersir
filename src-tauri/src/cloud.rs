@@ -185,16 +185,16 @@ pub fn sign_in_as() -> Option<String> {
 }
 
 /// HT-160: what a browser does with the sign-in address, for `sign_in_as`: opens it with `login_hint=<email>` added and
-/// follows the answer back to Hersir's loopback address (`gizai_cloud_client::fake::browse`). It blocks until the loopback
-/// address answered, which it does once `sign_in` waits for it: call it on a thread of its own. Only a Hersir Cloud that
-/// approves at once (the fake) sends it back; a sign-in page is an error.
+/// follows the answer back to Hersir's loopback address (`gizai_cloud_client::fake::browse_back`). It blocks until the
+/// loopback address answered, which it does once `sign_in` waits for it: call it on a thread of its own. Only a Hersir
+/// Cloud that approves at once (the fake) sends it straight back; one that shows a sign-in page is an error.
 pub fn fetch_sign_in(authorize_url: &str, email: &str) -> Result<(), String> {
     let hint: String = email.bytes().map(|b| match b {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
         _ => format!("%{b:02X}"),
     }).collect();
     let sep = if authorize_url.contains('?') { '&' } else { '?' };
-    gizai_cloud_client::fake::browse(&format!("{authorize_url}{sep}login_hint={hint}")).map(|_| ())
+    gizai_cloud_client::fake::browse_back(&format!("{authorize_url}{sep}login_hint={hint}")).map(|_| ())
 }
 
 // ---- what the window gets (research 5.4, word for word) ----
