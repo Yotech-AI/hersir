@@ -16,14 +16,20 @@
 //! - **A claim that lapsed while offline** (3.3): when Hersir Cloud says another computer holds the card now, the run (if it
 //!   still goes) stops, its worktree and branch stay, and it says so: "Your run on HT-12 went on while you were offline, but
 //!   Ben took the card. Its branch is kept." The card is that computer's from then on.
+//! - **Another computer's Take** (HT-170, `read`): Hersir Cloud's list of a workspace's claims (`GET /workspaces/{ws}/claims`)
+//!   is read for each workspace open here at start, after a reconnect and on the renew clock (`RENEW_EVERY`), and at once
+//!   after a `claim.changed` (just the cards it names); another computer's claim of a card here is kept with its member,
+//!   computer name and lease (`cardClaim`: "Taken by Ben on Laptop", and this computer's agents leave the card), and one
+//!   released or lapsed there is forgotten.
 //! - **Events**: `claims-changed`, with the card's id (None: several).
 //!
 //! Usable without a Tauri app (tests): everything here blocks; the commands run it off the main thread.
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use gizai_cloud_client::Error as CloudError;
 use gizai_cloud_client::workspaces::{Claim, ClaimHolder};
-use gizai_core::cloud_claims::{self, Held, SharedCard};
+use gizai_core::cloud_claims::{self, Held, Listed, SharedCard};
 use gizai_core::{cloud_copy, cloud_share, ids};
 use serde::{Deserialize, Serialize};
 
@@ -407,19 +413,93 @@ pub fn renew_due(st: &AppState, only: Option<&[String]>) {
     }
 }
 
-/// `claim.changed { task_id }` on a workspace's channel: another computer's claim known here may have gone (there is no
-/// call that reads it), so it is forgotten; one this computer holds is checked by the sender at once.
-pub fn claim_changed(st: &AppState, task_id: &str) {
-    let Ok(Some(h)) = cloud_claims::of(&st.db, task_id) else {
-        changed(st, Some(task_id));
-        return;
-    };
-    if h.yours {
+/// `claim.changed { task_id }` on the workspace `ws`'s channel: one this computer holds is checked by the sender at once
+/// (its renewal); and the sender reads the workspace's claims at once (HT-170, `read_due`), so another computer's Take,
+/// release or lapse of the card shows here.
+pub fn claim_changed(st: &AppState, ws: &str, task_id: &str) {
+    if let Ok(Some(h)) = cloud_claims::of(&st.db, task_id)
+        && h.yours
+    {
         crate::workspaces::claims_due(st, task_id);
-    } else if !h.released {
-        let _ = cloud_claims::forget(&st.db, task_id);
     }
-    changed(st, Some(task_id));
+    crate::workspaces::claims_read_due(st, ws, Some(task_id));
+}
+
+/// HT-170: reads Hersir Cloud's claims of the workspace `ws` (`GET /workspaces/{ws}/claims`) and keeps another computer's
+/// claim of each card here, in place of what was known (`cloud_claims::keep_listed`; `only`: just these cards, as a
+/// `claim.changed` names them): its Take shows here ("Taken by Ben on Laptop") without a Take here, and its release or
+/// lapse clears it. `claims-changed` for the cards whose holder moved. Signed out or offline: the error, nothing changes.
+pub fn read(st: &AppState, ws: &str, only: Option<&[String]>) -> Result<(), String> {
+    let signed = crate::cloud::signed(st)?;
+    let listed = match signed.api.claims(ws) {
+        Ok(l) => l,
+        Err(e) if gizai_cloud_client::workspaces::is(&e, "not_member") => {
+            crate::workspaces::removed(st, ws);
+            return Ok(());
+        }
+        Err(e) => return Err(crate::cloud::refused(st, e)),
+    };
+    let listed: Vec<Listed> = listed.into_iter()
+        .map(|c| Listed { task_id: c.task_id, member_id: c.member_id, device_name: c.device_name, expires_at: c.expires_at })
+        .collect();
+    let you = you_in(st, ws);
+    let moved = cloud_claims::keep_listed(&st.db, ws, you.as_deref(), &crate::cloud::computer_name(st), &listed, only).map_err(core)?;
+    match moved.as_slice() {
+        [] => {}
+        [one] => changed(st, Some(one)),
+        _ => changed(st, None),
+    }
+    Ok(())
+}
+
+/// HT-170: the sender's reads of the workspaces' claims (`read`): every workspace open here (`open`) when `all` (at start,
+/// after a reconnect, on the renew clock), and each workspace of `due`: all its cards (None: its channel joined again) or
+/// the cards a `claim.changed` named. When the list can't be read after a `claim.changed`, another computer's claim of
+/// those cards known here is forgotten, as it may have gone.
+pub fn read_due(st: &AppState, open: &[String], all: bool, due: Vec<(String, Option<String>)>) {
+    let mut by_ws: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+    if all {
+        for ws in open {
+            by_ws.insert(ws.clone(), None);
+        }
+    }
+    for (ws, task) in due {
+        if !open.contains(&ws) {
+            continue;
+        }
+        let entry = by_ws.entry(ws).or_insert_with(|| Some(Vec::new()));
+        match task {
+            None => *entry = None,
+            Some(t) => {
+                if let Some(list) = entry
+                    && !list.contains(&t)
+                {
+                    list.push(t);
+                }
+            }
+        }
+    }
+    for (ws, only) in by_ws {
+        let Err(e) = read(st, &ws, only.as_deref()) else { continue };
+        eprintln!("hersir: reading a workspace's claims failed: {e}");
+        let Some(cards) = only else { continue };
+        let mut gone: Vec<String> = Vec::new();
+        let done = cloud_claims::edit(&st.db, |m| {
+            m.retain(|id, h| {
+                let forget = cards.contains(id) && !h.yours && !h.released;
+                if forget {
+                    gone.push(id.clone());
+                }
+                !forget
+            });
+        });
+        match (done, gone.as_slice()) {
+            (Err(e), _) => eprintln!("hersir: forgetting another computer's claim failed: {e}"),
+            (Ok(()), []) => {}
+            (Ok(()), [one]) => changed(st, Some(one)),
+            (Ok(()), _) => changed(st, None),
+        }
+    }
 }
 
 /// Hersir Cloud took this computer's changes `sent` (tbl, row id, op, columns as they went) in the workspace `ws`: a card

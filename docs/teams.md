@@ -145,6 +145,17 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
   you. Offline or signed out, nothing is taken. **Release** (`releaseCard`, `ALLOWED`) lets it go here, and so does
   assigning it here to another member; refused while a run of it goes here. `cardClaim` (`ALLOWED`) says whose it is as
   this computer knows it, or null. Event: `claims-changed`, with the card's id (null for several).
+- **Another computer's Take shows here** (HT-170): this computer reads Hersir Cloud's claims of each workspace open here
+  (`GET /workspaces/{ws}/claims`, every role: `[{ task_id, member_id, device_name, expires_at }]`) at start, after a
+  reconnect (its channel joined again), at once after every `claim.changed` (for the cards it names) and every 5 minutes
+  (`RENEW_EVERY`), and when a shared project opens here (`claims::read`, `claims::read_due`). Another computer's claim of
+  a card here is kept with its member, computer name and lease, so `cardClaim` and the card page say "Taken by Ben on
+  Laptop", with no Run, and this computer's queue, board check, Chief and Coordinator leave the card, without a Take
+  here. A claim no longer listed (released, or lapsed) is forgotten, and one whose lease ended is dropped. A card this
+  computer took stays its own while its lease runs or a run's claim names it; once its lease ended here (its run's claim
+  released, or a Take never run), another computer's listed claim replaces it. A card let go here that nobody holds stays
+  let go. A listed claim is this computer's when it names your member and this computer's name. When the list can't be
+  read after a `claim.changed`, another computer's claim of that card is forgotten, as before.
 - **A claim before every run**: a shared card starts (Run, Continue, the queue, the Chief) only when it is this computer's
   and Hersir Cloud gives the claim now, before its worktree is made; the run's id goes with the claim once the run is
   recorded. Offline: "HT-12 doesn't start: Hersir Cloud can't be reached, and a shared card starts only once Hersir Cloud
@@ -160,8 +171,10 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
   and leave it."); they read every card. Their prompts say so when a project is shared. The project's columns are the
   workspace's; whether a column starts its cards by itself, and which agents work it, stay each computer's own.
 - **The fake Hersir Cloud** keeps claims with their 30-minute lease: `409 claimed` with `{ member_id, device_name,
-  expires_at }`, renew and release for the claim's computer, `claim.changed { task_id }` and the audit events `claim.taken`,
-  `claim.released` and `claim.lapsed`; `lapse_claim`, `take_as`, `claim_of` and `workspace_claim_events` set a test up.
+  expires_at }`, renew and release for the claim's computer, `GET …/claims` with the live claims of the cards shared there
+  (HT-170), `claim.changed { task_id }` and the audit events `claim.taken`, `claim.released` and `claim.lapsed`;
+  `lapse_claim` (no `claim.changed`: a lapse shows at the next read), `take_as`, `claim_of` and `workspace_claim_events`
+  set a test up.
 
 ## Teams on screen (phase 3, HT-142)
 
