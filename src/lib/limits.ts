@@ -88,7 +88,8 @@ export function windowLabel(minutes: number | null | undefined): string {
 
 /** A limit no run has reported yet: what the row says, and why on hover. */
 export function unreadLabel(c: CliLimits, l: SubscriptionLimit): { text: string; title: string } {
-  if (c.kind === "codex") return { text: "Not read yet", title: `Hersir reads it from Codex's session log when a run on ${c.name} ends.` };
+  // HT-108: a Codex card's run reports its windows on the app server, as a chat turn does: no session log is read
+  if (c.kind === "codex") return { text: "Not reported yet", title: `Codex reports it in the runs and chat turns on ${c.name}.` };
   if (l.key === "seven_day_overage_included")
     return { text: "Not reported yet", title: "Claude Code reports the Fable limit only for an account that has one, once a run or chat turn on it has used Claude." };
   return { text: "Not reported yet", title: `Claude Code reports it in the runs and chat turns on ${c.name}, on a Claude subscription (not with an API key).` };
@@ -99,7 +100,7 @@ export function sourceNote(c: CliLimits): string {
   if (c.kind === "claude_code")
     return `Claude Code reports these limits in the runs and chat turns on ${c.name} when they change, on a Claude subscription only. Hersir keeps the newest numbers.`;
   if (c.kind === "codex")
-    return `Codex writes these limits in its session log${c.accountDir ? ` (${c.accountDir}/sessions)` : ""}. Hersir reads the log of each run on ${c.name} when the run ends.`;
+    return `Codex reports these limits in the runs and chat turns on ${c.name}, on its app server. Hersir keeps the newest numbers.`;
   return cantRead(c);
 }
 

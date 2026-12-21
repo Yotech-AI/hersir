@@ -397,6 +397,8 @@ pub struct Cloud {
     token: Mutex<()>,
     /// When `cloud-changed` last went out for a count.
     said: Mutex<Option<Instant>>,
+    /// HT-136: Teams' sender of shared projects' changes (`workspaces`).
+    pub(crate) teams: crate::workspaces::Teams,
 }
 
 /// A sign-in waiting for the browser.
@@ -472,7 +474,11 @@ struct TokenText {
     expires_at: i64,
 }
 
+/// The keychain's error for Hersir Cloud; its own line, as it is, once the keychain said no (HT-127: Try again shows with it).
 fn keychain_problem(e: String) -> String {
+    if e == gizai_agents::secrets::SAID_NO {
+        return e;
+    }
     format!("Hersir couldn't use the keychain for Hersir Cloud: {e}")
 }
 
@@ -492,12 +498,14 @@ fn load_key(st: &AppState, account: &str) -> Result<Option<AccountKey>, String> 
     AccountKey::from_text(&text).map(Some).map_err(|e| e.to_string())
 }
 
-/// Whether this computer has the account key: as seen last, else from the keychain.
+/// Whether this computer has the account key: as seen last, else from the keychain. A keychain that can't be read now
+/// (it said no, HT-127) counts as no key, and isn't kept as seen, so Try again finds it.
 fn key_here(st: &AppState, account: &str) -> bool {
     if let Some(here) = seen(st, account, |s| s.key_here) {
         return here;
     }
-    let here = st.keychain.get(&keychain_key(account, "key")).ok().flatten().is_some();
+    let Ok(found) = st.keychain.get(&keychain_key(account, "key")) else { return false };
+    let here = found.is_some();
     seen(st, account, |s| s.key_here = Some(here));
     here
 }

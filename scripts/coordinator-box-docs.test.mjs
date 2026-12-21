@@ -3,7 +3,8 @@
 // + for files or a link, the hint for @, Send and Stop, a draft of its own apart from the Chief's and each other
 // Coordinator's, a file going to that Coordinator with the message, and its own pill, whose first choice, Default · Opus 5.5 ·
 // Max, puts it back on the Coordinators' line in Settings → Defaults. The queue's and the working line's paragraphs say a
-// Coordinator's conversation works the same way.
+// Coordinator's conversation works the same way. HT-123: the Chief chat's panel has its lines first (the Chief, the
+// Coordinators, then For one request); a Coordinator's conversation comes right after them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,9 +20,10 @@ describe("the docs on a Coordinator's text box (HT-71)", () => {
   const section = chat.slice(0, chat.indexOf("\n## ", 5));
   const lines = section.split("\n");
 
-  it("chief.md says what it has, word for word, in The chat, right after the Coordinators' pill", () => {
+  it("chief.md says what it has, word for word, in The chat, right after the panel's lines (HT-123: For one request)", () => {
     expect(section).toContain(`\n${BOX}\n`);
-    expect(lines[lines.indexOf(BOX) - 1]).toMatch(/^- \*\*The Coordinators' model and effort:\*\* beside it/);
+    expect(lines[lines.indexOf(BOX) - 1]).toMatch(/^- \*\*For one request:\*\* /);
+    expect(lines[lines.indexOf(BOX) - 2]).toMatch(/^- \*\*The Coordinators' model and effort:\*\* /);
   });
 
   it("the queue and the working line say a Coordinator's conversation has them too", () => {

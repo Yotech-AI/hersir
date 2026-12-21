@@ -8,6 +8,8 @@
 // HT-12: at the end of the chat you write in, everything that waits for you under "Waiting for you", and above the text box
 // the pill with their count and up and down (components/chat/WaitingForYou.tsx). HT-62: a block hidden for later leaves the
 // end of the chat and still counts in the pill, which shows them again; an address with its item shows that one again.
+// HT-152: on a phone no pill and no Hide for later: Waiting for you is a place of its own there, with its count in the
+// Places bar (components/phone/PhoneWaiting.tsx); the blocks stay at the chat's end, where they were asked.
 // HT-39: while the Chief answers, under the last message Hersir's mark and a quiet line, with no pulse. HT-61: the line says what
 // the Chief does and for how long ("Thinking · 12 s"), and once it had more than one step the whole answer's time (StepWords).
 // HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
@@ -22,10 +24,11 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, sendChat, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { go, href } from "../../router";
-import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
+import { dayLabel, fromClaudeDesktop, groupMessages, PHONE_SUGGESTIONS, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { clearDraft } from "../../lib/drafts";
+import { addPaths } from "../../lib/files";
 import { CLAUDE_CODE } from "../../lib/clis";
 import { useData } from "../../lib/useData";
 import { heldCards, onItsHold, placeHeld, placePending } from "../../lib/pending";
@@ -34,13 +37,14 @@ import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
-import { MessageGroup } from "./ChatMessage";
+import { MessageGroup, OutgoingMessage } from "./ChatMessage";
 import { PendingActions } from "./PendingActions";
-import { RunsOnPill } from "./RunsOnPill";
+import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
+import { useWaitingTakes } from "../../lib/useTeams";
 import { AskContext, type AskPlaces } from "./AskBlock";
 import { FOCUS_BOX_EVENT, lastAnswerAsks } from "../../lib/asks";
 import { Avatar } from "../Avatar";
@@ -51,10 +55,13 @@ import { FOLLOW_NEAR, useFollow } from "./useFollow";
 import { JumpToLatest } from "./JumpToLatest";
 import { SHOW_MESSAGE_EVENT } from "../../lib/palette";
 import { useWorkspace } from "../../lib/hosts";
+import { onNewSession } from "../../lib/session";
 import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
 import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
+import { StatusDot } from "../../web/StatusDot";
+import { addWaiting, dropWaiting, lostConnection, useKeptChat, type WaitingMessage } from "../phone/outbox";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 /** GA-420: scrolled up to within this many pixels of the top, a long chat's earlier messages come, as with Show earlier
@@ -69,6 +76,24 @@ type Sight = { first: string; id: string; from: number; end: boolean; waited: bo
 
 /** HT-28: how many earlier messages a page holds while the chat looks for a search hit's message (the most it can). */
 const LOOK_PAGE = 500;
+
+/** HT-149: a message sent from the phone, which the chat shows at once, before the computer has it: its text and files;
+ *  `stored` once the computer said it has it (its Sending… line goes); `queued`, sent while the Chief answered, so it shows
+ *  where the queue does; `seen`, the ids of your messages and the queue's when it was sent: the first new one is the one it
+ *  became, which takes its place. HT-150: `exact`, a message that waited on the phone: the one it became has its text,
+ *  since what was written elsewhere meanwhile comes in at the same time. */
+type Outgoing = { key: string; text: string; files: string[]; stored: boolean; queued: boolean; seen: ReadonlySet<string>; exact?: boolean };
+
+/** HT-149: the line under a message on its way, until the computer has it. */
+export const SENDING = "Sending…";
+
+/** HT-150 (design/pwa-2/README.md, C6 and C7): what a message written now waits for on the phone: the phone's network
+ *  (`connection`), or the computer, asleep or connecting (`computer`). */
+export type WaitsFor = "connection" | "computer";
+/** HT-150 (C6): the line under a message written while the phone is offline, before its Cancel. */
+export const WAITS_FOR_CONNECTION = "Waits for the connection";
+/** HT-150 (C7): the line under a message written while the computer sleeps: "Waits for PC". */
+export const waitsForHost = (host: string) => `Waits for ${host}`;
 
 /** How tall the line with the day is, with the room under it (components.css .chat-day). */
 const DAY_LINE = 36;
@@ -94,9 +119,9 @@ function forgetCorrection(v: object) {
  *  there are earlier chats, so a link to them is above the first message. HT-28: `at`, a message the address names (a search
  *  hit, #/chat?at=<id>): the chat opens at it, loading the messages before the ones shown until it is among them, and marks
  *  it while the address names it. */
-export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false }: {
+export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownAt, readOnly = false, earlier: older = false, waitsFor = null }: {
   threadId: string | null; thread?: Thread; agent: Member; youId?: string; onCreated?: (id: string) => void; item?: string; at?: string;
-  readOnly?: boolean; earlier?: boolean;
+  readOnly?: boolean; earlier?: boolean; waitsFor?: WaitsFor | null;
 }) {
   const { messages, draft, tool, working, queue, error, setWorking, pending: calls, hasEarlier, showEarlier, loadingEarlier, linkedCards: linked,
     held: holds, loaded, step } = useChat(threadId);
@@ -113,9 +138,13 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // Hidden ones are dropped only after a read that succeeded, and per workspace (another computer's has its own items).
   const ws = useWorkspace();
   const hiding = useHiddenWaits(readOnly || !threadId ? null : waitingRead, ws.remote ? ws.shown?.id ?? null : null);
-  // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once
-  const shownWaits = useMemo(() => shownOf(waits, hiding.hidden), [waits, hiding.hidden]);
+  // HT-84: the cards to review are one block, which shows while any of them isn't hidden; up and down step to it once.
+  // HT-152: on a phone nothing is hidden: it has no pill to show them again, and Waiting for you is a place of its own there.
+  const phone = usePhoneLayout();
+  const shownWaits = useMemo(() => (phone ? waits : shownOf(waits, hiding.hidden)), [phone, waits, hiding.hidden]);
   const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
+  // HT-142: with Teams on, the shared cards assigned to you that wait for your Take, at the top of Waiting for you
+  const takes = useWaitingTakes();
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
@@ -128,6 +157,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const box = useRef<ComposerText>(null);
   // HT-85: the box's draft: this chat's, or before its first message the workspace's (another computer's keeps its own)
   const draftKey = threadId ?? `new:${ws.shown?.id ?? ""}`;
+  // HT-149: the box on screen now, so a send that failed puts its text back only in the box it came from
+  const boxKey = useRef(draftKey);
+  boxKey.current = draftKey;
   const [fileNote, setFileNote] = useState<string | null>(null);
   const editor = useRef<EditorHandle | null>(null);
   const zone = useRef<HTMLElement>(null);
@@ -142,6 +174,12 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-82: the chat's last message, asked in, that an address names (#/chat?item=<id>): it stays in view while what is under
   // it (Waiting for you, the bar above the box) grows, until you scroll, send or go to a block. Null: none.
   const keptAt = useRef<string | null>(null);
+  // HT-157: on the phone, a follow that stopped short of the scroll's end so the newest message stayed on screen. Waiting for
+  // you sits under the messages; once the keyboard shortens the conversation, that block can fill the view. The message's
+  // own answer is not such a block: Approve and Discard are in it, and the view must not scroll up over them.
+  const stickMessage = useRef(false);
+  const phoneOn = useRef(false);
+  phoneOn.current = phone;
   // HT-39: the conversation's height at the last scroll, follow or resize seen (-1: none yet). A scroll that comes with
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
@@ -149,12 +187,15 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, waitBlockList.length - 1));
+  // HT-152: the block the pill is at has the accent's line; a phone has no pill, so none has it there
+  const pillAt = phone ? -1 : waitAt;
   const toWaiting = (to: number) => {
     const at = nextStep(to, 0, waitBlockList.length);
     setWaitStep(at);
     const find = () => scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
     const block = find();
     keptAt.current = null;
+    stickMessage.current = false;
     if (!block) {
       // HT-82: an ask under the chat's last answer, which isn't drawn while the view is far above it: there first
       if (!skipAsks.has(waitBlockList[at]?.id ?? "") || groups.length === 0) return;
@@ -174,8 +215,61 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (first) setReveal(first.id);
   };
 
-  // The CLIs are asked once per chat page: finding their programs asks your login shell.
-  useEffect(() => { let alive = true; loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis([])); return () => { alive = false; }; }, []);
+  // HT-149: on the phone, the messages sent that the chat shows before the computer has them (Outgoing)
+  const [outbox, setOutbox] = useState<Outgoing[]>([]);
+  const outSeq = useRef(0);
+  useEffect(() => { setOutbox([]); }, [threadId]);
+  // the message one became is in the chat (or its queue): it takes the place of the one on its way, in the same render
+  useLayoutEffect(() => {
+    if (outbox.length === 0) return;
+    const now = [...messages.filter((m) => m.role === "user").map((m) => ({ id: m.id, text: m.bodyMd ?? "" })),
+      ...queue.map((q) => ({ id: q.id, text: q.bodyMd }))];
+    const taken = new Set<string>();
+    const left = outbox.filter((o) => {
+      const it = now.find((x) => !o.seen.has(x.id) && !taken.has(x.id) && (!o.exact || x.text.trim() === o.text.trim()))?.id;
+      if (it) taken.add(it);
+      return !it;
+    });
+    if (left.length !== outbox.length) setOutbox(left);
+  }, [messages, queue, outbox]);
+
+  // HT-150 (C6, C7): on the phone, the messages written while the phone was offline or the computer slept wait on the phone
+  // (components/phone/outbox.ts, so a reload keeps them), after the conversation, in the order written
+  const host = ws.shown?.id ?? ws.selected ?? "";
+  const kept = useKeptChat(phone && threadId && !readOnly ? host : null);
+  const waitingHere = useMemo(() => (kept?.waiting ?? []).filter((w) => w.thread === threadId), [kept, threadId]);
+  // those on their way now show as HT-149's, with Sending…
+  const shownWaiting = useMemo(() => waitingHere.filter((w) => !outbox.some((o) => o.key === w.key)), [waitingHere, outbox]);
+  // Each time the phone and the computer are back: the messages that waited go, one at a time in the order written, once
+  // the chat's newest messages are in (the one each became then takes its place). One that couldn't go stops the others
+  // until the next time they are back.
+  const back = useRef(0);
+  const wasWaiting = useRef(waitsFor);
+  if (wasWaiting.current !== waitsFor) {
+    if (wasWaiting.current && !waitsFor) back.current++;
+    wasWaiting.current = waitsFor;
+  }
+  const failedAt = useRef(-1);
+  const flushing = useRef(false);
+  // counts the messages that went or couldn't, so the next one is looked at once the last is done
+  const [flushed, setFlushed] = useState(0);
+  useEffect(() => {
+    if (!phone || waitsFor || !threadId || !loaded || flushing.current || failedAt.current === back.current) return;
+    const w = waitingHere[0];
+    if (!w) return;
+    flushing.current = true;
+    void goWaiting(w).finally(() => { flushing.current = false; setFlushed((n) => n + 1); });
+  }, [phone, waitsFor, threadId, loaded, waitingHere, flushed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The CLIs are asked once per chat page: finding their programs asks your login shell. HT-150: in the web app again at a
+  // new session with the computer, for the chat stays drawn then; one asked while it connected was refused.
+  useEffect(() => {
+    let alive = true;
+    const ask = () => { loadChatClis().then((c) => alive && setClis(c)).catch(() => alive && setClis((was) => was ?? [])); };
+    ask();
+    const stop = isWebApp() ? onNewSession(ask) : null;
+    return () => { alive = false; stop?.(); };
+  }, []);
   useEffect(() => { setSendError(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)
@@ -184,11 +278,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   useLayoutEffect(() => {
     const s = scroller.current;
     if (!s) return;
-    follow.follow();
+    followEnd();
     keepInView();
     seen.current = s.scrollHeight;
     follow.sync();
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length, outbox, shownWaiting.length, takes.length]);
   // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view
   // puts it at the top, with the room the column has above its first message, and stops following the end.
   // (the resize watcher below keeps the first render's function: what it reads is in refs)
@@ -207,6 +301,37 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (r.top >= v.top && r.top < v.bottom - 40) { if (s.scrollHeight - s.scrollTop - s.clientHeight < FOLLOW_NEAR) follow.pin(); return; }
     s.scrollTop = Math.max(0, s.scrollTop + r.top - v.top - 24);
   }
+  // GA-398, HT-157: at the end while following. On the phone, Waiting for you sits under the newest message. Once the keyboard
+  // shortens the conversation, that block can fill the view and the message sits above it: the view then stops with the
+  // message's bottom on the view's bottom, so the message stays on screen. Approve and Discard are in that message, so this
+  // does not scroll up to an earlier line over them, and it does not move the view at all when nothing under the message is
+  // a block (the column's padding and the message's own margin, about 28px). The scroll is marked (`stickMessage`) so the
+  // scroll handler doesn't take it for you leaving the end, and it is set in one go: jumping to the end first would cover
+  // the buttons while a tap is landing. What it reads is in refs, so a watcher from the first render still sees the phone.
+  function followEnd() {
+    const s = scroller.current;
+    if (!s || !follow.pinned.current || follow.yours()) return;
+    const viewOk = phoneOn.current && typeof s.getBoundingClientRect === "function";
+    const atEnd = () => {
+      stickMessage.current = false;
+      if (Math.abs(s.scrollHeight - s.scrollTop - s.clientHeight) >= 1) s.scrollTop = s.scrollHeight;
+    };
+    if (!viewOk) { atEnd(); return; }
+    const view = s.getBoundingClientRect();
+    const last = s.querySelectorAll<HTMLElement>(".chat-group");
+    const group = last[last.length - 1];
+    if (view.height <= 0 || !group || typeof group.getBoundingClientRect !== "function") { atEnd(); return; }
+    const box = group.getBoundingClientRect();
+    if (box.height <= 0) { atEnd(); return; }
+    // Content under the newest message's border: its margin, the column's padding, and any Waiting for you.
+    const under = s.scrollHeight - (s.scrollTop + (box.bottom - view.top));
+    const trail = under > 40;
+    const target = trail ? Math.max(0, Math.min(s.scrollHeight, s.scrollTop + (box.bottom - view.bottom))) : s.scrollHeight;
+    const stick = trail && s.scrollHeight - target > 1;
+    if (Math.abs(s.scrollTop - target) < 1 && stickMessage.current === stick) return;
+    stickMessage.current = stick;
+    s.scrollTop = target;
+  }
   // HT-39: at the end, it stays there while what is in the chat changes height after the render, as groups are measured
   // (the answer's row with Copy and the time, the cards and blocks that load).
   const content = useRef<HTMLDivElement>(null);
@@ -214,7 +339,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const s = scroller.current, c = content.current;
     if (!s || !c || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      follow.follow();
+      followEnd();
       keepInView();
       seen.current = s.scrollHeight;
       follow.sync();
@@ -222,12 +347,12 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     watch.observe(c);
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // GA-398: on the phone the conversation gets shorter when the keyboard comes up; at the bottom, it stays there.
-  const phone = usePhoneLayout();
+  // GA-398: on the phone the conversation gets shorter when the keyboard comes up. The newest message stays on screen
+  // (followEnd) when Waiting for you would otherwise fill the view. Approve and Discard, in the message, stay reachable.
   useEffect(() => {
     const s = scroller.current;
     if (!phone || !s || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => follow.follow());
+    const watch = new ResizeObserver(() => followEnd());
     watch.observe(s);
     return () => watch.disconnect();
   }, [phone]);
@@ -237,9 +362,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const pending: ChatButtons = usePending((k) => k === "stop" ? !working : k === "send" ? waiting.length === 0 : working, threadId);
   const fail = (e: unknown) => setSendError(String(e));
 
-  // HT-65: what the next answer runs on (the pill under the text box, on the right, HT-97): the chat's line; before the
-  // first message, the Chief's (`agent` comes on its line). A pick sets the Chief's line and clears the chat's own Runs on
-  // (`setChiefRunsOn`).
+  // HT-65: what the next answer runs on (HT-123: the trigger under the text box, on the right, HT-97, and the Chief's row
+  // of its panel): the chat's line; before the first message, the Chief's (`agent` comes on its line). A pick sets the
+  // Chief's line and clears the chat's own Runs on (`setChiefRunsOn`).
   const threadLine = useData(() => (threadId ? threadRunsOn(threadId) : Promise.resolve(null)), [threadId], { counts: false });
   const chiefLine: RunsOn = useMemo(() => ({ cli: agent.adapter || CLAUDE_CODE, model: agent.model ?? null, effort: agent.effort ?? null }),
     [agent.adapter, agent.model, agent.effort]);
@@ -248,8 +373,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     await setChiefRunsOn(r);
     if (threadId) threadLine.setData(r);
   };
-  // HT-59: beside it, what the Coordinators' next turns run on ("mixed" when they differ), on this computer only (not in
-  // the phone app) and once there is a Coordinator. A pick puts every Coordinator on that line from its next turn.
+  // HT-59: what the Coordinators' next turns run on ("mixed" when they differ; HT-123: the Coordinators' row of the panel),
+  // on this computer only (not in the phone app) and once there is a Coordinator. A pick puts every Coordinator on that
+  // line from its next turn.
   const web = isWebApp();
   const coordLine = useData(() => (web ? Promise.resolve(null) : coordinatorsRunsOn()), [web], { counts: false });
   const coordCount = (coordLine.data?.counts ?? []).reduce((n, c) => n + c.n, 0);
@@ -274,15 +400,41 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if ((!text && added.length === 0) || busy) return;
     // HT-85: the box it was sent from; the chat may have left the page before the send is done (a big file being copied)
     const from = draftKey;
+    // HT-150 (C6, C7): the phone offline or the computer asleep: the message waits on the phone, and the box empties. An
+    // answer to a Coordinator's question goes to its own thread, so it can't wait here.
+    if (phone && waitsFor && threadId && !answering?.coordinator) {
+      addWaiting(host, { thread: threadId, text, files: added, ...(answering ? { answers: answering.id } : {}) });
+      if (ready === undefined) { clearDraft(from); setFileNote(null); }
+      setSendError(null);
+      keptAt.current = null;
+      stickMessage.current = false;
+      follow.pin();
+      return;
+    }
+    // HT-149: on the phone the message shows at once, with Sending… under it, and the box empties; over the relay the
+    // computer has it a round trip later. An answer to a Coordinator's question goes to its own thread, not this chat.
+    const out: Outgoing | null = phone && !answering?.coordinator ? {
+      key: `out-${++outSeq.current}`, text, files: added, stored: false, queued: working,
+      seen: new Set([...messages.filter((m) => m.role === "user").map((m) => m.id), ...queue.map((q) => q.id)]),
+    } : null;
+    if (out) {
+      setOutbox((o) => [...o, out]);
+      if (ready === undefined) clearDraft(from);
+      keptAt.current = null;
+      stickMessage.current = false;
+      follow.pin();
+    }
     setBusy(true);
     setSendError(null);
     try {
       const id = picks.length ? await sendChat(threadId, text, null, added, answering?.id, picks)
         : await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
+      // HT-149: the computer has it: Sending… goes, and the message stays until the chat's own takes its place
+      if (out) setOutbox((o) => o.map((x) => (x.key === out.key ? { ...x, stored: true } : x)));
       if (ready === undefined) {
         // HT-85: and its draft, also when the box went meanwhile (and the box if it is there again); a send that failed
-        // keeps both
-        clearDraft(from);
+        // keeps both. HT-149: on the phone the box emptied at Send, and what you typed since stays.
+        if (!out) clearDraft(from);
         setFileNote(null);
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
@@ -291,9 +443,50 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       follow.pin();
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
     } catch (e) {
+      // HT-149: it didn't go: the message on its way goes, and what was in the box comes back to it
+      if (out) {
+        setOutbox((o) => o.filter((x) => x.key !== out.key));
+        const b = box.current;
+        if (ready === undefined && b && boxKey.current === from) {
+          // above what you typed since, if anything
+          const typedSince = b.text().trim();
+          b.restore(typedSince ? `${text}\n${typedSince}` : text, addPaths(added, b.files()));
+        }
+      }
       setSendError(String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** HT-150: a message that waited on the phone goes now, as HT-149's do, with Sending… until the computer has it. */
+  const goWaiting = async (w: WaitingMessage) => {
+    if (!threadId) return;
+    const out: Outgoing = {
+      key: w.key, text: w.text, files: w.files, stored: false, queued: working, exact: true,
+      seen: new Set([...messages.filter((m) => m.role === "user").map((m) => m.id), ...queue.map((q) => q.id)]),
+    };
+    setOutbox((o) => [...o, out]);
+    try {
+      await sendChat(threadId, w.text, null, w.files, ...(w.answers ? [w.answers] : []));
+      dropWaiting(host, w.key);
+      setOutbox((o) => o.map((x) => (x.key === out.key ? { ...x, stored: true } : x)));
+      if (!working) setWorking(true);
+    } catch (e) {
+      setOutbox((o) => o.filter((x) => x.key !== out.key));
+      if (lostConnection(e, ws.shown?.name ?? "")) {
+        // the phone or the computer went again: it waits again, and so do those after it, until they are back
+        failedAt.current = back.current;
+        return;
+      }
+      // the computer refused it: it waits no more, and its text goes back to the box, above what is typed there
+      dropWaiting(host, w.key);
+      const b = box.current;
+      if (b) {
+        const typed = b.text().trim();
+        b.restore(typed ? `${w.text}\n${typed}` : w.text, addPaths(w.files, b.files()));
+      }
+      setSendError(String(e));
     }
   };
 
@@ -348,9 +541,9 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     place: (id: string) => {
       if (!skipAsks.has(id)) return undefined;
       const at = blockOf(waitBlockList, id);
-      return at < 0 ? undefined : { at, current: at === waitAt };
+      return at < 0 ? undefined : { at, current: at === pillAt };
     },
-  }), [readOnly, skipAsks, waitBlockList, waitAt]);
+  }), [readOnly, skipAsks, waitBlockList, pillAt]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
   // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
   // `linkedCards`), and those linked since.
@@ -549,9 +742,17 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const liveBits = working ? (
     <>
       {draft && <div className="chat-msg agent draft"><MarkdownView md={draft} /><span className="caret" aria-hidden /></div>}
-      <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} /><StepWords live={step} /></div>
+      {!phone ? <div className="chat-working" role="status"><span className="chat-working-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mark }} /><StepWords live={step} /></div>
+        // HT-149 (C3): on the phone the status line has the live dot (an agent at work now) in the mark's place
+        : <div className="chat-working phone-working" role="status"><StatusDot status="live" /><StepWords live={step} /></div>}
     </>
   ) : null;
+
+  // HT-149: the messages on their way, after the conversation (the answer that comes to them goes under them), and those sent
+  // while it answered, where the queue is
+  const sent = outbox.filter((o) => !o.queued);
+  const sentQueued = outbox.filter((o) => o.queued);
+  const sentLast = sent.length > 0;
 
   const stop = () => { if (threadId) pending.act("stop", () => stopChat(threadId), fail); };
   // the Chief can still answer in an earlier chat: in the one Claude Desktop writes in
@@ -594,12 +795,16 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         const near = tall - s.scrollTop - s.clientHeight < FOLLOW_NEAR;
         // HT-60: your own scroll (wheel, keys, the scroll bar) decides by itself: up stops following at once
         if (!follow.onYourScroll(s)) {
-          // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
-          if (pinned.current && moved && !near && !keptAt.current) s.scrollTop = tall;
-          // HT-82: while a message an address names is held in view, a scroll of the page's doesn't make the chat follow
-          else if (!keptAt.current || !near) pinned.current = near;
-          keepInView();
-        } else keptAt.current = null;
+          // HT-157: the phone just stopped short of the end so the newest message stayed on screen. That is still following,
+          // and it is not a reason to jump back to a Waiting for you block under the message.
+          if (!stickMessage.current) {
+            // HT-39: the chat's height changed under the view (a group measured): not your scroll, so at the end it stays there
+            if (pinned.current && moved && !near && !keptAt.current) s.scrollTop = tall;
+            // HT-82: while a message an address names is held in view, a scroll of the page's doesn't make the chat follow
+            else if (!keptAt.current || !near) pinned.current = near;
+            keepInView();
+          }
+        } else { stickMessage.current = false; keptAt.current = null; }
         follow.sync();
         const up = s.scrollTop < lastTop.current;
         lastTop.current = s.scrollTop;
@@ -607,10 +812,23 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         if (up && s.scrollTop < EARLIER_AT) earlier();
       }}>
         <div className="chat-col" ref={content}>
-          {error && <div className="error-banner" role="alert">{error}</div>}
+          {/* HT-150: while the phone is offline or the computer asleep, the band says so: a read that couldn't go doesn't */}
+          {error && !waitsFor && <div className="error-banner" role="alert">{error}</div>}
           {older && <div className="chat-older"><a href={href({ page: "chats" })}>Earlier chats</a></div>}
           {/* GA-420: until its newest messages come, a chat that has some isn't shown as a new one */}
-          {messages.length === 0 && !working && loaded !== false && (readOnly ? <div className="empty"><b>No messages in this chat.</b></div> : (
+          {messages.length === 0 && !working && loaded !== false && outbox.length === 0 && shownWaiting.length === 0 && (readOnly ? <div className="empty"><b>No messages in this chat.</b></div> : phone ? (
+            // HT-149 (C1): the empty chat on a phone: what the Chief is and where it works, and three questions a phone is for,
+            // low, above the text box
+            <div className="chat-start phone-start">
+              <div className="phone-start-words">
+                <h2>Ask the Chief</h2>
+                <p>It works on {ws.shown?.name ?? "your computer"} and answers here.</p>
+              </div>
+              <div className="suggestions">
+                {PHONE_SUGGESTIONS.map((s) => <button key={s.label} type="button" className="btn suggestion" onClick={() => box.current?.set(s.text)}>{s.label}</button>)}
+              </div>
+            </div>
+          ) : (
             <div className="chat-start">
               <Avatar name={agent.name} kind="agent" size="xl" role={agent.roleKey} />
               <h2>Ask {agent.name}</h2>
@@ -637,19 +855,29 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <div key={r.key} className={`chat-row${marked ? " marked" : ""}`} data-index={r.index} ref={virt.measureElement}>
                   {startsDay(groups, r.index) && <div className="chat-day">{dayLabel(g.at)}</div>}
                   <MessageGroup g={g} agentRole={agent.roleKey} noteActions={noteActions} youId={youId}
-                    live={r.index === groups.length - 1 && g.side === "agent" ? liveBits : undefined} after={g.side === "agent" ? callsUnder(g.key) : undefined} />
+                    live={r.index === groups.length - 1 && g.side === "agent" && !sentLast ? liveBits : undefined} after={g.side === "agent" ? callsUnder(g.key) : undefined} />
                 </div>
               );
             })}
             {below > 0 && <div aria-hidden style={{ height: below }} />}
           </div>
-          {working && last?.side !== "agent" && (
+          {sent.map((o) => <OutgoingMessage key={o.key} text={o.text} files={o.files} state={o.stored ? null : SENDING} />)}
+          {working && (last?.side !== "agent" || sentLast) && (
             <MessageGroup g={{ side: "agent", key: "live", at: Date.now(), author: agent.name, items: [] }} agentRole={agent.roleKey} live={liveBits} />
           )}
           </AskContext.Provider>
           {callsUnder("")}
           {queueBits}
-          <WaitingForYou list={shownWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
+          {sentQueued.map((o) => <OutgoingMessage key={o.key} text={o.text} files={o.files} state={o.stored ? null : SENDING} />)}
+          {/* HT-150 (C6, C7): the messages that wait on the phone, last, with what each waits for */}
+          {shownWaiting.map((w) => (
+            <OutgoingMessage key={w.key} text={w.text} files={w.files} waiting
+              state={waitsFor === "connection" ? (
+                <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
+              ) : waitsForHost(ws.shown?.name ?? "your computer")} />
+          ))}
+          <WaitingForYou list={shownWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
+            takes={takes} />
         </div>
       </div>
       {readOnly && sendError && (
@@ -669,15 +897,17 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
-              onShowHidden={showHidden} />
+            {/* HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you a place of its own: no pill here */}
+            {!phone && <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+              onShowHidden={showHidden} />}
             <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
-              picker={<RunsOnPill who="" value={runsOn} clis={clis ?? []} onPick={pickLine} />}
-              coordinators={!web && coordCount > 0 && coordLine.data
-                ? <RunsOnPill who="Coordinators" value={coordLine.data.line} counts={coordLine.data.counts} clis={clis ?? []} onPick={pickCoordinators} />
-                : null} />
+              runsOn={(projects) => (
+                <RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} clis={clis ?? []} projects={projects} web={web}
+                  coordinators={!web && coordCount > 0 && coordLine.data
+                    ? { value: coordLine.data.line, counts: coordLine.data.counts, onPick: pickCoordinators } : null} />
+              )} />
           </div>
         </div>
       )}

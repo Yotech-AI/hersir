@@ -57,7 +57,7 @@ Background, only when the card needs it:
 - **Migrations:** a new one takes the next number in `crates/gizai-core/migrations` and raises `SCHEMA_VERSION` in `crates/gizai-core/src/db.rs`; about 20 core tests pin it or the `hersir-before-vNN` names.
 - **Agent instructions:** saved ones don't follow the seed. A changed instruction line needs a step at start that replaces the old text, word for word, with the new.
 - **Release build:** always use `npm run tauri build -- --no-bundle`. A plain `cargo build --release -p gizai` can produce a binary that loads the dev URL.
-- **Linux, macOS and Windows:** Hersir builds and runs on all three, and CI (`.github/workflows/ci.yml`) builds and tests each pull request on each. `docs/PLATFORMS.md` lists what differs.
+- **Linux, macOS and Windows:** Hersir builds and runs on all three, and CI tests it on each. `docs/PLATFORMS.md` lists what differs.
   - Put code for one system behind `cfg(unix)`, `cfg(windows)` or `cfg(target_os = …)`, and leave Linux's behaviour as it is.
   - Start programs with `gizai_agents::os::command` (on Windows it finds `.cmd` shims and opens no console window). Start an agent's or a build's whole process tree with `os::spawn_tree`, and end it with `Tree::end`, never with `libc::kill`.
   - Tests that need a Unix shell, signals or Unix permissions go behind `#[cfg(unix)]`.
@@ -72,9 +72,9 @@ Background, only when the card needs it:
 
 ## CI
 
-- CI runs `npm test` and `cargo test --workspace --no-fail-fast` on ubuntu-24.04, macos-15 and windows-latest, not `scripts/ui-test.sh`. A card's branch gets CI only once its pull request opens, after QA passes. A re-run tests the old merge commit: after main moves, merge main in.
-- A new or changed CI job name also concerns `docs/RELEASING.md` and main's branch protection (the owner's). A push over HTTPS that changes `.github/workflows` is refused (no workflow scope): say so in your hand-over.
-- Fail by chance (re-run the job once the whole run is done): on macOS `builds_on_flow_test::b_starts_by_itself_once…`, `run_commits_test::a_card_run_a_previous_gizai_left_running…`, `remote_flow_test::the_commands_answer_with_5_8s_types…` and `mcp_socket_test::a_turns_token_works…`; `mcp_oauth_test::finish_gives_up_after_its_timeout…`; `release_update_test::a_zip_build_unpacks…` ("Text file busy"); `ht7_waiting_items_test::at_the_start_the_chats_the_chief_started…` (a tie within a millisecond); on Windows `cloud_flow_test::…back_up_now_puts_the_snapshot…`.
+- CI runs `npm test` and `cargo test --workspace --no-fail-fast`, not `scripts/ui-test.sh`: a card's pull request on ubuntu-24.04 (runner `yotech-ci` on Jefsev's PC, Docker, 6 GB; it waits while busy or off: `docs/CI.md`) and windows-latest, main on macos-15 too; docs only: no cargo. Read `CI result`. A card's branch gets CI only once its pull request opens, after QA passes. A re-run tests the old merge commit: after main moves, merge main in.
+- A CI job goes in `CI result`'s `needs` (`scripts/ci-result.mjs` if it may skip) and in `docs/RELEASING.md`. A push over HTTPS that changes `.github/workflows` is refused (no workflow scope): say so in your hand-over.
+- Fail by chance (re-run it once the run is done): on macOS `builds_on_flow_test::b_starts_by_itself_once…`, `run_commits_test::a_card_run_a_previous_gizai_left_running…`, `remote_flow_test::the_commands_answer_with_5_8s_types…` and `mcp_socket_test::a_turns_token_works…`; `mcp_oauth_test::finish_gives_up_after_its_timeout…`; `release_update_test::a_zip_build_unpacks…` ("Text file busy"); `ht7_waiting_items_test::at_the_start_the_chats_the_chief_started…` (a tie within a millisecond); on Windows `cloud_flow_test::…back_up_now_puts_the_snapshot…`.
 
 ## On this computer
 
@@ -88,7 +88,6 @@ Background, only when the card needs it:
 - Run GUI and browser tests headless or inside `cage` with the headless backend, never on Jeffrey's screen or workspaces.
 - Never run anything against Brave or its profile.
 - Never `pkill`/`killall` or kill by process name or pattern: end only the exact PIDs you started.
-- Why: Brave quit during Chromium test runs on 2026-10-05, and Jeffrey asked for safer tests.
 - Don't suggest removing `nvidia-utils`: Hyprland depends on it on this PC. The launcher sets `__EGL_VENDOR_LIBRARY_FILENAMES` to Mesa instead.
 
 ## Keeping this file

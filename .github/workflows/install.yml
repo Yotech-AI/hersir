@@ -1,10 +1,10 @@
 # Installs Hersir the way people do, into a scratch folder, on Linux (Ubuntu 24.04 itself, and Fedora, Arch Linux and
 # openSUSE Tumbleweed in containers), macOS (Apple silicon) and Windows (GA-252).
 # - build and a signed release: the pull request's own commit, built and packed on Linux (x86_64), macOS (Apple
-#   silicon) and Windows (x86_64) exactly as Release builds packs a release's ready-made builds, then made into a fake
-#   release vX.Y.Z (the version in tauri.conf.json) with SHA256SUMS and hersir-X.Y.Z.sig, signed with a throwaway key
-#   made in the job for it. Never with Hersir's release keys: the one line checks it against that test key alone
-#   (HERSIR_RELEASE_SIGNERS).
+#   silicon) and Windows (x86_64) by builds.yml, the builds Release builds makes for a release (HT-124: one set of
+#   builds, which a published release of the same tree takes), then made into a fake release vX.Y.Z (the version in
+#   tauri.conf.json) with SHA256SUMS and hersir-X.Y.Z.sig, signed with a throwaway key made in the job for it. Never
+#   with Hersir's release keys: the one line checks it against that test key alone (HERSIR_RELEASE_SIGNERS).
 # - install, on each of the six systems: the one line at the pull request's own commit, scripts/get.sh piped into sh, or
 #   scripts/get.ps1 from memory in Windows PowerShell 5.1, with that release (HERSIR_RELEASES_URL and HERSIR_BUILDS_URL):
 #   1. the ready-made build, before Rust and Node.js are set up: with git, ssh-keygen and on Linux WebKitGTK 4.1 it
@@ -19,9 +19,9 @@
 #      goes over an install with the app as it was named before it was called Hersir (GA-233), Gizai.app and Gizai.lnk,
 #      which it must remove. A new install has the hersir names alone (GA-248). Then the checks, and the one line's
 #      uninstall.
-# - update from 0.16.0: Hersir 0.16.0, installed with its own installer, then updated with this commit's source the
-#   way 0.16.0's own update does it, which can't change any more (GA-248). It must pass 0.16.0's check and restart into
-#   the new Hersir, in 0.16.0's folders.
+# - update from 0.16.0, on Ubuntu 24.04, macOS and Windows (one per system, HT-122): Hersir 0.16.0, installed with its
+#   own installer, then updated with this commit's source the way 0.16.0's own update does it, which can't change any
+#   more (GA-248). It must pass 0.16.0's check and restart into the new Hersir, in 0.16.0's folders.
 # On Linux the system packages come from the lines install.sh --check --skip-build (to run a ready-made build) and
 # install.sh --check (to build) print for that system, so each distribution's lines are tried too.
 # A release build takes a while, so it runs only on pull requests that change an installer, and by hand. A pull request
@@ -38,6 +38,7 @@ on:
       - scripts/get.ps1
       - src-tauri/tauri.conf.json
       - .github/workflows/install.yml
+      - .github/workflows/builds.yml
   workflow_dispatch:
 
 permissions:
@@ -59,7 +60,7 @@ jobs:
     outputs:
       only: ${{ steps.check.outputs.only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
 
       - name: Version only?
@@ -69,128 +70,30 @@ jobs:
           git fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA" || exit 0
           if node scripts/version-only.mjs HEAD^1 HEAD; then echo "only=true" >> "$GITHUB_OUTPUT"; fi
 
-  # This commit's ready-made builds, made and packed as Release builds makes a release's (.github/workflows/
-  # release-builds.yml): with the commit's own installer, build only, and on Ubuntu 22.04, whose glibc is older than
-  # every distribution's here. Each archive is kept as the run's artifact, by its own name.
+  # This commit's ready-made builds: builds.yml, the builds Release builds makes for a release, with the commit's own
+  # installer, build only, and on Ubuntu 22.04, whose glibc is older than every distribution's here, each checked with
+  # --skip-build in a fresh checkout. Each archive, the PWA's zip and SHA256SUMS are kept as the run's artifacts, for QA
+  # (HT-124: one set of builds, where Install and Release builds each built their own before). Its checks are
+  # ready-made / build linux-x86_64, build macos-arm64, build windows-x86_64, build web and SHA256SUMS. On the release's
+  # pull request into production it builds the pull request's head, main's commit, so the published release takes these
+  # archives when its commit has the same tree (release-builds.yml); elsewhere this run's own commit. A version bump into
+  # main builds nothing: its steps skip one by one.
   build:
-    name: ready-made ${{ matrix.system }}
+    name: ready-made
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: linux-x86_64
-            runner: ubuntu-22.04
-            ext: tar.gz
-          - system: macos-arm64
-            runner: macos-15
-            ext: tar.gz
-          - system: windows-x86_64
-            runner: windows-latest
-            ext: zip
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    steps:
-      - name: Keep LF line endings
-        if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v4
-        if: needs.version.outputs.only != 'true'
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        if: needs.version.outputs.only != 'true'
-        with:
-          node-version: 22
-
-      - uses: dtolnay/rust-toolchain@stable
-        if: needs.version.outputs.only != 'true'
-
-      - name: The archive's name
-        id: version
-        if: needs.version.outputs.only != 'true'
-        shell: bash
-        env:
-          SYSTEM: ${{ matrix.system }}
-          EXT: ${{ matrix.ext }}
-        run: |
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
-          echo "Building hersir-$version-$SYSTEM.$EXT from $(git rev-parse HEAD)."
-          echo "archive=hersir-$version-$SYSTEM.$EXT" >> "$GITHUB_OUTPUT"
-
-      - name: System packages, as install.sh --check names them
-        if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
-        shell: bash
-        run: |
-          check="$(bash ./install.sh --check 2>&1)" || true
-          printf '%s\n' "$check"
-          line="$(printf '%s\n' "$check" | sed -n '/^Install them with:$/{n;s/^ *//;p;q;}')"
-          if [ -z "$line" ]; then echo "install.sh --check names no system packages to install."; exit 0; fi
-          cmd="$(printf '%s\n' "$line" | sed 's/apt install /apt install -y /g')"
-          printf '\ninstall.sh --check says: %s\nRunning: %s\n' "$line" "$cmd"
-          sudo apt-get update
-          eval "$cmd"
-
-      - name: Build (install.sh --build-only)
-        if: needs.version.outputs.only != 'true' && runner.os != 'Windows'
-        shell: bash
-        run: /bin/bash ./install.sh --build-only
-
-      - name: Build (install.ps1 -BuildOnly)
-        if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
-        shell: powershell
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -BuildOnly
-          if ($LASTEXITCODE -ne 0) { 'install.ps1 -BuildOnly failed'; exit 1 }
-
-      # As Release builds packs them: exactly the files --skip-build installs, at the paths the build left them.
-      - name: Pack (Linux, macOS)
-        if: needs.version.outputs.only != 'true' && runner.os != 'Windows'
-        shell: bash
-        env:
-          ARCHIVE: ${{ steps.version.outputs.archive }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/builds"
-          out="$RUNNER_TEMP/builds/$ARCHIVE"
-          if [ "$RUNNER_OS" = macOS ]; then
-            COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$out" \
-              target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
-          else
-            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp
-          fi
-          tar -tzvf "$out"
-
-      - name: Pack (Windows)
-        if: needs.version.outputs.only != 'true' && runner.os == 'Windows'
-        shell: powershell
-        env:
-          ARCHIVE: ${{ steps.version.outputs.archive }}
-        run: |
-          Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-          $builds = Join-Path $env:RUNNER_TEMP 'builds'
-          New-Item -ItemType Directory -Force -Path $builds | Out-Null
-          $out = Join-Path $builds $env:ARCHIVE
-          $zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
-          try {
-            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
-              $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
-              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
-            }
-          } finally {
-            $zip.Dispose()
-          }
-          "$out, $((Get-Item -LiteralPath $out).Length) bytes"
-
-      - uses: actions/upload-artifact@v4
-        if: needs.version.outputs.only != 'true'
-        with:
-          name: ${{ steps.version.outputs.archive }}
-          path: ${{ runner.temp }}/builds/${{ steps.version.outputs.archive }}
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/builds.yml
+    with:
+      ref: ${{ github.base_ref == 'production' && github.event.pull_request.head.sha || github.sha }}
+      skip: ${{ needs.version.outputs.only == 'true' }}
+    # Hersir's own certificate for macOS (HT-128), so these builds are signed as a release's are: the release's pull
+    # request into production stops without it, as the release takes its archives. A pull request from a fork gets no
+    # secrets, and its build stays ad hoc.
+    secrets:
+      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
 
   # This commit as a release, vX.Y.Z: the three archives, SHA256SUMS as Release builds writes it, and the signature
   # over the message the one line checks ("hersir vX.Y.Z <commit>", then SHA256SUMS), made with a throwaway key made
@@ -203,7 +106,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.version.outputs.only != 'true'
         with:
           pattern: hersir-*
@@ -215,6 +118,8 @@ jobs:
         working-directory: release
         run: |
           set -eu
+          # The builds' own SHA256SUMS and the PWA's zip aren't part of this test release.
+          rm -f SHA256SUMS hersir-web-*.zip
           set -- hersir-*
           version="${1#hersir-}"
           version="${version%%-*}"
@@ -240,7 +145,7 @@ jobs:
           rm -rf "$keys"
           ls -l
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: needs.version.outputs.only != 'true'
         with:
           name: fake-release
@@ -329,10 +234,10 @@ jobs:
           ${{ matrix.start }}
           if [ -n "${{ matrix.container }}" ]; then git config --global --add safe.directory "$GITHUB_WORKSPACE"; fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.version.outputs.only != 'true'
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.version.outputs.only != 'true'
         with:
           name: fake-release
@@ -596,12 +501,12 @@ jobs:
 
       # Node.js and Rust, which install.sh's check asks for when it builds. In a container, rust-toolchain installs
       # rustup first.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: needs.version.outputs.only != 'true'
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.version.outputs.only != 'true'
 
       # 3. A good signature, but this system's archive doesn't match its checksum in SHA256SUMS: one line says so, then
@@ -898,32 +803,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # As for install above.
+        # One per system (HT-122): what 0.16.0's update does is the same on each Linux distribution, and the install
+        # job above tries the four distributions' package lines.
         include:
           - system: ubuntu-24.04
             runner: ubuntu-24.04
-            refresh: sudo apt-get update
-          - system: fedora
-            runner: ubuntu-24.04
-            container: fedora:latest
-            refresh: dnf -y makecache
-            start: dnf -y install --allowerasing git curl bash
-          - system: archlinux
-            runner: ubuntu-24.04
-            container: archlinux:latest
-            refresh: pacman -Syu --noconfirm
-            start: pacman -S --needed --noconfirm git curl bash
-          - system: opensuse/tumbleweed
-            runner: ubuntu-24.04
-            container: opensuse/tumbleweed:latest
-            refresh: zypper -n refresh && zypper -n dup
-            start: zypper -n install git curl bash gawk
           - system: macos-15
             runner: macos-15
           - system: windows-latest
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    container: ${{ needs.version.outputs.only != 'true' && matrix.container || '' }}
     # Two builds: 0.16.0's, then this commit's over it.
     timeout-minutes: 120
     env:
@@ -934,21 +823,11 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      - name: The container's PATH
-        if: needs.version.outputs.only != 'true' && matrix.container
-        shell: sh
-        run: echo "$PATH" >> "$GITHUB_PATH"
-
-      - name: Package lists, and git, curl and bash
+      - name: Package lists
         if: needs.version.outputs.only != 'true' && runner.os == 'Linux'
-        shell: sh
-        run: |
-          set -eux
-          ${{ matrix.refresh }}
-          ${{ matrix.start }}
-          if [ -n "${{ matrix.container }}" ]; then git config --global --add safe.directory "$GITHUB_WORKSPACE"; fi
+        run: sudo apt-get update
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.version.outputs.only != 'true'
 
       - name: System packages, as install.sh --check names them
@@ -965,12 +844,12 @@ jobs:
           printf '\ninstall.sh --check says: %s\nRunning: %s\n' "$line" "$cmd"
           eval "$cmd" || { echo "The package line install.sh --check prints failed."; exit 1; }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: needs.version.outputs.only != 'true'
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.version.outputs.only != 'true'
 
       # Linux and macOS: the prefix, with XDG_DATA_HOME as 0.16.0's update sets it, <prefix>/share, so 0.16.0's install

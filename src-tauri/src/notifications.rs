@@ -26,6 +26,10 @@
 //! question or approval (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
 //! the window is out of sight, as on the desktop), and "The Chief waits for your OK" when an answer leaves calls waiting
 //! for your OK or cards on hold for your OK (`answered`, under no switch; each call or hold once, `waiting_for_ok`).
+//! HT-154: three more go to the phones, each under that phone's own switch on this computer (`remote::push::Kinds`), not
+//! under the desktop's: an agent's run that asks you before a tool runs and a card that lands in Review waiting for your
+//! review, both new in a look (`look`, with the desktop's texts), and a card's run that ends failed (`run_failed`), which
+//! the desktop doesn't notify.
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -63,6 +67,9 @@ pub enum Kind {
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
     HostBack,
+    /// HT-148: a signed-in phone asks this computer to add it, while the window is out of sight: the window asks with the
+    /// two numbers, so under no switch.
+    PairRequest,
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
@@ -108,7 +115,7 @@ impl Switches {
             Kind::Waiting | Kind::LeadMerged => self.waiting,
             Kind::LeadAsks => self.lead_asks,
             Kind::LeadAnswered => self.lead_answered,
-            Kind::HostBack => true,
+            Kind::HostBack | Kind::PairRequest => true,
         }
     }
 
@@ -183,6 +190,8 @@ const ASKED: &str = "item:";
 /// A card in Review that is also on hold is both.
 pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
     let mut items = vec![];
+    // HT-139: you here, and your member actors in the workspaces open here
+    let yous = gizai_core::cloud_copy::you_ids(db, you_id);
     for t in tasks::needs_you(db, you_id).map_err(|e| e.to_string())? {
         let route = format!("#/task/{}", t.id);
         // A card whose question is with the Chief (GA-70) doesn't need you yet: it notifies if the Chief asks you. HT-86: nor
@@ -196,7 +205,7 @@ pub fn inbox(db: &Db, you_id: &str) -> Result<Vec<Item>, String> {
             });
         }
         // HT-83: in Review assigned to you, to no one or to an agent; HT-93: while its pull request isn't merged or closed
-        if !tasks::waits_for_you(&t, you_id) {
+        if !yous.iter().any(|y| tasks::waits_for_you(&t, y)) {
             continue;
         }
         let title = format!("{} waits for your review", t.identifier);
@@ -237,7 +246,7 @@ pub fn run_asks(st: &AppState) -> Vec<Item> {
     crate::runs::open_asks(st).into_iter().map(|a| {
         let card = tasks::get(&st.db, &a.task_id).map(|t| t.identifier).unwrap_or_default();
         let title = a.ask.title(&a.agent_name);
-        let key = format!("permission:{}:{}", a.run_id, a.ask.request_id);
+        let key = format!("{RUN_ASKS}{}:{}", a.run_id, a.ask.request_id);
         Item {
             notice: Notice {
                 kind: Kind::Hold,
@@ -248,6 +257,23 @@ pub fn run_asks(st: &AppState) -> Vec<Item> {
             key,
         }
     }).collect()
+}
+
+/// HT-154: what the key of an agent run's question starts with (`run_asks`).
+const RUN_ASKS: &str = "permission:";
+
+/// HT-154: a card's run ended failed (`runs::finish_run`): the phones hear "SITE-44: Backend Agent's run failed", with
+/// why, and a tap opens the card. Only under each phone's own switch for it (`runFailed`, off until the phone turns it on);
+/// the desktop shows nothing for it. Nothing while Gizai quits. Returns the devices it goes to.
+pub fn run_failed(st: &AppState, task_id: &str, agent_name: &str, error: Option<&str>) -> Vec<String> {
+    if crate::runs::is_closing(st) || !crate::remote::push::wanted(st) {
+        return vec![];
+    }
+    let card = tasks::get(&st.db, task_id).map(|t| t.identifier).unwrap_or_default();
+    let agent = if agent_name.trim().is_empty() { "An agent" } else { agent_name.trim() };
+    let title = if card.is_empty() { format!("{agent}'s run failed") } else { format!("{card}: {agent}'s run failed") };
+    let body = error.map(|e| short(e, BODY_CHARS)).unwrap_or_default();
+    crate::remote::push::send(st, PushKind::RunFailed, &title, &body, &format!("#/task/{task_id}"))
 }
 
 /// A hold without a reason, in words (as on the card's Hold row).
@@ -309,6 +335,19 @@ pub fn look(st: &AppState) -> Vec<Notice> {
         for i in fresh.iter().filter(|i| i.key.starts_with(ASKED)) {
             crate::remote::push::send(st, PushKind::LeadAsks, &i.notice.title, &i.notice.body, &i.notice.route);
         }
+    }
+    // HT-154: an agent's run that asks you before a tool runs, and a card in Review that waits for your review, under the
+    // phone's own switches only
+    for i in &fresh {
+        // a tap on an agent's question opens it under Waiting for you, where the phone answers it (HT-152)
+        let (kind, url) = if i.key.starts_with(RUN_ASKS) {
+            (PushKind::AgentAsks, format!("#/waiting/{}", i.key))
+        } else if i.notice.kind == Kind::Waiting {
+            (PushKind::Review, i.notice.route.clone())
+        } else {
+            continue;
+        };
+        crate::remote::push::send(st, kind, &i.notice.title, &i.notice.body, &url);
     }
     let sent: Vec<Notice> = fresh.into_iter().map(|i| i.notice).filter(|n| on.on(n.kind)).collect();
     for n in &sent {

@@ -39,6 +39,17 @@ export type Project = {
   docsOff?: string[];
   /** HT-22: its own line (Settings → Defaults → Per project); null or absent: Default, the agents' line. */
   runsOn?: RunsOn | null;
+  /** HT-155: its website, and what was read from it in the background after a save and on Refresh. */
+  websiteUrl?: string | null;          // http(s) only
+  site?: ProjectSite | null;           // null: never read
+  siteIcon?: string | null;            // "data:image/png;base64,…", 64 × 64, or null: show the colour dot
+};
+/** HT-155: what a project's website said when it was last read. `error` is one of: "The site didn't answer.", "The site
+ *  sent no web page.", "The site has no icon.", "The page is too big to read.", "That address isn't allowed.". */
+export type ProjectSite = {
+  title: string | null; description: string | null; siteName: string | null; imageUrl: string | null;
+  fetchedAt: number;                 // ms
+  error: string | null;              // one short line for the project page, or null
 };
 /** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
  *  model and an effort; a null model or effort is the CLI's own default. */
@@ -81,6 +92,10 @@ export type ProjectInput = {
   /** The project's team (GA-225). Left out (null): the first team for a new project, kept on an edit. Another team moves the
    *  project and all its cards there; refused while one of its cards has a run live or starting. */
   teamId?: string | null;
+  /** HT-155: its website, http:// or https:// only, else refused with "Use a website address that starts with http:// or
+   *  https://." and nothing is saved. "" removes it with what was read; left out (null): kept as it is. A new address is
+   *  read in the background: saving doesn't wait for it. */
+  websiteUrl?: string | null;
 };
 /** What moving a project to another team does, for the project form's question (GA-225). `cards`: all of them, archived
  *  ones included: they all move. */
@@ -507,19 +522,37 @@ export type Settings = { claudeBin?: string | null; dataDir: string; maxConcurre
   screenshotsKeepDays: number;        // 30, 0–365; 0 keeps them         (SB3)
   previewPortFrom: number;            // 47100                           (SB2)
   previewPortTo: number;              // 47999; 1024–65535, at least 10 × maxConcurrentRuns ports (SB2)
+  // HT-116: Settings → Data; get_settings always gives them, save_settings refuses values outside the ranges.
+  worktreeIdleDays?: number;          // 14, 0–365; 0 keeps an idle card's worktree
+  worktreeCap?: number;               // 10, 1–100: worktrees per project
 };
 /** The kinds of desktop notification: a card on hold, a card waiting for your review, the Chief asking you something
  *  in the chat (`ChatItem`), and the Chief's answer in a chat while Hersir is out of sight. All on by default. */
 export type NotificationSwitches = { hold: boolean; waiting: boolean; leadAsks: boolean; leadAnswered: boolean };
 /** A file with an uncommitted change, from git status: `path` is a renamed file's new path, an untracked folder ends in /. */
 export type UncommittedFile = { path: string; change: "new" | "changed" | "deleted" };
-/** A Done or Cancelled card's worktree (Settings → Data); `bytes` is its disk use. `uncommitted` counts its files with
- *  uncommitted changes, and `changes` lists the first 10 of them. */
+/** A card's worktree (Settings → Data, HT-116: every card's, by project); `bytes` is its disk use. `uncommitted` counts its
+ *  files with uncommitted changes, and `changes` lists the first 10 of them. `category` is its column's category (backlog,
+ *  ready, in_progress, testing, review, deploy, done, cancelled) and `column` the column's name ("Archived" for an archived
+ *  card). `finished`: Deploy, Done, Cancelled or archived, so Hersir removes it by itself. `unpushed`: commits of its branch
+ *  on neither main nor a remote, as this computer knows. */
 export type OldWorktree = {
-  taskId: string; identifier: string; title: string; category: "done" | "cancelled"; projectName: string; branch: string; path: string;
+  taskId: string; identifier: string; title: string; category: string; projectName: string; branch: string; path: string;
   bytes: number; uncommitted: number; changes: UncommittedFile[]; live: boolean;
+  column?: string; projectKey?: string; finished?: boolean; unpushed?: number;
 };
-export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string };
+/** What removing one worktree did; `bytes` is the space it gave back (0 when it stayed). */
+export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string; bytes?: number };
+/** HT-116: Settings → Data's removal in the background: `done` of `total`, `freed` bytes back, the card it is at, and a
+ *  result per worktree in the order asked. `running` false: it ended. HT-162: `stopped`, after Stop: while it runs it
+ *  ends after the card it is at; once ended, it ended before the rest (those have no result). */
+export type WorktreeRemoval = {
+  running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
+  results: RemovedWorktree[]; anyway: boolean; stopped?: boolean;
+};
+/** HT-166: `sccache_hint` (HOST_ONLY): true when a project that isn't archived has a linked folder with a Cargo.toml at
+ *  its top and sccache is not on the PATH the runs use, so Settings → Data says to install it. */
+export type SccacheHint = boolean;
 
 // ---- the Editor (GA-107, contract C2) ----
 export type EditorFolder = {
@@ -636,6 +669,10 @@ export type BitbucketStatus = {
   accountProblem?: GithubProblem | null;
 };
 
+// ---- the keychain (HT-127) ----
+/** Whether the keychain said no in this run of Hersir: then `message` is the line Hersir Cloud and Bitbucket show, with Try again. */
+export type KeychainStatus = { saidNo: boolean; message: string | null };
+
 // ---- updates: Settings → Updates and the notice above Company ----
 /** A release on GitHub: `version` "0.1.6" from the tag "v0.1.6"; `url` is its page, `notes` its Markdown notes.
  * `assets`: the files attached to it (its ready-made builds, SHA256SUMS, its signature hersir-X.Y.Z.sig); null when a
@@ -743,6 +780,28 @@ export type CloudComputer = { id: string; name: string; platform: string; appVer
   online: boolean; this: boolean; chief: boolean };
 export type CloudSettingsChange = { on?: boolean; every?: "daily" | "manual"; onQuit?: boolean };
 
+// ---- Hersir Cloud Teams (HT-136; research 5.3, the app's commands, word for word) ----
+// A workspace on Hersir Cloud, a project shared with one (from this computer: "host"; opened here: "copy", phase 3), and
+// a change that hasn't gone to Hersir Cloud yet (refused: why, as a sentence; null while it waits).
+export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
+export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
+export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
+export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
+export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
+/** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
+export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
+/** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
+ *  (shared from here or opened here), and the sentence when a project here has its key. */
+export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceProject = {
+  workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
+  columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
+};
+/** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
+ *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
+export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
+
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
 export type RemoteScope = "full" | "board";
@@ -751,7 +810,11 @@ export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; 
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];                       // paired with this host
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null };                     // the pairing this host offers now: how Add a device hears that a device joined
+  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
+// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
+// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
+export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
 export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
   joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
   problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out
@@ -806,7 +869,7 @@ export type LimitReading = { key: string; usedPercent?: number | null; status?: 
  *  five_hour, is kept but not shown, HT-98), or a Codex window (primary, secondary); `reading` null until a run on that CLI reports it. */
 export type SubscriptionLimit = { key: string; name: string; windowMinutes?: number | null; reading?: LimitReading | null };
 /** One coding CLI's block (Settings → Coding CLIs): `readable` for Claude Code and Codex; `accountDir` holds the account (Claude
- *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME with its session logs). */
+ *  Code's CLAUDE_CONFIG_DIR, Codex's CODEX_HOME). */
 export type CliLimits = { cliId: string; name: string; kind: CliKind; readable: boolean; accountDir?: string | null; limits: SubscriptionLimit[] };
 
 // ---- chat with the Team Lead ----

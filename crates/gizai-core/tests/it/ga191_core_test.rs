@@ -223,13 +223,14 @@ const STAMP_RUNS: &str = "SELECT ch.seq, ch.hlc FROM runs r JOIN changes ch ON c
 const PENDING_FILTER: &str = "id IN (SELECT thread_id FROM pending_actions WHERE status = 'pending')";
 const WAITING_FILTER: &str = "kind IS NOT NULL AND answered_at IS NULL AND dismissed_at IS NULL";
 const THREADS_WHERE: &str = "FROM chat_threads WHERE deleted_at IS NULL AND ({filter}) ORDER BY updated_at DESC, rowid DESC LIMIT ?1";
-/// HT-83: a card in Review is yours when it is assigned to you, to no one or to an agent. HT-93: only while its pull request
-/// isn't merged or closed, and no card for being in Deploy.
+/// HT-83: a card in Review is yours when it is assigned to you, to no one or to an agent; HT-139: or to your member actor in a
+/// shared project. HT-93: only while its pull request isn't merged or closed, and no card for being in Deploy.
 const INBOX_WHERE: &str = "WHERE t.deleted_at IS NULL AND t.state_category NOT IN ('done','cancelled')
                AND ((t.hold IS NOT NULL AND COALESCE({WITH_LEAD}, 0) = 0)
                     OR (s.category = 'review' AND {REVIEW_IS_YOURS} AND {PR_TO_REVIEW}))
              ORDER BY s.sort_key, t.sort_key";
 const REVIEW_IS_YOURS: &str = "(t.assignee_actor_id IS NULL OR t.assignee_actor_id = ?1
+      OR t.assignee_actor_id IN (SELECT actor_id FROM cloud_members WHERE is_you = 1)
       OR EXISTS (SELECT 1 FROM actors ra WHERE ra.id = t.assignee_actor_id AND ra.kind = 'agent'))";
 const PR_TO_REVIEW: &str = "COALESCE(t.pr_state, '') NOT IN ('merged','closed')";
 

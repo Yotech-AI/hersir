@@ -86,7 +86,8 @@ fn the_rows_are_the_kinds_as_they_are_today() {
     assert_eq!((claude.hersir_tool)("mcp__hersir__ask_chief"), Some("ask_chief"));
     assert_eq!((claude.hersir_tool)("mcp__otus__get_card"), None);
     assert_eq!((claude.hersir_tool)("hersir.ask_chief"), None);
-    assert_eq!((codex.hersir_tool)("hersir.ask_chief"), Some("ask_chief"));
+    // HT-108: `codex exec`'s `hersir.<tool>` went with it: a card's run is on the app server too
+    assert_eq!((codex.hersir_tool)("hersir.ask_chief"), None);
     assert_eq!((codex.hersir_tool)("otus.get_card"), None);
     assert_eq!((codex.hersir_tool)("hersir."), None);
     // HT-102: the app server names it as Claude Code does

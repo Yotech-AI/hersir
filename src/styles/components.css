@@ -183,6 +183,9 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .nav-item .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--selected); color: var(--text-2); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
 /* a project's dot, 8 across, centred in the icon's 16px */
 .nav-item .dot { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; flex: none; }
+/* HT-156: a project's website icon in its dot's place (ProjectMark): the kept 64 × 64 PNG drawn at the place's size (16 in
+   the sidebar, the dot's 16px spot), radius a quarter of it; it never shrinks, so the name beside it stays put */
+.site-icon { flex: none; display: block; object-fit: cover; }
 .nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; margin-top: 12px; }
 .nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 /* the + and the caret: no padding, or the browser's own button padding pushes the icon 3px right of its hover background's centre (GA-158) */
@@ -932,7 +935,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .composer-tall > .composer-actions { align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
 /* The quiet row under the box, 28px high and 6px under the box: the @ hint on the left and (HT-97) the pills on the right,
-   the projects' (HT-23), the Coordinators' (HT-59) and the box's own (HT-65). The pills' popovers open from this row. */
+   the projects' (HT-23), the Coordinators' (HT-59) and the box's own (HT-65). The pills' popovers open from this row.
+   HT-123: the Chief chat has one trigger there instead, whose panel opens from this row too. */
 .composer-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .composer-pills { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .composer-picks { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
@@ -1055,6 +1059,53 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* HT-106: the model's text box, for a CLI that lists no models */
 .rop-search.rop-typed .input, .rop-search.rop-typed .input:focus { padding-left: 10px; border-color: var(--line-2); }
 .rop-error { grid-column: 1 / -1; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; }
+/* HT-123: the Chief chat's one trigger, "Chief · C Opus 5.5", as quiet as the pills were: 12px words in the hint's colour,
+   a smaller letter and caret, 24px high, a box only on hover or while open. "Chief ·" never gives way; the model's name
+   does, with an ellipsis. "· 1 change" in the accent colour while a project of this request has a pick of its own. */
+.runs-on-trigger { position: static; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.composer-pills .btn.runs-on-trigger-btn { gap: 4px; min-width: 0; height: 24px; padding: 0 6px; overflow: hidden; border-radius: var(--radius-pill);
+  color: var(--text-3); font-size: 12px; font-weight: 400; }
+.composer-pills .btn.runs-on-trigger-btn:hover, .composer-pills .btn.runs-on-trigger-btn.on { background: var(--hover); color: var(--text); }
+.runs-on-trigger-who { flex: none; white-space: nowrap; }
+.runs-on-trigger-btn > .sb-cli { flex: none; width: 14px; height: 14px; font-size: 9px; color: inherit; }
+.runs-on-trigger-text { flex: 0 1 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runs-on-trigger-changes { flex: none; color: var(--accent); white-space: nowrap; }
+.runs-on-trigger-btn > .icon { flex: none; width: 12px; height: 12px; color: var(--text-3); }
+/* Its panel opens upward over the chat from the row under the box, on its right edge, at most as wide as that row and
+   as tall as the window leaves above it (it scrolls past that): a table with a row per line, Runs on (the CLIs' letters
+   as one switch), Model and Reasoning, everything visible at once. */
+.pop.runs-on-panel { width: min(660px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 120px)); padding: 4px 8px 6px; overflow: auto; cursor: default; }
+.composer-foot .pop.runs-on-panel { right: 0; width: min(660px, 100%); }
+.rop-table { width: 100%; border-collapse: collapse; }
+.rop-table th, .rop-table td { padding: 4px; text-align: left; vertical-align: middle; }
+.rop-table thead th { padding-top: 6px; padding-bottom: 2px; color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; }
+.rop-col-clis { width: 1%; }
+.rop-col-model { width: 40%; }
+.rop-col-effort { width: 24%; }
+.rop-row-name { font-size: var(--fs-sm); font-weight: 400; color: var(--text); }
+.rop-row-who { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rop-row-mixed { display: block; color: var(--text-3); font-size: var(--fs-xs); }
+.rop-row.changed .rop-row-who { color: var(--accent); }
+.btn.ghost.sm.rop-row-back { height: 20px; margin-left: -4px; padding: 0 4px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; }
+.btn.ghost.sm.rop-row-back:hover { color: var(--text); }
+.seg.rop-row-clis { white-space: nowrap; }
+.rop-row-clis button { min-width: 26px; padding: 0 4px; }
+.rop-row-clis button .sb-cli { width: 16px; height: 16px; font-size: 10px; }
+.rop-row-clis button[aria-pressed="true"] .sb-cli { border-color: var(--accent); color: var(--text); }
+/* HT-106: a CLI that can't run this line: greyed, and a click says why under the row */
+.rop-row-clis button.off .sb-cli { opacity: .45; }
+.rop-row-clis button.off { cursor: default; }
+.rop-row-clis .rop-row-default { font-size: var(--fs-xs); }
+.rop-table .select, .rop-table .input { height: calc(28px + var(--ui-box, 0px)); min-width: 0; padding: 0 8px; font-size: var(--fs-sm); }
+.rop-table .select { padding-right: 26px; background-position: right 6px center; text-overflow: ellipsis; }
+.rop-row-pick { display: flex; gap: 6px; min-width: 0; }
+.rop-row-pick > .select { flex: 1 1 0; }
+.rop-row-search { position: relative; flex: 0 1 120px; min-width: 72px; }
+.rop-row-search > .icon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.rop-table .rop-row-search .input { padding-left: 26px; }
+.rop-row-why td { padding-top: 0; color: var(--text-2); font-size: var(--fs-xs); line-height: 1.45; }
+.rop-table th.rop-group { padding: 10px 4px 2px; border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.runs-on-panel .rop-error { margin: 6px -8px -6px; }
 .chat-queue { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .chat-msg.user.queued .bubble { border-style: dashed; color: var(--text-2); }
 .chat-msg.user.queued .bubble.editing { width: min(calc(560px * var(--chat-scale, 1)), 85%); padding: 6px; }
@@ -1491,3 +1542,7 @@ button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -
 .prop-row .v.builds-on .builds-on-add { align-self: flex-start; margin-left: -9px; }
 .prop-row .v.builds-on .builds-on-find { height: 30px; }
 .prop-builds-on .builds-on-error { grid-column: 2; font-size: var(--fs-sm); color: var(--danger); overflow-wrap: anywhere; }
+
+/* HT-136: Share with a workspace (ShareProject.tsx): the workspace's picker on one line */
+.share-ask .field-inline { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.share-ask .field-inline select { flex: 1; min-width: 0; }

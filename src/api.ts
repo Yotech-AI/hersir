@@ -18,9 +18,14 @@ let hostRefusal: string | null = null;
 export const setHostRefusal = (sentence: string | null) => { hostRefusal = sentence; };
 const WINDOW_OWN = /^(app_info|exit_app|selftest_|tour_|set_unsaved_edits|close_answer|glass_support|onboarding_pending|finish_onboarding|skip_onboarding|dismiss_unexpected_end|remote_|hosts$|host_|repo_elsewhere$|cloud_computers$|cloud_open_account$)/;
 
+// HT-138: while app.hersir.dev shows a workspace's board, Hersir Cloud answers its commands (src/web/teams/cloud.ts), not
+// the computer: they aren't refused for a computer that can't be reached.
+let answeredHere: (cmd: string) => boolean = () => false;
+export const setAnsweredHere = (f: ((cmd: string) => boolean) | null) => { answeredHere = f ?? (() => false); };
+
 // Every call: in a screen's data hook, a read another hook has on its way with the same arguments is shared (GA-190).
 const invoke = <R>(cmd: string, args?: Record<string, unknown>): Promise<R> =>
-  hostRefusal !== null && !WINDOW_OWN.test(cmd) ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
+  hostRefusal !== null && !WINDOW_OWN.test(cmd) && !answeredHere(cmd) ? Promise.reject(hostRefusal) : shared(cmd, args, () => tauriInvoke<R>(cmd, args));
 
 export const appInfo = () => invoke<T.AppInfo>("app_info");
 /** GA-374: you on the computer the window shows (`appInfo`'s `you_id` is this computer's): on another computer's
@@ -97,6 +102,9 @@ export const addUser = (name: string, email: string | null) => invoke<string>("a
 export const listProjects = () => invoke<T.Project[]>("list_projects");
 export const getProject = (id: string) => invoke<T.Project>("get_project", { id });
 export const saveProject = (id: string | null, input: T.ProjectInput) => invoke<string>("save_project", { id, input });
+/** HT-155: reads the project's website again (its title, description and icon) and gives the project with what was read
+ *  (HOST_ONLY: the read goes out from this computer). */
+export const refreshProjectSite = (id: string) => invoke<T.Project>("refresh_project_site", { id });
 /** What moving project `id` to team `teamId` would do, for the project form's question (GA-225); nothing changes. */
 export const projectTeamMove = (id: string, teamId: string) => invoke<T.TeamMove>("project_team_move", { id, teamId });
 
@@ -349,13 +357,32 @@ export const bitbucketRemoveLogin = () => invoke<void>("bitbucket_remove_login")
  *  whether you can push to each project with a Bitbucket link, and a note for a remote that still names the old SSH host. */
 export const bitbucketCheck = () => invoke<T.ConnectionCheck>("bitbucket_check");
 
+/** HT-127: whether the keychain said no in this run of Hersir (then nothing asks it again until Try again). Never asks it. */
+export const keychainStatus = () => invoke<T.KeychainStatus>("keychain_status");
+/** Try again: asks the keychain once more, after it said no. */
+export const keychainTryAgain = () => invoke<T.KeychainStatus>("keychain_try_again");
+
 /** A local folder: whether it's a git repository, its branch, and its GitHub or Bitbucket remote as a link. */
 export type RepoCheck = { isGit: boolean; branch?: string | null; dirty: boolean; github?: string | null; bitbucket?: string | null; suggestCopy?: string[] };
 export const checkRepo = (path: string) => invoke<RepoCheck>("check_repo", { path });
+/** HT-116: every card's worktree, by project, with its disk use. */
 export const listOldWorktrees = () => invoke<T.OldWorktree[]>("list_old_worktrees");
+/** Removes these worktrees and waits for them all (Settings → Data starts `startWorktreeRemoval` instead). */
 export const removeOldWorktrees = (taskIds: string[]) => invoke<T.RemovedWorktree[]>("remove_old_worktrees", { taskIds });
 /** Remove anyway: puts the worktree's uncommitted changes in git's stash, then removes it. */
 export const removeOldWorktreeAnyway = (taskId: string) => invoke<T.RemovedWorktree>("remove_old_worktree_anyway", { taskId });
+/** HT-116: starts removing these worktrees in the background and returns at once (`anyway`: Remove anyway); refused while
+ *  one runs. */
+export const startWorktreeRemoval = (taskIds: string[], anyway: boolean) =>
+  invoke<T.WorktreeRemoval>("start_worktree_removal", { taskIds, anyway });
+/** HT-116: the removal started last, running or ended; null before the first since Hersir started. */
+export const worktreeRemoval = () => invoke<T.WorktreeRemoval | null>("worktree_removal");
+/** HT-162: Stop: the removal ends after the worktree it is on, never in the middle of one; the removal as it is now
+ *  (`stopped`), null before the first. One that already ended stays as it was. */
+export const cancelWorktreeRemoval = () => invoke<T.WorktreeRemoval | null>("cancel_worktree_removal");
+/** HT-166: true when Settings → Data says to install sccache: a project that isn't archived has a linked folder with a
+ *  Cargo.toml at its top, and sccache is not on the PATH the runs use (HOST_ONLY: it looks at this computer). */
+export const sccacheHint = () => invoke<T.SccacheHint>("sccache_hint");
 
 // ---- the Editor (GA-107, contract C2): `folder` is always an EditorFolder.id, `path` always relative to it, with / ----
 /** The folders the Editor may open: projects' linked folders, the folders under Settings → Editor folders, card worktrees. */
@@ -515,6 +542,54 @@ export const cloudOpenAccount = () => invoke<void>("cloud_open_account");
 export const onCloudChanged = (cb: (s: T.CloudStatus) => void): Promise<UnlistenFn> =>
   listen<T.CloudStatus>("cloud-changed", (m) => cb(m.payload));
 
+// ---- Hersir Cloud Teams (HT-136; research 5.3, word for word) ----
+// Shown only when TEAMS_ON (lib/teams.ts). Each refusal is a sentence for people, shown as it is.
+/** The account's workspaces, each with your role and whether it is open on this computer. */
+export const workspaces = () => invoke<T.Workspace[]>("workspaces");
+/** Opens the workspace on this computer (HOST_ONLY: it downloads data to this computer). */
+export const workspaceOpen = (workspaceId: string) => invoke<void>("workspace_open", { workspaceId });
+/** Closes it here; refused while this computer shares a project with it (HOST_ONLY). */
+export const workspaceClose = (workspaceId: string) => invoke<void>("workspace_close", { workspaceId });
+/** Shares the project with the workspace from this computer, and keeps it current (HOST_ONLY: it sends data off this computer). */
+export const shareProject = (projectId: string, workspaceId: string) => invoke<void>("share_project", { projectId, workspaceId });
+/** Stops sharing it: it stays here as it is (HOST_ONLY). */
+export const unshareProject = (projectId: string) => invoke<void>("unshare_project", { projectId });
+export const sharedProjects = () => invoke<T.SharedProject[]>("shared_projects");
+/** What hasn't gone to Hersir Cloud: changes waiting, and refused ones with why. */
+export const outbox = () => invoke<T.OutboxItem[]>("outbox");
+/** Try again: a refused change waits to be sent again. */
+export const outboxRetry = (id: string) => invoke<void>("outbox_retry", { id });
+/** Drop: a refused change is never sent; the row stays as it is here. */
+export const outboxDrop = (id: string) => invoke<void>("outbox_drop", { id });
+/** HT-139: opens a workspace's shared project on this computer, as a copy: `folder` is your clone of its repository,
+ *  `columns` the agents that work each of its columns (column id → agent ids). Refused while a project here has its key
+ *  (HOST_ONLY: it downloads data to this computer). */
+export const openSharedProject = (workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>) =>
+  invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns });
+/** HT-139: the workspace's members, each a person actor here (`actorId` is the member id on every copy); `isYou` marks yours. */
+export const members = (workspaceId: string) => invoke<T.WorkspaceMember[]>("members", { workspaceId });
+/** HT-140: Take: this computer claims the shared card on Hersir Cloud, and its agents may run it; only the computer that took
+ *  a card runs it. Refused with "Taken by Ana on PC" when another computer holds it, and offline (ALLOWED, like Run). */
+export const takeCard = (taskId: string) => invoke<T.CardClaim>("take_card", { taskId });
+/** HT-140: Release: this computer lets the shared card go, and its agents leave it until it is taken again. */
+export const releaseCard = (taskId: string) => invoke<void>("release_card", { taskId });
+/** HT-140: whose the shared card's claim is, as this computer knows it; null when nothing is known (or the card isn't shared). */
+export const cardClaim = (taskId: string) => invoke<T.CardClaim | null>("card_claim", { taskId });
+/** HT-142: the projects the workspace shares, each with its columns and repository, for Open on this computer. */
+export const workspaceProjects = (workspaceId: string) => invoke<T.WorkspaceProject[]>("workspace_projects", { workspaceId });
+/** HT-142: the shared card's description or acceptance criteria that Hersir Cloud refused because someone changed it
+ *  meanwhile, with your text (Use mine, Keep theirs); null when there is none. */
+export const cardConflict = (taskId: string) => invoke<T.CardConflict | null>("card_conflict", { taskId });
+/** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
+export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
+/** The outbox changed: its items. */
+export const onOutboxChanged = (cb: (items: T.OutboxItem[]) => void): Promise<UnlistenFn> =>
+  listen<T.OutboxItem[]>("outbox-changed", (m) => cb(m.payload));
+/** HT-140: a shared card was taken or released, or its claim changed (here or on another computer): the card's id, null for
+ *  several. Ask `cardClaim` again. */
+export const onClaimsChanged = (cb: (taskId: string | null) => void): Promise<UnlistenFn> =>
+  listen<string | null>("claims-changed", (m) => cb(m.payload));
+
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
 // (host_select: from then on the window's commands go to that host), pairing by code, and the repository note (A1).
@@ -525,6 +600,8 @@ export const remotePairStart = () => invoke<T.Pairing>("remote_pair_start");
 export const remotePairAnswer = (pairingId: string, add: boolean, scope: T.RemoteScope) =>
   invoke<T.RemoteStatus>("remote_pair_answer", { pairingId, add, scope });
 export const remotePairCancel = (pairingId: string) => invoke<void>("remote_pair_cancel", { pairingId });
+/** HT-148: Add (`add` true) or Not this phone on a signed-in phone's request (HOST_ONLY). */
+export const remotePairRequestAnswer = (id: string, add: boolean) => invoke<T.RemoteStatus>("remote_pair_request_answer", { id, add });
 export const remoteRemoveDevice = (id: string) => invoke<T.RemoteStatus>("remote_remove_device", { id });
 export const remoteDisconnectAll = () => invoke<void>("remote_disconnect_all");
 export const remoteDeviceLog = (id: string) => invoke<T.RemoteAction[]>("remote_device_log", { id });
@@ -539,7 +616,8 @@ export const hostNotifyWhenBack = (hostId: string, on: boolean) => invoke<void>(
 /** A1: the projects on other hosts with this repository, from the directories this computer keeps. */
 export const repoElsewhere = (repoUrl: string) => invoke<T.RepoElsewhere[]>("repo_elsewhere", { repoUrl });
 /** This computer as a host, at each change. Its `pairing` is the pairing it offers now, with `joined` once a device joins
- *  and `problem` once it ended, so Add a device can ask its question (B7). */
+ *  and `problem` once it ended, so Add a device can ask its question (B7); its `request` a signed-in phone's request,
+ *  which the window asks about by itself (HT-148). */
 export const onRemoteChanged = (cb: (s: T.RemoteStatus) => void): Promise<UnlistenFn> =>
   listen<T.RemoteStatus>("remote-changed", (m) => cb(m.payload));
 export const onHostsChanged = (cb: (h: T.Host[]) => void): Promise<UnlistenFn> =>

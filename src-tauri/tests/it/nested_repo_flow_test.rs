@@ -113,7 +113,7 @@ async fn a_run_that_commits_a_nested_repository_with_a_clean_filter_never_gets_i
         repo_path: p.repo_path.clone(), repo_url: Some(LINK.into()), default_branch: Some("main".into()), ..Default::default() }).unwrap();
     let probe = tmp.join("probe-ran");
     let codex = fake(&tmp, "codex", FAKE_NESTED);
-    backend_on_cli(&st, "Codex", "codex", &codex, &["FAKE_KIND=codex".into(), format!("FAKE_PROBE={}", probe.display())]);
+    backend_on_cli(&st, "Codex", "codex", &codex, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(&tmp)), format!("FAKE_PROBE={}", probe.display())]);
     in_progress_manual(&st);
 
     // the run: it ends as usual, Hersir pushes its commit, and its git at the run's end ran no filter
@@ -253,8 +253,10 @@ async fn a_submodule_whose_folder_name_isnt_utf8_is_refused_with_the_sentence_by
     let kept = format!("kept its worktree {} ({NOT_UTF8})", wt.display());
     let r = gizai_lib::worktrees::remove_anyway(&st, &task).unwrap();
     assert_eq!((r.removed, r.note.as_str()), (false, kept.as_str()));
+    // HT-116: the plain Remove keeps it sooner: its branch has the submodule's commit, which only this computer has
     let r = gizai_lib::worktrees::remove(&st, std::slice::from_ref(&task)).unwrap();
-    assert_eq!((r[0].removed, r[0].note.as_str()), (false, kept.as_str()));
+    assert_eq!((r[0].removed, r[0].note.as_str()),
+               (false, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote").as_str()));
     // after a merge: the same removal, with the branch to go
     let removal = gizai_agents::worktree::remove_card_worktree_with(&local, &st.data_dir.join("worktrees"), &st.temp_base, &branch, true);
     assert_eq!(removal.phrases(&branch), [kept.clone()]);

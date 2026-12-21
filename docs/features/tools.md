@@ -26,8 +26,8 @@ Hersir still sets a few things for a run, each for a reason:
   - What your settings don't allow asks you in the chat (`--permission-prompt-tool stdio`): a run in the background has no terminal to ask in.
   - `--add-dir` for the agent's folders and the run's temp folder, and deny rules for `Edit` and `Write` in each read folder, so that folder stays read only.
   - Claude Code's own memory off: what agents need to know goes in the repository's AGENTS.md.
-- **Codex**, as a Codex run can't ask anyone:
-  - `approval_policy="never"`, so nothing waits for an answer nobody gives.
+- **Codex**, on its app server (`codex app-server`), with no `-c` of Hersir's:
+  - What its sandbox or your Codex rules don't allow asks you in the chat (`approvalPolicy: "on-request"`), and the run waits for your answer.
   - The `workspace-write` sandbox with the network on. It writes the worktree, the agent's read and change folders, the temp folder and what a commit writes in the repository's git folder, never its config or hooks.
   - Web search as the agent's Web switch was saved before HT-20: on (`live`) or off.
 - **Other CLIs**: the arguments you gave them in Settings → Coding CLIs, and no options of Hersir's.
@@ -41,7 +41,7 @@ Add the MCP servers you want to your CLI, the way it adds them, for example with
 
 Hersir keeps no list of MCP servers and no secrets for them (HT-20). Its only server is its own, `hersir`, which the Chief and the Coordinators reach its tools through ([docs/agent-tools.md](../agent-tools.md#mcp-servers)).
 
-**The servers Hersir had.** Before HT-20 Settings had an MCP servers tab with a list of its own. The first start after the update deletes that list and the servers' secrets in your keychain, once, and when there were servers your chat with the Chief gets one note with their names: "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add."
+**The servers Hersir had.** Before HT-20 Settings had an MCP servers tab with a list of its own. The first start after the update deletes that list, once, and when there were servers your chat with the Chief gets one note with their names: "Hersir no longer keeps a list of MCP servers. It had: otus, figma. Add the ones you still want to your CLI, for example with claude mcp add." The servers' secrets stay in your keychain, unused: deleting them would make macOS ask for each.
 
 ## The web
 
@@ -70,7 +70,7 @@ Agents have no folders of Hersir's own any more (HT-49): an agent gets extra fol
 
 ## The rules of a run
 
-A Claude Code run asks you in the chat for what your settings don't allow, and waits for your answer ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). Codex and other CLIs' runs are headless: nobody is there to approve anything while one runs, so a command or tool call that needs approval is refused.
+A Claude Code run asks you in the chat for what your settings don't allow, and waits for your answer ([Claude Code runs on your own setup](#claude-code-runs-on-your-own-setup)). A Codex run does the same for what its sandbox or your Codex rules don't allow, and so does a CLI that speaks ACP for what its own rules don't allow. An Other CLI that reads plain text is headless: nobody is there to approve anything while it runs, so a command or tool call that needs approval is refused.
 
 ### A temp folder per card
 
@@ -93,7 +93,7 @@ The worktree's own `.gizai-tmp/` stays for the screenshots and the preview:
 
 Every task prompt, new or continued, ends with "How this run works": what the agent may run, the temp folder's path, and that Hersir pushes the branch when the run ends.
 
-Each CLI hears what holds for it. Claude Code hears that your settings and the project's decide what it may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. Codex hears that nobody can approve anything and that its sandbox blocks what it doesn't allow. Another CLI hears that nobody can approve anything.
+Each CLI hears what holds for it. Claude Code, Codex and a CLI that speaks ACP hear that your settings and the project's decide what they may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. An Other CLI that reads plain text hears that nobody can approve anything.
 
 ### Waiting in a run
 

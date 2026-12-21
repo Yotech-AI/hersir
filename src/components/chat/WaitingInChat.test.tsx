@@ -49,6 +49,9 @@ vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("..
   // HT-62: the thread reads the list with useWaitingRead (its last read apart from a failed one)
   useWaitingRead: (on: boolean) => { h.asked.push(on); const list = on ? h.list : []; return { list, read: list }; } }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => <div data-editor="" /> }));
+// HT-152 QA: usePhoneLayout's answer; the desktop's unless a test says phone
+const layout = vi.hoisted(() => ({ phone: false }));
+vi.mock("../phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => layout.phone, useVisualViewport: () => {} }));
 vi.mock("./WaitingForYou", async (orig) => {
   const real = await orig<typeof import("./WaitingForYou")>();
   return {
@@ -69,6 +72,7 @@ const blocks = (html: string) => html.split('<section class="waiting-block').len
 
 beforeEach(() => {
   Object.assign(h, { list: [entry(1), entry(2), entry(3)], asked: [], calls: [], asks: [], scrolled: [], pill: null, section: null });
+  layout.phone = false;
 });
 
 describe("Waiting for you in the chat you write in", () => {
@@ -138,5 +142,31 @@ describe("Waiting for you in the chat you write in", () => {
     thread();
     await h.section!.onAnswer("m1", "Keep them, take the links out");
     expect(h.calls).toEqual([["sendChat", ["c1", "Keep them, take the links out", null, [], "m1"]]]);
+  });
+});
+
+describe("HT-152: on a phone, no pill above the text box", () => {
+  it("the pill (\"3 waiting for you · 1 of 3\") is gone; the blocks stay at the chat's end, where they were asked", () => {
+    layout.phone = true;
+    const html = thread();
+    expect(html).not.toContain("waiting-pill");
+    expect(html).not.toContain("wf-count");
+    expect(html).not.toContain("wf-step");
+    expect(html).not.toContain("3 waiting for you");
+    expect(h.pill).toBeNull();
+    // the blocks are still at the end of the conversation, before the text box
+    expect(blocks(html)).toBe(3);
+    const section = html.indexOf('<section class="waiting-for-you"'), editor = html.indexOf("data-editor");
+    expect(section).toBeGreaterThan(html.indexOf('class="chat-scroll"'));
+    expect(section).toBeLessThan(editor);
+    // no Hide for later (nothing on a phone could show them again), and no block is marked as the pill's
+    expect(html).not.toContain("Hide for later");
+    expect(html).not.toContain("waiting-block current");
+  });
+
+  it("on the desktop the pill and Hide for later stay", () => {
+    const html = thread();
+    expect(html).toContain('class="waiting-pill"');
+    expect(html).toContain("Hide for later");
   });
 });

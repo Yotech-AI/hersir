@@ -691,13 +691,63 @@ describe.runIf(unix)("scripts/packages.sh, against a fake gh, throwaway keys and
   it.each([
     ["no version", [], /^Give the release's version/],
     ["a package that isn't one", [TAG, "brew"], /^brew isn't one of the packages \(aur homebrew scoop\), so nothing is published/],
-    ["an unknown option", [TAG, "--yes"], /^--yes isn't an option of packages\.sh/],
+    ["an unknown option", [TAG, "--force"], /^--force isn't an option of packages\.sh/],
   ])("%s: nothing is published, gh isn't asked, one line says why", async (_, args, why) => {
     const repo = aur();
     const before = refs(repo);
     const r = await publish(args, { rel: release(), repo });
     refused(r, repo, before, why);
     expect(r.gh).toEqual([]);
+  });
+
+  // HT-124: scripts/sign-release.sh runs packages.sh vX.Y.Z homebrew scoop --yes, as its own y covers the packages.
+  it("--yes (sign-release.sh's): shows the change, asks nothing, and publishes homebrew and scoop with no input at all", async () => {
+    const repo = aur();
+    const before = refs(repo);
+    const scoop = bucket();
+    const t = tap();
+    const r = await publish([TAG, "homebrew", "scoop", "--yes"], { rel: release(), repo, scoop, tap: t, input: "" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("[y/N]");
+    expect(r.stdout).toContain("Publish v9.9.9? y (--yes: the answer to sign-release.sh's Sign v9.9.9?)\n");
+    // The change is shown before the line that stands for the answer.
+    expect(r.stdout.indexOf(`+  sha256 "${archiveSum(MAC)}"`)).toBeGreaterThan(-1);
+    expect(r.stdout.indexOf(`+  sha256 "${archiveSum(MAC)}"`)).toBeLessThan(r.stdout.indexOf("Publish v9.9.9? y"));
+    expect(onTap(t, "Formula/hersir.rb")).toBe(formula());
+    expect(inBucket(scoop, "bucket/hersir.json")).toBe(expectedManifest());
+    expect(refs(repo)).toBe(before);
+  });
+
+  it("--yes still publishes nothing on a bad signature", async () => {
+    const scoop = bucket();
+    const before = refs(scoop);
+    const r = await publish([TAG, "homebrew", "scoop", "--yes"], { rel: release({ signer: otherKey }), scoop, input: "" });
+    refused(r, scoop, before, /^hersir-9\.9\.9\.sig is signed with a key that isn't in .*, so nothing is published\.\n$/);
+  });
+
+  // HT-124 QA: with a test's signers file, a repository that isn't a stand-in stops the run before gh or git, so a test
+  // that forgets one (sign-release.sh runs packages.sh by default) never reaches GitHub, the AUR, the tap or the bucket.
+  it.each([
+    ["HERSIR_SOURCE_REPO", [TAG, "scoop"], { HERSIR_SOURCE_REPO: "" }, "HERSIR_SOURCE_REPO"],
+    ["HERSIR_TAP_REPO, for homebrew", [TAG, "homebrew", "scoop", "--yes"], { HERSIR_TAP_REPO: "" }, "HERSIR_TAP_REPO"],
+    ["HERSIR_SCOOP_REPO, for scoop", [TAG, "homebrew", "scoop", "--yes"], { HERSIR_SCOOP_REPO: "" }, "HERSIR_SCOOP_REPO"],
+    ["HERSIR_AUR_REPO, for all three", [TAG], { HERSIR_AUR_REPO: "" }, "HERSIR_AUR_REPO"],
+    ["all of them", [TAG], { HERSIR_SOURCE_REPO: "", HERSIR_AUR_REPO: "", HERSIR_TAP_REPO: "", HERSIR_SCOOP_REPO: "" }, "HERSIR_SOURCE_REPO, HERSIR_AUR_REPO, HERSIR_TAP_REPO, HERSIR_SCOOP_REPO"],
+  ])("HERSIR_RELEASE_SIGNERS without %s: nothing runs, gh and git aren't asked, one line names what to set", async (_, args, env, names) => {
+    const repo = aur();
+    const before = refs(repo);
+    const r = await publish(args, { rel: release(), repo, env });
+    refused(r, repo, before, new RegExp(`^HERSIR_RELEASE_SIGNERS is for tests, which publish only to local repositories: set ${names} too, so nothing reaches GitHub, the AUR, the tap or the bucket\\.\\n$`));
+    expect(r.gh).toEqual([]);
+  });
+
+  it("without HERSIR_RELEASE_SIGNERS (Jeffrey's run), the stand-in repositories aren't needed: the check is only for tests", () => {
+    const script = read("scripts/packages.sh");
+    const check = script.slice(script.indexOf('if [ -n "${HERSIR_RELEASE_SIGNERS:-}" ]; then'));
+    expect(check.indexOf("fi\n")).toBeGreaterThan(0);
+    // before anything asks gh or git
+    expect(script.indexOf('if [ -n "${HERSIR_RELEASE_SIGNERS:-}" ]; then')).toBeLessThan(script.indexOf("gh auth status"));
+    expect(script.indexOf('if [ -n "${HERSIR_RELEASE_SIGNERS:-}" ]; then')).toBeLessThan(script.indexOf("quiet_git() {"));
   });
 
   it("names the package: scripts/packages.sh v9.9.9 aur publishes hersir-bin", async () => {
@@ -1486,8 +1536,8 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
         hash: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     });
-    // The zip holds target/release/hersir.exe and hersir-mcp.exe, as Release builds packs it.
-    expect(read(".github/workflows/release-builds.yml")).toContain('CreateEntryFromFile($zip, $file, "target/release/$p", \'Optimal\')');
+    // The zip holds target/release/hersir.exe and hersir-mcp.exe, as Release builds packs it (builds.yml, HT-124).
+    expect(read(".github/workflows/builds.yml")).toContain('CreateEntryFromFile($zip, $file, "target/release/$p", \'Optimal\')');
     expect(manifest.extract_dir).toBe("target\\release");
     expect(manifest.bin).toEqual(["hersir.ps1", "hersir-mcp.exe"]);
     // Only scripts/packages.sh changes the version: no checkver or autoupdate, anywhere in it.
@@ -1719,7 +1769,7 @@ describe("packaging/scoop (GA-276): the bucket's manifest, its shortcut script, 
     expect(install).toContain("Smart App Control");
     expect(read("docs/PLATFORMS.md")).toContain("**The Scoop package.**");
     const releasing = read("docs/RELEASING.md");
-    expect(releasing).toContain("That's twenty checks:");
+    expect(releasing).toContain("That's twenty-seven checks:");
     expect(releasing).toContain("`Scoop package changed?` with `Windows (Scoop)`");
     expect(releasing).toContain("Tests put a local repository in `HERSIR_SCOOP_REPO`, never the bucket.");
     const readme = read("packaging/scoop/README.md");
@@ -1761,7 +1811,7 @@ describe("packaging/homebrew: the formula hersir and the tap's README (GA-275)",
   it("installs Hersir.app in its prefix with hersir-mcp inside it and signed ad hoc again, and hersir and hersir-mcp on the PATH", () => {
     const install = code.slice(code.indexOf("  def install"), code.indexOf("  def caveats"));
     // The paths of Release builds' macOS archive, under its one folder target/.
-    const builds = read(".github/workflows/release-builds.yml");
+    const builds = read(".github/workflows/builds.yml");
     expect(builds).toContain("target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app");
     expect(install).toContain('app = buildpath/"release/bundle/macos/Hersir.app"');
     expect(install).toContain('(app/"Contents/MacOS").install "release/hersir-mcp"\n');
@@ -1880,7 +1930,7 @@ describe("The Homebrew formula in CI, scripts/packages.sh and the docs (GA-275)"
     expect(packaging).toContain("| [`homebrew`](homebrew) | the formula `hersir` in the Homebrew tap `yotech-ai/tap`, for Macs with Apple silicon | `brew install yotech-ai/tap/hersir` |");
     const releasing = read("docs/RELEASING.md");
     expect(releasing).toContain("`Homebrew formula changed?`, then `macOS (Homebrew formula)`");
-    expect(releasing).toContain("That's twenty checks:");
+    expect(releasing).toContain("That's twenty-seven checks:");
     expect(releasing).toContain("`HERSIR_TAP_REPO`");
   });
 });

@@ -200,7 +200,7 @@ describe("what each tab has", () => {
   it("General: Quit Hersir completely at the top, Updates, Editor folders (GA-113), Claude Desktop (HT-20), Data with the folders and the old worktrees, then Backups (GA-217)", () => {
     expect(sections(of("General"))).toEqual(["Quit", "Updates", "Editor folders", "Claude Desktop", "Data", "Backups"]);
     const t = text(of("General"));
-    for (const s of ["Data folder", "/home/you/.local/share/gizai/worktrees", "Run logs", "Worktrees of finished cards", "the old worktrees"]) expect(t).toContain(s);
+    for (const s of ["Data folder", "/home/you/.local/share/gizai/worktrees", "Run logs", "Card worktrees", "the old worktrees"]) expect(t).toContain(s);
     // GA-341's text in one line (GA-393), as it was on the MCP servers tab
     expect(t).toContain("Claude Desktop Your board in Claude Desktop, with the Chief's tools, while Hersir is open. the Claude Desktop section");
   });
@@ -579,13 +579,15 @@ describe("Hersir's logs in General → Data (GA-282)", () => {
     return general.slice(from, general.indexOf("<h3>Backups</h3>", from));
   };
   const labels = (html: string) => [...html.matchAll(/<div class="field( wide)?"[^>]*><label[^>]*>([^<]+)<\/label>/g)].map((m) => [m[2]!.replace(/&#x27;/g, "'"), !!m[1]]);
-  // GA-393: the folders are rows in the Settings window; Worktrees of finished cards, a list, stays wide
+  // GA-393: the folders are rows in the Settings window; the card worktrees, a list, stay wide. HT-116: the two worktree
+  // settings come before the list, which shows every card's worktree.
   it("comes right after Run logs, and Data's other rows are as they were", () => {
-    expect(labels(dataOf(render()))).toEqual([["Data folder", false], ["Worktrees", false], ["Run logs", false], ["Hersir's logs", false], ["Worktrees of finished cards", true]]);
+    expect(labels(dataOf(render()))).toEqual([["Data folder", false], ["Worktrees", false], ["Run logs", false], ["Hersir's logs", false],
+      ["Remove an idle card's worktree after (days)", false], ["Worktrees per project", false], ["Card worktrees", true]]);
   });
   it("shows the folder in mono like the rows above it, an Open folder button and the hint word for word", () => {
     const data = dataOf(render());
-    const row = data.slice(data.indexOf("<label>Hersir&#x27;s logs</label>"), data.indexOf("<label>Worktrees of finished cards</label>"));
+    const row = data.slice(data.indexOf("<label>Hersir&#x27;s logs</label>"), data.indexOf("<label for=\"s-wt-idle\">"));
     expect(row).toContain('<span class="mono bk-folder">/home/you/.local/share/gizai/logs</span>');
     expect(data).toContain('<span class="mono">/home/you/.local/share/gizai/runs</span>');
     expect(row).toMatch(/<button type="button" class="btn sm"><svg[^>]*>.*<\/svg>Open folder<\/button>/);
@@ -705,7 +707,7 @@ describe("on PC's workspace (GA-328): host-only tabs are read-only", () => {
     }
     for (const l of ["Appearance", "Notifications"]) expect([l, by(l).includes(LOCK) || by(l).includes("host-locked")]).toEqual([l, false]);
     // the worktrees and Claude Desktop are this computer's: PC's are on PC
-    expect(text(by("General"))).toContain("Worktrees of finished cards");
+    expect(text(by("General"))).toContain("Card worktrees");
     expect(text(by("General"))).toContain("On PC.");
     expect(text(by("General"))).not.toContain("the old worktrees");
     // HT-20: Claude Desktop is on General now, and only for this computer

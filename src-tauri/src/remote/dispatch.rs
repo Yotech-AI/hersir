@@ -20,7 +20,8 @@
 //! uploads (`files`), which the host reads from its uploads folder; `open_file` and `screenshot_bytes` are answered with
 //! the file as a blob (`files::file_out`, sent by `files::reply`). The session's own commands, beyond the window's
 //! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload`, `remote_file` and
-//! `remote_push_set` (GA-399: the calling device's pushes on or off).
+//! `remote_push_set` (GA-399: the calling device's pushes on or off) and `remote_push_kinds` (HT-154: its switches per kind
+//! of push).
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -114,9 +115,10 @@ pub fn too_large(host: &str) -> String {
 
 /// The session's own commands a device may call beyond the window's (PROTOCOL.md, *The session*), with any scope:
 /// `remote_directory` (the host's name and projects, no data), `remote_take_upload` (a file the device uploaded),
-/// `remote_file` (a file of the host's, as a blob) and `remote_push_set` (pushes on or off for the calling device,
-/// GA-399). They aren't the window's commands, so neither list has them.
-pub const SESSION: &[&str] = &["remote_directory", "remote_take_upload", "remote_file", "remote_push_set"];
+/// `remote_file` (a file of the host's, as a blob), `remote_push_set` (pushes on or off for the calling device, GA-399)
+/// and `remote_push_kinds` (the calling device's switches per kind of push, HT-154). They aren't the window's commands,
+/// so neither list has them.
+pub const SESSION: &[&str] = &["remote_directory", "remote_take_upload", "remote_file", "remote_push_set", "remote_push_kinds"];
 
 // ---- the allowlist ----
 
@@ -408,6 +410,22 @@ remote_commands! {
     read app_info = app_info [st] ();
     read restore_status = commands::restore_status [st] ();
     read cloud_status = cloud::cloud_status [st] ();
+    // HT-136: Hersir Cloud Teams: the account's workspaces, the projects shared from or opened on the host, and its outbox
+    // with Try again and Drop
+    read workspaces = workspaces::workspaces [st] ();
+    read shared_projects = workspaces::shared_projects [st] ();
+    read outbox = workspaces::outbox [st] ();
+    write outbox_retry = workspaces::outbox_retry [st] (id: String);
+    write outbox_drop = workspaces::outbox_drop [st] (id: String);
+    // HT-139: a workspace's members, each a person actor on the host
+    read members = workspaces::members [st] (workspace_id: String);
+    // HT-140: Take (like Run), Release and whose a shared card's claim is, on the host
+    write take_card = workspaces::take_card [st] (task_id: String);
+    write release_card = workspaces::release_card [st] (task_id: String);
+    read card_claim = workspaces::card_claim [st] (task_id: String);
+    // HT-142: a workspace's shared projects for Open on this computer, and a shared card's refused description
+    read workspace_projects = workspaces::workspace_projects [st] (workspace_id: String);
+    read card_conflict = workspaces::card_conflict [st] (task_id: String);
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);
@@ -438,6 +456,10 @@ pub const HOST_ONLY: &[&str] = &[
     "merge_card",
     // folders and worktrees
     "check_repo", "check_agent_folders", "list_old_worktrees", "remove_old_worktrees", "remove_old_worktree_anyway",
+    // HT-116: Settings → Data's removal in the background, and how far it got; HT-162: its Stop
+    "start_worktree_removal", "worktree_removal", "cancel_worktree_removal",
+    // HT-166: Settings → Data's hint to install sccache looks at the host's PATH and its projects' folders
+    "sccache_hint",
     "open_logs_folder", "scan_projects_folder", "projects_folder_guess",
     // what widens what an agent may run
     "add_agent", "update_agent", "save_agent_cli_tools", "save_clis", "find_clis",
@@ -457,6 +479,8 @@ pub const HOST_ONLY: &[&str] = &[
     "claude_desktop_status", "claude_desktop_connect", "claude_desktop_disconnect",
     // the keychain and accounts
     "github_login", "github_login_wait", "github_login_cancel", "bitbucket_save_login", "bitbucket_remove_login",
+    // HT-127: whether the host's keychain said no, and Try again (its prompt shows on the host's screen)
+    "keychain_status", "keychain_try_again",
     // the updater
     "check_for_updates", "set_update_auto_check", "start_update", "stop_update", "restart_gizai",
     // backups and restore
@@ -467,8 +491,16 @@ pub const HOST_ONLY: &[&str] = &[
     "cloud_sign_in", "cloud_cancel_sign_in", "cloud_sign_out", "cloud_make_key", "cloud_confirm_recovery",
     "cloud_enter_recovery", "cloud_new_recovery", "cloud_save_settings", "cloud_back_up_now", "cloud_list_backups",
     "cloud_start_restore", "cloud_computers", "cloud_remove_computer", "cloud_open_account", "cloud_set_name",
+    // HT-136: Teams: opening a workspace downloads data to the host, sharing sends data off it
+    "workspace_open", "workspace_close", "share_project", "unshare_project",
+    // HT-139: opening a workspace's shared project downloads it to the host, into one of its folders
+    "open_shared_project",
+    // HT-155: Refresh reads a project's website from the host
+    "refresh_project_site",
     // Use from other devices: this computer's own devices and hosts
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
+    // HT-148: Add or Not this phone on a signed-in phone's request
+    "remote_pair_request_answer",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",
     "host_check_again", "host_notify_when_back", "repo_elsewhere",
     // the Docs page's server on the host's own address (127.0.0.1)
@@ -632,6 +664,7 @@ pub fn handler(runner: Runner) -> Handler {
             "remote_directory" => return Ok(super::directory::of_this(st)),
             "remote_take_upload" => return super::files::take_upload(st, caller, args),
             "remote_push_set" => return super::push::set(st, caller, args),
+            "remote_push_kinds" => return super::push::set_kinds(st, caller, args),
             c if super::files::FILES_OUT.contains(&c) => return super::files::file_out(st, cmd, args),
             _ => {}
         }

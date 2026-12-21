@@ -265,7 +265,11 @@ async fn an_agent_on_codex_or_other_that_had_servers_on_runs_without_them_and_sa
         // switched on while it ran on Claude Code (before HT-20), then moved to another CLI
         let agent = put_agent_on(&st, "claude_code");
         had_before(&st, &agent, &[("otus", "OTUS_TOKEN", OTUS_SECRET)]);
-        let cli = add_cli(&st, name, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server, which writes each line Hersir sent it to its stderr ("read: …")
+        let cli = match kind {
+            "codex" => add_cli(&st, name, kind, crate::fake_codex::FAKE_CODEX, &[crate::fake_codex::dir_line(&crate::fake_codex::folder(tmp.path()))]),
+            _ => add_cli(&st, name, kind, FAKE_CLI, &[format!("FAKE_KIND={kind}")]),
+        };
         put_agent_on(&st, &cli);
 
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
@@ -276,6 +280,7 @@ async fn an_agent_on_codex_or_other_that_had_servers_on_runs_without_them_and_sa
         let stderr = read(&Path::new(&run.log_path).with_extension("stderr.log"));
         let argv = stderr.lines().find_map(|l| l.strip_prefix("argv: ")).unwrap_or_else(|| panic!("{name}: no argv in {stderr}"));
         assert!(!argv.contains("mcp") && !argv.contains("otus") && !stderr.contains(OTUS_SECRET), "{name}: {stderr}");
+        assert!(!stderr.contains("mcp_servers") && !stderr.contains("OTUS_TOKEN"), "{name}: {stderr}");
         assert!(config_files(&st.data_dir.join("runs")).is_empty(), "{name}");
     }
 }

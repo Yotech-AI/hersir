@@ -105,13 +105,27 @@ A card without Builds on works as before.
 
 Every card gets its own git worktree and branch, started from main on GitHub or Bitbucket when the project is linked. Main is fetched through your checkout's own remote for that repository (origin first), so your own git settings apply as they do for your own `git fetch`, like an `insteadOf` rule that sends it to an SSH host alias. Worktrees start warm. Per project, a new worktree gets:
 
-- paths copied from your checkout (`cp --reflink=auto`);
+- paths copied from your checkout (`cp --reflink=auto`; on macOS a clone, `cp -c`, else a plain copy);
 - missing dependencies installed (`composer install`, `npm ci`);
 - a setup command.
 
-A new card takes over a finished card's worktree. A build folder over 20 GB is emptied first, and the card says so.
+A card keeps one worktree for all its runs: builder, QA, merge and fix rounds. A new card takes over a finished card's worktree when one is free. A build folder over 20 GB is emptied first, and the card says so.
 
-Settings → Data lists old worktrees with their uncommitted files, and removes them. Remove anyway puts uncommitted changes in git's stash first. A worktree with a nested repository in it stays, and says why: git's checks before a removal or a stash could run that repository's own settings. So does one with a submodule whose folder name isn't valid UTF-8, or that git could read two ways, such as an accented letter written as a letter and a separate accent.
+Hersir removes a worktree by itself, and the card's activity says so:
+
+- when its pull request is merged, or closed without a merge (then its branch stays);
+- when the card goes to Deploy, Done or Cancelled, or is archived, by any way: the board, a tool or by hand;
+- when the card is in Backlog, To do or Review and nothing touched it for 14 days (Settings → Data → Remove an idle card's worktree after; 0 keeps them).
+
+It keeps one an agent works in, one with uncommitted changes, and one whose branch has commits that are on neither main nor a remote. The card's activity says once why it stays. A branch with commits main doesn't have is kept. Ignored files, such as `.env` and build folders, don't keep a worktree: they go with it.
+
+Before a worktree goes, by any way, Hersir compares each file the project copies into new worktrees, such as `.env`, with your checkout's. One that differs is saved in Hersir's data folder, in `worktree-leftovers/<project key>/<card>/`, and the card's activity says so: "saved .env, which differed from the main checkout, in …". The same file, or one the worktree no longer has, saves nothing. Copied folders, such as `node_modules/`, aren't compared, and a link is never followed. When a file can't be saved, the worktree stays and the card says why.
+
+Each project keeps at most 10 worktrees (Settings → Data → Worktrees per project). At the cap a new card takes over a finished card's worktree, or the oldest finished one that may go is removed. When none can go, the card starts anyway, and Settings → Data says the project is over its cap.
+
+A Rust project's runs share their compiled crates through sccache when it is installed (not on Codex, whose sandbox can't start it). When a project's folder has a `Cargo.toml` and sccache isn't installed, Settings → Data says so: "Install sccache to share Rust builds between cards." Each card keeps its own `target/`: Cargo checks a crate by its files' times, so one shared `target/` could give a card another card's program. `node_modules/` and `vendor/` stay per worktree: two runs at once would both write a shared one.
+
+Settings → Data lists every card's worktree by project, with the disk use per project and in total, and its uncommitted files. Remove runs in the background: it shows how far it got ("Removed 12 of 95 · 34 GB freed"), you can leave the page meanwhile, and it ends with what stayed and why. Stop ends it after the worktree it is on, never halfway through one; the end line says how many went and "stopped", and the rest stay. git gets 5 minutes per worktree; one that takes longer is stopped and said so, and the rest go on. Remove anyway puts uncommitted changes in git's stash first; commits stay on the branch. A worktree with a nested repository in it stays, and says why: git's checks before a removal or a stash could run that repository's own settings. So does one with a submodule whose folder name isn't valid UTF-8, or that git could read two ways, such as an accented letter written as a letter and a separate accent.
 
 Commit… on a card you work on yourself doesn't commit in a worktree that has a nested repository or a checked-out submodule, and says why: git add would look inside it, with that repository's own settings. Commit those changes yourself in a terminal. A new card's worktree starts with no submodules checked out, so most cards never meet this.
 

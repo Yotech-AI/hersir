@@ -150,10 +150,11 @@ fn only_rules_that_hold_for_the_mode_and_the_cli_go_in() {
     // a stricter mode: no Write tool to make files (HT-21: no allowed commands of Hersir's own can give it)
     let s = rules_section(&rules(Kind::ClaudeCode, "default"));
     assert!(!s.contains("Write tool"), "{s}");
-    // Codex: no allowed list (its sandbox decides), no Claude Code shell rules
+    // Codex: no allowed list, no Claude Code shell rules. HT-108: on its app server what its sandbox doesn't allow asks in the
+    // chat, as Claude Code's does
     let s = rules_section(&rules(Kind::Codex, ""));
-    assert!(s.contains("Nobody can approve anything") && s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("don't try other spellings"), "{s}");
-    assert!(!s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
+    assert!(s.contains(gizai_agents::prompt::CLAUDE_ASKS) && s.contains("`/w/KADE-1/.gizai-tmp`") && s.contains("don't try other spellings"), "{s}");
+    assert!(!s.contains("Nobody can approve anything") && !s.contains("The commands you may run") && !s.contains("`$(…)`") && !s.contains("Write tool"), "{s}");
     // another CLI: no approvals, the temp folder
     let s = rules_section(&rules(Kind::Other, ""));
     assert!(s.contains("Nobody can approve anything during this run.") && s.contains("`/w/KADE-1/.gizai-tmp`") && !s.contains("commands"), "{s}");

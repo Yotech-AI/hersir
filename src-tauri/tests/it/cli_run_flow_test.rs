@@ -1,9 +1,11 @@
 // Linux and macOS only: these tests run shell or Python scripts as fake programs, which Windows can't start.
 #![cfg(unix)]
 // Agents on Codex, another coding CLI or a second account (GA-3), run end to end with a fake CLI
-// (crates/gizai-agents/tests/fake-cli.sh), never the real ones.
+// (crates/gizai-agents/tests/fake-cli.sh; HT-108: Codex is the fake of its app server, `fake_codex`), never the real ones.
 use gizai_core::clis::Cli;
 use gizai_core::model::{AgentInput, TaskPatch};
+
+use crate::fake_codex::{self, FAKE_CODEX};
 
 const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude.sh");
@@ -59,13 +61,17 @@ fn stderr_of(run: &gizai_core::model::Run) -> String {
     std::fs::read_to_string(std::path::Path::new(&run.log_path).with_extension("stderr.log")).unwrap()
 }
 
+/// HT-108: a card's run on Codex goes through Codex's app server: `codex app-server` without one `-c`, the prompt through the wire,
+/// what its sandbox doesn't allow asks in the chat (`approvalPolicy: "on-request"`), the `workspace-write` sandbox with the run's
+/// writable roots and the network, and the push's git settings in Codex's shell environment.
 #[tokio::test]
-async fn a_codex_agent_runs_codex_exec_and_moves_the_card() {
+async fn a_codex_agent_runs_on_codexs_app_server_and_moves_the_card() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let codex = add_cli(&st, "Codex (2nd account)", "codex", FAKE_CLI, &["FAKE_KIND=codex", "FAKE_ACCOUNT=~/.codex-2"], "");
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex (2nd account)", "codex", FAKE_CODEX, &[&fake_codex::dir_line(&fake), "FAKE_ACCOUNT=~/.codex-2", "FAKE_TOOLS=2"], "");
     put_agent_on(&st, &codex, AgentInput { model: Some("gpt-5-codex".into()), effort: Some("high".into()), ..Default::default() });
 
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
@@ -73,63 +79,79 @@ async fn a_codex_agent_runs_codex_exec_and_moves_the_card() {
     assert_eq!(gizai_core::tasks::get(&st.db, &task).unwrap().state_name, "Testing");
     let run = gizai_core::runs::get(&st.db, &s.run_id).unwrap();
     assert_eq!(run.adapter.as_deref(), Some(codex.as_str()), "the run records its CLI");
-    assert_eq!(run.session_id.as_deref(), Some("019a-fake-thread"), "Codex's thread id is the session Continue resumes");
-    assert_eq!((run.cost_usd_micros, run.input_tokens, run.output_tokens), (0, 1500, 250), "Codex reports tokens, not cost");
+    let call = fake_codex::last(&fake);
+    let thread = call["thread"].as_str().expect("the fake's thread").to_string();
+    assert_eq!(run.session_id.as_deref(), Some(thread.as_str()), "Codex's thread id is the session Continue resumes");
+    assert_eq!((run.cost_usd_micros, run.input_tokens, run.output_tokens), (0, 1000, 100), "Codex reports tokens, not cost");
 
     let err = stderr_of(&run);
+    assert!(err.contains("argv: app-server\n"), "Codex's app server, and not one -c: {err}");
+    let start = fake_codex::request(&call, "thread/start");
+    assert_eq!(start["approvalPolicy"], "on-request", "what the sandbox doesn't allow asks in the chat: {start}");
+    assert_eq!(start["sandbox"], "workspace-write", "{start}");
+    assert_eq!(start["model"], "gpt-5-codex", "{start}");
+    assert_eq!(start["config"]["web_search"], "disabled", "{start}");
+    // its commits make no rr-cache in the git folder
+    assert_eq!((start["config"]["shell_environment_policy.set.GIT_CONFIG_KEY_0"].as_str(), start["config"]["shell_environment_policy.set.GIT_CONFIG_VALUE_0"].as_str()),
+               (Some("rerere.enabled"), Some("false")), "{start}");
+    let turn = fake_codex::request(&call, "turn/start");
+    assert_eq!(turn["effort"], "high", "{turn}");
+    assert_eq!((turn["sandboxPolicy"]["type"].as_str(), turn["sandboxPolicy"]["networkAccess"].as_bool()), (Some("workspaceWrite"), Some(true)), "{turn}");
     let common = std::fs::canonicalize(repo.join(".git")).unwrap();
     let wt = std::path::Path::new(run.worktree_path.as_deref().unwrap());
     // GA-210: and the run's temp folder, outside the worktree
     let temp = gizai_agents::worktree::run_temp_in(&st.temp_base, wt);
     // GA-263: of the git folder only what a commit writes, never the folder itself (its config, its hooks)
     let own = common.join("worktrees").join(wt.file_name().unwrap());
-    let roots: Vec<String> = [common.join("objects"), common.join("refs"), common.join("logs"), own, temp]
-        .iter().map(|p| format!("\"{}\"", p.display())).collect();
-    for want in ["argv: exec --json -m gpt-5-codex -c model_reasoning_effort=\"high\" -c approval_policy=\"never\" -c web_search=\"disabled\" -c sandbox_mode=\"workspace-write\"",
-                 "sandbox_workspace_write.network_access=true",
-                 &format!("sandbox_workspace_write.writable_roots=[{}] ", roots.join(",")),
-                 // its commits make no rr-cache in the git folder
-                 "shell_environment_policy.set.GIT_CONFIG_KEY_0=\"rerere.enabled\" -c shell_environment_policy.set.GIT_CONFIG_VALUE_0=\"false\""] {
-        assert!(err.contains(want), "{want} missing in {err}");
-    }
-    assert!(!err.contains(&format!("\"{}\"", common.display())), "the git folder itself isn't writable: {err}");
+    let want: Vec<String> = [common.join("objects"), common.join("refs"), common.join("logs"), own, temp]
+        .iter().map(|p| p.display().to_string()).collect();
+    let roots = fake_codex::roots(&call);
+    assert_eq!(roots, want);
+    assert!(!roots.contains(&common.display().to_string()), "the git folder itself isn't writable: {roots:?}");
     let home = std::env::var("HOME").unwrap();
     assert!(err.contains(&format!("account: {home}/.codex-2")), "the CLI's environment, ~ expanded: {err}");
-    assert!(!err.contains("prompt chars: 0"), "the prompt came on stdin: {err}");
+    assert!(fake_codex::prompt(&call).contains("HERSIR_RESULT"), "the card's prompt went in through the wire: {call}");
 
     // the log says which CLI wrote it, so the Run panel reads it back the same way
     let log = std::fs::read_to_string(&run.log_path).unwrap();
     assert!(log.lines().next().unwrap().contains("\"gizai_cli\""), "{log}");
     let evs: Vec<_> = gizai_lib::runs::events_for(&st, &run.id).into_iter().map(|e| e.event).collect();
     use gizai_agents::stream::RunEvent;
-    assert_eq!(evs[0], RunEvent::Init { session_id: "019a-fake-thread".into(), model: String::new() });
+    assert!(evs.contains(&RunEvent::Init { session_id: thread.clone(), model: "gpt-5-codex".into() }), "{evs:?}");
     assert_eq!(evs.iter().filter(|e| matches!(e, RunEvent::ToolUse { .. })).count(), 2, "{evs:?}");
     assert!(matches!(evs.iter().rev().find(|e| matches!(e, RunEvent::Result { .. })), Some(RunEvent::Result { is_error: false, .. })), "{evs:?}");
 }
 
+/// HT-108: a run stopped at its tool cap continues its own thread (`thread/resume`) on Codex's app server.
 #[tokio::test]
 async fn continue_resumes_codexs_thread() {
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", FAKE_CODEX, &[&fake_codex::dir_line(&fake), "FAKE_TOOLS=2"], "");
     put_agent_on(&st, &codex, AgentInput::default());
     in_progress_manual(&st);
     gizai_core::settings::set(&st.db, "max_run_tool_calls", &1u32).unwrap();
     gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     let first = gizai_core::runs::list_for_task(&st.db, &task).unwrap().remove(0);
     assert_eq!(first.status, "timed_out", "{:?}", first.error);
-    assert_eq!(first.session_id.as_deref(), Some("019a-fake-thread"));
+    let thread = first.session_id.clone().filter(|t| t.starts_with("fake-codex-")).unwrap_or_else(|| panic!("the fake's thread: {first:?}"));
     gizai_core::settings::set(&st.db, "max_run_tool_calls", &200u32).unwrap();
 
     let (id, done) = gizai_lib::runs::continue_run(&st, &first.id, None).await.unwrap();
     done.await.unwrap();
     let next = gizai_core::runs::get(&st.db, &id).unwrap();
-    assert_eq!((next.trigger.as_str(), next.status.as_str()), ("nudge", "succeeded"));
+    assert_eq!((next.trigger.as_str(), next.status.as_str()), ("nudge", "succeeded"), "{:?}", next.error);
     assert_eq!(next.worktree_path, first.worktree_path);
     let err = stderr_of(&next);
-    assert!(err.contains("argv: exec resume --json") && err.contains("019a-fake-thread -"), "{err}");
+    assert!(err.contains("argv: app-server\n"), "{err}");
+    let call = fake_codex::last(&fake);
+    assert_eq!(fake_codex::request(&call, "thread/resume")["threadId"], thread.as_str(), "{call}");
+    assert!(!fake_codex::asked(&call, "thread/start"), "no new thread: {call}");
+    assert_eq!(fake_codex::request(&call, "turn/start")["sandboxPolicy"]["type"], "workspaceWrite", "a continued run keeps its sandbox");
+    assert_eq!(next.session_id.as_deref(), Some(thread.as_str()));
     assert_eq!(gizai_core::tasks::get(&st.db, &task).unwrap().state_name, "Testing");
 }
 
@@ -141,7 +163,8 @@ async fn continue_after_moving_the_agent_to_another_cli_does_not_resume_on_the_w
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     // a long card, so a prompt that holds it is told apart from the short 'continue' prompt
     describe(&st, &task, &"card text ".repeat(600));
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", FAKE_CODEX, &[&fake_codex::dir_line(&fake), "FAKE_TOOLS=2"], "");
     let other = add_cli(&st, "Plain", "other", FAKE_CLI, &["FAKE_KIND=other"], "");
     put_agent_on(&st, &codex, AgentInput::default());
     in_progress_manual(&st);
@@ -206,11 +229,13 @@ async fn continue_stays_on_the_account_that_ran_the_session() {
 
 #[tokio::test]
 async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_write() {
-    // HT-21: Codex always runs workspace-write with approval never; read-only or danger-full-access saved before is unread
+    // HT-21: Codex always runs workspace-write; read-only or danger-full-access saved before is unread. HT-108: on its app
+    // server, where what the sandbox doesn't allow asks in the chat
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", FAKE_CODEX, &[&fake_codex::dir_line(&fake)], "");
     let first = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let agent = put_agent_on(&st, &codex, AgentInput::default());
     // HT-94: only the runs this test starts run. The queue that a run's end starts (`pull`) took the second card at times,
@@ -223,10 +248,16 @@ async fn a_codex_agent_saved_with_another_sandbox_before_ht21_runs_in_workspace_
         let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
         assert_eq!(s.status, "succeeded", "{mode}: {:?}", s.error);
         let err = stderr_of(&gizai_core::runs::get(&st.db, &s.run_id).unwrap());
-        for want in ["-c approval_policy=\"never\"", "-c sandbox_mode=\"workspace-write\"", "sandbox_workspace_write.network_access=true"] {
-            assert!(err.contains(want), "{mode}: {want} missing in {err}");
+        assert!(err.contains("argv: app-server\n"), "{mode}: {err}");
+        let call = fake_codex::last(&fake);
+        let start = fake_codex::request(&call, "thread/start");
+        assert_eq!((start["approvalPolicy"].as_str(), start["sandbox"].as_str()), (Some("on-request"), Some("workspace-write")), "{mode}: {start}");
+        let policy = &fake_codex::request(&call, "turn/start")["sandboxPolicy"];
+        assert_eq!((policy["type"].as_str(), policy["networkAccess"].as_bool()), (Some("workspaceWrite"), Some(true)), "{mode}: {policy}");
+        let all = call["requests"].to_string();
+        for not in ["danger-full-access", "read-only", "dangerously", "make:*"] {
+            assert!(!all.contains(not), "{mode}: {not} in {all}");
         }
-        assert!(!err.contains("--dangerously-bypass-approvals-and-sandbox") && !err.contains("sandbox_mode=\"read-only\""), "{mode}: {err}");
     }
 }
 
@@ -266,12 +297,14 @@ async fn a_failing_or_missing_cli_is_named_in_the_error() {
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
-    let codex = add_cli(&st, "Codex", "codex", FAKE_CLI, &["FAKE_KIND=codex"], "");
+    let fake = fake_codex::folder(tmp.path());
+    let codex = add_cli(&st, "Codex", "codex", FAKE_CODEX, &[&fake_codex::dir_line(&fake)], "");
     put_agent_on(&st, &codex, AgentInput::default());
     describe(&st, &task, "FAKE_NOT_LOGGED_IN");
     let s = gizai_lib::runs::run_once(&st, &task, None, None).await.unwrap();
     assert_eq!(s.status, "failed");
-    assert_eq!(s.error.as_deref(), Some("Codex: Not logged in: run codex login"));
+    // HT-108: the sign-in line of Codex's app server
+    assert_eq!(s.error, Some(format!("Codex: {}", gizai_agents::wires::codex::sign_in_line())));
 
     let gone = add_cli(&st, "Gone", "other", "/nonexistent/opencode", &[], "");
     put_agent_on(&st, &gone, AgentInput::default());

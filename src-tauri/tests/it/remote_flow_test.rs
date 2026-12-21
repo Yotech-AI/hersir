@@ -810,7 +810,8 @@ fn keep_awake_follows_the_switch_and_is_on_by_default_without_a_battery() {
     for key in ["remote_on", "remote_keep_awake", "remote_last_host"] {
         assert!(gizai_core::scope::this_computer(key), "{key}");
     }
-    assert_eq!(gizai_core::scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts"]);
+    assert_eq!(gizai_core::scope::THIS_COMPUTER_TABLES, ["remote_devices", "remote_log", "remote_hosts",
+        "cloud_workspaces", "cloud_projects", "cloud_members", "cloud_outbox", "cloud_audit_heads"]);
     // and they live in the settings
     assert_eq!(gizai_core::settings::get::<bool>(&pc.st.db, "remote_on").unwrap(), Some(false));
     assert_eq!(gizai_core::settings::get::<Option<bool>>(&laptop.st.db, "remote_keep_awake").unwrap(), Some(Some(true)));
@@ -906,8 +907,9 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
     assert_eq!(keys_of(&serde_json::to_value(&joined).unwrap()), ["deviceId", "kind", "name"]);
     let s = serde_json::to_value(remote::pairing::answer(&pc.st, p["pairingId"].as_str().unwrap(), true, "full").unwrap()).unwrap();
     joining.join().unwrap().unwrap();
-    // 5.8's RemoteStatus, and `pairing` beyond it
-    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "pairing", "plan", "problem", "signedIn"]);
+    // 5.8's RemoteStatus, and `pairing` and HT-148's `request` (null while no phone asks) beyond it
+    assert_eq!(keys_of(&s), ["devices", "keepAwake", "on", "pairing", "plan", "problem", "request", "signedIn"]);
+    assert!(s["request"].is_null());
     assert_eq!(keys_of(&s["devices"][0]), ["connected", "id", "kind", "lastSeenAt", "name", "pairedAt", "push", "scope"]);
     assert_eq!(s["devices"][0]["scope"], "full");
     state_is(&mac, &pc.id, "connected", 30);

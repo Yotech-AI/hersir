@@ -73,6 +73,15 @@ pub enum Note {
     /// GA-373: an event of the host the window shows (one of `remote::events::FORWARDED`), under its own name, as that
     /// host sent it. Never sent on to this computer's own devices.
     Forwarded { name: String, payload: serde_json::Value },
+    /// HT-136: the account's workspaces, one opened or closed here, a project shared or no longer, a role (see
+    /// `workspaces`): the `workspaces-changed` event, without a payload.
+    WorkspacesChanged,
+    /// HT-136: what waits to go to Hersir Cloud changed: sent, refused, tried again or dropped (see `workspaces`): the
+    /// `outbox-changed` event, with the outbox's items.
+    OutboxChanged(Vec<gizai_core::cloud_share::OutboxItem>),
+    /// HT-140: a shared card was taken or released here, another computer holds one, a run's claim was renewed, released or
+    /// lost (see `claims`): the `claims-changed` event, with the card's id (null: several).
+    ClaimsChanged(Option<String>),
 }
 
 impl Note {
@@ -103,6 +112,9 @@ impl Note {
             Note::RemoteChanged(status) => ("remote-changed".into(), value(to_value(status))),
             Note::HostsChanged(hosts) => ("hosts-changed".into(), value(to_value(hosts))),
             Note::Forwarded { name, payload } => (name.clone().into(), payload.clone()),
+            Note::WorkspacesChanged => ("workspaces-changed".into(), Value::Null),
+            Note::OutboxChanged(items) => ("outbox-changed".into(), value(to_value(items))),
+            Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),
         }
     }
 }
@@ -141,9 +153,10 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// The command a Bash question asks to run; None for another tool.
+    /// The command a Bash question asks to run (HT-108: or Codex's `Shell`, `wires::codex::SHELL`); None for another tool.
     pub fn command(&self) -> Option<String> {
-        (self.tool == "Bash").then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
+        (self.tool == "Bash" || self.tool == gizai_agents::wires::codex::SHELL)
+            .then(|| self.input.get("command").and_then(Value::as_str).map(|c| c.trim().to_string()))
             .flatten().filter(|c| !c.is_empty())
     }
 
@@ -454,6 +467,13 @@ pub struct Settings {
     pub preview_port_from: Option<u32>,
     #[serde(default)]
     pub preview_port_to: Option<u32>,
+    /// HT-116: Settings → Data: an idle card's worktree (in no work column, untouched) goes after this many days, 14 (0–365;
+    /// 0 keeps them). Always given by `get_settings`; None (left out) keeps what was saved.
+    #[serde(default)]
+    pub worktree_idle_days: Option<u32>,
+    /// HT-116: Settings → Data: worktrees per project, 10 (1–100).
+    #[serde(default)]
+    pub worktree_cap: Option<u32>,
 }
 
 fn default_minutes() -> u64 { DEFAULT_MAX_RUN_MINUTES }
@@ -474,6 +494,7 @@ const WATCH_BOARDS: &str = "watch_boards";
 
 pub fn get_settings(st: &AppState) -> Settings {
     let shots = gizai_core::screenshots::limits(&st.db);
+    let trees = gizai_core::worktrees::limits(&st.db);
     let per_run = crate::run_memory::per_run_gb(st);
     Settings {
         claude_bin: settings::get(&st.db, "claude_bin").ok().flatten(),
@@ -506,6 +527,8 @@ pub fn get_settings(st: &AppState) -> Settings {
         screenshots_keep_days: Some(shots.keep_days),
         preview_port_from: Some(shots.port_from),
         preview_port_to: Some(shots.port_to),
+        worktree_idle_days: Some(trees.idle_days),
+        worktree_cap: Some(trees.cap),
     }
 }
 
@@ -550,6 +573,12 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
         port_from: s.preview_port_from.unwrap_or(saved.port_from), port_to: s.preview_port_to.unwrap_or(saved.port_to),
     };
     gizai_core::screenshots::check_limits(&shots, s.max_concurrent_runs)?;
+    // HT-116: Settings → Data's two, the same way
+    let saved_trees = gizai_core::worktrees::limits(&st.db);
+    let trees = gizai_core::worktrees::Limits {
+        idle_days: s.worktree_idle_days.unwrap_or(saved_trees.idle_days), cap: s.worktree_cap.unwrap_or(saved_trees.cap),
+    };
+    gizai_core::worktrees::check_limits(&trees)?;
     let bin = s.claude_bin.as_ref().map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
     settings::set(&st.db, "claude_bin", &bin).map_err(|e| e.to_string())?;
     let gh = s.gh_bin.as_ref().map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
@@ -566,6 +595,7 @@ pub fn save_settings(st: &AppState, s: &Settings) -> Result<(), String> {
     crate::notifications::save_switches(&st.db, &s.notifications)?;
     settings::set(&st.db, gizai_core::editor::ROOTS, &editor_roots).map_err(|e| e.to_string())?;
     gizai_core::screenshots::save_limits(&st.db, &shots, s.max_concurrent_runs).map_err(|e| e.to_string())?;
+    gizai_core::worktrees::save_limits(&st.db, &trees).map_err(|e| e.to_string())?;
     if let Some(gb) = s.runs_memory_gb {
         crate::run_memory::save(st, gb)?;
     }
@@ -692,6 +722,16 @@ pub async fn models_for(st: &AppState, cli_id: Option<&str>, refresh: bool) -> R
 }
 
 /// An agent works on the card now: a live run, or a run still getting its worktree ready. (One lock at a time.)
+/// HT-140: the live run on the card here, if one is.
+pub(crate) fn live_run_on(st: &AppState, task_id: &str) -> Option<String> {
+    st.runs.live.lock().unwrap().iter().find(|(_, l)| l.task_id == task_id).map(|(id, _)| id.clone())
+}
+
+/// HT-140: whether the run is live here.
+pub(crate) fn is_live(st: &AppState, run_id: &str) -> bool {
+    st.runs.live.lock().unwrap().contains_key(run_id)
+}
+
 pub fn working_on(st: &AppState, task_id: &str) -> bool {
     let starting = st.runs.starting.lock().unwrap().contains_key(task_id);
     starting || st.runs.live.lock().unwrap().values().any(|l| l.task_id == task_id)
@@ -1141,7 +1181,7 @@ fn fetched_from(project: &Project) -> &'static str {
 
 /// The card's worktree: its own when it has one; else a finished card's worktree of the same project, taken over so
 /// its build stays warm (`worktrees::take_over`, which empties a build folder over `worktrees::BUILD_LIMIT`); else a new
-/// one. A new or taken-over worktree is noted as still to prepare. Off the async threads: a take-over measures the
+/// one, after the oldest finished one made room when the project is at its cap (`worktrees::make_room`, HT-116). A new or taken-over worktree is noted as still to prepare. Off the async threads: a take-over measures the
 /// finished card's build folder, and can delete a big one.
 async fn open_worktree(st: &AppState, project: &Project, task: &Task, repo: &Path, start: &str) -> Result<worktree::Worktree, StartError> {
     let (st, project, task, repo, start) = (st.clone(), project.clone(), task.clone(), repo.to_path_buf(), start.to_string());
@@ -1154,9 +1194,9 @@ fn open_worktree_now(st: &AppState, project: &Project, task: &Task, repo: &Path,
     // the card's own branch when it has one (a gizai/ one from before 0.17.0 stays), else a new hersir/ one (GA-249)
     let branch = worktree::card_branch(task.branch.as_deref(), &task.identifier, &task.title);
     let has_own = base_dir.join(&task.identifier).exists() || worktree::worktree_of(repo, &branch).ok().flatten().is_some();
-    let taken = if has_own { None } else {
-        crate::worktrees::take_over(st, project, task, repo, &base_dir, start, crate::worktrees::BUILD_LIMIT)
-    };
+    // HT-116: one worktree per card across all its runs (builder, QA, merge and fix rounds): its own when it has one; else a
+    // finished card's taken over, or at the project's cap the oldest finished one that may go makes room
+    let taken = if has_own { None } else { crate::worktrees::make_room(st, project, task, repo, &base_dir, start) };
     let wt = match taken {
         Some(w) => w,
         None => worktree::ensure_on(repo, &base_dir, &task.identifier, &branch, start).map_err(|e| StartError::Card(e.to_string()))?,
@@ -1369,6 +1409,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(tx) = checked.take() {
         let _ = tx.send(());
     }
+    // HT-140: a shared card starts only on the computer that took it, once Hersir Cloud gave it the claim (offline, or taken
+    // by another computer: it doesn't start, and only waits)
+    let shared = {
+        let (st2, id) = (st.clone(), task_id.to_string());
+        tokio::task::spawn_blocking(move || crate::claims::before_run(&st2, &id)).await.map_err(|e| StartError::Other(e.to_string()))?
+            .map_err(StartError::Wait)?
+    };
     // With a link (GitHub, Bitbucket or another git URL), a card starts from the main branch just fetched from it, and
     // a card that already has a branch hears how far that main has moved on.
     // HT-111: a card of a batch, and the batch's QA card, start from the batch's feature branch just fetched
@@ -1438,6 +1485,11 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     } else {
         core_runs::create_with_trigger(&st.db, &agent_id, task_id, &role, db_trigger, &session, &wt_path, &wt_path, &wt.branch, &log)
     }.map_err(|e| StartError::Other(e.to_string()))?;
+    // HT-140: the shared card's claim names the run now
+    if let Some(card) = shared {
+        let (st2, rid) = (st.clone(), run_id.clone());
+        let _ = tokio::task::spawn_blocking(move || crate::claims::run_started(&st2, &card, &rid)).await;
+    }
     // The note of whoever continued it goes on the card as their comment, now that the run is recorded: a start that
     // didn't get this far leaves no comment behind.
     if let Some(n) = resume.as_ref().and_then(|r| r.note.as_ref()) {
@@ -1626,6 +1678,13 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
     if let Some(s) = &shots {
         exec.env.extend(s.env.iter().cloned());
     }
+    // HT-116: a Rust project's runs share their compiled crates through sccache when it is installed (not a shared target/:
+    // `prepare::shared_rust_cache` says why). Not on Codex: its sandbox can't start sccache's server or write its cache.
+    if spec.kind != Kind::Codex {
+        let (dir, path) = (wt.path.clone(), command_path());
+        let shared = tokio::task::spawn_blocking(move || gizai_agents::prepare::shared_rust_cache(&dir, &path)).await.unwrap_or_default();
+        exec.env.extend(shared);
+    }
     // The log says which CLI wrote it, so it can be read again after the run (Claude Code's needs no header), then Gizai's
     // notes. HT-19: after them, a Claude Code run's log says it went on your own setup, so a finished run's notes on its
     // MCP servers read as the live run's (`agent_cli::own_setup_line`).
@@ -1707,10 +1766,10 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         // HT-19: the questions that still waited for your answer when the run hit its time limit
         let mut unanswered: Vec<Ask> = vec![];
         while let Some(ev) = handle.events.recv().await {
-            // What Claude Code heard of the account's limits: kept for this run's CLI (the Usage page's Subscription tab),
-            // not shown in the Run panel.
+            // What Claude Code heard of the account's limits, or HT-108 Codex's app server: kept for this run's CLI (the Usage
+            // page's Subscription tab), not shown in the Run panel.
             if let RunEvent::Limits { info } = &ev {
-                crate::limits::from_claude(&st2, &rid, info);
+                crate::limits::from_chat(&st2, &rid, info);
                 continue;
             }
             // Linux ended a process in the run at a memory limit: the card's activity says so at once, once for each
@@ -1806,8 +1865,8 @@ async fn start_inner(st: &AppState, task_id: &str, agent_id: Option<String>, bin
         if run_temp_used && let Err(e) = worktree::empty_run_temp(&st2.temp_base, &dir) {
             eprintln!("hersir: couldn't empty the temp folder of run {rid}: {e}");
         }
-        // The account's limits as the run left them: Codex's from its session log, or the limit a Claude Code run that
-        // failed says it hit (its result, else its stderr). Never from a successful run's text: an agent may quote one.
+        // The limit a Claude Code run that failed says it hit (its result, else its stderr). Never from a successful run's
+        // text: an agent may quote one. HT-108: Codex's came with the run's own events.
         let failed_text = match &result {
             _ if kind != Kind::ClaudeCode => None,
             Some(RunEvent::Result { is_error: true, text, .. }) => Some(text.clone()),
@@ -2036,6 +2095,10 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
         eprintln!("hersir: saving what run {run_id} was refused failed: {e}");
     }
     let _ = core_runs::finish(&st.db, run_id, status, verdict.as_ref(), cost, input, output, error.as_deref());
+    // HT-154: a phone whose switch "A run failed" is on hears it (also one that couldn't start working: it needs you too)
+    if status == "failed" {
+        crate::notifications::run_failed(st, task_id, &agent_name, error.as_deref());
+    }
     // HT-11: what of its input came from the prompt cache (part of it), as its result line says
     if let Some(RunEvent::Result { input_tokens, cache_read_tokens, .. }) = &result && *cache_read_tokens > 0 {
         let _ = core_runs::set_cache_reads(&st.db, run_id, crate::chat::cache_share(input, *cache_read_tokens, *input_tokens));
@@ -2117,6 +2180,11 @@ async fn finish_run(st: &AppState, run_id: &str, task_id: &str, dir: &Path, ran:
     (st.notify)(Note::RowsChanged("tasks"));
     (st.notify)(Note::RowsChanged("comments"));
     (st.notify)(Note::RunsChanged);
+    // HT-140: a shared card's claim is released as its run ends; the card stays taken here, so its next run claims it again
+    if !quit {
+        let (st2, task, rid) = (st.clone(), task_id.to_string(), run_id.to_string());
+        let _ = tokio::task::spawn_blocking(move || crate::claims::run_ended(&st2, &task, &rid)).await;
+    }
     // A slot is free and the card may now belong to another agent (Testing → QA): agents take their next cards. A card
     // that was stopped or stayed put isn't restarted (`workflow::waiting_for`). Gizai's nudge goes first, so the queue
     // doesn't start the card afresh meanwhile.
@@ -2291,7 +2359,7 @@ pub const LEARNED_NOT_KEPT: &str = "What this run learned isn't kept: Memory is 
 repository's AGENTS.md.";
 
 /// Gizai's note on a run that is ending: in its log, where Show output reads it later, and in the Run panel now.
-fn note_run(st: &AppState, run_id: &str, text: &str) {
+pub(crate) fn note_run(st: &AppState, run_id: &str, text: &str) {
     if let Ok(run) = core_runs::get(&st.db, run_id) {
         use std::io::Write;
         let added = std::fs::OpenOptions::new().create(true).append(true).open(&run.log_path)

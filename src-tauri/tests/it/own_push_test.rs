@@ -411,8 +411,10 @@ async fn codex_and_other_clis_push_the_same_way() {
         let st = gizai_lib::test_state(tmp);
         let (bare, local) = hosted(tmp, "github", "acme/shop", LINK, LINK);
         let task = card(&st, &local, Some(LINK));
-        let cli = agent(tmp, kind, &format!("{LOOK}\n{PUSH}"), FAKE_CLI);
-        backend_on_cli(&st, kind, kind, &cli, &[&format!("FAKE_KIND={kind}")]);
+        // HT-108: Codex is the fake of its app server
+        let fake = crate::fake_codex::folder(tmp);
+        let cli = agent(tmp, kind, &format!("{LOOK}\n{PUSH}"), if kind == "codex" { crate::fake_codex::FAKE_CODEX } else { FAKE_CLI });
+        backend_on_cli(&st, kind, kind, &cli, &[&format!("FAKE_KIND={kind}"), &crate::fake_codex::dir_line(&fake)]);
         // HT-102: saving Codex in Settings starts its program to read its version (`app-server`) and its login (`login
         // status`), outside any card's folder: what those saw isn't the run's
         let _ = std::fs::remove_file(tmp.join("seen"));
@@ -423,11 +425,12 @@ async fn codex_and_other_clis_push_the_same_way() {
         assert_eq!(values(tmp, "fetch"), [LINK], "{kind}");
         assert_pushed_itself(tmp, &bare, &wt, &branch);
         if kind == "codex" {
-            // also in Codex's shell environment policy, for the commands it runs
-            let err = stderr_of(&run);
-            for want in ["-c shell_environment_policy.set.GIT_CONFIG_COUNT=", "-c shell_environment_policy.set.GIT_CONFIG_KEY_0=\"url.git@github.com:acme/shop.git.pushInsteadOf\""] {
-                assert!(err.contains(want), "{want} missing in {err}");
-            }
+            // also in Codex's shell environment policy, for the commands it runs (HT-108: keys of the thread's config on its app
+            // server)
+            assert_eq!(run.adapter.as_deref().map(str::is_empty), Some(false), "{run:?}");
+            let config = crate::fake_codex::request(&crate::fake_codex::last(&fake), "thread/start")["config"].clone();
+            assert!(config["shell_environment_policy.set.GIT_CONFIG_COUNT"].is_string(), "{config}");
+            assert_eq!(config["shell_environment_policy.set.GIT_CONFIG_KEY_0"], "url.git@github.com:acme/shop.git.pushInsteadOf", "{config}");
         }
         assert!(notes(&st, &s.run_id).is_empty(), "{kind}: {:?}", notes(&st, &s.run_id));
     }

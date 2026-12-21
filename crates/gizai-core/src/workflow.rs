@@ -182,7 +182,8 @@ pub fn next_task_for(db: &Db, agent_id: &str) -> Result<Option<String>> {
 /// whose last run was stopped (by a person, or because Gizai quit: Run or Continue starts it again) and a card with
 /// its Testing switch off in a Testing column. So is a card that builds on a card not merged yet (GA-228,
 /// `builds_on`): it keeps its place, without a move or a hold, and is taken once the last of them is merged. Best means:
-/// priority urgent → low with none last, then cards assigned to this agent, then column and card order.
+/// priority urgent → low with none last, then cards assigned to this agent, then column and card order. HT-140: a card of
+/// a shared project only when it is this computer's (`cloud_claims::mine_sql`): taken here, or made here for you.
 pub fn waiting_for(db: &Db, agent_id: &str) -> Result<Vec<String>> {
     db.read(|c| {
         if !is_active(c, agent_id)? {
@@ -197,6 +198,11 @@ pub fn waiting_for(db: &Db, agent_id: &str) -> Result<Vec<String>> {
                AND NOT (s.category = 'testing' AND (t.testing = 0 OR EXISTS (SELECT 1 FROM batch_cards bq WHERE bq.task_id = t.id)))
                AND NOT {waits}
                AND (p.id IS NULL OR p.status NOT IN ('archived','done','paused'))
+               -- HT-140: a card of a shared project only when it is this computer's: taken here, or made here for you
+               -- (`cloud_claims::mine_sql`); each run claims it on Hersir Cloud first
+               AND {mine}
+               -- HT-139: nor a shared card still waiting for Hersir Cloud's number (KEY-?: its branch is named after it)
+               AND t.identifier NOT LIKE '%-?%'
                AND (t.claimed_by_run_id IS NULL OR t.lease_expires_at IS NULL OR t.lease_expires_at < ?2
                     OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = t.claimed_by_run_id AND r.status IN ('queued','running','waiting_approval')))
                AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status = 'cancelled'
@@ -209,7 +215,7 @@ pub fn waiting_for(db: &Db, agent_id: &str) -> Result<Vec<String>> {
                )
              ORDER BY CASE WHEN t.priority BETWEEN 1 AND 4 THEN t.priority ELSE 5 END,
                       CASE WHEN t.assignee_actor_id = ?1 OR t.pinned_actor_id = ?1 THEN 0 ELSE 1 END, s.sort_key, t.sort_key, t.created_at",
-            waits = crate::builds_on::WAITS))?;
+            waits = crate::builds_on::WAITS, mine = crate::cloud_claims::mine_sql("t", "?2")))?;
         Ok(st.query_map(rusqlite::params![agent_id, ids::now_ms()], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
     })
 }

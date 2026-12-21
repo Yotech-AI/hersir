@@ -58,7 +58,7 @@ const { ASK_CHIEF_FOR_CARD, askChiefForCard, askChiefText, clearTyped, peekTyped
 const { ProjectPage } = await import("../pages/ProjectPage");
 const { ChatThread } = await import("../components/chat/ChatThread");
 
-// A tree of elements: what a component returned, with the elements in its props (children, picker, the text box) too.
+// A tree of elements: what a component returned, with the elements in its props (children, the text box) too.
 type El = { type: unknown; props: Record<string, unknown> };
 const isEl = (x: unknown): x is El => !!x && typeof x === "object" && "type" in x && "props" in x;
 function elements(node: unknown, out: El[] = []): El[] {
@@ -133,7 +133,8 @@ describe("a project's page", () => {
 describe("the chat's text box", () => {
   const lead = { actorId: "lead", name: "Chief", kind: "agent", roleKey: "lead", handle: "lead", status: "active", isLead: true,
     allowedTools: [], chatEnabled: true } as Member;
-  const composerEl = call(ChatThread, { threadId: "c1", agent: lead }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
+  // HT-123: the Chief chat's Composer is the one with the trigger under its box (`runsOn`)
+  const composerEl = call(ChatThread, { threadId: "c1", agent: lead }).find((e) => typeof e.type === "function" && "runsOn" in e.props)!;
   fake.effects = [];
   const Composer = composerEl.type as (p: Record<string, unknown>) => unknown;
   /** The Composer drawn with `over`: its text box (the Markdown editor named Message the Chief). */

@@ -8,6 +8,8 @@ pub mod board;
 // HT-73: a quiet main chat shows what moved on the boards, at a beat of the Chief's heartbeat.
 pub mod board_summary;
 pub mod changes;
+// HT-140: Take and claims: only the computer that took a shared card runs it.
+pub mod claims;
 pub mod chat;
 // Claude Desktop's chat reads your Hersir board: its lasting token and the entry for its settings (GA-338).
 pub mod claude_desktop;
@@ -27,6 +29,8 @@ pub mod github;
 pub mod glass;
 pub mod hand;
 pub mod heartbeat;
+// HT-127: the old keychain items still to move into the one item, and Try again after the keychain said no.
+pub mod keychain;
 pub mod limits;
 // Hersir's own log: one file per start in <data>/logs (GA-281).
 pub mod logs;
@@ -53,6 +57,8 @@ pub mod runs;
 pub mod screenshots;
 pub mod servers_gone;
 pub mod shell_path;
+// HT-155: a project's website, read in the background after a save and on Refresh
+pub mod site;
 pub mod status_bar;
 pub mod stream;
 pub mod terminal;
@@ -63,6 +69,8 @@ pub mod update;
 pub mod waiting;
 pub mod webview_storage;
 pub mod worktrees;
+// HT-136: Hersir Cloud Teams: workspaces, sharing a project from this computer, and the outbox's sender.
+pub mod workspaces;
 
 use gizai_agents::env;
 use gizai_core::db::Db;
@@ -106,8 +114,9 @@ pub struct AppState {
     pub updates: Arc<update::Updates>,
     /// Held while this Gizai runs: one Gizai per data folder (see `lock_data_dir`).
     pub _lock: Arc<std::fs::File>,
-    /// Where Hersir's secrets live (Hersir Cloud's): the OS keychain, or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a
-    /// debug build only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
+    /// Where Hersir's secrets live (Hersir Cloud's, Bitbucket's): one item in the OS keychain, read once per start and
+    /// kept in memory (HT-127, `secrets::OneItem`), or a file standing in for it (HERSIR_FAKE_KEYCHAIN, a debug build
+    /// only) in tests. HT-20: the MCP servers' secrets Hersir kept leave it once (`servers_gone`).
     pub keychain: Arc<dyn gizai_agents::secrets::Keychain>,
     /// Tells the UI what changed (rows, runs, live run events), and the devices that watch this computer's events (GA-373,
     /// `remote::events::tap`, which `open_data` puts around it). A no-op in tests but for those devices; a test that sets its
@@ -135,6 +144,9 @@ pub struct AppState {
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
     /// `readable`): its profile folder of Hersir's own, `<data>/libreoffice`, and its limit. Tests may set a fake program.
     pub libreoffice: Arc<gizai_agents::libreoffice::LibreOffice>,
+    /// HT-155: the projects' website reads under way, and which addresses they may reach (see `site`). A test that reads
+    /// from a local test server sets `Guard::loopback_for_tests` on it (a debug build only).
+    pub sites: Arc<site::Sites>,
 }
 
 #[derive(Serialize)]
@@ -469,12 +481,14 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     housekeeping(&db, &dir);
     timed.part("the housekeeping");
     let mcp_socket = mcp::socket_path(&dir);
-    let keychain = gizai_agents::secrets::from_env();
+    let db = Arc::new(db);
+    // HT-127: one keychain item, read once when a secret is first wanted; the old items move into it then, once.
+    let keychain = gizai_agents::secrets::from_env_moving(Some(Arc::new(keychain::Left::new(db.clone()))));
     let libreoffice = Arc::new(gizai_agents::libreoffice::LibreOffice::new(dir.join("libreoffice")));
     // GA-373: what this computer tells its window also goes to the devices that watch it, as they asked (`remote::events`)
     let remote = Arc::new(remote::Remote::default());
     let notify = remote::events::tap(remote.clone(), notify);
-    let st = AppState { keychain, db: Arc::new(db), you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
+    let st = AppState { keychain, db, you_id: seed.you_id, data_dir: dir, runs: Arc::new(runs::RunManager::default()),
                   run_memory: Arc::new(Default::default()), temp_base: gizai_agents::worktree::temp_base(), mcp_socket,
                   mcp_shim: mcp::shim_bin(), claude_desktop_dir: gizai_agents::claude_desktop::folder(), chat: Arc::new(chat::ChatManager::default()), code: Arc::new(code::Copies::default()), pulls: Arc::new(pulls::PullChecks::default()),
                   changes: Arc::new(changes::PullDiffs::default()), editor: Arc::new(editor::Fetches::default()),
@@ -482,7 +496,7 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
                   desktop: notifications::Desktop::silent(), inbox: Arc::new(notifications::Watch::default()),
                   terminals: Arc::new(gizai_agents::terminal::Terminals::default()), streams: Arc::new(stream::Streams::default()),
                   backups: Arc::new(backups::Backups::default()), restores: Arc::new(restore::Restores::default()),
-                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice };
+                  cloud: Arc::new(cloud::Cloud::default()), remote, libreoffice, sites: Arc::new(site::Sites::default()) };
     // GA-102: the Chief's calls that wait for your approval stay waiting; one approved while Gizai closed counts as
     // failed, so it never runs twice, and its chat says so.
     pending::at_start(&st);
@@ -858,6 +872,8 @@ pub fn run(background: bool) {
             // allowlist (GA-373, `remote::dispatch`): the same commands as the window's, below.
             state.remote.set_handler(remote::dispatch::handler(remote::dispatch::tauri_runner(app.handle().clone())));
             remote::start(&state);
+            // HT-136: the sender of shared projects' changes (it waits while no workspace is open here)
+            workspaces::start(&state);
             // Desktop notifications: the Inbox is watched from now on (what is in it now counts as seen).
             tauri::async_runtime::spawn(notifications::watch(state.clone()));
             // The MCP server chat turns reach Gizai's tools through.
@@ -915,6 +931,20 @@ pub fn run(background: bool) {
                         tick.tick().await;
                         let st = st.clone();
                         let _ = tokio::task::spawn_blocking(move || remote::check_web::tick(&st, gizai_core::ids::now_ms())).await;
+                    }
+                });
+            }
+            // HT-116: a minute after start, then every two minutes, Hersir removes the worktrees its cards are done with (Deploy,
+            // Done, Cancelled, archived, or idle past Settings → Data's days), a few at a time; the keep rules decide.
+            {
+                let st = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(worktrees::FIRST_SWEEP_AFTER).await;
+                    let mut tick = tokio::time::interval(worktrees::SWEEP_EVERY);
+                    loop {
+                        tick.tick().await;
+                        let st = st.clone();
+                        let _ = tokio::task::spawn_blocking(move || worktrees::sweep(&st, gizai_core::ids::now_ms())).await;
                     }
                 });
             }
@@ -1006,6 +1036,7 @@ pub fn run(background: bool) {
             commands::list_clients, commands::get_client, commands::save_client, commands::archive_client,
             commands::list_contacts, commands::save_contact, commands::remove_contact, commands::list_users, commands::add_user,
             commands::list_projects, commands::get_project, commands::save_project, commands::project_team_move,
+            commands::refresh_project_site,
             commands::list_tasks, commands::get_task, commands::update_task, commands::move_task,
             commands::set_task_labels, commands::get_builds_on, commands::add_builds_on, commands::remove_builds_on,
             batches::list_batches, batches::create_batch, batches::add_to_batch, batches::remove_from_batch,
@@ -1044,6 +1075,8 @@ pub fn run(background: bool) {
             commands::github_status, commands::github_check, commands::github_login, commands::github_login_wait, commands::github_login_cancel,
             commands::bitbucket_status, commands::bitbucket_save_login, commands::bitbucket_remove_login, commands::bitbucket_check,
             commands::list_old_worktrees, commands::remove_old_worktrees, commands::remove_old_worktree_anyway,
+            commands::start_worktree_removal, commands::worktree_removal, commands::cancel_worktree_removal,
+            commands::sccache_hint,
             commands::update_status, commands::check_for_updates, commands::set_update_auto_check, commands::start_update,
             commands::stop_update, commands::restart_gizai,
             commands::backup_status, commands::save_backup_settings, commands::list_backups, commands::back_up_now,
@@ -1053,8 +1086,19 @@ pub fn run(background: bool) {
             cloud::cloud_confirm_recovery, cloud::cloud_enter_recovery, cloud::cloud_new_recovery, cloud::cloud_save_settings,
             cloud::cloud_back_up_now, cloud::cloud_list_backups, cloud::cloud_start_restore, cloud::cloud_computers,
             cloud::cloud_remove_computer, cloud::cloud_open_account, cloud::cloud_set_name,
+            workspaces::workspaces, workspaces::workspace_open, workspaces::workspace_close, workspaces::share_project,
+            workspaces::unshare_project, workspaces::shared_projects, workspaces::outbox, workspaces::outbox_retry,
+            workspaces::outbox_drop,
+            // HT-139: a shared project on this computer, and a workspace's members
+            workspaces::open_shared_project, workspaces::members,
+            // HT-140: Take and claims
+            workspaces::take_card, workspaces::release_card, workspaces::card_claim,
+            // HT-142: Open on this computer's list, and a description conflict
+            workspaces::workspace_projects, workspaces::card_conflict,
+            keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
-            remote::remote_pair_cancel, remote::remote_remove_device, remote::remote_disconnect_all, remote::remote_device_log,
+            remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,
+            remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
             remote::host_notify_when_back, remote::directory::repo_elsewhere,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
@@ -1111,6 +1155,8 @@ pub fn run(background: bool) {
                 mcp::remove_socket(app.state::<AppState>().inner());
                 // its devices hear that this host quit, and Reverb's connection closes
                 remote::stop(app.state::<AppState>().inner());
+                // HT-136: the outbox's sender stops (what waits goes at the next start)
+                workspaces::stop(app.state::<AppState>().inner());
                 // an update that is building stops (its source and build so far are kept for the next one)
                 update::on_exit(app.state::<AppState>().inner());
                 // last, Hersir's log says it quit, and the next start reports no unexpected end (GA-281)

@@ -416,3 +416,41 @@ describe("GA-397 QA round 3: slow answers to the resent handshakes", () => {
     expect(handshakes()).toHaveLength(3);
   }, 20_000);
 });
+
+// HT-150 QA (C7): the phone asks a computer that sleeps again now and then (main.ts, every 30 s and when the PWA shows
+// again) with connect(hostId, true): the host stays offline while it is asked, so the chat's band doesn't come and go,
+// and goes to connected once it answers. A host that isn't offline still shows Connecting… as before.
+describe("HT-150 QA: asking a computer asleep again, quietly", () => {
+  const states = (c: Client) => {
+    const seen: string[] = [];
+    c.onChange(() => { const s = c.hosts()[0]?.state; if (s && seen[seen.length - 1] !== s) seen.push(s); });
+    return seen;
+  };
+
+  it("a computer that is offline stays offline while it is asked again, and while it still doesn't answer; once it answers, connected, and a call works", async () => {
+    host.missed = 99;
+    const c = await client();
+    const seen = states(c);
+    await expect(c.connect(HOST_ID)).rejects.toThrow("PC is offline.");
+    expect(seen).toEqual(["connecting", "offline"]);
+    // still asleep: asked quietly, it stays offline the whole time
+    const asked = c.connect(HOST_ID, true);
+    expect(c.hosts()[0].state).toBe("offline");
+    await expect(asked).rejects.toThrow("PC is offline.");
+    expect(seen).toEqual(["connecting", "offline"]);
+    // it woke: asked quietly again, offline until the session is up, then connected
+    host.missed = 0;
+    const woke = c.connect(HOST_ID, true);
+    expect(c.hosts()[0].state).toBe("offline");
+    await woke;
+    expect(seen).toEqual(["connecting", "offline", "connected"]);
+    expect(await c.call(HOST_ID, "send_chat", { threadId: "t1", text: "Waited for PC" })).toEqual({ sent: true });
+  }, 30_000);
+
+  it("a host that isn't offline shows Connecting… even when asked quietly", async () => {
+    const c = await client();
+    const seen = states(c);
+    await c.connect(HOST_ID, true);
+    expect(seen).toEqual(["connecting", "connected"]);
+  }, 10_000);
+});

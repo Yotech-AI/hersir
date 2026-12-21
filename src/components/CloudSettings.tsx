@@ -8,7 +8,7 @@
 // - signed in on another computer (key "needed"): its recovery code, then the backups;
 // - signed in: the account and its plan, storage, the recovery code (Make a new recovery code), the computers (Remove…),
 //   and Cloud Backup (Back up, Last backup with Back up now and its step, the backups with Restore), with a failure, a full
-//   quota and a lapsed plan.
+//   quota and a lapsed plan; with TEAMS_ON, Workspaces between them (HT-136, WorkspacesSettings).
 // The controls save at once, as Settings → General → Backups does; a refusal shows its sentence under its field, as it is.
 // Settings keeps every tab mounted: the backups and computers are read, and the recovery code made, once the tab is shown.
 // A new recovery code waits for its last group while the tab is shown (GA-370): leaving the tab drops it, and until Done
@@ -28,6 +28,8 @@ import { useRestore } from "../lib/useRestore";
 import type { CloudBackup, CloudComputer, CloudSettingsChange } from "../types";
 import { CloudAsk, CloudBackupRows, CloudRestore, CodeBox, RestoreProgress, showsRestore } from "./CloudRestore";
 import { Field, FieldControls, FormSection } from "./Form";
+import { KeychainSaidNo } from "./KeychainSaidNo";
+import { WorkspacesSettings } from "./WorkspacesSettings";
 
 /** The fields a refusal shows under. */
 type Errs = Partial<Record<"name" | "account" | "key" | "code" | "newCode" | "every" | "now" | "list" | "computers" | "restore", string | null>>;
@@ -202,6 +204,8 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
         <button type="button" className="btn sm ghost" disabled={busy === "signOut"} onClick={signOut}><LogOut className="icon" />Sign out</button>
       </div>
       {ended && plan && <div className="gh-line warning" role="status"><TriangleAlert className="icon" /><span>{lapsedLine(plan)}</span></div>}
+      {/* HT-127: the keychain said no: one line, with Try again (which says `cloud-changed` when it is done) */}
+      <KeychainSaidNo seen={s} />
     </Field>
   );
 
@@ -335,6 +339,9 @@ export function CloudSettings({ shown = true }: { shown?: boolean } = {}) {
             )}
         </Field>
       </FormSection>
+
+      {/* HT-136: Hersir Cloud Teams' workspaces, only with TEAMS_ON */}
+      <WorkspacesSettings shown={seen} />
 
       {restoreSteps ? restoreSection : (
         <FormSection title="Cloud Backup" text={BACKUP_TEXT}>

@@ -93,8 +93,9 @@ const webCloud = (fixture: WebFixture | null): { server: string; socket?: string
 };
 
 /** GA-397: the PWA's own addresses besides `/`: Hersir Cloud sends the tab back to /callback, and a computer's QR link
- *  opens /pair. Each is the PWA's page (Cloudflare serves it for them too, as a single-page app). */
-const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair)\/?(\?|#|$)/.test(url);
+ *  opens /pair; HT-137: an invite's email links to /invite#t=<token>. Each is the PWA's page (Cloudflare serves it for
+ *  them too, as a single-page app). */
+const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair|invite)\/?(\?|#|$)/.test(url);
 
 /** GA-396: web.html with its Content-Security-Policy; the address without a page is web.html in the dev server, and the
  *  build names it index.html, as Cloudflare serves a folder's page. */
@@ -191,7 +192,10 @@ const preview = (port: number) => ({ host: "127.0.0.1", port: Number(process.env
 // (index.html and its assets), for app.hersir.dev; `vite --mode web` (npm run web) serves it for development at the
 // preview port (1432 without one), and `vite preview --mode web` serves the build. Neither the app's build nor its other
 // modes have it.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  // HT-136: `npm run dev` (and `tauri dev`) shows the Teams screens (src/lib/teams.ts); a build doesn't, unless
+  // VITE_HERSIR_TEAMS=1 is set for it (scripts/ui-test.sh's build)
+  if (command === "serve" && mode === "development") process.env.VITE_HERSIR_TEAMS ??= "1";
   if (mode === "web") {
     const fixture = webFixture();
     // GA-400: Hersir Cloud's VAPID public key for Web Push (its RUNBOOK, step 9), from the environment or a .env file

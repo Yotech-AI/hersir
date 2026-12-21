@@ -1,0 +1,652 @@
+# Hersir's ready-made builds of one commit, on Linux (x86_64), macOS (Apple silicon) and Windows (x86_64), each made
+# by the commit's own installer as someone would make it (install.sh --build-only, install.ps1 -BuildOnly), the PWA for
+# app.hersir.dev, and SHA256SUMS: one set of builds, called by two workflows (HT-124):
+# - Release builds (release-builds.yml), for a release: it uploads them to the release.
+# - Install (install.yml), on a pull request that changes an installer, and so on the release's pull request into
+#   production: it installs them, and keeps them as the run's artifacts, for QA. A published release whose commit has
+#   the same tree as that pull request's head takes these archives instead of building them again (inputs.reuse).
+# An archive holds exactly the files install.sh --skip-build (install.ps1 -SkipBuild) installs from a build, at the paths
+# the build leaves them in the source:
+#   hersir-X.Y.Z-linux-x86_64.tar.gz   target/release/hersir and target/release/hersir-mcp
+#   hersir-X.Y.Z-macos-arm64.tar.gz    the same, and target/release/bundle/macos/Hersir.app: signed with Hersir's own
+#                                      certificate with hersir-mcp in it, which the install keeps as it is (HT-128);
+#                                      without the secrets ad hoc, and the install copies hersir-mcp in and signs it
+#                                      ad hoc again
+#   hersir-X.Y.Z-windows-x86_64.zip    target/release/hersir.exe and target/release/hersir-mcp.exe
+#   hersir-web-X.Y.Z.zip               the PWA for app.hersir.dev (GA-401): what npm run build:web makes, at the zip's
+#                                      root, with hersir-web.json, the list of every file it serves with its sha256
+#                                      (scripts/web-release.mjs), which names the commit: so it is built for each run
+#   SHA256SUMS                         one line per archive, "<sha256>  <file name>", as sha256sum writes it, the PWA's
+#                                      zip last
+# Each archive is checked before it counts: unpacked into a fresh checkout of the same commit, it installs with
+# --skip-build (-SkipBuild) into a scratch folder, and the installed hersir --version says the version. On Windows, first
+# dumpbin /dependents must list no VCRUNTIME140.dll for either program, as a fresh Windows has none. An archive taken
+# from another run (inputs.reuse) was checked there, and must match that run's SHA256SUMS here. The PWA's zip, unpacked,
+# must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's own R2
+# endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA and VAPID
+# public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release stops without
+# any of the three.
+# Each is kept as the run's artifact, by its own name, and SHA256SUMS too. It uploads nothing to a release.
+# Signed: on macOS, Hersir.app, with Hersir's own self-signed certificate (HT-128), when the caller passes the secrets
+# MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD (scripts/make-macos-signing-cert.sh made them), so its designated
+# requirement, which macOS ties "Always allow" for a keychain item to, is the same for every build: the one pinned in
+# macos-signing-requirement. Without them (a pull request from a fork, or before they are set) it keeps the ad-hoc
+# signature every Apple silicon build has, and the log says so; a release's builds, and those of its pull request into
+# production, which a release takes, stop without them. No Apple or Microsoft signature, and nothing on Linux or Windows.
+name: Builds
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "What to build: a release's tag (refs/tags/vX.Y.Z) or a commit"
+        required: true
+        type: string
+      tag:
+        description: "The release's tag, like v1.2.3, whose version the builds must say; empty for a pull request"
+        required: false
+        type: string
+        default: ""
+      reuse:
+        description: "A run of the same tree whose three archives to take instead of building them (a release, HT-124)"
+        required: false
+        type: string
+        default: ""
+      skip:
+        description: "Build nothing: every step of the systems' jobs skips (a version bump's pull request into main)"
+        required: false
+        type: boolean
+        default: false
+    # Hersir's own certificate for macOS (HT-128), as scripts/make-macos-signing-cert.sh made it. Empty: ad hoc.
+    secrets:
+      MACOS_SIGNING_P12:
+        description: "The .p12 of Hersir's self-signed certificate, in base64"
+        required: false
+      MACOS_SIGNING_PASSWORD:
+        description: "The .p12's password"
+        required: false
+
+# actions: read, to download another run's archives (inputs.reuse). The calling job must allow both.
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 rather than 24.04: a build runs where the glibc is as old as the one it was built with or
+          # newer, and 22.04's (2.35) is older than that of every distribution the Install workflow covers.
+          - system: linux-x86_64
+            runner: ubuntu-22.04
+            arch: X64
+            ext: tar.gz
+          - system: macos-arm64
+            runner: macos-15
+            arch: ARM64
+            ext: tar.gz
+          - system: windows-x86_64
+            runner: windows-latest
+            arch: X64
+            ext: zip
+    # Taking another run's archive, or skipping, only reads and copies: on a light Linux runner, so it never waits for a
+    # macOS one.
+    runs-on: ${{ (inputs.skip || inputs.reuse != '') && 'ubuntu-24.04' || matrix.runner }}
+    timeout-minutes: 90
+    # The steps skip one by one, not the job: a matrix job skipped with if: never reports its checks.
+    steps:
+      # build: this commit, with its installer. reuse: the archive of the run in inputs.reuse, of the same tree, checked
+      # against that run's SHA256SUMS (a release, HT-124). skip: nothing (a version bump's pull request into main).
+      - name: What this job does
+        id: mode
+        shell: bash
+        env:
+          SKIP: ${{ inputs.skip }}
+          REUSE: ${{ inputs.reuse }}
+        run: |
+          if [ "$SKIP" = true ]; then mode=skip; elif [ -n "$REUSE" ]; then mode=reuse; else mode=build; fi
+          case "$mode" in
+            skip) echo "Nothing to build: a version bump's pull request into main." ;;
+            reuse) echo "The archive of run $REUSE, which built the same tree: checked against its SHA256SUMS, not built again." ;;
+            build) echo "Built here, with this commit's own installer." ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      # Windows' git turns LF into CRLF on checkout. The build keeps the repository's LF, as CI's and Install's builds
+      # do: Hersir embeds text files as they are in the checkout.
+      - name: Keep LF line endings
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      # No caches: each build starts clean, as on a computer that builds Hersir for the first time. No token is left in
+      # the checkout for the build's own scripts.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.mode.outputs.mode == 'build'
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # Node.js and Rust, which the installer's check asks for.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.mode.outputs.mode == 'build'
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: steps.mode.outputs.mode == 'build'
+
+      # The version the source says, which a release's tag must say too, and the archive's name from it. The runner must
+      # be the system that name says.
+      - name: The version
+        if: steps.mode.outputs.mode == 'build'
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          SYSTEM: ${{ matrix.system }}
+          ARCH: ${{ matrix.arch }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "The release is $TAG, but its src-tauri/tauri.conf.json says version $version."
+            exit 1
+          fi
+          if [ "$RUNNER_ARCH" != "$ARCH" ]; then
+            echo "This runner is $RUNNER_ARCH, not $ARCH, so its build isn't $SYSTEM."
+            exit 1
+          fi
+          echo "Building hersir-$version-$SYSTEM.$EXT from $(git rev-parse HEAD)."
+          { echo "version=$version"; echo "archive=hersir-$version-$SYSTEM.$EXT"; } >> "$GITHUB_OUTPUT"
+
+      # The system packages the build needs, with the line the release's install.sh --check prints for Ubuntu, as
+      # someone would copy it: only made non-interactive. Nothing when it names none.
+      - name: System packages, as install.sh --check names them
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          check="$(bash ./install.sh --check 2>&1)" || true
+          printf '%s\n' "$check"
+          line="$(printf '%s\n' "$check" | sed -n '/^Install them with:$/{n;s/^ *//;p;q;}')"
+          if [ -z "$line" ]; then echo "install.sh --check names no system packages to install."; exit 0; fi
+          cmd="$(printf '%s\n' "$line" | sed 's/apt install /apt install -y /g')"
+          printf '\ninstall.sh --check says: %s\nRunning: %s\n' "$line" "$cmd"
+          sudo apt-get update
+          eval "$cmd"
+
+      # The build people make themselves, and Hersir's own update: the release's installer, build only. With macOS's
+      # own bash 3.2, as on a Mac.
+      - name: Build (install.sh --build-only)
+        if: steps.mode.outputs.mode == 'build' && runner.os != 'Windows'
+        shell: bash
+        run: /bin/bash ./install.sh --build-only
+
+      # Hersir.app signed with Hersir's own self-signed certificate (HT-128). macOS ties a keychain item's "Always allow"
+      # to the app's designated requirement; an ad-hoc signature changes with every build, so each update asked for the
+      # keychain password again. One certificate for every build keeps the requirement, and so the answer.
+      # Not Tauri's own signing (APPLE_CERTIFICATE, APPLE_SIGNING_IDENTITY): it signs only what the bundle holds, and
+      # hersir-mcp goes into the app after the build; it turns on the hardened runtime; and it would run inside
+      # install.sh --build-only, the build people make themselves. So here, after the build:
+      # - the .p12 (MACOS_SIGNING_P12, base64) goes into a keychain of this job's own, which the next step deletes;
+      # - hersir-mcp is signed, as dev.hersir.app.hersir-mcp, and copied into the app (target/release/hersir-mcp is that
+      #   signed copy, so install.sh --skip-build finds them the same and keeps the app as it is), then hersir in it, then
+      #   the app, both as the bundle id in tauri.conf.json, without a timestamp (no Apple server) or hardened runtime;
+      # - codesign --verify --deep --strict, and the designated requirement (codesign -d -r-) must be the one pinned in
+      #   macos-signing-requirement, the identifier and the certificate's leaf hash, which the app must satisfy too
+      #   (codesign -R). A build signed with another certificate fails here.
+      # Without the two secrets (a pull request from a fork, or before they are set) the app keeps the ad-hoc signature
+      # of its build, and one line says so. A release's builds (inputs.tag), and those of the release's pull request
+      # into production, which the release takes (HT-124), stop without them.
+      - name: Sign Hersir.app with Hersir's certificate (macOS)
+        id: sign
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'macOS'
+        shell: bash
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          TAG: ${{ inputs.tag }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          fail() { echo "$*"; exit 1; }
+          app=target/release/bundle/macos/Hersir.app
+          if [ -z "$P12" ] && [ -z "$P12_PASSWORD" ]; then
+            if [ -n "$TAG" ] || [ "$BASE" = production ]; then
+              fail "The repository has no secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD, so Hersir.app can't be signed with Hersir's certificate, and a release's macOS build must be: set them (docs/RELEASING.md, The macOS certificate), then build again."
+            fi
+            echo "No secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD (a pull request from a fork, or before they are set): Hersir.app keeps its ad-hoc signature, so after each update of this build macOS asks for the keychain password again."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ -n "$P12" ] && [ -n "$P12_PASSWORD" ] ||
+            fail "Only one of the secrets MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD is set: set both, as scripts/make-macos-signing-cert.sh prints them."
+          want="$(sed -n '/^designated => /p' macos-signing-requirement 2>/dev/null)" || want=""
+          [ -n "$want" ] ||
+            fail "macos-signing-requirement has no line designated => ...: commit the one scripts/make-macos-signing-cert.sh wrote with the certificate in the secrets."
+          id="$(node -p 'require("./src-tauri/tauri.conf.json").identifier')"
+          [ -x "$app/Contents/MacOS/hersir" ] || fail "$app/Contents/MacOS/hersir isn't there: the build made no Hersir.app."
+
+          # A keychain of this job's own, with a random password, on the search list for codesign; the next step deletes it.
+          keychain="$RUNNER_TEMP/hersir-signing.keychain-db"
+          p12="$RUNNER_TEMP/hersir-signing.p12"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          keychain_password="$(openssl rand -hex 24)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$P12" | tr -d ' \r\n' | base64 --decode > "$p12" ||
+            fail "MACOS_SIGNING_P12 isn't base64: set it to the .p12.base64 file scripts/make-macos-signing-cert.sh wrote."
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$P12_PASSWORD" -T /usr/bin/codesign ||
+            fail "The .p12 in MACOS_SIGNING_P12 doesn't import with MACOS_SIGNING_PASSWORD: set both from the same folder."
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one keychain path each
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # The identity by the certificate's SHA-1, which is also the leaf hash the requirement names.
+          identity="$(openssl pkcs12 -in "$p12" -passin env:P12_PASSWORD -nokeys 2>/dev/null | openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')" || identity=""
+          rm -f "$p12"
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Could not read the certificate in MACOS_SIGNING_P12 (got ${identity:-nothing})."
+          echo "Signing with the certificate whose SHA-1 is $identity."
+
+          sign() { codesign --force --sign "$identity" --keychain "$keychain" --timestamp=none "$@"; }
+          sign --identifier "$id.hersir-mcp" target/release/hersir-mcp
+          install -m 755 target/release/hersir-mcp "$app/Contents/MacOS/hersir-mcp"
+          sign --identifier "$id" "$app/Contents/MacOS/hersir"
+          sign --identifier "$id" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --verbose=2 "$app"
+          echo "codesign -d -r- $app:"
+          codesign -d -r- "$app"
+
+          # The same designated requirement as the one pinned: the identifier and the certificate (quotes aside, which
+          # codesign leaves off a simple identifier), and the app satisfies it.
+          got="$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^# *//; /^designated => /p')"
+          if [ "$(printf '%s' "$got" | tr -d '"')" != "$(printf '%s' "$want" | tr -d '"')" ]; then
+            fail "Hersir.app's designated requirement is $got, not the one pinned in macos-signing-requirement, $want: it is signed with another certificate than every Mac knows. Set the secrets to that certificate, or (only when it is lost) commit the new one's requirement (docs/RELEASING.md, The macOS certificate)."
+          fi
+          codesign --verify --strict -R="${want#designated => }" "$app" ||
+            fail "Hersir.app doesn't satisfy the requirement pinned in macos-signing-requirement, $want."
+          echo "Hersir.app is signed with Hersir's certificate, and its designated requirement is the one pinned: $got"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # The keychain goes once the app is signed, also when signing failed, before anything else of the build runs.
+      - name: Delete the signing keychain (macOS)
+        if: always() && steps.sign.outputs.keychain != ''
+        shell: bash
+        env:
+          KEYCHAIN: ${{ steps.sign.outputs.keychain }}
+        run: |
+          rm -f "$RUNNER_TEMP/hersir-signing.p12"
+          security delete-keychain "$KEYCHAIN" || true
+          echo "Deleted the keychain $KEYCHAIN."
+
+      # With Windows PowerShell 5.1, as Hersir's own update runs it.
+      - name: Build (install.ps1 -BuildOnly)
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -BuildOnly
+          if ($LASTEXITCODE -ne 0) { 'install.ps1 -BuildOnly failed'; exit 1 }
+
+      # A fresh Windows has no Visual C++ Redistributable, so neither program may need its VCRUNTIME140.dll or another
+      # of its DLLs: hersir.exe carries the VC runtime (tauri-build), and install.ps1 builds hersir-mcp.exe with a
+      # static C runtime. What each program needs to start, from dumpbin of the Visual Studio the build used.
+      - name: hersir.exe and hersir-mcp.exe need no VCRUNTIME140.dll
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { "vswhere found no dumpbin.exe"; exit 1 }
+          foreach ($exe in @('hersir.exe', 'hersir-mcp.exe')) {
+            $deps = @(& $dumpbin /nologo /dependents "target\release\$exe")
+            if ($LASTEXITCODE -ne 0) { "dumpbin /dependents $exe failed"; exit 1 }
+            $deps | ForEach-Object { Write-Host $_ }
+            if (-not ($deps -match '^\s*KERNEL32\.dll\s*$')) { "dumpbin /dependents $exe lists no KERNEL32.dll: it didn't list the dependencies"; exit 1 }
+            $runtime = @($deps -match '^\s*(vcruntime|msvcp)\d+\w*\.dll\s*$' | ForEach-Object { $_.Trim() })
+            if ($runtime) { "$exe needs $($runtime -join ', '), which a fresh Windows doesn't have."; exit 1 }
+          }
+
+      # The archive: exactly the files --skip-build installs, at the paths the build left them. On Linux owned by root
+      # rather than the runner's user. On macOS without extended attributes, and without the ._ files macOS's tar
+      # would add for them (COPYFILE_DISABLE): Hersir.app's signature is in its files.
+      - name: Pack (Linux, macOS)
+        if: steps.mode.outputs.mode == 'build' && runner.os != 'Windows'
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.version.outputs.archive }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/builds"
+          out="$RUNNER_TEMP/builds/$ARCHIVE"
+          if [ "$RUNNER_OS" = macOS ]; then
+            COPYFILE_DISABLE=1 /usr/bin/tar --no-xattrs -czf "$out" \
+              target/release/hersir target/release/hersir-mcp target/release/bundle/macos/Hersir.app
+          else
+            tar --owner=0 --group=0 --numeric-owner -czf "$out" target/release/hersir target/release/hersir-mcp
+          fi
+          tar -tzvf "$out"
+          ls -l "$out"
+
+      # The same as a zip, written with .NET, with / between the folders of a name as zip files have them.
+      - name: Pack (Windows)
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
+        shell: powershell
+        env:
+          ARCHIVE: ${{ steps.version.outputs.archive }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+          $builds = Join-Path $env:RUNNER_TEMP 'builds'
+          New-Item -ItemType Directory -Force -Path $builds | Out-Null
+          $out = Join-Path $builds $env:ARCHIVE
+          $zip = [System.IO.Compression.ZipFile]::Open($out, 'Create')
+          try {
+            foreach ($p in @('hersir.exe', 'hersir-mcp.exe')) {
+              $file = Join-Path $env:GITHUB_WORKSPACE "target\release\$p"
+              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, "target/release/$p", 'Optimal') | Out-Null
+            }
+          } finally {
+            $zip.Dispose()
+          }
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($out)
+          try { $zip.Entries | ForEach-Object { '{0,12}  {1}' -f $_.Length, $_.FullName } } finally { $zip.Dispose() }
+          "$out, $((Get-Item -LiteralPath $out).Length) bytes"
+
+      # The check: a fresh checkout of the same commit, without node_modules and without a build, ...
+      - name: A fresh checkout of the same commit
+        if: steps.mode.outputs.mode == 'build'
+        shell: bash
+        run: git worktree add --detach "$RUNNER_TEMP/fresh" HEAD
+
+      # ... with the archive unpacked into it, installs with its own install.sh --skip-build into a scratch folder, and
+      # the installed hersir says the version. A signed Hersir.app is installed as it is: it keeps the pinned requirement.
+      - name: Check the archive (Linux, macOS)
+        if: steps.mode.outputs.mode == 'build' && runner.os != 'Windows'
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.version.outputs.archive }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+          HERSIR_PREFIX: ${{ runner.temp }}/scratch
+          XDG_DATA_HOME: ${{ runner.temp }}/scratch/share
+          HERSIR_DATA_DIR: ${{ runner.temp }}/scratch/share/hersir
+        run: |
+          fresh="$RUNNER_TEMP/fresh"
+          tar -xzf "$RUNNER_TEMP/builds/$ARCHIVE" -C "$fresh"
+          /bin/bash "$fresh/install.sh" --skip-build
+          got="$("$HERSIR_PREFIX/bin/hersir" --version)" || { echo "$HERSIR_PREFIX/bin/hersir --version failed: $got"; exit 1; }
+          echo "hersir --version: $got"
+          if [ "$got" != "hersir $VERSION" ]; then echo "The installed hersir says $got, not hersir $VERSION."; exit 1; fi
+          if [ "$SIGNED" = true ]; then
+            app="$HERSIR_PREFIX/lib/hersir/Hersir.app"
+            codesign --verify --deep --strict "$app"
+            want="$(sed -n '/^designated => /p' macos-signing-requirement)"
+            dr="$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^# *//; /^designated => /p')"
+            if [ "$(printf '%s' "$dr" | tr -d '"')" != "$(printf '%s' "$want" | tr -d '"')" ]; then
+              echo "The installed Hersir.app's designated requirement is $dr, not $want: install.sh signed it again."
+              exit 1
+            fi
+            echo "The installed Hersir.app keeps Hersir's certificate: $dr"
+          fi
+
+      # The same with install.ps1 -SkipBuild, in Windows PowerShell 5.1, which unpacks the zip with Expand-Archive.
+      # install.ps1 writes what the installed hersir.exe --version says into hersir-installed.txt.
+      - name: Check the archive (Windows)
+        if: steps.mode.outputs.mode == 'build' && runner.os == 'Windows'
+        shell: powershell
+        env:
+          ARCHIVE: ${{ steps.version.outputs.archive }}
+          VERSION: ${{ steps.version.outputs.version }}
+          HERSIR_PREFIX: ${{ runner.temp }}\scratch
+          HERSIR_DATA_DIR: ${{ runner.temp }}\scratch-data
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh'
+          Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP "builds\$env:ARCHIVE") -DestinationPath $fresh
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $fresh 'install.ps1') -SkipBuild
+          if ($LASTEXITCODE -ne 0) { 'install.ps1 -SkipBuild failed'; exit 1 }
+          $got = Get-Content -LiteralPath (Join-Path $env:HERSIR_PREFIX 'hersir-installed.txt')
+          "hersir --version: $got"
+          if ("$got" -ne "hersir $env:VERSION") { "The installed hersir.exe says $got, not hersir $env:VERSION."; exit 1 }
+
+      # A published release whose commit has the same tree as its pull request's head takes the archive Install built
+      # for that pull request (HT-124): the app carries no commit id, so a build of the same tree is the same build.
+      # From that run's artifacts, checked against the SHA256SUMS that run wrote, in a folder of its own.
+      - name: The archive of the run that built the same tree
+        id: reused
+        if: steps.mode.outputs.mode == 'reuse'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.reuse }}
+          TAG: ${{ inputs.tag }}
+          SYSTEM: ${{ matrix.system }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          fail() { echo "$*"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Taking run $RUN's archive needs a release's tag, not ${TAG:-(none)}."
+          archive="hersir-${TAG#v}-$SYSTEM.$EXT"
+          mkdir -p "$RUNNER_TEMP/builds" "$RUNNER_TEMP/reused"
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$archive" --dir "$RUNNER_TEMP/builds" ||
+            fail "Couldn't download $archive from run $RUN: build the release again by hand (gh workflow run release-builds.yml -f tag=$TAG --ref $TAG)."
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name SHA256SUMS --dir "$RUNNER_TEMP/reused" ||
+            fail "Couldn't download the SHA256SUMS of run $RUN."
+          awk -v file="$archive" '$2 == file' "$RUNNER_TEMP/reused/SHA256SUMS" > "$RUNNER_TEMP/reused/sum"
+          [ "$(wc -l < "$RUNNER_TEMP/reused/sum")" -eq 1 ] || fail "The SHA256SUMS of run $RUN has no line for $archive."
+          (cd "$RUNNER_TEMP/builds" && sha256sum -c "$RUNNER_TEMP/reused/sum") || fail "$archive of run $RUN doesn't match its SHA256SUMS."
+          ls -l "$RUNNER_TEMP/builds/$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+      # The archive as the run's artifact, by its own name: for SHA256SUMS and the release, or for QA on a pull request.
+      # Stored as it is: it is compressed already. A run that is run again replaces it.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.mode.outputs.mode != 'skip'
+        with:
+          name: ${{ steps.version.outputs.archive || steps.reused.outputs.archive }}
+          path: ${{ runner.temp }}/builds/${{ steps.version.outputs.archive || steps.reused.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  # The PWA for app.hersir.dev (GA-401; docs/research/hersir-cloud-personal.md 3.13, "The PWA's code"): npm run build:web
+  # of the same commit, its list of files (scripts/web-release.mjs) and the zip of both, hersir-web-X.Y.Z.zip.
+  web:
+    name: build web
+    if: ${{ !inputs.skip }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # No caches, as the other builds: the packages come from package-lock.json, with npm ci as install.sh runs it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # The version, as the other builds read it, which package.json (the version the PWA says) must say too, and the
+      # commit, which the list names: the release's signature is over "hersir vX.Y.Z <commit>" and SHA256SUMS.
+      - name: The version
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          npm_version="$(node -p 'require("./package.json").version')"
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then
+            echo "The release is $TAG, but its src-tauri/tauri.conf.json says version $version."
+            exit 1
+          fi
+          if [ "$npm_version" != "$version" ]; then
+            echo "package.json says version $npm_version, but src-tauri/tauri.conf.json says $version, so the PWA would say another version than the release."
+            exit 1
+          fi
+          commit="$(git rev-parse HEAD)"
+          echo "Building hersir-web-$version.zip from $commit."
+          { echo "version=$version"; echo "commit=$commit"; echo "zip=hersir-web-$version.zip"; } >> "$GITHUB_OUTPUT"
+
+      # Hersir Cloud's own R2 endpoint, where the PWA uploads: https://<account id>.eu.r2.cloudflarestorage.com, from the
+      # repository's variable HERSIR_WEB_R2 (not a secret: the page's Content-Security-Policy shows it). npm run build:web
+      # puts it in the page's connect-src instead of R2's wildcard, which would let the page connect to every EU R2
+      # account. A release without it stops here. A pull request without it (one from a fork, or before it is set) builds
+      # with a stand-in endpoint, for QA only: a pull request's zip is never released.
+      - name: Hersir Cloud's R2 endpoint (HERSIR_WEB_R2)
+        id: r2
+        env:
+          R2: ${{ vars.HERSIR_WEB_R2 }}
+        run: |
+          r2_re='^https://[0-9a-f]{32}\.eu\.r2\.cloudflarestorage\.com$'
+          if [ -z "$R2" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            R2=https://00000000000000000000000000000000.eu.r2.cloudflarestorage.com
+            echo "::warning::The repository has no variable HERSIR_WEB_R2, so this pull request's PWA connects to a stand-in R2 endpoint, $R2. A release stops without it."
+          fi
+          if [ -z "$R2" ]; then
+            echo "The repository has no variable HERSIR_WEB_R2, so the PWA isn't built: set it to Hersir Cloud's R2 endpoint, https://<account id>.eu.r2.cloudflarestorage.com (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$R2" =~ $r2_re ]]; then
+            echo "HERSIR_WEB_R2 is $R2, not an R2 endpoint like https://<32-character account id>.eu.r2.cloudflarestorage.com."
+            exit 1
+          fi
+          echo "Hersir Cloud's R2 endpoint: $R2"
+          echo "r2=$R2" >> "$GITHUB_OUTPUT"
+
+      # The Client ID of Hersir Cloud's Passport client "Hersir web", which the PWA signs in with (src/web/signin.ts), from
+      # the repository's variable HERSIR_WEB_CLIENT_ID (Hersir Cloud's RUNBOOK, step 8): a UUID in lowercase hex, as
+      # Hersir Cloud's oauth_clients.id. Not a secret: a public client's id is in the page anyway. npm run build:web
+      # builds it in as VITE_HERSIR_WEB_CLIENT_ID; without it the PWA can't sign in. A release without it stops here, as
+      # does one with a value of another form, which this doesn't print: a client secret pasted by mistake stays out of
+      # the log. A pull request without it (one from a fork, or before it is set) builds with a stand-in, for QA only.
+      - name: Hersir Cloud's client id for the PWA (HERSIR_WEB_CLIENT_ID)
+        id: client
+        env:
+          CLIENT_ID: ${{ vars.HERSIR_WEB_CLIENT_ID }}
+        run: |
+          id_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          if [ -z "$CLIENT_ID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            CLIENT_ID=00000000-0000-0000-0000-000000000000
+            echo "::warning::The repository has no variable HERSIR_WEB_CLIENT_ID, so this pull request's PWA signs in with a stand-in client id, $CLIENT_ID. A release stops without it."
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "The repository has no variable HERSIR_WEB_CLIENT_ID, so the PWA isn't built: set it to the Client ID of Hersir Cloud's client Hersir web (its RUNBOOK, step 8), a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$CLIENT_ID" =~ $id_re ]]; then
+            echo "HERSIR_WEB_CLIENT_ID isn't a UUID in lowercase hex like 01234567-89ab-cdef-0123-456789abcdef (it has ${#CLIENT_ID} characters): set it to the Client ID of Hersir Cloud's client Hersir web (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's client id for the PWA: $CLIENT_ID"
+          echo "id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
+      # Hersir Cloud's VAPID public key, which Allow notifications and the service worker subscribe with
+      # (src/web/notify.ts, src/web/sw.ts), from the repository's variable HERSIR_WEB_VAPID_PUBLIC_KEY (Hersir Cloud's
+      # RUNBOOK, step 9): 87 base64url characters starting with B, an uncompressed P-256 public key, as php artisan
+      # webpush:vapid --show prints VAPID_PUBLIC_KEY. Not a secret: it is in the page anyway. npm run build:web builds it
+      # in as VITE_VAPID_PUBLIC_KEY; without it notifications can't be turned on. A release without it stops here, as does
+      # one with a value of another form, which this doesn't print: VAPID_PRIVATE_KEY, which that command prints with it,
+      # stays out of the log when it is pasted by mistake. A pull request without it builds with a stand-in, for QA only.
+      - name: Hersir Cloud's VAPID public key (HERSIR_WEB_VAPID_PUBLIC_KEY)
+        id: vapid
+        env:
+          VAPID: ${{ vars.HERSIR_WEB_VAPID_PUBLIC_KEY }}
+        run: |
+          key_re='^B[A-Za-z0-9_-]{86}$'
+          if [ -z "$VAPID" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            VAPID=BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            echo "::warning::The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so this pull request's PWA subscribes to notifications with a stand-in VAPID public key, $VAPID. A release stops without it."
+          fi
+          if [ -z "$VAPID" ]; then
+            echo "The repository has no variable HERSIR_WEB_VAPID_PUBLIC_KEY, so the PWA isn't built: set it to Hersir Cloud's VAPID public key (its RUNBOOK, step 9), the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints, 87 base64url characters starting with B (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          if ! [[ "$VAPID" =~ $key_re ]]; then
+            echo "HERSIR_WEB_VAPID_PUBLIC_KEY isn't a VAPID public key, 87 base64url characters starting with B (it has ${#VAPID} characters): set it to the VAPID_PUBLIC_KEY that php artisan webpush:vapid --show prints on Hersir Cloud (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's VAPID public key: $VAPID"
+          echo "key=$VAPID" >> "$GITHUB_OUTPUT"
+
+      # The page must connect only to Hersir Cloud, its Reverb and that one endpoint. And the build must have the client id
+      # and the VAPID key in it: the page's scripts both, its service worker (sw.js) the VAPID key. A build that left them
+      # out would sign in and notify nowhere, and say so only on the phone.
+      - name: Build (npm run build:web)
+        env:
+          HERSIR_WEB_R2: ${{ steps.r2.outputs.r2 }}
+          VITE_HERSIR_WEB_CLIENT_ID: ${{ steps.client.outputs.id }}
+          VITE_VAPID_PUBLIC_KEY: ${{ steps.vapid.outputs.key }}
+        run: |
+          npm ci
+          npm run build:web
+          node scripts/web-release.mjs csp dist-web/index.html "$HERSIR_WEB_R2"
+          node scripts/web-release.mjs settings dist-web "$VITE_HERSIR_WEB_CLIENT_ID" "$VITE_VAPID_PUBLIC_KEY"
+
+      # The list of every file it serves with its sha256, hersir-web.json, into the build, and the zip of both, with the
+      # files at its root and no folder entries. Checked as Deploy app.hersir.dev checks it: unpacked into a fresh folder,
+      # it holds exactly the files its list names, of this version and commit. The zip's name is in WEB_ZIP, never in ZIP:
+      # Info-ZIP's zip (Ubuntu's zip 3.0) reads $ZIP as its own options, and would pack the zip inside dist-web instead.
+      - name: Pack hersir-web-X.Y.Z.zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          WEB_ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          node scripts/web-release.mjs list dist-web "$VERSION" "$COMMIT"
+          mkdir -p "$RUNNER_TEMP/web"
+          (cd dist-web && zip -q -X -D -r "$RUNNER_TEMP/web/$WEB_ZIP" .)
+          unzip -l "$RUNNER_TEMP/web/$WEB_ZIP"
+          unzip -q "$RUNNER_TEMP/web/$WEB_ZIP" -d "$RUNNER_TEMP/web-check"
+          node scripts/web-release.mjs check "$RUNNER_TEMP/web-check" "$VERSION" "$COMMIT"
+          ls -l "$RUNNER_TEMP/web/$WEB_ZIP"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.version.outputs.zip }}
+          path: ${{ runner.temp }}/web/${{ steps.version.outputs.zip }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  # SHA256SUMS, once the three archives and the PWA's zip are there and are the same version (the release's, for a
+  # release): one line per archive, as sha256sum writes it, the PWA's zip last, checked with sha256sum -c. Kept as the
+  # run's artifact too.
+  sums:
+    name: SHA256SUMS
+    needs: [build, web]
+    if: ${{ !inputs.skip }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: hersir-*
+          path: builds
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: builds
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          fail() { echo "$*"; exit 1; }
+          ls -l
+          set -- hersir-*
+          version="${1#hersir-}"
+          version="${version%%-*}"
+          archives="hersir-$version-linux-x86_64.tar.gz hersir-$version-macos-arm64.tar.gz hersir-$version-windows-x86_64.zip hersir-web-$version.zip"
+          [ "$*" = "$archives" ] || fail "The archives are $*, not $archives."
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then fail "The archives are version $version, not the release's, $TAG."; fi
+          sha256sum $archives > SHA256SUMS
+          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SHA256SUMS
+          path: builds/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true

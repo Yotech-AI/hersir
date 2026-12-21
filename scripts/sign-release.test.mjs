@@ -42,6 +42,9 @@ const PASSPHRASE = "throwaway passphrase for QA";
 // artifacts are in $RUN_ARTIFACTS/<its id>/. RUN is the one successful run of the commit a fake release has by default.
 const RUN = 4242;
 const NEWER = 4343;
+// HT-124: the run of Deploy app.hersir.dev for v9.9.9 that waits for the environment pwa, whose id is PWA_ENV.
+const DEPLOY = 6161;
+const PWA_ENV = 88;
 
 // gh, as a stand-in: writes its arguments, each in [], to $RAN and answers from the fake release in $RELEASE (a folder
 // with its assets), its runs' artifacts in $RUN_ARTIFACTS and the FAKE_ variables, through jq as gh's own --jq. Anything
@@ -77,8 +80,19 @@ case "$1 $2" in
     [ -n "\${FAKE_UPLOAD_LOST:-}" ] || cp "$4" "$RELEASE/$name" ;;
   "workflow run") exit 0 ;;
   "run list")
-    [ -z "\${FAKE_RUNS_FAIL:-}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
-    answer "$FAKE_RUNS" ;;
+    case " $* " in
+      *" deploy-web.yml "*)
+        [ -z "\${FAKE_DEPLOYS_FAIL:-}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+        answer "\${FAKE_DEPLOYS:-[]}" ;;
+      *)
+        [ -z "\${FAKE_RUNS_FAIL:-}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+        answer "$FAKE_RUNS" ;;
+    esac ;;
+  "api --method")
+    [ "$3 $4" = "POST $api/actions/runs/\${FAKE_DEPLOY_RUN:-none}/pending_deployments" ] || { echo "HTTP 404: Not Found ($*)" >&2; exit 1; }
+    [ -z "\${FAKE_APPROVE_FAIL:-}" ] || { echo "HTTP 422: Unprocessable Entity" >&2; exit 1; }
+    answer "[]" ;;
+  "api $api/actions/runs/\${FAKE_DEPLOY_RUN:-none}/pending_deployments") answer "\${FAKE_PENDING:-[]}" ;;
   "run download")
     [ -f "$RUN_ARTIFACTS/$3/$name" ] || { echo "no valid artifacts found to download" >&2; exit 1; }
     cp "$RUN_ARTIFACTS/$3/$name" "$dir/$name" ;;
@@ -91,14 +105,22 @@ case "$1 $2" in
 esac
 `;
 
+// HT-124: sign-release.sh runs scripts/packages.sh with /bin/bash. Its tests are in packages.test.mjs: here a function
+// named /bin/bash takes that call in sign-release.sh's own shell (bash looks a function up before the program, slash or
+// not), writes how it ran (with the SSH_AUTH_SOCK a program it starts gets) to $RAN, and ends with $FAKE_PACKAGES, so no
+// test publishes anything; any other /bin/bash runs as itself. Not a check of $0 in packages.sh's own BASH_ENV: bash
+// before 5.2, as macOS's /bin/bash 3.2, reads BASH_ENV before $0 and $1... are the script's (HT-143).
+const PACKAGES = `/bin/bash() { case "\${1:-}" in */scripts/packages.sh) shift; { printf 'packages.sh'; printf ' [%s]' "$@"; printf ' agent=[%s]' "$(command printenv SSH_AUTH_SOCK)"; echo; } >> "$RAN"; return "\${FAKE_PACKAGES:-0}" ;; esac; command /bin/bash "$@"; }`;
+
 // What BASH_ENV names: gh is the stand-in, and ssh-keygen writes how it ran to $RAN, then runs as itself.
-const STANDINS = `gh() { "$FAKE_GH" "$@"; }
+const STANDINS = `${PACKAGES}
+gh() { "$FAKE_GH" "$@"; }
 ssh-keygen() { { printf 'ssh-keygen'; printf ' [%s]' "$@"; echo; } >> "$RAN"; command ssh-keygen "$@"; }
 `;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
-describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway keys", () => {
+describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway keys, not on Windows", () => {
   let scratch, key, plainKey, otherKey, signers, gh, standins, ghOnly;
 
   beforeAll(() => {
@@ -123,7 +145,9 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
     standins = join(scratch, "standins.bash");
     writeFileSync(standins, STANDINS);
     ghOnly = join(scratch, "gh-only.bash");
-    writeFileSync(ghOnly, STANDINS.split("\n")[0] + "\n");
+    writeFileSync(ghOnly, STANDINS.split("\n").slice(0, 2).join("\n") + "\n");
+    // gh alone: packages.sh runs as itself.
+    writeFileSync(join(scratch, "gh-only-real.bash"), STANDINS.split("\n")[1] + "\n");
   });
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -183,6 +207,13 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
         FAKE_MESSAGE: JSON.stringify(`${SUBJECT}\n\nThe notes of the fake release.\n`),
         HERSIR_RELEASE_KEY: key,
         HERSIR_RELEASE_SIGNERS: signers,
+        // HT-124: the run of Deploy app.hersir.dev v9.9.9 that waits in the environment pwa, which this gh login may approve.
+        FAKE_DEPLOYS: JSON.stringify([
+          { databaseId: 5151, displayTitle: "Deploy app.hersir.dev v9.9.8", status: "waiting" },
+          { databaseId: DEPLOY, displayTitle: "Deploy app.hersir.dev v9.9.9", status: "waiting" },
+        ]),
+        FAKE_DEPLOY_RUN: String(DEPLOY),
+        FAKE_PENDING: JSON.stringify([{ environment: { id: PWA_ENV, name: "pwa" }, current_user_can_approve: true }]),
         ...env,
       },
     });
@@ -203,6 +234,7 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
           stderr,
           gh: lines.filter((l) => l.startsWith("gh")),
           keygen: lines.filter((l) => l.startsWith("ssh-keygen")),
+          packages: lines.filter((l) => l.startsWith("packages.sh")),
           evil: lines.filter((l) => l.startsWith("evil")),
           tmpLeft: readdirSync(tmp),
         });
@@ -600,7 +632,7 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
   });
 
   it.runIf(existsSync("/usr/bin/ssh-keygen"))(
-    "an ssh-keygen earlier on PATH never runs: /usr/bin's signs, and never sees the key or its passphrase",
+    "an ssh-keygen earlier on PATH never runs: /usr/bin's signs, and never sees the key or its passphrase (only where /usr/bin/ssh-keygen is)",
     async () => {
       const bin = join(scratch, "evil-bin");
       mkdirSync(bin, { recursive: true });
@@ -628,7 +660,7 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
     return rel;
   }
 
-  it("a release with the PWA's zip as SHA256SUMS' fourth line: checks the zip with the archives, shows four lines, signs them and says to approve the deploy (GA-401)", async () => {
+  it("a release with the PWA's zip as SHA256SUMS' fourth line: checks the zip with the archives, shows four lines, signs them and approves the deploy (GA-401, HT-124)", async () => {
     const rel = webRelease();
     const sums = readFileSync(join(rel, "SHA256SUMS"), "utf8");
     expect(sums.trimEnd().split("\n")).toHaveLength(4);
@@ -639,10 +671,194 @@ describe.runIf(unix)("scripts/sign-release.sh, against a fake gh and throwaway k
     const lines = sums.trimEnd().split("\n");
     expect(r.stdout).toContain(`  SHA256SUMS  ${lines[0]}\n              ${lines[1]}\n              ${lines[2]}\n              ${lines[3]}\n`);
     expect(r.stdout).toContain(`  PWA         ${WEB}: Deploy app.hersir.dev deploys it once this is signed and you approve it\n`);
-    expect(r.stdout).toContain(
-      "Now approve its deploy of app.hersir.dev: the run Deploy app.hersir.dev v9.9.9 waits for you in the pwa environment (gh run list --workflow deploy-web.yml --repo Yotech-AI/hersir).",
-    );
+    expect(r.stdout).toContain("  Then        approves its deploy of app.hersir.dev (pwa), then publishes Homebrew and Scoop\n");
+    expect(r.stdout).toContain(`Approved the deploy of app.hersir.dev: run ${DEPLOY} deploys v9.9.9 now (gh run watch ${DEPLOY} --repo Yotech-AI/hersir).`);
+    expect(r.gh).toContain(approval);
     expect(verify(join(rel, SIG), message(COMMIT, readFileSync(join(rel, "SHA256SUMS")))).status).toBe(0);
+  });
+
+  // HT-124: the same y approves the deploy of app.hersir.dev and publishes Homebrew and Scoop.
+  const approval = `gh [api] [--method] [POST] [repos/Yotech-AI/hersir/actions/runs/${DEPLOY}/pending_deployments] [-F] [environment_ids[]=${PWA_ENV}] [-f] [state=approved] [-f] [comment=Signed v9.9.9 with scripts/sign-release.sh]`;
+  const approvals = (r) => r.gh.filter((l) => l.includes("[--method] [POST]"));
+  // What the script says on stderr after the signature, without ssh-keygen's own lines (its passphrase prompt, which
+  // ends without a newline, Signing file and Write signature). HT-126: the prompt names the key in newer OpenSSH
+  // ("Enter passphrase for <key>: ", 10.x here), not in Ubuntu 24.04's 9.6 ("Enter passphrase: "), so both go.
+  const said = (r) => r.stderr.replace(/^Enter passphrase(?: for [^\n]*?)?: /gm, "").split("\n").filter((l) => !/^(Signing file|Write signature to) /.test(l)).join("\n");
+  const at = (r, prefix) => r.gh.findIndex((l) => l.startsWith(prefix));
+
+  describe("after the signature: the deploy of app.hersir.dev and the packages, in one go (HT-124)", () => {
+    it("signs, uploads, starts One-line install, approves the waiting pwa deploy of this tag with your gh login, then publishes Homebrew and Scoop with --yes", async () => {
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, env: { SSH_AUTH_SOCK: "/run/user/agent.sock" } });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(said(r)).toBe("");
+      // The deploy of this tag (not v9.9.8's), the environment pwa by its id, once.
+      expect(r.gh).toContain(
+        `gh [run] [list] [--workflow] [deploy-web.yml] [--repo] [Yotech-AI/hersir] [--limit] [30] [--json] [databaseId,displayTitle,status] [--jq] [.[] | select(.displayTitle == "Deploy app.hersir.dev v9.9.9" and .status == "waiting") | .databaseId]`,
+      );
+      expect(approvals(r)).toEqual([approval]);
+      // In this order: the .sig, One-line install, the approval, the packages (packages.sh last, after gh).
+      expect(at(r, "gh [release] [upload]")).toBeLessThan(at(r, "gh [workflow] [run]"));
+      expect(at(r, "gh [workflow] [run]")).toBeLessThan(r.gh.indexOf(approval));
+      expect(r.packages).toEqual(["packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[/run/user/agent.sock]"]);
+      expect(r.stdout.indexOf("Approved the deploy")).toBeLessThan(r.stdout.length);
+      expect(r.stdout.indexOf("Signed v9.9.9")).toBeLessThan(r.stdout.indexOf("Approved the deploy"));
+      // The signature itself never had the agent: ssh-keygen ran without SSH_AUTH_SOCK (the script unsets it at its start).
+      expect(signs(r)).toHaveLength(1);
+      expect(verify(join(rel, SIG), message(COMMIT, readFileSync(join(rel, "SHA256SUMS")))).status).toBe(0);
+    });
+
+    it("a release without the PWA (three lines): no deploy to approve, the packages are published", async () => {
+      const r = await sign([TAG], { rel: release() });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.gh.some((l) => l.includes("deploy-web.yml") || l.includes("pending_deployments"))).toBe(false);
+      expect(r.stdout).toContain("  Then        publishes Homebrew and Scoop\n");
+      expect(r.packages).toEqual(["packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[]"]);
+    });
+
+    it("--no-deploy: signs and publishes the packages, approves nothing and says how to approve it", async () => {
+      const r = await sign([TAG, "--no-deploy"], { rel: webRelease() });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.gh.some((l) => l.includes("deploy-web.yml") || l.includes("pending_deployments"))).toBe(false);
+      expect(r.stdout).toContain("  Then        publishes Homebrew and Scoop\n");
+      expect(r.stdout).toContain(
+        "The deploy of app.hersir.dev isn't approved (--no-deploy): approve the run Deploy app.hersir.dev v9.9.9 in Actions → Review deployments → pwa.",
+      );
+      expect(r.packages).toHaveLength(1);
+      expect(signs(r)).toHaveLength(1);
+    });
+
+    it("--no-packages: signs and approves the deploy, runs no packages.sh and says the command", async () => {
+      const r = await sign([TAG, "--no-packages"], { rel: webRelease() });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(approvals(r)).toEqual([approval]);
+      expect(r.packages).toEqual([]);
+      expect(r.stdout).toContain("  Then        approves its deploy of app.hersir.dev (pwa)\n");
+      expect(r.stdout).toContain("Homebrew and Scoop aren't published (--no-packages): scripts/packages.sh v9.9.9 homebrew scoop publishes them.");
+    });
+
+    it("--no-deploy --no-packages: signs and starts One-line install only, as before HT-124", async () => {
+      const rel = webRelease();
+      const r = await sign([TAG, "--no-deploy", "--no-packages"], { rel });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).not.toContain("  Then  ");
+      expect(uploads(r)).toEqual([
+        expect.stringMatching(/^gh \[release\] \[upload\] \[v9\.9\.9\] /),
+        "gh [workflow] [run] [one-line.yml] [--repo] [Yotech-AI/hersir]",
+      ]);
+      expect(approvals(r)).toEqual([]);
+      expect(r.packages).toEqual([]);
+    });
+
+    it("an answer that isn't y: nothing is signed, approved or published", async () => {
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, input: "n\n" });
+      refused(r, rel, /^Nothing is signed: the answer wasn't y\.\n$/);
+      expect(r.gh.some((l) => l.includes("deploy-web.yml") || l.includes("pending_deployments"))).toBe(false);
+      expect(r.packages).toEqual([]);
+    });
+
+    it("a refusal before the signature (production moved on): nothing is approved or published either", async () => {
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, env: { FAKE_PRODUCTION: ELSEWHERE } });
+      refused(r, rel, /isn't on production's latest commit|not on production's latest commit/);
+      expect(approvals(r)).toEqual([]);
+      expect(r.packages).toEqual([]);
+    });
+
+    // A part that fails: it says why with the command to run by hand, the rest goes on, and the script ends with 1.
+    it.each([
+      [
+        "no run of Deploy app.hersir.dev v9.9.9 waits",
+        { FAKE_DEPLOYS: JSON.stringify([{ databaseId: 5151, displayTitle: "Deploy app.hersir.dev v9.9.8", status: "waiting" }]) },
+        /^The deploy of app\.hersir\.dev isn't approved: no run of Deploy app\.hersir\.dev v9\.9\.9 waits for an approval .* gh workflow run deploy-web\.yml --repo Yotech-AI\/hersir --ref v9\.9\.9 -f tag=v9\.9\.9 starts one/,
+      ],
+      [
+        "the runs of Deploy app.hersir.dev can't be read",
+        { FAKE_DEPLOYS_FAIL: "1" },
+        /^The deploy of app\.hersir\.dev isn't approved: couldn't read the runs of Deploy app\.hersir\.dev \(HTTP 502: Bad Gateway\)\. Approve it by hand: gh run list --workflow deploy-web\.yml/,
+      ],
+      [
+        "the run doesn't wait for pwa",
+        { FAKE_PENDING: JSON.stringify([{ environment: { id: 3, name: "other" }, current_user_can_approve: true }]) },
+        new RegExp(`^The deploy of app\\.hersir\\.dev isn't approved: run ${DEPLOY} doesn't wait for the environment pwa\\. Approve it by hand: gh api --method POST repos/Yotech-AI/hersir/actions/runs/${DEPLOY}/pending_deployments`),
+      ],
+      [
+        "this gh login may not approve pwa",
+        { FAKE_PENDING: JSON.stringify([{ environment: { id: PWA_ENV, name: "pwa" }, current_user_can_approve: false }]) },
+        new RegExp(`^The deploy of app\\.hersir\\.dev isn't approved: your gh login may not approve the environment pwa\\. Approve it by hand: gh api --method POST repos/Yotech-AI/hersir/actions/runs/${DEPLOY}/pending_deployments -F 'environment_ids\\[\\]=${PWA_ENV}' -f state=approved -f comment='Signed v9\\.9\\.9'$`, "m"),
+      ],
+      [
+        "GitHub refuses the approval",
+        { FAKE_APPROVE_FAIL: "1" },
+        /^The deploy of app\.hersir\.dev isn't approved: GitHub refused the approval \(HTTP 422: Unprocessable Entity\)\. Approve it by hand: gh api --method POST/,
+      ],
+    ])("the deploy fails (%s): says so with what to do by hand, still publishes the packages, and ends with 1", async (_, env, why) => {
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, env });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(said(r)).toMatch(why);
+      expect(said(r).trimEnd().split("\n")).toHaveLength(1);
+      expect(existsSync(join(rel, SIG))).toBe(true);
+      expect(verify(join(rel, SIG), message(COMMIT, readFileSync(join(rel, "SHA256SUMS")))).status).toBe(0);
+      expect(r.gh).toContain("gh [workflow] [run] [one-line.yml] [--repo] [Yotech-AI/hersir]");
+      expect(r.packages).toEqual(["packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[]"]);
+    });
+
+    it("packages.sh fails: says to publish by hand, the release stays signed and the deploy approved, and ends with 1", async () => {
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, env: { FAKE_PACKAGES: "1" } });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(said(r)).toBe("Homebrew and Scoop aren't all published (above). Publish them by hand: scripts/packages.sh v9.9.9 homebrew scoop\n");
+      expect(approvals(r)).toEqual([approval]);
+      expect(existsSync(join(rel, SIG))).toBe(true);
+    });
+
+    it("One-line install doesn't start: says the command, still approves the deploy and publishes, and ends with 1", async () => {
+      const failingGh = join(scratch, "gh-no-workflow");
+      writeFileSync(failingGh, GH.replace('"workflow run") exit 0 ;;', '"workflow run") echo "HTTP 403: Must have admin rights" >&2; exit 1 ;;'));
+      chmodSync(failingGh, 0o755);
+      const rel = webRelease();
+      const r = await sign([TAG], { rel, env: { FAKE_GH: failingGh } });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(said(r)).toMatch(/^Signed v9\.9\.9, but One-line install didn't start: HTTP 403: Must have admin rights\. Start it with gh workflow run one-line\.yml --repo Yotech-AI\/hersir\.\n$/);
+      expect(approvals(r)).toEqual([approval]);
+      expect(r.packages).toHaveLength(1);
+    });
+
+    it("the real packages.sh with a test's signers file and no stand-in repositories publishes nothing and fails (HT-124 QA)", async () => {
+      // No packages stand-in in BASH_ENV: packages.sh runs as itself, and must stop before gh or git, as
+      // HERSIR_RELEASE_SIGNERS is a test's and HERSIR_SOURCE_REPO and the packages' repositories aren't set.
+      const rel = release();
+      const r = await sign([TAG], { rel, bashEnv: ghOnly.replace("gh-only", "gh-only-real"), env: {} });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(r.stderr).toContain("HERSIR_RELEASE_SIGNERS is for tests, which publish only to local repositories: set HERSIR_SOURCE_REPO, HERSIR_TAP_REPO, HERSIR_SCOOP_REPO too, so nothing reaches GitHub, the AUR, the tap or the bucket.\n");
+      expect(r.stderr).toContain("Homebrew and Scoop aren't all published (above). Publish them by hand: scripts/packages.sh v9.9.9 homebrew scoop");
+      expect(r.gh.filter((l) => !l.includes("[--repo] [Yotech-AI/hersir]") && !l.startsWith("gh [api] [repos/Yotech-AI/hersir/") && !l.startsWith("gh [auth]"))).toEqual([]);
+      expect(r.gh.filter((l) => l.includes("homebrew-tap") || l.includes("scoop-bucket"))).toEqual([]);
+    });
+
+    it("the packages.sh stand-in takes the call in the caller's own shell, so it needs no BASH_ENV in the /bin/bash it would start (HT-143 QA)", () => {
+      // macOS's /bin/bash 3.2 reads BASH_ENV before $0 and $1... are the script's. Here the call runs with an empty
+      // BASH_ENV and a packages.sh that doesn't exist: only the function can write the line and give FAKE_PACKAGES.
+      const ran = join(scratch, "ran-standin");
+      const script = `${PACKAGES}
+SSH_AUTH_SOCK=/agent/sock; export SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9 homebrew scoop --yes; echo "packages=$?"
+unset SSH_AUTH_SOCK
+/bin/bash /nowhere/scripts/packages.sh v9.9.9; echo "again=$?"
+/bin/bash -c 'echo "itself=[$0] [$1]"' zero one
+`;
+      const r = spawnSync("/bin/bash", ["-c", script], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, RAN: ran, FAKE_PACKAGES: "3", BASH_ENV: "" },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe("packages=3\nagain=3\nitself=[zero] [one]\n");
+      expect(readFileSync(ran, "utf8")).toBe(
+        "packages.sh [v9.9.9] [homebrew] [scoop] [--yes] agent=[/agent/sock]\npackages.sh [v9.9.9] agent=[]\n",
+      );
+    });
   });
 
   it("a release from before GA-401, three lines: signs as before and says nothing of app.hersir.dev", async () => {
@@ -693,7 +909,7 @@ describe("release-signers", () => {
     expect(read("release-signers")).toBe(`${RELEASE_SIGNERS.join("\n")}\n`);
   });
 
-  it.runIf(unix)("each line is an ed25519 public key that ssh-keygen reads, and the two differ", () => {
+  it.runIf(unix)("each line is an ed25519 public key that ssh-keygen reads, and the two differ (not on Windows)", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "release-signers-")));
     try {
       const prints = RELEASE_SIGNERS.map((line, i) => {

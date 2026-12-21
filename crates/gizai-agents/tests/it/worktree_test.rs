@@ -920,3 +920,47 @@ mod one_at_a_time {
         });
     }
 }
+
+// ---- HT-116 QA: the commits only this computer has, and a removal git takes too long for ----
+
+#[test]
+fn unpushed_anywhere_counts_the_commits_on_neither_main_nor_a_remote() {
+    let tmp = real_tempdir();
+    let repo = repo(tmp.path());
+    let base = tmp.path().join("worktrees");
+    let a = worktree::ensure(&repo, &base.join("SH"), "SH-1", "Export", "main").unwrap();
+    let mains = ["main".to_string(), "refs/gizai/base/main".to_string(), "refs/remotes/origin/main".to_string()];
+    assert_eq!(worktree::unpushed_anywhere(&repo, &a.branch, &mains).unwrap(), 0, "nothing new: main has it all");
+    commit_file(&a.path, "a.txt", "a");
+    commit_file(&a.path, "b.txt", "b");
+    assert_eq!(worktree::unpushed_anywhere(&repo, &a.branch, &mains).unwrap(), 2, "refs that aren't there count as nothing");
+    // main takes the first commit
+    let first = String::from_utf8(Command::new("git").args(["rev-parse", &format!("{}~1", a.branch)]).current_dir(&repo).output().unwrap().stdout).unwrap();
+    git(&repo, &["merge", "-q", "--ff-only", first.trim()]);
+    assert_eq!(worktree::unpushed_anywhere(&repo, &a.branch, &mains).unwrap(), 1);
+    // pushed through a remote: its remote-tracking branch has it
+    let bare = tmp.path().join("origin.git");
+    git(tmp.path(), &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&a.path, &["push", "-q", "origin", &a.branch]);
+    assert_eq!(worktree::unpushed_anywhere(&repo, &a.branch, &mains).unwrap(), 0);
+    assert!(worktree::unpushed_anywhere(&repo, "hersir/no-such-branch", &mains).is_err());
+}
+
+#[test]
+fn a_removal_over_its_time_limit_is_stopped_keeps_the_worktree_and_branch_and_says_why() {
+    let tmp = real_tempdir();
+    let repo = repo(tmp.path());
+    let base = tmp.path().join("worktrees");
+    let a = worktree::ensure(&repo, &base.join("SH"), "SH-1", "Export", "main").unwrap();
+    // no time at all: git is stopped before it is done
+    let r = worktree::remove_card_worktree_within(&repo, &base, &tmp.path().join("run-temp"), &a.branch, true, Some(std::time::Duration::ZERO));
+    assert!(r.removed.is_none() && !r.branch_deleted, "{r:?}");
+    let (_, why) = r.kept.clone().expect("kept");
+    assert_eq!(why, "it took longer than 0 seconds, so Hersir stopped it");
+    assert!(has_branch(&repo, &a.branch));
+    // the next removal, with time, finishes it
+    let r = worktree::remove_card_worktree_within(&repo, &base, &tmp.path().join("run-temp"), &a.branch, true, Some(MINUTE));
+    assert!(r.removed.is_some() && r.branch_deleted, "{r:?}");
+    assert!(!a.path.exists() && !has_branch(&repo, &a.branch));
+}

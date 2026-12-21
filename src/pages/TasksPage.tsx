@@ -27,6 +27,7 @@ import { StatusBar } from "../components/chat/StatusBar";
 import { openSearch } from "../lib/palette";
 import { useCardRuns } from "../lib/useCardRuns";
 import { boardBatches } from "../lib/batches";
+import { useTeamTags, useViewOnly } from "../lib/useTeams";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
 type Toast = { text: string; undo?: () => void };
@@ -249,6 +250,10 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
   const openCard = useCallback((id: string) => go({ page: "task", id }), []);
 
   const project = projects?.find((p) => p.id === filter.projectId);
+  // HT-142: a shared card's tag: it waits for your Take, or whose it is (only with TEAMS_ON)
+  const teamTags = useTeamTags(shown);
+  // a viewer's shared cards don't drag
+  const viewOnly = useViewOnly(shown);
   // the project has its own select in the top bar (HT-42): Filters counts and clears the rest
   const nFilters = filterCount({ ...filter, projectId: null });
   const agents = members.filter((m) => m.kind === "agent");
@@ -338,7 +343,7 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
         <div className="board-wrap">
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} runs={runs} now={now}
-            batches={batches} />}
+            batches={batches} teamTags={teamTags} locked={viewOnly} />}
         </div>
       )}
       {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}

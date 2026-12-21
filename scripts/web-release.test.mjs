@@ -1,5 +1,5 @@
 // GA-401 QA: the PWA's files in a release. scripts/web-release.mjs (list, check, csp) as Release builds and Deploy
-// app.hersir.dev run it, and Release builds' job build web (.github/workflows/release-builds.yml): its steps taken from
+// app.hersir.dev run it, and the job build web of the builds Release builds and Install call (.github/workflows/builds.yml, HT-124): its steps taken from
 // the workflow as they are and run here with bash, as GitHub runs a bash step (-eo pipefail): the version, Hersir Cloud's
 // R2 endpoint (HERSIR_WEB_R2) and the zip, packed with zip -X -D and checked unpacked. npm run build:web itself runs in
 // CI and by hand (the QA run built it with an R2 endpoint and checked its connect-src); here the page is a stand-in.
@@ -28,7 +28,8 @@ import { CLIENT_ID, LIST, VAPID_KEY, WORKER, checkCsp, checkFolder, checkSetting
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT = join(ROOT, "scripts/web-release.mjs");
-const WORKFLOW = ".github/workflows/release-builds.yml";
+// HT-124: the job build web, SHA256SUMS and their steps are in builds.yml, which Release builds (and Install) call.
+const WORKFLOW = ".github/workflows/builds.yml";
 const linux = process.platform === "linux";
 const unix = process.platform !== "win32";
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "web-release-")));
@@ -312,8 +313,10 @@ describe("Release builds: the job build web (GA-401)", () => {
   const web = job(workflow, "web");
 
   it("is named build web, checks out what 'What to build' chose without a token, and keeps the zip as an artifact named like the file", () => {
-    expect(web).toContain("    name: build web\n    needs: what\n    runs-on: ubuntu-24.04\n");
-    expect(web).toContain("          ref: ${{ needs.what.outputs.ref }}\n          persist-credentials: false\n");
+    // HT-124: in builds.yml, called with What to build's choice as inputs.ref; skipped on a version bump into main
+    expect(web).toContain("    name: build web\n    if: ${{ !inputs.skip }}\n    runs-on: ubuntu-24.04\n");
+    expect(web).toContain("          ref: ${{ inputs.ref }}\n          persist-credentials: false\n");
+    expect(read(".github/workflows/release-builds.yml")).toContain("      ref: ${{ needs.what.outputs.ref }}\n");
     expect(web).not.toContain("permissions:");
     expect(web).not.toMatch(/secrets\./);
     expect(web).toContain("          name: ${{ steps.version.outputs.zip }}\n          path: ${{ runner.temp }}/web/${{ steps.version.outputs.zip }}\n");
@@ -335,7 +338,7 @@ describe("Release builds: the job build web (GA-401)", () => {
   });
 
   it("runs on a pull request that changes scripts/web-release.mjs", () => {
-    expect(workflow.split("\njobs:")[0]).toContain("      - scripts/web-release.mjs\n");
+    expect(read(".github/workflows/release-builds.yml").split("\njobs:")[0]).toContain("      - scripts/web-release.mjs\n");
   });
 
   describe.runIf(unix)("Hersir Cloud's R2 endpoint (HERSIR_WEB_R2)", () => {
@@ -678,7 +681,7 @@ describe("Release builds: the job build web's client id and VAPID key (GA-422)",
   it("the workflow's header names the three variables, and that a release stops without any of them", () => {
     const header = workflow.split("\non:")[0];
     for (const name of ["HERSIR_WEB_R2", "HERSIR_WEB_CLIENT_ID", "HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(header).toContain(name);
-    expect(header).toContain("A release\n# stops without any of the three.");
+    expect(header).toContain("A release stops without\n# any of the three.");
   });
 
   // Both steps, run with bash as GitHub runs them, for each event.

@@ -10,9 +10,19 @@
 //!   `leadAnswered`, like the desktop's own, only while Hersir's window is hidden, minimised or not focused.
 //! - **The text** is the desktop's, with this computer's name first: "PC: The Chief waits for your OK: Release notes"
 //!   (GA-321's frame N), and what a tap opens: `#/chat/<id>`, or `#/chat?item=<id>` for what the Chief asks you (HT-7).
+//! - **HT-154: what else sends one**, each from the same place as the desktop's: an agent's run asks you before a tool runs
+//!   (`agentAsks`, `notifications::look`'s `run_asks`), a card lands in Review and waits for your review (`review`, `look`'s
+//!   `Waiting` items) and a card's run ends failed (`runFailed`, `notifications::run_failed`). These follow the phone's own
+//!   switches only, not the desktop's.
 //! - **Who gets it**: each paired web device with push on (`remote_devices.push_on`, which the device sets with the session
 //!   command `remote_push_set`) that isn't removed and isn't connected now: a connected one has the session. Nothing while
 //!   *Use from other devices* is off, while signed out of Hersir Cloud, or while Hersir quits.
+//! - **HT-154: its switches per kind** (the PWA's N1, *Tell me on this phone when*): `push_on` is the master switch (Turn off
+//!   notifications), and under it each device has four switches on this computer (`Kinds`): `chief` (the Chief asks
+//!   something: `leadAsks`, `leadAnswered` and `approval`), `agentAsks`, `review` and `runFailed`; on, on, on and off until
+//!   the device sets them with the session command `remote_push_kinds`. They are kept in the settings table under
+//!   `remote_push_kinds:<device id>` (this computer's own, `scope::THIS_COMPUTER_PREFIXES`), so no column is added; each
+//!   computer has its own for each phone.
 //! - **At most one push of a kind per device every 30 seconds** (`EVERY`); one Hersir Cloud didn't take doesn't count.
 //! - **Sealed** (`gizai_cloud_client::push`): with the push key, `HKDF-SHA256(X25519(this computer's box key, the
 //!   device's box_pub pinned at pairing), "hersir-push-1" ‖ host id ‖ device id)`, derived for each push and never
@@ -25,6 +35,7 @@ use std::time::{Duration, Instant};
 use gizai_cloud_client::Error as CloudError;
 use gizai_cloud_client::push::{self, Push};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Caller, changed, is_on, lock, pairing};
@@ -42,6 +53,12 @@ pub enum PushKind {
     LeadAnswered,
     /// An answer left calls waiting for your OK, or cards on hold for your OK.
     Approval,
+    /// HT-154: an agent's run asks you before a tool runs.
+    AgentAsks,
+    /// HT-154: a card landed in Review and waits for your review.
+    Review,
+    /// HT-154: a card's run ended failed.
+    RunFailed,
 }
 
 impl PushKind {
@@ -50,8 +67,56 @@ impl PushKind {
             PushKind::LeadAsks => "leadAsks",
             PushKind::LeadAnswered => "leadAnswered",
             PushKind::Approval => "approval",
+            PushKind::AgentAsks => "agentAsks",
+            PushKind::Review => "review",
+            PushKind::RunFailed => "runFailed",
         }
     }
+}
+
+/// HT-154: a device's switches per kind on this computer (the PWA's N1), under its `push_on`. As the PWA names them:
+/// `chief` (the Chief asks something), `agentAsks` (an agent asks to run something), `review` (a card is ready for
+/// review) and `runFailed` (a run failed). A switch the device never set has its default: on, on, on, off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Kinds {
+    pub chief: bool,
+    pub agent_asks: bool,
+    pub review: bool,
+    pub run_failed: bool,
+}
+
+impl Default for Kinds {
+    fn default() -> Self {
+        Kinds { chief: true, agent_asks: true, review: true, run_failed: false }
+    }
+}
+
+impl Kinds {
+    /// The switch a push of `kind` goes under.
+    pub fn on(&self, kind: PushKind) -> bool {
+        match kind {
+            PushKind::LeadAsks | PushKind::LeadAnswered | PushKind::Approval => self.chief,
+            PushKind::AgentAsks => self.agent_asks,
+            PushKind::Review => self.review,
+            PushKind::RunFailed => self.run_failed,
+        }
+    }
+}
+
+/// The switches' names, as `remote_push_kinds` takes and gives them.
+pub const KIND_NAMES: [&str; 4] = ["chief", "agentAsks", "review", "runFailed"];
+
+/// Where a device's switches are kept: the settings table, under this key (this computer's own setting).
+pub const KINDS_KEY: &str = "remote_push_kinds:";
+
+fn kinds_key(device_id: &str) -> String {
+    format!("{KINDS_KEY}{}", device_id.trim().to_ascii_lowercase())
+}
+
+/// A device's switches on this computer; their defaults until it sets them.
+pub fn kinds(st: &AppState, device_id: &str) -> Kinds {
+    gizai_core::settings::get::<Kinds>(&st.db, &kinds_key(device_id)).ok().flatten().unwrap_or_default()
 }
 
 /// The push this computer sends for a notice: `title` as the desktop says it, with this computer's name first.
@@ -71,7 +136,8 @@ pub fn wanted(st: &AppState) -> bool {
     is_on(st) && pairing::devices(st).iter().any(|d| d.kind == "web" && d.push_on)
 }
 
-/// The paired web devices that get a push now: push on, not removed, not connected.
+/// The paired web devices that get a push now: push on, not removed, not connected. `send` keeps those with its kind's
+/// switch on (HT-154).
 pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
     let devices: Vec<pairing::DeviceRow> = pairing::devices(st).into_iter().filter(|d| d.kind == "web" && d.push_on).collect();
     if devices.is_empty() {
@@ -82,14 +148,14 @@ pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
 }
 
 /// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each paired web device
-/// with push on that isn't connected now, at most one of a kind per device every 30 seconds. Nothing while *Use from
-/// other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own, signed in there; it never says
-/// anything to you. Returns the devices it goes to, before Hersir Cloud answers.
+/// with push on and that kind's switch on (HT-154) that isn't connected now, at most one of a kind per device every 30
+/// seconds. Nothing while *Use from other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own,
+/// signed in there; it never says anything to you. Returns the devices it goes to, before Hersir Cloud answers.
 pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -> Vec<String> {
     if crate::runs::is_closing(st) || !is_on(st) {
         return vec![];
     }
-    let devices = recipients(st);
+    let devices: Vec<pairing::DeviceRow> = recipients(st).into_iter().filter(|d| kinds(st, &d.device_id).on(kind)).collect();
     if devices.is_empty() {
         return vec![];
     }
@@ -171,3 +237,43 @@ pub fn set(st: &AppState, caller: &Caller, args: &Value) -> Result<Value, (Strin
         Err(e) => Err((e.to_string(), "failed".into())),
     }
 }
+
+/// `remote_push_kinds {}` → `{ "on": bool, "kinds": { "chief", "agentAsks", "review", "runFailed" } }` (HT-154): a session
+/// command every device may call, which reads the calling device's switches per kind on this computer (the PWA's N1) and
+/// its master switch (`push_on`). With `"kinds": { "runFailed": true }` it first sets the switches it names, for the
+/// calling device only; the others keep what they were. A name it doesn't know, or a value that isn't true or false,
+/// changes nothing. A removed device is refused, as `remote_push_set` refuses it.
+pub fn set_kinds(st: &AppState, caller: &Caller, args: &Value) -> Result<Value, (String, String)> {
+    let bad = || (KINDS_ARGS.to_string(), "failed".to_string());
+    let asked = match args.get("kinds") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(m)) => {
+            if m.iter().any(|(k, v)| !KIND_NAMES.contains(&k.as_str()) || !v.is_boolean()) {
+                return Err(bad());
+            }
+            Some(m.clone())
+        }
+        Some(_) => return Err(bad()),
+    };
+    let id = caller.device_id.trim().to_ascii_lowercase();
+    let Some(device) = pairing::device(st, &id).filter(|d| d.removed_at.is_none()) else {
+        return Err((super::removed(&crate::cloud::computer_name(st)), "refused".into()));
+    };
+    let mut now = kinds(st, &id);
+    if let Some(m) = asked.filter(|m| !m.is_empty()) {
+        for (k, v) in &m {
+            let on = v.as_bool().unwrap_or_default();
+            match k.as_str() {
+                "chief" => now.chief = on,
+                "agentAsks" => now.agent_asks = on,
+                "review" => now.review = on,
+                _ => now.run_failed = on,
+            }
+        }
+        gizai_core::settings::set(&st.db, &kinds_key(&id), &now).map_err(|e| (e.to_string(), "failed".to_string()))?;
+    }
+    Ok(json!({ "on": device.push_on, "kinds": now }))
+}
+
+/// `remote_push_kinds`'s sentence for arguments it can't take.
+pub const KINDS_ARGS: &str = "remote_push_kinds takes \"kinds\" with true or false for chief, agentAsks, review or runFailed.";

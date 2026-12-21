@@ -2,7 +2,9 @@
 // server: the first start's line with only Codex installed (it was "runs every agent but the Chief on it"), the Chief's and
 // the Coordinators' lines under Defaults, Codex under What each CLI gets, and its own section before Read more. Its words say
 // what the code does: the app server, the sign-in command, the old Codex's line, minimal as low and the three answers to a
-// question. Read with LF line ends: a checkout on Windows can have CRLF.
+// question. HT-108: a card's run on Codex goes through the app server too, with no -c, and asks in the chat. Read with LF
+// line ends: a checkout on Windows can have CRLF. HT-123: the chat's pills became one trigger with a
+// panel, which lists Codex's models and greys out an old Codex.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,17 +16,19 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "
 const FIRST_START = "With only Codex installed, Hersir adds it under Settings → Coding CLIs and runs every agent on it, the Chief too ([Codex](#codex)).";
 // HT-106: any account that can run the chat
 const CHIEF_LINE = "- **The Chief:** answers you and hands out the work. Its line is on any account that can run the chat.";
-const GETS = "- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and its sandbox blocks what it doesn't allow.";
+// HT-108: what its sandbox doesn't allow asks in the chat (it was "its sandbox blocks what it doesn't allow")
+const GETS = "- **Codex** runs the chat, board checks and cards ([Codex](#codex)). It has its own web search, and what its sandbox doesn't allow asks you in the chat.";
 const SECTION = `## Codex
 
-The Chief and the Coordinators can answer on Codex. Hersir starts it as \`codex app-server\` for each answer, a board check and the heartbeat. A card's run on Codex still runs \`codex exec\`, with the three things Hersir sets for it ([Tools per agent](tools.md)).
+The Chief and the Coordinators can answer on Codex, and agents can run cards on it. Hersir starts it as \`codex app-server\` for each answer, a board check, the heartbeat and a card's run, with no \`-c\` of its own. What it sets for a card's run is in [Tools per agent](tools.md).
 
 - **It asks in the chat.** What Codex's sandbox or rules don't allow comes to the chat as a question with Allow, Always allow and Deny. Always allow counts for the rest of that session. A board check nobody watches gets Deny at once. Hersir's own tools never ask.
+- **A card's run** asks under Waiting for you and waits for your answer: Deny lets it go on without. A stopped run continues its thread when it runs again.
 - **A message during an answer** goes into it, as with Claude Code.
-- **Model and effort:** the pill under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
-- **Limits:** a chat answer on Codex reports your plan's two windows itself, so Usage → Subscription shows them after the answer.
+- **Model and effort:** the panel under the chat's text box lists Codex's own models, and each model's own efforts. An agent with the effort minimal saved runs on low, and its run's log says so.
+- **Limits:** a chat answer or a card's run on Codex reports your plan's two windows itself, so Usage → Subscription shows them as it goes.
 - **Signing in:** Settings → Coding CLIs says when you aren't signed in: type \`codex login\` in a terminal. An answer that fails for it says the same.
-- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's pill until you update it.
+- **An old Codex** whose app server can't run the chat says so in its row, and is greyed out in the chat's panel until you update it.
 - Hersir's MCP server goes in for that answer only, never in Codex's own settings.
 `;
 
@@ -64,5 +68,14 @@ describe("Bring your own CLI says how the Chief runs on Codex (HT-102)", () => {
     expect(kind).toContain("too old for the chat: update Codex");
     expect(wire).toContain('Pick::Allow => "accept", Pick::Always => "acceptForSession", Pick::Deny => "decline"');
     expect(wire).toContain('json!("on-request")');
+  });
+
+  it("a card's run is the app server too, with no -c and no codex exec (HT-108)", () => {
+    expect(cli).not.toContain("codex exec");
+    expect(kind).toContain("pub fn task(cli: &CliSpec, _run: &TaskRun) -> Exec {\n    app_server(cli, None)\n}");
+    expect(kind).not.toContain('"-c"');
+    expect(kind).not.toContain('"exec"');
+    expect(wire).toContain('p.insert("approvalPolicy".into(), json!("on-request"));');
+    expect(wire).toContain('p.insert("sandbox".into(), json!("workspace-write"));');
   });
 });

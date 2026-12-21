@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gizai_agents::bitbucket::{self, Login, SCOPES};
 use gizai_agents::connection::{self, BITBUCKET_SSH_HOST, Problem, PushOver};
-use gizai_agents::secrets::NOT_RUNNING;
+use gizai_agents::secrets::{NOT_RUNNING, SAID_NO};
 use gizai_agents::worktree;
 use gizai_core::model::Project;
 use serde::Serialize;
@@ -48,9 +48,10 @@ fn no_login() -> Problem {
     Problem::new("No Bitbucket login yet", make_a_token())
 }
 
-/// The keychain couldn't be read, with what to do when its words don't say.
+/// The keychain couldn't be read, with what to do when its words don't say. Once it said no (HT-127) its own line, which
+/// says what to do, and Try again shows with it.
 fn keychain_problem(e: String) -> Problem {
-    if e == NOT_RUNNING || e.contains("then try again") {
+    if e == NOT_RUNNING || e == SAID_NO || e.contains("then try again") {
         Problem::plain(e)
     } else {
         Problem::new(e, "Unlock your keychain, then try again.")

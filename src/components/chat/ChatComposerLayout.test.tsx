@@ -8,9 +8,10 @@
 // (RunsOnPill, the picker) replaced Runs on; under the box a quiet row (28 high, 6 under it, 12, --text-3) has the @ hint,
 // no Enter or Shift Enter tips. HT-97: the pill left the box's row for that quiet row, on its right, small (24 high, 12 in
 // the hint's colour) in a group of its own (composer-pills); in the box stay only +, Stop and Send. A click in the box around the text,
-// or on the hint under it, puts the cursor in it. Rendered to HTML on the server; Composer and the picker are taken from the
-// elements ChatThread returns when called as a function with plain stand-ins for React's hooks, then rendered with the
-// props each case needs.
+// or on the hint under it, puts the cursor in it. HT-123: in the Chief chat the pills became one trigger, "Chief · C Opus 5.5"
+// (RunsOnPanel, which the Composer gets as `runsOn`), in the same place. Rendered to HTML on the server; Composer and the
+// trigger are taken from the elements ChatThread returns when called as a function with plain stand-ins for React's hooks,
+// then rendered with the props each case needs.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DependencyList, EffectCallback, ReactElement } from "react";
@@ -65,7 +66,7 @@ const CLIS: ChatCli[] = [
   { id: "codex", name: "Codex", kind: "codex", problem: "the chat runs on Claude Code only", can: CAN_NOTHING },
 ];
 
-// A tree of elements: what a component returned, with the elements in its props (children, picker) too.
+// A tree of elements: what a component returned, with the elements in its props (children) too.
 type El = { type: unknown; props: Record<string, unknown> };
 const isEl = (x: unknown): x is El => !!x && typeof x === "object" && "type" in x && "props" in x;
 function elements(node: unknown, out: El[] = []): El[] {
@@ -79,21 +80,29 @@ function call<P>(component: (p: P) => unknown, props: P): El[] {
 }
 
 type Props = Record<string, unknown>;
-const composerEl = call(ChatThread, { threadId: "c1", agent: lead() }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
+/** HT-123: what the Composer hands the trigger: the projects named with @, their picks and how to pick. */
+type RunsOnFn = (projects: { keys: readonly string[]; picks: Record<string, unknown>; onPick: (key: string, line: unknown) => void }) => El;
+const NONE_NAMED = { keys: [] as string[], picks: {}, onPick: () => {} };
+/** The Chief chat's Composer: the one with the trigger under its box (`runsOn`). */
+const chiefComposer = (els: El[]) => els.find((e) => typeof e.type === "function" && "runsOn" in e.props)!;
+const composerEl = chiefComposer(call(ChatThread, { threadId: "c1", agent: lead() }));
 const Composer = composerEl.type as (p: Props) => ReactElement;
-const picker = composerEl.props.picker as El;
-const Pill = picker.type as (p: Props) => ReactElement;
-const composer = (over: Props = {}) => renderToStaticMarkup(<Composer {...composerEl.props} picker={<span className="picker-here" />} {...over} />);
+const trigger = (composerEl.props.runsOn as RunsOnFn)(NONE_NAMED);
+const Trigger = trigger.type as (p: Props) => ReactElement;
+/** A stand-in for the trigger, to see where the Composer puts it. */
+const HERE = () => <span className="picker-here" />;
+const composer = (over: Props = {}) => renderToStaticMarkup(<Composer {...composerEl.props} runsOn={HERE} {...over} />);
 /** The composer with `typed` in its text box (GA-190: the text is its own state, so it is called with the stand-ins). */
 function composerTyped(typed: string, over: Props = {}) {
   fake.on = true;
   fake.typed = typed;
   let el: ReactElement;
-  try { el = Composer({ ...composerEl.props, picker: <span className="picker-here" />, ...over }); } finally { fake.on = false; fake.typed = null; }
+  try { el = Composer({ ...composerEl.props, runsOn: HERE, ...over }); } finally { fake.on = false; fake.typed = null; }
   return renderToStaticMarkup(el);
 }
 const OPUS_HIGH = { cli: "claude_code", model: "claude-opus-5-5", effort: "high" };
-const pill = (over: Props) => renderToStaticMarkup(<Pill who="" value={OPUS_HIGH} clis={CLIS} onPick={() => Promise.resolve()} {...over} />);
+const pill = (over: Props) => renderToStaticMarkup(
+  <Trigger chief={{ value: OPUS_HIGH, onPick: () => Promise.resolve() }} coordinators={null} clis={CLIS} projects={NONE_NAMED} {...over} />);
 
 /** Where `needle` first is in `html`, after `from`; -1 when it isn't there. */
 const at = (html: string, needle: string, from = 0) => html.indexOf(needle, from);
@@ -150,7 +159,7 @@ describe("the chat's composer is one tall box, with the text across it and a row
   });
 
   it("has the placeholder 'Ask the Chief. @ names a project' (HT-9's words)", () => {
-    const placeholder = call(Composer, { ...composerEl.props, picker: null }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder;
+    const placeholder = call(Composer, { ...composerEl.props, runsOn: undefined }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder;
     expect(placeholder).toBe("Ask the Chief. @ names a project");
   });
 
@@ -166,28 +175,30 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(foot).toMatch(/^<div class="composer-foot"><div class="composer-hint"><span><span class="kbd">@<\/span> links a task, project, client or agent<\/span><\/div><div class="composer-pills">/);
     const pills = at(foot, '<div class="composer-pills">');
     expect(foot.slice(closeOf(foot, pills))).toBe("</div>");
-    expect(text(foot)).toBe("@ links a task, project, client or agent C Default");
+    expect(text(foot)).toBe("@ links a task, project, client or agent Chief · C Default");
     expect(foot).not.toContain("Enter");
     expect(foot).not.toContain('aria-label="Runs on"');
   });
 
-  it("puts the pill with the Chief's line under the box, right of the @ hint, once; none in the box's row (HT-65, HT-97)", () => {
+  it("puts the one trigger with the Chief's line under the box, right of the @ hint, once; none in the box's row (HT-65, HT-97, HT-123)", () => {
     const inputEnd = closeOf(page, input);
-    expect(page.match(/class="runs-on-pill"/g)).toHaveLength(1);
-    expect(page.slice(input, inputEnd)).not.toContain("runs-on-pill");
+    expect(page.match(/class="runs-on-trigger"/g)).toHaveLength(1);
+    // HT-123: no pills any more in the Chief chat: not the Chief's, the Coordinators' or a project's
+    expect(page).not.toContain("runs-on-pill");
+    expect(page.slice(input, inputEnd)).not.toContain("runs-on-trigger");
     const foot = at(page, '<div class="composer-foot">');
     const pills = at(page, '<div class="composer-pills">', foot);
-    const p = at(page, '<div class="runs-on-pill"', foot);
+    const p = at(page, '<div class="runs-on-trigger"', foot);
     expect(p).toBeGreaterThan(at(page, 'class="composer-hint"', foot));
     expect(inside(page, pills, p)).toBe(true);
     expect(p).toBeGreaterThan(closeOf(page, tagOf(page, 'class="composer-hint"', foot)));
     // inside the box's row stay only + and Send
     expect(at(page, 'aria-label="Send"', input)).toBeLessThan(inputEnd);
     expect(page.slice(input, inputEnd).match(/<button/g)).toHaveLength(2);
-    // HT-59: each pill says whose it is (data-who): the Chief's, beside the Coordinators'
-    expect(page.slice(p)).toMatch(/^<div class="runs-on-pill" data-who="chief"><button type="button" class="btn ghost runs-on-pill-btn" title="What the Chief answers on\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
+    // HT-123: "Chief · " and the line, its title what the Chief answers on and when a change applies
+    expect(page.slice(p)).toMatch(/^<div class="runs-on-trigger" data-who="chief"><button type="button" class="btn ghost runs-on-trigger-btn" title="What the Chief answers on: Claude Code · Default\. A change applies from the next message" aria-haspopup="dialog" aria-expanded="false"/);
     // the lead here names no line: the built-in Claude Code on its own model and effort
-    expect(text(page.slice(p, closeOf(page, p)))).toBe("C Default");
+    expect(text(page.slice(p, closeOf(page, p)))).toBe("Chief · C Default");
   });
 
   it("shows files you added as removable chips at the top of the box, above the text and its row", () => {
@@ -205,7 +216,7 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(html).toContain('aria-label="Remove invoice 2026.pdf"');
   });
 
-  it("puts the picker it is given under the box, in the pills right of the @ hint, not in the box's row (HT-65, HT-97)", () => {
+  it("puts the trigger it is given under the box, in the pills right of the @ hint, not in the box's row (HT-65, HT-97, HT-123)", () => {
     const html = composer();
     const row = at(html, '<div class="composer-input composer-actions"');
     const foot = at(html, '<div class="composer-foot"');
@@ -218,7 +229,7 @@ describe("the chat's composer is one tall box, with the text across it and a row
   });
 
   it("without a pill has no pills' group under the box: the @ hint alone (HT-97)", () => {
-    const html = composer({ picker: null });
+    const html = composer({ runsOn: undefined });
     expect(html).not.toContain("composer-pills");
     const foot = at(html, '<div class="composer-foot"');
     expect(text(html.slice(foot, closeOf(html, foot)))).toBe("@ links a task, project, client or agent");
@@ -243,7 +254,7 @@ describe("the chat's composer is one tall box, with the text across it and a row
     expect(typed).toMatch(/<button class="btn primary icon-only composer-send" aria-label="Send" title="Send: the Chief reads it at its next step \(Enter\)">/);
     expect(typed).not.toContain("Queue");
     // and the text box says so
-    expect(call(Composer, { ...composerEl.props, picker: null, working: true }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder)
+    expect(call(Composer, { ...composerEl.props, runsOn: undefined, working: true }).find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder)
       .toBe("Message the Chief. It reads it at its next step");
     const empty = composerTyped("", { working: true });
     expect(empty).toContain('class="btn stop-btn"');
@@ -261,26 +272,36 @@ describe("the chat's composer is one tall box, with the text across it and a row
   });
 });
 
-describe("the pill where Runs on was, under the box (HT-65, HT-97)", () => {
-  it("is RunsOnPill for the Chief (who \"\"), with the chat's line and the CLIs from Settings", () => {
-    expect(picker.props.who).toBe("");
-    expect(picker.props.value).toEqual({ cli: "claude_code", model: null, effort: null });
-    expect(picker.props.clis).toEqual([]);
-    expect(typeof picker.props.onPick).toBe("function");
+describe("the one trigger where the pills were, under the box (HT-65, HT-97, HT-123)", () => {
+  type Chief = { value: unknown; onPick: unknown };
+  it("is RunsOnPanel with the chat's line for the Chief, the CLIs from Settings and the projects the Composer hands it", () => {
+    const chief = trigger.props.chief as Chief;
+    expect(chief.value).toEqual({ cli: "claude_code", model: null, effort: null });
+    expect(typeof chief.onPick).toBe("function");
+    expect(trigger.props.clis).toEqual([]);
+    // no Coordinator here: no Coordinators' row
+    expect(trigger.props.coordinators).toBeNull();
+    const named = { keys: ["HT"], picks: {}, onPick: () => {} };
+    expect((composerEl.props.runsOn as RunsOnFn)(named).props.projects).toBe(named);
+    // the Composer keeps the picks: the chat's box has `picks`, and no pills of its own
+    expect(composerEl.props.picks).toBe(true);
+    expect(composerEl.props).not.toHaveProperty("picker");
+    expect(composerEl.props).not.toHaveProperty("coordinators");
   });
 
   it("before the first message shows the Chief's own line, the agent's Runs on, model and effort", () => {
     const own = { ...lead(), adapter: "cc2", model: "claude-sonnet-5-5", effort: "medium" } as Member;
-    const el = call(ChatThread, { threadId: null, agent: own }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
-    expect((el.props.picker as El).props.value).toEqual({ cli: "cc2", model: "claude-sonnet-5-5", effort: "medium" });
+    const el = chiefComposer(call(ChatThread, { threadId: null, agent: own }));
+    expect(((el.props.runsOn as RunsOnFn)(NONE_NAMED).props.chief as Chief).value).toEqual({ cli: "cc2", model: "claude-sonnet-5-5", effort: "medium" });
   });
 
-  it("shows the CLI's letter, then the model and effort in words, and a caret: 'C Opus 5.5 · High'", () => {
+  it("shows 'Chief ·', the CLI's letter, the model in words and a caret: 'Chief · C Opus 5.5', the effort only in its title", () => {
     const html = pill({});
-    expect(text(html)).toBe("C Opus 5.5 · High");
-    expect(html).toContain('<span class="sb-cli" aria-hidden="true">C</span><span class="runs-on-pill-text">Opus 5.5 · High</span>');
+    expect(text(html)).toBe("Chief · C Opus 5.5");
+    expect(html).toContain('<span class="runs-on-trigger-who">Chief ·</span><span class="sb-cli" aria-hidden="true">C</span><span class="runs-on-trigger-text">Opus 5.5</span>');
     expect(html).toContain("lucide-chevron-down");
-    expect(html).toContain('aria-label="Claude Code, Opus 5.5 · High"');
+    expect(html).toContain('aria-label="Chief: Claude Code, Opus 5.5 · High"');
+    expect(html).toContain('title="What the Chief answers on: Claude Code · Opus 5.5 · High. A change applies from the next message"');
   });
 });
 
@@ -289,7 +310,7 @@ describe("a click in the box around the text, or on the tips under it (GA-83, HT
   // closest() answers for the selectors of the elements it is in).
   const press = (within: string[], over: Props = {}, where: "composer-box" | "composer-foot" = "composer-box") => {
     const focus = vi.fn();
-    const els = call(Composer, { ...composerEl.props, picker: null, editor: { current: { focus } }, ...over });
+    const els = call(Composer, { ...composerEl.props, runsOn: undefined, editor: { current: { focus } }, ...over });
     const el = els.find((e) => typeof e.props.className === "string" && (e.props.className as string).split(" ")[0] === where)!;
     expect(el).toBeDefined();
     const preventDefault = vi.fn();
@@ -662,8 +683,8 @@ describe("the chat's text box shows no scroll bar, and still scrolls (HT-58)", (
 describe("the composer on another computer's workspace (GA-328)", () => {
   // HT-71: the thread gives the shared box its words (chiefWords), so it is drawn again for each workspace
   const placeholder = () => {
-    const el = call(ChatThread, { threadId: "c1", agent: lead() }).find((e) => typeof e.type === "function" && "picker" in e.props)!;
-    return call(Composer, { ...el.props, picker: <span className="picker-here" /> })
+    const el = chiefComposer(call(ChatThread, { threadId: "c1", agent: lead() }));
+    return call(Composer, { ...el.props, runsOn: HERE })
       .find((e) => e.props.ariaLabel === "Message the Chief")?.props.placeholder;
   };
   it("says whose Chief it is; on this computer it is the Chief", async () => {

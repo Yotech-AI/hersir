@@ -1,7 +1,8 @@
 // GA-398 QA: the phone's pieces that need no browser (the rest is e2e/web/phone.spec.ts, in Chromium and WebKit).
 // - back.ts: the top bar's Back goes a step back when that step is the web app's, and to the chat (#/chat, HT-10) in this
 //   step's place otherwise (an earlier chat opened from a link); replaceRoute puts an address in its step's place.
-// - PhoneAttach: Take a photo (the camera: image/*, capture), Add photos (image/*, several) and Add files (any, several).
+// - PhoneAttach: one + (HT-149) over the three inputs: Take a photo (the camera: image/*, capture), Add photos (image/*,
+//   several) and Add files (any, several); the sheet with the three rows is in PhoneChat.test.tsx.
 // - the 44px touch target: GA-321's size-touch token, and the phone's rules only under 600px and only for .web-app.phone.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -91,7 +92,7 @@ describe("Back on the phone (back.ts)", () => {
 });
 
 describe("Take a photo, Add photos and Add files (PhoneAttach)", () => {
-  it("are three 44px buttons, each over its own file input: the camera's takes one image, the library's several, files any", async () => {
+  it("are one + (HT-149), with a file input for each: the camera's takes one image, the library's several, files any", async () => {
     const { PhoneAttach } = await import("./PhoneAttach");
     const html = renderToStaticMarkup(createElement(PhoneAttach, { disabled: false, onAdd: () => {}, onAdding: () => {} }));
     const inputs = [...html.matchAll(/<input [^>]*>/g)].map((m) => m[0]);
@@ -111,14 +112,14 @@ describe("Take a photo, Add photos and Add files (PhoneAttach)", () => {
       expect(i).toMatch(/tabindex="-1"/);
       expect(i).toMatch(/aria-hidden="true"/);
     }
-    // GA-321's names, word for word
-    expect([...html.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Take a photo", "Add photos", "Add files"]);
+    // HT-149: the row of three buttons under the box went; one + opens them as a sheet
+    expect([...html.matchAll(/<button [^>]*aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual(["Add photos or files"]);
   });
 
   it("are off with the message box", async () => {
     const { PhoneAttach } = await import("./PhoneAttach");
     const html = renderToStaticMarkup(createElement(PhoneAttach, { disabled: true, onAdd: () => {}, onAdding: () => {} }));
-    expect(html.match(/<button [^>]*disabled=""/g)).toHaveLength(3);
+    expect(html.match(/<button [^>]*disabled=""/g)).toHaveLength(1);
     expect(html.match(/<input [^>]*disabled=""/g)).toHaveLength(3);
   });
 });
@@ -199,6 +200,25 @@ describe("the fix round's phone rules (GA-398 QA 2 to 4)", () => {
 
   it("a held card's link in the waiting box is at least 44 high", () => {
     expect(rules).toMatch(/\.web-app\.phone \.pending-actions \.pa-held \.item-chip \{[^}]*min-height: var\(--size-touch\);/);
+  });
+});
+
+describe("the phone's frame and the Coordinator's block in the chat (HT-157)", () => {
+  const app = css("app.css");
+  const rules = app.slice(app.indexOf("/* ---------- the phone (GA-398")).replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("a Coordinator's name over its answer and a card chip under a waiting block are 44 high to tap", () => {
+    expect(rules).toMatch(/\.web-app\.phone \.coord-head \{[^}]*min-height: var\(--size-touch\);/);
+    expect(rules).toMatch(/\.web-app\.phone \.wf-links \.item-chip \{[^}]*min-height: var\(--size-touch\);/);
+  });
+
+  it("a folded question (Show what was asked) is 44 high on the phone, and the desktop row stays 32px", () => {
+    expect(rules).toMatch(/\.web-app\.phone \.ask-fold \{[^}]*min-height: var\(--size-touch\);/);
+    expect(css("components.css")).toMatch(/\.ask-fold \{[^}]*min-height: 32px;/);
+  });
+
+  it("the frame is --phone-h high, and 100dvh caps it, so a page that gets shorter without a visualViewport resize shrinks it", () => {
+    expect(rules).toMatch(/height: var\(--phone-h, 100dvh\); max-height: 100dvh;/);
   });
 });
 

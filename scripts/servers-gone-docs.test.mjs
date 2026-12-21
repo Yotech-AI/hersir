@@ -55,7 +55,8 @@ describe("docs/agent-tools.md: what is left of MCP servers in Hersir (HT-20)", (
   it("says what the first start after the update clears, once, and that a note comes only when there were servers", () => {
     const had = section(agentTools, "The servers Hersir had (HT-20)", 3);
     expect(had).not.toBeNull();
-    expect(had).toContain("- each server's secrets go from your keychain (`mcp/<server id>/env/<name>`, `mcp/<server id>/header/<name>` and `mcp/<server id>/oauth`, under the service `hersir` and `gizai` from before 0.17.0);");
+    // HT-127: their old items stay in the keychain, unused: deleting each would make macOS ask for the password again
+    expect(had).toContain("- each server's secrets in your keychain (`mcp/<server id>/env/<name>`, `mcp/<server id>/header/<name>` and `mcp/<server id>/oauth`, under the service `hersir` and `gizai` from before 0.17.0) are no longer used. 0.30.0 deleted them; since HT-127 they stay where they are, as deleting each would make macOS ask for the keychain password again;");
     expect(had).toContain("- the settings `mcp_servers`, `mcp_tools`, `mcp_last_run`, `cli_tools_seen` and `cli_tools_asked` go from Hersir's database, in the same write as the note below;");
     expect(had).toContain(`- when there were servers, your chat with the Chief gets one note with their names, like "${NOTE}" Without servers there is no note.`);
     expect(had).toContain("no database column is dropped");

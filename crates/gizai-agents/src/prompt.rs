@@ -432,9 +432,10 @@ pub fn rules_section(r: &RunRules) -> String {
             let writes = matches!(mode, "acceptEdits" | "auto" | "bypassPermissions");
             lines.push(temp_line(temp, writes.then_some("Make files with the Write tool."), mode == "acceptEdits"));
         }
+        // HT-108: a Codex run is on its app server, in its workspace-write sandbox: what the sandbox or the user's Codex rules
+        // don't allow asks in Hersir's chat (`approvalPolicy: "on-request"`), and the question waits there as Claude Code's does
         Kind::Codex => {
-            // Codex gets no allowed list: approval_policy "never" and its sandbox decide.
-            lines.push("Nobody can approve anything during this run: nothing is asked, and a command the sandbox blocks fails.".into());
+            lines.push(CLAUDE_ASKS.into());
             lines.push(temp_line(temp, None, false));
         }
         Kind::Other => {

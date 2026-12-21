@@ -201,14 +201,14 @@ async fn a_run_stopped_because_gizai_quit_saves_where_it_ended() {
 
 #[tokio::test]
 async fn a_run_on_another_coding_cli_saves_its_cli_and_where_it_ended() {
-    const FAKE_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-cli.sh");
     let tmp = tempfile::tempdir().unwrap();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
     let task = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     let mut clis = gizai_core::clis::list(&st.db).unwrap();
-    clis.push(gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: FAKE_CLI.into(), env: vec!["FAKE_KIND=codex".into()],
-                                      ..Default::default() });
+    // HT-108: Codex's app server (its fake)
+    clis.push(gizai_core::clis::Cli { name: "Codex".into(), kind: "codex".into(), command: crate::fake_codex::FAKE_CODEX.into(),
+                                      env: vec![crate::fake_codex::dir_line(&crate::fake_codex::folder(tmp.path()))], ..Default::default() });
     let codex = gizai_lib::clis::save(&st, clis).unwrap().into_iter().find(|c| c.cli.name == "Codex").unwrap().cli.id;
     let (_, agent) = gizai_core::team::all_agents(&st.db).unwrap().into_iter().find(|(_, m)| m.role_key == "backend").unwrap();
     gizai_core::team::update_agent(&st.db, &st.you_id, &agent.actor_id, gizai_core::model::AgentInput { name: agent.name.clone(),
