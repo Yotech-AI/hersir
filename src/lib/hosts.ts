@@ -15,6 +15,7 @@ import type { Host } from "../types";
 import { isReachable, offlineRefusal } from "./remote";
 import { newSession } from "./session";
 import { forgetKept } from "./share";
+import { go, type Route } from "../router";
 
 export const HOST_PARAM = "hersir.host";
 
@@ -152,6 +153,16 @@ export async function select(hostId: string): Promise<void> {
     set({ selected: prev, switching: false, error: String(e) });
     writeUrl(prev && own?.id !== prev ? prev : null);
   }
+}
+
+/** HT-177: opens `to` on the computer `hostId` (the rail's projects of every computer): at once when the window shows that
+ *  computer, else the window moves there (`select`, whose switch starts in this same call, so no page of the computer it
+ *  leaves reads the new route) and the route follows. No Switch computer step first. */
+export function openOn(hostId: string, to: Route) {
+  const shown = shownHost(state) ?? thisOf(state.hosts);
+  if (!shown || shown.id === hostId) { go(to); return; }
+  void select(hostId);
+  go(to);
 }
 
 /** Leaves the band: the next page of a host that went offline is its offline page. */
