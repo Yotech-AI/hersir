@@ -351,6 +351,11 @@ fn account(st: &AppState, cfg: &Config) -> Option<AccountSetting> {
     account_setting(st).filter(|a| a.server == cfg.server)
 }
 
+/// Whether this computer is signed in to Hersir Cloud (its account is kept), without asking the keychain.
+pub(crate) fn signed_in(st: &AppState) -> bool {
+    account(st, &st.cloud.config()).is_some()
+}
+
 fn write_account(st: &AppState, a: Option<&AccountSetting>) -> Result<(), String> {
     settings::set(&st.db, ACCOUNT_KEY, &a).map_err(|e| e.to_string())
 }
@@ -530,6 +535,8 @@ fn forget(st: &AppState, account: &AccountSetting, all: bool) {
     let _ = settings::set(&st.db, LAST_BACKUP_KEY, &None::<LastBackupSetting>);
     *lock(&st.cloud.seen) = Seen::default();
     *lock(&st.cloud.pending) = None;
+    // HT-176: a computer that isn't signed in can't be reached, so it isn't kept awake for that
+    crate::remote::apply_awake(st);
 }
 
 // ---- a session: the account and its API, the token renewed when due ----
@@ -800,6 +807,9 @@ pub fn sign_in(st: &AppState, open: impl Fn(&str) -> Result<(), String>, timeout
         Ok(()) => {
             let s = refresh(st);
             (st.notify)(Note::CloudChanged(s.clone()));
+            // HT-176: Use from other devices is on by default: keep-awake as it says, now that it can be reached
+            crate::remote::apply_awake(st);
+            crate::remote::changed(st);
             Ok(s)
         }
         Err(e) => {
@@ -1475,6 +1485,8 @@ pub fn remove_computer(st: &AppState, id: &str, lost: bool) -> Result<Vec<CloudC
         return Err("Which computer? Its id is missing.".into());
     }
     s.api.remove_device(id, lost).map_err(|e| failed(st, &s, e))?;
+    // HT-176: its sessions with this computer end at once
+    crate::remote::account::gone(st, id);
     if id == "me" || id.eq_ignore_ascii_case(st.db.device_id()) {
         forget(st, &s.account, true);
         changed(st);

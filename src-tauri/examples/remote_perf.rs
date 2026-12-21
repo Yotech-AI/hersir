@@ -1,5 +1,6 @@
 //! Measures the Board and Chat pages' reads on another computer's workspace (GA-421): two Hersirs in this one process,
-//! paired through the fake Hersir Cloud's relay as in the remote tests, "PC" the host on a big workspace that
+//! signed in to one account on the fake Hersir Cloud, whose relay carries their session as in the remote tests (HT-176:
+//! the same account is the trust, nothing pairs them), "PC" the host on a big workspace that
 //! `prep_perf` made, "MacBook" the device whose window shows PC. Each relayed message takes `--delay` ms (the fake relay's
 //! `set_relay_delay`), as over Hersir Cloud's relay.
 //!
@@ -12,7 +13,7 @@
 //! cargo run -p gizai --example remote_perf -- <dir> [--delay <ms>] [--times <n>]
 //! ```
 //! `<dir>` is PC's: its data in `<dir>/data`, as `prep_perf` made it. Its runs and chats start nothing (prep_perf pauses
-//! the agents), and nothing is written to it but what a Hersir writes when it starts and pairs.
+//! the agents), and nothing is written to it but what a Hersir writes when it starts and finds the account's devices.
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -142,13 +143,6 @@ fn main() {
     remote::set(&pc.st, RemoteChange { on: Some(true), keep_awake: None }).unwrap();
     start(&pc.st, &pc.id, &f);
     start(&mac.st, &mac.id, &f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").unwrap();
-    joining.join().unwrap().expect("MacBook paired");
     until("MacBook shows PC connected", 30, || (host_state(&mac.st, &pc.id) == "connected").then_some(()));
     forward::select(&mac.st, &pc.id).unwrap();
 

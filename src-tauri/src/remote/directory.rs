@@ -6,12 +6,12 @@
 //! - **A device** asks for it when a session with the host starts, and again when the host's `rows-changed` names
 //!   `projects` (`refresh`); it keeps that list, and only that list, in `remote_hosts.directory_json` (this computer's
 //!   table, never backed up as the host's data). The rail and an offline host's page show its projects from it.
-//! - **The same repository on two computers (A1)**: `repo_elsewhere(repoUrl)` finds the projects in the paired hosts'
+//! - **The same repository on two computers (A1)**: `repo_elsewhere(repoUrl)` finds the projects in the other hosts'
 //!   directories with the same repository (`host/owner/repo`, in lowercase, without `.git`), for the project form's note.
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{hosts_changed, noise, now, pairing};
+use super::{account, hosts_changed, noise, now};
 use crate::AppState;
 
 /// How long a device waits for a host's directory.
@@ -70,7 +70,7 @@ pub(crate) fn refresh(st: &AppState, host_id: &str) {
 /// Keeps a host's `remote_directory` answer: whether it changed anything.
 pub fn keep(st: &AppState, host_id: &str, answer: &Value) -> bool {
     let Some((name, dir)) = kept(answer) else { return false };
-    let Some(h) = pairing::host(st, host_id) else { return false };
+    let Some(h) = account::host(st, host_id) else { return false };
     let text = dir.to_string();
     let name = name.unwrap_or(h.name.clone());
     if h.directory_json.as_deref() == Some(text.as_str()) && name == h.name {
@@ -131,7 +131,7 @@ pub struct RepoElsewhere {
     pub name: String,
 }
 
-/// `repo_elsewhere(repoUrl)`: the projects of the paired hosts' directories with this repository, this computer's own
+/// `repo_elsewhere(repoUrl)`: the projects of the other hosts' directories with this repository, this computer's own
 /// projects left out; each host in the order of `hosts`.
 pub fn find(st: &AppState, repo_url: &str) -> Vec<RepoElsewhere> {
     let Some(want) = repo_key(repo_url) else { return vec![] };
