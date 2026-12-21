@@ -55,7 +55,9 @@ function demo() {
   }];
   // a question the Kade Coordinator asked in its own thread, after the Chief's: Waiting for you lists it with the Chief's
   const elsewhere: ChatMessage[] = [{ id: "demo-coord-ask", threadId: "demo-coord", role: "agent", authorId: "demo-coord", authorName: "KADE Coordinator",
-    createdAt: t0 + 9 * MIN, bodyMd: "KADE-2's rate limit is 60 a minute per IP. The tracking page polls every 5 s, so one open page uses 12. Keep 60?",
+    createdAt: t0 + 9 * MIN, bodyMd: "KADE-2's rate limit is 60 a minute per IP. The tracking page polls every 5 s, so one open page uses 12. Keep 60?\n\n"
+      + "To see what a page uses now, run:\n\n```\ncurl -s -o /dev/null -w '%{http_code} %{time_total}s\\n' -H 'Accept: application/json' "
+      + "'https://kade-portal.test/api/tracking/KD-20931?poll=1&client=driver-app'\n```\n\nThen:\n\n```\ncd ~/kade-portal\nphp artisan route:list --path=tracking\n```",
     item: ask({ kind: "question", title: "Rate limit for the tracking endpoint?", tasks: ["KADE-2"], answers: ["Keep 60 a minute", "Raise it to 120"], recommended: 1 }) }];
   return { messages, pending, elsewhere };
 }
