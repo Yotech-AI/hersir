@@ -25,7 +25,7 @@ import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade, mergedParts } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
-import { AnswerRow } from "./AnswerRow";
+import { AnswerRow, FileLinksIn } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
 import { AskBlock } from "./AskBlock";
 import { ProgressBlock } from "./ProgressBlock";
@@ -220,17 +220,19 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
   return (
     <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
       <div className="chat-body">
-        {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
-        {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
-          : p.m.id === steps[0]?.id ? <StepsFold key="steps" steps={steps} live={!!live} />
-          : steps.some((s) => s.id === p.m.id) ? null
-          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
-          : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
-        {live}
-        {linked.length > 0 && <PullRows cards={linked} />}
-        <AnswerRow items={g.items} you={youId} />
-        {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
-        {after}
+        <FileLinksIn items={g.items}>
+          {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
+          {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+            : p.m.id === steps[0]?.id ? <StepsFold key="steps" steps={steps} live={!!live} />
+            : steps.some((s) => s.id === p.m.id) ? null
+            : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
+            : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
+          {live}
+          {linked.length > 0 && <PullRows cards={linked} />}
+          <AnswerRow items={g.items} you={youId} />
+          {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
+          {after}
+        </FileLinksIn>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
-import { Fragment, memo, useState } from "react";
+import { createContext, Fragment, memo, useContext, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import type { Element, ElementContent } from "hast";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FileCode } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { viewUrl } from "../lib/markdown";
@@ -60,9 +60,26 @@ function CodeBlock({ node, children }: { node?: Element; children?: React.ReactN
   );
 }
 
+/** T3 Code's file links: a file a chat answer names in inline code and Hersir found (AnswerRow's FileLinksIn), by the code
+ *  as written: where it is (its title) and what opens it. None outside a chat answer. */
+export type FileLink = { title: string; open: () => void };
+export const FileLinks = createContext<ReadonlyMap<string, FileLink>>(new Map());
+
+/** Code: inline code that is one of FileLinks is a link with a file icon (a code block's text ends in a newline, so it never
+ *  is one). */
+function Code({ className, children }: { className?: string; children?: React.ReactNode }) {
+  const link = useContext(FileLinks).get(typeof children === "string" ? children : "");
+  if (!link) return <code className={className}>{children}</code>;
+  return (
+    <button type="button" className="file-link" title={link.title} onClick={(e) => { e.stopPropagation(); link.open(); }}>
+      <FileCode className="icon sm" /><code>{children}</code></button>
+  );
+}
+
 const PLUGINS = [remarkGfm];
 const COMPONENTS: Components = {
   pre: ({ node, children }) => <CodeBlock node={node}>{children}</CodeBlock>,
+  code: ({ className, children }) => <Code className={className}>{children}</Code>,
   a: ({ href, children }) => {
     const item = parseItemUrl(href);
     if (item) return <ItemChip kind={item.kind} itemKey={item.key}>{children}</ItemChip>;

@@ -1,7 +1,7 @@
 // Browser mode's demo chat (mockChat.ts): a conversation with the Chief to see the chat's screens without a backend. Its
 // questions wait until answered: an answer sent for one folds it and shows as your message.
 import { describe, expect, it, vi } from "vitest";
-import type { ChatItem, ChatPage, ChatStatus, ChatThread, PendingAction, Waiting } from "../types";
+import type { ChatItem, ChatPage, ChatStatus, ChatThread, EditorFolder, PendingAction, Waiting } from "../types";
 
 vi.mock("@tauri-apps/api/event", () => ({ emit: () => Promise.resolve() }));
 
@@ -31,6 +31,21 @@ describe("browser mode's demo chat", () => {
     expect((await answer("waiting", {}) as Waiting[]).map((w) => w.id)).toEqual(["demo-coord-ask"]);
     const after = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
     expect(after.at(-1)).toMatchObject({ role: "user", bodyMd: "Merge it" });
+  });
+
+  // T3 Code's file links: an answer names a file in code, which is in the Kade portal's folder in the Editor's folders, so
+  // its link shows and opens
+  it("names a file in code that the Editor's folders hold, and reads it", async () => {
+    const answer = await load();
+    const chat = await answer("main_chat", {}) as ChatThread;
+    const page = await answer("chat_messages_page", { threadId: chat.id }) as ChatPage;
+    expect(page.messages.some((m) => m.bodyMd?.includes("`app/Exports/InvoiceCsv.php`"))).toBe(true);
+    const [kade] = await answer("editor_folders", {}) as EditorFolder[];
+    expect(kade).toMatchObject({ kind: "project", projectId: "01a1b19a-2be5-77c9-94a7-49c1eb4154a3" });
+    expect(await answer("editor_versions", { folder: kade!.id, paths: ["app/Exports/InvoiceCsv.php", "app/Nope.php"] })).toEqual(["demo", ""]);
+    expect(await answer("editor_read", { folder: kade!.id, path: "app/Exports/InvoiceCsv.php" })).toMatchObject({ readOnly: true, text: expect.stringContaining("class InvoiceCsv") });
+    // the Editor tab's status bar shows the folder's branch
+    expect(await answer("editor_git", { folder: kade!.id })).toEqual({ branch: "main", files: {}, uncommitted: 0 });
   });
 
   // as the backend: send_chat answers with the chat's id (not the message's, which the page took for another chat), and

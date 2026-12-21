@@ -98,7 +98,7 @@ vi.mock("../../lib/chatSide", async (orig) => ({
 vi.mock("../../lib/windowFocus", async (orig) => ({ ...(await orig<object>()), whenShown: (fn: () => void) => ({ run: fn, stop: () => {} }) }));
 // the Chief's text as it is (react-markdown needs no DOM, but its parts aren't what these tests are about), no row of buttons
 vi.mock("../MarkdownView", () => ({ MarkdownView: ({ md }: { md: string }) => <div className="md">{md}</div>, LinkedText: ({ text }: { text: string }) => <>{text}</> }));
-vi.mock("./AnswerRow", () => ({ AnswerRow: () => null }));
+vi.mock("./AnswerRow", () => ({ AnswerRow: () => null, FileLinksIn: ({ children }: { children: React.ReactNode }) => children }));
 // Diffstat's count, as lib/changes.ts has it (that module loads CodeMirror's merge view, which needs a DOM)
 vi.mock("../../lib/changes", () => ({ count: (n: number) => n.toLocaleString("en-GB") }));
 

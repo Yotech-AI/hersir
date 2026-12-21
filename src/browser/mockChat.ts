@@ -2,7 +2,7 @@
 // (your messages, the Chief's text and tool calls, a question answered and one waiting, a call waiting for your OK) show
 // without a backend. A ready answer sent for a question folds it and shows as your message, until the page is reloaded.
 import { emit } from "@tauri-apps/api/event";
-import type { ChatAsk, ChatMessage, ChatStatus, ChatThread, PendingAction, Waiting } from "../types";
+import type { ChatAsk, ChatMessage, ChatStatus, ChatThread, EditorFolder, FolderGit, OpenedFile, PendingAction, Waiting } from "../types";
 
 type Row = Record<string, unknown>;
 
@@ -32,7 +32,8 @@ function demo() {
     tool(1, "run-1", "mcp__hersir__update_task", { task: "KADE-9" }, "KADE-9 isn't a card in Kade portal", true),
     msg("agent", 2, { runId: "run-1", bodyMd: "Four cards are open on **Kade portal**:\n\n- KADE-1 Export invoices as CSV, in progress\n"
       + "- KADE-2 Rate limit the public tracking endpoint, in testing\n- KADE-3 Remember column order per user, in review\n"
-      + "- KADE-4 Driver app offline queue, still in the backlog\n\nKADE-1 to KADE-3 make Friday. KADE-4 doesn't." }),
+      + "- KADE-4 Driver app offline queue, still in the backlog\n\nKADE-1 to KADE-3 make Friday. KADE-4 doesn't.\n\n"
+      + "KADE-1's export is in `app/Exports/InvoiceCsv.php`, and the CSV's header row at `app/Exports/InvoiceCsv.php:18`." }),
     msg("agent", 2, { runId: "run-1", bodyMd: "KADE-4 is still a one-page spec. Should I move it out of this week, or split off a smaller first step we can show?",
       item: ask({ kind: "question", title: "What to do with KADE-4 before the demo?", taskIds: [KADE_4], tasks: ["KADE-4"],
         answers: ["Move it to next week", "Split off a smaller first step", "Keep it, I'll decide Thursday"], recommended: 2,
@@ -63,6 +64,19 @@ function demo() {
 }
 
 const state = demo();
+
+// The Kade portal's folder in the Editor's folders, with the one file the demo names: its file link shows, and opens it.
+const KADE_FOLDER: EditorFolder = { id: "/home/you/code/kade", path: "~/code/kade", name: "kade", kind: "project",
+  projectId: "01a1b19a-2be5-77c9-94a7-49c1eb4154a3", taskId: null, readOnly: false, readOnlyWhy: null };
+const FILES: Record<string, string> = {
+  "app/Exports/InvoiceCsv.php": ["<?php", "", "namespace App\\Exports;", "", "use App\\Models\\Invoice;", "use Illuminate\\Support\\Collection;", "",
+    "/** Invoices as CSV, for the office's monthly export (KADE-1). */", "class InvoiceCsv", "{", "    public function __construct(private Collection $invoices)",
+    "    {", "    }", "", "    public function rows(): array", "    {", "        $rows = [];", "        $rows[] = ['Number', 'Customer', 'Date', 'Total'];",
+    "        foreach ($this->invoices as $i) {", "            $rows[] = [$i->number, $i->customer->name, $i->issued_on->toDateString(), $i->total];",
+    "        }", "        return $rows;", "    }", "}", ""].join("\n"),
+};
+const opened = ({ path }: Row): OpenedFile => ({ path: String(path), text: FILES[String(path)] ?? "", binary: false, tooLarge: false, readOnly: true,
+  readOnlyWhy: "Browser mode's demo", crlf: false, bom: false, version: "demo" });
 /** When the answer to your last message started: the Chief "thinks" until Stop (it never writes one), or null. */
 let answering: number | null = null;
 
@@ -151,6 +165,10 @@ const ANSWERS: Record<string, (args: Row) => unknown> = {
   pending_actions: () => structuredClone(state.pending),
   send_chat: send,
   chat_live: live,
+  editor_folders: () => [structuredClone(KADE_FOLDER)],
+  editor_versions: ({ folder, paths }) => (paths as string[]).map((p) => (folder === KADE_FOLDER.id && p in FILES ? "demo" : "")),
+  editor_read: opened,
+  editor_git: (): FolderGit => ({ branch: "main", files: {}, uncommitted: 0 }),
   stop_chat: stop,
   dismiss_item: dismiss,
   approve_pending_action: decide,
