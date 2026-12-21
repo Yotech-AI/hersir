@@ -9,7 +9,7 @@
 // project named with @ (ProjectPills), first of the pills: a pick there goes with the message only. HT-123: with `runsOn`
 // (the Chief chat's), one trigger in the pills' place instead (RunsOnPanel), handed the projects named and their picks.
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
+import { ArrowUp, AtSign, LoaderCircle, Paperclip, Plus, Square } from "lucide-react";
 import { checkFiles, pasteClipboardImage } from "../../api";
 import { addPaths, isUpload } from "../../lib/files";
 import { clearDraft, onDraftCleared, readDraft, saveDraft, savedThisRun } from "../../lib/drafts";
@@ -35,10 +35,14 @@ export type ComposerText = {
   text: () => string; files: () => string[]; set: (text: string) => void; add: (paths: string[]) => Promise<string[]>; clear: () => void;
   /** HT-23: the pills' picks for the projects the text still names, to send with it. */
   picks: () => RunsOnPick[];
+  /** HT-149: puts a message back in the box as it was (its text and its files), when a send from the phone that emptied
+   *  the box at once didn't go. */
+  restore: (text: string, files: string[]) => void;
 };
 
-/** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone), and Send's title
- *  while it answers. `send`: Send's own words, shown on it (T3 Code's Submit), when the box takes your answer. */
+/** The box's words: its name for a screen reader, its placeholder (while it answers, and on a phone: HT-149, the phone's is
+ *  the same while it answers, where the status line says it works), and Send's title while it answers. `send`: Send's own
+ *  words, shown on it (T3 Code's Submit), when the box takes your answer. */
 export type ComposerWords = { label: string; placeholder: string; working: string; phone: string; sendWorking: string; stop: string; send?: string };
 /** Resume's title (`onResume`). */
 const RESUME_TITLE = "Continue where it stopped";
@@ -46,7 +50,7 @@ const RESUME_TITLE = "Continue where it stopped";
 /** The Chief chat's words. `on`: " on <computer>" on another computer's workspace (GA-328), else "". */
 export const chiefWords = (on: string): ComposerWords => ({
   label: "Message the Chief", placeholder: `Ask the Chief${on}. @ names a project`, working: "Message the Chief. It reads it at its next step",
-  phone: `Message the Chief${on}…`, sendWorking: "Send: the Chief reads it at its next step", stop: "Stop the answer",
+  phone: "Message the Chief", sendWorking: "Send: the Chief reads it at its next step", stop: "Stop the answer",
 });
 
 /** T3 Code's: while the sheet above the box holds an ask, what you type there is your own answer to it. */
@@ -58,7 +62,7 @@ export const answerWords = (chat: ComposerWords): ComposerWords => ({
 /** HT-71: a Coordinator's words, by its name ("HT Coordinator"). */
 export const coordinatorWords = (name: string): ComposerWords => ({
   label: `Message ${name}`, placeholder: `Write to ${name}`, working: `Message ${name}. It reads it at its next step`,
-  phone: `Message ${name}…`, sendWorking: `Send: ${name} reads it at its next step`, stop: `Stop ${name}'s answer`,
+  phone: `Message ${name}`, sendWorking: `Send: ${name} reads it at its next step`, stop: `Stop ${name}'s answer`,
 });
 
 /** HT-85: how long typing waits before the draft is saved. */
@@ -179,6 +183,7 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
     text: () => valueRef.current, files: () => filesRef.current, set: setValue, add,
     clear: () => clearDraft(draftKey),
     picks: () => picksToSend(valueRef.current, pickedRef.current),
+    restore: (text, paths) => { setValue(text); setFiles(paths); },
   }));
   // The draft of this key cleared (a send that worked, also one sent before this box was drawn again): the box empties.
   // It may go before it draws again (a new chat's first message opens that chat): what it saves then is empty.
@@ -223,24 +228,33 @@ export function Composer({ box, draftKey, words, onCheck, onNote, onSend, onStop
     <MarkdownEditor className="composer-editor" toolbar={false} value={value} onChange={setValue} onEnter={phone ? undefined : (md) => onSend(md)} disabled={disabled}
       onPasteNoText={disabled ? undefined : pasteImage}
       pickerUp handle={editor} ariaLabel={words.label} autoFocus={asked !== null && !disabled && !phone}
-      placeholder={working ? words.working : phone ? words.phone : words.placeholder} />
+      placeholder={phone ? words.phone : working ? words.working : words.placeholder} />
   );
-  // GA-398 (design/hersir-phone.md P10): on the phone the box holds the files and the text; under it Take a photo, Add
-  // photos and Add files, and a round Send (Stop beside it while it answers), each 44px for a thumb.
+  // GA-398, HT-149 (design/pwa-2/README.md, the part Composer): on the phone one rounded box holds the files, the text and
+  // under it a row with + on the left (the camera, photos and files, as one sheet: PhoneAttach) and one round button on the
+  // right: Send, dim while the box is empty and blue once there is text; while it answers and the box is empty, a square
+  // Stop in its place (in text, not teal: teal is for an agent at work). With text while it answers it is Send again: the
+  // message goes into that answer (HT-63). Each is 44px to tap, drawn smaller (36 and 32) inside.
   if (phone) {
+    const stopping = pending?.busy === "stop";
     return (
-      <>
-        <div className={`composer-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>{chips}{text}</div>
+      <div className={`composer-box phone-box${disabled ? " disabled" : ""}`} onMouseDown={toText}>
+        {chips}
+        {text}
         <div className="phone-composer-foot">
           <PhoneAttach disabled={disabled} onAdd={add} onAdding={setAdding} />
-          {working && onStop && pending && <BusyButton className="btn stop-btn" pending={pending} name="stop" busyLabel="Stopping…" icon={<Square className="icon" />} onClick={onStop}
-            title={words.stop}>Stop</BusyButton>}
-          {(!working || ready) && (
-            <button type="button" className="btn primary icon-only phone-send" onClick={sendClick} disabled={disabled || busy || adding || !(ready || resume)}
-              aria-label={resume ? "Resume" : words.send ?? "Send"} title={resume ? RESUME_TITLE : working ? words.sendWorking : words.send ?? "Send"}><ArrowUp className="icon" /></button>
+          {working && !ready && onStop && pending ? (
+            <button className="btn stop-btn" onClick={onStop} disabled={pending.busy !== null} aria-busy={stopping || undefined}
+              aria-label={stopping ? "Stopping…" : "Stop"} title={words.stop}>
+              <span className="phone-disc">{stopping ? <LoaderCircle className="icon spin" /> : <span className="phone-square" />}</span>
+            </button>
+          ) : (
+            <button type="button" className={`btn phone-send${ready || resume ? " ready" : ""}`} onClick={sendClick} disabled={disabled || busy || adding || !(ready || resume)}
+              aria-label={resume ? "Resume" : words.send ?? "Send"} title={resume ? RESUME_TITLE : working ? words.sendWorking : words.send ?? "Send"}>
+              <span className="phone-disc"><ArrowUp className="icon" /></span></button>
           )}
         </div>
-      </>
+      </div>
     );
   }
   // HT-53 (like Claude's): the box is taller while empty. Files you add at the top, then the text across the box's width

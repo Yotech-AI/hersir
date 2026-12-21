@@ -10,14 +10,18 @@
 //   sends DELETE /devices/me/push and turns them off on PC. The browser's push service is stood in for (headless
 //   Chromium has none): PushManager's subscribe and getSubscription are faked in the page;
 // - Chromium: the manifest parses and Chrome finds the PWA installable;
-// - Safari on an iPhone outside the Home Screen (navigator.standalone false, faked in both browsers): S5 at the start until
-//   Not now, again from Allow notifications; not in the Home Screen app. S5, S6 and S7 are photographed at 375 and 430 px,
-//   dark and light, into the results folder.
+// - HT-154: Safari on an iPhone outside the Home Screen (an iPhone's user agent, navigator.standalone false, faked in both
+//   browsers): A1's last line opens I1 before anything is stored, Got it closes it; no line on Android, in a computer's
+//   browser or in the Home Screen app; nothing between pairing and the chat; Allow notifications there opens I1;
+// - HT-154: N1 (#/settings/notifications) reads PC's switches for this phone (on, on, on, off) and a switch changes PC's
+//   at once (web_host's GET /devices pushKinds); Settings' row opens it once notifications are on; Turn off notifications
+//   still turns pushes off on PC. A1, I1, S6, S7 and N1 are photographed at 375 and 430 px, dark and light, into the
+//   results folder.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, webcrypto } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
-import { CONTROL, FIXTURE_FILE, VAPID_PUBLIC_KEY } from "../../playwright.config";
+import { CONTROL, FIXTURE_FILE, SIGN_IN_PWA, VAPID_PUBLIC_KEY } from "../../playwright.config";
 
 type Fixture = { deviceId: string; boxSecret: string; hosts: { hostId: string; name: string; boxPub: string }[] };
 type Shown = { title: string; body: string; tag: string; data: { url?: string; host?: string | null } | null };
@@ -331,7 +335,7 @@ test.describe("Allow notifications", () => {
   });
 });
 
-// ---- S5 Add to Home Screen, and the pictures of S5 to S7 ----
+// ---- HT-154: I1 Add to Home Screen (from A1's last line, and Allow notifications), N1, and their pictures ----
 
 /** Safari on an iPhone: navigator.standalone (false in a tab, true from the Home Screen) and touch. */
 async function iphone(page: Page, standalone: boolean) {
@@ -341,92 +345,226 @@ async function iphone(page: Page, standalone: boolean) {
   }, standalone);
 }
 
-const S5 = [
-  "Add Hersir to your Home Screen",
-  "On iPhone, Hersir can notify you only when it opens from your Home Screen. It takes three taps.",
-  "Tap Share in Safari's toolbar.",
-  "Choose Add to Home Screen, then Add.",
-  "Open Hersir from your Home Screen, then allow notifications in its Settings.",
-];
+const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+const A1_TITLE = "Hersir on your phone";
+const A1_LAST = "On iPhone, add Hersir to your Home Screen first.";
+const I1 = {
+  title: "Add Hersir to your Home Screen",
+  why: "On iPhone, notifications only come to Hersir on the Home Screen.",
+  steps: ["Tap Share in Safari's bar", "Tap Add to Home Screen", "Open Hersir there and sign in"],
+};
+const N1 = {
+  label: "Tell me on this phone when",
+  kinds: ["The Chief asks something", "An agent asks to run something", "A card is ready for review", "A run failed"],
+  foot: "PC sends these. Each computer has its own switches.",
+};
 
-test.describe("Add to Home Screen (S5)", () => {
-  test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+/** What the sign-in PWA keeps: the names of its IndexedDB databases and how many keys its storage has (nothing before
+ *  you sign in). */
+const storedNothing = (page: Page) => page.evaluate(async () => {
+  const dbs = typeof indexedDB.databases === "function" ? (await indexedDB.databases()).map((d) => d.name) : [];
+  let device = false;
+  if (dbs.includes("hersir")) {
+    device = await new Promise<boolean>((resolve) => {
+      const r = indexedDB.open("hersir");
+      r.onsuccess = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains("token")) { db.close(); resolve(false); return; }
+        const g = db.transaction("token").objectStore("token").get("device");
+        g.onsuccess = () => { db.close(); resolve(!!g.result); };
+        g.onerror = () => { db.close(); resolve(false); };
+      };
+      r.onerror = () => resolve(false);
+    });
+  }
+  return { device, local: localStorage.length };
+});
+
+test.describe("I1 Add to Home Screen, from A1's last line", () => {
+  test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
   test.skip(({ browserName }) => browserName === "firefox");
 
-  test("Safari's tab: S5 at the start with GA-321's words, until Not now in this tab; Allow notifications opens it again", async ({ page }) => {
+  test("Safari's tab on an iPhone: A1 ends with the line, Show me how opens I1 before anything is stored, Got it closes it", async ({ page }) => {
     await iphone(page, false);
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: S5[0], exact: true })).toBeVisible({ timeout: 45_000 });
-    for (const t of S5.slice(1)) await expect(page.getByText(t, { exact: true })).toBeVisible();
-    const notNow = page.getByRole("button", { name: "Not now", exact: true });
-    await expect(notNow).toBeVisible();
-    await expect(page.locator(".composer-editor")).toHaveCount(0);
-    const nb = await notNow.boundingBox();
-    expect(nb!.height).toBeGreaterThanOrEqual(44);
-    await notNow.tap();
-    await expect(page.getByRole("heading", { name: S5[0], exact: true })).toHaveCount(0);
-    await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
-    // the same tab again: no S5
-    await page.reload();
-    await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole("heading", { name: S5[0], exact: true })).toHaveCount(0);
-    // Settings' Allow notifications says so in Safari's tab: S5
-    await page.goto("/#/settings");
-    const allow = page.getByRole("button", { name: "Allow notifications", exact: true });
-    await expect(allow).toBeEnabled({ timeout: 30_000 });
-    await allow.tap();
-    await expect(page.getByRole("heading", { name: S5[0], exact: true })).toBeVisible();
+    await page.goto(SIGN_IN_PWA);
+    await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible({ timeout: 45_000 });
+    const before = await storedNothing(page);
+    expect(before.device).toBe(false);
+    await expect(page.getByText(A1_LAST)).toBeVisible();
+    const how = page.getByRole("button", { name: "Show me how", exact: true });
+    await expect(how).toBeVisible();
+    await how.tap();
+    const sheet = page.getByRole("dialog", { name: I1.title });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText(I1.why, { exact: true })).toBeVisible();
+    await expect(sheet.locator("ol li")).toHaveText(I1.steps);
+    await expect(sheet.locator("ol li svg")).toHaveCount(3);
+    const ok = sheet.getByRole("button", { name: "Got it", exact: true });
+    await expect(ok).toBeFocused();
+    expect((await ok.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // nothing was stored by opening it, and A1 is still under it
+    expect(await storedNothing(page)).toEqual(before);
+    await ok.tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible();
+    await expect(page.locator(".web-ways button")).toHaveText(["Continue with Google", "Continue with email"]);
+    // Escape closes it too
+    await how.tap();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
   });
 
-  test("a new tab shows S5 again; the Home Screen app never does", async ({ browser, baseURL }) => {
-    for (const standalone of [false, true]) {
-      const ctx = await browser.newContext({ viewport: SIZES[0], isMobile: true, hasTouch: true });
+  test("no line on Android, in a computer's browser, or in the Home Screen app", async ({ browser }) => {
+    const cases = [
+      { name: "the Home Screen app", ua: IPHONE_SAFARI, mobile: true, standalone: true as boolean | null },
+      { name: "Android", ua: ANDROID_CHROME, mobile: true, standalone: null },
+      { name: "a computer's browser", ua: undefined, mobile: false, standalone: null },
+    ];
+    for (const c of cases) {
+      const ctx = await browser.newContext({ viewport: c.mobile ? SIZES[0] : { width: 1280, height: 800 }, isMobile: c.mobile, hasTouch: c.mobile,
+        ...(c.ua ? { userAgent: c.ua } : {}) });
       const p = await ctx.newPage();
-      await iphone(p, standalone);
-      await p.goto(new URL("/", baseURL).href);
-      if (standalone) {
-        await expect(p.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
-        await expect(p.getByRole("heading", { name: S5[0], exact: true })).toHaveCount(0);
-      } else {
-        await expect(p.getByRole("heading", { name: S5[0], exact: true })).toBeVisible({ timeout: 45_000 });
-      }
+      if (c.standalone !== null) await iphone(p, c.standalone);
+      else if (c.mobile) await p.addInitScript(() => { Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5, configurable: true }); });
+      await p.goto(SIGN_IN_PWA);
+      await expect(p.getByRole("heading", { name: A1_TITLE, exact: true }), c.name).toBeVisible({ timeout: 45_000 });
+      await expect(p.locator(".web-ways button"), c.name).toHaveText(["Continue with Google", "Continue with email"]);
+      await expect(p.getByText(A1_LAST), c.name).toHaveCount(0);
+      await expect(p.getByRole("button", { name: "Show me how" }), c.name).toHaveCount(0);
       await ctx.close();
     }
   });
 
-});
-
-test.describe("S5 to S7, photographed", () => {
-  test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  test.skip(({ browserName }) => browserName !== "chromium", "once is enough; S7 needs the faked push service");
-
-  test("pictures of S5, S6 and S7 at 375 and 430 px, dark and light (for the comparison with GA-321)", async ({ page, context }) => {
-    await fakePushService(page);
+  test("the paired phone in Safari's tab opens the chat with nothing between; Allow notifications there opens I1", async ({ page }) => {
     await iphone(page, false);
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: S5[0], exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole("heading", { name: I1.title, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Not now" })).toHaveCount(0);
+    await page.goto("/#/settings");
+    const allow = page.getByRole("button", { name: "Allow notifications", exact: true });
+    await expect(allow).toBeEnabled({ timeout: 30_000 });
+    await allow.tap();
+    const sheet = page.getByRole("dialog", { name: I1.title });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("ol li")).toHaveText(I1.steps);
+    await sheet.getByRole("button", { name: "Got it", exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(allow).toBeVisible();
+  });
+});
+
+const pushKindsOnPc = async (request: APIRequestContext, deviceId: string) =>
+  (await control<(Device & { pushKinds?: Record<string, boolean> })[]>(request, "/devices")).find((d) => d.id === deviceId)?.pushKinds ?? null;
+
+test.describe("N1, Settings → Notifications", () => {
+  test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true });
+  test.skip(({ browserName }) => browserName === "firefox");
+
+  test("Tell me on this phone when, four switches on, on, on, off from PC, the footnote; a switch changes PC's for this phone at once", async ({ page, request }) => {
+    const ready = await control<{ deviceId: string }>(request, "/ready");
+    expect(await pushKindsOnPc(request, ready.deviceId)).toEqual({ chief: true, agentAsks: true, review: true, runFailed: false });
+    await page.goto("/");
+    await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
+    await page.goto("/#/settings/notifications");
+    await expect(page.locator(".phone-top")).toContainText("Notifications");
+    await expect(page.getByRole("heading", { name: N1.label, exact: true })).toBeVisible({ timeout: 30_000 });
+    const switches = page.getByRole("switch");
+    await expect(switches).toHaveCount(4);
+    for (const [i, name] of N1.kinds.entries()) await expect(page.locator(".web-switch-row").nth(i)).toHaveText(name);
+    const checked = () => switches.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).checked));
+    expect(await checked()).toEqual([true, true, true, false]);
+    await expect(page.getByText(N1.foot, { exact: true })).toBeVisible();
+    // one change at a time: a switch, then PC's answer, before the next
+    const flip = async (name: string) => {
+      await page.getByRole("switch", { name }).tap();
+      await expect(page.locator(".web-switches[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+    };
+
+    // A run failed on: PC has it for this phone at once, the others as they were
+    await flip("A run failed");
+    await expect.poll(() => pushKindsOnPc(request, ready.deviceId), { timeout: 15_000 }).toEqual({ chief: true, agentAsks: true, review: true, runFailed: true });
+    // The Chief asks something off
+    await flip("The Chief asks something");
+    await expect.poll(() => pushKindsOnPc(request, ready.deviceId), { timeout: 15_000 }).toEqual({ chief: false, agentAsks: true, review: true, runFailed: true });
+    // read from PC again on a new visit
+    await page.reload();
+    await expect(page.getByRole("heading", { name: N1.label, exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect.poll(checked, { timeout: 30_000 }).toEqual([false, true, true, true]);
+
+    // back as they were, for the next test; Back goes to Settings
+    await flip("A run failed");
+    await expect.poll(() => pushKindsOnPc(request, ready.deviceId), { timeout: 15_000 }).toEqual({ chief: false, agentAsks: true, review: true, runFailed: false });
+    await flip("The Chief asks something");
+    await expect.poll(() => pushKindsOnPc(request, ready.deviceId), { timeout: 15_000 }).toEqual({ chief: true, agentAsks: true, review: true, runFailed: false });
+    await page.locator(".phone-top").getByRole("button", { name: "Back" }).tap();
+    await expect(page).toHaveURL(/#\/settings$/);
+  });
+
+  test("once notifications are on, Settings has the row that opens N1; Turn off notifications still turns PC's off", async ({ page, context, request, browserName }) => {
+    test.skip(browserName !== "chromium", "Playwright's WebKit has no Web Push");
+    const ready = await control<{ deviceId: string }>(request, "/ready");
+    await fakePushService(page);
+    await page.goto("/");
+    await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });
+    await page.goto("/#/settings");
+    await context.grantPermissions(["notifications"], { origin: origin(page) });
+    const allow = page.getByRole("button", { name: "Allow notifications", exact: true });
+    await expect(allow).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByText("Choose what PC sends this phone")).toHaveCount(0);
+    await allow.tap();
+    await expect(page.getByText("Notifications are on for this phone.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => pushOnPc(request, ready.deviceId), { timeout: 15_000 }).toBe(true);
+    await page.getByRole("link", { name: "Choose what PC sends this phone" }).tap();
+    await expect(page).toHaveURL(/#\/settings\/notifications$/);
+    await expect(page.getByRole("heading", { name: N1.label, exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.locator(".phone-top").getByRole("button", { name: "Back" }).tap();
+    await page.getByRole("button", { name: "Turn off notifications", exact: true }).tap();
+    await expect(allow).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => pushOnPc(request, ready.deviceId), { timeout: 15_000 }).toBe(false);
+    // the switches per kind stay as they were
+    expect(await pushKindsOnPc(request, ready.deviceId)).toEqual({ chief: true, agentAsks: true, review: true, runFailed: false });
+  });
+});
+
+test.describe("I1, N1, S6 and S7, photographed", () => {
+  test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
+  test.skip(({ browserName }) => browserName !== "chromium", "once is enough; S7 needs the faked push service");
+
+  test("pictures of I1 (on A1), N1, S6 and S7 at 375 and 430 px, dark and light", async ({ page, context }) => {
     const dir = test.info().outputPath();
     const shoot = async (name: string) => {
       for (const size of SIZES) for (const theme of ["dark", "light"] as const) {
         await page.setViewportSize(size);
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(300);
         await page.screenshot({ path: join(dir, `${name}-${size.width}-${theme}.png`) });
       }
     };
-    await shoot("S5");
-    await page.getByRole("button", { name: "Not now", exact: true }).tap();
-    await page.goto("/#/settings");
-    // S6 outside Safari's tab: the Home Screen app
+    await fakePushService(page);
+    await iphone(page, false);
+    await page.goto(SIGN_IN_PWA);
+    await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible({ timeout: 45_000 });
+    await shoot("A1");
+    await page.getByRole("button", { name: "Show me how", exact: true }).tap();
+    await expect(page.getByRole("dialog", { name: I1.title })).toBeVisible();
+    await shoot("I1");
+    // S6, S7 and N1 in the Home Screen app
     await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, "standalone", { get: () => true, configurable: true }); });
-    await page.reload();
+    await page.goto("/#/settings");
     await context.grantPermissions(["notifications"], { origin: origin(page) });
     const allow = page.getByRole("button", { name: "Allow notifications", exact: true });
-    await expect(allow).toBeEnabled({ timeout: 30_000 });
+    await expect(allow).toBeEnabled({ timeout: 45_000 });
     await shoot("S6");
     await allow.tap();
     await expect(page.getByText("Notifications are on for this phone.", { exact: true })).toBeVisible({ timeout: 30_000 });
     await shoot("S7");
+    await page.getByRole("link", { name: "Choose what PC sends this phone" }).tap();
+    await expect(page.getByRole("switch")).toHaveCount(4, { timeout: 30_000 });
+    await shoot("N1");
+    await page.locator(".phone-top").getByRole("button", { name: "Back" }).tap();
     await page.getByRole("button", { name: "Turn off notifications", exact: true }).tap();
     await expect(allow).toBeVisible({ timeout: 30_000 });
     test.info().annotations.push({ type: "pictures", description: dir });

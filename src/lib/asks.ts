@@ -111,6 +111,10 @@ export function answerText(qs: readonly AskQuestion[], picks: readonly (readonly
   return qs.map((q, i) => `${q.question}${/[?:.!]$/.test(q.question) ? "" : ":"} ${said(q, picks[i] ?? [])}`).join("\n");
 }
 
+/** Chief questions: whether one click on a ready answer answers the ask: not with several picks or several questions, where
+ *  it would send one label (the bar above the text box, a phone's block). */
+export const oneClick = (a: Pick<ChatAsk, "questions">): boolean => !a.questions || (a.questions.length === 1 && !a.questions[0]!.multiple);
+
 /** Chief questions: whether your answer (`given`, the first line of the message that answered) picked answer `n` of `q`. */
 export function pickedIn(given: string | null | undefined, q: AskQuestion, n: number): boolean {
   const label = q.answers[n]?.label;

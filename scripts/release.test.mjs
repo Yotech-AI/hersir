@@ -361,7 +361,10 @@ const count = (r, prefix) => r.gh.filter((l) => l.startsWith(prefix)).length;
 const failing = (jobs) => ({ jobs });
 const CHANCE = "builds_on_flow_test::b_starts_by_itself_once_its_card_is_ready";
 
-describe.runIf(unix)("scripts/release.sh against a fake GitHub, with a stand-in gh and a local origin (HT-124)", () => {
+// Each test makes a local origin and runs release.sh once or more, with a git or node process for every step: about 3 s
+// a run on GitHub's runners, and up to 11 s for a test with four runs, more than vitest's 5 s. Such a test passed and
+// still failed, on that limit alone (HT-143). release() itself stops a run that hangs after 60 s.
+describe.runIf(unix)("scripts/release.sh against a fake GitHub, with a stand-in gh and a local origin (HT-124)", { timeout: 60_000 }, () => {
   it("does the whole release in one go: the bump, its pull request, the release's pull request, the release, Release builds, then prints Jeffrey's one command", () => {
     const w = world();
     const r = release(w);

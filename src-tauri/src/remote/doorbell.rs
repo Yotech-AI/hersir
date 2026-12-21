@@ -27,6 +27,8 @@ pub(crate) enum Out {
     Frame { channel: String, frame: Value },
     /// Leave and join the presence channel again: this computer's switch changed, and its member data with it.
     Presence,
+    /// HT-136: join (true) or leave a workspace's channel, `private-workspace.<ws>`: it opened or closed here.
+    Workspace(String, bool),
 }
 
 /// The running doorbell.
@@ -93,6 +95,18 @@ pub(crate) fn send(live: &mut super::Live, channel: &str, frames: Vec<gizai_clou
             live.outbox.push(Out::Frame { channel: channel.to_string(), frame: v });
         }
     }
+}
+
+/// HT-136: a workspace opened (`join`) or closed here: the doorbell joins or leaves its channel on its next round.
+pub(crate) fn workspace(st: &AppState, workspace_id: &str, join: bool) {
+    lock(&st.remote.live).outbox.push(Out::Workspace(workspace_channel(workspace_id), join));
+    st.remote.moved.notify_all();
+}
+
+/// HT-136: a workspace's channel: `private-workspace.<ws>`, where Hersir Cloud rings `ws.changed` and `members.changed`
+/// (HT-140: and `claim.changed`).
+pub fn workspace_channel(workspace_id: &str) -> String {
+    format!("private-workspace.{workspace_id}")
 }
 
 /// A session's channel: `private-remote.<host id>.<device id>`.
@@ -171,7 +185,7 @@ fn dropped(st: &AppState) {
         }
         live.host_sessions.clear();
         live.device_sessions.clear();
-        live.outbox.retain(|o| !matches!(o, Out::Frame { .. } | Out::Subscribe(_) | Out::Unsubscribe(_) | Out::Presence));
+        live.outbox.retain(|o| !matches!(o, Out::Frame { .. } | Out::Subscribe(_) | Out::Unsubscribe(_) | Out::Presence | Out::Workspace(..)));
     }
     st.remote.moved.notify_all();
     changed(st);
@@ -204,6 +218,12 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         }
     }
     join(st, sock, &presence).map_err(|e| e.to_string())?;
+    // HT-136: the channels of the workspaces open here (a refusal: removed from it meanwhile, which the sender finds)
+    for w in gizai_core::cloud_share::open_workspaces(&st.db).unwrap_or_default() {
+        if let Err(e) = join(st, sock, &workspace_channel(&w.id)) {
+            eprintln!("hersir: joining a workspace's channel failed: {e}");
+        }
+    }
     reconcile(st);
     let mut joined: HashSet<String> = HashSet::new();
     let mut held: Vec<(String, Value)> = Vec::new();
@@ -237,6 +257,18 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
                 Out::Presence => {
                     sock.unsubscribe(&presence).map_err(|e| e.to_string())?;
                     join(st, sock, &presence).map_err(|e| e.to_string())?;
+                }
+                Out::Workspace(ch, true) => {
+                    if joined.remove(&ch) {
+                        sock.unsubscribe(&ch).map_err(|e| e.to_string())?;
+                    }
+                    if let Err(e) = join(st, sock, &ch) {
+                        eprintln!("hersir: joining a workspace's channel failed: {e}");
+                    }
+                }
+                Out::Workspace(ch, false) => {
+                    joined.remove(&ch);
+                    sock.unsubscribe(&ch).map_err(|e| e.to_string())?;
                 }
             }
         }
@@ -288,6 +320,11 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
             if ch == format!("private-account.{account}") {
                 pairing::ask_now(st);
             }
+            // HT-136: a workspace's channel joined (again): its outbox goes and its feed is read at once, since a ring
+            // sent while this connection was away is lost
+            if let Some(ws) = ch.strip_prefix("private-workspace.") {
+                crate::workspaces::rang(st, Some(ws));
+            }
             joined.insert(ch);
         }
         "pusher:subscription_error" if ch.starts_with("private-remote.") => {
@@ -329,6 +366,40 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
         "pairing.confirmed" => {
             if let Some(id) = id_of("pairing_id") {
                 pairing::confirmed(st, &id);
+            }
+        }
+        // HT-148: a signed-in phone asks this computer to add it
+        "pairing.requested" => {
+            if let Some(id) = id_of("id") {
+                pairing::requested(st, &id);
+            }
+        }
+        // HT-136: Teams' events (research 5.3)
+        "ws.changed" => {
+            if let Some(ws) = ch.strip_prefix("private-workspace.") {
+                crate::workspaces::rang(st, Some(ws));
+            }
+        }
+        // HT-140: a card's claim changed (taken, released, lapsed): another computer's known here is forgotten, one this
+        // computer holds is checked at once
+        "claim.changed" => {
+            if ch.starts_with("private-workspace.")
+                && let Some(task) = e.data.get("task_id").and_then(Value::as_str)
+            {
+                crate::claims::claim_changed(st, task);
+            }
+        }
+        // HT-139: a workspace's members changed: they are read again (members as actors)
+        "members.changed" => {
+            if let Some(ws) = ch.strip_prefix("private-workspace.") {
+                crate::workspaces::members_due(st, ws);
+            }
+            crate::workspaces::workspaces_changed(st);
+        }
+        "workspaces.changed" => crate::workspaces::workspaces_changed(st),
+        "member.removed" => {
+            if let Some(ws) = e.data.get("workspace_id").and_then(Value::as_str) {
+                crate::workspaces::removed(st, ws);
             }
         }
         "entitlement.changed" => {

@@ -221,6 +221,33 @@ fn field(m: &mut Hmac<Sha256>, bytes: &[u8]) {
     m.update(&bytes[..usize::from(len)]);
 }
 
+// ---- HT-148: a signed-in phone's request, and its two numbers ----
+
+/// How long a phone's request to a computer waits for Add or Not this phone (`POST /pairings/requests`): 2 minutes.
+pub const REQUEST_MS: i64 = 2 * 60 * 1000;
+/// What the two numbers' hash starts with.
+pub const NUMBERS_LABEL: &[u8] = b"hersir-pair-numbers-1";
+
+/// The two numbers the phone and the computer both show for a phone's request (HT-148), each 0 to 999, from the four
+/// public keys of the pair it makes: `SHA-256("hersir-pair-numbers-1" ‖ the computer's X25519 key ‖ its Ed25519 key ‖ the
+/// phone's X25519 key ‖ its Ed25519 key)` (each key its raw 32 bytes); its first 4 bytes as a big-endian number, modulo
+/// 1,000,000; the first number is that divided by 1,000, the second the rest. A request with any other key (a look-alike
+/// from another device, or a key put in between) shows other numbers, but for one chance in a million.
+pub fn pairing_numbers(host_box: &[u8; 32], host_sign: &[u8; 32], phone_box: &[u8; 32], phone_sign: &[u8; 32]) -> [u16; 2] {
+    let mut h = Sha256::new();
+    for part in [NUMBERS_LABEL, host_box, host_sign, phone_box, phone_sign] {
+        h.update(part);
+    }
+    let d = h.finalize();
+    let n = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) % 1_000_000;
+    [(n / 1000) as u16, (n % 1000) as u16]
+}
+
+/// A number as the screens show it: three digits, with zeros in front ("047").
+pub fn number_text(n: u16) -> String {
+    format!("{n:03}")
+}
+
 /// An id as the MACs take it: trimmed, in lowercase.
 fn id(s: &str) -> String {
     s.trim().to_ascii_lowercase()

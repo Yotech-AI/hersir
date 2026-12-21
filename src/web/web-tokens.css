@@ -1,0 +1,165 @@
+/* The PWA's look (HT-145; design/pwa-2/README.md, *The look*, word for word): hersir.dev's colours (Website 3, YoTech brand
+   2027) with the app's own live and live-soft, dark and light; its type; its radius and spacing. Only the web build loads
+   this file (web.css imports it, src/web/main.ts imports web.css), so the desktop app's tokens (design/tokens.json,
+   src/styles) don't change. data-theme on <html> picks dark or light: src/web/theme.ts sets it like the phone unless Dark
+   or Light was picked.
+
+   The PWA's names (page, raised, text, accent…) are the desktop's names where the desktop has the same role, so the parts
+   the PWA shares with the desktop app (the chat, its message box, its blocks) take the PWA's values as they are; the
+   desktop's other names follow below them. */
+
+/* ---------- colours ---------- */
+:root:not([data-theme]), html[data-theme="dark"] {
+  color-scheme: dark;
+  /* the screen; the top bar sits on it, no fill of its own */
+  --page: #0f1114;
+  /* your messages, the text box, blocks that ask you something, Settings' groups, fields, secondary buttons */
+  --raised: #1a1e23;
+  /* a command inside a block, a pressed row, the current place's pill, the search field */
+  --raised-2: #23282e;
+  /* sheets and the side menu */
+  --float: #23282e;
+  /* hairlines between rows, the text box's edge */
+  --line: #ffffff1f;
+  /* text, titles and icons in the bars */
+  --text: #f5f5f2;
+  /* second lines, the Chief's step line, hints */
+  --text-2: #b4bac0;
+  /* times, chevrons, the quietest text */
+  --text-3: #8a9096;
+  /* primary buttons and Send, with on-accent on them */
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  /* links, the focus ring */
+  --accent-text: #93b4fb;
+  /* needs you, and behind Waiting's count */
+  --needs: #e0a352;
+  --needs-soft: #e0a35229;
+  /* an agent working now, and behind a card's working line */
+  --live: #2fd3c6;
+  --live-soft: #2fd3c621;
+  /* done, checks passed, a computer that is on, a plan that is active */
+  --success: #7cc8a4;
+  /* failed, Deny, Sign out, a plan that ended, errors */
+  --danger: #f08b80;
+  /* the one destructive button in a sheet (Sign out) */
+  --danger-fill: #dc2626;
+  /* under what floats: sheets and the side menu (HT-146) */
+  --yt-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --page: #ffffff;
+  --raised: #f7f7f1;
+  --raised-2: #e9e7e1;
+  --float: #ffffff;
+  --line: #1316191a;
+  --text: #131619;
+  --text-2: #4d545b;
+  --text-3: #6b7178;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --accent-text: #2563eb;
+  --needs: #9a5800;
+  --needs-soft: #9a58001a;
+  --live: #0b7d73;
+  --live-soft: #0b7d731a;
+  --success: #187a4b;
+  --danger: #b42d29;
+  --danger-fill: #dc2626;
+  --yt-shadow: 0 16px 48px rgb(19 22 25 / 0.14);
+}
+
+/* The desktop's other names, in the PWA's colours: the background and the island are the page (no glow, no glass), a
+   message bubble and a field are raised, a pressed or current row raised-2, every line the one hairline, the focus ring
+   accent-text. */
+:root:not([data-theme]), html[data-theme] {
+  --island: var(--page);
+  --bg: var(--page);
+  --side: var(--raised-2);
+  --sunk: var(--raised);
+  --bubble: var(--raised);
+  --overlay: var(--float);
+  --hover: var(--raised);
+  --selected: var(--raised-2);
+  --line-2: var(--line);
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, #000000);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --focus: var(--accent-text);
+  --success-soft: color-mix(in srgb, var(--success) 16%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+  --canvas-from: var(--page);
+  --canvas-to: var(--page);
+  --canvas-glow: var(--page);
+  --glass-from: var(--page);
+  --glass-to: var(--page);
+  --glass-glow: var(--page);
+}
+
+/* ---------- type, radius, spacing ---------- */
+:root:not([data-theme]), html[data-theme] {
+  /* Inter for text, Geist Mono for ids, codes and commands, Geist for the name beside the mark (src/styles/fonts.css has
+     their faces: the files are in the build, so font-src 'self' serves them) */
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-logo: "Geist", "Inter", system-ui, sans-serif;
+  /* no text under 13px: the desktop's two smallest sizes are 13 here */
+  --fs-xs: 13px;
+  --fs-sm: 13px;
+  /* radius: buttons, chips and pills; the text box; blocks, bubbles and groups; fields */
+  --radius-full: 999px;
+  --radius-text-box: 24px;
+  --radius-block: 16px;
+  --radius-field: 12px;
+  /* spacing (the website's space/1 to space/7); 16 from the screen's sides */
+  --pwa-space-1: 4px;
+  --pwa-space-2: 8px;
+  --pwa-space-3: 12px;
+  --pwa-space-4: 16px;
+  --pwa-space-5: 24px;
+  --pwa-space-6: 32px;
+  --pwa-space-7: 48px;
+  --pwa-side: 16px;
+  /* buttons: a screen's main action, and a row's or a block's smaller ones; every tap target at least 44 */
+  --button-l: 52px;
+  --button-s: 42px;
+  --tap: 44px;
+  /* the status dot before its word */
+  --dot: 8px;
+  /* The styles, word for word: weight, size / line height, and their letter spacing (a rule takes both: `font:
+     var(--type-body); letter-spacing: var(--type-body-spacing)`). Hero: the sign-in screens' title only. Title: a page's
+     title. Body: messages, row titles, text, fields. Label: buttons, the top bar's title, a sheet's title. Meta: second
+     lines, hints, times. Mono: ids, commands, the numbers to check. Logo: Hersir beside the mark. */
+  --type-hero: 600 34px/1.14 var(--font-sans);
+  --type-hero-spacing: -0.025em;
+  --type-title: 600 22px/1.3 var(--font-sans);
+  --type-title-spacing: -0.02em;
+  --type-body: 400 16px/1.5 var(--font-sans);
+  --type-body-spacing: -0.008em;
+  --type-label: 600 16px/1.25 var(--font-sans);
+  --type-label-spacing: -0.012em;
+  --type-meta: 500 14px/1.4 var(--font-sans);
+  --type-meta-spacing: -0.006em;
+  --type-mono: 500 13px/1.4 var(--font-mono);
+  --type-mono-spacing: 0.04em;
+  --type-logo: 700 20px/1 var(--font-logo);
+  --type-logo-spacing: -0.03em;
+}
+
+.type-hero { font: var(--type-hero); letter-spacing: var(--type-hero-spacing); }
+.type-title { font: var(--type-title); letter-spacing: var(--type-title-spacing); }
+.type-body { font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.type-label { font: var(--type-label); letter-spacing: var(--type-label-spacing); }
+.type-meta { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.type-mono { font: var(--type-mono); letter-spacing: var(--type-mono-spacing); }
+.type-logo { font: var(--type-logo); letter-spacing: var(--type-logo-spacing); }
+
+/* ---------- the status dot (StatusDot.tsx): 8px, before its word. live working now, needs needs you, success on, done
+   or active, danger failed or ended; a hollow text-3 ring for asleep, offline, no plan or cancelled. ---------- */
+.status-dot { display: inline-block; flex: none; box-sizing: border-box; width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; }
+.status-dot[data-status="live"] { color: var(--live); }
+.status-dot[data-status="needs"] { color: var(--needs); }
+.status-dot[data-status="success"] { color: var(--success); }
+.status-dot[data-status="danger"] { color: var(--danger); }
+.status-dot[data-status="off"] { border: 1.5px solid var(--text-3); background: transparent; }

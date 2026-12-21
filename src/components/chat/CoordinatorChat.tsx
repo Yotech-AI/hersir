@@ -16,7 +16,7 @@
 //   it, and Jump to the latest shows), and it has one scroll bar, the conversation's. Waiting for you, its pill, the bar
 //   for what the Chief asked and the Coordinators' pill stay the Chief chat's own.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MessagesSquare, X } from "lucide-react";
+import { X } from "lucide-react";
 import { messageCoordinator, runsOnDefaults, setCoordinatorRunsOn, stopChat, threadRunsOn } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { dayLabel, groupMessages, startsDay } from "../../lib/chat";
@@ -38,15 +38,18 @@ import { useChat } from "./useChat";
 import { StepWords } from "./StepWords";
 import { FOLLOW_NEAR, useFollow } from "./useFollow";
 import { JumpToLatest } from "./JumpToLatest";
+import { ProjectMark } from "../ProjectMark";
+import { useProjectByKey } from "./useChatProject";
 import mark from "../../assets/hersir-mark.svg?raw";
 
 const why = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 
-/** The tab in the side panel's header: the project's colour dot and "HT Coordinator". ← and → go to the tab beside it,
- *  middle click and × close it. */
+/** The tab in the side panel's header: the project's website icon, 16 px (HT-156), else its colour dot, and "HT
+ *  Coordinator". ← and → go to the tab beside it, middle click and × close it. */
 export function CoordinatorTab({ projectKey, on, keys, close }: { projectKey: string; on: boolean; keys: string[]; close: () => void }) {
   const key = tabKey({ kind: "coordinator", id: projectKey });
   const name = coordinatorName(projectKey);
+  const project = useProjectByKey(projectKey);
   return (
     <div className="ed-tab coordinator-tab" role="tab" data-tab={key} tabIndex={on ? 0 : -1} aria-selected={on} title={`${name}'s conversation`}
       onClick={() => showSideTab(key)}
@@ -61,7 +64,7 @@ export function CoordinatorTab({ projectKey, on, keys, close }: { projectKey: st
         (e.currentTarget.parentElement?.querySelector(`[data-tab="${CSS.escape(next)}"], [data-term="${CSS.escape(next.slice(next.indexOf(":") + 1))}"]`) as HTMLElement | null)?.focus();
       }}
       ref={(el) => { if (el && on) el.scrollIntoView({ block: "nearest", inline: "nearest" }); }}>
-      <MessagesSquare className="icon" />
+      <ProjectMark icon={project?.siteIcon} color={project?.color} size={16} />
       <span className="name">{name}</span>
       <button className="x" aria-label={`Close ${name}`} title="Close (middle click)" tabIndex={-1}
         onClick={(e) => { e.stopPropagation(); close(); }}><X className="icon" /></button>

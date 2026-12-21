@@ -122,7 +122,8 @@ export function chatHolds(held: readonly ChatMessage[] | null, messages: readonl
 
 // ---------- the last chats opened ----------
 
-/** The chats that keep their messages, the one opened longest ago first, for one workspace: `<host>#<epoch>` (lib/hosts). */
+/** The chats that keep their messages, the one opened longest ago first, for one workspace: `<host>#<epoch>` (lib/hosts); in
+ *  the web app `<host>`, as a new session there keeps the chat (HT-150). */
 const kept = { workspace: "", chats: new Map<string, ChatPages>() };
 
 /** The kept chats of `workspace`: those of another workspace (or of the host before it went offline) are let go. */

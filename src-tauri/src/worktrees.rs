@@ -5,7 +5,9 @@
 //! agent works in, one with uncommitted changes, one whose branch has commits that are on neither main nor a remote. A new
 //! card of the same project takes a finished card's worktree over, so its build stays warm (`take_over`), and at the
 //! project's cap the oldest finished one that may go makes room (`make_room`). The removal itself is the one after a
-//! merged pull request: `worktree::remove_card_worktree_within`.
+//! merged pull request: `worktree::remove_card_worktree_within`. Before every removal the project's copied paths (a .env)
+//! that the worktree changed are saved in Hersir's data folder (`save_leftovers`, HT-162), and Settings → Data's removal
+//! can be stopped between worktrees (`cancel_removal`, HT-162).
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -246,6 +248,21 @@ pub fn list(st: &AppState) -> Result<Vec<OldWorktree>, String> {
     Ok(out)
 }
 
+/// HT-166: whether Settings → Data shows "Install sccache to share Rust builds between cards.": a project that isn't
+/// archived has a linked folder with a Cargo.toml at its top, and sccache is not on the PATH the runs use
+/// (`runs::command_path`), so Rust cards can't share their builds (`prepare::shared_rust_cache`).
+pub fn sccache_hint(st: &AppState) -> Result<bool, String> {
+    let projects = gizai_core::projects::list(&st.db).map_err(|e| e.to_string())?;
+    let folders: Vec<PathBuf> = projects.into_iter()
+        .filter(|p| p.status != "archived")
+        .filter_map(|p| p.repo_path.filter(|r| !r.trim().is_empty()).map(PathBuf::from))
+        .collect();
+    if folders.is_empty() {
+        return Ok(false);
+    }
+    Ok(gizai_agents::prepare::sccache_hint(&folders, &crate::runs::command_path()))
+}
+
 /// Removes the worktrees of these cards now (the call waits for them all; Settings → Data starts `start_removal` instead,
 /// which goes in the background), never by force: one with uncommitted changes stays, and so do one an agent is
 /// working in and one whose branch has commits that are on neither main nor a remote (`keep_reason`). A card's branch is
@@ -351,8 +368,14 @@ fn remove_card(st: &AppState, c: &BranchCard, wt: &Path, how: How) -> RemovedWor
                                  note: "kept its worktree: an agent is working in it".into(), bytes: 0 };
     }
     let mut said = vec![];
+    let mut saved = None;
     let changes = worktree::uncommitted(wt).unwrap_or(0);
     if changes > 0 && how.stash {
+        // HT-162: before the stash, so a copied path that can't be saved keeps the worktree as it was
+        saved = match save_leftovers(st, c, wt) {
+            Ok(s) => Some(s),
+            Err(why) => return kept(format!("kept its worktree: {why}")),
+        };
         let message = stash_message(&c.identifier);
         if let Err(e) = worktree::stash_all(wt, &message) {
             let why = match e { gizai_agents::AgentError::Git(m) => m, other => other.to_string() };
@@ -366,11 +389,20 @@ fn remove_card(st: &AppState, c: &BranchCard, wt: &Path, how: How) -> RemovedWor
     if how.keep_unpushed && let n @ 1.. = unpushed(st, c) {
         return kept(format!("kept its worktree: {}", unpushed_words(c, n)));
     }
+    // HT-162: a copied path (.env) the worktree changed is saved before git deletes it; one that can't be saved keeps it
+    let saved = match saved {
+        Some(s) => s,
+        None => match save_leftovers(st, c, wt) {
+            Ok(s) => s,
+            Err(why) => return kept(format!("kept its worktree: {why}")),
+        },
+    };
     let repo = Path::new(&c.repo_path);
     let merged = how.delete_merged && mains(c).iter().any(|m| worktree::merged(repo, &c.branch, m));
     let bytes = freed(wt);
     let removal = worktree::remove_card_worktree_within(repo, &st.data_dir.join("worktrees"), &st.temp_base, &c.branch, merged,
                                                         Some(REMOVE_LIMIT));
+    saved.note(st, removal.removed.is_some());
     if removal.kept.is_some() && how.once && said.is_empty() {
         return kept(sentence(&removal.phrases(&c.branch)));
     }
@@ -492,6 +524,95 @@ fn pass_lock(st: &AppState) -> Arc<Mutex<()>> {
     PASSES.lock().unwrap_or_else(|e| e.into_inner()).entry(st.data_dir.clone()).or_default().clone()
 }
 
+// ---- HT-162: a copied path the worktree changed is saved before it goes ----
+
+/// HT-162: the folder in Hersir's data folder `data_dir` with the copied paths that card `identifier` of project
+/// `project_key` had changed in its worktree, saved before it went: `<data>/worktree-leftovers/<project key>/<identifier>`.
+pub fn leftovers_dir(data_dir: &Path, project_key: &str, identifier: &str) -> PathBuf {
+    // a key or identifier is one folder's name, whatever it holds
+    let name = |s: &str| {
+        let s: String = s.chars().map(|c| if matches!(c, '/' | '\\' | ':') || c.is_control() { '_' } else { c }).collect();
+        if s.is_empty() || s == "." || s == ".." { "_".to_string() } else { s }
+    };
+    data_dir.join(LEFTOVERS).join(name(project_key)).join(name(identifier))
+}
+
+/// The folder of `leftovers_dir`, in Hersir's data folder.
+const LEFTOVERS: &str = "worktree-leftovers";
+
+/// HT-162: what was saved of a card's worktree before its removal (`save_leftovers`).
+#[derive(Debug, Clone, Default)]
+pub struct Leftovers {
+    task_id: String,
+    wt: PathBuf,
+    /// The copied paths it saved (".env"), as the project's copy list has them.
+    pub paths: Vec<String>,
+    /// Where: `leftovers_dir`.
+    pub dir: PathBuf,
+}
+
+impl Leftovers {
+    /// "saved .env, which differed from the main checkout, in <dir>"; None when it saved nothing.
+    pub fn line(&self) -> Option<String> {
+        (!self.paths.is_empty()).then(|| format!("saved {}, which differed from the main checkout, in {}", sentence(&self.paths),
+                                                 self.dir.display()))
+    }
+
+    /// The card's activity says what was saved (`line`), once: after its worktree was `removed`, or when it stayed but
+    /// git had deleted one of the saved paths already (a removal stopped at `REMOVE_LIMIT`). A worktree that stays with
+    /// them all says nothing: the next removal saves them again.
+    pub fn note(&self, st: &AppState, removed: bool) {
+        let Some(line) = self.line() else { return };
+        if removed || self.paths.iter().any(|p| std::fs::symlink_metadata(self.wt.join(p)).is_err()) {
+            let _ = gizai_core::pulls::note_cleanup(&st.db, &self.task_id, &line);
+            (st.notify)(Note::RowsChanged("tasks"));
+        }
+    }
+}
+
+/// HT-162: before card `c`'s worktree `wt` goes, by any way (Hersir's own, Remove, Remove anyway, after a merge), saves
+/// the project's copied paths (project form → New worktrees, such as .env) that differ there from the main checkout:
+/// they are ignored files, which git deletes with the worktree (`prepare::save_changed_copies`: files only, never through a
+/// symlink). They go in `leftovers_dir`, in place of what an earlier removal of the card saved. Err: why the worktree
+/// stays, in words for after "kept its worktree: ".
+fn save_leftovers(st: &AppState, c: &BranchCard, wt: &Path) -> Result<Leftovers, String> {
+    let dir = leftovers_dir(&st.data_dir, &c.project_key, &c.identifier);
+    let out = Leftovers { task_id: c.task_id.clone(), wt: wt.to_path_buf(), paths: vec![], dir: dir.clone() };
+    let copy = gizai_core::projects::get(&st.db, &c.project_id)
+        .map_err(|e| format!("Hersir couldn't read which paths its project copies from the main checkout ({e})"))?.worktree_copy;
+    if copy.iter().all(|p| gizai_agents::prepare::copy_path(p).is_none()) {
+        return Ok(out);
+    }
+    private_folder(&st.data_dir.join(LEFTOVERS));
+    match gizai_agents::prepare::save_changed_copies(Path::new(&c.repo_path), wt, &copy, &dir) {
+        Ok(paths) => Ok(Leftovers { paths, ..out }),
+        Err((path, why)) => Err(format!("Hersir couldn't save {path}, which differs from the main checkout, in {} ({why})", dir.display())),
+    }
+}
+
+/// HT-162: `save_leftovers` for a removal outside this module (`pulls::clean_up`, after a merge): card `task_id`'s
+/// worktree in Hersir's folder. Ok(None): it has none. Err: why it stays, for after "kept its worktree: ".
+pub fn save_before_removal(st: &AppState, task_id: &str) -> Result<Option<Leftovers>, String> {
+    let found = found_for(st, &[task_id.to_string()])?;
+    let Some((c, wt)) = found.first() else { return Ok(None) };
+    save_leftovers(st, c, wt).map(Some)
+}
+
+/// Makes the folder `dir` if it isn't there, readable by you only (Linux and macOS): a saved .env holds secrets.
+fn private_folder(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        if !dir.exists() {
+            let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = std::fs::create_dir_all(dir);
+    }
+}
+
 // ---- HT-116: Hersir's own clean-up ----
 
 /// HT-116: Hersir's own pass (at start and every `SWEEP_EVERY`, at `now_ms`): the worktree of a card in Deploy, Done or
@@ -559,7 +680,8 @@ pub fn after_close(st: &AppState, task_id: &str) -> Option<RemovedWorktree> {
 // ---- HT-116: Settings → Data's Remove, in the background ----
 
 /// Settings → Data's removal as it goes: how many of how many, the space given back, the card it is at, and a result per
-/// worktree in the order they were asked for. `running` false: it ended, every one with its result.
+/// worktree in the order they were asked for. `running` false: it ended, every one it got to with its result (HT-162:
+/// after Stop, `stopped`, the ones after it have none).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemovalJob {
@@ -574,6 +696,9 @@ pub struct RemovalJob {
     pub results: Vec<RemovedWorktree>,
     /// Remove anyway: uncommitted changes went into git's stash first.
     pub anyway: bool,
+    /// HT-162: Stop was pressed (`cancel_removal`). While it runs: it ends after the worktree it is on. Once it ended: it
+    /// ended before the rest (`done` < `total`); Stop during the last one leaves it false.
+    pub stopped: bool,
 }
 
 /// The last removal per data folder.
@@ -593,7 +718,8 @@ impl Drop for Ended {
 
 /// HT-116: starts removing the worktrees of these cards (Settings → Data, after you confirmed; `anyway`: Remove anyway) in
 /// the background, one at a time, and returns at once. `removal` says how far it got. One that git takes longer than
-/// `REMOVE_LIMIT` for is stopped and said so, and the rest go on. Refused while one runs.
+/// `REMOVE_LIMIT` for is stopped and said so, and the rest go on. Stop (`cancel_removal`, HT-162) ends it after the one it
+/// is on. Refused while one runs.
 pub fn start_removal(st: &AppState, task_ids: Vec<String>, anyway: bool) -> Result<RemovalJob, String> {
     if task_ids.is_empty() {
         return Err("choose the worktrees to remove".into());
@@ -626,6 +752,18 @@ pub fn removal(st: &AppState) -> Option<RemovalJob> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner()).get(&st.data_dir).cloned()
 }
 
+/// HT-162: Stop on Settings → Data's removal: it ends after the worktree it is on, never in the middle of one (git's
+/// removal of that one ends as it would, at the latest after `REMOVE_LIMIT`), and the ones after it stay. Returns the
+/// removal as it is now, with `stopped`; None before the first. One that already ended stays as it was.
+pub fn cancel_removal(st: &AppState) -> Option<RemovalJob> {
+    let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
+    let job = jobs.get_mut(&st.data_dir)?;
+    if job.running {
+        job.stopped = true;
+    }
+    Some(job.clone())
+}
+
 fn run_removal(st: &AppState, task_ids: &[String], anyway: bool) {
     let set = |f: &dyn Fn(&mut RemovalJob)| {
         if let Some(j) = JOBS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&st.data_dir) {
@@ -644,7 +782,12 @@ fn run_removal(st: &AppState, task_ids: &[String], anyway: bool) {
             return;
         }
     };
+    let stop = || JOBS.lock().unwrap_or_else(|e| e.into_inner()).get(&st.data_dir).is_some_and(|j| j.stopped);
     for id in task_ids {
+        // HT-162: Stop is looked at between worktrees only, so none is half removed
+        if stop() {
+            break;
+        }
         let identifier = found.iter().find(|(c, _)| c.task_id == *id).map(|(c, _)| c.identifier.clone()).unwrap_or_else(|| id.clone());
         set(&|j| j.current = Some(identifier.clone()));
         if let Some((_, wt)) = found.iter().find(|(c, _)| c.task_id == *id) {
@@ -663,6 +806,10 @@ fn run_removal(st: &AppState, task_ids: &[String], anyway: bool) {
             j.results.push(r.clone());
         });
     }
+    // Stop during the last one stopped nothing
+    set(&|j| if j.done >= j.total {
+        j.stopped = false;
+    });
     (st.notify)(Note::RowsChanged("tasks"));
 }
 

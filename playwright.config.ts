@@ -71,7 +71,8 @@ export default defineConfig({
       command: `npx vite build --mode web --outDir ${q(join(DIR, "dist"))} && exec npx vite preview --mode web --outDir ${q(join(DIR, "dist"))} --port ${PORT} --strictPort`,
       // GA-400: a made-up VAPID public key (P-256), so Allow notifications goes on to subscribe (notifications.spec.ts
       // stands in for the browser's push service)
-      env: { HERSIR_WEB_FIXTURE: FIXTURE, VITE_VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY },
+      // HT-137: the Teams pages show (src/lib/teams.ts), as in every test build
+      env: { HERSIR_WEB_FIXTURE: FIXTURE, VITE_VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VITE_HERSIR_TEAMS: "1" },
       url: `http://127.0.0.1:${PORT}/`,
       timeout: 2 * 60_000,
       reuseExistingServer: false,
@@ -79,7 +80,7 @@ export default defineConfig({
     },
     {
       command: `npx vite build --mode web --outDir ${q(join(DIR, "dist-sign-in"))} && exec npx vite preview --mode web --outDir ${q(join(DIR, "dist-sign-in"))} --port ${SIGN_IN_PORT} --strictPort`,
-      env: { HERSIR_WEB_CLOUD: CLOUD, VITE_HERSIR_WEB_CLIENT_ID: "hersir-web-test" },
+      env: { HERSIR_WEB_CLOUD: CLOUD, VITE_HERSIR_WEB_CLIENT_ID: "hersir-web-test", VITE_HERSIR_TEAMS: "1" },
       url: `${SIGN_IN_PWA}/`,
       timeout: 2 * 60_000,
       reuseExistingServer: false,

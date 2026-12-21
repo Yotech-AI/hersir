@@ -219,6 +219,8 @@ pub fn set_head_sha(db: &Db, run_id: &str, sha: &str) -> Result<()> {
     db.write(None, |w| {
         if w.conn().execute("UPDATE runs SET head_sha=?2 WHERE id=?1", rusqlite::params![run_id, sha])? > 0 {
             w.update("runs", run_id, serde_json::json!({"head_sha": sha}))?;
+            // HT-136: a shared card's run shows the team its last commit
+            crate::cloud_share::touch_run_summary(w, run_id)?;
         }
         Ok(())
     })
@@ -249,6 +251,8 @@ pub fn set_running(db: &Db, run_id: &str, pid: u32) -> Result<()> {
         if n == 0 {
             return Err(Error::Invalid(format!("run {run_id} is not queued")));
         }
+        // HT-136: a shared card's run shows the team that it started
+        crate::cloud_share::touch_run_summary(w, run_id)?;
         w.update("runs", run_id, serde_json::json!({"status": "running"}))
     })
 }
@@ -281,6 +285,8 @@ fn finish_in(w: &Writer, run_id: &str, status: &str, outcome: Option<&Outcome>, 
         return Err(Error::NotFound(format!("run {run_id}")));
     }
     release_claim(w, run_id)?;
+    // HT-136: a shared card's run shows the team how it ended, with its summary
+    crate::cloud_share::touch_run_summary(w, run_id)?;
     w.update("runs", run_id, serde_json::json!({"status": status, "outcome": label, "cost_usd_micros": cost}))
 }
 

@@ -53,6 +53,28 @@ pub struct Confirmation {
     pub mac: String,
 }
 
+/// `POST /pairings/requests`' answer (HT-148): a signed-in phone's request to one of the account's computers, which
+/// waits 2 minutes for its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestSlot {
+    pub id: String,
+    pub expires_at: i64,
+}
+
+/// A phone's request as the computer it asks reads it (`GET /pairings/requests/{id}`): the phone's id, name and its two
+/// public keys (base64 of 32 bytes each), and when it ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingRequest {
+    #[serde(default)]
+    pub id: String,
+    pub phone_device_id: String,
+    pub phone_name: String,
+    pub phone_x25519_pub: String,
+    pub phone_ed25519_pub: String,
+    #[serde(default)]
+    pub expires_at: i64,
+}
+
 /// A pair this device is in, as host or as device (`GET /pairs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pair {
@@ -141,6 +163,29 @@ impl Api {
     /// `DELETE /pairings/{id}` (the host, or the device that joined): cancels it.
     pub fn cancel_pairing(&self, pairing_id: &str) -> Result<()> {
         self.send("DELETE", &format!("/pairings/{}", pct(pairing_id.trim())), None).map(drop)
+    }
+
+    /// `POST /pairings/requests` (HT-148, a signed-in phone): asks the account's computer `host_device_id` to add this
+    /// device, with its two public keys; the computer hears `pairing.requested`. `Error::Server` 404 `no_such_device` when
+    /// it isn't one of the account's computers, 409 `offline` when it isn't online.
+    pub fn request_pairing(&self, host_device_id: &str, phone_x25519_pub: &str, phone_ed25519_pub: &str) -> Result<RequestSlot> {
+        let body = json!({
+            "host_device_id": host_device_id.trim().to_ascii_lowercase(), "phone_x25519_pub": phone_x25519_pub,
+            "phone_ed25519_pub": phone_ed25519_pub,
+        });
+        self.send("POST", "/pairings/requests", Some(&body)).and_then(parse)
+    }
+
+    /// `GET /pairings/requests/{id}` (the computer asked): the phone's id, name and keys. `Error::Server` 410 `expired`
+    /// after its 2 minutes; `Error::NotFound` for another computer's request, or one answered already.
+    pub fn pairing_request(&self, id: &str) -> Result<PairingRequest> {
+        self.send("GET", &format!("/pairings/requests/{}", pct(id.trim())), None).and_then(parse)
+    }
+
+    /// `POST /pairings/requests/{id}/answer` (the computer asked): Add (`accept` true) makes the pair (this computer, the
+    /// phone), as a confirmed pairing does; either way the phone hears `pairing.answered`. 410 `expired` after its 2 minutes.
+    pub fn answer_pairing_request(&self, id: &str, accept: bool) -> Result<()> {
+        self.send("POST", &format!("/pairings/requests/{}/answer", pct(id.trim())), Some(&json!({ "accept": accept }))).map(drop)
     }
 
     /// `GET /pairs`: the pairs this device is in, as host or as device, oldest first.

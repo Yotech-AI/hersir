@@ -436,8 +436,19 @@ impl Api {
         self.call(method, path, body).map(|(_, v)| v)
     }
 
+    /// HT-140: `send`, keeping the answer of an error beside it, for an error whose answer carries more than its code and
+    /// message (`409 claimed` with the claim's member, computer and end).
+    pub(crate) fn send_keeping_error(&self, method: &str, path: &str, body: Option<&Value>) -> std::result::Result<Value, (Error, Option<Value>)> {
+        self.call_keeping_error(method, path, body).map(|(_, v)| v)
+    }
+
     /// One call to the API: its status and JSON answer, or the error the server answered (`error`).
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value)> {
+        self.call_keeping_error(method, path, body).map_err(|(e, _)| e)
+    }
+
+    /// `call`, with the error's answer as the server sent it (None when it wasn't JSON, or the call went wrong on the way).
+    fn call_keeping_error(&self, method: &str, path: &str, body: Option<&Value>) -> std::result::Result<(u16, Value), (Error, Option<Value>)> {
         // Reverb's channel authorisation is beside the API, not under it (PROTOCOL.md, Reverb).
         let url = if path.starts_with("/broadcasting/") { format!("{}{path}", self.server) } else { format!("{}{API_PATH}{path}", self.server) };
         let bearer = Zeroizing::new(format!("Bearer {}", self.token.as_str()));
@@ -454,21 +465,21 @@ impl Api {
             ("DELETE", Some(b)) => self.agent.delete(&url).header("Authorization", bearer.as_str()).header("Accept", accept)
                 .force_send_body().send_json(b),
             ("DELETE", None) => self.agent.delete(&url).header("Authorization", bearer.as_str()).header("Accept", accept).call(),
-            _ => return Err(Error::Local(format!("Hersir doesn't call {method} on Hersir Cloud"))),
+            _ => return Err((Error::Local(format!("Hersir doesn't call {method} on Hersir Cloud")), None)),
         };
-        let mut response = sent.map_err(|e| network(&url, e))?;
+        let mut response = sent.map_err(|e| (network(&url, e), None))?;
         let status = response.status().as_u16();
         let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
-        let raw = response.body_mut().with_config().limit(ANSWER_LIMIT).read_to_vec().map_err(|e| network(&url, e))?;
+        let raw = response.body_mut().with_config().limit(ANSWER_LIMIT).read_to_vec().map_err(|e| (network(&url, e), None))?;
         let doc: Option<Value> = serde_json::from_slice(&raw).ok();
         if (200..300).contains(&status) {
             return match doc {
                 Some(v) => Ok((status, v)),
                 None if raw.iter().all(u8::is_ascii_whitespace) => Ok((status, Value::Null)),
-                None => Err(Error::Network(format!("Hersir Cloud's answer to {method} {path} wasn't JSON"))),
+                None => Err((Error::Network(format!("Hersir Cloud's answer to {method} {path} wasn't JSON")), None)),
             };
         }
-        Err(api_error(status, doc.as_ref(), retry_after))
+        Err((api_error(status, doc.as_ref(), retry_after), doc))
     }
 }
 

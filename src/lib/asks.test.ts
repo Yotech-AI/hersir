@@ -6,7 +6,7 @@
 // - the one line a block folds to: "You answered: …", "You dismissed it", "Closed by HT Coordinator: …";
 // - the asker's pick: `recommended` counts from 1.
 import { describe, expect, it } from "vitest";
-import { answerText, askedCall, askState, asksWho, CHIEF_ASKS, foldLine, isPick, lastAnswerAsks, messageAsker, pickedIn, questionsOf, TYPE_OWN, waitingAsker } from "./asks";
+import { answerText, askedCall, askState, asksWho, CHIEF_ASKS, foldLine, isPick, lastAnswerAsks, messageAsker, oneClick, pickedIn, questionsOf, TYPE_OWN, waitingAsker } from "./asks";
 import { groupMessages } from "./chat";
 import type { AskQuestion, ChatAsk, ChatMessage } from "../types";
 
@@ -194,5 +194,15 @@ describe("an ask's questions, and what your picks send", () => {
     expect(pickedIn("Postgres, MySQL", many, 2)).toBe(true);
     expect(pickedIn("Postgres, MySQL", many, 1)).toBe(false);
     expect(pickedIn(null, one, 0)).toBe(false);
+  });
+});
+
+describe("Chief questions: whether one click on a ready answer answers the ask", () => {
+  const q = (multiple: boolean) => ({ question: "", answers: [{ label: "A" }, { label: "B" }], multiple });
+  it("a plain ask, or one question with lines under its answers: yes; several picks or several questions: no", () => {
+    expect(oneClick({})).toBe(true);
+    expect(oneClick({ questions: [q(false)] })).toBe(true);
+    expect(oneClick({ questions: [q(true)] })).toBe(false);
+    expect(oneClick({ questions: [q(false), q(false)] })).toBe(false);
   });
 });

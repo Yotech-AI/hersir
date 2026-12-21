@@ -176,6 +176,12 @@ class FakeNode {
     if (!m) throw new Error(`the stand-in DOM can't select ${sel}`);
     return this.all().slice(1).find((n) => n.nodeType === 1 && (!m[1] || cls(n).includes(m[1])) && n.getAttribute(m[2]!) === m[3]) ?? null;
   }
+  /** As Element.querySelectorAll, for one .class: a phone's chat asks for its message groups (HT-157). */
+  querySelectorAll(sel: string): FakeNode[] {
+    const m = /^\.([\w-]+)$/.exec(sel);
+    if (!m) throw new Error(`the stand-in DOM can't select all ${sel}`);
+    return this.all().slice(1).filter((n) => n.nodeType === 1 && cls(n).includes(m[1]!));
+  }
   focus() { doc.activeElement = this; }
   blur() {}
   getBoundingClientRect() {

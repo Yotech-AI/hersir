@@ -6,7 +6,10 @@
 //   `PUT /devices/me/push`, then `remote_push_set { "on": true }` to each computer that is connected; the others get it
 //   when they connect (main.ts), so each paired computer has it;
 // - **turning it off** sends `remote_push_set { "on": false }`, `DELETE /devices/me/push`, and drops the subscription;
-// - in Safari on iPhone, outside the Home Screen, no web app gets pushes: Allow notifications shows S5 instead.
+// - in Safari on iPhone, outside the Home Screen, no web app gets pushes: Allow notifications opens I1 (HT-154, was S5)
+//   instead;
+// - HT-154 (N1): under that, each computer has its own switch per kind for this phone, which `remote_push_kinds` reads and
+//   sets there (`PushKinds`); Turn off notifications still stops them all.
 //
 // Whether notifications are on is the browser's: a push subscription, with the permission granted.
 import { cloud } from "./pair";
@@ -92,6 +95,19 @@ export function vapidKey(b64url: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(s.length));
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
+}
+
+/** HT-154 (N1): a computer's switches per kind for this phone, as `remote_push_kinds` names them: the Chief asks
+ *  something, an agent asks to run something, a card is ready for review, a run failed. */
+export type PushKinds = { chief: boolean; agentAsks: boolean; review: boolean; runFailed: boolean };
+/** What a computer has until this phone sets its switches: on, on, on, off. */
+export const PUSH_KINDS: PushKinds = { chief: true, agentAsks: true, review: true, runFailed: false };
+
+/** `remote_push_kinds`' answer as switches: each one the computer gave, its default for one it didn't. */
+export function kindsOf(answer: unknown): PushKinds {
+  const k = (answer as { kinds?: Record<string, unknown> } | null)?.kinds ?? {};
+  const one = (name: keyof PushKinds) => (typeof k[name] === "boolean" ? k[name] as boolean : PUSH_KINDS[name]);
+  return { chief: one("chief"), agentAsks: one("agentAsks"), review: one("review"), runFailed: one("runFailed") };
 }
 
 /** Tells the paired computers to send this phone pushes, or to stop: `remote_push_set` on each that is connected now.

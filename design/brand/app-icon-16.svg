@@ -1,8 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Hersir">
 <title>Hersir</title>
-<defs><linearGradient id="hs-tile-16" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2128"/><stop offset="1" stop-color="#0b0e11"/></linearGradient></defs>
-<rect width="16" height="16" rx="3.5" fill="url(#hs-tile-16)"/>
-<rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
-<path fill="none" stroke="#f2a53a" stroke-width="2" stroke-linecap="round" d="M4 2.5L4 13.5M12 2.5L12 13.5"/>
-<path fill="#f2a53a" stroke="#f2a53a" stroke-width="0.6" stroke-linejoin="round" d="M4 5C4.4 9.6 5.6 10.8 8 10.8C10.4 10.8 11.6 9.6 12 5C11.4 6.9 10.4 7.6 8 7.6C5.6 7.6 4.6 6.9 4 5Z"/>
+<!-- hersir-badge.svg on the 16 px grid: the badge (radius 3.5) and its edge, 1 px inside it. -->
+<rect width="16" height="16" rx="3.5" fill="#ffffff"/>
+<rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="none" stroke="#131619" stroke-opacity="0.1"/>
+<!-- The H at half its 24 grid, so every stroke is 1 px: the stems on columns 4 and 10, rows 3 to 12; the sheer and
+     the keel leave them at row 6 and sag to rows 7 and 9, raised 0.3 px onto whole rows, with row 8 open between them.
+     7 px can't centre on 16, so the H is half a pixel left of centre. -->
+<g fill="none" stroke="#2563eb" stroke-width="1">
+<path d="M4.5 3L4.5 13M10.5 3L10.5 13"/>
+<path d="M4.5 6C4.9 7.167 5.6 7.5 7.5 7.5C9.4 7.5 10.1 7.167 10.5 6"/>
+<path d="M4.5 6C4.7 8.579 5.6 9.5 7.5 9.5C9.4 9.5 10.3 8.579 10.5 6"/>
+</g>
 </svg>

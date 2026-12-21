@@ -29,7 +29,15 @@
 // why in its title, with conflicts or failed checks. A card without a pull request has Open card and Send back. The rows
 // come from pullRequestsFor, asked again after each change to a card and every minute while a row's checks run. Up and
 // down step to the block once; Hide for later on it hides each of its cards.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+// HT-151: on a phone (usePhoneLayout) a permission question is the phone's block (phone/PhoneBlocks.tsx, design/pwa-2 C5):
+// who asks, the command in mono and where it runs, Allow and Always allow side by side and Deny under them, each sending
+// what the desktop's sends. The desktop's blocks stay as they are. OnPhone makes the choice: WaitingForYou and Block call
+// no hook for it, so they can still be called as plain functions.
+// HT-152 (design/pwa-2/README.md, *The chat* 9): on a phone Waiting for you is a place of its own (phone/PhoneWaiting.tsx,
+// W1 to W3), with its count in the Places bar, so the chat there has no pill above the text box (ChatThread) and no Hide
+// for later; its blocks stay in the chat where they were asked. One thing open there that has no phone block of its own (a
+// call that waits for your OK, commands to run, a hold) is this one's (WaitingBlock).
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronsUpDown, ChevronUp, CirclePause, Copy, Eye, EyeOff, GitMerge, GitPullRequest, KeyRound, MessageCircleQuestion, Minus, ShieldCheck,
   SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X, type LucideIcon } from "lucide-react";
@@ -52,6 +60,7 @@ import { openItem } from "../../lib/openItem";
 import { shotCount } from "../../lib/screenshots";
 import { forShell, useUserShell } from "../../lib/shell";
 import type { EditorFolder, PermissionAnswer, PullRow, Waiting } from "../../types";
+import type { WaitingTakes } from "../../lib/useTeams";
 import { BusyButton } from "../BusyButton";
 import { FolderPicker } from "../editor/FolderPicker";
 import { useEditorFolders } from "./OpenInTerminal";
@@ -59,6 +68,8 @@ import { ICONS, PullRowMain, useOnCards } from "./ChatBlocks";
 import { WaitingLinks } from "./WaitingLinks";
 import { AskBlock, AskContext } from "./AskBlock";
 import { waitingAsker } from "../../lib/asks";
+import { PhonePermission } from "../phone/PhoneBlocks";
+import { usePhoneLayout } from "../phone/usePhone";
 
 type Act = "answer" | "approve" | "discard" | "continue" | "clear" | "merge" | "back" | "dismiss" | PermissionAnswer;
 
@@ -131,7 +142,8 @@ export const WaitingSheet = ({ w, you, onHide }: { w: Waiting; you?: string; onH
   <Block w={w} current={false} you={you} onHide={onHide} sheet />;
 
 /** One block. `current`: the one up and down are at. `onHide`: Hide for later (HT-62). HT-82: not for what the Chief or a
- *  Coordinator asks (WaitingAsk). `sheet`: the sheet above the text box (WaitingSheet), without a place (`at`). */
+ *  Coordinator asks (WaitingAsk). HT-152: also one thing open under Waiting for you on a phone (WaitingBlock). `sheet`: the
+ *  sheet above the text box (WaitingSheet), without a place (`at`). */
 function Block({ w, at, current, you, onHide, sheet = false }: {
   w: Waiting; at?: number; current: boolean; you?: string; onHide?: (w: Waiting) => void; sheet?: boolean;
 }) {
@@ -231,6 +243,12 @@ function Block({ w, at, current, you, onHide, sheet = false }: {
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );
+}
+
+/** HT-152: one entry's block, for one thing open under Waiting for you on a phone: a call that waits for your OK, commands
+ *  to run, or a hold, with the same buttons as at the chat's end. */
+export function WaitingBlock({ w, you }: { w: Waiting; you?: string }) {
+  return <Block w={w} at={0} current={false} you={you} />;
 }
 
 // ---------- HT-84: the cards to review ----------
@@ -384,23 +402,39 @@ function WaitingRow({ b, at, onStep }: { b: WaitBlock; at: number; onStep: (at: 
   );
 }
 
+/** HT-142: Waiting for you's Teams blocks, in a file of their own (outside the start files). */
+const AssignedToYou = lazy(() => import("../teams/AssignedToYou").then((m) => ({ default: m.AssignedToYou })));
+
+/** HT-151: on a phone, what `phone` draws; else `children`, the desktop's block. */
+function OnPhone({ phone, children }: { phone: () => ReactNode; children: ReactNode }) {
+  return <>{usePhoneLayout() ? phone() : children}</>;
+}
+
 /** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
  *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
  *  place among the blocks (up and down go to them there) but don't show here again. */
-export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, onStep }: {
+export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, onStep, takes }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
-  skip?: ReadonlySet<string>; onStep?: (at: number) => void;
+  skip?: ReadonlySet<string>; onStep?: (at: number) => void; takes?: WaitingTakes;
 }) {
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
-  if (blocks.length === 0) return null;
+  // HT-142: with Teams on, `takes` are the shared cards assigned to you that wait for your Take (TD30, the chat reads them
+  // with useWaitingTakes), first; their blocks load with import(). Nothing waits and none of them: nothing.
+  if (blocks.length === 0 && !takes?.length) return null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
+      {!!takes?.length && <Suspense fallback={null}><AssignedToYou groups={takes} /></Suspense>}
       {blocks.map(({ b, i }) => (onStep && i !== step ? <WaitingRow key={b.id} b={b} at={i} onStep={onStep} />
         : b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
+        : b.items[0]!.kind === "permission" ? (
+          <OnPhone key={b.id} phone={() => <PhonePermission w={b.items[0]!} at={i} current={i === step} />}>
+            <Block w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />
+          </OnPhone>
+        )
         : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />))}
     </section>
   );

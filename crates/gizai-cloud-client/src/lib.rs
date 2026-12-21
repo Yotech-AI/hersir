@@ -13,6 +13,8 @@
 //!   pairing codes and MACs, the Noise session, Reverb's protocol, and the files between a host and a device.
 //! - `push`: a host's sealed push to a paired web device, the PWA (GA-399): the push key, the sealed body and
 //!   `POST /push`.
+//! - `workspaces`: Hersir Cloud Teams (HT-136): the account's workspaces, a workspace opened on this computer, projects
+//!   shared with it, their rows, and the changes sent and read back.
 //! - `fake`: a fake Hersir Cloud on 127.0.0.1, in memory, for tests and local runs (`cargo run -p gizai-cloud-client
 //!   --example fake-cloud`).
 //!
@@ -33,6 +35,7 @@ pub mod push;
 pub mod pusher;
 pub mod relay;
 pub mod restore;
+pub mod workspaces;
 mod util;
 
 pub use api::Api;
@@ -59,7 +62,8 @@ pub enum Error {
     /// 404 `not_found`: no such thing; `ids` lists the objects the account doesn't have (`POST /objects/download`).
     #[error("{message}")]
     NotFound { message: String, ids: Vec<String> },
-    /// 409 `claimed` (not used any more).
+    /// 409 `claimed`: HT-140: a card another computer of the workspace holds the claim of (`workspaces::Api::claim` reads
+    /// whose from the answer).
     #[error("{0}")]
     Claimed(String),
     /// 409 `exists`: the device id is on another account, or the account has another backup with this name.

@@ -213,6 +213,8 @@
 .chat-side .island-tabs > .ed-tab > .icon { width: 14px; height: 14px; color: var(--text-2); }
 .chat-side .island-tabs > .ed-tab:hover > .icon, .chat-side .island-tabs > .ed-tab[aria-selected="true"] > .icon { color: var(--text); }
 .chat-side .island-tabs > .ed-tab.card-tab > .name { font-family: var(--font-mono); font-size: var(--fs-sm); }
+/* HT-156: a Coordinator's tab starts with its project's website icon (16 px) or, without one, its colour dot in a 16px spot */
+.ed-tab.coordinator-tab > .dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--text-3); }
 .chat-side .island-tabs > .ed-tab .x { display: none; width: 18px; height: 18px; margin-left: 0; border-radius: 4px; }
 .chat-side .island-tabs > .ed-tab .x .icon { width: 12px; height: 12px; }
 .chat-side .island-tabs > .ed-tab:hover .x, .chat-side .island-tabs > .ed-tab:focus-within .x, .chat-side .island-tabs > .ed-tab[aria-selected="true"] .x { display: grid; }

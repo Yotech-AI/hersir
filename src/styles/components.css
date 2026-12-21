@@ -183,6 +183,9 @@ input[type="checkbox"]:checked:disabled:hover { border-color: var(--accent); bac
 .nav-item .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--selected); color: var(--text-2); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
 /* a project's dot, 8 across, centred in the icon's 16px */
 .nav-item .dot { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; flex: none; }
+/* HT-156: a project's website icon in its dot's place (ProjectMark): the kept 64 × 64 PNG drawn at the place's size (16 in
+   the sidebar, the dot's 16px spot), radius a quarter of it; it never shrinks, so the name beside it stays put */
+.site-icon { flex: none; display: block; object-fit: cover; }
 .nav-section { display: flex; flex-direction: column; flex-shrink: 0; gap: 0; margin-top: 12px; }
 .nav-label { display: flex; align-items: center; height: 26px; padding: 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
 /* the + and the caret: no padding, or the browser's own button padding pushes the icon 3px right of its hover background's centre (GA-158) */
@@ -1656,3 +1659,7 @@ button.sb-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -
 .prop-row .v.builds-on .builds-on-add { align-self: flex-start; margin-left: -9px; }
 .prop-row .v.builds-on .builds-on-find { height: 30px; }
 .prop-builds-on .builds-on-error { grid-column: 2; font-size: var(--fs-sm); color: var(--danger); overflow-wrap: anywhere; }
+
+/* HT-136: Share with a workspace (ShareProject.tsx): the workspace's picker on one line */
+.share-ask .field-inline { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.share-ask .field-inline select { flex: 1; min-width: 0; }

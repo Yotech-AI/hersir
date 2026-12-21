@@ -1,0 +1,1325 @@
+//! HT-139: a shared project on a member's computer (research 3.1, 3.3, 3.4, 5.2 and phase 3; the contract with HC-d).
+//! No network: the app fetches with `gizai_cloud_client::workspaces` and hands the answers here.
+//!
+//! - **Open on this computer** (`open_copy`): Hersir Cloud's rows of the project (`GET …/projects/{id}/rows`) become a
+//!   copy here (`cloud_projects` mode `copy`), with the member's own folder and which of their agents work its columns.
+//!   Refused while a project of this computer has the same key (risk 7: `key_taken`'s sentence; the window offers
+//!   **Rename mine**).
+//! - **Applying** (`apply_changes`, `reload`): Hersir Cloud's changes after a seq (`GET …/changes`) and its rows (a copy
+//!   away too long, `410 too_old`; **Load again** after the daily check) are written with capture off, so they never go
+//!   back up. A field with a change of this computer still waiting keeps this computer's value: it goes up next and comes
+//!   back. A row's `version` becomes the seq of its last change seen here, so a change made on it says what it was based on
+//!   (`base_version`). A row a shared row reaches backwards (a label, a client) waits until a row of an open project points
+//!   at it. A reference to an actor this computer doesn't know (another computer's agent) gets a stand-in actor, so the
+//!   row holds.
+//! - **Members are actors** (`set_members`, `members`): each member of a workspace is a person actor with
+//!   `id = member_id` on every copy; `is_you` marks your own, and `you_ids` is you here and your member actors. A change
+//!   going up names your member actor where this computer named you (`to_members`), here too, so a card's assignee is the
+//!   same id on every copy.
+//! - **The server's answers** (`took`, `roll_back`): a card made in a shared project, on any computer, is `KEY-?`
+//!   (`KEY-?2` … while more wait) until Hersir Cloud gives its number; a server's number a card here had already moves
+//!   that card aside, and the project's next number here goes past it (`tasks::make_room_for_number`); a refused change
+//!   goes back to the server's row (the refusal's `row`, else the project's rows) and stays in the
+//!   outbox with its line (`refusal_line`).
+//! - **A removal** (`wipe_copies`): the workspace's copies, its members and its outbox go from this computer.
+//! - **The daily check** (`check`): a copy's rows against the server's, row by row (the count, and each row's fields, as
+//!   the contract's rows carry no version); rows with a change waiting are left out.
+//! - **The audit heads** (`keep_heads`): the signed daily heads of the audit log, kept for owners and admins.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use rusqlite::types::Value as Sql;
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::cloud_share::{in_project, q, without_capture};
+use crate::db::{Db, Writer};
+use crate::sharing::{ProjectPath, SharedTable, SharingSchema};
+use crate::{Error, Result, ids};
+
+/// The order a project's rows are written in, so each row's references are there before it; a shared table not named
+/// here comes last.
+const ORDER: &[&str] = &[
+    "clients", "workflow_states", "projects", "repos", "labels", "tasks", "comments", "task_labels", "task_builds_on", "batches",
+    "batch_cards", "run_summaries",
+];
+
+/// The settings key of when each shared project was last checked against Hersir Cloud's copy (`checked_at`).
+const CHECKED_KEY: &str = "cloud_copy_checked_at";
+
+/// How often a copy is checked against the server's.
+pub const CHECK_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// A change of a workspace's feed, as `GET /workspaces/{ws}/changes` gives it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Incoming {
+    pub seq: i64,
+    pub id: String,
+    pub member_id: String,
+    pub agent: Option<String>,
+    pub tbl: String,
+    pub row_id: String,
+    pub op: String,
+    pub cols: Option<Value>,
+}
+
+/// What applying changed: how many changes were written, skipped (not in a project open here, or they didn't hold), and
+/// the tables written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Applied {
+    pub applied: usize,
+    pub skipped: usize,
+    pub tables: BTreeSet<String>,
+}
+
+/// A member of a workspace open here (`Member` in the window).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    pub member_id: String,
+    pub actor_id: String,
+    pub name: String,
+    pub role: String,
+    pub is_you: bool,
+}
+
+/// A member as Hersir Cloud lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemberIn {
+    pub member_id: String,
+    pub name: String,
+    pub email: String,
+    pub role: String,
+}
+
+/// What opening a shared project here takes besides its rows: the member's folder with their clone of its repository,
+/// and which of their agents work which of its columns (column id → agent ids, in order).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenCopy {
+    pub folder: String,
+    pub columns: BTreeMap<String, Vec<String>>,
+}
+
+/// The daily check's finding for one project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drift {
+    /// Rows here and on the server, those with a change waiting left out.
+    pub here: usize,
+    pub server: usize,
+    /// The rows that differ, as `tbl row_id` (at most 20).
+    pub rows: Vec<String>,
+}
+
+impl Drift {
+    pub fn differs(&self) -> bool {
+        self.here != self.server || !self.rows.is_empty()
+    }
+}
+
+/// What to do after a refusal (`roll_back`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RollBack {
+    /// Done: the row is as the server has it, or nothing was to be done.
+    Done,
+    /// The refusal came without the row: the project's rows are needed (`roll_back_from_rows`).
+    NeedRows { project_id: String },
+}
+
+// ---- small helpers ----
+
+fn schema() -> Result<SharingSchema> {
+    SharingSchema::load()
+}
+
+/// The shared tables in the order rows are written (`ORDER`, then the others).
+fn ordered(schema: &SharingSchema) -> Vec<(&str, &SharedTable)> {
+    let mut out: Vec<(&str, &SharedTable)> = ORDER.iter().filter_map(|t| schema.shared.get_key_value(*t).map(|(k, v)| (k.as_str(), v))).collect();
+    for (k, v) in &schema.shared {
+        if !ORDER.contains(&k.as_str()) {
+            out.push((k.as_str(), v));
+        }
+    }
+    out
+}
+
+/// A local table's columns: (name, type, not null, has a default).
+fn columns_of(c: &Connection, table: &str) -> Result<Vec<(String, String, bool, bool)>> {
+    let mut st = c.prepare("SELECT name, upper(type), \"notnull\", dflt_value IS NOT NULL FROM pragma_table_info(?1)")?;
+    Ok(st.query_map([table], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get::<_, i64>(3)? != 0)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn has_column(cols: &[(String, String, bool, bool)], name: &str) -> bool {
+    cols.iter().any(|c| c.0 == name)
+}
+
+/// The columns of `table` that point at actors.
+fn actor_columns(c: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut st = c.prepare("SELECT \"from\" FROM pragma_foreign_key_list(?1) WHERE \"table\" = 'actors'")?;
+    Ok(st.query_map([table], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn sql_of(v: &Value) -> Sql {
+    match v {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Sql::Integer(i),
+            None => Sql::Real(n.as_f64().unwrap_or_default()),
+        },
+        Value::String(s) => Sql::Text(s.clone()),
+        other => Sql::Text(other.to_string()),
+    }
+}
+
+fn text(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) => Some(s.clone()),
+        Value::Null => None,
+        other => Some(other.to_string()),
+    }
+}
+
+/// A row's key values from its row id (`task_id,label_id` → two values).
+fn key_values(t: &SharedTable, row_id: &str) -> Vec<String> {
+    let keys = t.key_columns();
+    if keys.len() == 1 {
+        return vec![row_id.to_string()];
+    }
+    row_id.split(',').map(str::to_string).collect()
+}
+
+/// `"a" = ?1 AND "b" = ?2`, for a row's key, its parameters from `first`.
+fn key_where(t: &SharedTable, first: usize) -> String {
+    t.key_columns().iter().enumerate().map(|(i, k)| format!("{} = ?{}", q(k), i + first)).collect::<Vec<_>>().join(" AND ")
+}
+
+fn row_exists(c: &Connection, table: &str, t: &SharedTable, keys: &[String]) -> Result<bool> {
+    let sql = format!("SELECT count(*) > 0 FROM {} WHERE {}", q(table), key_where(t, 1));
+    Ok(c.query_row(&sql, params_from_iter(keys.iter()), |r| r.get(0))?)
+}
+
+/// A row's id from its body, by the table's key.
+fn row_id_of(t: &SharedTable, body: &Map<String, Value>) -> Option<String> {
+    let parts: Option<Vec<String>> = t.key_columns().iter().map(|k| text(body.get(*k))).collect();
+    parts.map(|p| p.join(","))
+}
+
+/// The local person who is you on this computer: the seed's, the oldest person that isn't a member actor.
+fn local_you(c: &Connection) -> Result<Option<String>> {
+    Ok(c.query_row(
+        "SELECT id FROM actors WHERE kind = 'person' AND id NOT IN (SELECT actor_id FROM cloud_members) ORDER BY created_at LIMIT 1",
+        [], |r| r.get(0)).optional()?)
+}
+
+/// The workspace's open projects here, with their teams.
+fn ws_projects(c: &Connection, ws: &str) -> Result<Vec<(String, Option<String>)>> {
+    let mut st = c.prepare("SELECT cp.project_id, p.team_id FROM cloud_projects cp LEFT JOIN projects p ON p.id = cp.project_id WHERE cp.workspace_id = ?1")?;
+    Ok(st.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The fields of the row's changes that still wait here (not sent, not refused), and whether one deletes it.
+fn waiting_fields(c: &Connection, ws: &str, tbl: &str, row_id: &str) -> Result<(BTreeSet<String>, bool)> {
+    let mut st = c.prepare("SELECT op, cols_json FROM cloud_outbox WHERE workspace_id = ?1 AND tbl = ?2 AND row_id = ?3
+                            AND sent_at IS NULL AND refused_json IS NULL")?;
+    let rows: Vec<(String, Option<String>)> = st.query_map(params![ws, tbl, row_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut fields = BTreeSet::new();
+    let mut deletes = false;
+    for (op, cols) in rows {
+        deletes |= op == "delete";
+        if let Some(Value::Object(m)) = cols.and_then(|j| serde_json::from_str(&j).ok()) {
+            fields.extend(m.keys().cloned());
+        }
+    }
+    Ok((fields, deletes))
+}
+
+/// Whether the row has a change here that hasn't gone (waiting or refused).
+fn has_unsent(c: &Connection, ws: &str, tbl: &str, row_id: &str, ops: &[&str]) -> Result<bool> {
+    let list = ops.iter().map(|o| format!("'{o}'")).collect::<Vec<_>>().join(",");
+    Ok(c.query_row(&format!("SELECT count(*) > 0 FROM cloud_outbox WHERE workspace_id = ?1 AND tbl = ?2 AND row_id = ?3
+                             AND sent_at IS NULL AND op IN ({list})"), params![ws, tbl, row_id], |r| r.get(0))?)
+}
+
+/// A new project's number, as `projects::create` gives it.
+fn project_number(c: &Connection, org: &str) -> Result<String> {
+    crate::projects::next_number(c, org, ids::now_ms())
+}
+
+// ---- actors ----
+
+/// A stand-in for an actor this computer doesn't know (a member not listed yet, another computer's agent): a person
+/// when it is a member of the change or `kind` says so, else an agent; removed (`deleted_at`), so it is in no list and no
+/// run, but the rows that name it hold.
+fn ensure_actor(c: &Connection, id: &str, name: Option<&str>, kind: &str) -> Result<()> {
+    let known: bool = c.query_row("SELECT count(*) > 0 FROM actors WHERE id = ?1", [id], |r| r.get(0))?;
+    if known {
+        return Ok(());
+    }
+    let org = crate::util::org_id(c)?;
+    let name = name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Someone").to_string();
+    let handle = crate::util::unique_handle(c, &handle_of(&name))?;
+    let now = ids::now_ms();
+    c.execute("INSERT INTO actors(id, created_at, updated_at, deleted_at, org_id, kind, name, handle, status)
+               VALUES (?1, ?2, ?2, ?2, ?3, ?4, ?5, ?6, 'archived')", params![id, now, org, kind, name, handle])?;
+    Ok(())
+}
+
+/// "Ana de Vries" → "ana-de-vries".
+fn handle_of(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() { "member".into() } else { out }
+}
+
+/// Stand-ins for the actors `row` names that this computer doesn't know.
+fn ensure_actors_of(c: &Connection, table: &str, row: &Map<String, Value>, by: Option<&Incoming>) -> Result<()> {
+    for col in actor_columns(c, table)? {
+        let Some(id) = row.get(&col).and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
+        let (name, kind) = match by {
+            Some(ch) if ch.member_id == id => (None, "person"),
+            Some(ch) if col == "author_actor_id" && ch.agent.is_some() => (ch.agent.as_deref(), "agent"),
+            _ if col == "owner_person_id" || col == "assignee_actor_id" => (None, "person"),
+            _ => (None, "agent"),
+        };
+        ensure_actor(c, id, name, kind)?;
+    }
+    Ok(())
+}
+
+// ---- writing a row ----
+
+/// Writes one of Hersir Cloud's rows here, capture off (the caller's): an update of the fields it has (but `skip`), or
+/// an insert with this computer's own columns filled. `version`: the row's version here becomes it (the seq it was seen
+/// at).
+fn put_row(c: &Connection, table: &str, t: &SharedTable, row: &Map<String, Value>, version: Option<i64>, skip: &BTreeSet<String>) -> Result<bool> {
+    let Some(row_id) = row_id_of(t, row) else { return Err(Error::Invalid(format!("a row of {table} has no key"))) };
+    let keys = key_values(t, &row_id);
+    let cols = columns_of(c, table)?;
+    let shared: Vec<&str> = t.fields.iter().map(String::as_str).filter(|f| has_column(&cols, f) && row.contains_key(*f) && !skip.contains(*f)).collect();
+    let now = ids::now_ms();
+    // a card's number is the server's: a card here with it moves aside, and the project's next number goes past it
+    if table == "tasks"
+        && shared.contains(&"identifier")
+        && let Some(ident) = row.get("identifier").and_then(Value::as_str)
+    {
+        crate::tasks::make_room_for_number(c, &row_id, row.get("project_id").and_then(Value::as_str), ident)?;
+    }
+    if row_exists(c, table, t, &keys)? {
+        let mut sets: Vec<String> = Vec::new();
+        let mut vals: Vec<Sql> = keys.iter().map(|k| Sql::Text(k.clone())).collect();
+        for f in &shared {
+            vals.push(sql_of(&row[*f]));
+            sets.push(format!("{} = ?{}", q(f), vals.len()));
+        }
+        if let Some(v) = version.filter(|_| has_column(&cols, "version")) {
+            vals.push(Sql::Integer(v));
+            sets.push(format!("\"version\" = ?{}", vals.len()));
+        }
+        if sets.is_empty() {
+            return Ok(false);
+        }
+        if has_column(&cols, "updated_at") && !shared.contains(&"updated_at") {
+            vals.push(Sql::Integer(now));
+            sets.push(format!("\"updated_at\" = ?{}", vals.len()));
+        }
+        // only when something differs, so an echo of this computer's own change writes nothing
+        let differs: Vec<String> = shared.iter().enumerate()
+            .map(|(i, f)| format!("{} IS NOT ?{}", q(f), keys.len() + i + 1)).collect();
+        let cond = if differs.is_empty() || version.is_some() { String::new() } else { format!(" AND ({})", differs.join(" OR ")) };
+        let n = c.execute(&format!("UPDATE {} SET {} WHERE {}{cond}", q(table), sets.join(", "), key_where(t, 1)), params_from_iter(vals))?;
+        return Ok(n > 0);
+    }
+    // an insert: the row's columns, then this computer's own that can't be empty
+    let org = crate::util::org_id(c)?;
+    let mut names: Vec<String> = Vec::new();
+    let mut vals: Vec<Sql> = Vec::new();
+    for k in t.key_columns() {
+        names.push(k.to_string());
+        vals.push(sql_of(row.get(k).unwrap_or(&Value::Null)));
+    }
+    for f in shared.iter().copied() {
+        names.push(f.to_string());
+        vals.push(sql_of(&row[f]));
+    }
+    for (name, ty, not_null, default) in &cols {
+        if names.contains(name) || (!*not_null && name != "version") || (*default && name != "version") {
+            continue;
+        }
+        let v = match name.as_str() {
+            "version" => match version {
+                Some(v) => Sql::Integer(v),
+                None => continue,
+            },
+            "created_at" | "updated_at" => Sql::Integer(now),
+            "org_id" => Sql::Text(org.clone()),
+            "number" if table == "projects" => Sql::Text(project_number(c, &org)?),
+            _ if ty.contains("INT") => Sql::Integer(0),
+            _ if ty.contains("REAL") => Sql::Real(0.0),
+            _ => Sql::Text(String::new()),
+        };
+        names.push(name.clone());
+        vals.push(v);
+    }
+    let marks: Vec<String> = (1..=vals.len()).map(|i| format!("?{i}")).collect();
+    c.execute(&format!("INSERT INTO {} ({}) VALUES ({})", q(table), names.iter().map(|n| q(n)).collect::<Vec<_>>().join(", "),
+                       marks.join(", ")), params_from_iter(vals))?;
+    Ok(true)
+}
+
+/// Deletes the row here, capture off: gone when nothing of this computer points at it, else marked deleted
+/// (`deleted_at`) and, with `blank`, its shared texts emptied. A table without `deleted_at` keeps a row that is still
+/// pointed at.
+fn drop_row(c: &Connection, table: &str, t: &SharedTable, row_id: &str, blank: bool) -> Result<bool> {
+    let keys = key_values(t, row_id);
+    if !row_exists(c, table, t, &keys)? {
+        return Ok(false);
+    }
+    c.execute_batch("SAVEPOINT cloud_drop")?;
+    let gone = c.execute(&format!("DELETE FROM {} WHERE {}", q(table), key_where(t, 1)), params_from_iter(keys.iter()));
+    match gone {
+        Ok(_) => {
+            c.execute_batch("RELEASE cloud_drop")?;
+            Ok(true)
+        }
+        Err(_) => {
+            c.execute_batch("ROLLBACK TO cloud_drop; RELEASE cloud_drop")?;
+            let cols = columns_of(c, table)?;
+            if !has_column(&cols, "deleted_at") {
+                return Ok(false);
+            }
+            let mut sets = vec![format!("\"deleted_at\" = coalesce(\"deleted_at\", {})", ids::now_ms())];
+            if blank {
+                for f in &t.fields {
+                    let Some((_, ty, not_null, _)) = cols.iter().find(|c| &c.0 == f) else { continue };
+                    let keep = f.ends_with("_id") || ["identifier", "key", "state_category", "sort_key", "category", "deleted_at"].contains(&f.as_str());
+                    if ty.contains("TEXT") && !keep {
+                        sets.push(format!("{} = {}", q(f), if *not_null { "''" } else { "NULL" }));
+                    }
+                }
+            }
+            c.execute(&format!("UPDATE {} SET {} WHERE {}", q(table), sets.join(", "), key_where(t, 1)), params_from_iter(keys.iter()))?;
+            Ok(true)
+        }
+    }
+}
+
+/// The tables whose rows `table`'s rows reach backwards: (other, its column, `table`'s column).
+fn reached_back<'a>(schema: &'a SharingSchema, table: &str) -> Vec<(&'a str, &'a SharedTable, &'a str, &'a str)> {
+    let mut out = Vec::new();
+    for (other, t) in &schema.shared {
+        if let Some(ProjectPath::Back { column, table: from, target }) = t.project_path()
+            && from == table
+        {
+            out.push((other.as_str(), t, column, target));
+        }
+    }
+    out
+}
+
+/// Makes the team a shared project's columns hang on, when this computer doesn't have it (a copy's).
+fn ensure_team(c: &Connection, team_id: &str, name: &str) -> Result<()> {
+    let known: bool = c.query_row("SELECT count(*) > 0 FROM teams WHERE id = ?1", [team_id], |r| r.get(0))?;
+    if !known {
+        let now = ids::now_ms();
+        c.execute("INSERT INTO teams(id, created_at, updated_at, org_id, name) VALUES (?1, ?2, ?2, ?3, ?4)",
+                  params![team_id, now, crate::util::org_id(c)?, name])?;
+    }
+    Ok(())
+}
+
+// ---- applying the feed ----
+
+/// Where a change of the feed goes.
+enum Place {
+    /// A row of a project open here (or one that is here already).
+    Here,
+    /// A row a shared row reaches backwards, not here yet: it waits for a row that points at it.
+    Held,
+    /// Not of a project open here.
+    Elsewhere,
+}
+
+struct Ctx<'a> {
+    ws: &'a str,
+    schema: &'a SharingSchema,
+    projects: Vec<(String, Option<String>)>,
+    /// Rows reached backwards that wait for a row pointing at them: (tbl, row id) → the row.
+    held: HashMap<(String, String), Map<String, Value>>,
+    /// A column's next column that wasn't here yet when the column came: (column, its next), set at the end.
+    next_states: Vec<(String, Value)>,
+}
+
+impl Ctx<'_> {
+    fn ours(&self, pid: &str) -> bool {
+        self.projects.iter().any(|(p, _)| p == pid)
+    }
+
+    fn our_team(&self, team: &str) -> bool {
+        self.projects.iter().any(|(_, t)| t.as_deref() == Some(team))
+    }
+}
+
+fn place(c: &Connection, ctx: &Ctx, ch: &Incoming, t: &SharedTable) -> Result<Place> {
+    let keys = key_values(t, &ch.row_id);
+    if row_exists(c, &ch.tbl, t, &keys)? {
+        // here already: a row of one of the workspace's projects here, or one a shared row reaches backwards
+        if matches!(t.project_path(), Some(ProjectPath::Back { .. })) {
+            return Ok(Place::Here);
+        }
+        for (pid, _) in &ctx.projects {
+            let on_r: Vec<String> = t.key_columns().iter().enumerate().map(|(i, k)| format!("r.{} = ?{}", q(k), i + 2)).collect();
+            let sql = format!("SELECT count(*) > 0 FROM {} AS r WHERE {} AND {}", q(&ch.tbl), on_r.join(" AND "),
+                              in_project(ctx.schema, &ch.tbl, "r", "?1", 0));
+            let mut vals: Vec<String> = vec![pid.clone()];
+            vals.extend(keys.iter().cloned());
+            if c.query_row(&sql, params_from_iter(vals.iter()), |r| r.get::<_, bool>(0))? {
+                return Ok(Place::Here);
+            }
+        }
+        return Ok(Place::Elsewhere);
+    }
+    if ch.op != "insert" {
+        let held = ctx.held.contains_key(&(ch.tbl.clone(), ch.row_id.clone()));
+        return Ok(if held && ch.op == "update" { Place::Held } else { Place::Elsewhere });
+    }
+    let cols = ch.cols.as_ref().and_then(Value::as_object);
+    let col = |k: &str| cols.and_then(|m| text(m.get(k)));
+    Ok(match t.project_path() {
+        Some(ProjectPath::Column(k)) => if col(k).is_some_and(|p| ctx.ours(&p)) { Place::Here } else { Place::Elsewhere },
+        Some(ProjectPath::Via { column, table, target }) => {
+            let Some(key) = col(column) else { return Ok(Place::Elsewhere) };
+            let to_key = ctx.schema.table(table).map(|o| o.key.clone()).unwrap_or_else(|| "id".into());
+            let pid: Option<String> = c.query_row(&format!("SELECT {} FROM {} WHERE {} = ?1", q(target), q(table), q(&to_key)), [&key], |r| r.get(0))
+                .optional()?.flatten();
+            if pid.is_some_and(|p| ctx.ours(&p)) { Place::Here } else { Place::Elsewhere }
+        }
+        Some(ProjectPath::Back { column, table: "projects", target: "team_id" }) => {
+            if col(column).is_some_and(|team| ctx.our_team(&team)) { Place::Here } else { Place::Held }
+        }
+        Some(ProjectPath::Back { .. }) => Place::Held,
+        None => Place::Elsewhere,
+    })
+}
+
+/// Writes, before `row` of `table`, the held rows it points at.
+fn release_held(c: &Connection, ctx: &mut Ctx, table: &str, row: &Map<String, Value>, version: i64) -> Result<()> {
+    let schema = ctx.schema;
+    for (other, t, column, target) in reached_back(schema, table) {
+        let Some(v) = row.get(target).filter(|v| !v.is_null()) else { continue };
+        let ids: Vec<(String, String)> = ctx.held.iter()
+            .filter(|((tbl, _), held)| tbl == other && held.get(column) == Some(v)).map(|(k, _)| k.clone()).collect();
+        for k in ids {
+            if let Some(held) = ctx.held.remove(&k) {
+                ensure_actors_of(c, other, &held, None)?;
+                put_row(c, other, t, &held, Some(version), &BTreeSet::new())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One change of the feed, here, capture off.
+fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
+    let schema = ctx.schema;
+    let Some(t) = schema.table(&ch.tbl) else { return Ok(false) };
+    match place(c, ctx, ch, t)? {
+        Place::Elsewhere => return Ok(false),
+        Place::Held => {
+            let entry = ctx.held.entry((ch.tbl.clone(), ch.row_id.clone())).or_default();
+            if let Some(Value::Object(m)) = &ch.cols {
+                entry.extend(m.clone());
+            }
+            if let Some(Value::Object(_)) = &ch.cols {
+                for (k, v) in t.key_columns().iter().zip(key_values(t, &ch.row_id)) {
+                    entry.entry(k.to_string()).or_insert(Value::String(v));
+                }
+            }
+            return Ok(false);
+        }
+        Place::Here => {}
+    }
+    let (waiting, deleting) = waiting_fields(c, ctx.ws, &ch.tbl, &ch.row_id)?;
+    // the server's delete stands: a change of this computer that waits for the row is refused when it goes
+    if ch.op == "delete" {
+        return drop_row(c, &ch.tbl, t, &ch.row_id, false);
+    }
+    if deleting {
+        return Ok(false);
+    }
+    let mut row = match &ch.cols {
+        Some(Value::Object(m)) => m.clone(),
+        _ => Map::new(),
+    };
+    for (k, v) in t.key_columns().iter().zip(key_values(t, &ch.row_id)) {
+        row.entry(k.to_string()).or_insert(Value::String(v));
+    }
+    if let Some(team) = row.get("team_id").and_then(Value::as_str).filter(|_| ch.tbl == "workflow_states")
+        && !ctx.our_team(team)
+        && !c.query_row("SELECT count(*) > 0 FROM teams WHERE id = ?1", [team], |r| r.get::<_, bool>(0))?
+    {
+        return Ok(false);
+    }
+    // the columns of a team come in any order: a next column not here yet is set at the end
+    if ch.tbl == "workflow_states"
+        && let Some(next) = row.get("next_state_id").and_then(Value::as_str).map(str::to_string)
+        && !c.query_row("SELECT count(*) > 0 FROM workflow_states WHERE id = ?1", [&next], |r| r.get::<_, bool>(0))?
+        && let Some(v) = row.remove("next_state_id")
+    {
+        ctx.next_states.push((ch.row_id.clone(), v));
+    }
+    ensure_actors_of(c, &ch.tbl, &row, Some(ch))?;
+    release_held(c, ctx, &ch.tbl, &row, ch.seq)?;
+    put_row(c, &ch.tbl, t, &row, Some(ch.seq), &waiting)
+}
+
+/// Writes Hersir Cloud's changes here, in order, capture off, and moves the workspace's place in its feed to `last_seq`
+/// in the same write. A change that doesn't hold here (a reference this computer lacks) is skipped; the daily check
+/// finds what that left behind.
+pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> Result<Applied> {
+    let schema = schema()?;
+    db.write(None, |w| {
+        without_capture(w, |w| {
+            let c = w.conn();
+            let mut ctx = Ctx { ws, schema: &schema, projects: ws_projects(c, ws)?, held: HashMap::new(), next_states: Vec::new() };
+            let mut out = Applied::default();
+            for ch in changes {
+                c.execute_batch("SAVEPOINT cloud_change")?;
+                match apply_one(c, &mut ctx, ch) {
+                    Ok(wrote) => {
+                        c.execute_batch("RELEASE cloud_change")?;
+                        // this computer's own change back with its number: written, but in the activity once
+                        let own: bool = c.query_row("SELECT count(*) > 0 FROM cloud_outbox WHERE id = ?1", [&ch.id], |r| r.get(0))?;
+                        if wrote {
+                            out.applied += 1;
+                            out.tables.insert(ch.tbl.clone());
+                        }
+                        if wrote && !own {
+                            // in the change log too, as a write here would be (the activity, the devices' feed)
+                            let diff = ch.cols.clone().unwrap_or(Value::Null);
+                            match ch.op.as_str() {
+                                "insert" => w.insert(&ch.tbl, &ch.row_id, diff)?,
+                                "delete" => w.delete(&ch.tbl, &ch.row_id)?,
+                                _ => w.update(&ch.tbl, &ch.row_id, diff)?,
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        c.execute_batch("ROLLBACK TO cloud_change; RELEASE cloud_change")?;
+                        eprintln!("hersir: a change of a shared project didn't hold here, so it was skipped: {} {} {}: {e}", ch.tbl, ch.op, ch.row_id);
+                        out.skipped += 1;
+                    }
+                }
+            }
+            for (state, next) in std::mem::take(&mut ctx.next_states) {
+                c.execute("UPDATE workflow_states SET next_state_id = ?2 WHERE id = ?1 AND (?2 IS NULL OR ?2 IN (SELECT id FROM workflow_states))",
+                          params![state, sql_of(&next)])?;
+            }
+            c.execute("UPDATE cloud_workspaces SET last_seq = max(last_seq, ?2) WHERE id = ?1", params![ws, last_seq])?;
+            Ok(out)
+        })
+    })
+}
+
+// ---- the rows of a project: opening it, loading it again ----
+
+/// "You already have a project HT on this computer. Rename it to open the workspace's HT here." when a project of this
+/// computer other than `project_id` has the key `key` (case ignored, archived ones too), else None.
+pub fn key_taken(db: &Db, key: &str, project_id: &str) -> Result<Option<String>> {
+    db.read(|c| key_taken_in(c, key, project_id))
+}
+
+fn key_taken_in(c: &Connection, key: &str, project_id: &str) -> Result<Option<String>> {
+    let mine: Option<String> = c.query_row("SELECT key FROM projects WHERE key = ?1 COLLATE NOCASE AND id <> ?2 LIMIT 1", params![key.trim(), project_id], |r| r.get(0))
+        .optional()?;
+    Ok(mine.map(|_| key_sentence(key.trim())))
+}
+
+/// Risk 7's sentence, word for word.
+pub fn key_sentence(key: &str) -> String {
+    format!("You already have a project {key} on this computer. Rename it to open the workspace's {key} here.")
+}
+
+/// The project's key in Hersir Cloud's rows.
+pub fn key_in(rows: &BTreeMap<String, Vec<Value>>, project_id: &str) -> Option<String> {
+    rows.get("projects")?.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(project_id))
+        .and_then(|p| p.get("key")).and_then(Value::as_str).map(str::to_string)
+}
+
+/// Opens the workspace's shared project here as a copy: its rows as Hersir Cloud has them at `seq`, capture off, with
+/// the member's folder (the project's repository here) and agents on its columns. Refused when a project of this computer
+/// has its key (`key_sentence`), when it is open here already, or when the rows lack the project.
+pub fn open_copy(db: &Db, ws: &str, project_id: &str, rows: &BTreeMap<String, Vec<Value>>, seq: i64, open: &OpenCopy) -> Result<()> {
+    let schema = schema()?;
+    let Some(key) = key_in(rows, project_id) else {
+        return Err(Error::Invalid("Hersir Cloud has no rows for this project.".into()));
+    };
+    let folder = open.folder.trim();
+    if folder.is_empty() {
+        return Err(Error::Invalid("Pick the folder with your clone of its repository.".into()));
+    }
+    db.write(None, |w| {
+        without_capture(w, |w| {
+            let c = w.conn();
+            if let Some(mode) = c.query_row("SELECT mode FROM cloud_projects WHERE project_id = ?1", [project_id], |r| r.get::<_, String>(0)).optional()? {
+                return Err(Error::Invalid(if mode == "host" {
+                    format!("{key} is shared from this computer.")
+                } else {
+                    format!("{key} is open on this computer already.")
+                }));
+            }
+            let open_ws: bool = c.query_row("SELECT count(*) > 0 FROM cloud_workspaces WHERE id = ?1", [ws], |r| r.get(0))?;
+            if !open_ws {
+                return Err(Error::Invalid("Open the workspace on this computer first.".into()));
+            }
+            if let Some(sentence) = key_taken_in(c, &key, project_id)? {
+                return Err(Error::Invalid(sentence));
+            }
+            write_rows(c, &schema, ws, project_id, rows, seq, true)?;
+            c.execute("INSERT INTO cloud_projects(project_id, workspace_id, mode, opened_at) VALUES (?1, ?2, 'copy', ?3)",
+                      params![project_id, ws, ids::now_ms()])?;
+            // the member's own: the folder with their clone, and their agents on its columns
+            let now = ids::now_ms();
+            let repo: Option<String> = c.query_row("SELECT id FROM repos WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY created_at LIMIT 1",
+                                                   [project_id], |r| r.get(0)).optional()?;
+            match repo {
+                Some(rid) => {
+                    c.execute("UPDATE repos SET local_path = ?2, updated_at = ?3 WHERE id = ?1", params![rid, folder, now])?;
+                }
+                None => {
+                    c.execute("INSERT INTO repos(id, created_at, updated_at, project_id, provider, remote_url, default_branch, local_path)
+                               VALUES (?1, ?2, ?2, ?3, 'git', '', 'main', ?4)", params![ids::new_id(), now, project_id, folder])?;
+                }
+            }
+            let team: Option<String> = c.query_row("SELECT team_id FROM projects WHERE id = ?1", [project_id], |r| r.get(0)).optional()?.flatten();
+            for (state, agents) in &open.columns {
+                let of_team: bool = c.query_row("SELECT count(*) > 0 FROM workflow_states WHERE id = ?1 AND team_id IS ?2", params![state, team], |r| r.get(0))?;
+                if !of_team {
+                    return Err(Error::Invalid("Pick agents for this project's own columns.".into()));
+                }
+                let mut list = Vec::new();
+                for a in agents {
+                    let agent: bool = c.query_row("SELECT count(*) > 0 FROM actors WHERE id = ?1 AND kind = 'agent' AND deleted_at IS NULL", [a], |r| r.get(0))?;
+                    if !agent {
+                        return Err(Error::Invalid("Pick your own agents for its columns.".into()));
+                    }
+                    list.push(a.clone());
+                    // on the copy's team too, with the role it has on its own
+                    if let Some(team) = &team {
+                        c.execute("INSERT OR IGNORE INTO team_members(team_id, actor_id, role_key, created_at)
+                                   SELECT ?1, ?2, COALESCE((SELECT role_key FROM team_members WHERE actor_id = ?2 AND deleted_at IS NULL
+                                                            ORDER BY created_at LIMIT 1), 'member'), ?3", params![team, a, now])?;
+                    }
+                }
+                crate::columns::write_agents(w, state, &list)?;
+            }
+            w.insert("projects", project_id, serde_json::json!({ "key": key, "shared": "copy" }))?;
+            Ok(())
+        })
+    })
+}
+
+/// Loads the shared project's rows again from Hersir Cloud's (`410 too_old`, **Load again**): the copy becomes the
+/// server's at `seq`, capture off, but for the fields of changes that still wait here, and rows the server lacks are
+/// deleted here unless a change of this computer that hasn't gone made them.
+pub fn reload(db: &Db, ws: &str, project_id: &str, rows: &BTreeMap<String, Vec<Value>>, seq: i64) -> Result<()> {
+    let schema = schema()?;
+    db.write(None, |w| {
+        without_capture(w, |w| {
+            write_rows(w.conn(), &schema, ws, project_id, rows, seq, false)?;
+            w.update("projects", project_id, serde_json::json!({ "reloaded": seq }))?;
+            Ok(())
+        })
+    })
+}
+
+/// The rows of a project as Hersir Cloud has them, written here in `ORDER`. `fresh`: a copy opening (no row here yet
+/// to keep or delete).
+fn write_rows(c: &Connection, schema: &SharingSchema, ws: &str, project_id: &str, rows: &BTreeMap<String, Vec<Value>>, seq: i64, fresh: bool) -> Result<()> {
+    // the project's team, and stand-ins for actors this computer doesn't know
+    if let Some(p) = rows.get("projects").and_then(|l| l.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(project_id)))
+        && let Some(team) = p.get("team_id").and_then(Value::as_str)
+    {
+        ensure_team(c, team, p.get("name").and_then(Value::as_str).unwrap_or("Shared project"))?;
+    }
+    for (table, list) in rows {
+        if schema.table(table).is_none() {
+            continue;
+        }
+        for row in list {
+            if let Value::Object(m) = row {
+                ensure_actors_of(c, table, m, None)?;
+            }
+        }
+    }
+    let mut seen: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (table, t) in ordered(schema) {
+        let Some(list) = rows.get(table) else { continue };
+        for row in list {
+            let Value::Object(m) = row else { continue };
+            let Some(row_id) = row_id_of(t, m) else { continue };
+            seen.entry(table.to_string()).or_default().insert(row_id.clone());
+            let (mut skip, deleting) = if fresh { (BTreeSet::new(), false) } else { waiting_fields(c, ws, table, &row_id)? };
+            if deleting {
+                continue;
+            }
+            // a column's next column may be one written after it: set on a second pass
+            if table == "workflow_states" {
+                skip.insert("next_state_id".into());
+            }
+            put_row(c, table, t, m, Some(seq), &skip)?;
+        }
+        if table == "workflow_states" {
+            for row in list {
+                let Value::Object(m) = row else { continue };
+                let Some(row_id) = row_id_of(t, m) else { continue };
+                if let Some(next) = m.get("next_state_id") {
+                    c.execute("UPDATE workflow_states SET next_state_id = ?2 WHERE id = ?1", params![row_id, sql_of(next)])?;
+                }
+            }
+        }
+    }
+    if fresh {
+        return Ok(());
+    }
+    // rows here the server doesn't have: deleted, newest tables first, but those a change of this computer made
+    for (table, t) in ordered(schema).into_iter().rev() {
+        if matches!(t.project_path(), Some(ProjectPath::Back { .. })) {
+            continue;
+        }
+        let ids_here = rows_in_project(c, schema, table, t, project_id)?;
+        let on_server = seen.get(table);
+        for row_id in ids_here {
+            if on_server.is_some_and(|s| s.contains(&row_id)) || has_unsent(c, ws, table, &row_id, &["insert"])? {
+                continue;
+            }
+            drop_row(c, table, t, &row_id, false)?;
+        }
+    }
+    Ok(())
+}
+
+/// The ids of `table`'s rows in the project here.
+fn rows_in_project(c: &Connection, schema: &SharingSchema, table: &str, t: &SharedTable, project_id: &str) -> Result<Vec<String>> {
+    let sql = format!("SELECT {} FROM {} AS r WHERE {}", crate::cloud_share::row_id_sql(t, "r"), q(table), in_project(schema, table, "r", "?1", 0));
+    let mut st = c.prepare(&sql)?;
+    Ok(st.query_map([project_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+// ---- the server's answers ----
+
+/// The outbox's change `id`: (workspace, project, tbl, row id, op, cols).
+fn outbox_change(c: &Connection, id: &str) -> Result<Option<(String, Option<String>, String, String, String, Option<Value>)>> {
+    Ok(c.query_row("SELECT workspace_id, project_id, tbl, row_id, op, cols_json FROM cloud_outbox WHERE id = ?1", [id], |r| {
+        let cols: Option<String> = r.get(5)?;
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, cols.and_then(|j| serde_json::from_str(&j).ok())))
+    }).optional()?)
+}
+
+/// Hersir Cloud took these changes: (change id, the row's version there, a new card's number). A card made here gets its
+/// number; a row with nothing else waiting gets the server's version, which the next change of it is based on.
+pub fn took(db: &Db, taken: &[(String, i64, Option<String>)]) -> Result<usize> {
+    if taken.is_empty() {
+        return Ok(0);
+    }
+    let schema = schema()?;
+    db.write(None, |w| {
+        without_capture(w, |w| {
+            let c = w.conn();
+            let mut numbered = 0;
+            for (id, version, identifier) in taken {
+                let Some((ws, _, tbl, row_id, _, _)) = outbox_change(c, id)? else { continue };
+                let Some(t) = schema.table(&tbl) else { continue };
+                if let Some(ident) = identifier.as_deref().filter(|i| !i.is_empty() && tbl == "tasks") {
+                    crate::tasks::make_room_for_number(c, &row_id, None, ident)?;
+                    let n = c.execute("UPDATE tasks SET identifier = ?2 WHERE id = ?1 AND identifier IS NOT ?2", params![row_id, ident])?;
+                    if n > 0 {
+                        w.update("tasks", &row_id, serde_json::json!({ "identifier": ident }))?;
+                    }
+                    numbered += n;
+                }
+                let (waiting, _) = waiting_fields(c, &ws, &tbl, &row_id)?;
+                if waiting.is_empty() && has_column(&columns_of(c, &tbl)?, "version") {
+                    let keys = key_values(t, &row_id);
+                    let mut vals: Vec<Sql> = vec![Sql::Integer(*version)];
+                    vals.extend(keys.into_iter().map(Sql::Text));
+                    c.execute(&format!("UPDATE {} SET \"version\" = ?1 WHERE {}", q(&tbl), key_where(t, 2)), params_from_iter(vals))?;
+                }
+            }
+            Ok(numbered)
+        })
+    })
+}
+
+/// The outbox's line for a refusal of Hersir Cloud (research 3.3): its own sentence for a conflict of versions, a
+/// delete, a role or a removal; else "Not sent: <why>. Your change is kept here."
+pub fn refusal_line(error: &str, message: &str) -> String {
+    let message = message.trim();
+    match error {
+        "version" | "deleted" | "role" | "not_member" | crate::cloud_share::LOOKS_SECRET => message.to_string(),
+        _ if message.is_empty() => "Not sent. Your change is kept here.".into(),
+        _ => {
+            let stop = if message.ends_with(['.', '!', '?']) { "" } else { "." };
+            format!("Not sent: {message}{stop} Your change is kept here.")
+        }
+    }
+}
+
+/// A refused change goes back to the server's row, capture off: `row` as the refusal gave it, a delete when the server
+/// deleted it, and on a copy a row the server never took (a refused insert) goes. The change stays in the outbox. A
+/// refusal without the row of an update: `NeedRows`, then `roll_back_from_rows`. A change the secret check held back
+/// stays as it is here.
+pub fn roll_back(db: &Db, change_id: &str, error: &str, row: Option<&Value>) -> Result<RollBack> {
+    if error == crate::cloud_share::LOOKS_SECRET {
+        return Ok(RollBack::Done);
+    }
+    let schema = schema()?;
+    db.write(None, |w| {
+        without_capture(w, |w| {
+            let c = w.conn();
+            let Some((ws, project, tbl, row_id, op, _)) = outbox_change(c, change_id)? else { return Ok(RollBack::Done) };
+            let Some(t) = schema.table(&tbl) else { return Ok(RollBack::Done) };
+            let copy = project.as_deref().is_some_and(|p| is_copy(c, p).unwrap_or(false));
+            match row {
+                Some(Value::Object(m)) => {
+                    let mut m = m.clone();
+                    for (k, v) in t.key_columns().iter().zip(key_values(t, &row_id)) {
+                        m.entry(k.to_string()).or_insert(Value::String(v));
+                    }
+                    let (waiting, _) = waiting_fields(c, &ws, &tbl, &row_id)?;
+                    ensure_actors_of(c, &tbl, &m, None)?;
+                    put_row(c, &tbl, t, &m, None, &waiting)?;
+                    Ok(RollBack::Done)
+                }
+                _ if error == "deleted" => {
+                    drop_row(c, &tbl, t, &row_id, false)?;
+                    Ok(RollBack::Done)
+                }
+                _ if op == "insert" => {
+                    if copy {
+                        drop_row(c, &tbl, t, &row_id, false)?;
+                    }
+                    Ok(RollBack::Done)
+                }
+                _ => Ok(match project {
+                    Some(project_id) => RollBack::NeedRows { project_id },
+                    None => RollBack::Done,
+                }),
+            }
+        })
+    })
+}
+
+/// `roll_back` with the project's rows as Hersir Cloud has them: the refused change's row as it is there, or gone here
+/// when the server doesn't have it (on a copy).
+pub fn roll_back_from_rows(db: &Db, change_id: &str, rows: &BTreeMap<String, Vec<Value>>) -> Result<()> {
+    let schema = schema()?;
+    let (tbl, row_id, project) = match db.read(|c| outbox_change(c, change_id))? {
+        Some((_, project, tbl, row_id, _, _)) => (tbl, row_id, project),
+        None => return Ok(()),
+    };
+    let Some(t) = schema.table(&tbl) else { return Ok(()) };
+    let found = rows.get(&tbl).and_then(|l| l.iter().find(|r| r.as_object().and_then(|m| row_id_of(t, m)).as_deref() == Some(row_id.as_str())));
+    match found {
+        Some(row) => roll_back(db, change_id, "refused", Some(row)).map(drop),
+        None => db.write(None, |w| {
+            without_capture(w, |w| {
+                if project.as_deref().is_some_and(|p| is_copy(w.conn(), p).unwrap_or(false)) {
+                    drop_row(w.conn(), &tbl, t, &row_id, false)?;
+                }
+                Ok(())
+            })
+        }),
+    }
+}
+
+fn is_copy(c: &Connection, project_id: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT count(*) > 0 FROM cloud_projects WHERE project_id = ?1 AND mode = 'copy'", [project_id], |r| r.get(0))?)
+}
+
+/// Try again of a refused insert whose row went back (a copy's row the server never took): the row is made here again
+/// from the change, capture off. False when there is nothing to make.
+pub(crate) fn remake(w: &Writer, tbl: &str, row_id: &str, cols: &Value) -> Result<bool> {
+    let schema = schema()?;
+    let (Some(t), Value::Object(m)) = (schema.table(tbl), cols) else { return Ok(false) };
+    without_capture(w, |w| {
+        let c = w.conn();
+        let mut m = m.clone();
+        for (k, v) in t.key_columns().iter().zip(key_values(t, row_id)) {
+            m.entry(k.to_string()).or_insert(Value::String(v));
+        }
+        // a card still without its number: KEY-? may be another card's by now
+        if tbl == "tasks"
+            && let Some(ident) = m.get("identifier").and_then(Value::as_str).filter(|i| crate::tasks::is_unnumbered(i)).map(str::to_string)
+            && let Some((key, _)) = ident.rsplit_once('-')
+        {
+            let taken: bool = c.query_row("SELECT count(*) > 0 FROM tasks WHERE identifier = ?1 AND id <> ?2", params![ident, row_id], |r| r.get(0))?;
+            if taken {
+                let free = crate::tasks::unnumbered(c, key)?;
+                m.insert("identifier".into(), Value::String(free));
+            }
+        }
+        ensure_actors_of(c, tbl, &m, None)?;
+        c.execute_batch("SAVEPOINT cloud_remake")?;
+        match put_row(c, tbl, t, &m, None, &BTreeSet::new()) {
+            Ok(_) => {
+                c.execute_batch("RELEASE cloud_remake")?;
+                Ok(true)
+            }
+            Err(_) => {
+                c.execute_batch("ROLLBACK TO cloud_remake; RELEASE cloud_remake")?;
+                Ok(false)
+            }
+        }
+    })
+}
+
+// ---- you as a member ----
+
+/// You here: `you_id`, and your member actors in the workspaces open here.
+pub fn you_ids(db: &Db, you_id: &str) -> Vec<String> {
+    let mut out = vec![you_id.to_string()];
+    let more: Vec<String> = db.read(|c| {
+        let mut st = c.prepare("SELECT actor_id FROM cloud_members WHERE is_you = 1 ORDER BY member_id")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)
+    }).unwrap_or_default();
+    for m in more {
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+/// Your member actor in `ws` (`id = member_id`), made when it isn't here yet, with your name here; your member id there.
+fn you_member(c: &Connection, ws: &str) -> Result<Option<String>> {
+    let Some((member_id, role)) = c.query_row("SELECT member_id, role FROM cloud_workspaces WHERE id = ?1", [ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .optional()? else { return Ok(None) };
+    if member_id.is_empty() {
+        return Ok(None);
+    }
+    let known: bool = c.query_row("SELECT count(*) > 0 FROM actors WHERE id = ?1", [&member_id], |r| r.get(0))?;
+    if !known {
+        let name: String = match local_you(c)? {
+            Some(you) => c.query_row("SELECT name FROM actors WHERE id = ?1", [you], |r| r.get(0))?,
+            None => "You".into(),
+        };
+        let now = ids::now_ms();
+        let handle = crate::util::unique_handle(c, &format!("{}-member", handle_of(&name)))?;
+        c.execute("INSERT INTO actors(id, created_at, updated_at, org_id, kind, name, handle) VALUES (?1, ?2, ?2, ?3, 'person', ?4, ?5)",
+                  params![member_id, now, crate::util::org_id(c)?, name, handle])?;
+    }
+    c.execute("INSERT INTO cloud_members(member_id, workspace_id, actor_id, role, is_you) VALUES (?1, ?2, ?1, ?3, 1)
+               ON CONFLICT(member_id) DO UPDATE SET is_you = 1, workspace_id = excluded.workspace_id", params![member_id, ws, role])?;
+    Ok(Some(member_id))
+}
+
+/// Your member actor where a shared row names you here: in `cols` (a change going up, or a project's rows) and in the
+/// row itself, capture off, so a card's assignee, owner or comment's author is the same id on every copy. True when
+/// anything changed.
+pub(crate) fn to_members_in(w: &Writer, ws: &str, tbl: &str, row_id: &str, cols: &mut Value) -> Result<bool> {
+    let c = w.conn();
+    let Some(you) = local_you(c)? else { return Ok(false) };
+    let Value::Object(m) = cols else { return Ok(false) };
+    let named: Vec<String> = actor_columns(c, tbl)?.into_iter().filter(|col| m.get(col).and_then(Value::as_str) == Some(you.as_str())).collect();
+    if named.is_empty() {
+        return Ok(false);
+    }
+    let Some(member) = you_member(c, ws)? else { return Ok(false) };
+    let schema = schema()?;
+    let Some(t) = schema.table(tbl) else { return Ok(false) };
+    for col in &named {
+        m.insert(col.clone(), Value::String(member.clone()));
+        let mut vals: Vec<Sql> = vec![Sql::Text(member.clone()), Sql::Text(you.clone())];
+        vals.extend(key_values(t, row_id).into_iter().map(Sql::Text));
+        without_capture(w, |w| {
+            w.conn().execute(&format!("UPDATE {} SET {} = ?1 WHERE {} = ?2 AND {}", q(tbl), q(col), q(col), key_where(t, 3)), params_from_iter(vals))?;
+            Ok(())
+        })?;
+    }
+    Ok(true)
+}
+
+/// `to_members_in` for the changes waiting to go: each change's columns, here and in the outbox.
+pub fn to_members(db: &Db, changes: &mut [crate::cloud_share::Change]) -> Result<()> {
+    db.write(None, |w| {
+        for ch in changes.iter_mut() {
+            let Some(cols) = ch.cols.as_mut() else { continue };
+            if to_members_in(w, &ch.workspace_id, &ch.tbl, &ch.row_id, cols)? {
+                w.conn().execute("UPDATE cloud_outbox SET cols_json = ?2 WHERE id = ?1", params![ch.id, cols.to_string()])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+// ---- members ----
+
+/// The workspace's members as Hersir Cloud lists them, here: each a person actor with `id = member_id` (named, or named
+/// again), your own `is_you`; members no longer listed leave `cloud_members` and their actors are archived (the cards
+/// they have stay theirs). True when anything changed.
+pub fn set_members(db: &Db, ws: &str, list: &[MemberIn]) -> Result<bool> {
+    db.write(None, |w| {
+        let c = w.conn();
+        let me: String = c.query_row("SELECT member_id FROM cloud_workspaces WHERE id = ?1", [ws], |r| r.get(0)).optional()?.unwrap_or_default();
+        let org = crate::util::org_id(c)?;
+        let now = ids::now_ms();
+        let mut changed = false;
+        for m in list.iter().filter(|m| !m.member_id.trim().is_empty()) {
+            let name = if m.name.trim().is_empty() { m.email.split('@').next().unwrap_or("Member").to_string() } else { m.name.trim().to_string() };
+            let email = Some(m.email.trim()).filter(|e| !e.is_empty());
+            let had: Option<(String, Option<String>, String, Option<i64>)> = c.query_row(
+                "SELECT name, email, kind, deleted_at FROM actors WHERE id = ?1", [&m.member_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+            match had {
+                Some((n, e, kind, deleted)) => {
+                    if n != name || e.as_deref() != email || kind != "person" || deleted.is_some() {
+                        c.execute("UPDATE actors SET name = ?2, email = ?3, kind = 'person', deleted_at = NULL, status = 'active', updated_at = ?4,
+                                   version = version + 1 WHERE id = ?1", params![m.member_id, name, email, now])?;
+                        changed = true;
+                    }
+                }
+                None => {
+                    let handle = crate::util::unique_handle(c, &handle_of(&name))?;
+                    c.execute("INSERT INTO actors(id, created_at, updated_at, org_id, kind, name, handle, email) VALUES (?1, ?2, ?2, ?3, 'person', ?4, ?5, ?6)",
+                              params![m.member_id, now, org, name, handle, email])?;
+                    changed = true;
+                }
+            }
+            let is_you = m.member_id == me;
+            let n = c.execute("INSERT INTO cloud_members(member_id, workspace_id, actor_id, role, is_you) VALUES (?1, ?2, ?1, ?3, ?4)
+                               ON CONFLICT(member_id) DO UPDATE SET workspace_id = excluded.workspace_id, role = excluded.role, is_you = excluded.is_you
+                               WHERE role IS NOT excluded.role OR is_you IS NOT excluded.is_you OR workspace_id IS NOT excluded.workspace_id",
+                              params![m.member_id, ws, m.role, is_you])?;
+            changed |= n > 0;
+        }
+        let listed: Vec<&str> = list.iter().map(|m| m.member_id.as_str()).collect();
+        let gone: Vec<String> = {
+            let mut st = c.prepare("SELECT member_id FROM cloud_members WHERE workspace_id = ?1")?;
+            st.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter().filter(|id| !listed.contains(&id.as_str())).collect()
+        };
+        for id in gone {
+            c.execute("DELETE FROM cloud_members WHERE member_id = ?1", [&id])?;
+            c.execute("UPDATE actors SET status = 'archived', updated_at = ?2 WHERE id = ?1 AND kind = 'person'", params![id, now])?;
+            changed = true;
+        }
+        if changed {
+            w.update("cloud_members", ws, serde_json::json!({ "members": list.len() }))?;
+        }
+        Ok(changed)
+    })
+}
+
+/// The workspace's members here, by name, with whether each is you.
+pub fn members(db: &Db, ws: &str) -> Result<Vec<Member>> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT m.member_id, m.actor_id, COALESCE(a.name, ''), m.role, m.is_you FROM cloud_members m
+                                LEFT JOIN actors a ON a.id = m.actor_id WHERE m.workspace_id = ?1 ORDER BY a.name COLLATE NOCASE, m.member_id")?;
+        Ok(st.query_map([ws], |r| Ok(Member {
+            member_id: r.get(0)?, actor_id: r.get(1)?, name: r.get(2)?, role: r.get(3)?, is_you: r.get::<_, i64>(4)? != 0,
+        }))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
+}
+
+// ---- a removal ----
+
+/// You were removed from the workspace, or it closed here: its copies go from this computer (their rows; a row this
+/// computer still points at, such as a card with runs here, stays marked deleted with its texts emptied), with its
+/// members. The projects this computer shared stay here, no longer shared. The keys of the copies that went.
+pub(crate) fn wipe_in(w: &Writer, ws: &str) -> Result<Vec<String>> {
+    let schema = schema()?;
+    without_capture(w, |w| {
+        let c = w.conn();
+        let copies: Vec<(String, String, Option<String>)> = {
+            let mut st = c.prepare("SELECT cp.project_id, COALESCE(p.key, ''), p.team_id FROM cloud_projects cp LEFT JOIN projects p ON p.id = cp.project_id
+                                    WHERE cp.workspace_id = ?1 AND cp.mode = 'copy'")?;
+            st.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut keys = Vec::new();
+        for (pid, key, team) in copies {
+            // every row first, then deleted newest tables first
+            let mut found: Vec<(&str, &SharedTable, Vec<String>)> = Vec::new();
+            for (table, t) in ordered(&schema) {
+                found.push((table, t, rows_in_project(c, &schema, table, t, &pid)?));
+            }
+            for (table, t, ids) in found.into_iter().rev() {
+                let back = matches!(t.project_path(), Some(ProjectPath::Back { .. }));
+                for id in ids {
+                    if back {
+                        // a label or a client of this computer's own projects too: only when nothing points at it
+                        c.execute_batch("SAVEPOINT cloud_back")?;
+                        let keys = key_values(t, &id);
+                        if c.execute(&format!("DELETE FROM {} WHERE {}", q(table), key_where(t, 1)), params_from_iter(keys.iter())).is_ok() {
+                            c.execute_batch("RELEASE cloud_back")?;
+                        } else {
+                            c.execute_batch("ROLLBACK TO cloud_back; RELEASE cloud_back")?;
+                        }
+                        continue;
+                    }
+                    if table == "projects" || table == "repos" {
+                        continue;
+                    }
+                    drop_row(c, table, t, &id, true)?;
+                }
+            }
+            if let Some(team) = &team {
+                c.execute("DELETE FROM column_agents WHERE state_id IN (SELECT id FROM workflow_states WHERE team_id = ?1)", [team])?;
+            }
+            c.execute("DELETE FROM cloud_projects WHERE project_id = ?1", [&pid])?;
+            if let Some(repos) = schema.table("repos") {
+                for id in rows_in_project(c, &schema, "repos", repos, &pid)? {
+                    drop_row(c, "repos", repos, &id, true)?;
+                }
+            }
+            if let Some(projects) = schema.table("projects") {
+                drop_row(c, "projects", projects, &pid, true)?;
+            }
+            if let Some(team) = &team {
+                // the copy's columns and team, when no project of this computer uses them
+                let used: bool = c.query_row("SELECT count(*) > 0 FROM projects WHERE team_id = ?1", [team], |r| r.get(0))?;
+                if !used {
+                    c.execute_batch("SAVEPOINT cloud_team")?;
+                    let gone = c.execute("DELETE FROM workflow_states WHERE team_id = ?1", [team])
+                        .and_then(|_| c.execute("DELETE FROM team_members WHERE team_id = ?1", [team]))
+                        .and_then(|_| c.execute("DELETE FROM teams WHERE id = ?1", [team]));
+                    if gone.is_ok() {
+                        c.execute_batch("RELEASE cloud_team")?;
+                    } else {
+                        c.execute_batch("ROLLBACK TO cloud_team; RELEASE cloud_team")?;
+                    }
+                }
+            }
+            keys.push(key);
+        }
+        // its members
+        let members: Vec<String> = {
+            let mut st = c.prepare("SELECT actor_id FROM cloud_members WHERE workspace_id = ?1")?;
+            st.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        c.execute("DELETE FROM cloud_members WHERE workspace_id = ?1", [ws])?;
+        for a in members {
+            c.execute_batch("SAVEPOINT cloud_member")?;
+            if c.execute("DELETE FROM actors WHERE id = ?1 AND kind = 'person'", [&a]).is_ok() {
+                c.execute_batch("RELEASE cloud_member")?;
+            } else {
+                c.execute_batch("ROLLBACK TO cloud_member; RELEASE cloud_member")?;
+                c.execute("UPDATE actors SET status = 'archived', deleted_at = coalesce(deleted_at, ?2) WHERE id = ?1", params![a, ids::now_ms()])?;
+            }
+        }
+        c.execute("DELETE FROM cloud_audit_heads WHERE workspace_id = ?1", [ws])?;
+        if !keys.is_empty() {
+            w.delete("cloud_projects", ws)?;
+        }
+        Ok(keys)
+    })
+}
+
+// ---- the daily check (risk 5) ----
+
+/// When the shared project was last checked against Hersir Cloud's copy (ms), if ever.
+pub fn checked_at(db: &Db, project_id: &str) -> Result<Option<i64>> {
+    let map: BTreeMap<String, i64> = crate::settings::get(db, CHECKED_KEY)?.unwrap_or_default();
+    Ok(map.get(project_id).copied())
+}
+
+/// The shared project was checked at `at`.
+pub fn set_checked(db: &Db, project_id: &str, at: i64) -> Result<()> {
+    let mut map: BTreeMap<String, i64> = crate::settings::get(db, CHECKED_KEY)?.unwrap_or_default();
+    let shared: Vec<String> = crate::cloud_share::shared_projects(db)?.into_iter().map(|p| p.project_id).collect();
+    map.retain(|k, _| shared.contains(k));
+    map.insert(project_id.to_string(), at);
+    crate::settings::set(db, CHECKED_KEY, &map)
+}
+
+/// A row's fields as they are compared: every column the schema sends, a missing one empty, numbers as numbers.
+fn normal(t: &SharedTable, row: &Map<String, Value>) -> Vec<(String, Value)> {
+    t.columns().into_iter().map(|c| {
+        let v = match row.get(c) {
+            None | Some(Value::Null) => Value::Null,
+            Some(Value::Number(n)) => n.as_f64().map(Value::from).unwrap_or(Value::Null),
+            Some(Value::Bool(b)) => Value::from(f64::from(u8::from(*b))),
+            Some(v) => v.clone(),
+        };
+        (c.to_string(), v)
+    }).collect()
+}
+
+/// The daily check of a shared project here against `server` (its rows from `GET …/projects/{id}/rows`): the rows each
+/// side has and those that differ, leaving out the rows with a change of this computer that hasn't gone.
+pub fn check(db: &Db, ws: &str, project_id: &str, server: &BTreeMap<String, Vec<Value>>) -> Result<Drift> {
+    let schema = schema()?;
+    db.read(|c| {
+        let here = crate::cloud_share::project_rows(c, project_id)?;
+        let mut drift = Drift::default();
+        let unsent: BTreeSet<(String, String)> = {
+            let mut st = c.prepare("SELECT tbl, row_id FROM cloud_outbox WHERE workspace_id = ?1 AND sent_at IS NULL")?;
+            st.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        let index = |rows: &BTreeMap<String, Vec<Value>>| -> BTreeMap<(String, String), Vec<(String, Value)>> {
+            let mut out = BTreeMap::new();
+            for (tbl, list) in rows {
+                let Some(t) = schema.table(tbl) else { continue };
+                for row in list {
+                    let Some(m) = row.as_object() else { continue };
+                    let Some(id) = row_id_of(t, m) else { continue };
+                    if unsent.contains(&(tbl.clone(), id.clone())) {
+                        continue;
+                    }
+                    out.insert((tbl.clone(), id), normal(t, m));
+                }
+            }
+            out
+        };
+        let mut mine = index(&here);
+        let theirs = index(server);
+        // a row only marked deleted here (something of this computer still points at it) that the server deleted
+        mine.retain(|k, row| theirs.contains_key(k) || !row.iter().any(|(c, v)| c == "deleted_at" && !v.is_null()));
+        drift.here = mine.len();
+        drift.server = theirs.len();
+        let all: BTreeSet<&(String, String)> = mine.keys().chain(theirs.keys()).collect();
+        for k in all {
+            if mine.get(k) != theirs.get(k) && drift.rows.len() < 20 {
+                drift.rows.push(format!("{} {}", k.0, k.1));
+            }
+        }
+        Ok(drift)
+    })
+}
+
+// ---- the audit heads ----
+
+/// The day of the newest audit head kept for `ws`.
+pub fn last_head_day(db: &Db, ws: &str) -> Result<Option<String>> {
+    db.read(|c| Ok(c.query_row("SELECT max(day) FROM cloud_audit_heads WHERE workspace_id = ?1", [ws], |r| r.get(0))?))
+}
+
+/// Keeps the audit log's signed daily heads Hersir Cloud gave: (day, seq, hash, sig). A day kept already stays as it
+/// was kept; one that comes back different is counted (the log changed after its head was signed). (new, differing).
+pub fn keep_heads(db: &Db, ws: &str, heads: &[(String, i64, String, String)]) -> Result<(usize, usize)> {
+    db.write(None, |w| {
+        let c = w.conn();
+        let (mut new, mut differ) = (0, 0);
+        for (day, seq, hash, sig) in heads {
+            let had: Option<(i64, String, String)> = c.query_row("SELECT seq, hash, sig FROM cloud_audit_heads WHERE workspace_id = ?1 AND day = ?2",
+                params![ws, day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+            match had {
+                Some(h) if h != (*seq, hash.clone(), sig.clone()) => differ += 1,
+                Some(_) => {}
+                None => {
+                    c.execute("INSERT INTO cloud_audit_heads(workspace_id, day, seq, hash, sig) VALUES (?1, ?2, ?3, ?4, ?5)", params![ws, day, seq, hash, sig])?;
+                    new += 1;
+                }
+            }
+        }
+        Ok((new, differ))
+    })
+}

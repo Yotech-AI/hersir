@@ -4,9 +4,13 @@
 // full width (Properties closes; ] still brings it back), at #/task/<id>/changes and #/task/<id>/screenshots. A card
 // assigned to you has Open in editor in the top bar (GA-115): its worktree, made and prepared as for an agent, opens in
 // the Editor, the card pinned to you.
-import { useCallback, useEffect, useRef, useState } from "react";
+// HT-138: `shared`, a card of a project shared with a Hersir Cloud workspace on app.hersir.dev (src/web/teams), read-only
+// as an archived card is, with nothing that writes (no Run, no pull request's Merge, no comment box, no Archive) and
+// nothing only the computer has (Changes, Screenshots, Attachments, Open in editor); its crumbs and its project lead to the
+// workspace's board.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, Archive, ArchiveRestore, Copy, FileDiff, Images, Keyboard, LoaderCircle, MessageSquare, PanelRight, Pencil, Play, SquareCode, SquareKanban,
+  Activity, Archive, ArchiveRestore, Copy, FileDiff, Images, Keyboard, LoaderCircle, MessageSquare, PanelRight, Pencil, Play, SquareCode, SquareKanban, Users,
 } from "lucide-react";
 import {
   addComment, archiveTask, cardChanges, getProject, getTask, getTeam, handCard, listComments, listRuns, listScreenshots, listUsers, onRunsChanged,
@@ -37,7 +41,11 @@ import { ScreenshotsView } from "../components/screenshots/ScreenshotsView";
 import { roundCount } from "../lib/screenshots";
 import { reveal } from "../lib/reveal";
 import { CARD_THREAD, takeRunsTab } from "../lib/cardPage";
-import type { CardChanges, ScreenshotSet } from "../types";
+import type { CardChanges, ChangeEntry, ScreenshotSet, WorkspaceMember } from "../types";
+import { useClaim, useMembers, useSharedOf } from "../lib/useTeams";
+import { wroteLine } from "../lib/teams";
+import { SharedRun } from "../components/teams/SharedRun";
+import { ConflictBlock, useCardConflict } from "../components/teams/Conflict";
 
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writePref(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
@@ -161,9 +169,27 @@ function useScreenshots(id: string) {
   return { data, error };
 }
 
+/** HT-138: a shared card on app.hersir.dev: the top bar's crumbs, and where its project's board opens. HT-142: `writable`
+ *  for a member and up (a viewer never writes): its title, texts, properties and comments can be changed, and Assign to me
+ *  shows; `members`, the workspace's, for the assignee picker; `workspace`, its name. */
+export type SharedCard = { crumbs: ReactNode; projectHref: string; writable?: boolean; workspace?: string; members?: WorkspaceMember[] | null;
+  /** Your actor id in the workspace (Assign to me). */
+  you?: string | null };
+
+/** HT-142: "Written by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago", from the card's activity. */
+function wrote(activity: ChangeEntry[] | null | undefined): string | null {
+  const own = (activity ?? []).filter((a) => a.table === "tasks");
+  const made = own.find((a) => a.op === "insert");
+  const last = [...own].reverse().find((a) => a.op !== "insert");
+  return wroteLine(made ? { name: made.actorName ?? "Hersir", at: made.at } : null, last ? { name: last.actorName ?? "Hersir", ago: relTime(last.at) } : null);
+}
+
 /** `view` "changes": the Changes tab (GA-112); `run`: only that run's changes. "screenshots": the Screenshots tab (GA-185);
- *  `run`: only that run's set. `youId`: you, the person using this Gizai (Open in editor shows on a card assigned to you). */
-export function TaskPage({ id, view = "card", run, youId }: { id: string; view?: "card" | "changes" | "screenshots"; run?: string; youId?: string }) {
+ *  `run`: only that run's set. `youId`: you, the person using this Gizai (Open in editor shows on a card assigned to you).
+ *  `shared` (HT-138): a card of a workspace's shared project on app.hersir.dev, read-only. */
+export function TaskPage({ id, view = "card", run, youId, shared }: {
+  id: string; view?: "card" | "changes" | "screenshots"; run?: string; youId?: string; shared?: SharedCard;
+}) {
   const { data: task, error } = useData(() => getTask(id), [id]);
   const { data: people } = useData(() => listUsers(), [], { counts: false });
   const { data: comments } = useData(() => listComments(id), [id]);
@@ -225,6 +251,13 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
     return () => { alive = false; };
   }, [id, byHandMine]);
 
+  // HT-142: a card of a project shared with a workspace, on this computer (only with TEAMS_ON): whose it is, Take, the
+  // workspace's members as assignees, a refused description
+  const of = useSharedOf(shared ? null : task?.projectId);
+  const wsMembers = useMembers(of?.workspace.id);
+  const claim = useClaim(id, !!of);
+  const conflict = useCardConflict(id, !!of);
+
   if (error) return <div className="error-banner">{error}</div>;
   if (!task) return null;
   const fail = (e: unknown) => setErr(String(e));
@@ -243,6 +276,10 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
   };
   // Archived (GA-43): read-only, with Restore. Only a card in Done can be archived, and not while an agent works on it.
   const archived = !!task.archivedAt;
+  // HT-138: nothing on a shared card writes on app.hersir.dev; HT-142: but a member's does, and a viewer's never, here too
+  const viewer = of?.workspace.role === "viewer";
+  const readOnly = archived || (!!shared && !shared.writable) || viewer;
+  const byLine = of || shared ? wrote(activity) : null;
   const archive = () => { setErr(null); archiveTask(id).catch(fail); };
   const restore = () => { setErr(null); restoreTask(id).catch(fail); };
   // A merge moves the card to the team's Deploy column (merged, not deployed yet), else to Done.
@@ -267,19 +304,21 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
     <>
       <div className="topbar">
         <div className="crumbs">
-          <a href={href({ page: "tasks" })}>Tasks</a><span className="sep">/</span>
-          {task.projectId && <><a href={href({ page: "project", id: task.projectId })}>{task.projectName}</a><span className="sep">/</span></>}
+          {shared ? shared.crumbs : <>
+            <a href={href({ page: "tasks" })}>Tasks</a><span className="sep">/</span>
+            {task.projectId && <><a href={href({ page: "project", id: task.projectId })}>{task.projectName}</a><span className="sep">/</span></>}
+          </>}
           <b className="mono">{task.identifier}</b>
         </div>
         <div className="actions">
           <button className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(task.identifier).catch(() => {})} title="Copy the task ID"><Copy className="icon" />Copy ID</button>
-          {canDoByHand(task, youId) && (
+          {!shared && canDoByHand(task, youId) && (
             <button className="btn sm" disabled={live || opening} aria-busy={opening || undefined} title={openInEditorTitle(task, agentAtWork)} onClick={openInEditor}>
               {opening ? <><LoaderCircle className="icon spin" />Preparing the worktree…</> : <><SquareCode className="icon" />Open in editor</>}
             </button>
           )}
           {byHandMine && handFolder && !archived && <OpenInMenu folder={handFolder} name={task.identifier} path={null} line={null} fail={setErr} />}
-          {archived ? <button className="btn primary sm" onClick={restore} title="Put it back at the bottom of Done"><ArchiveRestore className="icon" />Restore</button>
+          {shared ? null : archived ? <button className="btn primary sm" onClick={restore} title="Put it back at the bottom of Done"><ArchiveRestore className="icon" />Restore</button>
             : task.stateCategory === "done" && <button className="btn ghost sm" onClick={archive} disabled={live}
               title={live ? "An agent is working on this card" : "Take it off the board; the bin on the Tasks page lists it"}><Archive className="icon" />Archive</button>}
           {!showProps && <button className="btn ghost sm icon-only" aria-label="Show properties" title="Show properties (])" onClick={() => openProps(true)}><PanelRight className="icon" /></button>}
@@ -289,7 +328,7 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
           Properties is an island of its own beside it (Properties.tsx) */}
       <div className="task-page">
         <div className="card-island">
-          <div className="island-head">
+          {!shared && <div className="island-head">
             <div className="tabs task-tabs" role="tablist" aria-label="The card, its changes and its screenshots">
               <a className="tab" role="tab" aria-selected={!wide} href={href({ page: "task", id })}><SquareKanban className="icon" />Card</a>
               <a className="tab" role="tab" aria-selected={onChanges} href={href({ page: "task", id, view: "changes" })}
@@ -303,7 +342,7 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
                   {shotsCount !== null && <span className="n">{shotsCount > 0 ? shotsCount : "None"}</span>}</a>
               )}
             </div>
-          </div>
+          </div>}
           {err && <div className="error-banner" role="alert">{err}<button className="btn ghost sm" onClick={() => setErr(null)}>Dismiss</button></div>}
           <div className="split">
             {onChanges ? <ChangesView task={task} card={changes} runId={run} runs={runs} />
@@ -314,7 +353,8 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
                 <div className="task-head">
                   <StatusIcon category={task.stateCategory} hold={task.hold} /><PriorityIcon priority={task.priority} />
                   <span className="id">{task.identifier}</span>
-                  {task.projectName && <a className="proj" href={href({ page: "project", id: task.projectId! })}><span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a>}
+                  {task.projectName && <a className="proj" href={shared?.projectHref ?? href({ page: "project", id: task.projectId! })}><span className="dot" style={{ width: 8, height: 8, borderRadius: "50%", background: task.projectColor ?? "var(--text-3)" }} />{task.projectName}</a>}
+                  {(of || shared?.workspace) && <span className="badge outline"><Users className="icon sm" />{of?.workspace.name ?? shared?.workspace}</span>}
                   {live && <span className="badge live"><span className="pulse" />Live</span>}
                   {task.byHand && <span className="badge" title={byHandTip(task)}><Keyboard className="icon sm" />By hand</span>}
                   {task.hold && <span className="badge needs">On hold</span>}
@@ -325,19 +365,23 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
                     <span className="grow">Archived {relTime(task.archivedAt!)}{task.archivedBy ? ` by ${task.archivedBy}` : ""}. It is read-only: Restore puts it back at the bottom of {task.stateName}.</span>
                   </div>
                 )}
-                <TitleInput title={task.title} readOnly={archived} onSave={(t) => updateTask(id, { title: t }).catch(fail)} />
-                <EditableMarkdown label="Description" value={task.descriptionMd} readOnly={archived}
+                <TitleInput title={task.title} readOnly={readOnly} onSave={(t) => updateTask(id, { title: t }).catch(fail)} />
+                {byLine && <p className="wrote">{byLine}</p>}
+                {conflict?.field === "descriptionMd" && <ConflictBlock task={task} conflict={conflict} label="Description" />}
+                <EditableMarkdown label="Description" value={task.descriptionMd} readOnly={readOnly}
                   placeholder="Describe the task. Markdown works: headings, bold, checklists. @ links a task, project, client or agent."
                   onSave={(md) => updateTask(id, { descriptionMd: md }).catch(fail)} />
-                <EditableMarkdown label="Acceptance criteria" value={task.acceptanceMd ?? ""} hint="QA checks these one by one" readOnly={archived}
+                {conflict?.field === "acceptanceMd" && <ConflictBlock task={task} conflict={conflict} label="Acceptance criteria" />}
+                <EditableMarkdown label="Acceptance criteria" value={task.acceptanceMd ?? ""} hint="QA checks these one by one" readOnly={readOnly}
                   placeholder="- [ ] What must be true when this task is done"
                   onSave={(md) => updateTask(id, { acceptanceMd: md }).catch(fail)} />
-                <section className="block">
+                {!shared && <section className="block">
                   <div className="block-head"><h3>Attachments</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>Screenshots, exports, specs</span></div>
-                  <FileDrop ownerType="task" ownerId={task.id} readOnly={archived} />
-                </section>
-                {team && !archived && <RunPanel task={task} team={team} />}
-                {!archived && <PullPanel task={task} live={live} mergeTo={mergeTo} changes={changes.data} />}
+                  <FileDrop ownerType="task" ownerId={task.id} readOnly={archived || viewer} />
+                </section>}
+                {team && of && !archived ? <SharedRun task={task} team={team} of={of} />
+                  : team && !readOnly && !shared && <RunPanel task={task} team={team} />}
+                {!readOnly && !shared && <PullPanel task={task} live={live} mergeTo={mergeTo} changes={changes.data} />}
 
                 <div className="tabs" role="tablist" ref={thread} id={comments ? CARD_THREAD : undefined}>
                   {([["comments", MessageSquare, "Comments", comments?.length], ["activity", Activity, "Activity", undefined], ["runs", Play, "Runs", runs?.length]] as const).map(([k, I, l, n]) => (
@@ -357,7 +401,7 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
                       </div>
                     ))}
                     {comments && comments.length === 0 && <p className="faint">No comments yet.</p>}
-                    {!archived && <CommentComposer key={id} taskId={id} onPost={post} />}
+                    {!readOnly && <CommentComposer key={id} taskId={id} onPost={post} />}
                   </div>
                 )}
                 {tab === "activity" && (
@@ -373,7 +417,10 @@ export function TaskPage({ id, view = "card", run, youId }: { id: string; view?:
             </div>}
           </div>
         </div>
-        {showProps && team && people && <Properties task={task} team={team} people={people} onError={setErr} onClose={() => openProps(false)} readOnly={archived}
+        {showProps && team && people && <Properties task={task} team={team} people={people} onError={setErr} onClose={() => openProps(false)} readOnly={readOnly}
+          onWeb={shared && { projectHref: shared.projectHref }}
+          teams={of ? { workspace: of.workspace.name, members: wsMembers, claim }
+            : shared?.workspace ? { workspace: shared.workspace, members: shared.members ?? null, you: shared.you ?? null } : null}
           changes={changes.data}
           onReadComments={() => { setTab("comments"); setReadReason((n) => n + 1); }} />}
       </div>

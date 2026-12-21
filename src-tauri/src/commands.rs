@@ -112,6 +112,8 @@ pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
         // HT-44: a new project, or one back from archived, gets its Coordinator; it follows the project to its team
         if let Ok((id, _)) = &saved {
             crate::coordinator::after_save(st, &st.you_id, id);
+            // HT-155: a new website address is read in the background; the save doesn't wait for it
+            crate::site::after_save(st, id);
         }
         saved
     }.map_err(e)).await?;
@@ -122,6 +124,14 @@ pub async fn save_project<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppStat
         pull_soon(&st);
     }
     Ok(out)
+}
+/// HT-155: Refresh: reads the project's website again (its page's head and its icon, at most 8 seconds) and returns the
+/// project with what was read. Host only: the read goes out from this computer.
+#[tauri::command]
+pub async fn refresh_project_site<Rt: Runtime>(app: AppHandle<Rt>, st: State<'_, AppState>, id: String) -> R<Project> {
+    let project = off(&st, move |st| crate::site::refresh(st, &id).map_err(e)).await?;
+    changed(&app, "projects");
+    Ok(project)
 }
 /// GA-225: what moving the project to team `team_id` would do, for the project form's question (`projects::team_move`).
 #[tauri::command]
@@ -1268,6 +1278,19 @@ pub async fn start_worktree_removal(st: State<'_, AppState>, task_ids: Vec<Strin
 #[tauri::command]
 pub async fn worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
     Ok(crate::worktrees::removal(&st))
+}
+/// HT-162: Stop on Settings → Data's removal: it ends after the worktree it is on, never in the middle of one; returns the
+/// removal as it is now (`stopped` true while it runs), null before the first. One that already ended stays as it was.
+#[tauri::command]
+pub async fn cancel_worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
+    Ok(crate::worktrees::cancel_removal(&st))
+}
+/// HT-166: true when Settings → Data says to install sccache: a project that isn't archived has a linked folder with a
+/// Cargo.toml at its top, and sccache is not on the PATH the runs use.
+#[tauri::command]
+pub async fn sccache_hint(st: State<'_, AppState>) -> R<bool> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::worktrees::sccache_hint(&st)).await.map_err(|err| err.to_string())?
 }
 
 // ---- updates (Settings → Updates, the notice above Company) ----

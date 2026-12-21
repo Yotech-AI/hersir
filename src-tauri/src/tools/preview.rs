@@ -710,6 +710,10 @@ fn create_project(cx: &Cx, a: &Args) -> Result<Preview, String> {
         })));
     }
     fields.push(field("Main branch", a.opt("default_branch").unwrap_or_else(|| "main".into())));
+    // HT-155: its website, checked as saving checks it
+    if let Some(website) = super::write::website_arg(a)?.filter(|w| !w.is_empty()) {
+        fields.push(field("Website", website));
+    }
     let goal = a.opt("goal_md");
     if goal.is_some() {
         fields.push(field("Goal", "new text, below"));

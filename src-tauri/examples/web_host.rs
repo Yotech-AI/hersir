@@ -9,8 +9,10 @@
 //! - "PC", a Hersir on a data folder of its own (`--data`, emptied first; `hersir-web-e2e` in the system's temp folder by
 //!   default) and a keychain in memory, signed in to the fake, with *Use from other devices* on and its Chief (named
 //!   Chief, chat on) worked by the fake Claude Code `crates/gizai-agents/tests/fake-claude-chat.py` and the MCP shim
-//!   (`hersir-mcp`, built when missing). It runs its devices' calls with the real commands (Tauri's mock app), as the
-//!   remote tests' host does;
+//!   (`hersir-mcp`, built when missing). HT-157: that fake is started with `FAKE_HAND_CARDS=1`, so a "create task" in
+//!   the Chief's chat is handed to the project's Coordinator. The host still refuses the Chief's own create_task
+//!   (HT-46). The Rust tests don't set the variable. It runs its devices' calls with the real commands (Tauri's mock app),
+//!   as the remote tests' host does;
 //! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
 //!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
 //!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
@@ -29,13 +31,47 @@
 //! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
 //! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind;
 //! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
-//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC) and `GET /pairs` (the fake's).
+//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC; HT-154: with each one's
+//!   `pushKinds`) and `GET /pairs` (the fake's);
+//! - HT-148: `GET /pair/request[?device=<id>]`: the signed-in phone's request PC asks about now (that phone's, with
+//!   `device`: `id`, `deviceId`, `name`, `numbers`, `expiresAt`), 404 while there is none; `GET /pair/requests`: the
+//!   fake's requests so far.
 //!
 //! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
-//! `/revoke?device=<id>` (the account page removes it). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! `/revoke?device=<id>` (the account page removes it). HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`
+//! (waits 30 s at most for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the
+//! request's 2 minutes now), `/pair/request/length?ms=<ms>` (new requests last that long, for P5 without 2 minutes' wait),
+//! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers) and
+//! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
-//! (the one you write in by default), an item that waits for you. To sign in and pair the PWA itself, build it without a fixture:
+//! (the one you write in by default), an item that waits for you.
+//!
+//! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
+//! lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
+//! `{ id, memberId }`), `/teams/member?ws=&email=&role=[&name=]` (an account with that email joins, made when missing:
+//! `{ memberId, accountId }`), `/teams/role?ws=&role=[&email=]` (the account's, or that email's, role),
+//! `/teams/invite?ws=&email=&role=` (sent by its first owner: `{ id, token, link }`, link `/invite#t=<token>`),
+//! `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the workspace's plan), `/teams/tamper?ws=&seq=` (that
+//! audit event changes, its hash doesn't) and `/teams/plan?status=none|active|cancelled|past_due|lapsed` (the account's
+//! Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and `GET /teams/audit-key`. The authenticator's code
+//! for admin calls is `/signin`'s `code`.
+//!
+//! HT-138, a workspace's read-only board on app.hersir.dev: a sharing computer (a desktop device of the account with that
+//! email, the fixture's account by default, registered once and opening the workspace) does over the fake's API what
+//! Hersir on it would. `POST /teams/share?ws=&key=&name=[&email=]` shares a project (`POST …/projects`): its team's columns
+//! To do, In progress, Review and Done; KEY-1 "Sign-in page" in To do, assigned to the sharer, with a comment; KEY-2 "Board on the
+//! web" in In progress, with a run going (Frontend on Claude Code, started 12 minutes ago); KEY-3 "Release notes" in Done; it
+//! answers `{ projectId, teamId, memberId, columns: { <name>: <id> }, cards: { <KEY-n>: <id> } }`.
+//! `POST /teams/change?ws=&tbl=&row=&cols=<JSON object>[&op=update|insert|delete][&email=]` sends one change
+//! (`POST …/changes`), as the sharing computer's outbox would: `{ accepted, refused }`; Hersir Cloud rings `ws.changed`.
+//! `POST /teams/unshare?ws=&project=[&email=]` stops sharing it. `POST /teams/forget?ws=[&seq=]` makes the fake forget the
+//! workspace's changes up to `seq` (its newest by default), so a web app further behind gets `410 too_old` and loads the
+//! rows again. `POST /teams/ring?on=false` makes Hersir Cloud's `ws.changed` go to no one (`on=true` rings again), as when
+//! it couldn't send them: a web app then catches up only when it asks. `GET /teams/feed?ws=` is the workspace's feed as the
+//! fake keeps it.
+//!
+//! To sign in and pair the PWA itself, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
 //!
@@ -69,6 +105,7 @@ mod harness {
     use gizai_cloud_client::keys::DeviceKeys;
     use gizai_cloud_client::pairing::{self as codes, DeviceSide, HostSide};
     use gizai_cloud_client::relay::Join;
+    use gizai_cloud_client::workspaces::{ChangeOut, ChangesIn, NewSharedProject};
     use gizai_core::model::{AgentInput, ProjectInput};
     use gizai_lib::cloud::{self, Config};
     use gizai_lib::remote::{self, RemoteChange, dispatch, events};
@@ -334,7 +371,23 @@ mod harness {
     /// - `/pair/expire`: the pairing's 5 minutes end now on the fake;
     /// - `/pair/swap-host-key`: the fake puts its own key in PC's next confirmation, so the device's check fails;
     /// - `/remove?device=<id>`: PC removes that device (Settings → Your devices → Remove);
-    /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401.
+    /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401;
+    /// - HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`: waits (30 s at most) for a signed-in phone's
+    ///   request (that phone's, with `device`), then PC's Add or Not this phone on it: `{ id, deviceId, name, numbers }`;
+    /// - `/pair/request/expire[?device=<id>]`: the fake ends the request PC asks about now (its 2 minutes);
+    /// - `/pair/request/length?ms=<ms>`: new requests last that long on the fake (2 minutes to begin with);
+    /// - `/pair/request/swap-key`: the fake puts another X25519 key in the next request, so PC shows other numbers;
+    /// - `/pair/request/clear`: Not this phone on every request PC asks about, so one an earlier test left goes.
+    /// HT-148: the request PC asks about from the phone `device` (its newest), or the first that waits when `device` is
+    /// empty.
+    fn request_of(pc: &AppState, device: &str) -> Option<remote::PairRequest> {
+        let all = remote::pairing::requests(pc);
+        if device.is_empty() {
+            return all.into_iter().next();
+        }
+        all.into_iter().rev().find(|r| r.device_id.eq_ignore_ascii_case(device))
+    }
+
     fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
         let current = || remote::status(pc).pairing.ok_or_else(|| "PC shows no pairing: POST /pair/start first".to_string());
         match path {
@@ -374,6 +427,46 @@ mod harness {
             "/pair/swap-host-key" => {
                 f.replace_next_confirm_key();
                 Ok(json!({ "swapped": true }))
+            }
+            "/pair/request/answer" => {
+                let end = Instant::now() + Duration::from_secs(30);
+                let device = query.get("device").cloned().unwrap_or_default();
+                let r = loop {
+                    if let Some(r) = request_of(pc, &device) {
+                        break r;
+                    }
+                    if Instant::now() > end {
+                        return Err("no phone asked PC in 30 seconds".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                };
+                let accept = query.get("accept").is_none_or(|a| a != "false");
+                remote::pairing::answer_request(pc, &r.id, accept)?;
+                Ok(json!({ "id": r.id, "deviceId": r.device_id, "name": r.name, "numbers": r.numbers, "accepted": accept }))
+            }
+            "/pair/request/expire" => {
+                let r = request_of(pc, query.get("device").map(String::as_str).unwrap_or_default()).ok_or("PC asks about no such phone's request now")?;
+                f.expire_pairing_request(&r.id);
+                Ok(json!({ "expired": r.id }))
+            }
+            "/pair/request/length" => {
+                let ms: i64 = query.get("ms").and_then(|m| m.parse().ok()).filter(|m| *m > 0).ok_or("?ms=<milliseconds> is needed")?;
+                f.set_request_length(ms);
+                Ok(json!({ "length": ms }))
+            }
+            "/pair/request/swap-key" => {
+                f.replace_next_request_key();
+                Ok(json!({ "swapped": true }))
+            }
+            "/pair/request/clear" => {
+                // Not this phone on each, so a request an earlier test left isn't the next one's
+                let mut refused = Vec::new();
+                for r in remote::pairing::requests(pc) {
+                    // one Hersir Cloud no longer has ends too
+                    let _ = remote::pairing::answer_request(pc, &r.id, false);
+                    refused.push(r.id);
+                }
+                Ok(json!({ "refused": refused }))
             }
             // HT-10 QA: an earlier chat of yours with the Chief, titled "Earlier chat <word>", with your message and the
             // Chief's answer. The chat you write in (`main_chat`) is kept first, so this one is an earlier chat to read.
@@ -416,8 +509,216 @@ mod harness {
                 f.remove_device(id, false);
                 Ok(json!({ "revoked": id }))
             }
+            // HT-137: Teams on app.hersir.dev. Each value is percent-decoded.
+            "/teams/workspace" => {
+                let name = param(query, "name").ok_or("?name=<workspace name> is needed")?;
+                let status = param(query, "status").unwrap_or_else(|| "active".into());
+                let seats = param(query, "seats").and_then(|s| s.parse().ok()).unwrap_or(5);
+                let owner = match param(query, "owner") {
+                    Some(email) => f.account_with_email(&email),
+                    None => f.account(),
+                };
+                let w = f.add_workspace_with(&owner.id, &name, &status, seats);
+                Ok(json!({ "id": w.id, "memberId": w.member_id }))
+            }
+            "/teams/member" => {
+                let (ws, email, role) = ws_email_role(query)?;
+                let account = f.account_with_email(&email);
+                let member_id = f.join(&ws, &account.id, &role, param(query, "name").as_deref());
+                if member_id.is_empty() {
+                    return Err(format!("There is no workspace {ws}."));
+                }
+                Ok(json!({ "memberId": member_id, "accountId": account.id }))
+            }
+            "/teams/role" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let role = param(query, "role").ok_or("?role=<role> is needed")?;
+                let account = match param(query, "email") {
+                    Some(email) => f.account_with_email(&email),
+                    None => f.account(),
+                };
+                f.set_role(&ws, &account.id, &role);
+                Ok(json!({ "accountId": account.id, "role": role }))
+            }
+            "/teams/invite" => {
+                let (ws, email, role) = ws_email_role(query)?;
+                let (id, token) = f.invite(&ws, &email, &role).ok_or("No such workspace, or it has no owner.")?;
+                Ok(json!({ "id": id, "token": token, "link": format!("/invite#t={token}") }))
+            }
+            "/teams/expire-invite" => {
+                let id = param(query, "id").ok_or("?id=<invite id> is needed")?;
+                f.expire_invite(&id);
+                Ok(json!({ "expired": id }))
+            }
+            "/teams/status" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let status = param(query, "status").ok_or("?status=none|active|past_due|lapsed is needed")?;
+                f.set_workspace_plan(&ws, &status, param(query, "seats").and_then(|s| s.parse().ok()));
+                Ok(json!({ "ws": ws, "status": status }))
+            }
+            "/teams/tamper" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let seq: i64 = param(query, "seq").and_then(|s| s.parse().ok()).ok_or("?seq=<event seq> is needed")?;
+                f.tamper_audit_event(&ws, seq);
+                Ok(json!({ "tampered": seq }))
+            }
+            "/teams/plan" => {
+                const DAY: i64 = 24 * 60 * 60 * 1000;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                let status = param(query, "status").unwrap_or_default();
+                let plan = match status.as_str() {
+                    "none" => fake::Plan::None,
+                    "active" => fake::Plan::Active { valid_until: None },
+                    "cancelled" => fake::Plan::Active { valid_until: Some(now + 13 * DAY) },
+                    "past_due" => fake::Plan::PastDue,
+                    "lapsed" => fake::Plan::Lapsed { valid_until: now - 18 * DAY, read_only_until: now + 42 * DAY },
+                    _ => return Err("?status=none|active|cancelled|past_due|lapsed is needed".into()),
+                };
+                f.set_plan(&f.account().id, plan);
+                Ok(json!({ "plan": status }))
+            }
+            // HT-138: the sharing computer
+            "/teams/share" => share(f, query),
+            "/teams/change" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let tbl = param(query, "tbl").ok_or("?tbl=<shared table> is needed")?;
+                let row = param(query, "row").ok_or("?row=<row id> is needed")?;
+                let op = param(query, "op").unwrap_or_else(|| "update".into());
+                let cols: Option<Value> = match param(query, "cols") {
+                    Some(c) => Some(serde_json::from_str(&c).map_err(|e| format!("?cols isn't JSON: {e}"))?),
+                    None if op == "delete" => None,
+                    None => return Err("?cols=<JSON object> is needed".into()),
+                };
+                let (api, device) = sharer(f, query, &ws)?;
+                let change = ChangeOut { id: uuid(), tbl, row_id: row, op, cols, base_version: None };
+                let answer = api.send_changes(&ws, &ChangesIn { device_id: device, sharing_version: sharing_version(), changes: vec![change] })
+                    .map_err(|e| format!("The change wasn't sent: {e}"))?;
+                Ok(serde_json::to_value(&answer).unwrap_or(Value::Null))
+            }
+            "/teams/unshare" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let project = param(query, "project").ok_or("?project=<project id> is needed")?;
+                let (api, _) = sharer(f, query, &ws)?;
+                api.unshare_project(&ws, &project).map_err(|e| format!("It wasn't stopped: {e}"))?;
+                Ok(json!({ "unshared": project }))
+            }
+            "/teams/ring" => {
+                let on = param(query, "on").ok_or("?on=true|false is needed")? != "false";
+                f.drop_events("ws.changed", !on);
+                Ok(json!({ "ring": on }))
+            }
+            "/teams/forget" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let newest = f.workspace_changes(&ws).iter().filter_map(|c| c["seq"].as_i64()).max().unwrap_or(0);
+                let seq = param(query, "seq").and_then(|s| s.parse().ok()).unwrap_or(newest);
+                f.forget_changes(&ws, seq);
+                Ok(json!({ "forgotten": seq }))
+            }
             _ => Err(format!("No POST {path} here.")),
         }
+    }
+
+    /// HT-138: `sharing-schema.json`'s version, which the sharing computer's calls carry.
+    fn sharing_version() -> u32 {
+        gizai_core::sharing::SharingSchema::load().map(|s| s.version).unwrap_or(0)
+    }
+
+    /// HT-138: the sharing computer of the account with `?email=` (the fixture's account without it): a computer device
+    /// registered once, which opens workspace `ws` here. Its API, and its device id.
+    fn sharer(f: &FakeCloud, query: &std::collections::HashMap<String, String>, ws: &str) -> Result<(Api, String), String> {
+        static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+        let account = match param(query, "email") {
+            Some(email) => f.account_with_email(&email),
+            None => f.account(),
+        };
+        let mut known = SHARERS.lock().unwrap_or_else(|e| e.into_inner());
+        let (device, token) = match known.iter().find(|(a, _, _)| *a == account.id) {
+            Some((_, d, t)) => (d.clone(), t.clone()),
+            None => {
+                let keys = DeviceKeys::generate().map_err(|e| format!("the sharing computer's keys: {e}"))?;
+                let device = uuid();
+                let registered = Api::register(f.url(), &f.browser_token(&account.id), &NewDevice {
+                    device_id: device.clone(), name: "Sharing computer".into(), platform: "linux".into(), app_version: env!("CARGO_PKG_VERSION").into(),
+                    sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "desktop".into(),
+                }).map_err(|e| format!("the sharing computer's registration: {e}"))?;
+                known.push((account.id.clone(), device.clone(), registered.device_token.clone()));
+                (device, registered.device_token)
+            }
+        };
+        drop(known);
+        let api = Api::new(f.url(), &token).map_err(|e| format!("the sharing computer's API: {e}"))?;
+        api.open_workspace(ws, &device).map_err(|e| format!("The sharing computer can't open {ws}: {e}"))?;
+        Ok((api, device))
+    }
+
+    /// HT-138: `POST /teams/share`: a project with its columns and three cards, shared with the workspace.
+    fn share(f: &FakeCloud, query: &std::collections::HashMap<String, String>) -> Result<Value, String> {
+        let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+        let key = param(query, "key").ok_or("?key=<project key> is needed")?.to_uppercase();
+        let name = param(query, "name").unwrap_or_else(|| format!("Project {key}"));
+        let (api, _) = sharer(f, query, &ws)?;
+        let me = api.workspaces().map_err(|e| format!("The sharing computer's workspaces: {e}"))?
+            .into_iter().find(|w| w.id == ws).ok_or("The sharing computer's account isn't a member of that workspace.")?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let (project, team) = (uuid(), uuid());
+        let columns: Vec<(&str, &str, String)> = [("To do", "ready"), ("In progress", "in_progress"), ("Review", "review"), ("Done", "done")]
+            .into_iter().map(|(n, c)| (n, c, uuid())).collect();
+        let col = |n: &str| columns.iter().find(|c| c.0 == n).map(|c| c.2.clone()).unwrap_or_default();
+        let cards: Vec<(String, String, &str, &str)> = [("Sign-in page", "To do"), ("Board on the web", "In progress"), ("Release notes", "Done")]
+            .into_iter().enumerate().map(|(i, (t, c))| (format!("{key}-{}", i + 1), uuid(), t, c)).collect();
+        let mut rows = std::collections::BTreeMap::new();
+        rows.insert("projects".to_string(), vec![json!({ "id": project, "name": name, "key": key, "color": "#3b82f6", "status": "active", "team_id": team })]);
+        rows.insert("workflow_states".to_string(), columns.iter().enumerate().map(|(i, (n, c, id))| json!({
+            "id": id, "team_id": team, "name": n, "category": c, "sort_key": format!("a{i}"),
+            "next_state_id": columns.get(i + 1).map(|x| x.2.clone()),
+        })).collect());
+        rows.insert("tasks".to_string(), cards.iter().enumerate().map(|(i, (ident, id, title, c))| json!({
+            "id": id, "project_id": project, "identifier": ident, "title": title, "description_md": format!("What {title} needs."),
+            "state_id": col(c), "state_category": columns.iter().find(|x| x.0 == *c).map(|x| x.1), "sort_key": format!("a{i}"), "priority": 2,
+            "assignee_actor_id": if i == 0 { Value::String(me.member_id.clone()) } else { Value::Null },
+        })).collect());
+        rows.insert("comments".to_string(), vec![json!({
+            "id": uuid(), "task_id": cards[0].1, "author_actor_id": me.member_id, "body_md": "The form goes first, then the reset link.", "created_at": now - 60 * 60_000,
+        })]);
+        rows.insert("run_summaries".to_string(), vec![json!({
+            "run_id": uuid(), "task_id": cards[1].1, "agent_name": "Frontend", "agent_role": "frontend", "member_id": me.member_id,
+            "computer_name": "Sharing computer", "cli": "claude_code", "model": null, "started_at": now - 12 * 60_000, "ended_at": null,
+            "status": "running", "outcome": null, "summary": null, "branch": format!("hersir/{}", cards[1].0.to_lowercase()),
+        })]);
+        api.share_project(&ws, &NewSharedProject { project_id: project.clone(), key: key.clone(), sharing_version: sharing_version(), rows })
+            .map_err(|e| format!("{key} wasn't shared: {e}"))?;
+        let columns: serde_json::Map<String, Value> = columns.iter().map(|(n, _, id)| (n.to_string(), json!(id))).collect();
+        let cards: serde_json::Map<String, Value> = cards.iter().map(|(ident, id, _, _)| (ident.clone(), json!(id))).collect();
+        Ok(json!({ "projectId": project, "teamId": team, "memberId": me.member_id, "columns": columns, "cards": cards }))
+    }
+
+    /// HT-137: a control parameter, percent-decoded (`+` is a space); None when it is missing or empty.
+    fn param(query: &std::collections::HashMap<String, String>, name: &str) -> Option<String> {
+        let raw = query.get(name)?;
+        let bytes = raw.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        let hex = |at: usize| bytes.get(at..at + 2).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        while i < bytes.len() {
+            match (bytes[i], hex(i + 1)) {
+                (b'+', _) => out.push(b' '),
+                (b'%', Some(b)) => {
+                    out.push(b);
+                    i += 2;
+                }
+                (b, _) => out.push(b),
+            }
+            i += 1;
+        }
+        Some(String::from_utf8_lossy(&out).into_owned()).filter(|v| !v.is_empty())
+    }
+
+    /// HT-137: `?ws=…&email=…&role=…`, each needed.
+    fn ws_email_role(query: &std::collections::HashMap<String, String>) -> Result<(String, String, String), String> {
+        let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+        let email = param(query, "email").ok_or("?email=<email address> is needed")?;
+        let role = param(query, "role").ok_or("?role=owner|admin|member|viewer is needed")?;
+        Ok((ws, email, role))
     }
 
     /// One request on the control port: its method and path, then its answer.
@@ -460,11 +761,21 @@ mod harness {
                 "clientId": fake::WEB_CLIENT_ID, "email": f.account().email, "password": fake::WEB_PASSWORD, "code": fake::WEB_CODE,
                 "recoveryCode": fake::WEB_RECOVERY_CODE,
             }),
-            // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399)
+            // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399); HT-154: pushKinds, its switches per kind
+            // (remote_push_kinds), their defaults until it set them
             "/devices" => Value::Array(remote::pairing::devices(pc).into_iter().map(|d| json!({
                 "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at, "pushOn": d.push_on,
+                "pushKinds": remote::push::kinds(pc, &d.device_id),
             })).collect()),
             "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
+            // HT-148: the phone's request PC asks about now, and the fake's requests
+            "/pair/request" => match request_of(pc, &query("device")) {
+                Some(r) => serde_json::to_value(&r).unwrap_or(Value::Null),
+                None => return answer(&mut stream, "404 Not Found", &json!({ "message": "PC asks about no such phone's request now." })),
+            },
+            "/pair/requests" => Value::Array(f.pairing_requests().into_iter().map(|r| json!({
+                "id": r.id, "phone": r.phone, "host": r.host, "phoneName": r.phone_name, "expiresAt": r.expires_at, "answer": r.answer,
+            })).collect()),
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
             "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
             "/received" => json!({ "bytes": b64(&f.received()) }),
@@ -473,6 +784,13 @@ mod harness {
                 "sealed": f.relay_blob_bytes(&b.id).map(|x| b64(&x)),
             })).collect()),
             "/calls" => Value::Array(f.calls().into_iter().map(|c| json!({ "method": c.method, "path": c.path, "status": c.status })).collect()),
+            // HT-137: a workspace's invites (each with its token, link and state) and its audit log as stored, and the audit
+            // key the fake signs heads with
+            "/teams/invites" => Value::Array(f.workspace_invites(&query("ws"))),
+            "/teams/audit" => Value::Array(f.workspace_audit(&query("ws"))),
+            "/teams/audit-key" => json!({ "key": f.audit_key_b64() }),
+            // HT-138: the workspace's change feed
+            "/teams/feed" => Value::Array(f.workspace_changes(&query("ws"))),
             "/chat" => chats(pc),
             "/prompts" => prompts(pc),
             "/pending" => kept_calls(pc, &query("thread")),
@@ -486,6 +804,10 @@ mod harness {
     }
 
     pub fn main() {
+        // HT-157: the Chief's chat in this harness hands a card to the Coordinator. The fake reads this; a Rust test's
+        // process doesn't set it, so those tests still see the Chief call create_task and the host refuse it.
+        // SAFETY: the first line of main, before this harness starts any thread
+        unsafe { std::env::set_var("FAKE_HAND_CARDS", "1") };
         let a = args();
         // the control port first, so a second harness fails at once instead of after its setup; it answers once all is up
         let listener = TcpListener::bind(("127.0.0.1", a.control))

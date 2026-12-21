@@ -1,7 +1,9 @@
 // The PWA's client (research 5.8, *The PWA's client*; GA-396): the device's sessions with its hosts, through Hersir Cloud's
 // relay (Reverb, reverb.ts), end to end encrypted (noise.ts). Card 3 and later screens rely on it:
 //
-// - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`);
+// - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`); HT-150:
+//   `connect(hostId, true)` asks a host that is offline again without showing it as connecting meanwhile (the phone's
+//   check whether a computer asleep woke, main.ts), so the chat's band doesn't come and go;
 // - `call(hostId, cmd, args)`: one of the host's commands, as the app's `invoke` sends it; its answer, or the host's
 //   sentence as an Error. An answer over the session's 1 MiB comes as a blob and is read here;
 // - `on(hostId, event, f)`: the host's events (`watch`);
@@ -172,12 +174,43 @@ export class Client {
    *  this device, or the account page did. Only a device that signed in knows its account. */
   onAccount: (event: string, data: unknown) => void = () => {};
 
+  /** HT-137: Hersir Cloud's events on the other channels this device listens on (a workspace's, `private-workspace.<ws>`). */
+  onChannel: (channel: string, event: string, data: unknown) => void = () => {};
+
+  /** HT-138: the connection to Reverb came up (true) or went (false). */
+  onRelay: (up: boolean) => void = () => {};
+
+  /** HT-138: whether the connection to Reverb is up now. */
+  relayUp(): boolean {
+    return !!this.reverb?.open;
+  }
+
+  /** HT-138: tries to reach Reverb when nothing else does (a workspace's board with no computer to talk to). */
+  relay() {
+    this.connectRelay().catch(() => {});
+  }
+  private watched = new Set<string>();
+
+  /** HT-137: listens on `channel` too (a workspace's), now and on each new relay connection. A refused one is left. */
+  watch(channel: string) {
+    if (this.watched.has(channel)) return;
+    this.watched.add(channel);
+    if (this.reverb?.open) this.join(this.reverb, channel);
+  }
+
+  private join(rv: Reverb, channel: string) {
+    if (this.subscribed.has(channel)) return;
+    this.subscribed.add(channel);
+    rv.subscribe(channel).catch(() => { this.subscribed.delete(channel); });
+  }
+
   private accountChannel(): string | null {
     return this.device.account?.id ? `private-account.${this.device.account.id}` : null;
   }
 
   /** Joins the account's channel on a new relay connection. */
   private watchAccount(rv: Reverb) {
+    for (const w of this.watched) this.join(rv, w);
     const ch = this.accountChannel();
     if (!ch || this.subscribed.has(ch)) return;
     this.subscribed.add(ch);
@@ -239,6 +272,10 @@ export class Client {
         try { this.onAccount(e.event, e.data); } catch { /* the listener's own */ }
         return;
       }
+      if (e.channel && this.watched.has(e.channel)) {
+        try { this.onChannel(e.channel, e.event, e.data); } catch { /* the listener's own */ }
+        return;
+      }
       if (e.event !== "client-m" || !e.channel) return;
       const prefix = "private-remote.";
       const suffix = `.${this.device.deviceId}`;
@@ -252,22 +289,31 @@ export class Client {
       this.subscribed.clear();
       for (const l of this.links.values()) this.end(l, wentOffline(l.host.name), "offline");
       this.moved();
+      try { this.onRelay(false); } catch { /* the listener's own */ }
     };
-    this.reverbing = rv.connect().then(() => { this.reverb = rv; this.watchAccount(rv); return rv; }).finally(() => { this.reverbing = null; });
+    this.reverbing = rv.connect().then(() => {
+      this.reverb = rv;
+      this.watchAccount(rv);
+      try { this.onRelay(true); } catch { /* the listener's own */ }
+      return rv;
+    }).finally(() => { this.reverbing = null; });
     if (!this.ticker) this.ticker = setInterval(() => this.tick(), 1000);
     return this.reverbing;
   }
 
   // ---- sessions ----
 
-  /** A session with a host: started unless one runs, or waits for the one starting. */
-  connect(hostId: string): Promise<void> {
+  /** A session with a host: started unless one runs, or waits for the one starting. `quiet` (HT-150): a host that is
+   *  offline stays so until its session is up, instead of connecting meanwhile. */
+  connect(hostId: string, quiet = false): Promise<void> {
     const l = this.link(hostId);
     if (l.session) return Promise.resolve();
     if (l.connecting) return l.connecting;
-    l.state = "connecting";
-    l.message = null;
-    this.moved();
+    if (!quiet || l.state !== "offline") {
+      l.state = "connecting";
+      l.message = null;
+      this.moved();
+    }
     l.connecting = this.start(l).finally(() => { l.connecting = null; });
     return l.connecting;
   }

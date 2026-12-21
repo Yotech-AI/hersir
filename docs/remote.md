@@ -15,14 +15,16 @@ relays them, and this page has them as they are now.
 | The fake Hersir Cloud's relay, its blobs and Reverb | `crates/gizai-cloud-client/src/fake_relay.rs` |
 | The switch, keep-awake, the tray, the commands and events | `src-tauri/src/remote/mod.rs` |
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
-| Pairing, `remote_devices` and `remote_hosts` | `src-tauri/src/remote/pairing.rs` |
+| Pairing, `remote_devices` and `remote_hosts`; a signed-in phone's request (HT-148) | `src-tauri/src/remote/pairing.rs` |
+| The computer's question about a phone's request: *Add iPhone to PC?* with the two numbers (HT-148) | `src/components/PairRequest.tsx` |
+| The phone's pairing: P1 to P6, the two numbers, the QR link (HT-148) | `src/web/pair.ts`, `src/web/pairing.ts`, `src/web/screens.tsx`, `src/web/main.ts` |
 | The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
 | The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
 | The desktop as a device: the window's commands for another host, `host_select` | `src-tauri/src/remote/forward.rs` |
 | Files in and out: uploads, `remote:` paths, blob answers | `src-tauri/src/remote/files.rs` |
 | The host's directory, `repo_elsewhere` | `src-tauri/src/remote/directory.rs` |
-| Pushes to the phone: who gets one, `remote_push_set` (GA-399) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
+| Pushes to the phone: who gets one, `remote_push_set` (GA-399), `remote_push_kinds` (HT-154) | `src-tauri/src/remote/push.rs`, `src-tauri/src/notifications.rs` |
 | A push's key, its sealed body and `POST /push`; the test vector | `crates/gizai-cloud-client/src/push.rs`, `crates/gizai-cloud-client/tests/push-vector.json` |
 | The phone's side of pushes: the service worker, Allow notifications, installing (GA-400) | `src/web/sw.ts`, `src/web/push.ts`, `src/web/notify.ts`, `src/web/WebSettings.tsx`, `public/` |
 | The tables (schema 26) | `crates/gizai-core/migrations/0026_remote.sql` |
@@ -38,7 +40,71 @@ While it is on, Hersir asks the system to keep the computer awake (not its scree
 locks over D-Bus on Linux, an IOKit assertion on macOS, `SetThreadExecutionState` on Windows (the `keepawake` crate).
 `remote_keep_awake` turns that off; without it, it is on for a computer without a battery and off on a laptop.
 
+## A signed-in phone: pick a computer, check two numbers (HT-148)
+
+A phone signed in to the account pairs without a code (`design/pwa-2/README.md`, *Sign-in and pairing, as one flow*):
+
+1. **P1, Pick a computer** (`src/web/pair.ts`, `computers`): the account's computers from `GET /devices` (kind
+   `desktop`, not removed, not this phone, not paired with it yet), online first, each with *On*, *Asleep since 08:12*
+   or *Use from other devices is off*. With one, P1 is skipped. Under the list: *Not listed? Open Hersir on it and sign
+   in with you@example.com.*
+2. **P2, Add this phone on PC** (`askComputer`): the phone sends `POST /pairings/requests` with its two public keys,
+   shows the two numbers (below) and *Waiting for PC · 1:52 left*, and waits for the answer: `pairing.answered` on the
+   account's channel, and `GET /pairs` every 3 seconds for a new pair (the event is a hint, as in GA-383). A computer
+   that is online with its switch off isn't asked: P6 says so.
+3. **The computer** hears `pairing.requested` (`remote::pairing::requested`). Only while *Use from other devices* is on,
+   it reads the request (`GET /pairings/requests/{id}`), works out the two numbers from its own keys and the phone's,
+   and the window asks by itself over any page (`PairRequests` in `App.tsx`, the status's `request` in
+   `remote-changed`): **Add iPhone to PC?** with the two numbers, *Add* and **Not this phone**
+   (`remote_pair_request_answer`, on `HOST_ONLY`). With the window out of sight, a desktop notification says so. Escape
+   or a click outside is *Not this phone*. A request goes after its 2 minutes (`tick`); at most 4 wait at once, the
+   oldest first.
+4. **Add** answers `POST /pairings/requests/{id}/answer { accept: true }`, then keeps the phone in `remote_devices`
+   (kind `web`, `full`, its keys from the request) and joins its channel, as Add on a device that joined a pairing does.
+   The phone keeps the computer with the keys from `GET /devices` its numbers came from: **P3, PC added this phone**,
+   *Open the chat*.
+5. **Not this phone** answers `{ accept: false }`: **P4**, *PC didn't add this phone. Someone clicked Not this phone on
+   PC. Nothing was paired.* No answer within the 2 minutes: **P5**, *PC didn't answer. Nobody clicked Add on PC within 2
+   minutes. Nothing was paired.* A computer that isn't online (`409 offline`): **P6**, *PC isn't answering. PC is asleep,
+   or Hersir is closed there. Wake it and open Hersir, then ask again.* with *Last seen at 08:12*. Each has *Ask PC
+   again*, and *Pick another computer* when there is another.
+
+The phone's name isn't asked: it is made from the browser (`deviceName`, as at sign-in) and changed in Devices. *Add to
+Home Screen* no longer comes between pairing and the chat.
+
+**The two numbers** (`gizai_cloud_client::pairing::pairing_numbers`, `src/web/pairing.ts` `pairingNumbers`): both sides
+work them out from the four public keys of the pair it makes, each its raw 32 bytes:
+
+```
+h = SHA-256("hersir-pair-numbers-1" ‖ computer's X25519 key ‖ computer's Ed25519 key ‖ phone's X25519 key ‖ phone's Ed25519 key)
+n = (h's first 4 bytes as a big-endian number) mod 1,000,000
+the first number = n div 1,000, the second = n mod 1,000, each written with three digits ("047")
+```
+
+The phone takes the computer's keys from `GET /devices`, the computer the phone's from the request. A look-alike request
+(another device's, or one with a key put in between) shows other numbers, but for one chance in a million, so the person
+who checks them adds only this phone. What the numbers don't guard against: Hersir Cloud itself, which passes on both
+keys before the numbers show, could search about a million keys for a look-alike with the same numbers. The QR link's
+secret, which Hersir Cloud never sees, does guard against that.
+
+**PROTOCOL.md's section** (Hersir Cloud's card builds the same, word for word), `https://cloud.hersir.dev/api/v1`, errors
+as `{ error, message }`:
+
+| Call | Who | Body → answer | Errors |
+|---|---|---|---|
+| `GET /devices` (exists) | the phone | the account's devices; a computer has kind `desktop`, with `name`, `online`, `remote_on`, `last_seen_at`, `box_pub` and `sign_pub` | |
+| `POST /pairings/requests` | the phone's token | `{ host_device_id, phone_x25519_pub, phone_ed25519_pub }` (keys in base64 of 32 bytes) → `201 { id, expires_at }`, 2 minutes | `404 no_such_device` (not one of the account's computers), `409 offline` (not online), `402 plan_required`, `422 invalid` |
+| `GET /pairings/requests/{id}` | the computer asked | → `{ id, phone_device_id, phone_name, phone_x25519_pub, phone_ed25519_pub, expires_at }` | `410 expired` after `expires_at`; `404 not_found` for another computer's request or one answered |
+| `POST /pairings/requests/{id}/answer` | the computer asked | `{ accept: true \| false }` → `200 {}`; `accept` true makes the pair (computer, phone) as `POST /pairings/{id}/confirm` does | `410 expired`, `404 not_found`, `422 invalid` |
+
+Reverb, on `private-account.<user>`: `pairing.requested { id, phone_device_id, phone_name }` to the chosen computer's
+connections only, and `pairing.answered { id, accepted }` to the phone's connections only. After `expires_at` the request
+is gone.
+
 ## The code
+
+The QR link and the code are how two computers pair, and how a phone that isn't signed in yet pairs after it scans the
+link (HT-148: a signed-in phone picks the computer instead, above, and the PWA has no field to type the code any more).
 
 A host shows `HP-` and 40 characters in ten groups of four, of the recovery code's alphabet
 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`; typed O counts as 0, I and L as 1):
@@ -176,7 +242,7 @@ allowlist is research 3.12's groups *as they are* and *need a change*, plus `pro
 `docs_index`, `docs_source` and `docs_commit`, `cloud_status` (read-only on a device's Settings) and `you_id` (*You on
 another computer*): the `remote_commands!` list in `dispatch.rs`. Every other command is on its `HOST_ONLY`. Beyond the
 window's commands, every device may call the session's own (`SESSION`): `remote_directory`, `remote_take_upload`,
-`remote_file` and `remote_push_set` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
+`remote_file`, `remote_push_set` and `remote_push_kinds` (*Pushes to the phone*). An answer is `ok`, `blob` (*Files*), or `err` with a sentence
 and a kind:
 
 | Kind | When | Sentence (PC is the host's name, MacBook the device's) |
@@ -367,8 +433,8 @@ back already when it is asked is told about at once. `on: false` takes the reque
 
 ## Pushes to the phone (GA-399)
 
-A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, so the phone shows
-it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
+A host sends a paired web device (the PWA) a push when the Chief asks, answers or waits for your OK, and (HT-154) when an
+agent asks to run something, a card is ready for review or a run failed, so the phone shows it while the PWA is closed. It is sealed with a key only the host and the device have: Hersir Cloud passes the bytes to
 the device's push service (`POST /push`, PROTOCOL.md's *Web Push*) and can't read them. The PWA's service worker opens
 it and shows the title and body; a tap opens `url` on that host.
 
@@ -377,21 +443,35 @@ any device may call (any scope), sets `remote_devices.push_on` for the calling d
 that is removed gets "This device was removed from PC." (`refused`); without a boolean `on`, "remote_push_set needs
 "on": true or false." (`failed`). The PWA subscribes with Hersir Cloud itself (`PUT /devices/me/push`).
 
-**What sends one**: only the Chief's chats, from the same places as the desktop's notifications
-(`src-tauri/src/notifications.rs`):
+**Its switches per kind** (HT-154, the PWA's N1): under `push_on`, the master switch, each device has four switches on
+each computer, for that device only. The session command `remote_push_kinds {}` → `{ "on": <push_on>, "kinds": {
+"chief": true, "agentAsks": true, "review": true, "runFailed": false } }` reads them (those are the defaults, until the
+device sets them); `remote_push_kinds { "kinds": { "runFailed": true } }` sets the ones it names first, and the others
+keep what they were. Any device may call it (any scope). A removed device gets "This device was removed from PC."
+(`refused`); a name it doesn't know or a value that isn't a boolean, "remote_push_kinds takes "kinds" with true or false
+for chief, agentAsks, review or runFailed." (`failed`), and nothing changes. They are kept in the host's settings table
+as `remote_push_kinds:<device id>`, this computer's own setting (`scope.rs`): no column for them.
+
+**What sends one**: the Chief's chats, agents' questions, cards in Review and failed runs, from the same places as the
+desktop's notifications (`src-tauri/src/notifications.rs`). Each goes only to a device whose switch for it is on: `chief`
+for the first three, then `agentAsks`, `review` and `runFailed`.
 
 | `kind` | When | Under | Title (PC is the host's name) | Body |
 |---|---|---|---|---|
 | `leadAsks` | the Chief asks you something in your chat with it, a question or an approval (as under Waiting for you) | Settings → Notifications, *The Chief asks you something in the chat* | PC: The Chief asks: *what it asks* | Question about *GA-321* / Approval for *GA-321* (no cards: Question / Approval) |
 | `leadAnswered` | an answer in a chat ended, while Hersir's window on the host is hidden, minimised or not focused (as the desktop's) | *The Chief answers in a chat…* | PC: The Chief answered: *chat* (failed: PC: The Chief couldn't answer: *chat*) | the answer's start, about 160 characters (failed: why) |
 | `approval` | an answer in a chat ended and the chat has calls waiting for your OK (GA-102), or cards its answers put on hold for your OK (GA-101) still on that hold, that it didn't have when its last answer ended | no switch | PC: The Chief waits for your OK: *chat* | 1 action to approve or discard / *n* actions to approve or discard; for cards GA-12 waits on hold for your OK (GA-12, GA-14 wait on hold for your OK); both with " · " between them |
+| `agentAsks` | an agent's run asks you before a tool runs (HT-19, as under Waiting for you) | the phone's switch only | PC: SITE-44: Backend Agent asks to run a command | what it asks to run, about 160 characters |
+| `review` | a card lands in Review and waits for your review (HT-83, HT-93: as the desktop's) | the phone's switch only | PC: GA-12 waits for your review | the card's title |
+| `runFailed` | a card's run ends failed (not stopped, not timed out) | the phone's switch only (off by default); the desktop shows nothing | PC: GA-12: Backend Agent's run failed | why, about 160 characters |
 
-The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, and for
-`leadAsks` `#/chat?item=<item id>`, the chat at what the Chief asked (HT-7). What it asks, each call and each card's hold
-is told once. Cards, the board and Waiting for you send no pushes, and neither does *PC is back*.
+The texts are the desktop's with the host's name first (GA-321's frame N); `url` is `#/chat/<chat id>`, for `leadAsks`
+`#/chat?item=<item id>`, the chat at what the Chief asked (HT-7), for `agentAsks` `#/waiting/permission:<run>:<id>`,
+the question under Waiting for you (HT-152), and for `review` and `runFailed` `#/task/<card id>`. What it asks, each call and each card's hold is told once. A card
+on hold, the Chief's merge and *PC is back* send no pushes.
 
-**Who gets one**: each paired device of kind `web` with push on that isn't removed and isn't connected now (a session
-here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
+**Who gets one**: each paired device of kind `web` with push on and that kind's switch on that isn't removed and isn't
+connected now (a session here, and in presence): a connected device has the session. Nothing while *Use from other devices* is off, while the
 host isn't signed in to Hersir Cloud, or while Hersir quits. At most one push of a kind per device every 30 seconds; one
 Hersir Cloud didn't take (any error) doesn't count, so the next one goes. Hersir Cloud's `409 no_subscription` (the
 device subscribes again), `402`, `429` and any other error never reach you; all but the 409 get a line in Hersir's log.
@@ -407,7 +487,7 @@ for each push and never stores or sends it.
 
 ```
 "HP1" (3 bytes) ‖ nonce (12 random bytes) ‖ AES-256-GCM(push key, nonce, JSON) with its 16-byte tag at the end, no associated data
-JSON: { "kind": "leadAsks" | "leadAnswered" | "approval", "title", "body", "url": "#/chat/<id>" | "#/chat?item=<id>", "host": "<host id>" }
+JSON: { "kind": "leadAsks" | "leadAnswered" | "approval" | "agentAsks" | "review" | "runFailed", "title", "body", "url", "host": "<host id>" }
 ```
 
 The JSON is UTF-8, its fields in that order. A push whose text would make it larger has its body cut, then its title,
@@ -430,13 +510,20 @@ carry only text. A tap focuses an open PWA, which switches to that computer and 
 `/?hersir.host=<host id><url>`. A new subscription from the push service (`pushsubscriptionchange`) goes to
 `PUT /devices/me/push` with the stored token.
 
-**Allow notifications** (Settings, `#/settings`, from the menu the computer chip opens) asks the browser from the tap,
+**Allow notifications** (Settings, `#/settings`, from you at the foot of the side menu, HT-146) asks the browser from the tap,
 subscribes with Hersir Cloud's VAPID public key, sends the subscription's JSON with `PUT /devices/me/push`, then
 `remote_push_set { "on": true }` to each computer connected now; a computer that connects later is told then, at each
 session. **Turn off notifications** sends `remote_push_set { "on": false }`, `DELETE /devices/me/push`, and drops the
 subscription; a computer that was off then is told when it connects again. At each start with notifications on, the
 subscription goes to Hersir Cloud again (it drops one a push service said is gone). Signing out from Settings turns them
 off first.
+
+**N1, Notifications** (HT-154, `#/settings/notifications`, with Back): once notifications are on, Settings has a row,
+"Choose what PC sends this phone", for the computer the chip shows. N1 says "Tell me on this phone when" over four
+switches (The Chief asks something, An agent asks to run something, A card is ready for review, A run failed) and "PC
+sends these. Each computer has its own switches." It reads them with `remote_push_kinds {}` from that computer, and a
+switch sends `remote_push_kinds { "kinds": { <its name>: true | false } }` there at once; one the computer refuses (it
+is offline, or its Hersir is older) goes back, with the computer's sentence under them.
 
 **The VAPID key** is a build setting: `VITE_VAPID_PUBLIC_KEY=<base64url public key> npm run build:web` (Hersir Cloud's
 RUNBOOK, step 9; a `.env.web` file works too). A build without it says "Notifications can't be turned on in this
@@ -450,13 +537,29 @@ PWA's one-time setup*).
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
 In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-S5 (Add to Home Screen) shows at the start and after pairing until Not now (for that tab), and Allow notifications opens
-it.
+the sign-in screen's last line says "On iPhone, add Hersir to your Home Screen first." with Show me how, which opens I1
+(HT-154): a sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
+Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
+same sheet there. Nothing shows between pairing and the chat, or before the chat. Android and a computer's browser use
+their own Install, and show no line.
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
 files come from the cache, and nothing from another origin passes through it. The dev server's worker keeps no shell.
 Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
+
+**The chat offline, and the computer asleep (HT-150)**: on a phone the chat stays on screen, with its draft, when the
+phone loses its network or the computer stops answering. A band under the top bar says why: *No connection. What is
+here stays, and a new message waits on this phone.* (C6), or *PC is asleep since 14:05. The Chief answers when it
+wakes.* with **Switch**, which opens Switch computer (C7; the time is when Hersir Cloud last saw it). A message written
+then waits on the phone, with *Waits for the connection · Cancel* or *Waits for PC* under it, and goes by itself, in the
+order written, once the phone is online and the computer connected again. The PWA keeps per computer, in localStorage
+`hersir.chat.outbox`, the chat you write in, its Chief (its name, state and Runs on; never its instructions) and those
+messages, so a reload keeps them; Sign out, and a computer that removed the phone, forget them. S8 and the offline page
+(P12) show only where the phone kept nothing of that computer's chat. A new session with the same computer doesn't draw
+the chat again: it keeps its messages and the place you scrolled to, and asks only for what changed since. The rest of
+what the chat shows (what waits, the chat a push names) is asked again then, so a page opened while the computer was
+still connecting shows the chat the push named once it answers.
 
 ## Two Hersirs on one computer
 
@@ -485,7 +588,9 @@ device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`
 (`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
 (`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
-host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), give a device a push
+host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), list the phones' requests
+(`pairing_requests`, HT-148), end one's 2 minutes (`expire_pairing_request`) or make new ones shorter
+(`set_request_length`), put another X25519 key in the next request (`replace_next_request_key`), give a device a push
 subscription without its token (`set_push_subscription`), list the pushes hosts sent with their sealed
 bytes (`pushes`), play a push service that dropped a subscription (`push_gone_next`: the next push answers `409
 no_subscription`), and fail the next call once (`fail_next`, such as `DELETE /pairs` for a Hersir Cloud that can't
@@ -504,6 +609,8 @@ HERSIR_WEB_FIXTURE=/tmp/web/fixture.json npm run web      # the PWA at 127.0.0.1
 
 It answers what tests read on 127.0.0.1:14396 (`--control`): `/relayed` (every `client-m` the fake relay passed on),
 `/received` (every byte the fake and its R2 got over HTTP), `/blobs`, `/calls`, `/chat` (PC's chats with each message's
-files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked). `npm run test:web` runs the
+files and the SHA-256 of PC's copy) and `/prompts` (what the fake Claude Code was asked); HT-148: `/pair/request` (the
+phone's request PC asks about, with its two numbers) and `POST /pair/request/answer?accept=true|false`,
+`/pair/request/expire`, `/pair/request/length?ms=<ms>` and `/pair/request/swap-key`. `npm run test:web` runs the
 specs in `e2e/web` with Playwright in Chromium and WebKit against it and against the PWA built with its fixture
 (`playwright.config.ts`).

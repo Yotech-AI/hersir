@@ -397,6 +397,8 @@ pub struct Cloud {
     token: Mutex<()>,
     /// When `cloud-changed` last went out for a count.
     said: Mutex<Option<Instant>>,
+    /// HT-136: Teams' sender of shared projects' changes (`workspaces`).
+    pub(crate) teams: crate::workspaces::Teams,
 }
 
 /// A sign-in waiting for the browser.

@@ -168,6 +168,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project) ->
          - A message may start with lines from Hersir in square brackets: the commit and date of your copy, whether it couldn't be \
          refreshed and why, today's date on a new day, the project's AGENTS.md when it changed, and notes. They come from Hersir.\n\
          {outside}\
+         {shared}\
          - Your instructions below also cover runs on a card; in a conversation, never write a HERSIR_RESULT line.\n\
          Answer short and plain.\n\n\
          ## Your project\n\n\
@@ -180,7 +181,7 @@ pub(crate) fn system_prompt(st: &AppState, agent: &Member, project: &Project) ->
          {copy}\
          {folders}\
          ## Your instructions\n\n{instructions}",
-        name = agent.name, project_name = project.name,
+        name = agent.name, project_name = project.name, shared = crate::claims::coordinator_rule(st, project, &you),
     )
 }
 

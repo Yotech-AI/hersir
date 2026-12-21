@@ -15,6 +15,8 @@ import { CoordinatorChatBody } from "../components/chat/CoordinatorChat";
 import { FileDrop } from "../components/FileDrop";
 import { MarkdownView } from "../components/MarkdownView";
 import { ProjectTime } from "../components/ProjectTime";
+import { ProjectWebsite } from "../components/ProjectWebsite";
+import { ShareProjectButton } from "../components/ShareProject";
 import { TimePeriodChips, useTimePeriod } from "../components/TimePeriod";
 import { Tabs, type TabDef } from "../components/Tabs";
 
@@ -31,7 +33,7 @@ const NO_COORDINATOR_TABS: readonly TabDef<ProjectView>[] = [OVERVIEW, TIME];
 
 /** `view`: the tab in the address; none is #/project/<id>, the project's first tab. */
 export function ProjectPage({ id, view }: { id: string; view?: "overview" | "time" }) {
-  const { data: p, error } = useData(() => getProject(id), [id]);
+  const { data: p, error, setData } = useData(() => getProject(id), [id]);
   const { data: docs } = useData(() => listDocs(id), [id]);
   // GA-225: with more than one team, the project's team shows here.
   const { data: teams } = useData(() => listTeams(), [], { counts: false });
@@ -81,6 +83,8 @@ export function ProjectPage({ id, view }: { id: string; view?: "overview" | "tim
               {/* HT-14: no New task; the Chief makes the card, with this project named in the chat's text box */}
               <button type="button" className="link" onClick={() => askChiefForCard(p.key)}>{ASK_CHIEF_FOR_CARD}</button>
               <a className="btn" href={tasksOf} onClick={showTasks}><ListTodo className="icon" />Open tasks</a>
+              {/* HT-136: Share with a workspace, only with TEAMS_ON and in this computer's own window */}
+              <ShareProjectButton projectId={p.id} projectKey={p.key} />
               <button className="btn" onClick={() => open({ kind: "project", id: p.id })}><Pencil className="icon" />Edit</button>
             </div>
           </div>
@@ -104,6 +108,8 @@ export function ProjectPage({ id, view }: { id: string; view?: "overview" | "tim
                     <div className="t-metric">{p.doneTasks} / {total}</div><div className="faint" style={{ fontSize: "var(--fs-sm)" }}>tasks done · {p.openTasks} open</div>
                     <div style={{ height: 6, borderRadius: 3, background: "var(--line)", marginTop: 10, overflow: "hidden" }}><div style={{ height: "100%", width: `${(100 * p.doneTasks) / total}%`, background: "var(--success)" }} /></div></>}
                 </div></section>
+              {/* HT-156: with a website, its icon, name and description, and Refresh */}
+              <ProjectWebsite project={p} onRead={setData} />
               <section><div className="section-head"><h3>Repository</h3></div>
                 <div className="panel kv">
                   <span className="k">Local path</span><span className="mono" style={{ wordBreak: "break-all" }}>{p.repoPath ?? <span className="faint">Not linked</span>}</span>

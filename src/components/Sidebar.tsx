@@ -20,7 +20,9 @@
 // (HT-67), Users and Settings under a line, in place of your name's menu (Team is the first row under Agents).
 // HT-79: under Projects, a project whose Coordinator waits for you comes first, then one whose Coordinator works, then the
 // rest (lib/sidebar's projectRows), with HT-74's dot at the row's right end (orange or green); the project's own colour dot
-// stays on the left.
+// stays on the left. HT-156: a project with a website icon (HT-155 keeps it) shows that icon, 16 × 16, in the dot's place
+// (ProjectMark), here and under Docs; the name stays where it was. Another computer's projects that can't be reached keep
+// their dot: its directory has no icons.
 // HT-91: the foot's Memory row says how many characters the Chief's notes use, like "3,114" (memory_size).
 import {
   Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
@@ -32,8 +34,9 @@ import { connectedLine, isReachable } from "../lib/remote";
 import { useRemote } from "../lib/useRemote";
 import type { Host } from "../types";
 import { HostChip } from "./HostChip";
+import { ProjectMark } from "./ProjectMark";
 import mark from "../assets/hersir-mark.svg?raw";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { editorFolders, editorGit, editorMain, getTeam, listProjects, listTasks, memorySize, onEditorUpdated } from "../api";
 import { go, href, type Route } from "../router";
 import type { EditorFolder, FolderGit, FolderMain, Task, TerminalSession } from "../types";
@@ -56,6 +59,11 @@ import { useChatLive } from "./chat/useChat";
 import { RestoreNotice } from "./RestoreNotice";
 import { UpdateNotice } from "./UpdateNotice";
 import { closeTerminal, NameInput, NewTerminalPicker, RowCloseAsk, showInEditor } from "./terminal/TerminalParts";
+import { teamsHere, useWorkspaceProjectIds } from "../lib/useTeams";
+
+// HT-142: the workspaces' sections and the outbox's line, with TEAMS_ON only, in a file of their own (outside the start)
+const WorkspaceSections = lazy(() => import("./teams/SidebarTeams").then((m) => ({ default: m.WorkspaceSections })));
+const OutboxLine = lazy(() => import("./teams/SidebarTeams").then((m) => ({ default: m.OutboxLine })));
 
 type Props = {
   route: Route; youId: string; dataLabel?: string | null; dataDir?: string;
@@ -88,6 +96,8 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
   const docs = (projects.data ?? []).filter((p) => p.devDocs);
   const ws = useWorkspace();
   const host = ws.remote ? ws.shown : null;
+  // HT-142: a project shared with a workspace sits under that workspace's name, not under Projects (only with TEAMS_ON)
+  const inWorkspace = useWorkspaceProjectIds();
   if (host && !isReachable(host.state)) return <HostCutSidebar host={host} route={route} onClose={onClose} />;
   return (
     <aside className="side" id="sidebar" aria-label="Navigation">
@@ -105,13 +115,15 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
       <div className="nav-section">
         <div className="nav-label">Projects<button aria-label="New project" title="New project" onClick={() => open({ kind: "project" })}><Plus className="icon sm" /></button></div>
         {/* HT-79: a project whose Coordinator waits for you or works comes first, with a dot of its state at the right end */}
-        {projectRows(projects.data ?? [], coordinators).map(({ project: p, dot }) => (
+        {projectRows((projects.data ?? []).filter((p) => !inWorkspace.has(p.id)), coordinators).map(({ project: p, dot }) => (
           <a key={p.id} className={`nav-item${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}>
-            <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+            <ProjectMark icon={p.siteIcon} color={p.color ?? "var(--text-3)"} /><span>{p.name}</span>
             {dot && <span className="meta"><span className={`work-dot ${dot.kind}`} role="img" aria-label={dot.label} title={dot.label} /></span>}
           </a>
         ))}
       </div>
+
+      {teamsHere() && <Suspense fallback={null}><WorkspaceSections route={route} projects={projects.data ?? []} remote={!!host} /></Suspense>}
 
       {host ? (
         // the terminal and the editor work on the host itself (3.12): their pages say so
@@ -146,7 +158,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         {docs.length === 0 && <a className="nav-item" href={href({ page: "projects" })}><span className="faint">No project has Docs on</span></a>}
         {docs.map((p) => (
           <a key={p.id} className={`nav-item${route.page === "devdocs" && route.id === p.id ? " on" : ""}`} href={href({ page: "devdocs", id: p.id })}>
-            <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+            <ProjectMark icon={p.siteIcon} color={p.color ?? "var(--text-3)"} /><span>{p.name}</span>
           </a>
         ))}
       </FoldSection>
@@ -158,6 +170,7 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
         <RestoreNotice />
         {dataLabel && <div className="data-tag" title={dataDir}><FlaskConical className="icon sm" />Test data: {dataLabel}</div>}
         {!host && <ConnectedLine />}
+        {!host && teamsHere() && <Suspense fallback={null}><OutboxLine /></Suspense>}
         <SideFootRows route={route} />
       </div>
     </aside>

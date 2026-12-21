@@ -17,7 +17,8 @@ const BULLET = "- **More than plain answers:** the Chief can put a line under an
   "one sends a line for each question. An answer can also have a preview, such as a piece of code or a sketch. It shows beside the " +
   "rows, named over it: the preview of the answer you point at or move to, and before that the recommended one's. Where there is no " +
   "room beside the rows, it goes under them. The keys pick as a click does. The bar above the text box offers no ready answers for " +
-  "tick boxes or several questions: you answer those on the block.";
+  "tick boxes or several questions: you answer those on the block. In the phone app the block shows no lines under answers " +
+  "and no previews, and has no buttons for tick boxes or several questions: you type the answer.";
 
 describe("the docs on Chief questions", () => {
   it("chief.md says what you see, word for word, once, as the bullet after What the Chief asks you", () => {
@@ -43,7 +44,8 @@ describe("the docs on Chief questions", () => {
       ">Back</button>", "`Question ${qi + 1} of ${qs.length}`", ">No preview</span>", 'className="ask-preview-of"']) {
       expect(block, words).toContain(words);
     }
-    expect(read("src/components/chat/Answering.tsx")).toContain("const oneClick = !item.questions || (item.questions.length === 1 && !item.questions[0]!.multiple);");
+    expect(read("src/lib/asks.ts")).toContain("export const oneClick = (a: Pick<ChatAsk, \"questions\">): boolean => !a.questions || (a.questions.length === 1 && !a.questions[0]!.multiple);");
+    expect(read("src/components/chat/Answering.tsx")).toContain("{item.answers.length > 0 && oneClick(item) && (");
     const core = read("crates/gizai-core/src/chat.rs");
     for (const limit of ["QUESTIONS_MAX: usize = 4", "QUESTION_MAX: usize = 200", "DESCRIPTION_MAX: usize = 160", "PREVIEW_MAX: usize = 2_000"]) {
       expect(core, limit).toContain(limit);

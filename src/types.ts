@@ -39,6 +39,17 @@ export type Project = {
   docsOff?: string[];
   /** HT-22: its own line (Settings → Defaults → Per project); null or absent: Default, the agents' line. */
   runsOn?: RunsOn | null;
+  /** HT-155: its website, and what was read from it in the background after a save and on Refresh. */
+  websiteUrl?: string | null;          // http(s) only
+  site?: ProjectSite | null;           // null: never read
+  siteIcon?: string | null;            // "data:image/png;base64,…", 64 × 64, or null: show the colour dot
+};
+/** HT-155: what a project's website said when it was last read. `error` is one of: "The site didn't answer.", "The site
+ *  sent no web page.", "The site has no icon.", "The page is too big to read.", "That address isn't allowed.". */
+export type ProjectSite = {
+  title: string | null; description: string | null; siteName: string | null; imageUrl: string | null;
+  fetchedAt: number;                 // ms
+  error: string | null;              // one short line for the project page, or null
 };
 /** HT-22: what a run starts on: a coding CLI's id (Settings → Coding CLIs, "claude_code" for the built-in Claude Code), a
  *  model and an effort; a null model or effort is the CLI's own default. */
@@ -81,6 +92,10 @@ export type ProjectInput = {
   /** The project's team (GA-225). Left out (null): the first team for a new project, kept on an edit. Another team moves the
    *  project and all its cards there; refused while one of its cards has a run live or starting. */
   teamId?: string | null;
+  /** HT-155: its website, http:// or https:// only, else refused with "Use a website address that starts with http:// or
+   *  https://." and nothing is saved. "" removes it with what was read; left out (null): kept as it is. A new address is
+   *  read in the background: saving doesn't wait for it. */
+  websiteUrl?: string | null;
 };
 /** What moving a project to another team does, for the project form's question (GA-225). `cards`: all of them, archived
  *  ones included: they all move. */
@@ -529,11 +544,15 @@ export type OldWorktree = {
 /** What removing one worktree did; `bytes` is the space it gave back (0 when it stayed). */
 export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string; bytes?: number };
 /** HT-116: Settings → Data's removal in the background: `done` of `total`, `freed` bytes back, the card it is at, and a
- *  result per worktree in the order asked. `running` false: it ended. */
+ *  result per worktree in the order asked. `running` false: it ended. HT-162: `stopped`, after Stop: while it runs it
+ *  ends after the card it is at; once ended, it ended before the rest (those have no result). */
 export type WorktreeRemoval = {
   running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
-  results: RemovedWorktree[]; anyway: boolean;
+  results: RemovedWorktree[]; anyway: boolean; stopped?: boolean;
 };
+/** HT-166: `sccache_hint` (HOST_ONLY): true when a project that isn't archived has a linked folder with a Cargo.toml at
+ *  its top and sccache is not on the PATH the runs use, so Settings → Data says to install it. */
+export type SccacheHint = boolean;
 
 // ---- the Editor (GA-107, contract C2) ----
 export type EditorFolder = {
@@ -761,6 +780,28 @@ export type CloudComputer = { id: string; name: string; platform: string; appVer
   online: boolean; this: boolean; chief: boolean };
 export type CloudSettingsChange = { on?: boolean; every?: "daily" | "manual"; onQuit?: boolean };
 
+// ---- Hersir Cloud Teams (HT-136; research 5.3, the app's commands, word for word) ----
+// A workspace on Hersir Cloud, a project shared with one (from this computer: "host"; opened here: "copy", phase 3), and
+// a change that hasn't gone to Hersir Cloud yet (refused: why, as a sentence; null while it waits).
+export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
+export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
+export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
+export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
+export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
+/** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
+export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
+/** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
+ *  (shared from here or opened here), and the sentence when a project here has its key. */
+export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceProject = {
+  workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
+  columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
+};
+/** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
+ *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
+export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
+
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
 export type RemoteScope = "full" | "board";
@@ -769,7 +810,11 @@ export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; 
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
   devices: RemoteDevice[];                       // paired with this host
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null };                     // the pairing this host offers now: how Add a device hears that a device joined
+  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
+  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
+// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
+// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
+export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
 export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
   joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
   problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out

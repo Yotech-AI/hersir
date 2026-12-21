@@ -81,7 +81,8 @@ describe("Resume after Stop", () => {
   });
 
   it("on the phone too", () => {
-    expect(box(false, true)).toMatch(/<button type="button" class="btn primary icon-only phone-send" aria-label="Resume" title="Continue where it stopped">/);
+    // HT-149's round Send, lit (ready) while it resumes
+    expect(box(false, true)).toMatch(/<button type="button" class="btn phone-send ready" aria-label="Resume" title="Continue where it stopped">/);
   });
 
   it("isn't there while it answers: Stop is", () => {

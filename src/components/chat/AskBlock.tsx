@@ -26,47 +26,29 @@
 //   on to the next (several picks: Next), Back goes back, and Send answers on the last one sends a line per question
 //   (answerText). The keys pick as a click does. Previews: beside the rows (under them where it's narrow), the preview of the
 //   answer pointed at or focused, named; before that the recommended one's, else the first one's.
-import { createContext, memo, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+// - HT-151: on a phone (usePhoneLayout) the phone's own block instead (phone/PhoneBlocks.tsx, design/pwa-2 C5): its answers as
+//   buttons without numbers, and once answered the answer given. What each sends is the same (useAsk.ts).
+import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
-import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
-import { go } from "../../router";
 import { askLabel } from "../../lib/chatLabels";
-import { answerText, askState, FOCUS_BOX_EVENT, foldLine, isPick, pickedIn, questionsOf, TYPE_OWN } from "../../lib/asks";
-import { blockAttr } from "../../lib/waiting";
+import { answerText, foldLine, isPick, pickedIn, questionsOf, TYPE_OWN } from "../../lib/asks";
 import { isMac } from "../../lib/keys";
-import { useData } from "../../lib/useData";
-import { usePending } from "../../lib/usePending";
-import type { ChatAsk, ChatItem, WaitingLink } from "../../types";
+import type { WaitingLink } from "../../types";
 import { MarkdownView } from "../MarkdownView";
+import { PhoneAsk } from "../phone/PhoneBlocks";
+import { usePhoneLayout } from "../phone/usePhone";
+import { AskContext, useAsk, type AskSeed } from "./useAsk";
 import { AskLinks, WaitingLinks } from "./WaitingLinks";
 
-/** What the chat around a block gives it: `onAnswer` sends a ready answer as the answer to the ask (the main chat's, which
- *  follows the answer); without it the block sends it in the chat with the Chief itself. `place`: the place of an ask under
- *  the chat's last answer among the blocks the pill above the text box steps through, and whether the pill is at it. */
-export type AskPlaces = {
-  onAnswer?: (itemId: string, text: string) => Promise<void>;
-  place?: (itemId: string) => { at: number; current: boolean } | undefined;
-  /** The ask the sheet above the text box holds: in the chat it is one line. */
-  docked?: (itemId: string) => boolean;
-};
+export { AskContext, type AskPlaces, type AskSeed } from "./useAsk";
 
 /** Whether a key went to something you type in (the text box), where a number is only typed. */
 const typing = (t: EventTarget | null): boolean => {
   const el = t as Element | null;
   return !!el && (el.nodeName === "INPUT" || el.nodeName === "TEXTAREA" || !!el.closest?.('[contenteditable="true"]'));
 };
-export const AskContext = createContext<AskPlaces>({});
 
-/** A ready answer, sent in the chat with the Chief as the answer to the ask `id` (a Coordinator's goes on to its own thread). */
-const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
-
-/** What a block knows of its ask before chatItem answers: what the message, the call or the entry of Waiting for you said. */
-export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed" | "questions">>
-  & { kind: ChatAsk["kind"] };
-
-type Read = Partial<ChatItem>;
-
-export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at, current, onHide, sheet = false, more = 0 }: {
+type AskProps = {
   /** The ask's id (its message's). */
   id: string;
   /** "The Chief asks", "HT Coordinator asks". */
@@ -83,22 +65,19 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   /** The sheet above the text box (Claude's), and how many other asks wait after it. */
   sheet?: boolean;
   more?: number;
-}) {
+};
+
+export const AskBlock = memo(function AskBlock(props: AskProps) {
+  // HT-151: the phone's look is the phone's block; the desktop's stays as it is
+  return usePhoneLayout() ? <PhoneAsk {...props} /> : <DesktopAsk {...props} />;
+});
+
+function DesktopAsk({ id, who, seed, text, links, at, current, onHide, sheet = false, more = 0 }: AskProps) {
   const ctx = useContext(AskContext);
-  const placed = at === undefined ? ctx.place?.(id) : { at, current: !!current };
-  // its state as it is now; until it is read (or from a Hersir older than HT-81), what the block was given
-  const { data } = useData<Read | null>(() => chatItem(id).catch(() => null), [id]);
-  const a: Read & AskSeed = { ...seed, ...(data ?? {}) };
-  const state = data ? { waiting: !!data.waiting, answeredAt: data.answeredAt, dismissedAt: data.dismissedAt, closed: data.closed, answer: data.answer }
-    : { waiting: seed.waiting !== false, answeredAt: seed.answeredAt, dismissedAt: seed.dismissedAt, closed: seed.closed };
-  const waits = askState(state) === "waits";
+  const { a, state, waits, err, pending, body, answer, send, own, dismiss, placed, attr } = useAsk({ id, seed, text, at, current });
   const [open, setOpen] = useState(false);
   // the sheet folded to its head
   const [shut, setShut] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // a row spins from its click until the ask no longer waits (or the send failed, or 30 s after it returned)
-  const pending = usePending<string>((_, v) => v !== undefined && !waits, id);
-  const fail = (e: unknown) => setErr(String(e).replace(/^Error:\s*/, ""));
   // Chief questions: the question shown (`qi`) and, per question, the answers picked
   const [step, setStep] = useState(0);
   const [picks, setPicks] = useState<number[][]>([]);
@@ -115,18 +94,8 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
     ? q.answers[look ?? (q.recommended && q.answers[q.recommended - 1]?.preview ? q.recommended - 1 : q.answers.findIndex((x) => x.preview))]
     : undefined;
   const goTo = (i: number) => { setStep(i); setLook(null); };
-  const given = data?.answer ?? null;
-  const body = text ?? a.bodyMd ?? "";
+  const given = state.answer ?? null;
 
-  const answerWith = (key: string, answer: string) => {
-    setErr(null);
-    pending.act(key, () => (ctx.onAnswer ?? sendAnswer)(id, answer).then(() => true), fail);
-  };
-  const send = (n: number) => {
-    const answer = answers[n];
-    if (answer === undefined || !waits || pending.busy) return;
-    answerWith(`row:${n}`, answer);
-  };
   // a click or a key on answer n: a plain ask sends it; else it is picked (several picks: ticked, or no longer), and with several
   // questions one pick goes on to the next question
   const choose = (n: number) => {
@@ -138,11 +107,6 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   };
   const ready = qs.every((_, i) => (picks[i] ?? []).length > 0);
   const last = qi === qs.length - 1;
-  const own = () => {
-    go({ page: "chat", item: id });
-    window.dispatchEvent(new CustomEvent(FOCUS_BOX_EVENT, { detail: id }));
-  };
-  const dismiss = () => { setErr(null); pending.act("dismiss", () => dismissItem(id).then(() => true), fail); };
   // with the focus on a row, 1 to 3 send the answer with that number
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key) || typing(e.target)) return;
@@ -176,7 +140,6 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
   const keyOf = (n: number) => (sheet ? `${isMac() ? "⌘" : "Ctrl+"}${n + 1}` : String(n + 1));
   const shortcut = (n: number) => (sheet ? `${isMac() ? "Meta" : "Control"}+${n + 1} ${n + 1}` : String(n + 1));
   const label = askLabel(a);
-  const attr = placed ? { [blockAttr]: placed.at } : {};
   const title = a.title?.trim();
   const cards = links ? <WaitingLinks links={links} /> : <AskLinks ask={{ taskIds: a.taskIds ?? [], tasks: a.tasks ?? [] }} />;
 
@@ -280,7 +243,7 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
           )}
           {waits && last && (
             <button type="button" className="btn sm primary" disabled={!ready || pending.busy !== null} aria-busy={pending.busy === "send" || undefined}
-              onClick={() => answerWith("send", answerText(qs, picks))}>
+              onClick={() => answer("send", answerText(qs, picks))}>
               {pending.busy === "send" ? "Sending…" : several ? "Send answers" : `Send ${mine.length} ${mine.length === 1 ? "answer" : "answers"}`}</button>
           )}
         </div>
@@ -288,4 +251,4 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
       {err && <p className="wf-error" role="alert">{err}</p>}
     </section>
   );
-});
+}

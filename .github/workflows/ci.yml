@@ -20,6 +20,10 @@
 # the Scoop package (packaging/scoop), install.ps1, gizai-mcp's Cargo.toml or this workflow, Windows builds Hersir as
 # Release builds does and installs it with Scoop from a local bucket (the scoop job). It signs, releases, publishes and
 # uploads nothing.
+# The ubuntu-24.04 job runs on yotech-ci, the Yotech-AI organisation's self-hosted runner on Jefsev's computer (HT-144,
+# HT-159, docs/CI.md), in a Docker container limited to 4 CPUs and 6 GB, only for a push to this repository or a pull
+# request from a branch in it: a fork's code never runs there, so a fork's pull request gets the same checks on
+# GitHub's ubuntu-24.04. No secret reaches it. Every other job runs on GitHub's runners.
 name: CI
 
 # Nothing runs on a push to production: the release's pull request into production ran it.
@@ -70,7 +74,7 @@ jobs:
       main: ${{ steps.plan.outputs.main }}
       why: ${{ steps.plan.outputs.why }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'pull_request'
 
       - name: What to test
@@ -120,17 +124,92 @@ jobs:
         exclude:
           - os: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 'macos-15' || 'none' }}
         os: [ubuntu-24.04, macos-15, windows-latest]
+        include:
+          # The container ubuntu-24.04 runs in on the self-hosted runner (docs/CI.md): Ubuntu 24.04, pinned by digest,
+          # which its first step fills with what the job needs, limited to 4 CPUs and 6 GB as every Yotech-AI job on
+          # yotech-ci is. --init reaps the processes a test leaves behind, as systemd does on GitHub's runner. /cache,
+          # HT-144's cache folder (it stays where it was when the job moved to yotech-ci), keeps Rust, cargo's
+          # downloads, each runner's target/ (in /cache/target-<runner name>, which the checkout's target/ links to) and
+          # npm's and apt's downloads from run to run, capped at 30 GB for all the runners by the job's last steps. The
+          # three runners with the label yotech-ci (yotech-ci, yotech-ci-2, yotech-ci-3) share it.
+          - os: ubuntu-24.04
+            container:
+              image: ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+              options: --cpus 4 --memory 6g --init
+              volumes:
+                - /home/jefsev/actions-runner/hersir/cache:/cache
+              env:
+                CARGO_HOME: /cache/cargo
+                RUSTUP_HOME: /cache/rustup
+                CARGO_BUILD_JOBS: "4"
+                npm_config_cache: /cache/npm
+                LANG: C.UTF-8
     # On its own system, except when it takes its job's result on main (Tested on main): that only reads the result, so
-    # it runs on a light Linux runner and never waits for a macOS one.
-    runs-on: ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 90
+    # it runs on a light Linux runner and never waits for a macOS one. ubuntu-24.04 runs on the organisation's
+    # self-hosted runner yotech-ci on Jefsev's computer, in the container above, only for a push to this repository or a
+    # pull request from a branch in it (head.repo.full_name is this repository): a fork's code never runs there, so a
+    # fork's pull request, and a run in a fork, take GitHub's ubuntu-24.04, without the container.
+    runs-on: >-
+      ${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os != 'ubuntu-24.04' && matrix.os
+      || github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+      && fromJSON('["self-hosted", "linux", "yotech-ci"]') || 'ubuntu-24.04' }}
+    container: >-
+      ${{ needs.plan.outputs.main == '' && matrix.os == 'ubuntu-24.04'
+      && github.repository == 'Yotech-AI/hersir' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+      && matrix.container || '' }}
+    # yotech-ci runs one job at a time for every Yotech-AI repository, so a stuck ubuntu-24.04 job holds the others' CI:
+    # it stops after 45 minutes (a run takes about 16, one that builds everything again about 20). The other systems
+    # keep 90, on GitHub's runners.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 45 || 90 }}
     steps:
       # Windows' git turns LF into CRLF on checkout; the tests read scripts and text files as they are in the repository.
+      # (Linux's and macOS's git keep LF.)
       - name: Keep LF line endings
+        if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      # On the self-hosted runner the job runs in the container as root. First what GitHub's ubuntu-24.04 has and the
+      # job needs: git before the checkout, Tauri's Linux packages (as Linux packages below), and the programs the tests
+      # start, with apt's downloads kept in /cache/apt. Then ci, a user with the runner's own uid and gid, which runs npm
+      # and cargo: some tests check that a folder without write access refuses a write, and root writes anywhere. What
+      # ci makes belongs to the runner's user. AS_USER runs a command as ci; on GitHub's runners it is empty.
+      - name: The container's packages and the tests' user
+        if: runner.environment == 'self-hosted' && needs.plan.outputs.test != 'false'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" "$npm_config_cache"
+          apt-get update
+          apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt ca-certificates software-properties-common
+          # Git from the git-core PPA, as on GitHub's ubuntu-24.04: Ubuntu's own (2.43) says nothing when another process
+          # holds index.lock, and a test checks that Hersir's note names the lock.
+          add-apt-repository -y ppa:git-core/ppa
+          apt-get update
+          apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt \
+            git curl wget file xz-utils zip unzip openssh-client openssl jq procps python3 \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev \
+            build-essential pkg-config patchelf
+          apt-get autoclean -o Dir::Cache::Archives=/cache/apt
+          # Root's git works in the checkout until it goes to ci below, and from the second run on the checkout is the
+          # runner's user's (the job's last step gives it back), so git refuses it as another user's: "dubious
+          # ownership". Both paths, as git checks the checkout's own folder in it (git -C) and its .git when another
+          # repository fetches from it (Check get.sh's HERSIR_REPO).
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/.git"
+          # The image's own user with that uid (ubuntu, 1000) goes first, so the uid is ci's alone.
+          uid="$(stat -c %u "$RUNNER_TEMP")" gid="$(stat -c %g "$RUNNER_TEMP")"
+          if user="$(getent passwd "$uid")"; then userdel "${user%%:*}"; fi
+          if group="$(getent group "$gid")"; then groupmod --new-name ci "${group%%:*}"; else groupadd --gid "$gid" ci; fi
+          useradd --uid "$uid" --gid "$gid" --home-dir "$HOME" --no-create-home --shell /bin/bash ci
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          echo "AS_USER=setpriv --reuid=ci --regid=ci --init-groups --" >> "$GITHUB_ENV"
+
+      # No token is left in the checkout for the build and the tests.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.plan.outputs.test != 'false'
+        with:
+          persist-credentials: false
 
       # What this system runs, as What to test says. The steps below skip one by one, not the job: a job skipped with
       # if: never reports its matrix's checks. On the release's pull request this system takes its own job's result in
@@ -141,7 +220,8 @@ jobs:
         id: run
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Only to read main's run (Tested on main), which happens on GitHub's runner: none on the self-hosted one.
+          GH_TOKEN: ${{ needs.plan.outputs.main != '' && github.token || '' }}
           TEST: ${{ needs.plan.outputs.test }}
           RUST: ${{ needs.plan.outputs.rust }}
           MAIN: ${{ needs.plan.outputs.main }}
@@ -174,27 +254,31 @@ jobs:
           git config --global init.defaultBranch main
 
       # What Tauri 2 needs on Linux (the packages install.sh names for Debian and Ubuntu), and D-Bus for the keychain.
+      # The self-hosted runner's container has them from its first step.
       - name: Linux packages
-        if: steps.run.outputs.test == 'true' && runner.os == 'Linux'
+        if: steps.run.outputs.test == 'true' && runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev libxdo-dev libdbus-1-dev build-essential pkg-config patchelf curl wget file
 
-      - uses: actions/setup-node@v4
+      # npm's downloads: in GitHub's cache on GitHub's runners, in /cache/npm on the self-hosted one (npm_config_cache).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.run.outputs.test == 'true'
         with:
           node-version: 22 # the README asks for Node.js 20 or newer; Vite 8 needs 20.19 or 22.12 and up
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
-      # Also for docs only, as the install scripts' checks below look for Rust.
-      - uses: dtolnay/rust-toolchain@stable
+      # Also for docs only, as the install scripts' checks below look for Rust. On the self-hosted runner it stays in
+      # /cache (RUSTUP_HOME and CARGO_HOME), so a run only checks it is the newest stable.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.run.outputs.test == 'true'
 
       # Only main's runs save the cache. A pull request restores main's and saves none, so pull requests' caches don't
-      # push main's out of GitHub's 10 GB for the repository.
-      - uses: Swatinem/rust-cache@v2
-        if: steps.run.outputs.rust == 'true'
+      # push main's out of GitHub's 10 GB for the repository. Not on the self-hosted runner: target/ stays in /cache
+      # there, and never goes to GitHub.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.run.outputs.rust == 'true' && runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -310,23 +394,136 @@ jobs:
           $head = git -C "$env:LOCALAPPDATA\hersir-src" rev-parse HEAD
           if ($head -ne $env:GITHUB_SHA) { "hersir-src is at $head, not at $env:GITHUB_SHA"; exit 1 }
 
-      - run: npm ci
+      # On the self-hosted runner the build stays in this runner's own folder in the cache, /cache/target-<runner name>,
+      # from run to run, and the checkout's target/ is a link to it: the tests look for the build where cargo puts it
+      # without CARGO_TARGET_DIR, in the checkout's own target/ (target/debug/hersir-mcp). Not a mount there: the next
+      # run's checkout cleans the folder (git clean -ffdx), which would empty a mount, but it removes only the link.
+      # target/ in .gitignore matches a folder, not a link, so /target goes in .git/info/exclude too.
+      # A folder per runner (HT-163): the three runners share /cache, and every checkout is /__w/hersir/hersir in its
+      # container, so in one shared folder cargo took the crates another runner was building at the same time, for
+      # another commit, as fresh. A runner runs one job at a time, so no two jobs ever build in one folder.
+      - name: The checkout's target/ in the cache
+        if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$CACHE_TARGET"
+          rm -rf "$GITHUB_WORKSPACE/target"
+          ln -s "$CACHE_TARGET" "$GITHUB_WORKSPACE/target"
+          mkdir -p "$GITHUB_WORKSPACE/.git/info"
+          grep -qxF /target "$GITHUB_WORKSPACE/.git/info/exclude" || echo /target >> "$GITHUB_WORKSPACE/.git/info/exclude"
+
+      # On the self-hosted runner, what root made in the container so far (the checkout, Rust, the git settings in HOME,
+      # the link above, this runner's target folder) goes to ci, which runs npm and cargo below (AS_USER). Not all of
+      # /cache: another runner may be building in its own target folder now, and chown -R fails on a file removed
+      # under it.
+      - name: The tests' user owns the checkout and the cache
+        if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
+        run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" "$CARGO_HOME" "$RUSTUP_HOME" "$npm_config_cache" "$CACHE_TARGET"
+
+      # On the self-hosted runner, the most memory the kernel couldn't drop, from here to the job's end. memory.peak (The
+      # container's memory peak) counts the page cache too: the files the kernel keeps in memory, and drops first when the
+      # container reaches its cap. In a build this size that always reaches the cap, so it can't show what the build and
+      # the tests need. Every second this adds up the processes' own memory (anon), tmpfs (shmem) and the kernel's
+      # (kernel) in the container's memory.stat, and at each new peak keeps it, with the time and the five biggest
+      # processes, in /tmp/memory-kept-peak. It runs on its own, in the background, until the container stops.
+      - name: Watch the container's memory
+        if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          watch_memory() {
+            local peak=0 now
+            while sleep 1; do
+              now="$(awk '$1 == "anon" || $1 == "shmem" || $1 == "kernel" { s += $2 } END { print s + 0 }' "$CGROUP/memory.stat")"
+              if [ "$now" -gt "$peak" ]; then
+                peak="$now"
+                {
+                  echo "$((peak / 1024 / 1024))"
+                  date -u +%H:%M:%S
+                  ps -eo rss=,args= --sort=-rss | head -5 | awk '{ mb = int($1 / 1024); $1 = ""; printf "%6d MB %s\n", mb, substr($0, 2, 140) }'
+                } > "$OUT.new"
+                mv "$OUT.new" "$OUT"
+              fi
+            done
+          }
+          export -f watch_memory
+          export CGROUP=/sys/fs/cgroup OUT=/tmp/memory-kept-peak
+          setsid bash -c watch_memory < /dev/null > /dev/null 2>&1 &
+
+      - run: ${{ env.AS_USER }} npm ci
         if: steps.run.outputs.test == 'true'
 
-      - run: npm run build
+      - run: ${{ env.AS_USER }} npm run build
         if: steps.run.outputs.test == 'true'
 
       # First, as it takes seconds: it still runs when the Rust tests fail later.
-      - run: npm test
+      - run: ${{ env.AS_USER }} npm test
         if: steps.run.outputs.test == 'true'
 
       # Gizai and its helpers on their own first, so a test that doesn't build still shows whether the app itself does.
-      - run: cargo build --workspace
+      - run: ${{ env.AS_USER }} cargo build --workspace
         if: steps.run.outputs.rust == 'true'
 
       # Every test binary, also after one fails, so one run shows all the failures on a system.
-      - run: cargo test --workspace --no-fail-fast
+      - run: ${{ env.AS_USER }} cargo test --workspace --no-fail-fast
         if: steps.run.outputs.rust == 'true'
+
+      # How much of its 6 GB the container used at most, and whether the kernel killed a process for it (a linker, say):
+      # the numbers to go by when the limit or the jobs need to change. memory.peak counts the page cache, which the kernel
+      # drops first, so in a run this size it says the cap; the peak it couldn't drop (Watch the container's memory) is the
+      # one that must stay under the cap, with oom and oom_kill at 0 and no swap.
+      - name: The container's memory peak
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          max="$(($(cat /sys/fs/cgroup/memory.max) / 1024 / 1024))"
+          echo "Memory peak: $(($(cat /sys/fs/cgroup/memory.peak) / 1024 / 1024)) MB of $max MB, with the page cache, which the kernel drops first at the cap."
+          if [ -f /tmp/memory-kept-peak ]; then
+            echo "Peak of what the kernel couldn't drop (processes, tmpfs, the kernel's own), measured every second: $(sed -n 1p /tmp/memory-kept-peak) MB of $max MB, at $(sed -n 2p /tmp/memory-kept-peak) UTC. The biggest processes then:"
+            tail -n +3 /tmp/memory-kept-peak
+          fi
+          echo "Swap peak: $(($(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null || echo 0) / 1024 / 1024)) MB."
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/memory.events
+
+      # The self-hosted runners' cache stays at most 30 GB, for all of them together: over it, this runner's own target
+      # folder is emptied, never another runner's, which may be building now, and Rust and the downloads (cargo's, npm's
+      # and apt's) stay. Also after a failed or cancelled run. du can't read every file of a folder another runner's
+      # build changes, and still gives the total. The old shared /cache/target, from before a folder per runner
+      # (HT-163), goes once nothing in it changed for an hour: until then a run on the old ci.yml may still build there.
+      - name: Keep the cache at most 30 GB
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
+        run: |
+          if [ -d /cache/target ] && [ -z "$(find /cache/target -mmin -60 -print -quit 2>/dev/null)" ]; then
+            rm -rf /cache/target
+            echo "The old shared /cache/target is gone: each runner builds in a folder of its own."
+          fi
+          du -sh /cache/* 2>/dev/null || true
+          size="$(du -sk /cache 2>/dev/null | cut -f1)" || true
+          echo "The cache holds $((size / 1024)) MB of its $((30 * 1024)) MB, for every runner together."
+          if [ "$size" -gt $((30 * 1024 * 1024)) ]; then
+            rm -rf "$CACHE_TARGET"
+            echo "Over 30 GB: $CACHE_TARGET, this runner's own target folder, is emptied, and its next run builds everything again."
+          fi
+
+      # The container runs as root. This gives what root made in the runner's work folder (the checkout's leftovers, the
+      # runner's temp files, Node in the tool cache) and the cache, every runner's target folder with it, back to the
+      # runner's own user, also after a failed or cancelled run, so nothing under ~/actions-runner/hersir needs sudo.
+      # The three runners run as that one user, so this changes nothing in a folder another runner is building in.
+      - name: Give the runner's files back to its user
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: chown -hR "$(stat -c %u:%g "$RUNNER_TEMP")" "$(dirname "$RUNNER_TEMP")" /cache
 
   # Whether this pull request (or push to main) changes what the arch job checks: the AUR package and its licence
   # (packaging/), install.sh, whose launcher and desktop entry the package makes, and this workflow. The rest of Hersir
@@ -340,7 +537,7 @@ jobs:
     outputs:
       changed: ${{ steps.check.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: AUR package changed?
         id: check
@@ -391,7 +588,7 @@ jobs:
           pacman -S --needed --noconfirm base-devel git namcap
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # makepkg never runs as root. Like yay, it installs the package's dependencies with sudo pacman.
       - name: A user that builds the package
@@ -508,7 +705,7 @@ jobs:
     outputs:
       changed: ${{ steps.check.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Homebrew formula changed?
         id: check
@@ -555,15 +752,15 @@ jobs:
       TAP: hersir-ci/local
     steps:
       # No token is left in the checkout for the build's own scripts.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: A test build (install.sh --build-only)
         run: /bin/bash ./install.sh --build-only
@@ -707,7 +904,7 @@ jobs:
     outputs:
       changed: ${{ steps.check.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Scoop package changed?
         id: check
@@ -752,7 +949,7 @@ jobs:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Before the build: the shortcut script and the manifest's hooks, as Scoop joins their lines, parse in Windows
       # PowerShell 5.1, and so does the hersir command that pre_install writes.
@@ -779,11 +976,11 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile("$dir\hersir.ps1", [ref]$tokens, [ref]$errs) | Out-Null
           if ($errs) { "::error::The hersir.ps1 that pre_install writes doesn't parse:"; $errs; exit 1 }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       # The build Release builds makes for a release, with Windows PowerShell 5.1, without caches.
       - name: Build (install.ps1 -BuildOnly)
@@ -1032,7 +1229,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: scripts
 

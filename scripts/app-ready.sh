@@ -20,8 +20,9 @@ gz_sources() {
 gz_app() {
   local bin=target/release/hersir
   if [ -x "$bin" ] && [ -z "$(gz_sources -newer "$bin" -print -quit)" ]; then return 0; fi
-  echo "building the app (npm run tauri build -- --no-bundle)"
-  (source scripts/env.sh && { [ -d node_modules ] || npm ci; } && npm run tauri build -- --no-bundle) || return 1
+  echo "building the app (npm run tauri build -- --no-bundle, with the Teams screens: VITE_HERSIR_TEAMS=1)"
+  # HT-136: the UI tests see the Teams screens (src/lib/teams.ts); a release build is made without the variable
+  (source scripts/env.sh && { [ -d node_modules ] || npm ci; } && VITE_HERSIR_TEAMS=1 npm run tauri build -- --no-bundle) || return 1
   # a build that had nothing to do leaves the binary's time as it was
   touch "$bin"
 }
