@@ -22,7 +22,8 @@
 #                                    <name>, which signs in to the fake as <email>
 #   teams_start <name> <route> <mode> [<seconds>]
 #                                    starts that Hersir in its own cage, in the background, with HERSIR_ROUTE and
-#                                    HERSIR_SELFTEST_MODE as scripts/smoke-cage.sh gives them (40 s by default)
+#                                    HERSIR_SELFTEST_MODE as scripts/smoke-cage.sh gives them (40 s by default), and
+#                                    the fake Claude Code and Codex first on its PATH as claude and codex
 #   teams_wait <name>                waits for that start to end and checks its report: "TEAMS OK <name>" or "TEAMS FAIL
 #                                    <name>" with its status; with TEAMS_SHOTS, an error of its steps (a named click, a
 #                                    see: or a type: that found nothing: $TEAMS_SHOTS/<name>/steps.json) fails it too
@@ -122,6 +123,12 @@ teams_start() {
   py=$(python3 -c 'import sys; print(sys.executable)') || { echo "TEAMS FAIL $name: python3 doesn't start"; return 1; }
   rm -rf "$dir/cage-bin" && mkdir -p "$dir/cage-bin" && ln -s "$py" "$dir/cage-bin/python3"
   node=$(node -p process.execPath 2>/dev/null) && ln -s "$node" "$dir/cage-bin/node"
+  # the fake Claude Code and Codex as claude and codex, first on its PATH, so an agent a Hersir starts (a column that starts
+  # cards by itself) never runs the real CLI in /usr/bin; a wrapper, as each fake finds its fixtures next to itself
+  local fake
+  for fake in claude codex; do
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$PWD/crates/gizai-agents/tests/fake-$fake.sh" > "$dir/cage-bin/$fake" && chmod +x "$dir/cage-bin/$fake" || return 1
+  done
   rm -f "$dir/selftest.json"
   [ -z "${TEAMS_SHOTS:-}" ] || { mkdir -p "$TEAMS_SHOTS/$name" && rm -f "$TEAMS_SHOTS/$name/steps.json"; }
   env -i HOME="$dir/home" PATH="$dir/cage-bin:$PATH" USER="${USER:-hersir}" LANG="${LANG:-C.UTF-8}" \

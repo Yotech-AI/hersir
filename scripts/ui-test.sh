@@ -512,11 +512,12 @@ DATA=$PWD/.devdata/uitest ROUTE=chat MODE=acp-chat TIMEOUT=120 scripts/smoke-cag
 source scripts/teams-cage.sh
 TEAMS_SHOTS=$PWD/.devdata/teams/shots
 teams_steps() {
-  local gfw gfw3 yt side folder claimed seen
+  local gfw gfw3 yt side untick folder claimed seen
   read -r gfw gfw3 < <(python3 -c "import sqlite3; c=sqlite3.connect('.devdata/demo/gizai.db'); print(*[c.execute(q).fetchone()[0] for q in (\"select id from projects where key='GFW'\", \"select id from tasks where identifier='GFW-3'\")])")
   [ -n "$gfw3" ] || { echo "UI FAIL: Teams: no GFW or GFW-3 in the demo data"; return 1; }
   yt='.nav-section[aria-label="Yotech"]'
   side='[data-side-toggle][aria-expanded="false"]'   # opens the sidebar when it is closed
+  untick='.open-shared-ask .ws-row input[type="checkbox"]:checked'   # one column's Starts cards by itself, when one is ticked
   teams_hersir PC ana@example.com .devdata/demo && teams_hersir Laptop ben@example.com || return 1
   # (a) sharing: PC signs in with Settings → Hersir Cloud's Sign in (no browser), shares Groene Fiets webshop with Yotech,
   # and it shows under Yotech in PC's sidebar; the fake has it
@@ -526,12 +527,16 @@ teams_steps() {
     || { echo "UI FAIL: Teams (a): the fake has no GFW in Yotech"; return 1; }
   # (b) Laptop signs in as Ben (Ben's first computer: it saves his recovery code and turns Cloud Backup on, as Settings →
   # Hersir Cloud asks before it shows the workspaces), opens Yotech on this computer, then Groene Fiets webshop with Open on
-  # this computer (a folder typed in): it shows under Yotech in Laptop's sidebar, and its board has PC's cards
+  # this computer (a folder typed in), with Starts cards by itself unticked on every column (a new Hersir's To do, In
+  # progress and Testing start cards by themselves, HT-171): it shows under Yotech in Laptop's sidebar, and its board has
+  # PC's cards; Laptop's copy of it starts no card by itself
   folder=$TEAMS_DIR/Laptop/groene-fiets && mkdir -p "$folder"
   teams_run Laptop settings/cloud "steps:signin=.btn.primary:text(Sign in);see@20000:button:text(Sign out);see@20000:.cloud-code-text;type:#cloud-last-group|{last:.cloud-code-text};backup=.btn.primary:text(Turn on Cloud Backup);see@20000:.cloud-workspaces button:text(Open on this computer);open-ws=.cloud-workspaces button:text(Open on this computer);open-here=.ask .btn.primary:text(Open here);see:.cloud-workspaces:text(open here);$side;see@20000:$yt .nav-item.dim:text(Groene Fiets webshop)" 90 \
     || { echo "UI FAIL: Teams (b) Laptop's sign-in and Yotech"; return 1; }
-  teams_run Laptop settings/cloud "steps:$side;open-row=$yt .nav-item.dim:text(Groene Fiets webshop);type:#open-shared-folder|$folder;open-go@3000=.open-shared-ask .btn.primary:text(Open);see@30000:$yt a.nav-item:text(Groene Fiets webshop);#/board/project/$gfw;see@20000:[data-card=\"GFW-1\"]:text(Mollie webhook);see:[data-card=\"GFW-3\"]:text(Postcode and house number lookup)" 120 \
+  teams_run Laptop settings/cloud "steps:$side;open-row=$yt .nav-item.dim:text(Groene Fiets webshop);type:#open-shared-folder|$folder;see:.open-shared-ask .ws-row input[type=\"checkbox\"];$untick;$untick;$untick;$untick;$untick;open-go@3000=.open-shared-ask .btn.primary:text(Open);see@30000:$yt a.nav-item:text(Groene Fiets webshop);#/board/project/$gfw;see@20000:[data-card=\"GFW-1\"]:text(Mollie webhook);see:[data-card=\"GFW-3\"]:text(Postcode and house number lookup)" 120 \
     || { echo "UI FAIL: Teams (b) opening on a second Hersir"; return 1; }
+  [ "$(python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from workflow_states s join projects p on p.team_id = s.team_id where p.key = 'GFW' and p.deleted_at is null and s.deleted_at is null and s.auto = 1\").fetchone()[0])" "$TEAMS_DIR/Laptop/data/gizai.db")" = 0 ] \
+    || { echo "UI FAIL: Teams (b): a column of Laptop's Groene Fiets webshop starts cards by itself"; return 1; }
   # (c) PC shows the board (its still "shown" says when), then Laptop takes GFW-3 (the board's start route, as the task route
   # runs the self-test's editor probe); PC shows "Taken by Ben on Laptop", within 10 s of the fake having Ben's claim (PC's
   # still "seen" says when)

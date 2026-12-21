@@ -242,7 +242,8 @@ changes the screens adds its steps on this setup.
 - **A Hersir** (`teams_hersir <name> <email> [<data folder>]`): `.devdata/teams/<name>/` with a copy of the data folder (or
   a new one), a keychain file, and a home that `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` point into. `prep_teams`
   gives its database a device id of its own and the computer's name `<name>`, so two copies of the demo data are two
-  computers ("Taken by Ben on Laptop").
+  computers ("Taken by Ben on Laptop"). `teams_start` puts the fake Claude Code and Codex first on its `PATH` as `claude`
+  and `codex`, so an agent it starts (a column that starts cards by itself) never runs the real CLI.
 - **Ending**: `teams_cloud` sets the EXIT, INT and TERM traps; `teams_end` ends only the PIDs the helper started (each
   Hersir's and the fake's `timeout`, which takes its own program with it), also after a failing step.
 
