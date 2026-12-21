@@ -244,7 +244,7 @@ export function ProjectDrawer({ id, onClose }: { id?: string; onClose: () => voi
         </FormSection>
         <FormSection title="New worktrees" text="Each card gets its own git worktree. Before the agent starts in a new one, Hersir copies these paths, installs what is still missing, then runs the setup command.">
           <Field label="Copy from the main checkout" htmlFor="p-copy" wide
-            hint="One file or folder per line, relative to the repository. Copied with cp --reflink=auto (instant on btrfs), so agents start with a warm build. A path the main checkout doesn't have is skipped.">
+            hint="One file or folder per line, relative to the repository. Copied with cp --reflink=auto (instant on btrfs; a clone on macOS), so agents start with a warm build. A path the main checkout doesn't have is skipped. A copied file a card changed is saved before its worktree goes.">
             <textarea id="p-copy" className="textarea mono" rows={4} value={copyText ?? copy.join("\n")} onChange={(e) => setCopy(e.target.value)}
               placeholder={".env\nnode_modules/\nvendor/\ntarget/"} />
             {suggested.length > 0 && <div><button type="button" className="btn sm" onClick={() => setCopy([...copy, ...suggested].join("\n"))}>

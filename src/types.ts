@@ -544,10 +544,11 @@ export type OldWorktree = {
 /** What removing one worktree did; `bytes` is the space it gave back (0 when it stayed). */
 export type RemovedWorktree = { taskId: string; identifier: string; removed: boolean; note: string; bytes?: number };
 /** HT-116: Settings → Data's removal in the background: `done` of `total`, `freed` bytes back, the card it is at, and a
- *  result per worktree in the order asked. `running` false: it ended. */
+ *  result per worktree in the order asked. `running` false: it ended. HT-162: `stopped`, after Stop: while it runs it
+ *  ends after the card it is at; once ended, it ended before the rest (those have no result). */
 export type WorktreeRemoval = {
   running: boolean; total: number; done: number; removed: number; freed: number; current: string | null;
-  results: RemovedWorktree[]; anyway: boolean;
+  results: RemovedWorktree[]; anyway: boolean; stopped?: boolean;
 };
 
 // ---- the Editor (GA-107, contract C2) ----
@@ -787,6 +788,16 @@ export type OutboxItem = { id: string; what: string; at: number; refused: string
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 /** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
 export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
+/** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
+ *  (shared from here or opened here), and the sentence when a project here has its key. */
+export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceProject = {
+  workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
+  columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
+};
+/** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
+ *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
+export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.

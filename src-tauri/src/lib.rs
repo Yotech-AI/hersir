@@ -1075,7 +1075,7 @@ pub fn run(background: bool) {
             commands::github_status, commands::github_check, commands::github_login, commands::github_login_wait, commands::github_login_cancel,
             commands::bitbucket_status, commands::bitbucket_save_login, commands::bitbucket_remove_login, commands::bitbucket_check,
             commands::list_old_worktrees, commands::remove_old_worktrees, commands::remove_old_worktree_anyway,
-            commands::start_worktree_removal, commands::worktree_removal,
+            commands::start_worktree_removal, commands::worktree_removal, commands::cancel_worktree_removal,
             commands::update_status, commands::check_for_updates, commands::set_update_auto_check, commands::start_update,
             commands::stop_update, commands::restart_gizai,
             commands::backup_status, commands::save_backup_settings, commands::list_backups, commands::back_up_now,
@@ -1092,6 +1092,8 @@ pub fn run(background: bool) {
             workspaces::open_shared_project, workspaces::members,
             // HT-140: Take and claims
             workspaces::take_card, workspaces::release_card, workspaces::card_claim,
+            // HT-142: Open on this computer's list, and a description conflict
+            workspaces::workspace_projects, workspaces::card_conflict,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,

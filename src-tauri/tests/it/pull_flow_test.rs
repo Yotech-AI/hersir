@@ -260,6 +260,40 @@ async fn a_merged_card_keeps_a_worktree_with_uncommitted_work() {
     assert_eq!(task(&c).state_name, "Done");
 }
 
+// HT-162 QA: after a merge, a copied file (.env, project form → New worktrees) that the card's worktree changed is saved in
+// Hersir's data folder before the worktree goes, and the card's activity says so before the removal's own line.
+#[tokio::test]
+async fn a_merge_saves_a_changed_env_before_the_worktree_goes() {
+    let tmp = real_tempdir();
+    let c = worked_card(tmp.path()).await;
+    // .env is ignored in every worktree of the project (it isn't an uncommitted change)
+    std::fs::write(c.local.join(".git/info/exclude"), ".env\n").unwrap();
+    let p = gizai_core::projects::list(&c.st.db).unwrap().into_iter().find(|p| p.key == "KADE").unwrap();
+    gizai_core::projects::update(&c.st.db, &c.st.you_id, &p.id, gizai_core::model::ProjectInput { name: p.name.clone(), key: p.key.clone(),
+        repo_path: p.repo_path.clone(), repo_url: Some(LINK.into()), default_branch: Some("main".into()),
+        worktree_copy: Some(vec![".env".into()]), ..Default::default() }).unwrap();
+    std::fs::write(c.local.join(".env"), "APP_KEY=main\n").unwrap();
+    std::fs::write(c.wt.join(".env"), "APP_KEY=main\nMAIL_PASSWORD=card\n").unwrap();
+    review_then_done(&c);
+    to_review(&c);
+    std::fs::write(c.gh.join("create.out"), format!("{LINK}/pull/7\n")).unwrap();
+    pulls::open(&c.st, &c.task).await.unwrap();
+    merge_on_github(tmp.path(), &c);
+    list(&c, 7, "MERGED", false, &git(&c.wt, &["rev-parse", "HEAD"]));
+    let checked = pulls::check_all(&c.st).await;
+    assert_eq!(checked[0].moved_to.as_deref(), Some("Done"));
+    assert!(!c.wt.exists(), "its worktree is removed");
+    let dir = c.st.data_dir.join("worktree-leftovers/KADE").join(task(&c).identifier);
+    assert_eq!(std::fs::read_to_string(dir.join(".env")).unwrap(), "APP_KEY=main\nMAIL_PASSWORD=card\n");
+    let lines: Vec<String> = gizai_core::tasks::activity(&c.st.db, &c.task).unwrap().into_iter()
+        .filter_map(|e| e.diff.get("cleanup").and_then(|v| v.as_str()).map(String::from)).collect();
+    let saved = format!("saved .env, which differed from the main checkout, in {}", dir.display());
+    let at = lines.iter().position(|l| l == &saved).unwrap_or_else(|| panic!("{lines:?}"));
+    assert!(lines[at + 1].starts_with("removed its worktree") && lines[at + 1].ends_with("after the merge"), "{lines:?}");
+    assert_eq!(lines.iter().filter(|l| l.starts_with("saved ")).count(), 1, "{lines:?}");
+    assert_eq!(std::fs::read_to_string(c.local.join(".env")).unwrap(), "APP_KEY=main\n");
+}
+
 // HT-116 QA: a pull request closed without a merge drops the card's worktree and keeps its branch (it can be opened
 // again); one with uncommitted work stays, and the card's activity says why once. After a merge, a branch with a commit
 // that is on neither main nor GitHub keeps its worktree, and says so.

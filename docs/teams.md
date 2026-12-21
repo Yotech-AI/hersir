@@ -162,3 +162,47 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
 - **The fake Hersir Cloud** keeps claims with their 30-minute lease: `409 claimed` with `{ member_id, device_name,
   expires_at }`, renew and release for the claim's computer, `claim.changed { task_id }` and the audit events `claim.taken`,
   `claim.released` and `claim.lapsed`; `lapse_claim`, `take_as`, `claim_of` and `workspace_claim_events` set a test up.
+
+## Teams on screen (phase 3, HT-142)
+
+What HT-134's design draws for phase 3, on the desktop and on app.hersir.dev. Only with `TEAMS_ON`; a viewer sees nothing
+that writes, on either.
+
+- **The desktop's store** (`src/lib/useTeams.ts`): the workspaces, the shared projects, the outbox, each open workspace's
+  members and the projects it shares, and the claims of the cards on screen, read once and kept current from
+  `workspaces-changed`, `outbox-changed`, `claims-changed` and `rows-changed` (actors).
+- **The sidebar** (`components/teams/SidebarTeams.tsx`): a section per workspace open here, named after it, with its shared
+  projects (shared from here or opened here); they leave Projects. A project the workspace shares that isn't here yet is a
+  dim row with Open, which opens **Open on this computer** (`OpenSharedProject.tsx`): the folder with your clone (checked
+  against the project's repository with `checkRepo`), one of your agents on each of its columns, and "You have a project GFW
+  on this computer already" with Rename mine when the key is taken here. Its list comes from `workspaceProjects`
+  (`ALLOWED`: `GET /workspaces/{ws}/projects` and each project's rows). The foot's line: "2 changes wait to be sent",
+  "Offline: 3 changes wait to be sent" or "1 change not sent"; it opens the list, with Try again and Drop for a refused one.
+- **A shared card** (`components/teams/SharedRun.tsx`, `Properties.tsx`): the Agent run says whose it is. Assigned to you
+  and nobody holds it: "Assigned to you" with Take in gold, the one place gold shows on a card; nobody's: "Nobody has taken
+  it" with Take; offline: "Take works once Hersir Cloud can be reached"; taken here: the usual Agent run with "Taken by you
+  on PC" and Release; taken by you on another computer or by someone else: whose it is, and your agents leave it. A
+  viewer reads whose it is and "You can only view Yotech's projects.". Properties has Taken by and Workspace, and the
+  assignee picker lists the workspace's members ("A card you give someone waits for their Take."). Under the title: "Written
+  by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago", from the card's activity. The board tags a shared card
+  "Waits for your Take" (gold edge) or "Taken by Ana on PC". A viewer's shared cards don't drag on the board, and Move
+  all and Archive leave them out; their card page writes nothing.
+- **Waiting for you** (`components/teams/AssignedToYou.tsx`): the shared cards someone assigned to you that nobody holds
+  yet, a block per workspace ("Assigned to you", "2 cards in Yotech") with Take on each, above the other blocks.
+- **Loading**: the store (`lib/useTeams.ts`) and the texts (`lib/teams.ts`) are in the start files; the sidebar's parts
+  and Waiting for you's blocks load with `import()` once they show, so the start stays under `src/startChunks.test.ts`'s
+  limit.
+- **A description someone changed while you wrote** (`components/teams/Conflict.tsx`): Hersir Cloud refused yours (`409
+  version`); `cardConflict` (`ALLOWED`) gives the refused change and your text. Above the text: Hersir Cloud's sentence,
+  both versions side by side, **Keep Ana's** (the refused change is dropped) and **Use mine** (your text is saved again on
+  the version the card has now, and the refused change is dropped).
+- **Settings → Hersir Cloud → Workspaces** and **Share with a workspace** in HT-134's final look: Open and Close on this
+  computer ask first and say what happens; the list says when Hersir Cloud can't be reached; Share shows what goes up and
+  what stays here side by side.
+- **app.hersir.dev, writable for members** (`src/web/teams/cloud.ts`, `SharedBoard.tsx`): cards drag between columns, Add a
+  card makes one at the bottom of a column (Hersir Cloud numbers it), and the card page edits the title, description,
+  acceptance criteria, priority and assignee (with Assign to me) and takes comments. Each is a change of `POST
+  /workspaces/{ws}/changes` with the web app's device id; a long text's `base_version` is the feed's place the tab has, so
+  a text someone changed meanwhile is refused rather than lost. After it the feed is read, and the computers hear
+  `ws.changed`. Labels, Builds on, runs, files and archiving stay on the computers. A viewer's board keeps "You can only
+  view Yotech's projects." under it.

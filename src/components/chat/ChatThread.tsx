@@ -44,6 +44,7 @@ import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
 import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
 import { WaitingForYou, WaitingPill } from "./WaitingForYou";
+import { useWaitingTakes } from "../../lib/useTeams";
 import { AskContext, type AskPlaces } from "./AskBlock";
 import { FOCUS_BOX_EVENT, lastAnswerAsks } from "../../lib/asks";
 import { Avatar } from "../Avatar";
@@ -142,6 +143,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const phone = usePhoneLayout();
   const shownWaits = useMemo(() => (phone ? waits : shownOf(waits, hiding.hidden)), [phone, waits, hiding.hidden]);
   const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
+  // HT-142: with Teams on, the shared cards assigned to you that wait for your Take, at the top of Waiting for you
+  const takes = useWaitingTakes();
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
@@ -279,7 +282,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     keepInView();
     seen.current = s.scrollHeight;
     follow.sync();
-  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length, outbox, shownWaiting.length]);
+  }, [messages, draft, working, tool, queue, waitingCalls.length, heldNow.size, shownWaits.length, outbox, shownWaiting.length, takes.length]);
   // HT-82: the message an address names (`keptAt`) stays in view: when its top went above the view or below it, the view
   // puts it at the top, with the room the column has above its first message, and stops following the end.
   // (the resize watcher below keeps the first render's function: what it reads is in refs)
@@ -873,7 +876,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
-          <WaitingForYou list={shownWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks} />
+          <WaitingForYou list={shownWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
+            takes={takes} />
         </div>
       </div>
       {readOnly && sendError && (

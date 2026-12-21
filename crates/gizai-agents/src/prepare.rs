@@ -26,8 +26,9 @@ const SETUP_COMMAND: &str = "the setup command";
 /// A project's way of preparing a new worktree (project form → New worktrees).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prepare {
-    /// Files and folders copied from the main checkout with `cp --reflink=auto`, relative to it (".env",
-    /// "node_modules/"). A path the main checkout doesn't have, or the worktree already has, is skipped.
+    /// Files and folders copied from the main checkout with `cp --reflink=auto` (on macOS `cp -c`, a clone), relative to
+    /// it (".env", "node_modules/"). A path the main checkout doesn't have, or the worktree already has, is skipped. A
+    /// file of these that a worktree changed is saved before the worktree goes (`save_changed_copies`, HT-162).
     pub copy: Vec<String>,
     /// Install what is still missing: `composer install` for a composer.json without vendor/, and `npm ci` (with a
     /// package-lock.json; else `npm install`, which writes no lock file) for a package.json without node_modules/.
@@ -140,12 +141,12 @@ pub fn copy_in(main: &Path, wt: &Path, p: &Prepare, path: Option<&OsStr>, slice:
     let main = main.canonicalize().unwrap_or_else(|_| main.to_path_buf());
     let mut out = Prepared::default();
     for entry in &p.copy {
-        let rel = entry.trim().trim_start_matches("./").trim_end_matches('/');
-        let unsafe_path = rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|c| c == ".." || c == ".git")
-            // Windows: a drive or a root, and `\` between folders too
-            || (cfg!(windows) && (rel.contains(':') || rel.starts_with('\\') || rel.split('\\').any(|c| c == ".." || c == ".git")));
+        let Some(rel) = copy_path(entry) else {
+            out.skipped.push(entry.clone());
+            continue;
+        };
         let (from, to) = (main.join(rel), wt.join(rel));
-        if unsafe_path || std::fs::symlink_metadata(&from).is_err() || std::fs::symlink_metadata(&to).is_ok() {
+        if std::fs::symlink_metadata(&from).is_err() || std::fs::symlink_metadata(&to).is_ok() {
             out.skipped.push(entry.clone());
             continue;
         }
@@ -159,6 +160,110 @@ pub fn copy_in(main: &Path, wt: &Path, p: &Prepare, path: Option<&OsStr>, slice:
         }
     }
     out
+}
+
+/// One entry of a project's copy list as the path `copy_in` copies, relative to the checkouts: without "./" in front and
+/// "/" at the end (".env", "node_modules"). None for one it never copies: empty, from the root, or with ".." or ".git" in
+/// it (on Windows also a drive, or `\` between those).
+pub fn copy_path(entry: &str) -> Option<&str> {
+    let rel = entry.trim().trim_start_matches("./").trim_end_matches('/');
+    let unsafe_path = rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|c| c == ".." || c == ".git")
+        // Windows: a drive or a root, and `\` between folders too
+        || (cfg!(windows) && (rel.contains(':') || rel.starts_with('\\') || rel.split('\\').any(|c| c == ".." || c == ".git")));
+    (!unsafe_path).then_some(rel)
+}
+
+/// HT-162: before a card's worktree `wt` goes, saves the project's copied paths (`copy`, the list `copy_in` copies from
+/// the main checkout `main`) that differ there: they are ignored files, such as a .env, which git deletes with the
+/// worktree. Each file of the list that `wt` has and whose bytes differ from `main`'s (or that `main` no longer has) is
+/// copied to `to`/<its path>, in place of what an earlier removal saved there. Returns the paths it saved, as `copy_path`
+/// reads them (".env"), in the list's order.
+///
+/// Saves nothing for a path that is the same as `main`'s, missing in `wt`, or a folder there (vendor/, node_modules/ and
+/// target/ are built, not edited, and the whole worktree is never kept for it). Never follows a symlink in `wt`: a path
+/// that is one, or lies in a folder that is one, saves nothing. `main`'s file is only read, to compare. Err: the path it
+/// couldn't save and why; what it saved before that stays.
+pub fn save_changed_copies(main: &Path, wt: &Path, copy: &[String], to: &Path) -> Result<Vec<String>, (String, String)> {
+    let mut saved: Vec<String> = vec![];
+    for entry in copy {
+        let Some(rel) = copy_path(entry) else { continue };
+        if saved.iter().any(|s| s == rel) {
+            continue;
+        }
+        let Some(ours) = plain_file(wt, rel) else { continue };
+        if same_file(&ours, &main.join(rel)) {
+            continue;
+        }
+        // a worktree that stayed is tried again (Hersir's own pass, every few minutes): what is saved already isn't copied again
+        let dest = to.join(rel);
+        if !plain_file(to, rel).is_some_and(|d| same_file(&ours, &d)) {
+            save_file(&ours, &dest).map_err(|e| (rel.to_string(), e.to_string()))?;
+        }
+        saved.push(rel.to_string());
+    }
+    Ok(saved)
+}
+
+/// `dir`/`rel` when it is a plain file there that is reached without a symlink: neither it nor a folder on the way is
+/// one (on Windows a junction counts as one too).
+fn plain_file(dir: &Path, rel: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = rel.split(|c| c == '/' || (cfg!(windows) && c == '\\')).filter(|c| !c.is_empty() && *c != ".").collect();
+    let mut here = dir.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        here.push(part);
+        let m = std::fs::symlink_metadata(&here).ok()?;
+        let last = i + 1 == parts.len();
+        if m.file_type().is_symlink() || (last && !m.is_file()) || (!last && !m.is_dir()) {
+            return None;
+        }
+    }
+    (!parts.is_empty()).then_some(here)
+}
+
+/// Whether the plain file `ours` has the same bytes as the file at `theirs` (false when that is gone or not a file).
+fn same_file(ours: &Path, theirs: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (std::fs::symlink_metadata(ours), std::fs::metadata(theirs)) else { return false };
+    if !b.is_file() || a.len() != b.len() {
+        return false;
+    }
+    same_bytes(ours, theirs).unwrap_or(false)
+}
+
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    let (mut x, mut y) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        let (n, m) = (read_full(&mut a, &mut x)?, read_full(&mut b, &mut y)?);
+        if n != m || x[..n] != y[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Reads until `buf` is full or the file ends; how much it read.
+fn read_full(f: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n)
+}
+
+/// Copies the plain file `from` to `to`, its folders made first. What is at `to` goes first, a link there as a link.
+fn save_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if let Ok(m) = std::fs::symlink_metadata(to) {
+        if m.is_dir() { std::fs::remove_dir_all(to)? } else { std::fs::remove_file(to)? }
+    }
+    std::fs::copy(from, to).map(|_| ())
 }
 
 /// `prepare_in`'s second part, in the worktree `wt` only: the installs of what is still missing, then the setup command,
@@ -249,28 +354,50 @@ fn lock_changed(wt: &Path, since: &str, dep: &Dep) -> bool {
     files.iter().any(|f| blob(since, f) != blob("HEAD", f))
 }
 
-/// `cp --reflink=auto` (instant on btrfs and XFS, a plain copy elsewhere), keeping modes, times and symlinks.
+/// `cp --reflink=auto` (instant on btrfs and XFS, a plain copy elsewhere), keeping modes, times and symlinks. HT-162: on
+/// macOS `cp -c`, a clone on APFS, and when that fails (another file system) a plain `cp -a`, after what the clone left
+/// is removed (`to` wasn't there before: `copy_in` skips a path the worktree has).
 fn copy(from: &Path, to: &Path, path: Option<&OsStr>, slice: Option<&Slice>) -> Result<(), String> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let (cp, options) = cp_program(path)?;
-    let mut args: Vec<&OsStr> = options.iter().map(OsStr::new).collect();
-    args.extend([OsStr::new("--"), from.as_os_str(), to.as_os_str()]);
-    run(Shown::Own("cp"), cp, &args, to.parent().unwrap_or(to), path, COPY_LIMIT, slice).map(|_| ()).map_err(|f| {
-        let detail = f.output.lines().last().unwrap_or_default().trim().to_string();
-        if detail.is_empty() { f.why } else { detail }
-    })
+    let (cp, tries) = cp_program(path)?;
+    let mut failed = String::new();
+    for (i, options) in tries.iter().enumerate() {
+        if i > 0 {
+            remove_copy(to)?;
+        }
+        let mut args: Vec<&OsStr> = options.iter().map(OsStr::new).collect();
+        args.extend([OsStr::new("--"), from.as_os_str(), to.as_os_str()]);
+        match run(Shown::Own("cp"), &cp, &args, to.parent().unwrap_or(to), path, COPY_LIMIT, slice) {
+            Ok(_) => return Ok(()),
+            Err(f) => {
+                let detail = f.output.lines().last().unwrap_or_default().trim().to_string();
+                failed = if detail.is_empty() { f.why } else { detail };
+            }
+        }
+    }
+    Err(failed)
 }
 
-/// The cp `copy` runs, with its options: on Linux GNU cp with `--reflink=auto`; on macOS its own cp, which has no
-/// `--reflink` (a plain copy); on Windows, which has no cp, the GNU cp that comes with Git for Windows, next to its Git
-/// Bash (`<Git>\usr\bin\cp.exe`).
-fn cp_program(path: Option<&OsStr>) -> Result<(PathBuf, &'static [&'static str]), String> {
+/// What a failed copy left at `to`, removed (a link as a link), so the next try starts clean.
+fn remove_copy(to: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(to) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(to).map_err(|e| e.to_string()),
+        Ok(_) => std::fs::remove_file(to).map_err(|e| e.to_string()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// The cp `copy` runs, with its options, in the order it tries them: on Linux GNU cp with `--reflink=auto`; on macOS its
+/// own cp, which has no `--reflink`: `cp -c`, which clones each file on APFS (HT-162), then a plain `cp -a` when that
+/// fails; on Windows, which has no cp, the GNU cp that comes with Git for Windows, next to its Git Bash
+/// (`<Git>\usr\bin\cp.exe`).
+fn cp_program(path: Option<&OsStr>) -> Result<(PathBuf, &'static [&'static [&'static str]]), String> {
     #[cfg(target_os = "macos")]
     {
         let _ = path;
-        Ok((PathBuf::from("cp"), &["-a"]))
+        Ok((PathBuf::from("cp"), &[&["-a", "-c"], &["-a"]]))
     }
     #[cfg(windows)]
     {
@@ -281,12 +408,12 @@ fn cp_program(path: Option<&OsStr>) -> Result<(PathBuf, &'static [&'static str])
         let dir = bash.parent().ok_or_else(missing)?;
         let cp = [dir.join("cp.exe"), dir.parent().map(|git| git.join("usr").join("bin").join("cp.exe")).unwrap_or_default()]
             .into_iter().find(|c| c.is_file()).ok_or_else(missing)?;
-        Ok((cp, &["-a", "--reflink=auto"]))
+        Ok((cp, &[&["-a", "--reflink=auto"]]))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = path;
-        Ok((PathBuf::from("cp"), &["-a", "--reflink=auto"]))
+        Ok((PathBuf::from("cp"), &[&["-a", "--reflink=auto"]]))
     }
 }
 

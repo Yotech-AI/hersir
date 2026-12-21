@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listOldWorktrees, startWorktreeRemoval, worktreeRemoval } from "../api";
+import { cancelWorktreeRemoval, listOldWorktrees, startWorktreeRemoval, worktreeRemoval } from "../api";
 import type { OldWorktree, WorktreeRemoval } from "../types";
 import { formatBytes } from "../lib/format";
 import { REMOVE_NOTE, byProject, overCapLine, progressLine, projectLine, rowFacts } from "../lib/worktrees";
@@ -15,7 +15,7 @@ const changes = (n: number) => `${n} uncommitted ${n === 1 ? "change" : "changes
  *  project has more than `cap` (Worktrees per project). Remove asks first, then runs in the background: the progress shows
  *  here ("Removed 12 of 95 · 34 GB freed"), you can leave the page meanwhile, and it ends with a result per worktree. For
  *  a worktree with uncommitted changes or commits that aren't pushed it asks to Remove anyway, which puts the changes in
- *  git's stash first; the commits stay on its branch. */
+ *  git's stash first; the commits stay on its branch. HT-162: Stop, while it runs, ends it after the worktree it is on. */
 export function OldWorktrees({ cap }: { cap?: number } = {}) {
   const [list, setList] = useState<OldWorktree[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -45,6 +45,9 @@ export function OldWorktrees({ cap }: { cap?: number } = {}) {
     setAnyway(null);
     setMsg(null);
     try { setJob(await startWorktreeRemoval(ids, stash)); } catch (e) { setMsg(String(e)); }
+  };
+  const stop = async () => {
+    try { const j = await cancelWorktreeRemoval(); if (j) setJob(j); } catch (e) { setMsg(String(e)); }
   };
   const ask = (w: OldWorktree) => {
     if (w.uncommitted > 0 || (w.unpushed ?? 0) > 0) { setAsking(null); setAnyway(w.taskId); } else { setAnyway(null); setAsking([w.taskId]); }
@@ -98,6 +101,10 @@ export function OldWorktrees({ cap }: { cap?: number } = {}) {
         <div className="ow-progress" role="status" aria-live="polite">
           <span>{progressLine(job)}{job.running ? "" : "."}</span>
           {job.running && <progress max={Math.max(job.total, 1)} value={job.done} />}
+          {job.running && (
+            <span className="ow-actions"><button className="btn ghost sm" disabled={!!job.stopped} onClick={stop}
+              title="Stops after the worktree it is on">Stop</button></span>
+          )}
           {kept.length > 0 && (
             <ul className="ow-results" aria-label="Worktrees that stayed">
               {kept.map((r) => <li key={r.taskId}><b className="mono">{r.identifier}</b> <span className="warn">{r.note}.</span></li>)}

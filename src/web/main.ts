@@ -67,6 +67,7 @@ import "../styles/tokens.css";
 import "../styles/components.css";
 import "../styles/app.css";
 import "../styles/appearance.css";
+import "../styles/teams.css";
 import "./web.css";
 import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
