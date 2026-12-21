@@ -172,8 +172,9 @@ teams_until() {
 
 teams_claimed() {
   local member
-  member=$(teams_ctl GET /teams/members ws="$TEAMS_WS" | teams_json "next(m['member_id'] for m in v if m['email'] == '$1')") || return 1
-  teams_ctl GET /teams/claims ws="$TEAMS_WS" | teams_json "[c for c in v if c['member_id'] == '$member' and c['live']][0]['task_id']" > /dev/null
+  member=$(teams_ctl GET /teams/members ws="$TEAMS_WS" | teams_json "next((m['member_id'] for m in v if m['email'] == '$1'), '')") || return 1
+  [ -n "$member" ] || return 1
+  [ "$(teams_ctl GET /teams/claims ws="$TEAMS_WS" | teams_json "any(c['member_id'] == '$member' and c['live'] for c in v)")" = true ]
 }
 
 teams_end() {
