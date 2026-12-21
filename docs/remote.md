@@ -546,6 +546,14 @@ Safari); it goes once used, or after 30 minutes. A pairing link opened before si
 pairing ends. A refusal (`/callback?error=…`) shows one sentence of the PWA's own and one button, the way it started.
 Nothing depends on cookies: every call to Hersir Cloud and Reverb sends the token, without credentials.
 
+**Brave** (HT-172): signing in, pairing and Reverb need no third-party cookie or storage. app.hersir.dev and
+cloud.hersir.dev are one site (hersir.dev), signing in is the tab going to Hersir Cloud and back, and nothing runs in a
+frame. The service worker leaves other origins alone, and the CSP limits what the page loads and connects to, not where
+the tab goes. What Brave on a phone hit before HT-172: Hersir Cloud's answer opening in another tab or context lost the
+sign-in and a pairing link waiting for it (both were in sessionStorage), and picking a computer failed as in every
+browser (no `POST /pairings/requests` on Hersir Cloud yet). Shields' *Forget me when I close this site* deletes the
+phone's device and keys when the tab closes, so it has to sign in again.
+
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
 In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes

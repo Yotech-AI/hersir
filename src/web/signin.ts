@@ -1,9 +1,10 @@
 // Signing the PWA in to Hersir Cloud (PROTOCOL.md, *The PWA (Hersir web)*; research 3.4; GA-397): OAuth 2.0's
 // authorization code with PKCE (S256) for the public client *Hersir web*, in the PWA's own tab.
 //
-// 1. `startSignIn`: a verifier and a state, kept in this browser's localStorage under a key with the state in it (HT-172),
-//    and the tab goes to Hersir Cloud's `/oauth/authorize`. Hersir Cloud asks for the email address, the password and the authenticator's code on its own
-//    pages (its CORS keeps them off this origin), then asks *Sign in Hersir web?*.
+// 1. `startSignIn`: a verifier and a state, kept in this browser's localStorage under a key with the state in it
+//    (HT-172), and the tab goes to Hersir Cloud's `/oauth/authorize`. Hersir Cloud asks for the email address, the
+//    password and the authenticator's code on its own pages (its CORS keeps them off this origin); HT-172's contract: a
+//    first-party client such as Hersir web gets no *Sign in Hersir web?* page, and a session already there answers at once.
 // 2. Hersir Cloud sends the tab back to `<this origin>/callback?code=…&state=…` (https://app.hersir.dev/callback).
 //    `finishSignIn` finds the sign-in by the state, trades the code and the verifier for the browser's token (`POST /oauth/token`,
 //    allowed by CORS), and registers this device with it (`POST /api/v1/devices`, `kind: "web"`): its own id, name and
@@ -21,8 +22,8 @@
 // email step only. A refusal comes back to `/callback?error=…&error_description=…&state=…`: `finishSignIn` throws a
 // SignInError with one sentence of the PWA's own (never Hersir Cloud's description) and the way it started, so the screen
 // offers that one way again. The sign-in on its way is in localStorage, not sessionStorage: Brave and Safari can come back
-// from cloud.hersir.dev in another tab or context, whose sessionStorage is empty. Each has a key of its own
-// (`hersir-sign-in:<state>`), so two tabs don't overwrite each other's; it goes once used, or after SIGN_IN_MS. The state
+// from cloud.hersir.dev in another tab or context, whose sessionStorage is empty. Each has a key of its own, KEY with its
+// state after a colon, so two tabs don't overwrite each other's; it goes once used, or after SIGN_IN_MS. The state
 // starts with `g.` or `e.`, the way it started, so a refusal whose sign-in is gone still knows which way to offer.
 // Coming back (A5): a device whose token ran out signs in again as itself, with its own id and keys (`Kept`), so the
 // computers that pinned them at pairing take it back without pairing again.
