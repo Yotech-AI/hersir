@@ -164,6 +164,8 @@ fn run(st: &AppState, stop: &AtomicBool) {
         if let Err(e) = connected(st, &signed.account, &mut sock, stop) {
             eprintln!("hersir: Hersir Cloud's Reverb: {e}");
         }
+        // closed now, not after the pause: a computer that left (signed out) leaves presence at once
+        drop(sock);
         if began.elapsed() > Duration::from_secs(60) {
             pause = Duration::from_secs(2);
         }

@@ -405,6 +405,16 @@ impl FakeCloud {
         }
     }
 
+    /// HT-176: a device's token ran out (its computer was off past it, or Hersir Cloud ended it): every call with it gets
+    /// `401 signed_out` from then on, until it signs in again. Its connection to Reverb stays as it is: Reverb checks a
+    /// token only when a channel is joined.
+    pub fn expire_token(&self, device_id: &str) {
+        let id = device_id.to_ascii_lowercase();
+        for t in self.state().device_tokens.values_mut().filter(|t| t.device_id == id) {
+            t.expires_at = 0;
+        }
+    }
+
     /// The account no longer has object `id`: not in its index, not in R2.
     pub fn lose_object(&self, account_id: &str, id: &str) {
         let mut s = self.state();
