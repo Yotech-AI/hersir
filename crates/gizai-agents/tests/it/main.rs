@@ -74,6 +74,7 @@ mod typed_test;
 mod update_test;
 mod web_check_test;
 mod ht111_batch_test;
+mod ht166_sccache_hint_test;
 mod worktree_test;
 
 /// Cargo builds only the files declared above, so a file in tests/it/ without its `mod` line would never run.

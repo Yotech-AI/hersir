@@ -1285,6 +1285,13 @@ pub async fn worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktr
 pub async fn cancel_worktree_removal(st: State<'_, AppState>) -> R<Option<crate::worktrees::RemovalJob>> {
     Ok(crate::worktrees::cancel_removal(&st))
 }
+/// HT-166: true when Settings → Data says to install sccache: a project that isn't archived has a linked folder with a
+/// Cargo.toml at its top, and sccache is not on the PATH the runs use.
+#[tauri::command]
+pub async fn sccache_hint(st: State<'_, AppState>) -> R<bool> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::worktrees::sccache_hint(&st)).await.map_err(|err| err.to_string())?
+}
 
 // ---- updates (Settings → Updates, the notice above Company) ----
 #[tauri::command]

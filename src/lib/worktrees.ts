@@ -4,6 +4,9 @@ import type { OldWorktree, WorktreeRemoval } from "../types";
 
 /** The list's hint (Settings → Data → Card worktrees). */
 export const WORKTREES_HINT = "Hersir removes a finished card's worktree by itself; uncommitted work stays.";
+/** HT-166: above the card worktrees list when a project has Rust code and sccache isn't on the PATH the runs use
+ *  (`sccacheHint`). No button: sccache is installed with your own package manager. */
+export const SCCACHE_HINT = "Install sccache to share Rust builds between cards.";
 /** Remove an idle card's worktree after (days). */
 export const IDLE_HINT = "0 to 365; 14 by default. Cards in Backlog, To do or Review. 0 keeps them.";
 /** Worktrees per project. */

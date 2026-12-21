@@ -248,6 +248,21 @@ pub fn list(st: &AppState) -> Result<Vec<OldWorktree>, String> {
     Ok(out)
 }
 
+/// HT-166: whether Settings → Data shows "Install sccache to share Rust builds between cards.": a project that isn't
+/// archived has a linked folder with a Cargo.toml at its top, and sccache is not on the PATH the runs use
+/// (`runs::command_path`), so Rust cards can't share their builds (`prepare::shared_rust_cache`).
+pub fn sccache_hint(st: &AppState) -> Result<bool, String> {
+    let projects = gizai_core::projects::list(&st.db).map_err(|e| e.to_string())?;
+    let folders: Vec<PathBuf> = projects.into_iter()
+        .filter(|p| p.status != "archived")
+        .filter_map(|p| p.repo_path.filter(|r| !r.trim().is_empty()).map(PathBuf::from))
+        .collect();
+    if folders.is_empty() {
+        return Ok(false);
+    }
+    Ok(gizai_agents::prepare::sccache_hint(&folders, &crate::runs::command_path()))
+}
+
 /// Removes the worktrees of these cards now (the call waits for them all; Settings → Data starts `start_removal` instead,
 /// which goes in the background), never by force: one with uncommitted changes stays, and so do one an agent is
 /// working in and one whose branch has commits that are on neither main nor a remote (`keep_reason`). A card's branch is
