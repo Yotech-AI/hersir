@@ -255,6 +255,12 @@ teams_end
   and reads in it and writes its report, which `teams_wait` checks ("TEAMS OK PC" or "TEAMS FAIL PC") and `teams_report`
   prints. A self-test mode signs in with the real button: Settings → Hersir Cloud's Sign in (`steps:signin=button:text(Sign
   in)` does it in the steps mode). A Hersir's next start goes on from its last: its data and keychain stay.
+- **The steps mode for Teams** (`runSteps` in `src/selftest.ts`): beside its clicks, `see:<selector>` (or
+  `see@<ms>:<selector>`) checks that something shows, and `type:<selector>|<text>` types in a field, where
+  `{last:<selector>}` types the last group of what another element shows. An account's first computer saves its recovery
+  code before Settings → Hersir Cloud shows Workspaces: `type:#cloud-last-group|{last:.cloud-code-text}`, then Turn on Cloud
+  Backup. With `TEAMS_SHOTS` set, a step that finds nothing fails `teams_wait` (`steps.json`). The four steps of
+  `scripts/ui-test.sh` (34) show it all.
 - **Two at once**: two starts run side by side; one Hersir's step waits for what the other did through Hersir itself (a
   shared project shows, a card's claim changes), and the script waits with `teams_until` and the control endpoint
   (`/teams/claims`, `/teams/feed`, `/teams/received`, `/accounts`).

@@ -24,7 +24,8 @@
 #                                    starts that Hersir in its own cage, in the background, with HERSIR_ROUTE and
 #                                    HERSIR_SELFTEST_MODE as scripts/smoke-cage.sh gives them (40 s by default)
 #   teams_wait <name>                waits for that start to end and checks its report: "TEAMS OK <name>" or "TEAMS FAIL
-#                                    <name>" with its status
+#                                    <name>" with its status; with TEAMS_SHOTS, an error of its steps (a named click, a
+#                                    see: or a type: that found nothing: $TEAMS_SHOTS/<name>/steps.json) fails it too
 #   teams_run <name> <route> <mode> [<seconds>]   teams_start, then teams_wait
 #   teams_report <name>              the self-test's report of that Hersir's last start
 #   teams_until <seconds> <command…> runs the command every 0.2 s until it succeeds: a step waits for the other Hersir
@@ -122,7 +123,7 @@ teams_start() {
   rm -rf "$dir/cage-bin" && mkdir -p "$dir/cage-bin" && ln -s "$py" "$dir/cage-bin/python3"
   node=$(node -p process.execPath 2>/dev/null) && ln -s "$node" "$dir/cage-bin/node"
   rm -f "$dir/selftest.json"
-  [ -z "${TEAMS_SHOTS:-}" ] || mkdir -p "$TEAMS_SHOTS/$name"
+  [ -z "${TEAMS_SHOTS:-}" ] || { mkdir -p "$TEAMS_SHOTS/$name" && rm -f "$TEAMS_SHOTS/$name/steps.json"; }
   env -i HOME="$dir/home" PATH="$dir/cage-bin:$PATH" USER="${USER:-hersir}" LANG="${LANG:-C.UTF-8}" \
     CLAUDE_CONFIG_DIR="$dir/home/.claude" CODEX_HOME="$dir/home/.codex" \
     XDG_RUNTIME_DIR="$dir/run" XDG_DATA_HOME="$dir/xdg/data" XDG_CACHE_HOME="$dir/xdg/cache" XDG_CONFIG_HOME="$dir/xdg/config" \
@@ -163,13 +164,17 @@ teams_wait() {
   wait "$pid" 2>/dev/null
   teams_group_gone "$pid"
   unset "TEAMS_STARTED[$name]"
-  python3 - "$TEAMS_DIR/$name/selftest.json" "$name" <<'PY'
-import json, sys
-path, name = sys.argv[1], sys.argv[2]
+  python3 - "$TEAMS_DIR/$name/selftest.json" "$name" "${TEAMS_SHOTS:+$TEAMS_SHOTS/$name/steps.json}" <<'PY'
+import json, os, sys
+path, name, steps = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     r = json.load(open(path))
 except Exception as e:
     print(f"TEAMS FAIL {name}: no report ({e}) — see {path.rsplit('/', 1)[0]}/cage.log"); sys.exit(1)
+# with TEAMS_SHOTS, the steps mode's own report (its named clicks, see: and type:): an error there fails the start too
+if steps and os.path.exists(steps):
+    errs = json.load(open(steps)).get("errors") or []
+    if errs: r["errors"] = (r.get("errors") or []) + [f"steps: {e}" for e in errs]
 if r.get("ready") and not r.get("errors"):
     print(f"TEAMS OK {name}", json.dumps({k: v for k, v in r.items() if k != "errors"}))
 else:
