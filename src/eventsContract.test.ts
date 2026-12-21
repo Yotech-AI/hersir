@@ -64,7 +64,9 @@ describe("every event the window listens to (src/api.ts) is one the backend send
 
   it("reads what the backend sends: Note::event's names, and app.emit's own (quit-requested)", () => {
     expect(noteNames(rust("runs.rs"))).toEqual(expect.arrayContaining(["remote-changed", "hosts-changed", "rows-changed", "run-events", "chat-events"]));
-    expect(rustFiles()).toEqual(expect.arrayContaining(["runs.rs", "lib.rs", "unsaved.rs", "remote/mod.rs", "remote/pairing.rs"]));
+    expect(rustFiles()).toEqual(expect.arrayContaining(["runs.rs", "lib.rs", "unsaved.rs", "remote/mod.rs", "remote/account.rs"]));
+    // HT-176: pairing is gone, and so is its file
+    expect(rustFiles()).not.toContain("remote/pairing.rs");
     expect(emitted(rust("unsaved.rs"))).toEqual(["quit-requested"]);
     // lib.rs sends each note by the name Note::event gives it
     expect(code(rust("lib.rs"))).toMatch(/let \(name, payload\) = note\.event\(\);\s*let _ = app\.emit\(&name, payload\);/);
