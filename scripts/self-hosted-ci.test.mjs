@@ -505,7 +505,9 @@ describe("ci.yml: ubuntu-24.04 on the runner yotech-ci in the pinned container, 
     expect(script).toContain("setsid bash -c watch_memory < /dev/null > /dev/null 2>&1 &");
   });
 
-  it.skipIf(!unix)("keeps the highest anon+shmem+kernel, not the latest and without the page cache, with its time and the biggest processes", () => {
+  // Linux only: the watcher lists the biggest processes with procps' ps --sort, which macOS's ps doesn't have, and it
+  // only ever runs in the Linux container on the self-hosted runner (HT-164).
+  it.skipIf(process.platform !== "linux")("keeps the highest anon+shmem+kernel, not the latest and without the page cache, with its time and the biggest processes", () => {
     const script = scriptOf(watcher);
     const fn = script.slice(0, script.indexOf("export -f watch_memory"));
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht159-memory-")));
