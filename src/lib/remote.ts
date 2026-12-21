@@ -109,6 +109,44 @@ export const editorElsewhere = (name: string) => `The Editor works on ${name} it
 export const terminalElsewhere = (name: string) => `The terminal works on ${name} itself.`;
 export const changeOn = (name: string) => `Change this on ${name}`;
 
+// ---- HT-177: which computer a thing is on ----
+// One small label with the computer's name as Hersir Cloud lists it ("linux pc"), only on things from another computer (or
+// the phone): this computer's own have none (ComputerLabel.tsx).
+
+/** At the top of a project that runs on another computer: "Runs on linux pc". */
+export const runsOnText = (name: string) => `Runs on ${name}`;
+
+/** At the top of a project whose computer is offline: "linux pc is offline · last seen 09:12" ("yesterday 18:40", "Tue 18
+ *  Nov, 09:12"); "linux pc is offline" while it isn't known when it was last seen. */
+export function offlineTop(h: Pick<Host, "name" | "offlineSince">, now: number): string {
+  return h.offlineSince != null ? `${h.name} is offline · last seen ${since(h.offlineSince, now)}` : `${h.name} is offline`;
+}
+
+/** At the top of a project on another computer: offline, it says so with when it was last seen (`offlineTop`); else "Runs on
+ *  linux pc". */
+export const projectTop = (h: Pick<Host, "name" | "state" | "offlineSince">, now: number): string =>
+  h.state === "offline" ? offlineTop(h, now) : runsOnText(h.name);
+
+/** The tooltip of a project of another computer in the rail: "HT: runs on linux pc", "HT: linux pc is offline". */
+export const railTip = (project: string, h: Pick<Host, "name" | "state">): string =>
+  `${project}: ${h.state === "offline" ? `${h.name} is offline` : `runs on ${h.name}`}`;
+
+/** The device of your account a message of yours was written on, when it isn't this computer (HT-177): the one its meta names
+ *  (`device`, which the host's dispatch keeps for a message from another device), else, on another computer's workspace, that
+ *  computer itself (a message typed there). Null on this computer's own messages, and without hosts (no label). */
+export function messageDevice(meta: { device?: { id?: string; name?: string } | null } | null | undefined,
+                              own: Pick<Host, "id"> | null, shown: Pick<Host, "id" | "name" | "state"> | null): { id: string; name: string } | null {
+  if (!own) return null;
+  const d = meta?.device;
+  const from = d && typeof d.id === "string" && d.id
+    ? { id: d.id, name: typeof d.name === "string" && d.name.trim() ? d.name.trim() : d.id }
+    : shown && shown.state !== "this" ? { id: shown.id, name: shown.name } : null;
+  return from && from.id.toLowerCase() !== own.id.toLowerCase() ? from : null;
+}
+
+/** The tooltip of a message's label: "Sent from linux pc". */
+export const sentFromTip = (name: string) => `Sent from ${name}`;
+
 // ---- Use from other devices, on a host (sheet B) ----
 
 export const remoteText = (host: string) =>
