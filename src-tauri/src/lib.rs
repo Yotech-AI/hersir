@@ -1095,6 +1095,8 @@ pub fn run(background: bool) {
             workspaces::take_card, workspaces::release_card, workspaces::card_claim,
             // HT-142: Open on this computer's list, and a description conflict
             workspaces::workspace_projects, workspaces::card_conflict,
+            // HT-171: a shared card's run summaries
+            workspaces::card_run_summaries,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_remove_device,
             remote::remote_disconnect_all, remote::remote_device_log,

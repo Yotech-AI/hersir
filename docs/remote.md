@@ -473,11 +473,27 @@ Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in. A release sets the VAP
 either, and checks that the built page holds both and its service worker the VAPID key (`docs/RELEASING.md`, *The
 PWA's one-time setup*).
 
+**Signing in** (`src/web/signin.ts`, HT-172): Continue with Google sends `/oauth/authorize?…&via=google`, Continue with
+email `…&via=email`. The sign-in on its way (the PKCE verifier and the state) waits in localStorage under
+`hersir-sign-in:<state>`, not in sessionStorage, so it is found when Hersir Cloud's answer opens in another tab (Brave,
+Safari); it goes once used, or after 30 minutes. A refusal (`/callback?error=…`) shows one sentence of the PWA's own and
+one button, the way it started, and never A1 again. Nothing depends on cookies: every call to Hersir Cloud and Reverb
+sends the token, without credentials.
+
+**Brave** (HT-172): signing in and Reverb need no third-party cookie or storage. app.hersir.dev and cloud.hersir.dev are
+one site (hersir.dev), signing in is the tab going to Hersir Cloud and back, and nothing runs in a frame. The service
+worker leaves other origins alone, and the CSP limits what the page loads and connects to, not where the tab goes. What
+Brave on a phone hit before HT-172: Hersir Cloud's answer, after Google, opened in another tab or context, whose
+sessionStorage was empty, so the sign-in on its way was lost and A1 came back. Shields' *Forget me when I close this
+site* deletes the phone's device and keys when the tab closes, so it has to sign in again.
+
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
-In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-the sign-in screen's last line says "On iPhone, add Hersir to your Home Screen first." with Show me how, which opens I1
-(HT-154): a sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
+In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes
+and the Home Screen app keeps its own storage apart from Safari's, adding to the Home Screen is the sign-in screen's
+first step (HT-172): "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it." with Show me
+how, which opens I1 (HT-154), and under it "Sign in here anyway" with the two ways in, as the second choice. I1 is a
+sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
 Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
 same sheet there. Nothing shows between sign-in and the chat, or before the chat. Android and a computer's browser use
 their own Install, and show no line.
